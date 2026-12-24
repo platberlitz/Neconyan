@@ -41,7 +41,9 @@ import { syncEditorMultiPicker } from './editor-multi-picker.js';
 import { activateSendButtons, CLIENT_VERSION, chat, getChatGeneration, getCurrentChatId, getRequestHeaders, is_send_press, normalizeContentText, saveChatDebounced, saveSettings, saveSettingsDebounced, substituteParams } from '../../../script.js';
 import { getCurrentUserHandle } from '../../user.js';
 import { eventSource, event_types } from '../../events.js';
-import { getCurrentLocale, t, translate } from '../../i18n.js';
+import { getCurrentLocale, localizeMessage, t, translate } from '../../i18n.js';
+import { shownError } from '../../shown-error.js';
+import { uiText } from '../../ui-text.js';
 import { agentUpdateSuccessFallbackKey, formatInterfaceCount, formatLocaleNumber, formatLocaleSlots, formatLocalizedCount } from '../../localization-format.js';
 import { is_group_generating } from '../../group-chats.js';
 import { confirmDelete } from '../../litterbox-policy.js';
@@ -218,7 +220,7 @@ function agentAction(action) {
             return await action.call(this, event);
         } catch (error) {
             console.error('[InChatAgents] The action could not be completed.', error);
-            toastr.error(escapeHtml(error.message || String(error)));
+            toastr.error(escapeHtml(shownError(error)));
             renderAgentList();
         } finally {
             if (button?.dataset) delete button.dataset.icaBusy;
@@ -278,14 +280,14 @@ function getTaroGuideInstalledAgents(template) {
 async function switchOnTaroRecommendations(templateIds, { scope = getActiveAgentChatScope(), workspaceIdentity = getAgentWorkspaceIdentity() } = {}) {
     const blocked = getTaroGuideBlockedReason();
     if (blocked) throw new Error(blocked);
-    if (!isCurrentAgentWorkspace(workspaceIdentity)) throw new Error('The chat changed before Taro could switch anything on. Open the guide in this chat and try again.');
+    if (!isCurrentAgentWorkspace(workspaceIdentity)) throw new Error(uiText('The chat changed before Taro could switch anything on. Open the guide in this chat and try again.'));
 
     const ids = [...new Set((Array.isArray(templateIds) ? templateIds : [])
         .map(id => String(id ?? '').trim())
         .filter(Boolean))];
     if (!ids.length) return { ids: [], undo: null, createdCount: 0 };
     if (ids.length > TARO_GUIDE_MAX_NEW_PICKS) {
-        throw new Error(`Taro can switch on at most ${TARO_GUIDE_MAX_NEW_PICKS} new agents at once.`);
+        throw new Error(formatLocaleSlots(uiText('Taro can switch on at most ${0} new agents at once.'), TARO_GUIDE_MAX_NEW_PICKS));
     }
 
     const availableTemplates = getTaroGuideTemplates();
@@ -293,9 +295,9 @@ async function switchOnTaroRecommendations(templateIds, { scope = getActiveAgent
     const createdIds = [];
     for (const templateId of ids) {
         const template = availableTemplates.find(item => String(item?.id ?? '').trim() === templateId);
-        if (!template) throw new Error(`The bundled agent ${templateId} is not in the loaded library. Reload the page and try again.`);
+        if (!template) throw new Error(formatLocaleSlots(uiText('The bundled agent ${0} is not in the loaded library. Reload the page and try again.'), templateId));
         if (HIDDEN_TEMPLATE_BROWSER_IDS.has(templateId) || REMOVED_BUNDLED_TEMPLATE_IDS.has(templateId)) {
-            throw new Error(`The bundled agent ${template.name} is not available in this version.`);
+            throw new Error(formatLocaleSlots(uiText('The bundled agent ${0} is not available in this version.'), template.name));
         }
 
         let copies = getTaroGuideInstalledAgents(template);
@@ -309,12 +311,12 @@ async function switchOnTaroRecommendations(templateIds, { scope = getActiveAgent
             createdIds.push(created.id);
             if (!isCurrentAgentWorkspace(workspaceIdentity)) {
                 renderAgentList();
-                throw new Error('The chat changed while Taro was adding an agent. It is in the library, switched off. Run the guide again in this chat.');
+                throw new Error(uiText('The chat changed while Taro was adding an agent. It is in the library, switched off. Run the guide again in this chat.'));
             }
             const savedCopy = getAgentById(created.id);
             if (!savedCopy) {
                 renderAgentList();
-                throw new Error('The agent was added to the library, but it could not be shown here. Reload the page before running the guide again.');
+                throw new Error(uiText('The agent was added to the library, but it could not be shown here. Reload the page before running the guide again.'));
             }
             copies = [savedCopy];
         }
@@ -328,7 +330,7 @@ async function switchOnTaroRecommendations(templateIds, { scope = getActiveAgent
     if (!uniqueIds.length) return { ids: [], undo: null, createdCount: createdIds.length };
     if (!isCurrentAgentWorkspace(workspaceIdentity)) {
         renderAgentList();
-        throw new Error('The chat changed before Taro could switch the agents on. Any agents it added stay in the library, switched off.');
+        throw new Error(uiText('The chat changed before Taro could switch the agents on. Any agents it added stay in the library, switched off.'));
     }
 
     await saveAgentEnabledState(uniqueIds, true, scope);
@@ -437,7 +439,7 @@ async function openTaroGuide() {
         taroGuide.open();
     } catch (error) {
         console.error('[InChatAgents] Taro\'s guide could not be opened.', error);
-        toastr.error(escapeHtml(error?.message || 'The guide could not be opened. Reload and try again.'));
+        toastr.error(escapeHtml(error?.message ? shownError(error) : t`The guide could not be opened. Reload and try again.`));
     } finally {
         taroGuideOpening = false;
     }
@@ -629,7 +631,7 @@ async function refreshAgentSetupList() {
     } catch (error) {
         if (handle !== getCurrentUserHandle()) return;
         agentSetupListReady = false;
-        setAgentSetupStatus(error.message || 'Saved setups could not be loaded. Try again.', 'error');
+        setAgentSetupStatus(error.message ? shownError(error) : t`Saved setups could not be loaded. Try again.`, 'error');
     }
     renderAgentSetupControls();
 }
@@ -639,22 +641,22 @@ async function fetchAgentLibrary() {
     const response = await fetch('/api/settings/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ sections: ['agents'] }) });
     if (!response.ok) throw new Error('The agent library could not be loaded. Try again.');
     const settings = await response.json();
-    if (handle !== getCurrentUserHandle()) throw new Error('The active account changed.');
-    if (settings.inChatAgentAccount !== undefined && settings.inChatAgentAccount !== handle) throw new Error('The signed-in account changed. Reload the page before editing agents.');
-    if (!Array.isArray(settings.inChatAgents)) throw new Error('The server returned an invalid agent library.');
+    if (handle !== getCurrentUserHandle()) throw new Error(uiText('The active account changed.'));
+    if (settings.inChatAgentAccount !== undefined && settings.inChatAgentAccount !== handle) throw new Error(uiText('The signed-in account changed. Reload the page before editing agents.'));
+    if (!Array.isArray(settings.inChatAgents)) throw new Error(uiText('The server returned an invalid agent library.'));
     const displayProofs = prepareSavedAgentRegexDisplay(settings.inChatAgents);
     if (displayProofs) await displayProofs;
-    if (handle !== getCurrentUserHandle()) throw new Error('The active account changed.');
+    if (handle !== getCurrentUserHandle()) throw new Error(uiText('The active account changed.'));
     loadAgents(settings.inChatAgents, { account: settings.inChatAgentAccount ?? handle,
         isCurrent: () => handle === getCurrentUserHandle(), errors: settings.inChatAgentLoadErrors ?? [] });
-    if (getAgentLibraryErrors().length) throw new Error(`Some agent files could not be read: ${getAgentLibraryErrors().map(item => item.file).join(', ')}. Repair them before running agents or saving a setup.`);
+    if (getAgentLibraryErrors().length) throw new Error(formatLocaleSlots(uiText('Some agent files could not be read: ${0}. Repair them before running agents or saving a setup.'), getAgentLibraryErrors().map(item => item.file).join(', ')));
 }
 
 async function finishAgentLibraryInitialization() {
-    if (getAgentLibraryErrors().length) throw new Error('Repair the incomplete agent library before running startup updates.');
+    if (getAgentLibraryErrors().length) throw new Error(uiText('Repair the incomplete agent library before running startup updates.'));
     if (hasPendingAgentRecovery()) {
         agentLibraryReady = true;
-        throw new Error('A setup load was interrupted. Load a saved recovery setup or another complete setup before running agents.');
+        throw new Error(uiText('A setup load was interrupted. Load a saved recovery setup or another complete setup before running agents.'));
     }
     await migrateStoredLegacyGroups();
     await persistAgentIdentityRepairs();
@@ -725,7 +727,7 @@ async function retryAgentSetupLoading() {
         syncToolAgentRegistrations();
         renderAgentList();
     } catch (error) {
-        if (handle === getCurrentUserHandle()) setAgentSetupStatus(error.message || 'The agent library could not be loaded. Try again.', 'error');
+        if (handle === getCurrentUserHandle()) setAgentSetupStatus(error.message ? shownError(error) : t`The agent library could not be loaded. Try again.`, 'error');
     } finally {
         agentLibraryLoading = false;
         renderAgentSetupControls();
@@ -764,8 +766,8 @@ async function saveCurrentAgentSetup() {
         else setAgentSetupStatus(`Saved ${saved.name}, but its selection could not be saved.`, 'warn');
     } catch (error) {
         if (!canPersist()) return;
-        setAgentSetupStatus(error.message || 'Setup could not be saved.', 'error');
-        toastr.error(escapeHtml(error.message || 'Setup could not be saved.'));
+        setAgentSetupStatus(error.message ? shownError(error) : t`Setup could not be saved.`, 'error');
+        toastr.error(escapeHtml(error.message ? shownError(error) : t`Setup could not be saved.`));
     } finally {
         agentSetupOperationBusy = false;
         renderAgentSetupControls();
@@ -811,8 +813,8 @@ async function loadSelectedAgentSetup() {
             : missing.size ? `Loaded ${preset.name}; ${missing.size} connection references are unavailable.` : `Loaded ${preset.name}.`, !remembered || missing.size ? 'warn' : 'saved');
     } catch (error) {
         if (!canPersist()) return;
-        setAgentSetupStatus(error.message || 'Setup could not be loaded.', 'error');
-        toastr.error(escapeHtml(error.message || 'Setup could not be loaded.'));
+        setAgentSetupStatus(error.message ? shownError(error) : t`Setup could not be loaded.`, 'error');
+        toastr.error(escapeHtml(error.message ? shownError(error) : t`Setup could not be loaded.`));
     } finally {
         applyingAgentSetup = false;
         agentSetupOperationBusy = false;
@@ -844,8 +846,8 @@ async function deleteSelectedAgentSetup() {
         setAgentSetupStatus(remembered ? `Deleted ${preset.name}.` : `Deleted ${preset.name}, but its selection could not be cleared.`, remembered ? 'saved' : 'warn');
     } catch (error) {
         if (!canPersist()) return;
-        setAgentSetupStatus(error?.message || 'Setup could not be deleted.', 'error');
-        toastr.error(escapeHtml(error?.message || 'Setup could not be deleted.'));
+        setAgentSetupStatus(error?.message ? shownError(error) : t`Setup could not be deleted.`, 'error');
+        toastr.error(escapeHtml(error?.message ? shownError(error) : t`Setup could not be deleted.`));
     } finally {
         agentSetupOperationBusy = false;
         renderAgentSetupControls();
@@ -1278,7 +1280,7 @@ async function pickManualAgentRunTargets(agent) {
         const replyName = String(chat[lastAssistantIndex]?.name ?? '').trim();
         options.push({
             value: 'message',
-            label: `Last assistant reply #${lastAssistantIndex}${replyName ? ` (${replyName})` : ''}`,
+            label: replyName ? t`Last assistant reply #${lastAssistantIndex} (${replyName})` : t`Last assistant reply #${lastAssistantIndex}`,
         });
 
         for (const [companionAgentId, result] of Object.entries(getCompanionResults(chat[lastAssistantIndex]))) {
@@ -1503,9 +1505,9 @@ function updateGlobalAgentToggle() {
     button.toggleClass('active', enabled);
     button.attr('aria-pressed', String(enabled));
     button.attr('title', enabled
-        ? 'Pause future runs. Use Stop agent to cancel an active run.'
-        : 'Agents are disabled. Click to re-enable In-Chat Agents.');
-    button.find('span').text(enabled ? 'Agents On' : 'Agents Off');
+        ? t`Pause future runs. Use Stop agent to cancel an active run.`
+        : t`Agents are disabled. Click to re-enable In-Chat Agents.`);
+    button.find('span').text(enabled ? t`Agents On` : t`Agents Off`);
     updateAgentOverview();
 }
 
@@ -1712,12 +1714,17 @@ async function applyAgentExecutionConversion(agent, targetExecution) {
     refreshRegexSnapshotsForAgent(agent.id);
     syncToolAgentRegistrations();
     renderAgentList();
-    const companionDestination = getCompanionConfig(agent).displayMode === 'panel'
-        ? 'its state now appears in the Companion panel'
-        : 'it now runs as a note card under assistant replies';
-    toastr.success(targetExecution === 'companion'
-        ? `"${agent.name}" converted to companion: ${companionDestination}.`
-        : `"${agent.name}" now runs inline again${movesToCustom ? ' (moved to the Custom category)' : ''}.`);
+    let message;
+    if (targetExecution === 'companion') {
+        message = getCompanionConfig(agent).displayMode === 'panel'
+            ? t`"${agent.name}" converted to companion: its state now appears in the Companion panel.`
+            : t`"${agent.name}" converted to companion: it now runs as a note card under assistant replies.`;
+    } else {
+        message = movesToCustom
+            ? t`"${agent.name}" now runs inline again (moved to the Custom category).`
+            : t`"${agent.name}" now runs inline again.`;
+    }
+    toastr.success(message);
     return true;
 }
 
@@ -1968,20 +1975,22 @@ function filterTemplates(templateList = templates, { searchTerm = '', category =
 
 function describeRegexPlacements(regexScript) {
     return (regexScript.placement || [])
-        .map(placement => REGEX_PLACEMENT_LABELS[placement] || `Placement ${placement}`)
+        .map(placement => REGEX_PLACEMENT_LABELS[placement]
+            ? translate(REGEX_PLACEMENT_LABELS[placement])
+            : formatLocaleSlots(translate('Placement ${0}', 'scoped.ica.regex_placement'), placement))
         .join(', ');
 }
 
 function describeRegexScript(regexScript) {
     const mode = regexScript.promptOnly
-        ? 'prompt'
-        : (regexScript.markdownOnly ? 'markdown' : 'raw');
+        ? translate('prompt', 'scoped.ica.regex_prompt')
+        : (regexScript.markdownOnly ? translate('markdown', 'scoped.ica.regex_markdown') : translate('raw', 'scoped.ica.regex_raw'));
     const toggles = [
         mode,
-        regexScript.runOnEdit ? 'edit' : null,
-        regexScript.disabled ? 'disabled' : null,
+        regexScript.runOnEdit ? translate('edit', 'scoped.ica.regex_edit') : null,
+        regexScript.disabled ? translate('disabled', 'scoped.ica.regex_disabled') : null,
     ].filter(Boolean).join(' • ');
-    const placements = describeRegexPlacements(regexScript) || 'AI Output';
+    const placements = describeRegexPlacements(regexScript) || translate('AI Output');
     return `${placements} • ${toggles}`;
 }
 
@@ -1990,7 +1999,7 @@ function buildRegexTemplateLabel(regexCount) {
         return '';
     }
 
-    return regexCount === 1 ? '1 regex' : `${regexCount} regex`;
+    return formatInterfaceCount('ica_regex', regexCount, { translate, getCurrentLocale });
 }
 
 function hasPromptTransform(agent) {
@@ -2428,7 +2437,7 @@ async function confirmDuplicateAgentAddition(agent, existingAgents = getAgents()
         return true;
     }
 
-    const agentName = String(agent?.name ?? 'this template').trim() || 'this template';
+    const agentName = String(agent?.name ?? '').trim() || translate('this template', 'scoped.ica.this_template');
     const result = await new Popup(
         `You already have a "${escapeHtml(agentName)}" agent installed. Add another copy?`,
         POPUP_TYPE.CONFIRM,
@@ -2989,7 +2998,7 @@ async function loadCustomGroupsFromServer() {
     }
 
     const groups = await response.json();
-    if (handle !== getCurrentUserHandle() || (response.headers?.get?.('X-Neconyan-Account') && response.headers.get('X-Neconyan-Account') !== handle)) throw new Error('The active account changed.');
+    if (handle !== getCurrentUserHandle() || (response.headers?.get?.('X-Neconyan-Account') && response.headers.get('X-Neconyan-Account') !== handle)) throw new Error(uiText('The active account changed.'));
     loadCustomGroups(groups);
     // Agents can open on the Library, which is then drawn before the user's own kits are here.
     redrawTemplateLibrary();
@@ -3255,10 +3264,10 @@ async function openBulkEditPopup() {
             saving = true;
             controls.forEach(control => { control.disabled = true; });
             try {
-                if (!isCurrent()) throw new Error('The selected agents changed. Cancel and reopen bulk editing.');
+                if (!isCurrent()) throw new Error(uiText('The selected agents changed. Cancel and reopen bulk editing.'));
                 return await applyBulkEdit(content, ids);
             } catch (error) {
-                content.find('[data-ica-bulk-error]').text(error.message || String(error)).prop('hidden', false);
+                content.find('[data-ica-bulk-error]').text(shownError(error)).prop('hidden', false);
                 return false;
             } finally {
                 saving = false;
@@ -3452,7 +3461,7 @@ function updateFixTrackersButtonVisibility() {
     if ($agentsButton[0]?.style.display === 'none') $agentsButton[0].style.display = '';
     $agentsButton.prop('disabled', fixTrackersRunning);
     $agentsButton.attr('aria-disabled', String(!canRun || fixTrackersRunning));
-    $agentsButton.attr('title', unavailableMessage || 'Re-run enabled tracker and connected companion agents on the last message');
+    $agentsButton.attr('title', unavailableMessage ? localizeMessage(unavailableMessage) : t`Re-run enabled tracker and connected companion agents on the last message`);
 }
 
 async function runTrackerFixFromButton(messageIndex, button, { inlineMessageIndex = messageIndex, companionMessageIndex = messageIndex } = {}) {
@@ -3710,12 +3719,12 @@ async function runAgentWithFeedback(agent, operation) {
         const cancelled = getAgentGenerationCancelRevision() !== cancelRevision || results.some(item => item.status === 'cancelled' || item.status === 'aborted');
         const skipped = results.some(item => String(item.status).startsWith('skipped'));
         text = cancelled ? `Stopped: ${agent.name}.`
-            : failed ? `Failed: ${agent.name}. ${String(failed.error || 'Check the connection and try again.').slice(0, 200)}`
+            : failed ? `Failed: ${agent.name}. ${localizeMessage(failed.error || 'Check the connection and try again.').slice(0, 200)}`
                 : skipped ? `Skipped: ${agent.name}. Check its prompt and target.`
                     : results.length ? `Finished: ${agent.name}.` : `No result returned: ${agent.name}.`;
     } catch (error) {
         text = error?.name === 'AbortError' ? `Stopped: ${agent.name}.`
-            : `Failed: ${agent.name}. ${String(error?.message || error).slice(0, 200)}`;
+            : `Failed: ${agent.name}. ${shownError(error).slice(0, 200)}`;
     }
     if (isCurrentAgentWorkspace(identity)) lastManualRunFeedback = { identity, text };
     updateAgentOverview();
@@ -4000,7 +4009,7 @@ function renderAgentList() {
             const promptTransformEnabled = !companionExecution && hasPromptTransform(agent);
             const promptTransformLabel = getPromptTransformLabel(agent);
             const preInterceptEnabled = !companionExecution && isPreGenerationInterceptAgent(agent);
-            const preInterceptLabel = isPostMainGenerationInterceptAgent(agent) ? 'checks reply first' : 'edits the request';
+            const preInterceptLabel = isPostMainGenerationInterceptAgent(agent) ? translate('checks reply first') : translate('edits the request');
             const previewPromptButton = canPreviewPreGenerationPrompt(agent)
                 ? `<button type="button" class="ica--card-btn ica--btn-preview-prompt" title="Preview this before-reply prompt after macro substitution" aria-label="${preInterceptEnabled ? 'Preview instruction' : 'Preview prompt'}"><i class="fa-solid fa-eye"></i><span>${preInterceptEnabled ? 'Preview instruction' : 'Preview prompt'}</span></button>`
                 : '';
@@ -4033,7 +4042,7 @@ function renderAgentList() {
                         ${selectModeActive ? `<input type="checkbox" class="ica--card-select" title="Select agent" ${selectedAgentIds.has(agent.id) ? 'checked' : ''} />` : `<button type="button" class="ica--card-toggle ${toggleClass}" aria-pressed="${agentEnabled}" data-i18n-ignore aria-label="${escapeHtml(agentEnabled ? t`Disable ${agent.name}` : t`Enable ${agent.name}`)}" title="${escapeHtml(agentEnabled ? translate('Disable') : translate('Enable'))}"></button>`}
                         <div class="ica--card-identity">
                             <span class="ica--card-name" data-i18n-ignore>${escapeHtml(displayAgentName(agent))}${versionBadgeHtml}</span>
-                            <span class="ica--card-mobile-phase">${escapeHtml(getAgentCardPhaseLabel(agent))}${companionExecution ? ' · Companion' : ''}</span>
+                            <span class="ica--card-mobile-phase" data-i18n-ignore>${escapeHtml([translate(getAgentCardPhaseLabel(agent)), companionExecution ? translate('Companion') : ''].filter(Boolean).join(' · '))}</span>
                             <span class="ica--card-desc" data-i18n-ignore>${escapeHtml(isBundledAgentDescription(agent) ? translate(desc) : desc)}</span>
                         </div>
                         <div class="ica--card-header-actions">
@@ -4049,7 +4058,7 @@ function renderAgentList() {
                     <div class="ica--card-meta">
                         ${agent.conditions.triggerProbability < 100 ? `<span class="ica--card-pill"><i class="fa-solid fa-dice fa-xs"></i> ${agent.conditions.triggerProbability}%</span>` : ''}
                         ${buildCompanionCardPill(agent)}
-                        ${preInterceptEnabled ? `<span class="ica--card-pill"><i class="fa-solid fa-shuffle fa-xs"></i> ${preInterceptLabel}</span>` : ''}
+                        ${preInterceptEnabled ? `<span class="ica--card-pill"><i class="fa-solid fa-shuffle fa-xs"></i> ${escapeHtml(preInterceptLabel)}</span>` : ''}
                         ${promptTransformEnabled ? `<span class="ica--card-pill"><i class="fa-solid fa-robot fa-xs"></i> ${escapeHtml(promptTransformLabel)}</span>` : ''}
                         ${connectionProfileLabel ? `<span class="ica--card-pill"><i class="fa-solid fa-plug fa-xs"></i> ${escapeHtml(connectionProfileLabel)}</span>` : ''}
                         ${modelOverrideLabel ? `<span class="ica--card-pill"><i class="fa-solid fa-microchip fa-xs"></i> ${escapeHtml(modelOverrideLabel)}</span>` : ''}
@@ -4241,7 +4250,7 @@ function renderAgentList() {
                     ask: { title: t`Move ${agent.name} to the Litterbox?`, lines: [t`Results it already wrote in your chats stay.`], gone: { kind: 'agent', label: agent.name } },
                 });
                 if (move) {
-                    if (!isCurrent()) throw new Error('The agent changed. Reopen its deletion confirmation.');
+                    if (!isCurrent()) throw new Error(uiText('The agent changed. Reopen its deletion confirmation.'));
                     if (!await deleteAgentBatch([agent.id], { move })) return;
                     await refreshSavedAgents([agent.id]);
                     await move.offerUndo();
@@ -4431,7 +4440,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
 
     // Reference labels and suggested regex scripts need the bundled catalogue.
     const [html] = await Promise.all([renderExtensionTemplateAsync(MODULE_NAME, 'editor'), loadTemplates()]);
-    if (!savedAgentIsCurrent()) throw new Error('The agent or account changed. Open the editor again.');
+    if (!savedAgentIsCurrent()) throw new Error(uiText('The agent or account changed. Open the editor again.'));
     let regexScripts = getAgentRegexScripts(agent).map(script => structuredClone(script));
     const template = findTemplateForAgent(agent);
     const bundledRegexScripts = Array.isArray(template?.regexScripts)
@@ -4581,9 +4590,9 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         editorEl.toggleClass('ica--editor-fullscreen', editorFullscreen);
         document.body.classList.toggle('ica--editor-fullscreen-active', editorFullscreen);
         fullscreenButton.attr('aria-pressed', String(editorFullscreen));
-        fullscreenButton.attr('title', editorFullscreen ? 'Exit fullscreen editor' : 'Toggle fullscreen editor');
+        fullscreenButton.attr('title', editorFullscreen ? t`Exit fullscreen editor` : t`Toggle fullscreen editor`);
         fullscreenButton.find('i').attr('class', `fa-solid ${editorFullscreen ? 'fa-compress' : 'fa-maximize'}`);
-        fullscreenButton.find('span').text(editorFullscreen ? 'Exit fullscreen' : 'Fullscreen');
+        fullscreenButton.find('span').text(editorFullscreen ? t`Exit fullscreen` : t`Fullscreen`);
     };
     fullscreenButton.on('click', () => updateEditorFullscreenState(!editorFullscreen));
     attachTextareaFullscreen(editorEl);
@@ -4763,7 +4772,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         const summaryEl = editorEl.find('#ica--chatroom-site-overrides-summary');
         const summaryText = customizedIds.length === 0
             ? 'All default'
-            : `${customizedIds.length} customised`;
+            : formatInterfaceCount('ica_customised', customizedIds.length, { translate, getCurrentLocale });
         if (summaryEl.text() !== summaryText) {
             summaryEl.text(summaryText);
         }
@@ -4792,7 +4801,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
                 pill.append($('<span>').addClass('ica--chatroom-pill-tag').text('Active'));
             }
             if (customized) {
-                pill.append($('<span>').addClass('ica--chatroom-pill-dot').attr('title', 'Customised').attr('aria-hidden', 'true'));
+                pill.append($('<span>').addClass('ica--chatroom-pill-dot').attr('title', t`Customised`).attr('aria-hidden', 'true'));
             }
             pillsEl.append(pill);
         }
@@ -4878,10 +4887,10 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         const activeCustomName = normalizeChatroomCustomStyleName(editorEl.find('#ica--editor-chatroom-custom-style-name').val()).toLowerCase();
         const count = editorChatroomCustomItems.length;
         const atLimit = count >= CHATROOM_CUSTOM_STYLES_MAX_ITEMS;
-        editorEl.find('#ica--chatroom-custom-count').text(count === 1 ? '1 style' : `${count} styles`);
+        editorEl.find('#ica--chatroom-custom-count').text(formatInterfaceCount('ica_styles', count, { translate, getCurrentLocale }));
         editorEl.find('#ica--chatroom-custom-add')
             .prop('disabled', atLimit)
-            .attr('title', atLimit ? 'Maximum of 30 custom styles reached.' : '');
+            .attr('title', atLimit ? t`Maximum of 30 custom styles reached.` : '');
 
         const issues = getChatroomCustomStyleIssues(editorChatroomCustomItems);
         const issueByIndex = new Map(issues.map(issue => [issue.index, issue.kind]));
@@ -5504,7 +5513,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
                             $(trackerPreviewPopup.content).append(buildTrackerPreviewPopupContent(latestGeneratedKit, formatText, extraInstructions));
                             toastr.success('Regenerated tracker preview.');
                         } catch (error) {
-                            if (previewOpen) toastr.error(escapeHtml(error.message || String(error)));
+                            if (previewOpen) toastr.error(escapeHtml(shownError(error)));
                         } finally {
                             toastr.clear(regenerationToast);
                             button.removeAttribute('aria-disabled');
@@ -5716,7 +5725,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
 
     editorEl.find('#ica--regex-note').text(
         bundledRegexScripts.length > 0
-            ? `This template ships with ${buildRegexTemplateLabel(bundledRegexScripts.length)}.`
+            ? formatInterfaceCount('ica_ships_regex', bundledRegexScripts.length, { translate, getCurrentLocale })
             : 'Attach ST-style regex scripts that run when this agent activates.',
     );
 
@@ -5912,7 +5921,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
     let savedDraft = null;
     let savedAgentEdits = false;
     async function saveEditorChanges(draft, draftState, excluded) {
-        if (!savedAgentIsCurrent()) throw new Error('The agent or account changed. Reopen the editor before saving.');
+        if (!savedAgentIsCurrent()) throw new Error(uiText('The agent or account changed. Reopen the editor before saving.'));
         if (draftState !== savedDraft) {
             lockBundledAgentCustomization(draft, template);
             await saveAgent(draft, {
@@ -6019,8 +6028,8 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
                 return true;
             } catch (error) {
                 console.error('Could not save agent:', error);
-                const message = error.message || 'Try again.';
-                errorElement.text(savedAgentEdits ? `Agent changes were saved. ${message}` : `Your changes are still here. ${message}`).attr('data-error-kind', 'save').prop('hidden', false);
+                const message = error.message ? shownError(error) : t`Try again.`;
+                errorElement.text(savedAgentEdits ? t`Agent changes were saved. ${message}` : t`Your changes are still here. ${message}`).attr('data-error-kind', 'save').prop('hidden', false);
                 errorElement[0]?.scrollIntoView({ block: 'nearest' });
                 return false;
             } finally {
@@ -6457,7 +6466,7 @@ async function applyGroup(group) {
     const snapshots = group.agentTemplateIds.map(id => {
         const template = findTemplateById(id);
         const source = template ? { ...buildAgentFromTemplate(template), id } : getAgentById(id);
-        if (!source) throw new Error(`Kit agent ${id} is unavailable. Reload the library before trying again.`);
+        if (!source) throw new Error(formatLocaleSlots(uiText('Kit agent ${0} is unavailable. Reload the library before trying again.'), id));
         return source;
     }).concat(group.customAgents ?? []);
     const added = await installAgentGroup(group, snapshots);
@@ -6467,7 +6476,7 @@ async function applyGroup(group) {
     if (added.length > 0) {
         toastr.success(`Installed "${group.name}" with ${added.length} new agent(s).`);
     } else {
-        toastr.info(`"${group.name}" is already applied.`);
+        toastr.info(t`"${group.name}" is already applied.`);
     }
 }
 
@@ -6576,7 +6585,7 @@ async function handleImport(event) {
         const unresolved = getUnresolvedAgentReferences(imported);
         if (unresolved.length) toastr.warning(`Some imported links refer to unavailable agents: ${unresolved.join(', ')}`);
     } catch (e) {
-        toastr.error('Could not import the kit: ' + e.message);
+        toastr.error(t`Could not import the kit: ${shownError(e)}`);
     }
 
     // Reset file input so the same file can be imported again
@@ -7022,14 +7031,14 @@ Requirements:
 
 function getPreGenerationInterceptModeLabel(entry) {
     const mode = String(entry?.applyMode ?? 'replace');
-    const timing = entry?.timing === 'post-main-generation' ? 'after reply' : 'before reply';
+    const afterReply = entry?.timing === 'post-main-generation';
     if (mode === 'wrap') {
-        return `${timing} wrap`;
+        return afterReply ? translate('after reply wrap', 'scoped.ica.intercept_after_wrap') : translate('before reply wrap', 'scoped.ica.intercept_before_wrap');
     }
     if (mode === 'patch') {
-        return `${timing} patch`;
+        return afterReply ? translate('after reply patch', 'scoped.ica.intercept_after_patch') : translate('before reply patch', 'scoped.ica.intercept_before_patch');
     }
-    return `${timing} replace`;
+    return afterReply ? translate('after reply replace', 'scoped.ica.intercept_after_replace') : translate('before reply replace', 'scoped.ica.intercept_before_replace');
 }
 
 function parseChatInterceptSummaryMessages(value) {
@@ -7234,12 +7243,29 @@ function buildPreGenerationInterceptSummaryMarkup(entry) {
     }
 }
 
+function describePreGenerationInterceptStatus(entry) {
+    if (String(entry.status ?? 'changed') === 'error') {
+        return t`Error: ${localizeMessage(entry.error || 'unknown error')}`;
+    }
+    if (entry.contextFormat === 'chat') {
+        return entry.changed ? t`Changed the chat message array` : t`No visible change to the chat message array`;
+    }
+    return entry.changed ? t`Changed the text prompt` : t`No visible change to the text prompt`;
+}
+
+function describeHistoryMode(mode) {
+    switch (mode || 'replace') {
+        case 'rewrite': return translate('rewrite', 'scoped.ica.mode_rewrite');
+        case 'replace': return translate('replace', 'scoped.ica.mode_replace');
+        case 'append': return translate('append', 'scoped.ica.mode_append');
+        case 'continue': return translate('continue', 'scoped.ica.mode_continue');
+        default: return String(mode);
+    }
+}
+
 function buildPreGenerationInterceptEntryMarkup(entry, i) {
     const timestamp = entry.timestamp ? new Date(entry.timestamp).toLocaleString() : '';
-    const status = String(entry.status ?? 'changed');
-    const statusText = status === 'error'
-        ? `Error: ${entry.error || 'unknown error'}`
-        : `${entry.changed ? 'Changed' : 'No visible change'} the ${entry.contextFormat === 'chat' ? 'chat message array' : 'text prompt'}`;
+    const statusText = describePreGenerationInterceptStatus(entry);
     const modeLabel = getPreGenerationInterceptModeLabel(entry);
     const output = String(entry.outputText ?? '').trim();
 
@@ -7286,7 +7312,7 @@ async function showPromptTransformHistoryPopup(message, messageIndex, { readOnly
             ? translate('Continued', 'scoped.ica.history_continued', { fallbackKey: 'Continued' }) : entry.agentName || translate('Agent');
         return `
             <div class="ica-transform-history-entry" data-index="${i}">
-                <h5><span data-i18n-ignore>${escapeHtml(name)}</span> <small>(${escapeHtml(entry.mode || 'replace')})</small></h5>
+                <h5><span data-i18n-ignore>${escapeHtml(name)}</span> <small>(${escapeHtml(describeHistoryMode(entry.mode))})</small></h5>
                 <small>${escapeHtml(`Order ${entry.order ?? 'n/a'} | Model: ${describeAgentRunModel(entry) || 'Current model'}`)}</small>
                 <small>${timestamp}</small>
                 <div class="ica-transform-diff">${buildPromptTransformDiffMarkup(entry.beforeText ?? '', entry.afterText ?? '')}</div>
@@ -7469,7 +7495,8 @@ function populateProfileDropdown() {
 function renderConnectionFallbackList(list) {
     const key = list.dataset.icaFallbackKey;
     if (key !== 'connectionFallbacks' && key !== 'companionConnectionFallbacks' && key !== 'trackerRepairConnectionFallbacks') return;
-    const noun = list.dataset.icaFallbackNoun || 'agent';
+    const fallbackAddLabel = key === 'trackerRepairConnectionFallbacks' ? t`Add a Fix trackers fallback connection`
+        : key === 'companionConnectionFallbacks' ? t`Add a companion fallback connection` : t`Add a reply fallback connection`;
     const fallbacks = getGlobalSettings()[key] || [];
     const profiles = buildConnectionProfileNameMap();
     const save = change => {
@@ -7492,7 +7519,7 @@ function renderConnectionFallbackList(list) {
     title.textContent = 'Fallback connections';
     const count = document.createElement('small');
     count.className = 'ica--fallback-count';
-    count.textContent = `${fallbacks.length} of ${MAX_AGENT_FALLBACK_CONNECTIONS}`;
+    count.textContent = formatLocaleSlots(translate('${0} of ${1}', 'scoped.ica.fallbacks_used'), fallbacks.length, MAX_AGENT_FALLBACK_CONNECTIONS);
     heading.append(title, count);
 
     const rows = document.createElement('ol');
@@ -7503,7 +7530,7 @@ function renderConnectionFallbackList(list) {
         row.dataset.profileId = profileId;
         const name = document.createElement('span');
         name.className = 'ica--fallback-name';
-        name.textContent = profiles.has(profileId) ? profiles.get(profileId) : `Missing profile (${profileId})`;
+        name.textContent = profiles.has(profileId) ? profiles.get(profileId) : t`Missing profile (${profileId})`;
         name.title = name.textContent;
         if (!profiles.has(profileId)) row.classList.add('is-missing');
         const actions = document.createElement('span');
@@ -7512,17 +7539,20 @@ function renderConnectionFallbackList(list) {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'menu_button menu_button_icon ica--fallback-action';
-            button.title = label;
-            button.setAttribute('aria-label', `${label}: ${name.textContent}`);
+            // The label holds a profile name, so the localiser must not read it again; both texts are translated here.
+            button.title = translate(label);
+            button.dataset.fallbackAction = label;
+            button.setAttribute('aria-label', formatLocaleSlots(translate('${0}: ${1}', 'scoped.ica.fallback_action'), translate(label), name.textContent));
+            button.setAttribute('data-i18n-ignore', '');
             button.disabled = disabled;
             button.innerHTML = `<i class="fa-solid ${icon}" aria-hidden="true"></i>`;
             button.addEventListener('click', () => {
                 save(apply);
                 const sameRow = list.querySelector(`.ica--fallback-row[data-profile-id="${CSS.escape(profileId)}"]`);
                 const remaining = list.querySelectorAll('.ica--fallback-row');
-                const target = sameRow?.querySelector(`.ica--fallback-action[title="${label}"]:not(:disabled)`)
+                const target = sameRow?.querySelector(`.ica--fallback-action[data-fallback-action="${label}"]:not(:disabled)`)
                     ?? sameRow?.querySelector('.ica--fallback-action:not(:disabled)')
-                    ?? remaining[Math.min(index, remaining.length - 1)]?.querySelector('.ica--fallback-action[title="Remove"]')
+                    ?? remaining[Math.min(index, remaining.length - 1)]?.querySelector('.ica--fallback-action[data-fallback-action="Remove"]')
                     ?? list.querySelector('.ica--fallback-add');
                 target?.focus();
             });
@@ -7540,7 +7570,7 @@ function renderConnectionFallbackList(list) {
     const available = [...profiles].filter(([id]) => !fallbacks.includes(id));
     const add = document.createElement('select');
     add.className = 'text_pole ica--fallback-add';
-    add.setAttribute('aria-label', `Add a ${noun} fallback connection`);
+    add.setAttribute('aria-label', fallbackAddLabel);
     const placeholder = document.createElement('option');
     placeholder.value = '';
     placeholder.textContent = fallbacks.length >= MAX_AGENT_FALLBACK_CONNECTIONS ? `All ${MAX_AGENT_FALLBACK_CONNECTIONS} fallbacks are in use`
@@ -7570,7 +7600,9 @@ function renderConnectionFallbackList(list) {
     help.className = 'ica--profile-help';
     help.textContent = key === 'trackerRepairConnectionFallbacks'
         ? 'Optional. If Fix trackers\' connection fails, replies with nothing or runs out of time, these are tried in order. Leave empty to use each tracker\'s usual fallbacks. Fallbacks use each connection\'s own model.'
-        : `Optional. If a ${noun} agent's connection fails or replies with nothing, these are tried in order. Fallbacks use each connection's own model.`;
+        : key === 'companionConnectionFallbacks'
+            ? t`Optional. If a companion agent's connection fails or replies with nothing, these are tried in order. Fallbacks use each connection's own model.`
+            : t`Optional. If a reply agent's connection fails or replies with nothing, these are tried in order. Fallbacks use each connection's own model.`;
 
     list.replaceChildren(heading, ...(fallbacks.length ? [rows] : []), add, help);
 }
@@ -7704,8 +7736,8 @@ async function refineLLMCall(systemPrompt, userPrompt, connectionProfile = '', o
         modelOverride: options.modelOverride || '', execution: options.execution || 'inline',
     }, messages, DEFAULT_AGENT_MAX_TOKENS, { ...options, editorOwned: true });
     assertEditorRequest(options);
-    if (response.lengthLimited) throw new Error('The response reached its output limit. Try a shorter request.');
-    if (!response.output?.trim()) throw new Error('The model returned no output.');
+    if (response.lengthLimited) throw new Error(uiText('The response reached its output limit. Try a shorter request.'));
+    if (!response.output?.trim()) throw new Error(uiText('The model returned no output.'));
     return response.output;
 }
 
@@ -7722,7 +7754,7 @@ async function generateTrackerKitWithAI({
 }) {
     const fallbackKit = buildTrackerFallbackKit({ agentName, description, formatText, rulesText });
     if (!fallbackKit) {
-        throw new Error('Tracker format example is missing a valid opening tag.');
+        throw new Error(uiText('Tracker format example is missing a valid opening tag.'));
     }
 
     const systemPrompt = `You build custom tracker agent kits for Neconyan's in-chat agents extension. Return strict JSON only, with no markdown fences and no explanation.
@@ -8119,7 +8151,7 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         if (!areAgentsLoaded()) throw new Error('The agent library could not be loaded. Try again.');
         if (catalogueReady) {
             if (getAgentLibraryErrors().length || hasPendingAgentRecovery()) {
-                throw new Error('The agent library needs repair before it can finish loading.');
+                throw new Error(uiText('The agent library needs repair before it can finish loading.'));
             }
             agentLibraryReady = true;
         } else {
@@ -8130,7 +8162,7 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
             }
         }
     } catch (error) {
-        setAgentSetupStatus(error.message || 'The agent library could not be prepared. Try again.', 'error');
+        setAgentSetupStatus(error.message ? shownError(error) : t`The agent library could not be prepared. Try again.`, 'error');
         console.warn('[InChatAgents] Agent library initialization failed:', error);
     } finally {
         agentLibraryLoading = false;
@@ -8222,7 +8254,7 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
             return;
         }
 
-        if (!isCurrent()) throw new Error('The trackers changed. Reopen the conversion confirmation.');
+        if (!isCurrent()) throw new Error(uiText('The trackers changed. Reopen the conversion confirmation.'));
         const changes = [];
         for (const agent of inlineTrackers) {
             if (!convertAgentExecution(agent, 'companion')) {
@@ -8365,12 +8397,12 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
                 POPUP_TYPE.CONFIRM,
             ).show(),
             ask: {
-                title: count === 1 ? t`Move this Agent to the Litterbox?` : t`Move ${count} Agents to the Litterbox?`,
+                title: count === 1 ? t`Move this Agent to the Litterbox?` : formatInterfaceCount('litterbox_move_agents', count, { translate, getCurrentLocale }),
                 lines: [t`Results they already wrote in your chats stay.`], count, gone: { kind: 'agent', count },
             },
         });
         if (move) {
-            if (!isCurrent()) throw new Error('The selected agents changed. Reopen the deletion confirmation.');
+            if (!isCurrent()) throw new Error(uiText('The selected agents changed. Reopen the deletion confirmation.'));
             if (!await deleteAgentBatch(ids, { move })) return;
             await refreshSavedAgents(ids);
             exitSelectMode();
@@ -8573,7 +8605,7 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
             POPUP_TYPE.CONFIRM,
         ).show();
         if (result !== POPUP_RESULT.AFFIRMATIVE) return;
-        if (!isCurrent()) throw new Error('The agents changed. Reopen the reset confirmation.');
+        if (!isCurrent()) throw new Error(uiText('The agents changed. Reopen the reset confirmation.'));
         const changes = [];
         for (const agent of agents) {
             const template = findTemplateForAgent(agent);

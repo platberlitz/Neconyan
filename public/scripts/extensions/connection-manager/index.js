@@ -13,7 +13,8 @@ import { SlashCommandClosure } from '../../slash-commands/SlashCommandClosure.js
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { SlashCommandScope } from '../../slash-commands/SlashCommandScope.js';
 import { cancelDebounce, collapseSpaces, getUniqueName, isFalseBoolean, isTrueBoolean, uuidv4, waitUntilCondition } from '../../utils.js';
-import { t } from '../../i18n.js';
+import { t, translate } from '../../i18n.js';
+import { formatLocaleSlots } from '../../localization-format.js';
 import { getSecretLabelById } from '../../secrets.js';
 import { beginBlankProfileProxy, chat_completion_sources, endBlankProfileProxy, maybeApplyModelSamplingProfile, oai_settings, selectBlankProfileProxy, selected_custom_endpoint_preset, syncCustomEndpointPresetSelectionBySecretId } from '../../openai.js';
 import { performFuzzySearch } from '/scripts/power-user.js';
@@ -1399,7 +1400,7 @@ async function generateStreamCallback(args, value) {
         } catch (error) {
             // If the user clicked stop, don't retry — show stopped state and return empty
             if (abortController?.signal?.aborted) {
-                display.markStopped({ label: `${generatingLabel} [Stopped]` });
+                display.markStopped({ label: formatLocaleSlots(translate('${0} [Stopped]', 'scoped.connection.stopped'), generatingLabel) });
                 return buildResultText();
             }
 

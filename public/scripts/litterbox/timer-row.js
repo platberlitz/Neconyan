@@ -1,5 +1,6 @@
-import { t } from '../i18n.js';
+import { getCurrentLocale, t, translate } from '../i18n.js';
 import { onLitterboxPolicy } from '../litterbox-policy.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
 import { button, h, setButtonPressed } from '../notebooks/dom.js';
 import { saveLitterboxTimer } from './api.js';
 import { confirmLoss } from './dialogs.js';
@@ -19,10 +20,9 @@ export function timerRow({ onSaved = null } = {}) {
         try {
             let answer = await saveLitterboxTimer(days);
             if (answer.needsConfirm) {
-                const older = answer.due === 1
-                    ? t`1 item is older than ${timerName(days)}. It will be deleted for good tomorrow.`
-                    : t`${answer.due} items are older than ${timerName(days)}. They will be deleted for good tomorrow.`;
-                if (!await confirmLoss({ title: t`Shorten the timer?`, text: older, action: t`Shorten timer`, keep: t`Keep ${timerName(current)}` })) return show(current);
+                const older = formatInterfaceCount('litterbox_older', answer.due, { translate, getCurrentLocale }, timerName(days));
+                const keep = formatLocaleSlots(translate('Keep ${0}', 'scoped.litterbox.keep_timer'), timerName(current));
+                if (!await confirmLoss({ title: t`Shorten the timer?`, text: older, action: t`Shorten timer`, keep })) return show(current);
                 answer = await saveLitterboxTimer(days, true);
             }
             // The list may take a moment. The next choice does not wait for it.
@@ -43,7 +43,7 @@ export function timerRow({ onSaved = null } = {}) {
     input.required = true;
     input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); apply(); } });
     const field = h('div', { class: 'nn-litterbox-custom', hidden: true }, input, h('span', { text: t`days` }), button(t`Set`, apply));
-    const custom = button(t`Custom`, () => {
+    const custom = button(translate('Custom', 'scoped.litterbox.custom'), () => {
         field.hidden = !field.hidden;
         custom.setAttribute('aria-expanded', String(!field.hidden));
         if (!field.hidden) input.focus();
@@ -55,7 +55,7 @@ export function timerRow({ onSaved = null } = {}) {
         for (const [value, element] of choices) setButtonPressed(element, value === days);
         const isCustom = !PRESETS.includes(days);
         setButtonPressed(custom, isCustom);
-        custom.querySelector('span').textContent = isCustom ? t`Custom (${timerName(days)})` : t`Custom`;
+        custom.querySelector('span').textContent = isCustom ? formatLocaleSlots(translate('Custom (${0})', 'scoped.litterbox.custom_timer'), timerName(days)) : translate('Custom', 'scoped.litterbox.custom');
         if (isCustom) input.value = String(days);
         field.hidden = true;
         custom.setAttribute('aria-expanded', 'false');

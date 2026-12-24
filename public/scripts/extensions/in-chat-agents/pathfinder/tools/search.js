@@ -5,6 +5,7 @@ import { getActivePathfinderCardScope } from '../runtime-scope.js';
 import { filterPathfinderBookView } from '../runtime-view.js';
 import { registerToolAction, registerToolFormatter } from '../../tool-action-registry.js';
 import { logToolCallStarted, logToolCallCompleted, logToolCallError } from '../activity-feed.js';
+import { translate } from '../host-translate.js';
 
 const COMPACT_DESCRIPTION = 'Navigate the lorebook waypoint map and retrieve relevant entries for the current scene.';
 
@@ -167,7 +168,7 @@ function findEntrySafe(entries, uid) {
 }
 
 async function searchFormatter(args) {
-    return '🔍 Pawthfinder: Searching lorebook waypoints...';
+    return translate('🔍 Pawthfinder: Searching lorebook waypoints...');
 }
 
 export function getDefinition() {

@@ -9,6 +9,7 @@ import { captureChatProfile } from './profiles.js';
 import { readRoleplaySettingsJson } from './settings-cache.js';
 import { isSettingsFileTooLarge, settingsTooLargeError } from '../settings-read-limit.js';
 import { MAX_AGENT_FALLBACK_CONNECTIONS, agentNeedsModel, isNativeCompanion, nativeAgentDefinition } from './agent-definition.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const fail = message => roleplayError('ROLEPLAY_AGENT_SOURCE_CHANGED', message, 409);
 const executionMode = value => ['single', 'sequential'].includes(value) ? value : 'parallel';
@@ -46,7 +47,7 @@ export function captureRoleplayAgentSet(lease, settings, { group = false, server
         if (!enabled && !historyAgentIds.includes(raw.id)) continue;
         const agent = nativeAgentDefinition(raw);
         const stored = readAgentRecordLocked(lease, 'agent', raw.id);
-        if (!stored || roleplayHash(stored.record) !== roleplayHash(raw)) throw fail('An enabled Agent changed.');
+        if (!stored || roleplayHash(stored.record) !== roleplayHash(raw)) throw fail(uiText('An enabled Agent changed.'));
         const file = stored.file;
         let binding = null, fallbacks = [];
         if (enabled && !isDiceRollerAgent(agent) && (agentNeedsModel(agent) || forcedIds.includes(agent.id) && agent.prompt.trim())) {
@@ -80,7 +81,7 @@ export function captureRoleplayAgentSet(lease, settings, { group = false, server
             }
         }
     }
-    if (forcedIds.some(id => !agents.some(agent => agent.id === id))) throw fail('A requested manual Agent no longer exists.');
+    if (forcedIds.some(id => !agents.some(agent => agent.id === id))) throw fail(uiText('A requested manual Agent no longer exists.'));
     if (!agents.length && !hasHistory) return empty;
     agents.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
     const excludedCompanionPromptIds = [...getExcludedCompanionPromptIds(extensions)];
@@ -141,7 +142,7 @@ export function readRoleplayAgentsLocked(lease, policy) {
     if (!settings) throw fail('The saved Agent settings are unreadable.');
     const current = captureRoleplayAgentSet(lease, settings, { group: policy.group, characterAvatars: policy.characterAvatars ?? [],
         historyAgentIds: policy.historyAgentIds ?? [], hasHistory: policy.hasHistory ?? false, forcedIds: policy.forcedIds ?? [] });
-    if (roleplayHash(current.policy) !== roleplayHash(policy)) throw fail('The accepted Agents or their model connections have changed.');
+    if (roleplayHash(current.policy) !== roleplayHash(policy)) throw fail(uiText('The accepted Agents or their model connections have changed.'));
     return current.definitions;
 }
 

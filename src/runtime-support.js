@@ -1,3 +1,6 @@
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
+import { uiText } from '../public/scripts/ui-text.js';
+
 /**
  * Neconyan runtime requirements.
  *
@@ -74,7 +77,7 @@ export function unsupportedBunMessage(version = process.versions?.bun) {
 
 export function structuredPrefillRuntimeMessage(version = process.versions?.bun) {
     if (bunVersionSupportsStructuredPrefill(version)) return null;
-    return `Structured Prefill needs Node 24 or Bun ${MINIMUM_BUN_VERSION} or later. This server is running Bun ${version}. Start Neconyan with Node 24, or install Bun ${MINIMUM_BUN_VERSION} or later, then try again. Your settings and chat were not changed.`;
+    return formatLocaleSlots(uiText('Structured Prefill needs Node 24 or Bun ${0} or later. This server is running Bun ${1}. Start Neconyan with Node 24, or install Bun ${2} or later, then try again. Your settings and chat were not changed.'), MINIMUM_BUN_VERSION, version, MINIMUM_BUN_VERSION);
 }
 
 export function assertSupportedBun(version = process.versions?.bun) {

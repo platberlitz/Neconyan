@@ -100,7 +100,7 @@ import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from '
 import { renderTemplateAsync } from './templates.js';
 import { SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
 import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
-import { t, translate, getCurrentLocale } from './i18n.js';
+import { t, translate, getCurrentLocale, localizeMessage } from './i18n.js';
 import { confirmDelete, sendDelete } from './litterbox-policy.js';
 import { formatLocaleSlots, formatLocalizedList } from './localization-format.js';
 import { uiText } from './ui-text.js';
@@ -5793,7 +5793,7 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, ca
         // Quiet requests (Agents, Companions, summaries) report failures through their caller, which can combine them.
         tryParseStreamingError(response, await response.text(), { quiet: type === 'quiet', failure: failureSource });
         recordRequestFailure({ ...failureSource, status: response.status, message: response.statusText });
-        throw new Error(`Got response status ${response.status}`);
+        throw new Error(formatLocaleSlots(uiText('Got response status ${0}'), response.status));
     }
     void noticeReasoningStepDown(readReasoningStepDownHeader(response));
     if (stream) {
@@ -7839,7 +7839,7 @@ async function getStatusOpen({ refreshCapabilities = false } = {}) {
         }
         if (responseData.error && requestedSource === chat_completion_sources.CUSTOM) {
             // Neconyan: a failed Custom probe says why instead of pretending the check was skipped.
-            const message = String(responseData.message || t`The endpoint did not return a model list.`);
+            const message = responseData.message ? localizeMessage(responseData.message) : t`The endpoint did not return a model list.`;
             setOnlineStatus(t`Connected without model list. Requests may fail.`);
             toastr.warning(message, t`Custom endpoint`, { timeOut: 10000 });
         }

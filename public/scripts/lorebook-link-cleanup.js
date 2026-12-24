@@ -13,7 +13,7 @@ import {
 } from '../script.js';
 import { selected_group } from './group-chats.js';
 import * as i18n from './i18n.js';
-import { formatInterfaceSlots } from './localization-format.js';
+import { formatInterfaceSlots, formatLocaleSlots } from './localization-format.js';
 import { clearLorebookNotice } from './lorebook-links.js';
 import { litterboxRequest } from './litterbox/api.js';
 import {
@@ -36,6 +36,7 @@ import { getCardEntryExclusions, removeBookFromExclusions, renameBookInExclusion
 
 const { t, translate } = i18n;
 const METADATA_KEY = 'world_info';
+const storyLabel = title => formatLocaleSlots(translate('the story ${0}', 'scoped.lorebook_links.story'), title);
 
 /** The chat that is open, as the chat list names it, so the sweep of closed chats leaves it to the page. */
 function isOpenChat(item) {
@@ -226,7 +227,7 @@ async function closedStorySteps(from, to, handledOpenGeneration) {
     return (await storiesLinking(from))
         .filter(story => !(isOpenStory(story.id) && getChatGeneration() === handledOpenGeneration))
         .map(story => ({
-            label: t`the story ${story.title}`,
+            label: storyLabel(story.title),
             run: async () => {
                 if (isOpenStory(story.id)) return rewriteOpenChat(from, to);
                 const { changed } = await storyRequest('lorebook', { id: story.id, from: story.lorebook, to: to ?? '' });
@@ -443,7 +444,7 @@ export async function restoreLorebookLinks(name, links) {
             for (const key of links.conversations) {
                 const settings = store.characters?.[key]?.settings;
                 if (!settings || settings.lorebook_override === name) continue;
-                if (settings.lorebook_override) taken.push(t`a Conversation`);
+                if (settings.lorebook_override) taken.push(translate('a Conversation', 'scoped.lorebook_links.conversation'));
                 else {
                     settings.lorebook_override = name;
                     changed = true;
@@ -451,19 +452,19 @@ export async function restoreLorebookLinks(name, links) {
             }
             if (changed && !await flushConversationStore()) throw new Error(t`The Conversation settings could not be saved.`);
         } },
-        ...(links.chats ?? []).map(item => ({ label: t`chat ${item.file_id}`, run: async () => {
+        ...(links.chats ?? []).map(item => ({ label: formatLocaleSlots(translate('chat ${0}', 'scoped.lorebook_links.chat'), item.file_id), run: async () => {
             const plan = header => {
-                if (header[METADATA_KEY] && header[METADATA_KEY] !== name) taken.push(t`the chat ${item.file_id}`);
+                if (header[METADATA_KEY] && header[METADATA_KEY] !== name) taken.push(formatLocaleSlots(translate('the chat ${0}', 'scoped.lorebook_links.the_chat'), item.file_id));
                 return { changed: !header[METADATA_KEY], value: name };
             };
             if (!isOpenChat(item)) return linkClosedChat(item, plan);
             if (!plan(chat_metadata).changed) return;
             await linkOpenChat(name);
         } })),
-        ...(links.stories ?? []).map(({ id, title }) => ({ label: t`the story ${title}`, run: async () => {
+        ...(links.stories ?? []).map(({ id, title }) => ({ label: storyLabel(title), run: async () => {
             const open = isOpenStory(id);
             const current = open ? chat_metadata[METADATA_KEY] : await linkClosedStory(id, name);
-            if (current && current !== name) taken.push(t`the story ${title}`);
+            if (current && current !== name) taken.push(storyLabel(title));
             else if (open && !current) await linkOpenChat(name);
         } })),
     ];

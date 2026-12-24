@@ -18,6 +18,8 @@ import { resolveQueuedPixaiMediaIds } from './quick-image-gen-pixai-edit.js';
 import { buildKieImageRequestFromSettings, createKieTask, getKieReferenceLimit, KIE_CREATE_URL, pollKieTask,
     uploadKieReference } from '../../public/scripts/extensions/quick-image-gen/lib/kie.js';
 import { prepareQuickImageReference } from './quick-image-gen-reference.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const fail = (message, code = 'QIG_PROVIDER_ERROR') => Object.assign(new Error(message), { status: 409, code });
 const endpoint = Object.freeze({
@@ -100,7 +102,7 @@ export function buildQueuedImageRequest(provider, settings, prompt, negative) {
 
 function providerKey(provider, settings) {
     const value = settings[KEY_FIELDS[provider]];
-    if (typeof value !== 'string' || !value.trim()) throw fail('The saved image provider key is unavailable.', 'QIG_MISSING_KEY');
+    if (typeof value !== 'string' || !value.trim()) throw fail(uiText('The saved image provider key is unavailable.'), 'QIG_MISSING_KEY');
     return value.trim();
 }
 
@@ -120,7 +122,7 @@ async function json(response) {
 }
 
 function checkResponse(response, action) {
-    if (!response.ok) throw fail(`The queued provider ${action} failed with HTTP ${response.status}.`);
+    if (!response.ok) throw fail(formatLocaleSlots(uiText('The queued provider ${0} failed with HTTP ${1}.'), action, response.status));
 }
 
 /** The submit receipt is separate from subsequent read-only polling. */
@@ -185,7 +187,7 @@ export async function generateQueuedImageJob(context, { effectId, input, setting
             const result = await json(response);
             const id = result?.id;
             if (typeof id !== 'string' || !id.trim() || id.length > 256 || /[\r\n]/.test(id)) {
-                throw fail('The queued provider did not return an image request ID.');
+                throw fail(uiText('The queued provider did not return an image request ID.'));
             }
             return { id, sourceHash };
         });
@@ -220,11 +222,11 @@ export async function generateQueuedImageJob(context, { effectId, input, setting
                 // Await the image body before finally removes timeout and cancellation protection.
                 if (provider === 'replicate') {
                     const source = extractProviderImageSource({ output: result.output });
-                    if (!source) throw fail('Replicate completed without an image.', 'QIG_BAD_IMAGE');
+                    if (!source) throw fail(uiText('Replicate completed without an image.'), 'QIG_BAD_IMAGE');
                     return await materializeSource(source, fetchImpl, deadline.signal, provider, key);
                 }
                 const url = getCivitaiWorkflowImageUrls(result)[0];
-                if (!url) throw fail('CivitAI completed without an image.', 'QIG_BAD_IMAGE');
+                if (!url) throw fail(uiText('CivitAI completed without an image.'), 'QIG_BAD_IMAGE');
                 const output = await fetchCivitaiOutput(url, key, { fetchImpl, signal: deadline.signal });
                 checkResponse(output, 'download');
                 return await imageFromResponse(output);

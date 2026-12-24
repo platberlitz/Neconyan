@@ -1,5 +1,7 @@
 import { normalizeCustomBackendConfig } from '../../public/scripts/extensions/quick-image-gen/lib/custom-backend.js';
 import { assertProxyImageConfigured } from './quick-image-gen-proxy-endpoint.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 // Quick Image Gen configuration rules with no server state behind them, so any
 // caller (the executor, Boxes & Kitties art before the executor loads) asks the
@@ -28,7 +30,7 @@ const fail = quickImageGenFailure;
 
 export function requireQuickImageGenKey(value, label) {
     const key = String(value || '').trim();
-    if (!key) throw fail(`${label} is not configured in Quick Image Gen.`, { code: 'QIG_MISSING_KEY' });
+    if (!key) throw fail(formatLocaleSlots(uiText('${0} is not configured in Quick Image Gen.'), label), { code: 'QIG_MISSING_KEY' });
     return key;
 }
 const requireKey = requireQuickImageGenKey;
@@ -58,7 +60,7 @@ const comfyInvalid = (message, code = 'QIG_COMFY_INVALID') => Object.assign(new 
 export function comfyImageBaseUrl(settings) {
     const value = String(settings.localUrl || '').trim().replace(/\/+$/, '');
     let parsed;
-    try { parsed = new URL(value); } catch { throw comfyInvalid('A saved ComfyUI address is required.'); }
+    try { parsed = new URL(value); } catch { throw comfyInvalid(uiText('A saved ComfyUI address is required.')); }
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.hash || parsed.search) {
         throw comfyInvalid('The saved ComfyUI address is invalid.');
     }
@@ -82,8 +84,8 @@ export function assertQuickImageGenConfigured(settings) {
     const provider = String(settings?.provider || '').trim();
     if (!DIRECT_IMAGE_PROVIDERS.includes(provider) && !QUEUED_IMAGE_PROVIDERS.includes(provider)) {
         throw fail(provider
-            ? `Quick Image Gen provider '${provider}' has no server-side implementation yet.`
-            : 'No Quick Image Gen provider is configured for this account.',
+            ? formatLocaleSlots(uiText('Quick Image Gen provider \'${0}\' has no server-side implementation yet.'), provider)
+            : uiText('No Quick Image Gen provider is configured for this account.'),
         { status: 409, code: 'QIG_PROVIDER_UNSUPPORTED' });
     }
     switch (provider) {

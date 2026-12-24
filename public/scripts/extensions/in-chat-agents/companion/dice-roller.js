@@ -290,10 +290,10 @@ function buildWidget() {
     const rollButton = el('button', {
         type: 'button',
         className: 'neco-dice-roll',
-        'aria-label': 'Roll the dice',
-        title: 'Roll the dice',
+        'aria-label': translate('Roll the dice'),
+        title: translate('Roll the dice'),
     }, [burst, tray]);
-    const outcome = el('div', { className: 'neco-dice-outcome', text: 'Tap the dice to roll' });
+    const outcome = el('div', { className: 'neco-dice-outcome', text: translate('Tap the dice to roll') });
     const breakdown = el('div', { className: 'neco-dice-breakdown', 'data-i18n-ignore': true });
     const result = el('div', { className: 'neco-dice-result', 'aria-live': 'polite' }, [outcome, breakdown]);
     const stage = el('div', { className: 'neco-dice-stage' }, [rollButton, result]);
@@ -302,11 +302,11 @@ function buildWidget() {
         type: 'text',
         className: 'text_pole neco-dice-action',
         maxlength: '120',
-        placeholder: 'Pick the lock, charm the guard...',
+        placeholder: translate('Pick the lock, charm the guard...'),
         autocomplete: 'off',
     });
     const actionField = el('label', { className: 'neco-dice-field' }, [
-        el('span', { className: 'neco-dice-label', text: 'What are you attempting?' }),
+        el('span', { className: 'neco-dice-label', text: translate('What are you attempting?') }),
         actionInput,
     ]);
 
@@ -315,22 +315,22 @@ function buildWidget() {
         type: 'number',
         className: 'text_pole neco-dice-target-input',
         inputmode: 'numeric',
-        'aria-label': 'Target number',
-        title: 'Target number',
+        'aria-label': translate('Target number'),
+        title: translate('Target number'),
     });
 
     const addButton = el('button', {
         type: 'button',
         className: 'menu_button neco-dice-add',
-        title: 'Put the result in the message box so you can add to it',
+        title: translate('Put the result in the message box so you can add to it'),
         disabled: true,
-    }, [el('i', { className: 'fa-solid fa-pen', 'aria-hidden': 'true' }), el('span', { text: 'Add to message' })]);
+    }, [el('i', { className: 'fa-solid fa-pen', 'aria-hidden': 'true' }), el('span', { text: translate('Add to message') })]);
     const sendButton = el('button', {
         type: 'button',
         className: 'menu_button menu_button_primary neco-dice-send',
-        title: 'Send the result to the story now',
+        title: translate('Send the result to the story now'),
         disabled: true,
-    }, [el('i', { className: 'fa-solid fa-paper-plane', 'aria-hidden': 'true' }), el('span', { text: 'Send' })]);
+    }, [el('i', { className: 'fa-solid fa-paper-plane', 'aria-hidden': 'true' }), el('span', { text: translate('Send') })]);
     const actions = el('div', { className: 'neco-dice-actions' }, [addButton, sendButton]);
 
     const renderTray = (sides = settings.sides, count = settings.count) => {
@@ -366,7 +366,7 @@ function buildWidget() {
         state.result = null;
         matchTray(settings);
         root.dataset.outcome = '';
-        outcome.textContent = 'Tap the dice to roll';
+        outcome.textContent = translate('Tap the dice to roll');
         breakdown.textContent = '';
         sendButton.disabled = true;
         addButton.disabled = true;
@@ -416,7 +416,7 @@ function buildWidget() {
         el('span', { className: 'neco-dice-label', 'data-i18n-ignore': true, text: translate('Difficulty', 'scoped.dice.difficulty', { fallbackKey: 'Difficulty' }) }),
         createSegmented(translate('Difficulty', 'scoped.dice.difficulty', { fallbackKey: 'Difficulty' }), 'difficulty', [
             ...DIFFICULTIES.map(item => ({ value: item.id, label: DIFFICULTY_LABELS[item.id]() })),
-            { value: 'custom', label: translate('Custom', 'scoped.dice.custom', { fallbackKey: 'Custom' }), title: 'Set your own target number' },
+            { value: 'custom', label: translate('Custom', 'scoped.dice.custom', { fallbackKey: 'Custom' }), title: translate('Set your own target number') },
         ], settings.difficulty, value => {
             if (value === 'custom' && settings.difficulty !== 'custom') {
                 settings.customTarget = resolveTarget(settings);
@@ -432,7 +432,7 @@ function buildWidget() {
         createSegmented(translate('Luck', 'scoped.dice.luck', { fallbackKey: 'Luck' }), 'mode', Object.values(ROLL_MODES).map(mode => ({
             value: mode,
             label: MODE_LABELS[mode](),
-            title: mode === ROLL_MODES.ADVANTAGE ? 'Roll twice and keep the higher total' : mode === ROLL_MODES.DISADVANTAGE ? 'Roll twice and keep the lower total' : 'Roll once',
+            title: mode === ROLL_MODES.ADVANTAGE ? translate('Roll twice and keep the higher total') : mode === ROLL_MODES.DISADVANTAGE ? translate('Roll twice and keep the lower total') : translate('Roll once'),
         })), settings.mode, value => {
             settings.mode = normaliseMode(value);
             onSettingsChange();
@@ -440,12 +440,12 @@ function buildWidget() {
     ]);
 
     const options = el('details', { className: 'neco-dice-options' }, [
-        el('summary', { text: 'Roll options' }),
-        createCheckbox('criticals', 'Critical rolls', 'All dice on their highest face is a critical success; all ones is a critical failure'),
-        createCheckbox('partials', 'Partial successes', 'Just missing the target still succeeds, with a cost'),
-        createCheckbox('rollOnOpen', 'Roll when the Companion panel opens', 'Roll straight away the first time the dice appear in a panel or window'),
-        createCheckbox('autoRoll', 'Auto roll', 'Roll fresh dice by themselves after every reply, so a roll is always waiting for your next message'),
-        createCheckbox('autoSend', 'Auto send', 'Put the waiting roll after each message you send, without adding it to the message box'),
+        el('summary', { text: translate('Roll options') }),
+        createCheckbox('criticals', translate('Critical rolls'), translate('All dice on their highest face is a critical success; all ones is a critical failure')),
+        createCheckbox('partials', translate('Partial successes'), translate('Just missing the target still succeeds, with a cost')),
+        createCheckbox('rollOnOpen', translate('Roll when the Companion panel opens'), translate('Roll straight away the first time the dice appear in a panel or window')),
+        createCheckbox('autoRoll', translate('Auto roll'), translate('Roll fresh dice by themselves after every reply, so a roll is always waiting for your next message')),
+        createCheckbox('autoSend', translate('Auto send'), translate('Put the waiting roll after each message you send, without adding it to the message box')),
     ]);
 
     const controls = el('div', { className: 'neco-dice-controls' }, [
@@ -528,7 +528,7 @@ function buildWidget() {
         root.classList.remove('is-rolling');
         void root.offsetWidth;
         root.classList.add('is-rolling');
-        outcome.textContent = 'Rolling...';
+        outcome.textContent = translate('Rolling...');
         breakdown.textContent = '';
         sendButton.disabled = true;
         addButton.disabled = true;
@@ -620,7 +620,7 @@ function buildWidget() {
             renderTray();
             root.classList.remove('is-rolling');
             root.dataset.outcome = '';
-            outcome.textContent = 'Tap the dice to roll';
+            outcome.textContent = translate('Tap the dice to roll');
             breakdown.textContent = '';
             actionInput.value = '';
             sendButton.disabled = true;
@@ -641,13 +641,13 @@ function buildWidget() {
             rollButton.disabled = !globallyEnabled || !enabledForScope;
             if (!globallyEnabled) {
                 status.hidden = false;
-                status.textContent = 'Agents are off. Turn them on in Agents to roll for a reply.';
+                status.textContent = translate('Agents are off. Turn them on in Agents to roll for a reply.');
             } else if (!enabledForScope) {
                 status.hidden = false;
-                status.textContent = 'This companion is off.';
+                status.textContent = translate('This companion is off.');
             } else if (hidden) {
                 status.hidden = false;
-                status.textContent = 'This companion is hidden, so the next reply will not see the roll.';
+                status.textContent = translate('This companion is hidden, so the next reply will not see the roll.');
             } else {
                 status.hidden = true;
                 status.textContent = '';
@@ -798,7 +798,7 @@ function handleLocalRun(agentId, messageIndex = -1) {
     widget.syncAvailability(agent);
     const rolled = widget.roll();
     if (rolled && !widget.root.isConnected) {
-        globalThis.toastr?.info?.(formatLocaleSlots(translate('Rolled ${0} vs ${1}. ${2}', 'scoped.dice.run_result', { fallbackKey: 'Rolled ${0} vs ${1}. ${2}' }), rolled.total, rolled.target, translate(getDiceRunHint(getCompanionConfig(agent).displayMode))));
+        globalThis.toastr?.info?.(formatLocaleSlots(translate('Rolled ${0} vs ${1}. ${2}', 'scoped.dice.run_result', { fallbackKey: 'Rolled ${0} vs ${1}. ${2}' }), rolled.total, rolled.target, getDiceRunHint(getCompanionConfig(agent).displayMode, translate)));
     }
     return { agentId, messageIndex, changed: false, local: true, result: null };
 }

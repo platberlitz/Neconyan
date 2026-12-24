@@ -7,7 +7,8 @@ import { createThumbnail, flashHighlight, getBase64Async, stringFormat, debounce
 import { debounce_timeout } from './constants.js';
 import { getCurrentLocale, t, translate } from './i18n.js';
 import { confirmDelete, sendDelete } from './litterbox-policy.js';
-import { formatInterfaceSlots } from './localization-format.js';
+import { formatInterfaceCount, formatInterfaceSlots, formatLocaleSlots } from './localization-format.js';
+import { uiText } from './ui-text.js';
 import { callGenericPopup, Popup, POPUP_TYPE } from './popup.js';
 import { groups, selected_group } from './group-chats.js';
 import { humanizedDateTime } from './RossAscends-mods.js';
@@ -727,7 +728,7 @@ async function onDeleteSelectedBackgrounds() {
     if (!files.length) return;
     const move = await confirmDelete({
         today: () => Popup.show.confirm(t`Delete selected backgrounds?`, t`This removes the selected files from your background library.`),
-        ask: { title: files.length === 1 ? t`Move this background to the Litterbox?` : t`Move ${files.length} backgrounds to the Litterbox?`, count: files.length, gone: { kind: 'background', count: files.length } },
+        ask: { title: files.length === 1 ? t`Move this background to the Litterbox?` : formatInterfaceCount('litterbox_move_backgrounds', files.length, { translate, getCurrentLocale }), count: files.length, gone: { kind: 'background', count: files.length } },
     });
     if (!move) return;
     const button = $('#bg_group_delete_button').prop('disabled', true);
@@ -754,7 +755,7 @@ async function onRestoreDefaultBackgrounds() {
             headers: getRequestHeaders(),
             body: JSON.stringify({}),
         });
-        if (!response.ok) throw new Error(`Restore failed (${response.status})`);
+        if (!response.ok) throw new Error(formatLocaleSlots(uiText('Restore failed (${0})'), response.status));
         const { restored, failed } = await response.json();
         for (const file of restored) {
             try {
@@ -1243,7 +1244,7 @@ async function updateFolderAssignments(bgFiles, folderId, isRemove) {
     });
 
     if (!response.ok) {
-        throw new Error(`Folder ${isRemove ? 'unassign' : 'assign'} failed: ${response.status}`);
+        throw new Error(formatLocaleSlots(isRemove ? uiText('Folder unassign failed: ${0}') : uiText('Folder assign failed: ${0}'), response.status));
     }
 
     for (const bgFile of bgFiles) {
@@ -1676,7 +1677,7 @@ async function delBackground(bg, move = null) {
             ...extra,
         }),
     }));
-    if (!response.ok) throw new Error(`Delete failed (${response.status})`);
+    if (!response.ok) throw new Error(formatLocaleSlots(uiText('Delete failed (${0})'), response.status));
     try {
         await clearBackgroundThumbnail(bg);
     } catch (error) {

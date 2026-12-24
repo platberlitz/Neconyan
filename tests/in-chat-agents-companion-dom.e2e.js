@@ -30,6 +30,8 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 1280, height: 900 
                 Object.assign(window, await load(viewSource));
                 window.css = await load(cssSource);
                 window.isExternalMediaAllowed = () => false;
+                window.translate = text => text;
+                window.formatLocaleSlots = (text, ...values) => text.replace(/\$\{(\d+)\}/g, (match, index) => values[index] ?? match);
             }, { viewSource: read(`${companionPath}view-state.js`), cssSource: read('../node_modules/@adobe/css-tools/dist/esm/adobe-css-tools.mjs') });
             await page.addScriptTag({ content: [
                 declarations('../public/scripts/utils.js', ['escapeHtml']),

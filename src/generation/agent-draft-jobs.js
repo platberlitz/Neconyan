@@ -13,6 +13,7 @@ import { readRoleplayAgentsLocked } from './roleplay-agents-source.js';
 import { prepareRoleplayAgentContributions, runRoleplayAgentPostprocessing } from './roleplay-agent-processing.js';
 import { admitNativeMediaJob, withNativeMediaReceipt, finishNativeMediaJob, ensureNativeMediaDirectory,
     mediaDirectoryEvidence, publishNativeMediaFile } from './media-jobs.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const fail = message => roleplayError('ROLEPLAY_AGENT_DRAFT_INVALID', message, 409);
 
@@ -39,7 +40,7 @@ export function captureAgentDraftRequest(base, account, source, { avatar, agentI
     const records = withRoleplayAccount(base, account, lease => assertRoleplaySourceLocked(lease, source).records);
     const request = { ...captured, worldInfo, macros: savedRoleplayMacroSnapshot(worldInfo, records),
         agent: { id: agentId, draft, draftId, revision, sourceTextHash: roleplayHash(draft) } };
-    if (Buffer.byteLength(JSON.stringify(request)) > 2 * 1024 * 1024) throw fail('The Agent draft context exceeds its saved limit.');
+    if (Buffer.byteLength(JSON.stringify(request)) > 2 * 1024 * 1024) throw fail(uiText('The Agent draft context exceeds its saved limit.'));
     return request;
 }
 
@@ -64,7 +65,7 @@ export async function runAgentDraftJob(context, { generate, beforePublication } 
         const settings = readAccountSettingsFile(directories);
         let value;
         try { value = JSON.parse(settings.bytes.toString('utf8')); } catch { throw fail('The saved draft settings are unavailable.'); }
-        if (roleplaySettingsHash(value) !== request.worldInfo.settingsHash) throw fail('The saved draft settings changed.');
+        if (roleplaySettingsHash(value) !== request.worldInfo.settingsHash) throw fail(uiText('The saved draft settings changed.'));
         readRoleplayAgentsLocked(lease, request.worldInfo.agents);
         return saved;
     };

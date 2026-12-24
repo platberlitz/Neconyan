@@ -13,7 +13,7 @@ import { loadStylesheetAsync } from '../../dynamic-styles.js';
 import { eventSource, event_types } from '../../events.js';
 import { getCurrentLocale, t, translate } from '../../i18n.js';
 import { formatLocaleSlots, formatLocalizedList } from '../../localization-format.js';
-import { describeGameMove, gameResultCaption, gameStatusCaption } from './captions.js';
+import { describeGameMove, gameResultCaption, gameStatusCaption, shownGameName } from './captions.js';
 import { clear, h } from '../../notebooks/dom.js';
 import { accountStorage } from '../../util/AccountStorage.js';
 import { SAFE_TOAST_OPTIONS } from '../constants.js';
@@ -435,7 +435,7 @@ function renderPicker() {
         const rules = getGameRules(app.record.id);
         if (rules) {
             host.append(h('div', { class: 'neco-games-resume' },
-                h('p', { class: 'neco-games-resume-title' }, h('i', { class: `fa-solid ${rules.icon}`, 'aria-hidden': 'true' }), h('span', { text: t`${rules.name} in progress` })),
+                h('p', { class: 'neco-games-resume-title' }, h('i', { class: `fa-solid ${rules.icon}`, 'aria-hidden': 'true' }), h('span', { text: t`${shownGameName(rules, translate)} in progress` })),
                 h('div', { class: 'neco-games-resume-actions' },
                     h('button', {
                         type: 'button',
@@ -464,7 +464,7 @@ function renderPicker() {
         },
         h('span', { class: 'neco-games-card-icon' }, h('i', { class: `fa-solid ${rules.icon}`, 'aria-hidden': 'true' })),
         h('span', { class: 'neco-games-card-text' },
-            h('span', { class: 'neco-games-card-name', text: rules.name, 'data-i18n-ignore': '' }),
+            h('span', { class: 'neco-games-card-name', text: shownGameName(rules, translate), 'data-i18n-ignore': '' }),
             h('span', { class: 'neco-games-card-blurb', text: rules.blurb })),
         h('span', {
             class: 'neco-games-card-kind',
@@ -529,7 +529,7 @@ function renderGame() {
     const playing = !status.over;
 
     app.el.icon.className = `fa-solid ${rules.icon}`;
-    app.el.name.textContent = rules.name;
+    app.el.name.textContent = shownGameName(rules, translate);
     app.el.meta.textContent = metaText();
     app.el.status.textContent = gameStatusCaption(rules, state, status, translate, getCurrentLocale());
     app.el.status.dataset.turn = status.over ? 'over' : (app.busy || turn === 'pal' ? 'pal' : 'you');
@@ -671,9 +671,10 @@ function endGame() {
 
 function noteStart(rules) {
     const owner = palLabel();
+    const name = shownGameName(rules, translate);
     const line = rules.kind === 'versus'
-        ? t`Started a game of ${rules.name} with ${owner}.`
-        : t`Started a ${rules.name} puzzle.`;
+        ? t`Started a game of ${name} with ${owner}.`
+        : t`Started a ${name} puzzle.`;
     noteTimeline(line);
 }
 

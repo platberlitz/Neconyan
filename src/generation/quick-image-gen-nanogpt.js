@@ -6,6 +6,7 @@ import { buildNanoGptReferenceFields, getNanoGptEffectiveResolution, getNanoGptM
     getNanoGptReferenceConstraints } from '../../public/scripts/extensions/quick-image-gen/lib/provider-capabilities.js';
 import { readResponseText } from '../../public/scripts/extensions/quick-image-gen/lib/security.js';
 import { prepareQuickImageReference } from './quick-image-gen-reference.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const invalid = message => Object.assign(new Error(message), { status: 409, code: 'QIG_INVALID_INPUT' });
@@ -64,7 +65,7 @@ export async function prepareNanoGptPayload(context, { effectId, settings, finge
     if (capabilities.seed) body.seed = settings.seed;
     const references = settings.nanogptRefImages || [];
     if (!Array.isArray(references) || references.length > constraints.maxImages
-        || references.length && !capabilities.referenceImages) throw invalid('The saved NanoGPT model cannot use these reference images.');
+        || references.length && !capabilities.referenceImages) throw invalid(uiText('The saved NanoGPT model cannot use these reference images.'));
     const materialized = [];
     for (const [index, reference] of references.entries()) {
         const maxEncoded = constraints.maxBytes
@@ -76,13 +77,13 @@ export async function prepareNanoGptPayload(context, { effectId, settings, finge
                 maxBytes: Math.floor((maxEncoded - 128) * 3 / 4) });
         } catch (error) { if (error.code === 'QIG_INVALID_REFERENCE') throw invalid(error.message); throw error; }
         const dataUrl = `data:${result.format.mime};base64,${result.bytes.toString('base64')}`;
-        if (Buffer.byteLength(dataUrl) > maxEncoded) throw invalid('A NanoGPT reference exceeds its model input limit.');
+        if (Buffer.byteLength(dataUrl) > maxEncoded) throw invalid(uiText('A NanoGPT reference exceeds its model input limit.'));
         const mime = dataUrl.match(/^data:([^;,]+);base64,/i)?.[1]?.toLowerCase();
-        if (constraints.mimeTypes.length && !constraints.mimeTypes.includes(mime)) throw invalid('A NanoGPT reference format is not accepted by this model.');
+        if (constraints.mimeTypes.length && !constraints.mimeTypes.includes(mime)) throw invalid(uiText('A NanoGPT reference format is not accepted by this model.'));
         materialized.push(dataUrl);
     }
     Object.assign(body, buildNanoGptReferenceFields(materialized, settings.nanogptStrength, metadata));
-    if (Buffer.byteLength(JSON.stringify(body)) > MAX_BODY_BYTES) throw invalid('The NanoGPT request exceeds the 4 MiB input limit.');
+    if (Buffer.byteLength(JSON.stringify(body)) > MAX_BODY_BYTES) throw invalid(uiText('The NanoGPT request exceeds the 4 MiB input limit.'));
     // Saved settings can change while reference URLs are read. No paid work has happened yet.
     if (roleplayHash(readSettings()) !== fingerprint) throw invalid('The accepted NanoGPT settings changed before dispatch.');
     const data = { inputHash, body };

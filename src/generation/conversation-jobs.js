@@ -49,7 +49,7 @@ const defaultSleep = (ms, signal) => new Promise((resolve, reject) => {
 /** Validate composer-supplied user messages. Only display fields survive; nothing routing-related is accepted. */
 function normalizeInputMessages(raw) {
     if (!Array.isArray(raw) || raw.length === 0) fail('A Conversation send needs at least one message.', 400);
-    if (raw.length > MAX_INPUT_MESSAGES) fail('Too many Conversation messages were submitted at once.', 413);
+    if (raw.length > MAX_INPUT_MESSAGES) fail(uiText('Too many Conversation messages were submitted at once.'), 413);
     const messages = [];
     let total = 0;
     for (const item of raw) {
@@ -182,7 +182,7 @@ function validateManualOptions(options) {
             }
         } else fail('The generation content is invalid.', 400);
     }
-    if (texts.some(text => Buffer.byteLength(text) > MAX_INPUT_MESSAGE_BYTES) || texts.reduce((sum, text) => sum + Buffer.byteLength(text), 0) > MAX_INPUT_TOTAL_BYTES) fail('The generation text is too large.', 413);
+    if (texts.some(text => Buffer.byteLength(text) > MAX_INPUT_MESSAGE_BYTES) || texts.reduce((sum, text) => sum + Buffer.byteLength(text), 0) > MAX_INPUT_TOTAL_BYTES) fail(uiText('The generation text is too large.'), 413);
     return options;
 }
 
@@ -228,7 +228,7 @@ function resolveExplicitSpeaker(current, target, replyTarget) {
     const speaker = message.role === 'partner'
         ? String(message.extra?.partner_avatar || '').trim()
         : String(target.avatar || '').trim();
-    if (!speaker) fail('The reply target no longer names a speaker.', 409);
+    if (!speaker) fail(uiText('The reply target no longer names a speaker.'), 409);
     if (!target.groupId) {
         if (speaker === target.avatar) return speaker;
         // A solo thread has no membership list, but a partner who has already
@@ -311,7 +311,7 @@ async function prepareConversationSubmission(request, job, { mode, messages, dir
 function verifyAcceptedBranch(request, job, target) {
     const createdAt = job.target?.createdAt ?? readArtifact(request.user.directories, job.id, 'request')?.target?.createdAt ?? job.intent?.anchors?.branchCreatedAt;
     if (createdAt === undefined || createdAt === null || createdAt === '' || String(target.createdAt) !== String(createdAt)) {
-        fail('The original Conversation branch cannot be verified. Already saved messages have been kept.');
+        fail(uiText('The original Conversation branch cannot be verified. Already saved messages have been kept.'));
     }
 }
 
@@ -354,7 +354,7 @@ async function repairBatchMembers(request, job) {
         const messages = Array.isArray(member?.messages) ? member.messages : null;
         if (messages?.length && member.userMessageIds?.length === messages.length) continue;
         if (!member?.key || !messages?.length || !member.anchors) {
-            fail('A submitted Conversation message could not be verified. Already saved messages have been kept.', 409);
+            fail(uiText('A submitted Conversation message could not be verified. Already saved messages have been kept.'), 409);
         }
         const appended = await appendSubmissionMessages(request, job, messages, member.key, member.anchors);
         updateJob(request.user.directories, job.id, current => ({ coalesce: { ...current.coalesce,
@@ -540,7 +540,7 @@ export async function acceptConversationSubmission(request, body = {}) {
         // A send's user messages must all be saved before it is acknowledged;
         // a reply submits no messages, so it has nothing further to wait for.
         if (existing.job.intent?.mode === 'send') {
-            if (!Array.isArray(recordedIds) || recordedIds.length !== messages.length) fail('This submission finished before all its messages could be saved. Already saved messages have been kept.');
+            if (!Array.isArray(recordedIds) || recordedIds.length !== messages.length) fail(uiText('This submission finished before all its messages could be saved. Already saved messages have been kept.'));
             return { job: existing.job, created: false, inputDurable: true, userMessageIds: recordedIds };
         }
         return {
@@ -557,7 +557,7 @@ export async function acceptConversationSubmission(request, body = {}) {
     const bindings = await captureConversationParticipantBindings(request, current, target, { explicitSpeaker, acknowledgement: bindingRequest?.acknowledgement,
         includeChimes: mode === 'send',
         proposedMessages: messages, directive: intent.directive });
-    if (bindingRequest && hash(normalizeBindingRequest({ participants: bindings, acknowledgement: bindingRequest.acknowledgement })) !== hash(bindingRequest)) fail('The saved participant connections changed. Check the connection and try again.', 409);
+    if (bindingRequest && hash(normalizeBindingRequest({ participants: bindings, acknowledgement: bindingRequest.acknowledgement })) !== hash(bindingRequest)) fail(uiText('The saved participant connections changed. Check the connection and try again.'), 409);
     // The independently recaptured fingerprint pins the key, model and routing controls.
     // Project the supplied record against those controls again before coalescing.
     for (const [avatar, metadata] of samplerRequests) {
@@ -642,7 +642,7 @@ async function assertAutomaticOccurrenceEnabled(request, target, automation, pla
     if (!isConversationOccurrenceEnabled({ kind: automation.kind, roleplaySource: automation.roleplaySource, settings, store: current.store,
         branch: current.branch, target, plan, patch: automation.patch, partners: partners.filter(partner => eligible.has(partner.avatar)),
         reminderId: automation.patch?.reminder?.id || plan?.[0]?.extra?.reminder_id })) {
-        fail('This automatic Conversation behaviour is no longer enabled.');
+        fail(uiText('This automatic Conversation behaviour is no longer enabled.'));
     }
     return current;
 }
@@ -653,7 +653,7 @@ export async function retryConversationRoot(request, job) {
     if (job.owner !== request.user.profile.handle || job.type !== 'conversation.reply'
         || job.children?.length || !['failed', 'interrupted'].includes(job.state)) fail('This Conversation preparation cannot be retried.');
     if (readArtifact(directories, job.id, 'request') !== undefined) fail('This Conversation already has a saved request.');
-    if (job.intent?.mode === 'send' && job.inputDurable !== true) fail('Resubmit the original message to finish saving it before requesting a reply.');
+    if (job.intent?.mode === 'send' && job.inputDurable !== true) fail(uiText('Resubmit the original message to finish saving it before requesting a reply.'));
     const target = await prepareConversationTarget(request, job.intent.target);
     verifyAcceptedBranch(request, job, target);
     const current = readConversationTarget(request, target);
@@ -664,10 +664,10 @@ export async function retryConversationRoot(request, job) {
         });
         await assertAutomaticOccurrenceEnabled(request, target, job.intent.automation, job.intent.plan);
     } else if (!bindings || !Object.keys(bindings).length) {
-        fail('The original Conversation reply connections could not be verified.');
+        fail(uiText('The original Conversation reply connections could not be verified.'));
     }
     const latest = getJob(directories, job.id);
-    if (!latest || !['failed', 'interrupted'].includes(latest.state) || latest.cancellation?.requested) fail('This Conversation can no longer be retried.');
+    if (!latest || !['failed', 'interrupted'].includes(latest.state) || latest.cancellation?.requested) fail(uiText('This Conversation can no longer be retried.'));
     const retried = updateJob(directories, job.id, {
         state: 'waiting', stage: 'preparing', error: null, result: null, finishedAt: null, dismissed: false, dismissedReason: undefined,
         recoverability: 'resumable', credentialRef: Object.values(bindings)[0],

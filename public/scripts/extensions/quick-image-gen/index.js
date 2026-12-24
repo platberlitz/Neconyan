@@ -301,6 +301,7 @@ import * as i18n from "../../i18n.js";
 import { formatInterfaceCount, formatInterfaceSlots, formatLocaleSlots } from "../../localization-format.js";
 import { shownError } from "../../shown-error.js";
 import { uiText } from "../../ui-text.js";
+import { SCOPED_CAPTIONS, shownStyleName } from "./captions.js";
 import { providerError } from "./lib/provider-error.js";
 import { bindImageInputRefreshEvents, bindImageInputRefreshPage } from "./lib/image-input-refresh.js";
 import { loadStylesheetAsync } from "../../dynamic-styles.js";
@@ -1071,7 +1072,7 @@ function collectQigStatus(s = getSettings()) {
     const items = [];
     const warnings = [];
     if (!s) return { items, warnings };
-    const providerName = PROVIDERS[s.provider]?.name || s.provider || "No provider";
+    const providerName = PROVIDERS[s.provider]?.name || s.provider || translate("No provider", "scoped.qig.no_provider");
     items.push(providerName);
     const model = s.provider === "pixai"
         ? (getPixaiModelName(s.pixaiModel) || getProviderModelId(s))
@@ -8520,7 +8521,7 @@ async function genCivitAI(prompt, negative, s, signal) {
                 };
             }
             if (["failed", "expired", "canceled", "cancelled"].includes(status)) {
-                const detail = extractCivitaiFailureReason(workflow) || extractProviderErrorMessage(workflow) || "No failure detail";
+                const detail = extractCivitaiFailureReason(workflow) || extractProviderErrorMessage(workflow) || translate("No failure detail", "scoped.qig.no_failure_detail");
                 if (status === "failed") throw new Error(formatLocaleSlots(uiText('CivitAI workflow failed: ${0}'), detail));
                 if (status === "expired") throw new Error(formatLocaleSlots(uiText('CivitAI workflow expired: ${0}'), detail));
                 throw new Error(`CivitAI workflow ${status}: ${detail}`);
@@ -12781,7 +12782,7 @@ function displayBatchResults(results, returnFocusElement = null) {
             currentIndex = index;
             activateRegenerationReferenceResult(entries[index]);
             img.src = entries[index].url;
-            img.alt = `Generated image ${index + 1} of ${entries.length}`;
+            img.alt = t`Generated image ${index + 1} of ${entries.length}`;
             syncPromptEditor(entries[index]);
             document.getElementById("qig-batch-counter").textContent = `${index + 1} / ${entries.length}`;
             popup.querySelector('.qig-popup-header span').textContent = `Image ${index + 1}/${entries.length}`;
@@ -13135,7 +13136,7 @@ async function showGallery(returnFocusElement = null) {
                 if (source) {
                     const image = document.createElement("img");
                     image.src = source;
-                    image.alt = item.prompt ? `Generated image: ${item.prompt.slice(0, 80)}` : "Generated image";
+                    image.alt = item.prompt ? t`Generated image: ${item.prompt.slice(0, 80)}` : t`Generated image`;
                     image.loading = "lazy";
                     image.onerror = () => {
                         image.remove();
@@ -13957,6 +13958,7 @@ async function openPixaiEditSpec(source, prompt, pixaiModel) {
         constraints,
         createPopup,
         hidePopup,
+        translate,
     });
 }
 
@@ -15127,7 +15129,7 @@ async function addFilterPool(scope = FILTER_SCOPE_GLOBAL) {
         qigToast.info("Open a character chat to create a character pool.");
         return;
     }
-    const rawName = await qigInput(`New ${isCardScope ? "card" : isCharScope ? "character" : "global"} pool name:`, { okButton: "Create Pool" });
+    const rawName = await qigInput(isCardScope ? t`New card pool name:` : isCharScope ? t`New character pool name:` : t`New global pool name:`, { okButton: "Create Pool" });
     if (rawName == null) return;
     const name = rawName.trim();
     if (!name) {
@@ -16731,7 +16733,7 @@ function getKnownFilterScopeCharacterMap(ctx = getContext()) {
 function getCharacterNameForFilters(charId, knownMap = getKnownFilterScopeCharacterMap()) {
     const key = String(charId ?? "").trim();
     if (!key) return "Character";
-    return knownMap.get(key) || `Character ${key}`;
+    return knownMap.get(key) || formatLocaleSlots(translate("Character ${0}", "scoped.qig.character_number"), key);
 }
 
 function getKnownFilterScopeCardMap(ctx = getContext()) {
@@ -17696,7 +17698,7 @@ function showSetupWizard() {
         saveSettingsDebounced();
     }
     const providerOpts = buildOptions(Object.entries(PROVIDERS), s.provider, v => v.name);
-    const styleOpts = buildOptions(Object.entries(STYLES), s.style, v => v.name);
+    const styleOpts = buildOptions(Object.entries(STYLES), s.style, (v, id) => escapeHtml(shownStyleName(id, v.name, translate)));
     createPopup("qig-setup-wizard", "Set up Quick Image Gen", `
         <div class="qig-wizard">
             <p class="qig-muted">Pick a backend and a style; everything else has working defaults. Pollinations is free and needs no key.</p>
@@ -17774,7 +17776,7 @@ function renderConfigurationSelect() {
         { value: "", label: "Current settings" },
         ...configurations.map(entry => ({
             value: entry?.id || "",
-            label: `${entry?.name || "(unnamed)"} · ${PROVIDERS[entry?.provider]?.name || entry?.provider || "?"}`,
+            label: `${entry?.name || translate("(unnamed)", "scoped.qig.unnamed")} · ${PROVIDERS[entry?.provider]?.name || entry?.provider || "?"}`,
             userText: true,
         })),
     ], activeId);
@@ -18844,7 +18846,7 @@ function renderReferenceImageList(container, images, onRemove, configure = null)
         if (normalized) {
             const image = document.createElement("img");
             image.src = normalized;
-            image.alt = `Reference image ${index + 1}`;
+            image.alt = t`Reference image ${index + 1}`;
             wrapper.appendChild(image);
         } else {
             wrapper.classList.add("qig-reference-image--invalid");
@@ -18852,7 +18854,7 @@ function renderReferenceImageList(container, images, onRemove, configure = null)
         const removeButton = document.createElement("button");
         removeButton.type = "button";
         removeButton.textContent = "×";
-        removeButton.setAttribute("aria-label", `Remove reference image ${index + 1}`);
+        removeButton.setAttribute("aria-label", t`Remove reference image ${index + 1}`);
         removeButton.onclick = () => onRemove(index);
         wrapper.appendChild(removeButton);
         configure?.(wrapper, source, index);
@@ -18915,7 +18917,7 @@ function syncKieModelControls(settings = getSettings()) {
 
 function kieModelOptions(current) {
     const selected = getKieModel(current)?.id;
-    return [...new Set(KIE_MODELS.map(model => model.group))].map(group => `<optgroup label="${group}">${KIE_MODELS
+    return [...new Set(KIE_MODELS.map(model => model.group))].map(group => `<optgroup label="${escapeHtml(group === "Image tools" ? translate("Image tools") : translate(group))}">${KIE_MODELS
         .filter(model => model.group === group)
         .map(model => `<option value="${model.id}" ${model.id === selected ? "selected" : ""}>${model.name}</option>`).join("")}</optgroup>`).join("");
 }
@@ -19360,7 +19362,7 @@ function setupPixaiLoraRows() {
 
 function buildOptions(items, selectedValue, labelFn) {
     return items.map(([k, v]) =>
-        `<option value="${k}" ${selectedValue === k ? "selected" : ""}>${labelFn ? labelFn(v) : v}</option>`
+        `<option value="${k}" ${selectedValue === k ? "selected" : ""}>${labelFn ? labelFn(v, k) : v}</option>`
     ).join("");
 }
 
@@ -19401,9 +19403,9 @@ function createUI() {
         `<optgroup label="${group}">${ids.map(x => `<option value="${x}" ${activeSampler === x || SAMPLER_DISPLAY_NAMES[x] === activeSampler ? "selected" : ""}>${SAMPLER_DISPLAY_NAMES[x] || x}</option>`).join("")}</optgroup>`
     ).join("");
     const providerOpts = buildOptions(Object.entries(PROVIDERS), s.provider, v => v.name);
-    const styleOpts = buildOptions(Object.entries(STYLES), s.style, v => v.name);
+    const styleOpts = buildOptions(Object.entries(STYLES), s.style, (v, id) => escapeHtml(shownStyleName(id, v.name, translate)));
     const activeProviderName = PROVIDERS[s.provider]?.name || s.provider || "Provider";
-    const activeStyleName = STYLES[s.style]?.name || s.style || "No style";
+    const activeStyleName = shownStyleName(s.style, STYLES[s.style]?.name, translate) || s.style || "No style";
     const activeBatchCount = Math.max(1, Number(s.batchCount) || 1);
     const activeBatchLabel = formatInterfaceSlots(translate('Images: ${0}', 'scoped.qig.batch_images'), i18n, activeBatchCount);
 
@@ -19801,7 +19803,7 @@ function createUI() {
                         <label id="qig-pixai-loras-label">PixAI LoRAs</label>
                         <div class="qig-lora-head" aria-hidden="true">
                             <span>Version link or ID</span>
-                            <span>Weight</span>
+                            <span>${esc(translate("Weight", "scoped.image_gen.lora_weight"))}</span>
                             <span></span>
                         </div>
                         <div id="qig-pixai-loras" class="qig-lora-list" role="group" aria-labelledby="qig-pixai-loras-label"></div>
@@ -19834,7 +19836,7 @@ function createUI() {
                     <div id="qig-kie-quality-field">
                         <label for="qig-kie-quality">Quality</label>
                         <select id="qig-kie-quality">
-                            <option value="standard" ${s.kieQuality !== "high" ? "selected" : ""}>Standard</option>
+                            <option value="standard" ${s.kieQuality !== "high" ? "selected" : ""}>${esc(SCOPED_CAPTIONS.qualityStandard(translate))}</option>
                             <option value="high" ${s.kieQuality === "high" ? "selected" : ""}>High (may cost more)</option>
                         </select>
                     </div>
@@ -19940,7 +19942,7 @@ function createUI() {
                          <div style="display:flex;gap:4px;align-items:center;">
                              <select id="qig-a1111-model" style="flex:1;">
                                  <option value="" ${!s.a1111Model ? "selected" : ""}>-- Click Refresh to load models --</option>
-                                 ${s.a1111Model ? `<option value="${esc(s.a1111Model)}" selected>${esc(s.a1111Model)} (saved)</option>` : ""}
+                                 ${s.a1111Model ? `<option value="${esc(s.a1111Model)}" data-i18n-ignore selected>${esc(formatLocaleSlots(translate("${0} (saved)", "scoped.qig.model_saved"), s.a1111Model))}</option>` : ""}
                              </select>
                              <button id="qig-a1111-model-refresh" class="menu_button" style="padding:4px 8px;" title="Refresh models, VAEs, upscalers and ControlNet models">🔄</button>
                          </div>
@@ -21341,7 +21343,7 @@ function createUI() {
                 const modelOptions = models.map(model => ({ value: model.title, label: model.name }));
                 // Keep a configured checkpoint the backend no longer reports, so the select never blanks out.
                 if (currentModel && !modelOptions.some(option => option.value === currentModel)) {
-                    modelOptions.push({ value: currentModel, label: `${currentModel} (not on server)` });
+                    modelOptions.push({ value: currentModel, label: formatLocaleSlots(translate("${0} (not on server)", "scoped.qig.model_not_on_server"), currentModel), userText: true });
                 }
                 replaceSelectOptions(a1111ModelSelect, modelOptions, currentModel);
 
@@ -21991,10 +21993,10 @@ function createUI() {
         const visiblePreview = detection.sources[0]?.text?.substring(0, 200) || "";
         const found = detection.matches.length > 0;
         const result = found
-            ? `Found ${detection.matches.length} tag(s):\n${detection.matches.map(match => `[${match.sources.join(", ")}] ${match.prompt}`).join("\n")}`
+            ? `${t`Found ${detection.matches.length} tag(s):`}\n${detection.matches.map(match => `[${match.sources.join(", ")}] ${match.prompt}`).join("\n")}`
             : t`No tags found in last AI message or reasoning.\n\nScanned sources: ${sourceSummary}\n\nMessage preview:\n${visiblePreview}...\n\nRegex used:\n${detection.regexPattern}`;
 
-        await qigNotice(result, { title: "Inject tag detection", wide: true, finalText: !found });
+        await qigNotice(result, { title: "Inject tag detection", wide: true, finalText: true });
     };
 
     // LLM Override bindings
@@ -22162,7 +22164,7 @@ function showPalettePresetMenu(event) {
             button.setAttribute("role", "menuitem");
             button.className = `menu_button qig-palette-preset-menu__item${entry?.id === activePresetId ? " qig-palette-preset-menu__item--active" : ""}`;
             const providerName = PROVIDERS[entry?.provider]?.name || entry?.provider || "?";
-            button.textContent = `${entry?.id === activePresetId ? "✓ " : ""}${entry?.name || `Configuration ${index + 1}`} · ${providerName}`;
+            button.textContent = `${entry?.id === activePresetId ? "✓ " : ""}${entry?.name || formatLocaleSlots(translate("Configuration ${0}", "scoped.qig.configuration_number"), index + 1)} · ${providerName}`;
             button.onclick = (clickEvent) => {
                 clickEvent.preventDefault();
                 clickEvent.stopPropagation();
@@ -22256,8 +22258,8 @@ function createMessageGenerateActionButton(messageIndex) {
     const button = createAccessibleIconButton(document, {
         tagName: "div",
         className: `mes_button fa-solid fa-palette interactable ${QIG_MESSAGE_ACTION_CLASS}`,
-        label: `Generate image from message ${messageIndex + 1} with Quick Image Gen`,
-        title: "Generate image from this message with Quick Image Gen",
+        label: t`Generate image from message ${messageIndex + 1} with Quick Image Gen`,
+        title: t`Generate image from this message with Quick Image Gen`,
     });
     button.dataset.messageIndex = String(messageIndex);
     return button;

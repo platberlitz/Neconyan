@@ -5,6 +5,7 @@ import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { roleplayError, roleplayHash } from '../roleplay-store.js';
 import { prepareQuickImageReference } from './quick-image-gen-reference.js';
 import { a1111BaseUrl } from './quick-image-gen-config.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const SAMPLERS = { euler_a: 'Euler a', euler: 'Euler', 'dpm++_2m': 'DPM++ 2M', 'dpm++_sde': 'DPM++ SDE',
     'dpm++_2m_sde': 'DPM++ 2M SDE', 'dpm++_3m_sde': 'DPM++ 3M SDE', 'dpm++_2s_ancestral': 'DPM++ 2S a',
@@ -120,7 +121,7 @@ export async function prepareA1111ImageRequest(context, { effectId, input, setti
             }
             scriptKey = data.alwayson?.find(value => typeof value === 'string' && value.toLowerCase() === 'controlnet')
                 || data.alwayson?.find(value => value === 'sd_forge_controlnet');
-            if (!scriptKey) throw invalid('The configured A1111 server has no ControlNet extension.');
+            if (!scriptKey) throw invalid(uiText('The configured A1111 server has no ControlNet extension.'));
         }
         const configured = integer(settings.a1111Subseed, -1, -1, 0xffffffff);
         const data = { identity, subseed: configured < 0 ? randomInt(0x7fffffff) : configured, scriptKey };

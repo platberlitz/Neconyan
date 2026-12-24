@@ -23,9 +23,10 @@ import {
 import { extension_settings, getContext } from '../../extensions.js';
 import { resolveActiveAuthorsNote } from '../../authors-note-profiles.js';
 import { groupContextMembers } from '../../group-member-context.js';
-import { getCurrentLocale, t, translate } from '../../i18n.js';
+import { getCurrentLocale, localizeMessage, t, translate } from '../../i18n.js';
 import { formatLocaleNumber, formatLocaleSlots } from '../../localization-format.js';
 import { shownError } from '../../shown-error.js';
+import { uiText } from '../../ui-text.js';
 import { eventSource, event_types } from '../../events.js';
 import { is_group_generating } from '../../group-chats.js';
 import { getGroupMemberRole } from '../../group-chat-roles.js';
@@ -130,7 +131,7 @@ import { mapWithConcurrency, PARALLEL_AGENT_REQUEST_LIMIT } from './request-conc
 import { clearAllAgentProgressToasts, groupSpeakerSubject, setAgentProgressToastTranslator, showAgentProgressToast } from './agent-progress-toast.js';
 import { describePromptTransformProgress, installRoleplayPreviewPostGenProgress, POST_GEN_PROGRESS_TITLE } from './post-gen-progress.js';
 
-setAgentProgressToastTranslator(text => translate(text));
+setAgentProgressToastTranslator((text, key) => translate(text, key));
 
 const PROMPT_KEY_PREFIX = 'inchat_agent_';
 const AUTHORS_NOTE_PROMPT_KEY = '2_floating_prompt';
@@ -2938,6 +2939,48 @@ function describePromptTransformMode(mode) {
     return mode === 'append' ? 'prompt append' : 'prompt rewrite';
 }
 
+// The connection a notice names. Empty for the main model.
+function getPromptTransformProfileName(profileId = '', runner = '') {
+    return runner !== 'main' && profileId ? getConnectionProfileDisplayName(profileId) : '';
+}
+
+function describePromptTransformRunning(kind, applyMode, mode, profileId) {
+    if (kind === 'preIntercept') {
+        return applyMode === 'wrap' ? t`Running pre-generation wrap intercept...`
+            : applyMode === 'patch' ? t`Running pre-generation patch intercept...`
+                : t`Running pre-generation replace intercept...`;
+    }
+    if (kind === 'postMainIntercept') {
+        return applyMode === 'wrap' ? t`Running post-main wrap intercept...`
+            : applyMode === 'patch' ? t`Running post-main patch intercept...`
+                : t`Running post-main replace intercept...`;
+    }
+    const profile = getPromptTransformProfileName(profileId);
+    if (mode === 'append') {
+        return profile ? t`Running prompt append via profile "${profile}"...` : t`Running prompt append via the main model...`;
+    }
+    return profile ? t`Running prompt rewrite via profile "${profile}"...` : t`Running prompt rewrite via the main model...`;
+}
+
+function describePromptTransformEmpty({ mode, profileId, runner }) {
+    const profile = getPromptTransformProfileName(profileId, runner);
+    if (mode === 'append') {
+        return profile ? t`prompt append ran via profile "${profile}" but returned an empty response.` : t`prompt append ran via the main model but returned an empty response.`;
+    }
+    return profile ? t`prompt rewrite ran via profile "${profile}" but returned an empty response.` : t`prompt rewrite ran via the main model but returned an empty response.`;
+}
+
+function describePromptTransformFailure({ mode, profileId, runner, error }) {
+    const profile = getPromptTransformProfileName(profileId, runner);
+    if (!error) {
+        if (mode === 'append') return profile ? t`prompt append failed via profile "${profile}".` : t`prompt append failed via the main model.`;
+        return profile ? t`prompt rewrite failed via profile "${profile}".` : t`prompt rewrite failed via the main model.`;
+    }
+    const reason = shownError(error);
+    if (mode === 'append') return profile ? t`prompt append failed via profile "${profile}": ${reason}` : t`prompt append failed via the main model: ${reason}`;
+    return profile ? t`prompt rewrite failed via profile "${profile}": ${reason}` : t`prompt rewrite failed via the main model: ${reason}`;
+}
+
 function shouldShowPromptTransformNotifications(agent) {
     return Boolean(
         getGlobalSettings()?.promptTransformShowNotifications &&
@@ -3026,8 +3069,6 @@ function getPromptTransformRunMetadata(agent, profileId = '', model = getPromptT
 
 function showPromptTransformRunningToast(agent, mode, profileId = '', options = {}) {
     const agentName = agent?.name || 'In-Chat Agent';
-    const modeLabel = describePromptTransformMode(mode);
-    const targetLabel = describePromptTransformTarget(profileId, profileId ? 'profile' : 'main');
     const metadata = getPromptTransformRunMetadata(agent, profileId);
     const cancelButtonClass = 'ica--toast-cancel-agent';
     const kind = ['preIntercept', 'postMainIntercept'].includes(String(options?.kind))
@@ -3042,11 +3083,7 @@ function showPromptTransformRunningToast(agent, mode, profileId = '', options = 
         : cancelAgentGeneration;
     const runningLabel = skipChanges
         ? 'Generating main output for pre-generation intercept'
-        : kind === 'preIntercept'
-            ? `Running pre-generation ${applyMode} intercept...`
-            : kind === 'postMainIntercept'
-                ? `Running post-main ${applyMode} intercept...`
-                : `Running ${modeLabel} via ${targetLabel}...`;
+        : describePromptTransformRunning(kind, applyMode, mode, profileId);
     const cancelLabel = skipChanges ? 'Skip changes' : 'Cancel Agent';
     const messageHtml = `
         <div>${escapeToastHtml(runningLabel)}</div>
@@ -3215,9 +3252,7 @@ function showPromptTransformResultToast(agent, result) {
             toastr.info('no change', agentName, { timeOut: 5000 });
             break;
         case 'empty-response': {
-            const targetLabel = describePromptTransformTarget(result?.profileId, result?.runner);
-            const modeLabel = describePromptTransformMode(result?.mode);
-            toastr.warning(`${modeLabel} ran via ${targetLabel} but returned an empty response.`, agentName, {
+            toastr.warning(describePromptTransformEmpty(result), agentName, {
                 timeOut: 7000,
                 extendedTimeOut: 10000,
             });
@@ -3228,12 +3263,8 @@ function showPromptTransformResultToast(agent, result) {
                 toastr.error(t`The provider blocked this Agent request.`, agentName, { timeOut: 10000, extendedTimeOut: 12000 });
                 break;
             }
-            const targetLabel = describePromptTransformTarget(result?.profileId, result?.runner);
-            const modeLabel = describePromptTransformMode(result?.mode);
             toastr.error(
-                result?.error
-                    ? `${modeLabel} failed via ${targetLabel}: ${result.error}`
-                    : `${modeLabel} failed via ${targetLabel}.`,
+                describePromptTransformFailure(result),
                 agentName,
                 {
                     timeOut: 10000,
@@ -4288,7 +4319,7 @@ export async function requestPromptTransform(agent, promptMessages, maxTokens, o
             const dispatch = (limit, validateStoryRoute) => runAllowedRequest(() => {
                 if (attemptProfileId) {
                     if (!CMRS || typeof CMRS.sendRequest !== 'function') {
-                        throw new Error(`${describePromptTransformTarget(attemptProfileId, 'profile')} is set, but Connection Manager is unavailable.`);
+                        throw new Error(formatLocaleSlots(uiText('profile "${0}" is set, but Connection Manager is unavailable.'), getConnectionProfileDisplayName(attemptProfileId)));
                     }
                     return requestProfilePromptTransform(isRuntimeAllowed, CMRS, attemptProfileId, prefill.messages, limit, attemptModelOverride, signal, options.preserveWhitespace === true);
                 }
@@ -4349,7 +4380,10 @@ export async function requestPromptTransform(agent, promptMessages, maxTokens, o
                 });
             } catch (error) {
                 if (timedOut && !requestAbortController.signal.aborted) {
-                    throw new Error(`${describePromptTransformTarget(attemptProfileId, attemptProfileId ? 'profile' : 'main')} did not answer within ${Math.round(attemptTimeoutMs / 1000)} seconds.`);
+                    const seconds = Math.round(attemptTimeoutMs / 1000);
+                    throw new Error(attemptProfileId
+                        ? formatLocaleSlots(uiText('profile "${0}" did not answer within ${1} seconds.'), getConnectionProfileDisplayName(attemptProfileId), seconds)
+                        : formatLocaleSlots(uiText('the main model did not answer within ${0} seconds.'), seconds));
                 }
                 throw error;
             } finally {
@@ -4758,7 +4792,7 @@ async function runPromptTransformAgentRequest(agent, message, generationType, me
                 } else if (refusedRewrite) {
                     console.warn(`[InChatAgents] ${describePromptTransformMode(promptTransformMode)} agent "${agent.name}" refused; the original text was kept.`);
                     if (showNotifications) {
-                        toastr.warning(`${escapeToastHtml(agent.name)} refused, so the original text was kept.`);
+                        toastr.warning(t`${escapeToastHtml(agent.name)} refused, so the original text was kept.`);
                     }
                 }
                 return {
@@ -7376,7 +7410,7 @@ async function executeManualComposerAgentRun(agent, cancelRevision, target) {
     }
 
     if (!result.changed) {
-        toastr.info(`"${agent.name}" made no changes to the composer text.`, 'In-Chat Agents');
+        toastr.info(t`"${agent.name}" made no changes to the composer text.`, 'In-Chat Agents');
         return result;
     }
 
@@ -7724,7 +7758,7 @@ export async function runTrackerFixOnMessage(messageIndex, { cancelRevision = ag
 function reportServerTrackerFix(messageIndex, remote) {
     if (remote.state !== 'completed') {
         console.warn('[InChatAgents] Tracker repair did not finish on the server.', remote.error || remote.state);
-        toastr.warning(remote.error || t`1 error. Some trackers could not be repaired. Check the connection the agent uses, then try again.`, 'Tracker repair incomplete');
+        toastr.warning(remote.error ? localizeMessage(remote.error) : t`1 error. Some trackers could not be repaired. Check the connection the agent uses, then try again.`, 'Tracker repair incomplete');
         return;
     }
     const runs = getAgentExtraValue(chat[messageIndex], PROMPT_RUNS_EXTRA_KEY);

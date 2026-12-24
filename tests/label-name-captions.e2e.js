@@ -26,6 +26,7 @@ const PRESERVATION = 'preservation';
 const wanted = {
     'public/scripts/i18n.js': ['translateElement', 't', 'translate', 'getLocaleData', 'lookupTable'],
     'public/script.js': ['getCharacterBlock'],
+    'public/scripts/localization-format.js': ['formatLocaleSlots'],
     'public/scripts/group-chats.js': ['getGroupBlock'],
     [`${conversation}/interface.js`]: ['buildBranchListFingerprint', 'buildPalsRailFingerprint', 'renderPalsRail'],
     [`${conversation}/media.js`]: ['getParticipantNamesForDisplay', 'renderConversationParticipantStack', 'getConversationDisplayName', 'getConversationDisplayLabel'],
@@ -54,7 +55,7 @@ const wording = {
         A5Default: 'Renomear Principal', A5Main: 'Renomear Main', A5Summary: 'Renomear Summary', A5Fallback: 'Renomear conversation',
         A6Default: 'Excluir Principal', A6Main: 'Excluir Main', A6Summary: 'Excluir Summary', A6Fallback: 'Excluir conversation',
         A8CurrentCard: 'Card Atual: Thoughts', A8CurrentCharacter: 'Personagem atual: Thoughts', A8Card: 'Card: X', A8Character: 'Personagem: Tom & Jerry',
-        A8GlobalOnly: 'Somente global', A8CharacterMissing: 'Personagem: Character 7',
+        A8GlobalOnly: 'Somente global', A8CharacterMissing: 'Personagem: Personagem 7',
     },
     'de-de': {
         openChatLabel: 'Chat öffnen', editCardLabel: 'Karte bearbeiten', editGroupLabel: 'Gruppe bearbeiten', newBranchLabel: 'Neuer Zweig', defaultBranchRow: 'Haupt',
@@ -64,7 +65,7 @@ const wording = {
         A5Default: 'Haupt umbenennen', A5Main: 'Main umbenennen', A5Summary: 'Summary umbenennen', A5Draft: 'Draft umbenennen', A5Fallback: 'conversation umbenennen',
         A6Default: 'Haupt löschen', A6Main: 'Main löschen', A6Summary: 'Summary löschen', A6Draft: 'Draft löschen', A6Fallback: 'conversation löschen',
         A8CurrentCard: 'Aktuelle Karte: Thoughts', A8CurrentCharacter: 'Aktueller Charakter: Thoughts', A8Card: 'Karte: X', A8Character: 'Charakter: Tom & Jerry',
-        A8GlobalOnly: 'Nur global', A8CharacterMissing: 'Charakter: Character 7',
+        A8GlobalOnly: 'Nur global', A8CharacterMissing: 'Charakter: Charakter 7',
     },
 };
 // B1 ('Open ${0}' on a group named Draft): the pt-br value reads the same before and after; German moves from 'Entwurf öffnen' to 'Draft öffnen'.

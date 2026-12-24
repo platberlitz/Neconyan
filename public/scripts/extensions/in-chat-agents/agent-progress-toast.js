@@ -22,6 +22,13 @@ const STATUS_META = Object.freeze({
     cancelled: { glyph: '■', label: 'Stopped', settled: true },
 });
 
+// Short words other screens use in another sense, so they have keys of their own.
+const SCOPED_LABELS = new Map([
+    ['Waiting', translate => translate('Waiting', 'scoped.agents.waiting')],
+    ['Combining', translate => translate('Combining', 'scoped.agents.combining')],
+    ['Refused', translate => translate('Refused', 'scoped.agents.refused')],
+]);
+
 const PHASE_LABELS = Object.freeze({
     running: '',
     combining: 'Combining',
@@ -69,7 +76,7 @@ export function writeAgentProgressCollapsed(storage, collapsed) {
 
 /**
  * Lets the extension pass its translator in without this module importing i18n.
- * @param {(text: string) => string} translator
+ * @param {(text: string, key?: string) => string} translator
  */
 export function setAgentProgressToastTranslator(translator) {
     translateText = typeof translator === 'function' ? translator : text => text;
@@ -78,7 +85,7 @@ export function setAgentProgressToastTranslator(translator) {
 function say(text) {
     if (!text) return '';
     try {
-        return translateText(text) || text;
+        return (SCOPED_LABELS.get(text)?.(translateText) ?? translateText(text)) || text;
     } catch {
         return text;
     }
@@ -463,6 +470,8 @@ export function showAgentProgressToast({
         drawer.append(chips);
         for (const entry of entries.values()) {
             const chip = make(documentRef, 'li', 'ica--progress-chip');
+            // The Agent's name stands in the chip and in its label; the status words are translated by say().
+            chip.setAttribute('data-i18n-ignore', '');
             const glyph = make(documentRef, 'span', 'ica--progress-glyph');
             glyph.setAttribute('aria-hidden', 'true');
             const name = make(documentRef, 'span', 'ica--progress-name', entry.name);

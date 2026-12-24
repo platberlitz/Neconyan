@@ -17,9 +17,10 @@ import { prepareA1111ImageRequest } from './quick-image-gen-a1111.js';
 import { generateCustomImageJob, prepareCustomImageReferences } from './quick-image-gen-custom.js';
 import { freezeQuickImageReferenceSources, prepareQuickImageReference } from './quick-image-gen-reference.js';
 import { withQuickImageEdit } from './quick-image-gen-edit.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const recovery = message => Object.assign(new Error(message), { status: 409, code: 'QIG_RESULT_RECOVERY' });
-const sourceChanged = () => Object.assign(new Error('The Quick Image Gen settings changed before the image request was sent.'), { status: 409, code: 'QIG_SETTINGS_CHANGED' });
+const sourceChanged = () => Object.assign(new Error(uiText('The Quick Image Gen settings changed before the image request was sent.')), { status: 409, code: 'QIG_SETTINGS_CHANGED' });
 
 function accountBase(context) {
     const base = roleplayAccountBase(context.directories);
@@ -29,7 +30,7 @@ function accountBase(context) {
 
 /** Only an identity, never a provider key or connection URL, belongs in a saved job. */
 export function quickImageGenSettingsFingerprint(settings) {
-    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw recovery('The saved image service settings are unavailable.');
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw recovery(uiText('The saved image service settings are unavailable.'));
     return roleplayHash(settings);
 }
 
@@ -114,7 +115,7 @@ export async function generateQuickImageGenJobImage(context, { effectId, prompt,
                 ...(seedOverride !== undefined ? { seedOverride } : {}),
                 ...(settings.provider === 'proxy' ? { proxySeed: resolveQuickImageGenSeed(seedOverride ?? settings.proxySeed) } : {}),
                 ...extraInput, account };
-            if (!prepared.prompt) throw recovery('The image request has no prompt.');
+            if (!prepared.prompt) throw recovery(uiText('The image request has no prompt.'));
             writeArtifact(context.directories, context.job.id, inputName, prepared);
             return prepared;
         });
@@ -160,7 +161,7 @@ export async function generateQuickImageGenJobImage(context, { effectId, prompt,
         ?? readArtifact(context.directories, context.job.id, step));
     const savedResult = readSaved();
     if (savedResult === undefined && getJob(context.directories, context.job.id)?.resume === step) {
-        throw recovery('The image provider outcome is unknown and cannot be repeated automatically.');
+        throw recovery(uiText('The image provider outcome is unknown and cannot be repeated automatically.'));
     }
     // After a paid result was saved, changing settings cannot change or replay it.
     // Before dispatch, reject even a changed key, and retain the real key only in memory.

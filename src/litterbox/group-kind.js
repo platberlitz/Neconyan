@@ -9,6 +9,8 @@ import { captureItem } from './disposal.js';
 import { accountSettings, dateAddedOf, fileEntry, ownValue, restoreEntityLocked, restoreScratchpad } from './entity-files.js';
 import { changeGroupLocked, groupFile, listedChats } from './group-list.js';
 import { commitItemLocked, fileMatches, originalPath, payloadIntact } from './store.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const recordOf = item => filesOf(item, 'record')[0];
 const locatorOf = chat => ({ group: true, chat, avatar: null });
@@ -72,7 +74,7 @@ function planRestoreLocked(lease, item) {
     const live = originalPath(item, record.path);
     if (fs.lstatSync(live, { throwIfNoEntry: false })) {
         // The same bytes mean an earlier restore got this far.
-        if (!fileMatches(live, record)) throw roleplayError('LITTERBOX_NAME_TAKEN', `${label} is already here as another group, so this one cannot be restored.`, 409);
+        if (!fileMatches(live, record)) throw roleplayError('LITTERBOX_NAME_TAKEN', formatLocaleSlots(uiText('${0} is already here as another group, so this one cannot be restored.'), label), 409);
     } else if (!payloadIntact(item, record)) {
         throw roleplayError('LITTERBOX_PAYLOAD_DAMAGED', `The kept copy of ${label} is damaged, so it cannot be restored.`, 409);
     }

@@ -1,5 +1,6 @@
 import { online_status } from '../../script.js';
-import { t, translate } from '../i18n.js';
+import { getCurrentLocale, t, translate } from '../i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
 import { foldSearchText } from '../util/fuzzy-search.js';
 import { adoptLoadedImages, collectLoadedImages } from '../loaded-images.js';
 import { imageInputIssueDetail, isImageInputIssue } from '../prompt-media-policy.js';
@@ -286,19 +287,23 @@ export function renderPalsRail() {
             const branchPreview = branchButton.querySelector('.sb-conversation-branch-preview');
             const branchUnread = branchButton.querySelector('.sb-conversation-branch-unread');
             if (branchName instanceof HTMLElement) {
-                branchName.textContent = branch.name || 'Conversation';
+                branchName.textContent = appNamedMain ? translate('Main') : (branch.name || translate('Conversation'));
                 setUserTextSlot(branchName, Boolean(branch.name) && !appNamedMain);
             }
             if (branchPreview instanceof HTMLElement) {
-                branchPreview.textContent = branch.preview || 'Conversation ready';
-                setUserTextSlot(branchPreview, isConversationPreviewValue(branch));
+                const isValue = isConversationPreviewValue(branch);
+                branchPreview.textContent = isValue ? branch.preview : translate(branch.preview || 'Conversation ready');
+                setUserTextSlot(branchPreview, isValue);
             }
             if (branchUnread instanceof HTMLElement) {
                 branchUnread.textContent = getBadgeLabel(branch.unread);
                 branchUnread.hidden = branch.unread <= 0;
             }
             if (branch.unread > 0) {
-                branchButton.setAttribute('aria-label', `${branch.name || 'Conversation'}, ${branch.unread} unread`);
+                const unreadName = appNamedMain ? translate('Main') : (branch.name || t`Conversation`);
+                branchButton.setAttribute('aria-label', formatLocaleSlots(translate('${0}, ${1} unread', 'scoped.conversation.branch_unread'), unreadName, branch.unread));
+                // The label holds a name, so the localiser must not read it again; the texts inside are translated above.
+                branchButton.setAttribute('data-i18n-ignore', '');
             }
 
             const renameBranch = document.createElement('button');
@@ -434,22 +439,24 @@ export function updateConversationHeader(settings = getSettings()) {
     if (status instanceof HTMLElement) {
         const typingParticipants = getActiveTypingParticipants(avatar, { groupId, personaId });
         if (typingParticipants.length) {
-            const typingNames = typingParticipants.map(participant => participant?.name || 'Character').filter(Boolean);
+            const typingNames = typingParticipants.map(participant => participant?.name || t`Character`);
             if (typingNames.length > 2) {
                 status.textContent = 'Several people are typing...';
             } else if (typingNames.length > 1) {
-                status.textContent = `${typingNames.join(', ')} are writing...`;
+                status.textContent = formatLocaleSlots(translate('${0} are writing...', 'scoped.conversation.names_writing'), typingNames.join(', '));
             } else {
-                status.textContent = `${typingNames[0] || 'Character'} is writing...`;
+                status.textContent = formatLocaleSlots(translate('${0} is writing...', 'scoped.conversation.name_writing'), typingNames[0]);
             }
         } else if (current) {
             const currentCopy = getAvailabilityCopy(current.status);
-            const delayedNotice = ['dnd', 'offline'].includes(current.status) ? ' · replies may be delayed' : '';
-            const partnerNotice = partnerCount ? ` · ${partnerCount} pal${partnerCount === 1 ? '' : 's'} can chime in` : '';
-            status.textContent = `${currentCopy.label} · ${current.activity}${delayedNotice}${partnerNotice}`;
+            // Only the app's own stand-in activity translates; a scheduled one is the person's or the character's text.
+            const activity = current.source === 'default' ? translate('free time', 'scoped.conversation.free_time') : current.activity;
+            const delayedNotice = ['dnd', 'offline'].includes(current.status) ? ` · ${translate('replies may be delayed', 'scoped.conversation.replies_delayed')}` : '';
+            const partnerNotice = partnerCount ? ` · ${formatInterfaceCount('conversation_pals', partnerCount, { translate, getCurrentLocale })}` : '';
+            status.textContent = `${translate(currentCopy.label)} · ${activity}${delayedNotice}${partnerNotice}`;
         } else {
-            const partnerNotice = partnerCount ? ` ${partnerCount} pal${partnerCount === 1 ? '' : 's'} can chime in.` : '';
-            status.textContent = `Availability: ${statusCopy.label}${partnerNotice}`;
+            const partnerNotice = partnerCount ? ` ${formatInterfaceCount('conversation_pals_sentence', partnerCount, { translate, getCurrentLocale })}` : '';
+            status.textContent = `${formatLocaleSlots(translate('Availability: ${0}', 'scoped.conversation.availability'), translate(statusCopy.label))}${partnerNotice}`;
         }
     }
 }
@@ -513,10 +520,10 @@ export function refreshConversationInterface({ syncControls = false } = {}) {
         if (input instanceof HTMLTextAreaElement) {
             input.disabled = !avatar;
             input.placeholder = avatar
-                ? 'Type your message...'
+                ? translate('Type your message...')
                 : unavailableGroup
-                    ? 'This group has no eligible Conversation members yet...'
-                    : 'Pick or start a DM from the Pals rail...';
+                    ? translate('This group has no eligible Conversation members yet...')
+                    : translate('Pick or start a DM from the Pals rail...');
         }
         if (send instanceof HTMLButtonElement) {
             // An accepted send is still in flight: keep the button disabled even

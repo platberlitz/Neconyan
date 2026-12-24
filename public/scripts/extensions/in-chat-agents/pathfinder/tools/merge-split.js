@@ -3,6 +3,7 @@ import { canDeleteBook, parseEntryUid } from '../tree-store.js';
 import { getToolArgumentError, getToolWriteOptions, getUnknownBookError, getWritableBooks, resolveTargetBook, TOOL_NAMES } from '../pathfinder-tool-bridge.js';
 import { registerToolAction, registerToolFormatter } from '../../tool-action-registry.js';
 import { logToolCallStarted, logToolCallCompleted, logToolCallError } from '../activity-feed.js';
+import { translate } from '../host-translate.js';
 
 const COMPACT_DESCRIPTION = 'Merge related entries together or split a long entry into two.';
 
@@ -67,7 +68,9 @@ async function mergeSplitAction(args, options = {}) {
 }
 
 async function mergeSplitFormatter(args) {
-    return `✂️ Pawthfinder: ${args.action === 'merge' ? 'Merging' : 'Splitting'} entries...`;
+    return args.action === 'merge'
+        ? translate('✂️ Pawthfinder: Merging entries...')
+        : translate('✂️ Pawthfinder: Splitting entries...');
 }
 
 export function getDefinition() {

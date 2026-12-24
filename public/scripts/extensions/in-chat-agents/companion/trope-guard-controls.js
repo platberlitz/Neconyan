@@ -29,7 +29,7 @@ let installedRoot = null;
 let generatedQuickId = 0;
 
 function getLayerLabels(identity) {
-    return { global: 'Global', character: identity.groupId ? 'This group' : 'This character card', chat: 'This chat only' };
+    return { global: translate('Global'), character: identity.groupId ? translate('This group') : translate('This character card'), chat: translate('This chat only') };
 }
 
 function getAccessibleLabels(identity) {
@@ -109,18 +109,18 @@ export function buildTropeGuardControls(agent, { panel = false, editor = false, 
         const [includeLabel, listLabel] = accessibleLabels[scope];
         const locked = available ? '' : ' disabled';
         return `<div class="ica--plot-objective-layer ica--trope-layer" data-trope-layer="${scope}">
-            <label class="checkbox_label"><input type="checkbox" data-role="${ENABLED_ROLE}" data-plot-scope="${scope}" data-plot-saved-value="${enabled}" data-i18n-ignore aria-label="${escapeHtml(includeLabel)}"${enabled ? ' checked' : ''}${available ? '' : ' disabled'}><span>${labels[scope]}</span></label>
+            <label class="checkbox_label"><input type="checkbox" data-role="${ENABLED_ROLE}" data-plot-scope="${scope}" data-plot-saved-value="${enabled}" data-i18n-ignore aria-label="${escapeHtml(includeLabel)}"${enabled ? ' checked' : ''}${available ? '' : ' disabled'}><span>${escapeHtml(labels[scope])}</span></label>
             <div class="ica--trope-list">
                 <div class="ica--trope-chips" data-trope-chips="${scope}" aria-live="polite">${buildTropeGuardChips(tropes, scope, !available)}</div>
                 <div class="ica--trope-add-row">
                     <input type="text" class="text_pole ica--trope-add-input" data-role="${ADD_ROLE}" data-plot-scope="${scope}" data-plot-available="${available}" maxlength="${TROPE_GUARD_LIST_MAX_CHARS}" autocomplete="off" data-i18n-ignore placeholder="${escapeHtml(available ? translate('Add a trope') : translate('Open a chat to set these tropes'))}" aria-label="${escapeHtml(listLabel)}"${locked}>
-                    <button type="button" class="ica--trope-add" data-trope-action="add" data-trope-scope="${scope}" aria-label="${escapeHtml(addLabel)}"${locked}><i class="fa-solid fa-plus" aria-hidden="true"></i><span>Add</span></button>
+                    <button type="button" class="ica--trope-add" data-trope-action="add" data-trope-scope="${scope}" aria-label="${escapeHtml(addLabel)}"${locked}><i class="fa-solid fa-plus" aria-hidden="true"></i><span>${escapeHtml(translate('Add'))}</span></button>
                 </div>
             </div>
             <input type="hidden" data-role="${LIST_ROLE}" data-plot-scope="${scope}" data-plot-available="${available}" data-plot-saved-value="${escaped}" value="${escaped}"${locked}>
         </div>`;
     }).join('');
-    const targets = availableScopes.map(scope => `<button type="button" class="ica--trope-target" data-trope-action="target" data-trope-scope="${scope}" aria-pressed="${scope === target}">${labels[scope]}</button>`).join('');
+    const targets = availableScopes.map(scope => `<button type="button" class="ica--trope-target" data-trope-action="target" data-trope-scope="${scope}" aria-pressed="${scope === target}">${escapeHtml(labels[scope])}</button>`).join('');
     const presets = TROPE_GUARD_PRESETS.map(preset => {
         const active = hasTropeGuardTag(targetList, preset);
         return `<button type="button" class="ica--trope-preset" data-trope-action="preset" data-trope-tag="${escapeHtml(preset)}" aria-pressed="${active}" data-i18n-ignore><i class="fa-solid ${active ? 'fa-check' : 'fa-plus'}" aria-hidden="true"></i><span>${escapeHtml(preset)}</span></button>`;
@@ -130,17 +130,17 @@ export function buildTropeGuardControls(agent, { panel = false, editor = false, 
     const autoRewrite = isTropeGuardAutoRewriteEnabled(settings);
     return `
         <div class="ica--plot-objective-composer ica--trope-guard-composer ${editor ? '' : panel ? 'ica--tpanel-plot-objective' : 'ica--companion-plot-objective'}" data-trope-agent="${escapeHtml(agentId)}" data-trope-target="${target}" data-plot-identity="${escapeHtml(stampPlotCompassIdentity(identity))}">
-            <div class="ica--regex-note">Enabled lists add together. Empty lists do nothing. ${editor ? 'Save the agent to apply changes.' : 'Save and run to apply changes.'}</div>
+            <div class="ica--regex-note">${escapeHtml(editor ? translate('Enabled lists add together. Empty lists do nothing. Save the agent to apply changes.') : translate('Enabled lists add together. Empty lists do nothing. Save and run to apply changes.'))}</div>
             <div class="ica--plot-objective-list">${layers}</div>
             <details class="ica--trope-quick" data-trope-quick${open ? ' open' : ''}>
-                <summary class="ica--trope-quick-toggle" data-trope-action="toggle" aria-expanded="${open}" aria-controls="${quickBodyId}"><span class="ica--trope-quick-label">Quick add to</span><i class="fa-solid fa-chevron-down ica--trope-quick-chevron" aria-hidden="true"></i></summary>
+                <summary class="ica--trope-quick-toggle" data-trope-action="toggle" aria-expanded="${open}" aria-controls="${quickBodyId}"><span class="ica--trope-quick-label">${escapeHtml(translate('Quick add to'))}</span><i class="fa-solid fa-chevron-down ica--trope-quick-chevron" aria-hidden="true"></i></summary>
                 <div class="ica--trope-quick-body" id="${quickBodyId}">
                     <div class="ica--trope-targets" role="group" aria-label="${escapeHtml(translate('Quick add to'))}">${targets}</div>
                     <div class="ica--trope-presets" role="group" aria-label="${escapeHtml(translate('Common tropes'))}">${presets}</div>
                 </div>
             </details>
-            <label class="checkbox_label ica--trope-auto"><input type="checkbox" data-role="${AUTO_REWRITE_ROLE}" data-plot-saved-value="${autoRewrite}"${autoRewrite ? ' checked' : ''}><span>Rewrite a reply automatically when a trope slips in</span></label>
-            ${editor ? '' : `<button type="button" class="menu_button menu_button_primary ica--plot-objective-save ${panel ? '' : 'ica--companion-control-action'}" data-action="${panel ? 'panel-trope-guard-save' : 'trope-guard-save'}" title="Save trope lists and run Trope Guard"><i class="fa-solid fa-shield-halved"></i><span>Save and run</span></button>`}
+            <label class="checkbox_label ica--trope-auto"><input type="checkbox" data-role="${AUTO_REWRITE_ROLE}" data-plot-saved-value="${autoRewrite}"${autoRewrite ? ' checked' : ''}><span>${escapeHtml(translate('Rewrite a reply automatically when a trope slips in'))}</span></label>
+            ${editor ? '' : `<button type="button" class="menu_button menu_button_primary ica--plot-objective-save ${panel ? '' : 'ica--companion-control-action'}" data-action="${panel ? 'panel-trope-guard-save' : 'trope-guard-save'}" title="${escapeHtml(translate('Save trope lists and run Trope Guard'))}"><i class="fa-solid fa-shield-halved"></i><span>${escapeHtml(translate('Save and run'))}</span></button>`}
         </div>`;
 }
 

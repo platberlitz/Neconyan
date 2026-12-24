@@ -347,9 +347,9 @@ import {
     formatInstructModeStoryString,
     getInstructStoppingSequences,
 } from './scripts/instruct-mode.js';
-import { initLocales, localizeMessage, settleLocale, showLanguageChoicePrompt, t, translate } from './scripts/i18n.js';
+import { getCurrentLocale, initLocales, localizeMessage, settleLocale, showLanguageChoicePrompt, t, translate } from './scripts/i18n.js';
 import { confirmDelete, isLitterboxOn, sendDelete } from './scripts/litterbox-policy.js';
-import { formatInterfaceSlots } from './scripts/localization-format.js';
+import { formatInterfaceCount, formatInterfaceSlots } from './scripts/localization-format.js';
 import { shownError } from './scripts/shown-error.js';
 import { uiText } from './scripts/ui-text.js';
 import { describeServedCodeChange, hasServedCodeChanged, isPlaceholderPackageVersion } from './scripts/server-restart-monitor.js';
@@ -19380,7 +19380,7 @@ async function runChatCleanup() {
             { wider: true, allowVerticalScrolling: true },
         ) === POPUP_RESULT.AFFIRMATIVE,
         ask: {
-            title: candidates.length === 1 ? t`Move 1 chat to the Litterbox?` : t`Move ${candidates.length} chats to the Litterbox?`,
+            title: formatInterfaceCount('litterbox_move_chats', candidates.length, { translate, getCurrentLocale }),
             count: candidates.length, extra: $('<div>').html(renderChatCleanupList(candidates))[0],
             gone: { kind: 'chat', count: candidates.length },
         },

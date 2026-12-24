@@ -1,4 +1,5 @@
-import { t } from '../../i18n.js';
+import { getCurrentLocale, localizeMessage, t, translate } from '../../i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../../localization-format.js';
 import { Popup } from '../../popup.js';
 import { escapeHtml } from '../../utils.js';
 import { shownError } from '../../shown-error.js';
@@ -13,15 +14,17 @@ const REQUEST_LIMIT = 64;
 const byId = id => document.getElementById(id);
 const stem = fileName => String(fileName || '').replace(/\.[^/.]+$/, '');
 
+const counted = (family, count, ...others) => formatInterfaceCount(family, count, { translate, getCurrentLocale }, ...others);
+
 function stateText(state) {
     switch (state) {
         case 'ready': return t`Ready`;
-        case 'queued': return t`Queued`;
+        case 'queued': return translate('Queued', 'scoped.expressions.queued');
         case 'paused': return t`Paused`;
-        case 'drawing': return t`Drawing`;
+        case 'drawing': return translate('Drawing', 'scoped.expressions.drawing');
         case 'saving': return t`Saving`;
         case 'failed': return t`Failed`;
-        default: return t`Missing`;
+        default: return translate('Missing', 'scoped.expressions.missing');
     }
 }
 
@@ -187,7 +190,7 @@ export function createSpriteWorkshop(host) {
             if (revision !== peopleRevision) return;
             const ready = (sprites ?? []).filter(sprite => sprite.files?.length);
             const total = new Set([...view.labels, ...ready.map(sprite => sprite.label)]).size;
-            setText(chips[index].querySelector('small'), sprites && total ? t`${person.kind} · ${ready.length} of ${total}` : person.kind);
+            setText(chips[index].querySelector('small'), sprites && total ? formatLocaleSlots(translate('${0} · ${1} of ${2}', 'scoped.expressions.group_progress'), person.kind, ready.length, total) : person.kind);
             const files = ready.find(sprite => sprite.label === BASE_LABEL)?.files ?? ready[0]?.files;
             renderFace(chips[index].querySelector('.expression_person_picture'), files?.[0]?.imageSrc || person.picture, person.name);
         }));
@@ -233,6 +236,7 @@ export function createSpriteWorkshop(host) {
             tile.dataset.state = state;
             tile.setAttribute('aria-pressed', String(chosen));
             tile.setAttribute('aria-label', `${name}, ${text}`);
+            tile.setAttribute('data-i18n-ignore', '');
             setText(tile.querySelector('.expression_list_state'), text);
         }
     }
@@ -263,7 +267,7 @@ export function createSpriteWorkshop(host) {
 
         const base = baseFile();
         const generate = byId('expression_base_generate');
-        setText(generate.querySelector('span'), base ? t`Redraw base` : t`Generate base`);
+        setText(generate.querySelector('span'), base ? translate('Redraw base', 'scoped.expressions.redraw_base') : t`Generate base`);
         const baseLive = isLive(BASE_LABEL, base?.fileName);
         generate.disabled = !canDraw() || baseLive;
         byId('expression_base_upload').disabled = !view.folder || baseLive;
@@ -295,7 +299,7 @@ export function createSpriteWorkshop(host) {
         const state = tile.dataset.state;
         const live = isLive(label, missing ? '' : fileName);
         const name = missing ? label : stem(fileName);
-        setText(byId('expression_face_selected'), t`Selected: ${name} · ${stateText(state)}`);
+        setText(byId('expression_face_selected'), formatLocaleSlots(translate('Selected: ${0} · ${1}', 'scoped.expressions.selected_line'), name, stateText(state)));
         const generate = byId('expression_face_generate');
         setText(generate.querySelector('span'), missing ? t`Generate ${name} face` : t`Redraw ${name} face`);
         generate.disabled = !canDraw() || live;
@@ -310,7 +314,7 @@ export function createSpriteWorkshop(host) {
         let note = '';
         if (live) note = t`This face is in the drawing queue. Its buttons return when it is finished.`;
         else if (qig?.available === false) note = t`Quick Image Gen is not set up yet. You can still upload pictures.`;
-        else if (failed) note = failed;
+        else if (failed) note = localizeMessage(failed);
         else if (qig && !qig.edit && label !== BASE_LABEL) note = t`This provider cannot use a reference picture, so each face is drawn from the description alone.`;
         else if (label !== BASE_LABEL && !baseFile()) note = t`No base yet, so this face is drawn from the description alone. Generate the base first for a matching set.`;
         const noteElement = byId('expression_face_note');
@@ -324,7 +328,7 @@ export function createSpriteWorkshop(host) {
         const scope = getSpriteBatchScope(settings().spriteBatchScope);
         for (const button of document.querySelectorAll('#expression_batch_scope [data-value]')) {
             button.setAttribute('aria-pressed', String(button.dataset.value === scope));
-            setText(button, button.dataset.value === 'core' ? t`Core 6` : t`All ${view.labels.length}`);
+            setText(button, button.dataset.value === 'core' ? translate('Core 6', 'scoped.expressions.core_six') : formatLocaleSlots(translate('All ${0}', 'scoped.expressions.all_count'), view.labels.length));
         }
         const missing = missingInScope(view.labels, view.sprites, jobs, scope);
         const sheet = host.isSheetMode() && missing.length > 1;
@@ -350,10 +354,10 @@ export function createSpriteWorkshop(host) {
         let status = '';
         if (browserRun) status = t`Working on your pictures. Keep this page open.`;
         else if (summary.live) status = summary.paused ? t`Paused: ${summary.done} of ${summary.total} ready.` : t`Drawing: ${summary.done} of ${summary.total} ready.`;
-        else if (summary.failed) status = summary.failed === 1 ? t`1 expression failed.` : t`${summary.failed} expressions failed.`;
+        else if (summary.failed) status = counted('sprites_failed', summary.failed);
         setText(byId('expression_queue_status'), status);
         const error = byId('expression_queue_error');
-        setText(error, summary.error);
+        setText(error, summary.error ? localizeMessage(summary.error) : '');
         error.hidden = !summary.error;
         const note = byId('expression_queue_note');
         setText(note, summary.live ? notice : '');
@@ -453,8 +457,7 @@ export function createSpriteWorkshop(host) {
             if (folder === view.folder) {
                 const ids = new Set(result.jobs.map(job => job.jobId));
                 jobs = [...jobs.filter(job => !ids.has(job.jobId)), ...result.jobs];
-                notice = result.jobs.length === 1 ? t`Queued 1 expression. You can keep working while it draws.`
-                    : t`Queued ${result.jobs.length} expressions. You can keep working while they draw.`;
+                notice = counted('sprites_queued', result.jobs.length);
             }
             return true;
         } catch (error) {
@@ -468,7 +471,7 @@ export function createSpriteWorkshop(host) {
     }
 
     const confirmRedraw = count => Popup.show.confirm(
-        count === 1 ? t`Redraw 1 picture of ${escapeHtml(view.name)}?` : t`Redraw ${count} pictures of ${escapeHtml(view.name)}?`,
+        counted('sprites_redraw', count, escapeHtml(view.name)),
         t`Your image provider may charge for each picture. The current picture stays until the new one is ready.`,
     );
 
@@ -503,7 +506,7 @@ export function createSpriteWorkshop(host) {
         const chosen = tiles().filter(tile => picking?.has(tileKey(tile))).map(describe).filter(face => !face.missing);
         if (!chosen.length) return;
         const confirmed = await Popup.show.confirm(
-            chosen.length === 1 ? t`Delete 1 picture of ${escapeHtml(view.name)}?` : t`Delete ${chosen.length} pictures of ${escapeHtml(view.name)}?`,
+            counted('sprites_delete', chosen.length, escapeHtml(view.name)),
             t`Deleted pictures cannot be brought back.`,
         );
         if (!confirmed || folder !== view.folder) return;

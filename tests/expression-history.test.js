@@ -8,6 +8,8 @@ import { EventEmitter } from '../public/lib/eventemitter.js';
 import { isLocalCompanionAgent } from '../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { defaultSpriteFolderName } from '../public/scripts/extensions/expressions/sprite-folder.js';
 import { getCharacterChatName } from '../public/scripts/character-names.js';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
+import { uiText } from '../public/scripts/ui-text.js';
 
 const core = readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
 const expressions = readFileSync(new URL('../public/scripts/extensions/expressions/index.js', import.meta.url), 'utf8');
@@ -330,6 +332,8 @@ describe('sprite upload failures are not reported as success', () => {
             FormData: class { #m = new Map(); append(k, v) { this.#m.set(k, v); } get(k) { return this.#m.get(k); } },
             toastr,
             t: (strings, ...values) => String.raw({ raw: strings }, ...values),
+            formatLocaleSlots,
+            uiText,
             MODULE_NAME: 'expressions',
             spriteCache,
             failedSpriteFolders: new Set(),

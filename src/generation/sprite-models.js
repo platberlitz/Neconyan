@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import { getConfigValue } from '../util.js';
 import { termuxWorkerOptions } from '../termux-file-identity.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const SPRITE_MODELS = Object.freeze({
     matting: {
@@ -53,27 +54,27 @@ export async function spriteModelStatus() {
 export async function installSpriteModel(kind, { fetchImpl = fetch, signal } = {}) {
     const model = modelFor(kind), folder = directory(), filename = path.join(folder, model.filename);
     if (await verifySpriteModel(filename, model)) return;
-    if (!getConfigValue('extensions.models.autoDownload', true, 'boolean')) throw fail('Model downloads are disabled in the server configuration.', 403);
+    if (!getConfigValue('extensions.models.autoDownload', true, 'boolean')) throw fail(uiText('Model downloads are disabled in the server configuration.'), 403);
     if (downloads.has(kind)) return downloads.get(kind);
     const job = (async () => {
         await fs.promises.mkdir(folder, { recursive: true });
         const temporary = path.join(folder, `${model.filename}.${randomUUID()}.part`);
         try {
             const response = await fetchImpl(model.url, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(600000)]) : AbortSignal.timeout(600000) });
-            if (!response.ok || !response.body) throw fail('The sprite model download failed. Try again.', 502);
+            if (!response.ok || !response.body) throw fail(uiText('The sprite model download failed. Try again.'), 502);
             const file = await fs.promises.open(temporary, 'wx', 0o600);
             const hash = createHash('sha256');
             let size = 0;
             try {
                 for await (const chunk of response.body) {
                     size += chunk.length;
-                    if (size > model.bytes) throw fail('The downloaded sprite model has an unexpected size.', 502);
+                    if (size > model.bytes) throw fail(uiText('The downloaded sprite model has an unexpected size.'), 502);
                     hash.update(chunk);
                     await file.writeFile(chunk);
                 }
                 await file.sync();
             } finally { await file.close(); }
-            if (size !== model.bytes || hash.digest('hex') !== model.sha256) throw fail('The sprite model download could not be verified. Try again.', 502);
+            if (size !== model.bytes || hash.digest('hex') !== model.sha256) throw fail(uiText('The sprite model download could not be verified. Try again.'), 502);
             await fs.promises.rename(temporary, filename);
         } finally { await fs.promises.rm(temporary, { force: true }); }
     })();
@@ -86,13 +87,13 @@ export function validateSpriteModelInput(kind, { width, height, data, scale = 2 
     if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1
         || !(data instanceof Uint8Array || data instanceof Uint8ClampedArray) || data.length !== width * height * 4) throw fail('Invalid sprite pixels.');
     if (width * height > 4 * 1024 * 1024 || (kind === 'upscale' && (![2, 4].includes(scale)
-        || width * height * scale * scale > 16 * 1024 * 1024))) throw fail('This image is too large for the selected sprite model. Use a smaller image or 2x enlargement.', 413);
+        || width * height * scale * scale > 16 * 1024 * 1024))) throw fail(uiText('This image is too large for the selected sprite model. Use a smaller image or 2x enlargement.'), 413);
 }
 
 /** One worker at a time, released after every image. Stop also releases its model memory. */
 export async function processSpriteModel(kind, bitmap, { signal } = {}) {
     validateSpriteModelInput(kind, bitmap);
-    if (pending >= 4) throw fail('Sprite models are busy. Try again when the current images finish.', 429);
+    if (pending >= 4) throw fail(uiText('Sprite models are busy. Try again when the current images finish.'), 429);
     pending++;
     const previous = queue;
     let release;
@@ -101,7 +102,7 @@ export async function processSpriteModel(kind, bitmap, { signal } = {}) {
         await previous;
         signal?.throwIfAborted();
         const model = modelFor(kind), filename = path.join(directory(), model.filename);
-        if (!await verifySpriteModel(filename, model)) throw fail('Download this sprite model in Image generation and cleanup first.', 409);
+        if (!await verifySpriteModel(filename, model)) throw fail(uiText('Download this sprite model in Image generation and cleanup first.'), 409);
         signal?.throwIfAborted();
         const pixels = new Uint8Array(bitmap.data);
         const worker = new Worker(new URL('./sprite-model-worker.js', import.meta.url), {
@@ -110,12 +111,12 @@ export async function processSpriteModel(kind, bitmap, { signal } = {}) {
         try {
             return await new Promise((resolve, reject) => {
                 const abort = () => reject(signal.reason);
-                const timeout = setTimeout(() => reject(fail('Sprite processing timed out. Try a smaller image.', 504)), 600000);
+                const timeout = setTimeout(() => reject(fail(uiText('Sprite processing timed out. Try a smaller image.'), 504)), 600000);
                 const clear = () => { clearTimeout(timeout); signal?.removeEventListener('abort', abort); };
                 signal?.addEventListener('abort', abort, { once: true });
                 worker.once('message', result => { clear(); result.error ? reject(fail(result.error, 500)) : resolve(result); });
                 worker.once('error', error => { clear(); reject(error); });
-                worker.once('exit', () => { clear(); reject(fail('Sprite processing stopped before it finished.', 500)); });
+                worker.once('exit', () => { clear(); reject(fail(uiText('Sprite processing stopped before it finished.'), 500)); });
                 if (signal?.aborted) abort();
             });
         } finally { await worker.terminate(); }

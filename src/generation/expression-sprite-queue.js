@@ -25,6 +25,8 @@ import { captureBoundQuickImageReferenceSources } from './quick-image-gen-refere
 import { readQuickImageGenSettings } from './quick-image-gen.js';
 import { processSpriteModel } from './sprite-models.js';
 import { publicErrorMessage, readSpriteFile, saveSpriteFiles, spriteFileStates, spriteFolderParts } from './sprite-storage.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const PENDING = new Set(['queued', 'running', 'saving']);
 const BASE_READY = new Set(['done', 'superseded']);
@@ -35,11 +37,11 @@ const FINISHED_MS = 60_000;
 /** Large enough that the shared cutout never shrinks a picture the provider drew. */
 const MAX_SPRITE_SIDE = 4096;
 
-export const SPRITE_QUEUE_BASE_MISSING = 'The base picture did not finish, so this expression was not drawn. Retry to draw the base first.';
-export const SPRITE_QUEUE_KEY_LEFT = 'The backdrop behind that sprite could not be removed cleanly, so it was not saved. Your current picture stays. Try again.';
-export const SPRITE_QUEUE_REPEATED = 'The provider drew the same figure more than once, so the picture was not saved. Your current picture stays. Try again, or upload a picture with one figure.';
-export const SPRITE_QUEUE_BASE_REPEATED = 'The base picture shows the same figure more than once, so nothing was drawn from it. Redraw the base, or upload one with a single figure.';
-export const SPRITE_QUEUE_SUPERSEDED = 'A newer picture was saved while this one was being drawn, so the newer one was kept.';
+export const SPRITE_QUEUE_BASE_MISSING = uiText('The base picture did not finish, so this expression was not drawn. Retry to draw the base first.');
+export const SPRITE_QUEUE_KEY_LEFT = uiText('The backdrop behind that sprite could not be removed cleanly, so it was not saved. Your current picture stays. Try again.');
+export const SPRITE_QUEUE_REPEATED = uiText('The provider drew the same figure more than once, so the picture was not saved. Your current picture stays. Try again, or upload a picture with one figure.');
+export const SPRITE_QUEUE_BASE_REPEATED = uiText('The base picture shows the same figure more than once, so nothing was drawn from it. Redraw the base, or upload one with a single figure.');
+export const SPRITE_QUEUE_SUPERSEDED = uiText('A newer picture was saved while this one was being drawn, so the newer one was kept.');
 
 const shortId = prefix => `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
 const refuse = (message, { status = 400, code = 'SPRITE_DRAW_INVALID' } = {}) => {
@@ -78,7 +80,7 @@ function folderName(name) {
 }
 
 function label(value) {
-    if (typeof value !== 'string' || !value.trim() || value.length > 80) refuse('Each expression needs a name of 1 to 80 characters.');
+    if (typeof value !== 'string' || !value.trim() || value.length > 80) refuse(uiText('Each expression needs a name of 1 to 80 characters.'));
     return value;
 }
 
@@ -90,7 +92,7 @@ function spriteStem(value) {
 function parseRequest(body) {
     record(body, 'request', ['name', 'labels', 'targets', 'context', 'options', 'cues', 'globalCues', 'replace', 'usePixaiReference']);
     const folder = folderName(body.name);
-    if (!Array.isArray(body.labels) || !body.labels.length || body.labels.length > MAX_LABELS) refuse(`Choose between 1 and ${MAX_LABELS} expressions.`);
+    if (!Array.isArray(body.labels) || !body.labels.length || body.labels.length > MAX_LABELS) refuse(formatLocaleSlots(uiText('Choose between 1 and ${0} expressions.'), MAX_LABELS));
     const labels = [...new Set(body.labels.map(label))];
     if (body.targets !== undefined && (!Array.isArray(body.targets) || body.targets.length > MAX_LABELS)) refuse('The selected pictures are invalid.');
     const targets = (body.targets ?? []).map(target => {
@@ -103,7 +105,7 @@ function parseRequest(body) {
         const own = targets.filter(target => target.label === name);
         for (const item of own.length ? own : [{ label: name, spriteName: spriteStem(name) }]) items.set(item.spriteName, item);
     }
-    if (items.size > MAX_LABELS) refuse(`Choose between 1 and ${MAX_LABELS} pictures.`);
+    if (items.size > MAX_LABELS) refuse(formatLocaleSlots(uiText('Choose between 1 and ${0} pictures.'), MAX_LABELS));
 
     const context = record(body.context ?? {}, 'character context', ['characterName', 'characterCard']);
     const options = record(body.options ?? {}, 'sprite options',
@@ -298,7 +300,7 @@ export function createExpressionSpriteQueue({ runImage = runQuickImageGen, readS
                 else await draw(job);
             } catch (error) {
                 if (job.controller.signal.aborted) settle(job, 'cancelled');
-                else settle(job, 'failed', publicErrorMessage(error) || 'The picture could not be drawn. Try again.');
+                else settle(job, 'failed', publicErrorMessage(error) || uiText('The picture could not be drawn. Try again.'));
             }
         }
     }
@@ -311,7 +313,7 @@ export function createExpressionSpriteQueue({ runImage = runQuickImageGen, readS
         const { folder, items, prompt, finish, replace, usePixaiReference } = parseRequest(body);
         const settings = readSettings(directories);
         const { available, reason } = quickImageGenState(settings);
-        if (!available) refuse(`Quick Image Gen is not ready: ${reason} Set it up, then draw again.`, { status: 409, code: 'QIG_NOT_READY' });
+        if (!available) refuse(formatLocaleSlots(uiText('Quick Image Gen is not ready: ${0} Set it up, then draw again.'), reason), { status: 409, code: 'QIG_NOT_READY' });
         if (!roleplayAccountBase(directories)) initialiseRoleplayAccount({ owner, directories });
         const account = roleplayAccountStamp(roleplayAccountBase(directories));
 

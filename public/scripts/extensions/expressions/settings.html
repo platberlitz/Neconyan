@@ -8,7 +8,7 @@
         <div class="inline-drawer-content">
             <div class="expression_tabs" role="tablist" aria-label="Character Expressions" data-i18n="[aria-label]Character Expressions">
                 <button type="button" id="expression_tab_sprites" class="expression_choice" role="tab" data-expression-tab="sprites" aria-controls="expression_panel_sprites" aria-selected="true" data-i18n="Sprites">Sprites</button>
-                <button type="button" id="expression_tab_picking" class="expression_choice" role="tab" data-expression-tab="picking" aria-controls="expression_panel_picking" aria-selected="false" tabindex="-1" data-i18n="Picking">Picking</button>
+                <button type="button" id="expression_tab_picking" class="expression_choice" role="tab" data-expression-tab="picking" aria-controls="expression_panel_picking" aria-selected="false" tabindex="-1" data-i18n="scoped.expressions.picking_tab">Picking</button>
                 <button type="button" id="expression_tab_display" class="expression_choice" role="tab" data-expression-tab="display" aria-controls="expression_panel_display" aria-selected="false" tabindex="-1" data-i18n="Display">Display</button>
             </div>
             <section id="expression_panel_sprites" class="expression_section expression_section_sprites" role="tabpanel" aria-labelledby="expression_tab_sprites">
@@ -81,15 +81,15 @@
                                 <div class="expression_choice_block">
                                     <strong id="expression_framing_title" data-i18n="Sprite framing">Sprite framing</strong>
                                     <div id="expression_framing" class="expression_pair" role="group" aria-labelledby="expression_framing_title">
-                                        <button type="button" class="expression_choice" data-value="bust" aria-pressed="true" data-i18n="Bust">Bust</button>
+                                        <button type="button" class="expression_choice" data-value="bust" aria-pressed="true" data-i18n="scoped.expressions.framing_bust">Bust</button>
                                         <button type="button" class="expression_choice" data-value="full_body" aria-pressed="false" data-i18n="Full body">Full body</button>
                                     </div>
                                 </div>
                                 <div class="expression_choice_block">
-                                    <strong id="expression_pose_title" data-i18n="Pose">Pose</strong>
+                                    <strong id="expression_pose_title" data-i18n="scoped.expressions.pose">Pose</strong>
                                     <div id="expression_pose" class="expression_pair" role="group" aria-labelledby="expression_pose_title" aria-describedby="expression_pose_hint">
-                                        <button type="button" class="expression_choice" data-value="lively" aria-pressed="true" data-i18n="Lively">Lively</button>
-                                        <button type="button" class="expression_choice" data-value="steady" aria-pressed="false" data-i18n="Steady">Steady</button>
+                                        <button type="button" class="expression_choice" data-value="lively" aria-pressed="true" data-i18n="scoped.expressions.pose_lively">Lively</button>
+                                        <button type="button" class="expression_choice" data-value="steady" aria-pressed="false" data-i18n="scoped.expressions.pose_steady">Steady</button>
                                     </div>
                                     <small id="expression_pose_hint"></small>
                                     <small id="expression_pose_note" hidden></small>
@@ -209,8 +209,8 @@
                                     </select>
                                     <label for="expressions_agent_sprite_pose" data-i18n="Sprite pose">Sprite pose</label>
                                     <select id="expressions_agent_sprite_pose" class="flex1 margin0">
-                                        <option value="lively" data-i18n="Lively">Lively</option>
-                                        <option value="steady" data-i18n="Steady">Steady</option>
+                                        <option value="lively" data-i18n="scoped.expressions.pose_lively">Lively</option>
+                                        <option value="steady" data-i18n="scoped.expressions.pose_steady">Steady</option>
                                     </select>
                                     <label for="expressions_agent_sprite_background" data-i18n="Generation background">Generation background</label>
                                     <select id="expressions_agent_sprite_background" aria-describedby="expressions_background_hint">

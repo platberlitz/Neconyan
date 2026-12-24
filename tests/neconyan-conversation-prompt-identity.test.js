@@ -41,6 +41,12 @@ await jest.unstable_mockModule('../public/scripts/prompt-media-client.js', () =>
     validatePromptImageCopies: async copies => { if (copies.length) throw new Error('Derivative needs a host fixture'); },
 }));
 await jest.unstable_mockModule('../public/script.js', () => ({ name1: 'User' }));
+await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    getCurrentLocale: () => 'en',
+    localizeMessage: text => String(text ?? ''),
+    t: (strings, ...values) => String.raw({ raw: strings }, ...values),
+    translate: text => text,
+}));
 await jest.unstable_mockModule('../public/scripts/personas.js', () => ({ user_avatar: 'persona-b.png' }));
 await jest.unstable_mockModule('../public/scripts/power-user.js', () => ({ power_user: { persona_description: 'active persona fallback' } }));
 await jest.unstable_mockModule('../public/scripts/neconyan-conversation/context.js', () => ({

@@ -6,7 +6,12 @@ import {
     selectConversationTimelineWindow,
 } from '../public/scripts/neconyan-conversation/timeline-window.js';
 
-await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: strings => strings[0] }));
+await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    getCurrentLocale: () => 'en',
+    localizeMessage: text => String(text ?? ''),
+    t: (strings, ...values) => String.raw({ raw: strings }, ...values),
+    translate: text => text,
+}));
 await jest.unstable_mockModule('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => 'tester' }));
 
 let lowMemoryActive = false;

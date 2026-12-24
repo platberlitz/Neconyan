@@ -29,7 +29,7 @@ const h = (tag, attributes, ...children) => {
 };
 const t = (parts, ...values) => String.raw({ raw: parts }, ...values);
 const litterboxToast = jest.fn();
-jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t, translate: text => text }));
+jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ getCurrentLocale: () => 'en', localizeMessage: text => String(text ?? ''), t, translate: text => text }));
 jest.unstable_mockModule('../public/scripts/popup.js', () => ({ Popup, POPUP_RESULT, POPUP_TYPE: { TEXT: 1, CONFIRM: 2 } }));
 jest.unstable_mockModule('../public/scripts/notebooks/dom.js', () => ({ h }));
 jest.unstable_mockModule('../public/scripts/litterbox/styles.js', () => ({ loadLitterboxStyles: async () => {} }));

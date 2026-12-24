@@ -6,8 +6,8 @@
  * switch to Raw Markdown at any time without losing content.
  */
 
-import { translate } from '../../../i18n.js';
-import { formatLocaleSlots } from '../../../localization-format.js';
+import { getCurrentLocale, translate } from '../../../i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../../../localization-format.js';
 import { attachTextareaFullscreen } from '../textarea-fullscreen.js';
 import {
     countMemoryShardSectionLines,
@@ -69,7 +69,7 @@ function formatLineCountLabel(body) {
     if (count === 0) {
         return 'Empty';
     }
-    return count === 1 ? '1 line' : `${count} lines`;
+    return formatInterfaceCount('ica_lines', count, { translate, getCurrentLocale });
 }
 
 /**

@@ -7,6 +7,8 @@ import { bindRoleplayAccount, roleplayAccountStamp, rememberRoleplayRead } from 
 import { fingerprintMessages, rememberChatPatchBase } from '../public/scripts/chat-patch-save.js';
 import { sendDelete } from '../public/scripts/litterbox-policy.js';
 import * as chatOpenRequests from '../public/scripts/chat-open-requests.js';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
+import { uiText } from '../public/scripts/ui-text.js';
 
 const groupSource = fs.readFileSync(new URL('../public/scripts/group-chats.js', import.meta.url), 'utf8');
 const scriptSource = fs.readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
@@ -68,6 +70,7 @@ function setup() {
         this_chid: undefined, selected_button: 'characters', this_edit_mes_id: undefined,
         selected_group: null, chat: [], chat_metadata: {}, groupChatQueueOrder: new Map(),
         is_send_press: false, is_group_generating: false, Date,
+        formatLocaleSlots, uiText,
         roleplayAccountStamp, rememberRoleplayRead, rememberChatPatchBase, fingerprintMessages,
         clearSaveFailureNotice: () => {}, groupChatSaveNoticeKey: id => `group:${id}`,
         getCurrentUserHandle: () => owner,

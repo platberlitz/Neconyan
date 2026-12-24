@@ -26,10 +26,11 @@ import { callGenericPopup, POPUP_TYPE } from './popup.js';
 import { createTagInput, getTagKeyForEntity, getTagsList, printTagList, tag_map, compareTagsForSort, removeTagFromMap, importTags, tag_import_setting } from './tags.js';
 import * as i18n from './i18n.js';
 import { confirmDelete, sendDelete } from './litterbox-policy.js';
-import { formatInterfaceCount } from './localization-format.js';
+import { formatInterfaceCount, formatLocaleSlots } from './localization-format.js';
 import { sendRoleplayLifecycle } from './roleplay-save-chain.js';
 import { uuidv4 } from './utils.js';
 import { endChatOpensFor } from './chat-open-requests.js';
+import { uiText } from './ui-text.js';
 
 const { t } = i18n;
 
@@ -218,7 +219,10 @@ class BulkTagPopupHandler {
     #getHtml = () => {
         const characterData = JSON.stringify({ characterIds: this.characterIds });
         const isGroups = this.characterIds.some(id => typeof id === 'string');
-        const noun = isGroups ? 'groups' : 'characters';
+        const heading = formatInterfaceCount(isGroups ? 'bulk_tags_groups' : 'bulk_tags_characters', this.characterIds.length, i18n);
+        const about = isGroups ? 'Add or remove the mutual tags of all selected groups.' : 'Add or remove the mutual tags of all selected characters. Import all or existing tags for all selected characters.';
+        const removeAll = isGroups ? 'Remove all tags from the selected groups' : 'Remove all tags from the selected characters';
+        const removeMutual = isGroups ? 'Remove all mutual tags from the selected groups' : 'Remove all mutual tags from the selected characters';
         const importButtons = isGroups ? '' : `
                         <div id="bulk_tag_popup_import_all_tags" class="menu_button" title="Import all tags from selected characters" data-i18n="[title]Import all tags from selected characters">
                             Import All
@@ -229,8 +233,8 @@ class BulkTagPopupHandler {
         return `<div id="bulk_tag_shadow_popup">
             <div id="bulk_tag_popup" class="wider_dialogue_popup">
                 <div id="bulk_tag_popup_holder">
-                    <h3 class="marginBot5">Modify tags of ${this.characterIds.length} ${noun}</h3>
-                    <small class="bulk_tags_desc m-b-1">Add or remove the mutual tags of all selected ${noun}.${isGroups ? '' : ' Import all or existing tags for all selected characters.'}</small>
+                    <h3 class="marginBot5">${heading}</h3>
+                    <small class="bulk_tags_desc m-b-1" data-i18n="${about}">${about}</small>
                     <div id="bulk_tags_avatars_block" class="avatars_inline avatars_inline_small tags tags_inline"></div>
                     <br>
                     <div id="bulk_tags_div" class="marginBot5" data-characters='${characterData}'>
@@ -241,13 +245,13 @@ class BulkTagPopupHandler {
                         <div id="bulkTagList" class="m-t-1 tags"></div>
                     </div>
                     <div id="dialogue_popup_controls" class="m-t-1">
-                        <div id="bulk_tag_popup_reset" class="menu_button" title="Remove all tags from the selected ${noun}" data-i18n="[title]Remove all tags from the selected characters">
+                        <div id="bulk_tag_popup_reset" class="menu_button" title="${removeAll}" data-i18n="[title]${removeAll}">
                             <i class="fa-solid fa-trash-can margin-right-10px"></i>
                             All
                         </div>
-                        <div id="bulk_tag_popup_remove_mutual" class="menu_button" title="Remove all mutual tags from the selected ${noun}" data-i18n="[title]Remove all mutual tags from the selected characters">
+                        <div id="bulk_tag_popup_remove_mutual" class="menu_button" title="${removeMutual}" data-i18n="[title]${removeMutual}">
                             <i class="fa-solid fa-trash-can margin-right-10px"></i>
-                            Mutual
+                            <span data-i18n="scoped.bulk_tags.mutual">Mutual</span>
                         </div>
                         ${importButtons}
                         <div id="bulk_tag_popup_cancel" class="menu_button" data-i18n="Cancel">Close</div>
@@ -885,7 +889,7 @@ class BulkEditOverlay {
      * @returns String containing the html for the popup content
      */
     static #getDeletePopupContentHtml = (entityIds, isGroups) => {
-        const noun = isGroups ? 'groups' : 'characters';
+        const question = formatInterfaceCount(isGroups ? 'bulk_delete_groups' : 'bulk_delete_characters', entityIds.length, i18n);
         const deleteOptions = isGroups
             ? '<p>This will also delete all your chats with that group. If you want to delete a single conversation, select a "View past chats" option in the lower left menu.</p>'
             : `<div id="bulk_delete_options" class="m-b-1">
@@ -895,7 +899,7 @@ class BulkEditOverlay {
                 </label>
             </div>`;
         return `
-            <h3 class="marginBot5">Delete ${entityIds.length} ${noun}?</h3>
+            <h3 class="marginBot5">${question}</h3>
             <span class="bulk_delete_note">
                 <i class="fa-solid fa-triangle-exclamation warning margin-r5"></i>
                 <b>THIS IS PERMANENT!</b>
@@ -915,7 +919,7 @@ class BulkEditOverlay {
                     (body, signal) => fetch('/api/groups/delete', { method: 'POST', headers: getRequestHeaders(), body, signal })));
 
                 if (!response.ok) {
-                    throw new Error(`Could not delete group ${id}`);
+                    throw new Error(formatLocaleSlots(uiText('Could not delete group ${0}'), id));
                 }
 
                 if (Array.isArray(group?.chats)) {
@@ -966,8 +970,8 @@ class BulkEditOverlay {
                 return await answer && { ticked: checkbox.prop('checked') ?? false };
             },
             ask: isGroups
-                ? { title: count === 1 ? t`Move this group to the Litterbox?` : t`Move ${count} groups to the Litterbox?`, lines: [t`Their chats go with them.`], count: 2, extra: avatars[0], gone: { kind: 'group', count } }
-                : { title: count === 1 ? t`Move 1 character to the Litterbox?` : t`Move ${count} characters to the Litterbox?`, count, extra: avatars[0], checkbox: t`Also move their chats to the Litterbox`, gone: ticked => ({ kind: 'character', count, chats: ticked }) },
+                ? { title: count === 1 ? t`Move this group to the Litterbox?` : formatInterfaceCount('litterbox_move_groups', count, i18n), lines: [t`Their chats go with them.`], count: 2, extra: avatars[0], gone: { kind: 'group', count } }
+                : { title: formatInterfaceCount('litterbox_move_characters', count, i18n), count, extra: avatars[0], checkbox: t`Also move their chats to the Litterbox`, gone: ticked => ({ kind: 'character', count, chats: ticked }) },
         })
             .then((move) => {
                 if (!move) return;

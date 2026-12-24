@@ -2,8 +2,9 @@ import { chat } from '../../../../script.js';
 import { eventSource } from '../../../events.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE, fixToastrForDialogs } from '../../../popup.js';
 import { escapeHtml } from '../../../utils.js';
-import { t, translate } from '../../../i18n.js';
-import { formatLocaleSlots } from '../../../localization-format.js';
+import { getCurrentLocale, t, translate } from '../../../i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../../../localization-format.js';
+import { shownError } from '../../../shown-error.js';
 import { captureMessageTargetState, isMessageTargetCurrent } from '../agent-runner.js';
 import { changeSelectedCompanionLinks } from '../quick-settings.js';
 import { replaceCompanionView, runCompanionViewAction } from './view-state.js';
@@ -109,10 +110,6 @@ function getAgentOrder(agent) {
     return Number(agent?.injection?.order) || 0;
 }
 
-function countLabel(count, singular, plural = `${singular}s`) {
-    return `${count} ${count === 1 ? singular : plural}`;
-}
-
 function withCompanionConfig(agent, patch) {
     const draft = structuredClone(agent);
     draft.companion = { ...getCompanionConfig(draft), ...patch };
@@ -188,8 +185,8 @@ function buildBatchPillsHtml(agent, companion, batchSummary) {
     const pills = [];
     const group = batchSummary?.groupByAgent?.get(agent.id);
     if (group) {
-        const partners = group.ids.filter(id => id !== agent.id).map(id => getAgentById(id)?.name || 'another companion');
-        pills.push(buildPillHtml(`shared request ${group.number}`, {
+        const partners = group.ids.filter(id => id !== agent.id).map(id => getAgentById(id)?.name || t`another companion`);
+        pills.push(buildPillHtml(formatLocaleSlots(translate('shared request ${0}', 'scoped.ica.pill_shared_request'), group.number), {
             title: `Runs in one request with ${partners.join(', ')}`,
             modifier: 'ica--card-pill--batch',
         }));
@@ -229,8 +226,9 @@ function buildFailureNoticeHtml(result) {
         return '';
     }
 
-    const lead = failure.keptNote ? 'Last run failed, older note kept:' : 'Last run failed:';
-    return `<div class="ica--cdash-row-failure"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>${escapeHtml(lead)} ${escapeHtml(failure.message)}</span></div>`;
+    const reason = shownError(failure.message);
+    const text = failure.keptNote ? t`Last run failed, older note kept: ${reason}` : t`Last run failed: ${reason}`;
+    return `<div class="ica--cdash-row-failure"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span data-i18n-ignore>${escapeHtml(text)}</span></div>`;
 }
 
 function buildRowActionHtml(action, icon, label, { title = '', ariaLabel = '', localized = false, disabled = false, pressed = null } = {}) {
@@ -254,12 +252,14 @@ export function buildCompanionAgentRowHtml(agent, { mode = 'normal', batchSummar
     const name = agent.name || translate('Untitled Companion');
     const keptInHistory = Boolean(companion.includeInChatHistory);
     const configPills = [
-        companion.trigger === 'manual' ? 'manual' : 'auto',
-        ['panel', 'hidden'].includes(companion.displayMode) ? companion.displayMode : 'card',
+        companion.trigger === 'manual' ? translate('manual', 'scoped.ica.pill_manual') : translate('auto', 'scoped.ica.pill_auto'),
+        companion.displayMode === 'panel' ? translate('panel', 'scoped.ica.pill_panel')
+            : companion.displayMode === 'hidden' ? translate('hidden', 'scoped.ica.pill_hidden')
+                : translate('card', 'scoped.ica.pill_card'),
         companion.format,
-        companion.feedback.enabled ? `feedback ×${companion.feedback.depth}` : '',
-        mode !== 'normal' && keptInHistory ? 'kept in chat' : '',
-        mode !== 'normal' && !enabled ? 'off' : '',
+        companion.feedback.enabled ? formatLocaleSlots(translate('feedback ×${0}', 'scoped.ica.pill_feedback'), companion.feedback.depth) : '',
+        mode !== 'normal' && keptInHistory ? translate('kept in chat', 'scoped.ica.pill_kept') : '',
+        mode !== 'normal' && !enabled ? translate('off', 'scoped.ica.pill_off') : '',
     ].filter(Boolean).map(label => buildPillHtml(label)).join('');
     const pills = `${configPills}${buildBatchPillsHtml(agent, companion, batchSummary)}${buildCompanionTokenUsagePillsHtml(latestResult)}`;
     const rowClass = `ica--cdash-row${enabled ? ' is-enabled' : ''}`;
@@ -416,7 +416,7 @@ function buildToolbarHtml({ globallyEnabled, totalNotes }) {
             icon: 'fa-rotate-right',
             label: 'Run failed again',
             title: retryCount > 0
-                ? `Run again the companions on message #${retryIndex} that failed from a connection error, a blank reply or an interruption`
+                ? t`Run again the companions on message #${retryIndex} that failed from a connection error, a blank reply or an interruption`
                 : 'Nothing failed on the latest message',
             disabled: retryCount === 0,
             badge: retryCount,
@@ -625,7 +625,7 @@ async function handleBulkAction(action) {
         const saved = selected.map(agent => getAgentById(agent.id)).filter(Boolean);
         const { groups } = getCompanionBatchGroups(saved);
         if (groups.some(ids => saved.every(agent => ids.includes(agent.id)))) {
-            toastr.success(`${countLabel(saved.length, 'companion')} now run in one request.`);
+            toastr.success(formatInterfaceCount('ica_now_together', saved.length, { translate, getCurrentLocale }));
         } else {
             toastr.warning('Linked, but some use a different connection, model or history length, so they still run in separate requests. Match those settings to run them together.');
         }
@@ -634,7 +634,7 @@ async function handleBulkAction(action) {
 
     if (action === 'bulk-unbatch') {
         await saveCompanionDrafts(buildUnbatchDrafts(selected), 'Companion batch');
-        toastr.success(`${countLabel(selected.length, 'companion')} now run in their own requests.`);
+        toastr.success(formatInterfaceCount('ica_now_apart', selected.length, { translate, getCurrentLocale }));
     }
 }
 
@@ -861,7 +861,7 @@ function setupDashboardSortable(root, rerender) {
                 await dashboardHooks.reorderCompanionAgents(orderedIds);
             } catch (error) {
                 console.error('[InChatAgents] Companion reorder failed:', error);
-                toastr.error(error?.message || 'The new order could not be saved. Try again.');
+                toastr.error(error?.message ? shownError(error) : 'The new order could not be saved. Try again.');
             } finally {
                 dashboardSaving = false;
                 rerender();
@@ -939,7 +939,9 @@ function buildCleanupDialogHtml(entries, preselected) {
 function showCleanupUndoToast({ removed, messages, undo }) {
     const reducedMotion = document.body?.classList?.contains('reduced-motion')
         || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-    const text = `Removed ${countLabel(removed, 'note')} from ${countLabel(messages, 'message')}.`;
+    const notes = formatInterfaceCount('ica_notes', removed, { translate, getCurrentLocale });
+    const from = formatInterfaceCount('ica_messages', messages, { translate, getCurrentLocale });
+    const text = t`Removed ${notes} from ${from}.`;
     fixToastrForDialogs();
     const toast = toastr.success(text, '', {
         timeOut: CLEANUP_UNDO_TIMEOUT_MS,
@@ -971,7 +973,7 @@ function showCleanupUndoToast({ removed, messages, undo }) {
     dismissButton.type = 'button';
     dismissButton.className = 'neconyan-undo-dismiss';
     dismissButton.textContent = 'Dismiss';
-    dismissButton.setAttribute('aria-label', 'Dismiss Undo');
+    dismissButton.setAttribute('aria-label', t`Dismiss Undo`);
     actions.append(undoButton, dismissButton);
     row.append(label, actions);
     messageNode.replaceChildren(row);
@@ -988,7 +990,7 @@ function showCleanupUndoToast({ removed, messages, undo }) {
         }
         toastr.clear(toast);
         if (restored > 0) {
-            toastr.success(`Put back ${countLabel(restored, 'note')}.`);
+            toastr.success(formatInterfaceCount('ica_put_back_notes', restored, { translate, getCurrentLocale }));
         } else {
             toastr.warning('Those notes could not be put back because the chat changed.');
         }
@@ -1030,7 +1032,7 @@ export async function openCompanionCleanupDialog({ preselectedIds = null } = {})
             const count = keepLatest ? entry?.oldCount : entry?.allCount;
             label.classList.toggle('is-empty', !(count > 0));
             label.querySelector('.ica--cclean-agent-count').textContent = count > 0
-                ? countLabel(count, 'note')
+                ? formatInterfaceCount('ica_notes', count, { translate, getCurrentLocale })
                 : (keepLatest ? 'Nothing old to remove' : 'No notes');
         });
         const boxes = content.find('input[data-cclean-agent]');
@@ -1041,7 +1043,7 @@ export async function openCompanionCleanupDialog({ preselectedIds = null } = {})
             allBox.indeterminate = checkedCount > 0 && checkedCount < boxes.length;
         }
         content.find('.ica--cclean-summary').text(total > 0
-            ? `Removes ${countLabel(total, 'note')} from ${countLabel(companions, 'companion')}.`
+            ? t`Removes ${formatInterfaceCount('ica_notes', total, { translate, getCurrentLocale })} from ${formatInterfaceCount('ica_companions', companions, { translate, getCurrentLocale })}.`
             : 'Nothing to remove with these choices.');
         popup?.okButton?.classList?.toggle('disabled', total === 0);
         popup?.okButton?.setAttribute?.('aria-disabled', String(total === 0));
@@ -1165,7 +1167,7 @@ export async function openCompanionDashboard() {
             });
         } catch (error) {
             console.error('[InChatAgents] Companion dashboard action failed:', error);
-            toastr.error(error?.message || 'That change could not be saved. Try again.');
+            toastr.error(error?.message ? shownError(error) : 'That change could not be saved. Try again.');
         } finally {
             if (saves) {
                 dashboardSaving = false;

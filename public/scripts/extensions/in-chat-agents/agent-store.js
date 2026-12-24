@@ -2,6 +2,8 @@ import { getRequestHeaders, saveSettings, saveSettingsDebounced } from '../../..
 import { extension_settings, getContext } from '../../extensions.js';
 import { runDelete } from '../../litterbox-policy.js';
 import { uuidv4 } from '../../utils.js';
+import { formatLocaleSlots } from '../../localization-format.js';
+import { uiText } from '../../ui-text.js';
 import { normalizePromptTransformContextMessages } from './prompt-transform-context.js';
 import { DEFAULT_TRACKER_REPAIR_TIMEOUT_SECONDS, isTrackerRepairRunAgent, normalizeTrackerRepairTimeoutSeconds } from './tracker-repair-run.js';
 import { AGENT_STORAGE_LIMITS, getAgentRecordError, isAgentRecordId, isAgentSetupId, mergeAgentSetupRecord, normalizeAgentSetupPreset, normalizeAgentGroup, serializeAgentRecord } from './setup-presets.js';
@@ -293,6 +295,19 @@ async function getStoredRevision(record) {
     return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+function describeStoreFailure(kind, remove, name) {
+    if (kind === 'group') {
+        if (remove) return name ? formatLocaleSlots(uiText('Failed to delete group ${0}.'), name) : uiText('Failed to delete group.');
+        return name ? formatLocaleSlots(uiText('Failed to save group ${0}.'), name) : uiText('Failed to save group.');
+    }
+    if (kind === 'preset') {
+        if (remove) return name ? formatLocaleSlots(uiText('Failed to delete preset ${0}.'), name) : uiText('Failed to delete preset.');
+        return name ? formatLocaleSlots(uiText('Failed to save preset ${0}.'), name) : uiText('Failed to save preset.');
+    }
+    if (remove) return name ? formatLocaleSlots(uiText('Failed to delete agent ${0}.'), name) : uiText('Failed to delete agent.');
+    return name ? formatLocaleSlots(uiText('Failed to save agent ${0}.'), name) : uiText('Failed to save agent.');
+}
+
 async function writeStoredRecord(kind, record, { remove = false, disposal, batch, expected = storedRecords[kind].get(record.id) ?? null, context = storageContext } = {}) {
     assertStorageContext(context);
     const headers = { ...getRequestHeaders(), 'If-Match': await getStoredRevision(expected) };
@@ -306,7 +321,7 @@ async function writeStoredRecord(kind, record, { remove = false, disposal, batch
         const detail = await response.json?.().catch(() => null);
         throw Object.assign(new Error(detail?.error || (response.status === 409
             ? 'This record changed in another tab or account. Reload it before saving.'
-            : `Failed to ${remove ? 'delete' : 'save'} ${kind}${record.name ? ` ${record.name}` : ''}.`)), { status: response.status, code: detail?.code });
+            : describeStoreFailure(kind, remove, record.name))), { status: response.status, code: detail?.code });
     }
     assertStorageContext(context);
     if (remove) storedRecords[kind].delete(record.id);
@@ -1099,7 +1114,7 @@ export function normalizeStringIdList(value = [], limit = AGENT_STORAGE_LIMITS.a
 
         seenIds.add(id);
         ids.push(id);
-        if (ids.length > limit) throw new Error(`Choose at most ${limit} agent references.`);
+        if (ids.length > limit) throw new Error(formatLocaleSlots(uiText('Choose at most ${0} agent references.'), limit));
     }
 
     return ids;
@@ -2086,7 +2101,7 @@ export function applyAgentSetupPreset(rawPreset, { isCurrent = () => true, canPe
                     const previous = previousById.get(id);
                     if ((!current && !previous) || (current && previous && isSameStoredAgentRecord(current, previous))) continue;
                     if (!(ours === null && !current) && (!current || !ours || !isSameStoredAgentRecord(current, ours))) {
-                        rollbackErrors.push(new Error(`Agent ${current?.name || id} changed elsewhere and was preserved.`));
+                        rollbackErrors.push(new Error(formatLocaleSlots(uiText('Agent ${0} changed elsewhere and was preserved.'), current?.name || id)));
                         continue;
                     }
                     try {
@@ -2151,7 +2166,7 @@ export function saveAgentBatch(snapshots, name = 'Agent changes') {
             for (const agent of changes) {
                 const current = byId.get(agent.id) ?? null;
                 const original = expected.get(agent.id);
-                if ((current || original) && !isSameStoredAgentRecord(current, original)) throw new Error(`Agent ${agent.name || agent.id} changed elsewhere. Reload it before retrying.`);
+                if ((current || original) && !isSameStoredAgentRecord(current, original)) throw new Error(formatLocaleSlots(uiText('Agent ${0} changed elsewhere. Reload it before retrying.'), agent.name || agent.id));
                 byId.set(agent.id, agent);
             }
             return [...byId.values()];
@@ -2393,7 +2408,7 @@ export async function importAgents(data) {
     // Packs exported before the rename used the old format name.
     if (['neconyan-inchat-agents', 'sillybunny-inchat-agents'].includes(data.format) && Array.isArray(data.agents)) {
         if (data.version !== undefined && Number(data.version) !== 1) {
-            throw new Error(`Unsupported agent pack version: ${String(data.version)}`);
+            throw new Error(formatLocaleSlots(uiText('Unsupported agent pack version: ${0}'), String(data.version)));
         }
         agentsToImport = data.agents;
     } else if (data.id && data.prompt !== undefined) {
@@ -2420,12 +2435,12 @@ function prepareAgentCopies(snapshots, knownIds = new Map()) {
     const idMap = new Map();
     const prepared = snapshots.map((rawAgent, index) => {
         if (!rawAgent || typeof rawAgent !== 'object' || Array.isArray(rawAgent)) {
-            throw new Error(`Agent ${index + 1} in the pack is not an object`);
+            throw new Error(formatLocaleSlots(uiText('Agent ${0} in the pack is not an object'), index + 1));
         }
         const newId = uuidv4();
-        if (rawAgent.id !== undefined && !isAgentRecordId(rawAgent.id)) throw new Error(`Agent ${index + 1} has an invalid identifier.`);
+        if (rawAgent.id !== undefined && !isAgentRecordId(rawAgent.id)) throw new Error(formatLocaleSlots(uiText('Agent ${0} has an invalid identifier.'), index + 1));
         const oldId = rawAgent.id ?? '';
-        if (oldId && idMap.has(oldId)) throw new Error(`The imported pack repeats agent identifier ${oldId}.`);
+        if (oldId && idMap.has(oldId)) throw new Error(formatLocaleSlots(uiText('The imported pack repeats agent identifier ${0}.'), oldId));
         if (oldId) idMap.set(oldId, newId);
         // Imported agents start paused so they can be reviewed before they run.
         const agent = normalizeAgent({ ...createDefaultAgent(), ...rawAgent, id: newId, enabled: false,

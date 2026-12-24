@@ -109,20 +109,32 @@ export function gameStatusCaption(rules, state, status, translate, locale = 'en'
     return formatLocaleSlots(translate('${0} of ${1} safe cells uncovered. Flags placed: ${2}. Total mines: ${3}.', 'scoped.games.mines_progress_flags'), progress.revealed, progress.safe, progress.flags, progress.mines);
 }
 
+/** The name of a game to show to people. Text written for a model keeps the English `rules.name`. */
+export function shownGameName(rules, translate) {
+    switch (rules.id) {
+        case 'chess': return translate('Chess', 'scoped.games.name_chess');
+        case 'connect-four': return translate('Connect Four', 'scoped.games.name_connect_four');
+        case 'minesweeper': return translate('Minesweeper', 'scoped.games.name_minesweeper');
+        case 'picross': return translate('Picross', 'scoped.games.name_picross');
+        default: return rules.name;
+    }
+}
+
 export function gameResultCaption(rules, status, owner, lookup) {
     // Use the previously shipped winner and result frames when a full versus variant is missing.
     const translate = (english, key) => lookup(rules.kind === 'versus' ? '' : english, key);
+    const name = shownGameName(rules, lookup);
     let frame;
     if (rules.kind === 'versus') {
         if (status.winner === 'you') frame = translate('${0} with ${1}: you won.', 'scoped.games.result_you_won');
         else if (status.winner === 'pal') frame = translate('${0} with ${1}: ${1} won.', 'scoped.games.result_pal_won');
         else frame = translate('${0} with ${1}: a draw.', 'scoped.games.result_draw');
-        if (frame) return formatLocaleSlots(frame, rules.name, owner);
+        if (frame) return formatLocaleSlots(frame, name, owner);
         const outcome = status.winner === 'you' ? lookup('you won')
             : status.winner === 'pal' ? formatLocaleSlots(lookup('${0} won'), owner) : lookup('a draw');
-        return formatLocaleSlots(lookup('${0} with ${1}: ${2}.'), rules.name, owner, outcome);
+        return formatLocaleSlots(lookup('${0} with ${1}: ${2}.'), name, owner, outcome);
     }
     if (rules.id === 'picross') frame = translate('${0}: puzzle solved.', 'scoped.games.result_solved');
     else frame = status.winner ? translate('${0}: field cleared.', 'scoped.games.result_field_cleared') : translate('${0}: mine hit.', 'scoped.games.result_mine_hit');
-    return formatLocaleSlots(frame, rules.name);
+    return formatLocaleSlots(frame, name);
 }

@@ -1,6 +1,11 @@
 /* global globalThis */
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
-await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: strings => strings[0] }));
+await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    getCurrentLocale: () => 'en',
+    localizeMessage: text => String(text ?? ''),
+    t: (strings, ...values) => String.raw({ raw: strings }, ...values),
+    translate: text => text,
+}));
 await jest.unstable_mockModule('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => 'tester' }));
 
 let currentAvatar = 'char.png';

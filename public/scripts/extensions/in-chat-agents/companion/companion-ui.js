@@ -258,7 +258,7 @@ export function formatCompanionContent(agentId, result = {}, message = null, sty
     }
 
     if (!rawContent) {
-        return '<div class="ica--companion-empty">No note returned.</div>';
+        return `<div class="ica--companion-empty">${escapeHtml(translate('No note returned.'))}</div>`;
     }
 
     const stripped = stripTrackerMandatoryMarkers(rawContent);
@@ -291,10 +291,10 @@ function getResultStatus(result = {}) {
 
 function getStatusLabel(status) {
     switch (status) {
-        case 'pending': return 'Running';
-        case 'error': return 'Error';
-        case 'cancelled': return 'Cancelled';
-        default: return 'Ready';
+        case 'pending': return translate('Running');
+        case 'error': return translate('Error');
+        case 'cancelled': return translate('Cancelled');
+        default: return translate('Ready');
     }
 }
 
@@ -330,15 +330,15 @@ function buildCompanionBody(agentId, result, message) {
     const status = getResultStatus(result);
 
     if (status === 'pending') {
-        return '<div class="ica--companion-pending"><i class="fa-solid fa-spinner fa-spin"></i><span>Companion is writing a note.</span></div>';
+        return `<div class="ica--companion-pending"><i class="fa-solid fa-spinner fa-spin"></i><span>${escapeHtml(translate('Companion is writing a note.'))}</span></div>`;
     }
 
     if (status === 'error') {
-        return `<div class="ica--companion-error">${escapeHtml(shownError(result.error || 'Companion run failed.'))}</div>`;
+        return `<div class="ica--companion-error">${escapeHtml(result.error ? shownError(result.error) : translate('Companion run failed.'))}</div>`;
     }
 
     if (status === 'cancelled') {
-        return '<div class="ica--companion-empty">Companion run was cancelled.</div>';
+        return `<div class="ica--companion-empty">${escapeHtml(translate('Companion run was cancelled.'))}</div>`;
     }
 
     return buildLastRunErrorNotice(result) + buildTropeGuardRewriteNotice(result) + formatCompanionContent(agentId, result, message);
@@ -382,10 +382,10 @@ function buildChatOnlyCardComposer(agentId) {
     return `
         <div class="ica--chatonly-composer ica--companion-chatonly-composer">
             <label>
-                <span class="ica--chatonly-live ica--companion-chatonly-live"><i class="fa-solid fa-circle"></i><span>Private side chat</span></span>
-                <input type="text" class="text_pole ica--chatonly-input ica--companion-chatonly-input" data-role="chat-only-input" maxlength="${CHAT_ONLY_INPUT_MAX_CHARS}" placeholder="Type an aside..." aria-label="Private side chat">
+                <span class="ica--chatonly-live ica--companion-chatonly-live"><i class="fa-solid fa-circle"></i><span>${escapeHtml(translate('Private side chat'))}</span></span>
+                <input type="text" class="text_pole ica--chatonly-input ica--companion-chatonly-input" data-role="chat-only-input" maxlength="${CHAT_ONLY_INPUT_MAX_CHARS}" placeholder="${escapeHtml(translate('Type an aside...'))}" aria-label="${escapeHtml(translate('Private side chat'))}">
             </label>
-            <button type="button" class="menu_button menu_button_icon ica--chatonly-send ica--companion-control-action" data-action="chat-only-send" title="Send this aside to Chat Only" aria-label="Send aside">
+            <button type="button" class="menu_button menu_button_icon ica--chatonly-send ica--companion-control-action" data-action="chat-only-send" title="${escapeHtml(translate('Send this aside to Chat Only'))}" aria-label="${escapeHtml(translate('Send aside'))}">
                 <i class="fa-solid fa-paper-plane"></i>
             </button>
         </div>
@@ -401,9 +401,9 @@ function buildChatroomReplyComposer(agentId) {
     return `
         <div class="ica--chatonly-composer ica--companion-chatroom-reply">
             <label>
-                <input type="text" class="text_pole ica--chatonly-input ica--companion-chatroom-reply-input" data-role="chatroom-reply-input" maxlength="${CHATROOM_REPLY_MAX_CHARS}" placeholder="Respond to the chatroom..." aria-label="Respond to the chatroom">
+                <input type="text" class="text_pole ica--chatonly-input ica--companion-chatroom-reply-input" data-role="chatroom-reply-input" maxlength="${CHATROOM_REPLY_MAX_CHARS}" placeholder="${escapeHtml(translate('Respond to the chatroom...'))}" aria-label="${escapeHtml(translate('Respond to the chatroom'))}">
             </label>
-            <button type="button" class="menu_button menu_button_icon ica--chatonly-send ica--companion-control-action" data-action="chatroom-reply-send" title="Send your reply to the chatroom" aria-label="Send reply">
+            <button type="button" class="menu_button menu_button_icon ica--chatonly-send ica--companion-control-action" data-action="chatroom-reply-send" title="${escapeHtml(translate('Send your reply to the chatroom'))}" aria-label="${escapeHtml(translate('Send reply'))}">
                 <i class="fa-solid fa-paper-plane"></i>
             </button>
         </div>
@@ -441,7 +441,7 @@ function isReadableLabel(label) {
 }
 
 /** Imported/AI-generated agents sometimes carry a uuid suffix in their name; never display it. */
-export function cleanCompanionAgentName(name, fallback = 'Companion') {
+export function cleanCompanionAgentName(name, fallback = translate('Companion')) {
     return String(name ?? '').replace(TRAILING_ID_IN_NAME_RE, '').trim() || fallback;
 }
 
@@ -456,7 +456,7 @@ export function extractChoiceText(text) {
 }
 
 function buildChoiceButtonHtml(innerHtml) {
-    return `<button type="button" class="ica--choice-line" title="Put this choice in the message box">${innerHtml}</button>`;
+    return `<button type="button" class="ica--choice-line" title="${escapeHtml(translate('Put this choice in the message box'))}">${innerHtml}</button>`;
 }
 
 function wrapChoiceSegment(segment) {
@@ -472,7 +472,7 @@ function wrapChoiceSegment(segment) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'ica--choice-line';
-        button.title = 'Put this choice in the message box';
+        button.title = translate('Put this choice in the message box');
         for (const node of segment) {
             button.appendChild(node);
         }
@@ -506,7 +506,7 @@ function decorateStyledChoiceRows(container) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = `${row.className} ica--choice-line ica--choice-row`;
-        button.title = 'Put this choice in the message box';
+        button.title = translate('Put this choice in the message box');
         button.setAttribute('aria-label', extractChoiceText(text));
         button.dataset.icaChoiceText = text;
         if (row.hasAttribute('style')) button.setAttribute('style', row.getAttribute('style'));
@@ -531,7 +531,7 @@ export function decorateChoiceLines(html) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'ica--choice-line';
-        button.title = 'Put this choice in the message box';
+        button.title = translate('Put this choice in the message box');
         for (const node of nodes) {
             button.appendChild(node);
         }
@@ -675,7 +675,7 @@ export function decoratePlotCompassChoices(html, agentId, result = {}, message =
         button.dataset.plotCompassAgent = agentId;
         button.dataset.plotCompassMessage = String(messageIndex);
         button.setAttribute('aria-pressed', picked ? 'true' : 'false');
-        button.title = picked ? 'Your pick. Select it again to let Plot Compass choose.' : 'Steer the next reply this way';
+        button.title = picked ? translate('Your pick. Select it again to let Plot Compass choose.') : translate('Steer the next reply this way');
         const tagLabel = picked ? translate('Your pick') : (saved.pick === number ? translate('Suggested', 'scoped.ica.plot_suggested', { fallbackKey: 'Suggested' }) : '');
         if (tagLabel) {
             const tag = document.createElement('span');
@@ -691,8 +691,8 @@ export function decoratePlotCompassChoices(html, agentId, result = {}, message =
     const hint = document.createElement('p');
     hint.className = 'ica--plot-choice-hint';
     hint.textContent = chosen
-        ? 'The next reply follows your pick. Select it again to let Plot Compass choose.'
-        : 'Pick a direction for the next reply, or leave it and Plot Compass goes with its suggestion.';
+        ? translate('The next reply follows your pick. Select it again to let Plot Compass choose.')
+        : translate('Pick a direction for the next reply, or leave it and Plot Compass goes with its suggestion.');
     anchor.after(hint);
     return container.innerHTML;
 }
@@ -746,7 +746,7 @@ export function insertChoiceIntoMessageInput(rawText) {
 
     const textarea = document.getElementById('send_textarea');
     if (!textarea) {
-        toastr.warning('Could not find the message box.');
+        toastr.warning(translate('Could not find the message box.'));
         return false;
     }
 
@@ -754,12 +754,12 @@ export function insertChoiceIntoMessageInput(rawText) {
     textarea.value = current.trim() ? `${current.replace(/\s+$/, '')}\n${choice}` : choice;
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
     textarea.focus({ preventScroll: true });
-    toastr.success('Added to the message box.');
+    toastr.success(translate('Added to the message box.'));
     return true;
 }
 
 function buildCompanionStopButton(stoppable) {
-    return `<button type="button" class="ica--companion-action ica--companion-stop" data-action="stop" title="Stop this companion" aria-label="Stop this companion"${stoppable ? '' : ' disabled'}><i class="fa-solid fa-stop"></i></button>`;
+    return `<button type="button" class="ica--companion-action ica--companion-stop" data-action="stop" title="${escapeHtml(translate('Stop this companion'))}" aria-label="${escapeHtml(translate('Stop this companion'))}"${stoppable ? '' : ' disabled'}><i class="fa-solid fa-stop"></i></button>`;
 }
 
 function joinMemberNames(names) {
@@ -779,7 +779,8 @@ export function buildCompanionHeardLine(heard) {
     if (heard.private) parts.push(`<span class="ica--companion-private">${escapeHtml(translate('Private'))}</span>`);
     if (by.length) parts.push(`<span>${escapeHtml(translate('Heard by'))} <span data-i18n-ignore>${escapeHtml(joinMemberNames(by))}</span></span>`);
     if (away.length) {
-        parts.push(`<span><span data-i18n-ignore>${escapeHtml(joinMemberNames(away))}</span> ${escapeHtml(away.length === 1 ? translate('is away') : translate('are away'))}</span>`);
+        const frame = away.length === 1 ? translate('${0} is away', 'scoped.ica.member_away') : translate('${0} are away', 'scoped.ica.members_away');
+        parts.push(`<span>${formatLocaleSlots(escapeHtml(frame), `<span data-i18n-ignore>${escapeHtml(joinMemberNames(away))}</span>`)}</span>`);
     }
     return parts.length ? `<p class="ica--companion-heard">${parts.join('<span aria-hidden="true"> · </span>')}</p>` : '';
 }
@@ -801,12 +802,13 @@ function buildCompanionCard(agentId, result, message, isPreview = false, { stopp
     // Results saved before profile labels were resolved to names may carry raw profile ids.
     // The model leads so it survives truncation; 'Main model' adds nothing once the model is named.
     const shownProfileLabel = modelName && profileLabel === 'Main model' ? '' : profileLabel;
-    const meta = [modelName, shownProfileLabel].filter(isReadableLabel).join(' / ');
+    const shownConnection = shownProfileLabel === 'Main model' ? translate('Main model') : shownProfileLabel;
+    const meta = [modelName, shownConnection].filter(isReadableLabel).join(' / ');
     const fullModelName = modelName ? String(result.model || result.modelLabel || '').trim() : '';
-    const metaTitle = [fullModelName, shownProfileLabel].filter(isReadableLabel).join(' / ');
+    const metaTitle = [fullModelName, shownConnection].filter(isReadableLabel).join(' / ');
     const openAttribute = result.collapsed ? '' : ' open';
     const lorebookButton = isLorebookAgent(agent) && (status === 'done' || status === 'pending')
-        ? `<button type="button" class="ica--companion-action" data-action="send-to-lorebook" title="Send companion note to lorebook" aria-label="Send companion note to lorebook"${lockedAttribute}><i class="fa-solid fa-book-medical"></i></button>`
+        ? `<button type="button" class="ica--companion-action" data-action="send-to-lorebook" title="${escapeHtml(translate('Send companion note to lorebook'))}" aria-label="${escapeHtml(translate('Send companion note to lorebook'))}"${lockedAttribute}><i class="fa-solid fa-book-medical"></i></button>`
         : '';
 
     return `
@@ -821,12 +823,12 @@ function buildCompanionCard(agentId, result, message, isPreview = false, { stopp
                 <span class="ica--companion-status">${escapeHtml(getStatusLabel(status))}</span>
                 <span class="ica--companion-actions">
                     ${status === 'pending' ? buildCompanionStopButton(stoppable) : ''}
-                    ${showRun ? `<button type="button" class="ica--companion-action" data-action="regenerate" title="Regenerate companion note" aria-label="Regenerate companion note"${runDisabled}><i class="fa-solid fa-rotate-right"></i></button>` : ''}
-                    ${showRun ? `<button type="button" class="ica--companion-action" data-action="fix" title="Fix this companion note with strict output enforcement" aria-label="Fix companion note"${runDisabled}><i class="fa-solid fa-wrench"></i></button>` : ''}
-                    <button type="button" class="ica--companion-action" data-action="edit" title="Edit companion note" aria-label="Edit companion note"${lockedAttribute}><i class="fa-solid fa-pen-to-square"></i></button>
+                    ${showRun ? `<button type="button" class="ica--companion-action" data-action="regenerate" title="${escapeHtml(translate('Regenerate companion note'))}" aria-label="${escapeHtml(translate('Regenerate companion note'))}"${runDisabled}><i class="fa-solid fa-rotate-right"></i></button>` : ''}
+                    ${showRun ? `<button type="button" class="ica--companion-action" data-action="fix" title="${escapeHtml(translate('Fix this companion note with strict output enforcement'))}" aria-label="${escapeHtml(translate('Fix companion note'))}"${runDisabled}><i class="fa-solid fa-wrench"></i></button>` : ''}
+                    <button type="button" class="ica--companion-action" data-action="edit" title="${escapeHtml(translate('Edit companion note'))}" aria-label="${escapeHtml(translate('Edit companion note'))}"${lockedAttribute}><i class="fa-solid fa-pen-to-square"></i></button>
                     ${lorebookButton}
-                    <button type="button" class="ica--companion-action" data-action="copy" title="Copy companion note" aria-label="Copy companion note"${lockedAttribute}><i class="fa-solid fa-copy"></i></button>
-                    <button type="button" class="ica--companion-action caution" data-action="delete" title="Delete companion note" aria-label="Delete companion note"${lockedAttribute}><i class="fa-solid fa-trash"></i></button>
+                    <button type="button" class="ica--companion-action" data-action="copy" title="${escapeHtml(translate('Copy companion note'))}" aria-label="${escapeHtml(translate('Copy companion note'))}"${lockedAttribute}><i class="fa-solid fa-copy"></i></button>
+                    <button type="button" class="ica--companion-action caution" data-action="delete" title="${escapeHtml(translate('Delete companion note'))}" aria-label="${escapeHtml(translate('Delete companion note'))}"${lockedAttribute}><i class="fa-solid fa-trash"></i></button>
                 </span>
             </summary>
             ${status === 'done' ? buildCompanionHeardLine(result.groupHeard) : ''}
@@ -896,7 +898,7 @@ function renderCompanionResultsForRow(message, messageElement, messageIndex, pre
     }
 
     if (!notes.length) {
-        notes = $('<div class="ica--companion-notes" aria-label="Companion notes"></div>');
+        notes = $(`<div class="ica--companion-notes" aria-label="${escapeHtml(translate('Companion notes'))}"></div>`);
         if (textElement.length) {
             textElement.after(notes);
         } else {
@@ -910,7 +912,7 @@ function renderCompanionResultsForRow(message, messageElement, messageIndex, pre
             ? Boolean(previewJob) && !isServerReplyCompanionStopping(previewJob, agentId)
             : isCompanionRunStoppable(message, agentId)),
     }));
-    cards.push(...diceAgents.map(agent => buildDiceCompanionCardHtml(agent, { messageIndex })));
+    cards.push(...diceAgents.map(agent => buildDiceCompanionCardHtml(agent, { messageIndex, translate })));
     const target = captureMessageTargetState(message);
     const liveDice = preview ? null : captureDiceCompanionWidget(notes[0]);
     patchCompanionView(notes, cards.join(''),
@@ -1034,12 +1036,12 @@ async function copyText(text) {
 
 async function runCompanionsFromMessageButton(messageIndex, button) {
     if (!isValidCompanionMessage(chat[messageIndex])) {
-        toastr.warning('Companions cannot run on this message.');
+        toastr.warning(translate('Companions cannot run on this message.'));
         return;
     }
 
     if (!hasRunnableCompanionAgents()) {
-        toastr.info('No enabled companion agents are ready to run.');
+        toastr.info(translate('No enabled companion agents are ready to run.'));
         updateCompanionButtonVisibility();
         return;
     }
@@ -1057,7 +1059,7 @@ async function runCompanionsFromMessageButton(messageIndex, button) {
         const results = await runCompanionsOnMessage(messageIndex);
         renderCompanionResultsForMessage(messageIndex);
         if (!Object.keys(results ?? {}).length) {
-            toastr.info('No companion agents ran for this reply.');
+            toastr.info(translate('No companion agents ran for this reply.'));
         }
     } finally {
         companionMessageRuns.delete(runKey);
@@ -1069,18 +1071,18 @@ async function runCompanionsFromMessageButton(messageIndex, button) {
 async function sendChatOnlyAside({ agentId, messageIndex, transcript = '', userInput = '', button = null, inputField = null } = {}) {
     const agent = getAgentById(agentId);
     if (!agent || !isChatOnlyAgent(agent)) {
-        toastr.warning('Chat Only is not available.');
+        toastr.warning(translate('Chat Only is not available.'));
         return;
     }
 
     const normalizedInput = normalizeChatOnlyInput(userInput);
     if (!normalizedInput) {
-        toastr.warning('Type an aside first.');
+        toastr.warning(translate('Type an aside first.'));
         return;
     }
 
     if (!isAssistantMessage(chat[messageIndex])) {
-        toastr.warning('No assistant reply yet to chat beside.');
+        toastr.warning(translate('No assistant reply yet to chat beside.'));
         return;
     }
 
@@ -1134,18 +1136,18 @@ export function prefillChatroomPollVote(optionElement) {
 async function sendChatroomUserReply({ agentId, messageIndex, userInput = '', button = null, inputField = null } = {}) {
     const agent = getAgentById(agentId);
     if (!agent || !isChatroomAgent(agent)) {
-        toastr.warning('Chatroom reply is not available.');
+        toastr.warning(translate('Chatroom reply is not available.'));
         return;
     }
 
     const normalizedInput = normalizeChatroomReply(userInput);
     if (!normalizedInput) {
-        toastr.warning('Type a reply first.');
+        toastr.warning(translate('Type a reply first.'));
         return;
     }
 
     if (!isAssistantMessage(chat[messageIndex])) {
-        toastr.warning('No assistant reply yet to respond to.');
+        toastr.warning(translate('No assistant reply yet to respond to.'));
         return;
     }
 
@@ -1168,12 +1170,12 @@ async function sendChatroomUserReply({ agentId, messageIndex, userInput = '', bu
 async function savePlotCompassObjective({ agentId, messageIndex, objectives, stamp, button = null, inputField = null } = {}) {
     const agent = getAgentById(agentId);
     if (!agent || !isPlotCompassAgent(agent)) {
-        toastr.warning('Plot Compass is not available.');
+        toastr.warning(translate('Plot Compass is not available.'));
         return;
     }
 
     if (!isValidCompanionMessage(chat[messageIndex])) {
-        toastr.warning('No message yet to plan from.');
+        toastr.warning(translate('No message yet to plan from.'));
         return;
     }
 
@@ -1190,12 +1192,12 @@ async function savePlotCompassObjective({ agentId, messageIndex, objectives, sta
         } });
         markPlotCompassControlsSaved(inputField);
         if (!isSamePlotCompassIdentity(getIdentity(), getPlotCompassIdentity()) || !isMessageTargetCurrent(targetMessage, target, messageIndex)) {
-            toastr.warning('The chat changed while saving, so the objective was saved but not run.');
+            toastr.warning(translate('The chat changed while saving, so the objective was saved but not run.'));
             return;
         }
         await runCompanionAgentOnMessage(agentId, messageIndex);
         renderCompanionResultsForMessage(messageIndex);
-        toastr.success('Plot Objectives saved.');
+        toastr.success(translate('Plot Objectives saved.'));
     } finally {
         button?.prop?.('disabled', false);
         inputField?.prop?.('disabled', false);
@@ -1205,12 +1207,12 @@ async function savePlotCompassObjective({ agentId, messageIndex, objectives, sta
 async function saveTropeGuardFromCard({ agentId, messageIndex, controls, stamp, button = null, fields = [] } = {}) {
     const agent = getAgentById(agentId);
     if (!agent || !isTropeGuardAgent(agent)) {
-        toastr.warning('Trope Guard is not available.');
+        toastr.warning(translate('Trope Guard is not available.'));
         return;
     }
 
     if (!isValidCompanionMessage(chat[messageIndex])) {
-        toastr.warning('No message yet to check.');
+        toastr.warning(translate('No message yet to check.'));
         return;
     }
 
@@ -1228,12 +1230,12 @@ async function saveTropeGuardFromCard({ agentId, messageIndex, controls, stamp, 
         } });
         markTropeGuardControlsSaved(fields);
         if (!isSamePlotCompassIdentity(getIdentity(), getPlotCompassIdentity()) || !isMessageTargetCurrent(targetMessage, target, messageIndex)) {
-            toastr.warning('The chat changed while saving, so the tropes were saved but Trope Guard did not run.');
+            toastr.warning(translate('The chat changed while saving, so the tropes were saved but Trope Guard did not run.'));
             return;
         }
         await runCompanionAgentOnMessage(agentId, messageIndex);
         renderCompanionResultsForMessage(messageIndex);
-        toastr.success('Trope lists saved.');
+        toastr.success(translate('Trope lists saved.'));
     } finally {
         button?.prop?.('disabled', false);
         inputs.prop('disabled', false);
@@ -1265,7 +1267,7 @@ export async function editCompanionResult(messageIndex, agentId, message, result
         });
         editor = $(`
             <div class="ica--companion-edit-popup ica--companion-edit-popup-shard">
-                <div class="ica--regex-note">Edit sections below or switch to Raw Markdown. Regenerate to ask the model again.</div>
+                <div class="ica--regex-note">${escapeHtml(translate('Edit sections below or switch to Raw Markdown. Regenerate to ask the model again.'))}</div>
                 <div data-role="ms-editor-mount"></div>
                 <div role="alert" data-role="note-error" hidden></div>
             </div>
@@ -1274,8 +1276,8 @@ export async function editCompanionResult(messageIndex, agentId, message, result
     } else {
         editor = $(`
             <div class="ica--companion-edit-popup">
-                <div class="ica--regex-note">Edit only this saved card. Regenerate to ask the model again.</div>
-                <textarea class="text_pole textarea_compact" rows="12" aria-label="Saved companion note">${escapeHtml(initialContent)}</textarea>
+                <div class="ica--regex-note">${escapeHtml(translate('Edit only this saved card. Regenerate to ask the model again.'))}</div>
+                <textarea class="text_pole textarea_compact" rows="12" aria-label="${escapeHtml(translate('Saved companion note'))}">${escapeHtml(initialContent)}</textarea>
                 <div role="alert" data-role="note-error" hidden></div>
             </div>
         `);
@@ -1283,8 +1285,8 @@ export async function editCompanionResult(messageIndex, agentId, message, result
     }
 
     await new Popup(editor, POPUP_TYPE.CONFIRM, '', {
-        okButton: 'Save Note',
-        cancelButton: 'Cancel',
+        okButton: translate('Save Note'),
+        cancelButton: translate('Cancel'),
         wide: true,
         large: true,
         onClosing: async popup => {
@@ -1293,9 +1295,9 @@ export async function editCompanionResult(messageIndex, agentId, message, result
                 ? memoryShardEditor.getValue()
                 : String(editor.find('textarea').val() ?? '');
             const error = !isCurrent()
-                ? 'This note changed while you were editing. Copy your changes, then reopen it.'
+                ? translate('This note changed while you were editing. Copy your changes, then reopen it.')
                 : content.length > MAX_COMPANION_RESULT_CHARS
-                    ? 'Keep the note within 65,536 characters. Your draft is still here.'
+                    ? translate('Keep the note within 65,536 characters. Your draft is still here.')
                     : '';
             editor.find('[data-role="note-error"]').text(error).prop('hidden', !error);
             if (error) return false;
@@ -1310,12 +1312,12 @@ export async function editCompanionResult(messageIndex, agentId, message, result
 
 async function deleteCompanionCard(messageIndex, agentId, message) {
     const isCurrent = captureCompanionResultTarget(messageIndex, agentId);
-    const popupResult = await new Popup('Delete this companion note?', POPUP_TYPE.CONFIRM).show();
+    const popupResult = await new Popup(translate('Delete this companion note?'), POPUP_TYPE.CONFIRM).show();
     if (popupResult !== POPUP_RESULT.AFFIRMATIVE) {
         return;
     }
     if (!isCurrent()) {
-        toastr.warning('That message changed while the confirmation was open, so the note was kept.');
+        toastr.warning(translate('That message changed while the confirmation was open, so the note was kept.'));
         return;
     }
 
@@ -1341,7 +1343,7 @@ async function stopCompanionCard(button) {
         stopped = await stopCompanionRun(messageIndex, agentId);
         renderCompanionResultsForMessage(messageIndex);
     }
-    if (!stopped) toastr.info('This companion cannot be stopped yet. Try again in a moment.');
+    if (!stopped) toastr.info(translate('This companion cannot be stopped yet. Try again in a moment.'));
 }
 
 async function handleCompanionAction(event) {
@@ -1355,7 +1357,7 @@ async function handleCompanionAction(event) {
     }
     const { messageIndex, agentId, message, result } = getCompanionActionContext(event.currentTarget);
     if (!holdsReadableCompanionResults(message) || !agentId) {
-        toastr.warning('Invalid companion note.');
+        toastr.warning(translate('Invalid companion note.'));
         return;
     }
 
@@ -1438,7 +1440,7 @@ async function handleCompanionAction(event) {
 
     if (action === 'copy') {
         await copyText(String(result?.content ?? ''));
-        toastr.success('Companion note copied.');
+        toastr.success(translate('Companion note copied.'));
         return;
     }
 
@@ -1511,7 +1513,7 @@ export function initCompanionCardUi() {
     $(document).on('click', '.mes_run_companions', async function () {
         const messageIndex = getMessageIndexFromElement(this);
         if (messageIndex < 0) {
-            toastr.warning('Invalid message.');
+            toastr.warning(translate('Invalid message.'));
             return;
         }
         await runCompanionsFromMessageButton(messageIndex, this);
@@ -1519,7 +1521,7 @@ export function initCompanionCardUi() {
     $(document).on('click', '.ica--companion-action, .ica--companion-control-action', event =>
         runCompanionViewAction(event.currentTarget, () => handleCompanionAction(event)).catch(error => {
             console.error('[InChatAgents] Companion note action failed:', error);
-            toastr.error(error?.message || 'That action could not finish. Try again.');
+            toastr.error(error?.message ? shownError(error) : translate('That action could not finish. Try again.'));
         }));
     // jQuery cannot match :is() in a delegated selector, so each field is listed.
     $(document).on('keydown', PLOT_COMPASS_TEXT_SELECTOR.split(', ').map(selector => `.ica--companion-card ${selector}`).join(', '), submitPlotCompassOnEnter);

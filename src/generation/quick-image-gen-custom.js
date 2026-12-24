@@ -6,6 +6,7 @@ import { executeCustomBackend } from '../../public/scripts/extensions/quick-imag
 import { detectImageFormat } from '../../public/scripts/extensions/quick-image-gen/lib/image-metadata.js';
 import { prepareQuickImageReference } from './quick-image-gen-reference.js';
 import { createCustomImageRequest } from './quick-image-gen.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const recovery = () => Object.assign(new Error('The saved Custom API submission needs recovery.'), { status: 409, code: 'QIG_RESULT_RECOVERY' });
 
@@ -67,7 +68,7 @@ export async function generateCustomImageJob(context, { effectId, input, setting
         return imageValue(result.buffer);
     } catch (error) {
         if (error.code === 'QIG_RESULT_RECOVERY' || error.code === 'QIG_SETTINGS_CHANGED') throw error;
-        throw Object.assign(new Error('The configured Custom API image request could not finish.'), {
+        throw Object.assign(new Error(uiText('The configured Custom API image request could not finish.')), {
             status: 502, code: 'QIG_CUSTOM_FAILED', ...(context.signal.aborted ? { name: 'AbortError' } : {}),
         });
     }
