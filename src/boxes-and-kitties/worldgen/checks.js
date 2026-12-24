@@ -329,7 +329,8 @@ export function checkWorld(world, { minCast = CAST_MIN } = {}) {
         if (!SLUG.test(String(ending.id ?? ''))) found.push(`${where}:id`);
         if (!ENDING_CLASSES.has(ending.class)) found.push(`${where}:class`);
         if (!isText(ending.title, TEXT_CAPS.name)) found.push(`${where}:title`);
-        found.push(...conditionErrors(ending.when, where));
+        // A kamige without routes keeps one ending for when no other was reached.
+        if (ending.when !== undefined || !sealed.kamige || sealed.kamige.routes) found.push(...conditionErrors(ending.when, where));
         if (found.length) {
             errors.push(...found);
             return false;

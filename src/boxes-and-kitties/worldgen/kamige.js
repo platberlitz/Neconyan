@@ -371,7 +371,7 @@ function meterProblems(kamige) {
     const errors = duplicates(meters.map(meter => meter.id)).map(id => `meter.${id}:repeated`);
     if (meters.length > caps.max) errors.push('meters:count');
     const moved = new Set([...list(kamige.chart?.scenes).flatMap(scene => list(scene.decisions).flatMap(decision => list(decision.options))),
-        ...Object.values(kamige.talks ?? {}).flat()].flatMap(effectsOf).filter(effect => effect?.type === 'meter.add').map(effect => effect.meter));
+        ...Object.values(kamige.talks ?? {}).flat(), ...list(kamige.testimonies).flatMap(hearingWays)].flatMap(effectsOf).filter(effect => effect?.type === 'meter.add').map(effect => effect.meter));
     for (const role of ['closeness', 'safety']) if (meters.filter(meter => meter.role === role).length > caps.perRole) errors.push(`meters:${role}`);
     for (const meter of meters) {
         if (!ID.test(String(meter.id ?? ''))) errors.push(`meter.${meter.id}:id`);

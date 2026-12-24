@@ -8,14 +8,14 @@ import { ok } from './boxes-and-kitties-kamige-server.js';
 const LIKES = { likes: ['honest', 'gentle', 'playful', 'curious'], dislikes: ['pushy', 'blunt', 'secretive', 'reckless'] };
 
 /** An open kamige with everything but its scenes, endings, routes and bonds. */
-async function begun(server, { length = 'short', kamige = { focus: 'romance' } } = {}) {
-    const { build: story } = await ok(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'kneading-you', sealed: false });
+async function begun(server, { length = 'short', kamige = { focus: 'romance' }, from = 'kneading-you' } = {}) {
+    const { build: story } = await ok(server, 'POST', '/builds', { kind: 'kamige', scenarioId: from, sealed: false });
     const { build } = await ok(server, 'POST', '/builds', { kind: 'kamige', title: 'By hand' });
     const value = part => ({ value: story.parts[part].value });
     return ok(server, 'PUT', `/builds/${build.id}`, {
         revision: build.revision,
         brief: { ...build.brief, kamige },
-        parts: { premise: { value: { ...story.parts.premise.value, length } }, core: value('core'), cast: value('cast'), places: value('places'), finale: value('finale'), facts: value('facts') },
+        parts: { premise: { value: { ...story.parts.premise.value, length } }, core: value('core'), cast: value('cast'), places: value('places'), finale: value('finale'), facts: value('facts'), ...(kamige.focus === 'romance' ? {} : { loot: value('loot') }) },
     });
 }
 
@@ -61,6 +61,41 @@ describe('The chapters laid out for writing by hand', () => {
         });
         const played = await call(server, 'POST', '/drafts', { buildId: full.id });
         assert.equal(played.status, 201, JSON.stringify(played.data).slice(0, 600));
+    });
+
+    it('plays a mystery without bonds, whose only meter moves at the price of a hearing', async t => {
+        const server = await startServer(t);
+        const meters = [{ id: 'meter-1', name: 'Suspicion', icon: 'eye', scope: 'story' }];
+        const { build, names } = await begun(server, { from: 'twelve-for-supper', kamige: { focus: 'mystery', bonds: false, meters } });
+        const laid = (await ok(server, 'POST', `/builds/${build.id}/frame`, { revision: build.revision })).build;
+        const scenes = written(laid.parts.scenes.value);
+        const first = scenes.scenes[0];
+        const heard = scenes.scenes.find(scene => scene.act === 2 && scene.kind === 'story');
+        const [npc] = names.people.map(person => person.id);
+        const fact = laid.parts.facts.value.find(entry => entry.id).id;
+        Object.assign(first, { present: [npc], required: ['ask-first'] });
+        Object.assign(heard, { present: [npc], kind: 'testimony', testimony: 'hearing-1' });
+        const hearing = {
+            id: 'hearing-1', npc, scene: heard.id, title: 'What was seen', pattern: 'lie',
+            statements: ['Nobody was there.', 'I was asleep.', 'The door was shut.'].map((text, n) => ({ id: `statement-${n + 1}`, text, press: { gist: 'It is said again, and slower.' } })),
+            contradictions: [{ statement: 'statement-1', evidence: { fact }, effects: [], next: 'solved', reveal: 'A long silence.', hints: ['Think back.', 'Somebody was there.', 'Show what you learned.'] }],
+            routes: {
+                skill: { text: 'Press the point until it gives', skills: ['persuade'], band: 'easy', risk: 'low', stakes: ['nerve'] },
+                costly: { text: 'Let it go for tonight', says: 'Ask me another day.', effects: [{ type: 'meter.add', meter: 'meter-1', amount: 1 }] },
+            },
+            rewards: [],
+        };
+        const { build: full } = await ok(server, 'PUT', `/builds/${build.id}`, {
+            revision: laid.revision,
+            parts: {
+                scenes: { value: scenes },
+                talks: { value: { [first.id]: [{ id: 'ask-first', npc, kind: 'ask', label: 'Ask what happened last night', gist: 'The answer comes too fast.', effects: [{ type: 'fact.reveal', id: fact }] }] } },
+                testimonies: { value: { testimonies: [hearing], deductions: [] } },
+                endings: { value: laid.parts.endings.value.map((ending, n) => ({ ...ending, title: `Ending ${n + 1}`, epilogue: 'The door closes, and you know why.' })) },
+            },
+        });
+        const played = await call(server, 'POST', '/drafts', { buildId: full.id });
+        assert.equal(played.status, 201, JSON.stringify(played.data.errors ?? played.data).slice(0, 600));
     });
 
     it('leads to the part and the scene that need work', async t => {
