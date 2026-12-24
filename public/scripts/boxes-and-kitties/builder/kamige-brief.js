@@ -21,14 +21,14 @@ export function kamigeBrief(ctx) {
         return field.element;
     };
 
-    function meters() {
+    function meters(simple) {
         const change = work => {
             const { meters: list } = settings(state);
             work(list);
             setBrief(state, { meters: list });
         };
         return rows({
-            label: 'Meter', add: 'Add a meter', max: 4, change, list: () => settings(state).meters,
+            label: 'Meter', add: 'Add a meter', max: simple ? Math.max(2, settings(state).meters.length) : 4, change, list: () => settings(state).meters,
             blank: list => ({ id: fresh('meter', list.map(meter => meter.id)), name: '', icon: 'star', scope: 'story' }),
             body: (meter, at, draw) => [
                 textField({ name: `meters.${at}.name`, label: 'Name', value: meter.name, max: 12, onInput: name => change(list => { list[at].name = name; }) }).element,
@@ -37,10 +37,8 @@ export function kamigeBrief(ctx) {
                     choice(`meters.${at}.role`, 'What it means', meter.role ?? 'free', MEANING, role => {
                         // Closeness and Safety each belong to a person, and there is one of each at most.
                         change(list => {
-                            const rest = { ...list[at] };
-                            delete rest.role;
-                            for (const other of list) if (role !== 'free' && other.role === role) delete other.role;
-                            list[at] = role === 'free' ? rest : { ...rest, role, scope: 'person' };
+                            for (const other of list) if (other === list[at] || other.role === role) { delete other.role; other.scope = 'story'; }
+                            if (role !== 'free') Object.assign(list[at], { role, scope: 'person' });
                         });
                         draw(at);
                     }, SET),
@@ -74,17 +72,17 @@ export function kamigeBrief(ctx) {
             simple ? null : choice('kamige.script', 'How the words are written', now.script, SCRIPT, script => { setBrief(state, { script }); draw(); }, {
                 none: '', hint: now.script === 'ahead' ? 'Every word is yours. Each scene opens its script on the Scenes tab.' : 'You write the scenes, the questions and the answers. The Game Master tells the rest during play.',
             }),
-            simple ? null : sectionTitle('Meters'),
-            simple ? null : meters(),
+            sectionTitle('Meters'),
+            meters(simple),
             sectionTitle('Bonds and routes'),
             check('kamige.bonds', 'People to bond with, each with a route of their own', now.bonds, bonds => { setBrief(state, { bonds }); draw(); }, now.focus !== 'mystery'),
             now.bonds ? bonded(now.bonded) : null,
             simple ? null : sectionTitle('Loops'),
             simple ? null : check('kamige.loops', 'A new telling remembers the ones before', now.loops, loops => setBrief(state, { loops })),
-            simple ? null : drawer('More rules', () => [
-                check('kamige.exactNumbers', 'Show exact numbers', now.exactNumbers, exactNumbers => setBrief(state, { exactNumbers })),
+            drawer('More rules', () => [
+                simple ? null : check('kamige.exactNumbers', 'Show exact numbers', now.exactNumbers, exactNumbers => setBrief(state, { exactNumbers })),
                 read(state, 'testimonies').testimonies.some(hearing => hearing.decisive) ? check('kamige.decisive', 'The last hearing can end the story', now.decisive, decisive => setBrief(state, { decisive })) : null,
-                ...SYSTEMS.map(({ id, label }) => check(`kamige.systems.${id}`, label, now.systems[id] === true, on => setBrief(state, { systems: { ...settings(state).systems, [id]: on } }))),
+                ...SYSTEMS.filter(({ id }) => !simple || id !== 'levels').map(({ id, label }) => check(`kamige.systems.${id}`, label, now.systems[id] === true, on => setBrief(state, { systems: { ...settings(state).systems, [id]: on } }))),
             ]),
         ].filter(Boolean));
         if (active) host.querySelector(`[data-bk-bld-field="${active}"]`)?.focus({ preventScroll: true });

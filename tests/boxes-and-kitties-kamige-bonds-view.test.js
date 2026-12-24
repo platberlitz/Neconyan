@@ -45,6 +45,37 @@ test('the Brief offers the switch for the last hearing only when there is one, a
     expect(shown([{ id: 'hearing-1', decisive: true }]).checked).toBe(false);
 });
 
+describe('the meters on the Brief', () => {
+    const shown = (kamige, simple = false) => {
+        let brief = { kamige };
+        const state = { brief: () => brief, editBrief: patch => { brief = { ...brief, ...patch }; }, value: () => undefined, names: null, flush: async () => {} };
+        const host = kamigeBrief({ state, simple: () => simple });
+        for (const drawer of host.querySelectorAll('details')) { drawer.setAttribute('open', ''); drawer.dispatch('toggle'); }
+        return { field: name => host.querySelector(`[data-bk-bld-field="${name}"]`), saved: () => brief.kamige };
+    };
+
+    test('a mystery without bonds starts with one of its own, and one with bonds with the two for people', () => {
+        expect(shown({ focus: 'mystery' }).field('meters.0.name').value).toBe('Dread');
+        expect(shown({ focus: 'mystery' }).field('meters.1.name')).toBeNull();
+        const bonds = shown({ focus: 'mystery', bonds: true });
+        expect([0, 1].map(at => bonds.field(`meters.${at}.name`).value)).toEqual(['Heart', 'Trust']);
+    });
+
+    test('Simple Mode keeps what a kamige needs and hides the rarer settings', () => {
+        const { field } = shown({ focus: 'mystery' }, true);
+        for (const name of ['meters.0.name', 'kamige.systems.fights', 'kamige.systems.trading', 'kamige.systems.calamities']) expect(field(name)).not.toBeNull();
+        for (const name of ['kamige.script', 'kamige.loops', 'kamige.exactNumbers', 'kamige.systems.levels']) expect(field(name)).toBeNull();
+    });
+
+    test('a meter that stops following people counts for the whole story', () => {
+        const { field, saved } = shown({ focus: 'romance' });
+        const role = field('meters.0.role');
+        role.value = 'safety';
+        role.dispatch('change');
+        expect(saved().meters.map(meter => [meter.id, meter.role ?? null, meter.scope])).toEqual([['heart', 'safety', 'person'], ['trust', null, 'story']]);
+    });
+});
+
 function table({ changes = null } = {}) {
     const bond = npc => ({ npc, stage: STRANGER, routeType: 'Slow Burn', drift: 'holding', complicated: false, condition: null, last: null, clue: null, meters: [HEART, TRUST], likes: [], dislikes: [] });
     const view = {

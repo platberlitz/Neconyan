@@ -123,7 +123,7 @@ function answers(state, scene, decision) {
         decision.rows('options', {
             label: 'Answer', add: 'Add an answer', min: 2, max: 4, fixed: scene.kind === 'route-lock',
             blank: list => ({ id: fresh('answer', list.map(option => option.id)), label: '', effects: [] }),
-            title: option => (scene.kind === 'route-lock' ? nameOf(state, option.id) : ''),
+            title: option => (scene.kind !== 'route-lock' ? '' : option.id === 'alone' ? 'Your own way' : whose(state, option.id)),
             body: (option, row) => {
                 const one = decision.at(`options.${row}`, row);
                 return [
@@ -411,6 +411,22 @@ function routeCards(ctx) {
     const { bonded, loops } = settings(state);
     const list = read(state, 'routes').routes;
     const lock = bind(state, 'routes', 'routes.lock', value => value.lock);
+    const opening = () => {
+        const host = h('div', { class: 'bk-bld-list' });
+        const draw = () => {
+            const { mode, ask } = lock.now();
+            const asked = (ask?.options ?? []).map((option, at) => lock.at(`ask.options.${at}`).text('label', `Answer for ${whose(state, option.route)}`, 140, LONG));
+            host.replaceChildren(
+                // The save moves the question between the scene and this card.
+                lock.choose('mode', 'How a route opens', mode, pairs(['earned', 'Whoever is closest enough'], ['chosen', 'Whoever the player asks']), next => { lock.set('mode', next); void state.flush().then(draw); }, SET),
+                ...(mode === 'chosen'
+                    ? [lock.at('ask').area('prompt', 'The question that settles the route', 160, { hint: 'It has to say: This choice decides whose story you follow.' }), ...asked]
+                    : [shutter(ctx, 'what opens a route', () => [lock.pick('stage', 'The stage a bond must reach', STAGES)])]),
+            );
+        };
+        draw();
+        return host;
+    };
     return [
         ...bonded.map(npc => bondCard(ctx, npc)),
         {
@@ -418,8 +434,7 @@ function routeCards(ctx) {
             slice: values => values.routes?.routes,
             sum: () => list.map(route => routeName(state, route)).join(', '),
             body: () => (list.length ? [
-                lock.pick('mode', 'How a route opens', pairs(['earned', 'Whoever is closest enough'], ['chosen', 'Whoever the player asks'])),
-                lock.pick('stage', 'The stage a bond must reach', STAGES),
+                opening(),
                 ...list.map((route, at) => bind(state, 'routes', `routes.${route.id}`, value => value.routes[at]).text('title', `Name of the story: ${routeName(state, route)}`, 60, { hint: 'Optional.' })),
             ] : [note('Lay out the chapters on the Scenes tab first.')]),
         },

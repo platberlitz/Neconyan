@@ -16,6 +16,7 @@ const BLANK = {
     loops: { opens: {}, learned: {} },
 };
 const METERS = [{ id: 'heart', name: 'Heart', icon: 'heart', role: 'closeness' }, { id: 'trust', name: 'Trust', icon: 'shield', role: 'safety' }];
+const DREAD = [{ id: 'dread', name: 'Dread', icon: 'eye' }];
 
 /** For a picker that always has a choice. */
 export const SET = { none: '' };
@@ -42,12 +43,13 @@ export function edit(state, part, change) {
 export function settings(state) {
     const saved = state.brief().kamige ?? {};
     const focus = saved.focus ?? 'both';
+    const bonds = focus !== 'mystery' || saved.bonds === true;
     return {
         script: 'live', loops: true, decisive: true, exactNumbers: false, bonded: [], systems: {},
-        meters: focus === 'mystery' ? [] : clone(METERS),
+        meters: clone(bonds ? METERS : DREAD),
         ...clone(saved),
         focus,
-        bonds: focus !== 'mystery' || saved.bonds === true,
+        bonds,
     };
 }
 
@@ -127,7 +129,7 @@ export function effectRows(ctx, { name, list, change, add = 'Add a change', max 
     const { state } = ctx;
     const { meters, bonded } = settings(state);
     const targets = [
-        ...meters.flatMap(meter => (meter.role || meter.scope === 'person'
+        ...meters.flatMap(meter => (meter.role
             ? bonded.map(npc => ({ id: `meter|${meter.id}|${npc}`, label: `${meter.name}: ${nameOf(state, npc)}` }))
             : [{ id: `meter|${meter.id}|`, label: meter.name }])),
         ...(metersOnly ? [] : [
