@@ -562,7 +562,7 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 
 **The size of a script**
 
-A script may hold 1,200,000 characters and a build 2 MiB (2,097,152 bytes). A generated script for the longest length, 72 scenes, measured as a whole build:
+A script may hold 1,200,000 characters and a build 2 MiB (2,097,152 bytes). All four rows were measured: a script was generated for the longest length, 72 scenes, put into a whole build, and the bytes of that build were counted. None was calculated.
 
 | Script | Characters | Indented | Without indentation |
 |---|---|---|---|
@@ -570,6 +570,13 @@ A script may hold 1,200,000 characters and a build 2 MiB (2,097,152 bytes). A ge
 | Every place filled, lines of about 110 characters | 1,192,896 | 3,478,302 | 2,171,689 |
 | Lines of 600, two-byte accented letters | about 1,200,000 | 2,894,364 | 2,627,359 |
 | Lines of 600, Japanese | about 1,200,000 | 4,093,884 | 3,826,879 |
+
+Estimates by the reviewer, not measured, for 72 scenes at 200 characters a line, against the same 2 MiB:
+
+| Script | English | Japanese |
+|---|---|---|
+| 20 lines a scene | about 0.54 MB (estimate) | about 1.11 MB (estimate) |
+| 40 lines a scene | about 0.93 MB (estimate) | about 2.08 MB (estimate) |
 
 So a kamige build is stored without indentation. The character limit alone does not promise that a script fits: many short lines, or a language with larger letters, can pass 2 MiB first. Such a build is refused with a reason that names the script.
 
