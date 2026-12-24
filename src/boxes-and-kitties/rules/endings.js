@@ -157,7 +157,12 @@ export function chartEnding(sealed, state) {
 
 /** The ending of a story written ahead, one paragraph to a line, or null when it has no words of its own. */
 export function writtenEnding(state, world) {
-    if (state?.kamige?.script !== 'ahead') return null;
+    return state?.kamige?.script === 'ahead' ? authoredEnding(state, world) : null;
+}
+
+/** The words a kamige's author gave its ending. In a story written as you play a model may write over them. */
+export function authoredEnding(state, world) {
+    if (!state?.kamige) return null;
     const { id = '' } = state.ending ?? {};
     const lines = String(id).startsWith('early-')
         ? world?.sealed?.kamige?.earlyEndings?.[id.slice(6)]?.lines

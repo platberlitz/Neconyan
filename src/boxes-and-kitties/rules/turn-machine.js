@@ -20,7 +20,7 @@ import {
     objectiveMaxFor,
     restLimit,
 } from './arc.js';
-import { causeText, earlyEnding, evaluateEnding, writtenEnding } from './endings.js';
+import { authoredEnding, causeText, earlyEnding, evaluateEnding, writtenEnding } from './endings.js';
 import { buildFallbackChoices, buildFinaleChoices, burnedIntents } from './fallback-choices.js';
 import { avatarEvents } from './gm-avatar.js';
 import { actJoinEvents, recruitEvents } from './recruits.js';
@@ -1052,6 +1052,8 @@ export function templateEpilogue(state, world, genreId) {
     const epitaph = `${name}, turn ${ending.turn ?? state.turn}.`;
     const written = writtenEnding(state, world);
     if (written) return { text: written, source: 'script', epitaph };
+    const authored = authoredEnding(state, world);
+    if (authored) return { text: authored, source: 'template', epitaph };
     let flavour = '';
     try {
         flavour = genreFor(genreId).endingsFlavour?.[ending.class] ?? '';

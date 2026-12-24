@@ -2,7 +2,7 @@ import fs from 'node:fs';
 
 import { canonicalJson, clone, sha256Hex } from '../rules/canonical.js';
 import { pairedRoll, rollFor, seedCommitFor } from '../rules/dice.js';
-import { writtenEnding } from '../rules/endings.js';
+import { authoredEnding, writtenEnding } from '../rules/endings.js';
 import { routeStory } from '../rules/routes.js';
 import { RULES_HASH, RULES_VERSION } from '../rules/version.js';
 import { commitEvents, frozenHash, loadCampaign, readWorld, syncRegisterRow } from './campaign-store.js';
@@ -40,7 +40,7 @@ export function defaultEpilogue(state, world) {
     const title = ending.title || 'The end';
     const written = writtenEnding(state, world);
     return {
-        text: written ?? `${name}'s story ends here: ${title}.${ending.cause ? ` ${ending.cause}.` : ''}`,
+        text: written ?? authoredEnding(state, world) ?? `${name}'s story ends here: ${title}.${ending.cause ? ` ${ending.cause}.` : ''}`,
         source: written ? 'script' : 'template',
         epitaph: `${name}, turn ${ending.turn ?? state.turn}.`,
     };

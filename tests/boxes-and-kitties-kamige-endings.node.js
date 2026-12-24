@@ -14,7 +14,7 @@ import { templateNotice } from '../src/boxes-and-kitties/service.js';
 import { commitEvents } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { publicCampaign } from '../src/boxes-and-kitties/store/public.js';
 import { recoverAccount } from '../src/boxes-and-kitties/store/recover.js';
-import { readArchive } from '../src/boxes-and-kitties/store/seal.js';
+import { defaultEpilogue, readArchive } from '../src/boxes-and-kitties/store/seal.js';
 import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
 import { checkKamige } from '../src/boxes-and-kitties/worldgen/kamige.js';
 import { newKamige, playKamige, press } from './boxes-and-kitties-kamige-fixture.js';
@@ -122,6 +122,22 @@ describe('The endings of a written kamige', () => {
         assert.deepEqual(epilogue.text.split('\n\n'), fileOf('kneading-you').kamige.earlyEndings.doom.lines);
         assert.equal(templateNotice(events), null);
         assert.deepEqual(turn.lines.map(line => line.text), world.sealed.kamige.scripts.scenes[scene.id].after[`${decision.id}:${decision.options[0].id}`].map(line => line.text));
+    });
+
+    it('ends a story written as you play in its author\'s words when no model writes them', async () => {
+        const world = structuredClone(worldOf('kneading-you'));
+        world.sealed.kamige.script = 'live';
+        const [ending] = world.sealed.endings;
+        const { state, game } = start('kneading-you');
+        const ended = { ...state, status: 'ending', current: null, kamige: { ...state.kamige, script: 'live' }, ending: { class: ending.class, id: ending.id, title: ending.title, cause: 'Ended the story', turn: state.turn } };
+        const own = tm.templateEpilogue(ended, world, 'romance');
+        assert.deepEqual(own.text.split('\n\n'), ending.epilogueFacts);
+        assert.equal(own.source, 'template', 'a connected model may still write it');
+        assert.equal(defaultEpilogue(ended, world).text, own.text, 'the same after a restart');
+        const asked = await narrated({ state: ended, game: { ...game, world } }, tm.epilogueJob(ended, { ...game, world }).events, true);
+        assert.match(JSON.stringify(asked), /a model was asked for/);
+        const early = { ...ended, ending: { ...ended.ending, id: 'early-doom', class: 'defeat', title: 'Closing Time' } };
+        assert.ok(!ending.epilogueFacts.some(line => tm.templateEpilogue(early, world, 'romance').text.includes(line)), 'an early stop borrows no ending');
     });
 
     it('says the same after a restart that comes before the last words', t => {
