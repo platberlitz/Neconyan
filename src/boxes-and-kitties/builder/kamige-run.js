@@ -156,10 +156,12 @@ export async function writeKamige(run) {
     /** What this run last saw or wrote of a part, and the suggestion it has going for one. */
     const latest = {};
     const stages = stagesOf(parts);
-    const failed = (part, failure) => {
+    // A sealed build says which part failed and why, never which scene or in whose words.
+    const { sealed } = read();
+    const failed = (part, { scenes, detail, ...failure }) => {
         blocked.add(part);
         progress.parts[part] = 'failed';
-        report.failed.push({ part, ...failure });
+        report.failed.push({ part, ...failure, ...(!sealed && { ...(scenes && { scenes }), ...(detail && { detail }) }) });
     };
 
     async function layOutChapters() {
@@ -286,8 +288,11 @@ export async function writeKamige(run) {
                     failed(part, { ...failureOf(model, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }), ...scenes });
                 } else {
                     const { value: share, coverage, questions, characterChecks } = model.value;
-                    raised.questions.push(...questions);
-                    raised.characterChecks.push(...characterChecks);
+                    // What a step asks about a story it has read can give the story away.
+                    if (!sealed) {
+                        raised.questions.push(...questions);
+                        raised.characterChecks.push(...characterChecks);
+                    }
                     if (model.route?.usedFallback) report.notes.push(`fallback:${part}`);
                     try {
                         outcome = await save({ part, share, coverage, questions, by: { kind: 'model', label: String(model.route?.label ?? '').slice(0, 120) } });

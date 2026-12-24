@@ -8,6 +8,7 @@ import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile
 import { KAMIGE_WORD_PARTS, kamigeSteps, mergeKamigeStep, slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
 import { kamigePolishModule } from '../src/boxes-and-kitties/modules/build-polish.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
+import { requireBuild, updateBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { selectJobs } from '../src/jobs/store.js';
 import { PART_VALUES, call, moduleOf, readBuild, run, settled, startServer, ticket } from './boxes-and-kitties-build-run-fixture.js';
 
@@ -154,6 +155,33 @@ describe('A kamige run that is disturbed', () => {
         const after = await readBuild(server, id);
         assert.deepEqual(after.parts.scenes.value, kept.parts.scenes.value);
         assert.equal((await call(server, 'POST', '/drafts', { buildId: id })).status, 201);
+    });
+
+    it('never names what a sealed kamige hides', async t => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'ahead' });
+        await updateBuild(server.root, id, {}, build => ({ ...build, sealed: true }));
+        const stored = () => requireBuild(server.root, id).build;
+        const secret = 'Who hid the silver key?';
+        const answer = request => {
+            const part = partOf(request);
+            const value = KAMIGE_WORD_PARTS.includes(part) ? replyTo(slotsFor(part, contextOf(stored()), stepOf(request))) : valueOf(part);
+            return { text: JSON.stringify({ value, coverage: secret, questions: [{ plain: secret, suggestions: [] }], characterChecks: [] }), model: 'mock' };
+        };
+        for (const part of new Set([...KAMIGE_WORD_PARTS, ...Object.keys(PART_VALUES)])) server.model.answers.set(`build-${part}`, answer);
+        let refused = null;
+        server.model.answers.set('build-script', request => {
+            const step = String(stepOf(request));
+            if (step !== 'early') refused ??= step;
+            return step === refused ? { text: 'I would rather not.', model: 'mock' } : answer(request);
+        });
+        const failed = await settled(server, await start(server, id));
+        assert.equal(failed.status, 'failed');
+        assert.deepEqual(failed.result.failed.map(item => Object.keys(item).sort()), [['part', 'reason']]);
+        assert.equal(failed.result.failed[0].part, 'script');
+        const seen = JSON.stringify([failed, await readBuild(server, id)]);
+        const hidden = stored().parts.scenes.value.scenes;
+        assert.ok(hidden.length > 3);
+        for (const text of [secret, ...hidden.flatMap(scene => [scene.title, `"${scene.id}"`])]) assert.ok(!seen.includes(text), text);
     });
 
     it('keeps every script step but the one that failed, and Retry writes only that one', async t => {
