@@ -145,6 +145,100 @@ export function parkCampaignNow(root, parkId, { at, reason = 'full-hall-load', s
 }
 
 /**
+ * Builds, in `staging`, a run that goes on from a snapshot. It reads nothing but the snapshot.
+ * @returns {{state: object, campaign: object}}
+ */
+export function buildContinuation(staging, { id, slotDir, manifest, digest, familyId, loadCount, at }) {
+    const slotCampaign = readJson(path.join(slotDir, 'campaign.json'), CAMPAIGN_SCHEMA);
+    const slotWorld = readJson(path.join(slotDir, 'world.json'), WORLD_SCHEMA);
+    const slotState = readJson(path.join(slotDir, 'state.json'));
+    const slotTurns = readJson(path.join(slotDir, 'turns.json'));
+    const slotPersona = readJson(path.join(slotDir, 'persona.json'), PERSONA_SCHEMA, { optional: true });
+    const slotPowers = readJson(path.join(slotDir, 'powers.json'), POWERS_SCHEMA, { optional: true });
+    const slotCast = readJson(path.join(slotDir, 'cast.json'), CAST_SCHEMA, { optional: true });
+
+    const secret = createSecret(staging);
+    const seedCommit = seedCommitFor(secret.seed);
+    const origin = {
+        schema: ORIGIN_SCHEMA,
+        familyId,
+        sourceId: manifest.sourceId,
+        saveDigest: digest,
+        savedTurn: manifest.turn,
+        savedAct: manifest.act,
+        savedSeq: manifest.seq,
+        loadCount,
+        loadedAt: at,
+        continuedFromSave: true,
+    };
+
+    const nextCampaign = {
+        ...clone(slotCampaign),
+        schema: CAMPAIGN_SCHEMA,
+        id,
+        familyId,
+        createdAt: slotCampaign.createdAt ?? at,
+        continuedAt: at,
+        frozen: {
+            ...clone(slotCampaign.frozen ?? {}),
+            seedCommit,
+            origin,
+        },
+    };
+
+    writeFileAtomic(campaignFile(staging, 'campaign.json'), jsonText(nextCampaign));
+    writeFileAtomic(campaignFile(staging, 'world.json'), jsonText(slotWorld));
+    if (slotPersona) writeFileAtomic(campaignFile(staging, 'persona.json'), jsonText(slotPersona));
+    if (slotPowers) writeFileAtomic(campaignFile(staging, 'powers.json'), jsonText(slotPowers));
+    if (slotCast) writeFileAtomic(campaignFile(staging, 'cast.json'), jsonText(slotCast));
+    copySlotAssets(slotDir, staging);
+    const slotRoom = roomAtTurn(readRoom(slotDir), manifest.turn);
+    if (slotRoom) writeFileAtomic(campaignFile(staging, CHATROOM_FILE), jsonText(slotRoom));
+
+    const initialState = clone(slotState);
+    initialState.status = 'active';
+    initialState.parked = false;
+    initialState.parkedAt = null;
+    initialState.pending = null;
+    initialState.ending = null;
+    initialState.epilogue = null;
+    initialState.sealedAt = null;
+    initialState.closure = null;
+    initialState.continuedTo = null;
+    initialState.assets = rebaseAssetSlots(initialState.assets, id);
+    // Levelling carries on (plan 9.9): the level and the sheet stay, the marks start again.
+    if (initialState.levels) {
+        initialState.levels.marks = 0;
+        initialState.levels.reasons = [];
+        refreshLevelCap(initialState);
+    }
+
+    const batch = buildBatch({
+        head: { seq: 0, hash: genesisHash(id) },
+        at,
+        events: [{
+            type: 'campaign.begun',
+            turn: initialState.turn ?? 0,
+            data: {
+                frozenHash: frozenHash(nextCampaign.frozen),
+                seedCommit,
+                origin,
+                state: initialState,
+                prefixTurns: Array.isArray(slotTurns?.turns) ? slotTurns.turns : [],
+                prefixResolvedTurns: Number.isInteger(slotTurns?.resolvedTurns) ? slotTurns.resolvedTurns : 0,
+            },
+        }],
+    });
+    let state = null;
+    for (const record of batch.records) {
+        state = reduce(state, record);
+    }
+    appendBatch(eventsPath(staging), batch);
+    writeState(staging, state);
+    return { state, campaign: nextCampaign };
+}
+
+/**
  * Loads a campaign family's one-time save into a fresh continuation run.
  * Works whether the family currently has a live run, a parked run, or is
  * archived (permadeath, victory, broken mystery, or previous continuation).
@@ -242,14 +336,6 @@ export async function loadFromOneTimeSave(root, {
         }
 
         const { slotDir, manifest, digest } = inspected;
-        const slotCampaign = readJson(path.join(slotDir, 'campaign.json'), CAMPAIGN_SCHEMA);
-        const slotWorld = readJson(path.join(slotDir, 'world.json'), WORLD_SCHEMA);
-        const slotState = readJson(path.join(slotDir, 'state.json'));
-        const slotTurns = readJson(path.join(slotDir, 'turns.json'));
-        const slotPersona = readJson(path.join(slotDir, 'persona.json'), PERSONA_SCHEMA, { optional: true });
-        const slotPowers = readJson(path.join(slotDir, 'powers.json'), POWERS_SCHEMA, { optional: true });
-        const slotCast = readJson(path.join(slotDir, 'cast.json'), CAST_SCHEMA, { optional: true });
-
         const continuationId = newId();
         const nextLoadCount = (family.loadCount ?? 0) + 1;
         const staging = path.join(campaignsDir(root), `.creating-${continuationId}`);
@@ -257,84 +343,9 @@ export async function loadFromOneTimeSave(root, {
         fs.mkdirSync(staging, { recursive: true });
 
         try {
-            const secret = createSecret(staging);
-            const seedCommit = seedCommitFor(secret.seed);
-            const origin = {
-                schema: ORIGIN_SCHEMA,
-                familyId,
-                sourceId: manifest.sourceId,
-                saveDigest: digest,
-                savedTurn: manifest.turn,
-                savedAct: manifest.act,
-                savedSeq: manifest.seq,
-                loadCount: nextLoadCount,
-                loadedAt: at,
-                continuedFromSave: true,
-            };
-
-            const nextCampaign = {
-                ...clone(slotCampaign),
-                schema: CAMPAIGN_SCHEMA,
-                id: continuationId,
-                familyId,
-                createdAt: slotCampaign.createdAt ?? at,
-                continuedAt: at,
-                frozen: {
-                    ...clone(slotCampaign.frozen ?? {}),
-                    seedCommit,
-                    origin,
-                },
-            };
-
-            writeFileAtomic(campaignFile(staging, 'campaign.json'), jsonText(nextCampaign));
-            writeFileAtomic(campaignFile(staging, 'world.json'), jsonText(slotWorld));
-            if (slotPersona) writeFileAtomic(campaignFile(staging, 'persona.json'), jsonText(slotPersona));
-            if (slotPowers) writeFileAtomic(campaignFile(staging, 'powers.json'), jsonText(slotPowers));
-            if (slotCast) writeFileAtomic(campaignFile(staging, 'cast.json'), jsonText(slotCast));
-            copySlotAssets(slotDir, staging);
-            const slotRoom = roomAtTurn(readRoom(slotDir), manifest.turn);
-            if (slotRoom) writeFileAtomic(campaignFile(staging, CHATROOM_FILE), jsonText(slotRoom));
-
-            const initialState = clone(slotState);
-            initialState.status = 'active';
-            initialState.parked = false;
-            initialState.parkedAt = null;
-            initialState.pending = null;
-            initialState.ending = null;
-            initialState.epilogue = null;
-            initialState.sealedAt = null;
-            initialState.closure = null;
-            initialState.continuedTo = null;
-            initialState.assets = rebaseAssetSlots(initialState.assets, continuationId);
-            // Levelling carries on (plan 9.9): the level and the sheet stay, the marks start again.
-            if (initialState.levels) {
-                initialState.levels.marks = 0;
-                initialState.levels.reasons = [];
-                refreshLevelCap(initialState);
-            }
-
-            const batch = buildBatch({
-                head: { seq: 0, hash: genesisHash(continuationId) },
-                at,
-                events: [{
-                    type: 'campaign.begun',
-                    turn: initialState.turn ?? 0,
-                    data: {
-                        frozenHash: frozenHash(nextCampaign.frozen),
-                        seedCommit,
-                        origin,
-                        state: initialState,
-                        prefixTurns: Array.isArray(slotTurns?.turns) ? slotTurns.turns : [],
-                        prefixResolvedTurns: Number.isInteger(slotTurns?.resolvedTurns) ? slotTurns.resolvedTurns : 0,
-                    },
-                }],
+            const { state, campaign: nextCampaign } = buildContinuation(staging, {
+                id: continuationId, slotDir, manifest, digest, familyId, loadCount: nextLoadCount, at,
             });
-            let state = null;
-            for (const record of batch.records) {
-                state = reduce(state, record);
-            }
-            appendBatch(eventsPath(staging), batch);
-            writeState(staging, state);
 
             // Every draw the family already committed binds the new run, even one
             // whose family record write was cut short.
