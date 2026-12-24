@@ -617,14 +617,20 @@ So a kamige build is stored without indentation. The character limit alone does 
 
 - A failed save keeps the words on the device and offers them at the next visit. A page closed in the middle of a word sends it on its way out. Browsers refuse such a last request above 64 KiB, so a very large part then stays only on the device until the next visit.
 
+**Words**
+
+Kris approved all of V10's words as built, with one change: in a kamige the ending kind 'Pyrrhic victory' is called 'Victory at a price'. The stored value is still `pyrrhic`, so saved builds, exports and imports are not affected, and campaigns keep the old words. A kamige shows the new ones in the Maker's list of ending kinds, on the ending page and its seal, in the Chronicle and in the Hall's finished games.
+
+Four refusals at Play were written after that approval and still need it: no good ending, no bad ending, a route without a good ending, and a route with only good endings. Before, Play said only that the endings did not work, or led to the Routes tab.
+
 **Sizes**
 
 | What | Before V10 | After | Limit |
 |---|---|---|---|
-| All browser scripts | 1,724,150 | 1,794,771 | 1,753 KiB, raised from 1,684 |
-| The builder's folder | 122,121 | 188,155 | 184 KiB, raised from 122.5 |
-| Start-up | | 54,285 | 61 KiB, unchanged |
-| Table view | | 178,987 | 175 KiB, unchanged |
+| All browser scripts | 1,724,150 | 1,794,929 | 1,753 KiB, raised from 1,684 |
+| The builder's folder | 122,121 | 188,165 | 184 KiB, raised from 122.5 |
+| Start-up | | 54,415 | 61 KiB, unchanged |
+| Table view | | 179,199 | 175 KiB, unchanged |
 
 The figures after V10 are those left by a trimming pass, which took 4,234 bytes off. They are still above the plan's ceilings of 1,740 and 181.5 KiB. The builder's opening stays within its 30 KiB. The kamige editors load only when a kamige is open.
 
