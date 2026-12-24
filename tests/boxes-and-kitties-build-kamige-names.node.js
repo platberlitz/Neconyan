@@ -78,4 +78,22 @@ describe('The names in a kamige build', () => {
         assert.deepEqual([reason.part, /twelfth-chair.*A person counts once the player has met them, or once a fact the player holds names them\./.test(reason.text)], ['testimonies', true]);
         assert.match(kamigeReason('cast.person.4:banned-name(Hale)').text, /does not use the name 'Hale'/);
     });
+
+    it('says which kind of ending is missing, and leads to the endings', () => {
+        for (const [code, words] of [
+            ['endings:win', /^None of the endings is a good one\./],
+            ['endings:loss', /^None of the endings is a bad one\./],
+            ['route.kit:no-good-ending', /^The route 'kit' has no good ending\./],
+            ['route.kit:only-good-endings', /^The route 'kit' has only good endings\./],
+        ]) {
+            const { part, text } = kamigeReason(code);
+            assert.equal(part, 'endings', code);
+            assert.match(text, words);
+        }
+        const build = buildOf('kneading-you');
+        for (const ending of build.parts.endings.value) ending.class = 'victory';
+        const { ok, errors } = compileBuild(build);
+        assert.equal(ok, false);
+        assert.ok(errors.every(({ code }) => kamigeReason(code).part === 'endings'), JSON.stringify(errors));
+    });
 });
