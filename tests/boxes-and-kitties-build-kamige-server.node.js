@@ -305,6 +305,22 @@ describe('An imported kamige file', () => {
     });
 });
 
+describe('A build that shows exact numbers', () => {
+    it('begins with them shown, and leaves the choice to the player afterwards', async t => {
+        const server = await startServer(t);
+        for (const exactNumbers of [true, false]) {
+            const made = await make(server, 'kneading-you');
+            const { build } = await ok(server, 'GET', `/builds/${made.id}`);
+            await ok(server, 'PUT', `/builds/${made.id}`, { revision: build.revision, brief: { ...build.brief, kamige: { ...build.brief.kamige, exactNumbers } } });
+            const id = await beginBuild(server, made.id);
+            const { state } = await ok(server, 'GET', `/campaigns/${id}`);
+            assert.equal(state.table.exactMeters, exactNumbers);
+            await ok(server, 'PUT', `/campaigns/${id}/table`, { seq: state.seq, exactMeters: !exactNumbers });
+            assert.equal((await ok(server, 'GET', `/campaigns/${id}`)).state.table.exactMeters, !exactNumbers);
+        }
+    });
+});
+
 describe('What a story warns of', () => {
     const { description } = bundledKamige().entries['twelve-for-supper'].card;
 

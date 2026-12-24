@@ -18,7 +18,7 @@ import { readStyles, resolveStyle } from '../store/chatroom-styles.js';
 import { StoreError, archiveDir, campaignDir, isCampaignId } from '../store/paths.js';
 import { readUserScenario } from '../store/user-scenarios.js';
 import { worldgenInput } from '../worldgen/run.js';
-import { compileBuild } from './compile.js';
+import { buildSkeleton, compileBuild } from './compile.js';
 import { buildFromKamige } from './kamige-compile.js';
 import { kamigeFrame } from './kamige-frame.js';
 import { namesOf, renamedSince, withRenames } from './kamige-names.js';
@@ -86,6 +86,12 @@ export function buildView(build) {
     };
 }
 
+/** How many actions each place takes and how many items there are: the genre and the length decide. */
+function slotsOf(build) {
+    const skeleton = buildSkeleton(build);
+    return skeleton && { places: skeleton.places.map(place => place.actions.length), loot: skeleton.loot.length };
+}
+
 function answerOf(root, build) {
     return {
         build: buildView(build),
@@ -93,7 +99,7 @@ function answerOf(root, build) {
         readOnly: false,
         ...(!build.sealed && staleScenes(build).length ? { staleScenes: staleScenes(build) } : {}),
         // The ids the scenes, bonds and routes name people and places by.
-        ...(!build.sealed && build.kind === 'kamige' ? { names: namesOf(build) } : {}),
+        ...(!build.sealed && build.kind === 'kamige' ? { names: namesOf(build), slots: slotsOf(build) } : {}),
         // The build keeps the id of a Chatroom style this account no longer has, and runs on In-World until another is picked.
         ...(resolveStyle(readStyles(root), build.setup.chatroom.style).missing ? { chatroomStyleMissing: true } : {}),
     };

@@ -5283,6 +5283,8 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             }
         }
         const { world, frozen, initialState, autoArt } = campaignTerms(root, body, entry, inputs);
+        // A kamige build chooses how its meters start out; the Bonds page can change it.
+        if (build?.exactMeters) initialState.table.exactMeters = true;
         const created = createCampaign(root, {
             title, frozen, world, initialState, at,
             ...campaignNotes(build, worldInput, world, inputs),

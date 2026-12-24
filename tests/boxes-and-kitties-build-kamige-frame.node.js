@@ -123,6 +123,8 @@ describe('The chapters laid out for writing by hand', () => {
     it('never writes over work, and says what it needs first', async t => {
         const server = await startServer(t);
         const { build: empty } = await ok(server, 'POST', '/builds', { kind: 'kamige', title: 'Nothing yet' });
+        const early = await call(server, 'POST', '/drafts', { buildId: empty.id });
+        assert.deepEqual([early.status, early.data.error, early.data.problems[0].part], [409, 'build_unfinished', 'premise']);
         const frame = (id, revision) => call(server, 'POST', `/builds/${id}/frame`, { revision });
         assert.deepEqual([(await frame(empty.id, empty.revision)).data.error], ['frame_needs_parts']);
 

@@ -17,6 +17,7 @@ import * as store from '../store/builds.js';
 import { createCastSelection, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { compileBuild, layoutCast } from './compile.js';
+import { kamigeSettings } from './kamige-parts.js';
 import { kamigeProblems, kamigeReasons, missingProblems } from './kamige-reasons.js';
 import { BUILD_COUNTS } from './model.js';
 import { campaignBible, campaignOpeningDirection } from './notes.js';
@@ -71,8 +72,8 @@ function startingAllies(compiled, input) {
  */
 export function playPlan(build) {
     const compiled = compileBuild(build);
-    if (compiled.missing.includes('premise')) throw new StoreError(409, 'needs_premise', PREMISE_FIRST_MESSAGE);
     const kamige = build.kind === 'kamige';
+    if (!kamige && compiled.missing.includes('premise')) throw new StoreError(409, 'needs_premise', PREMISE_FIRST_MESSAGE);
     if (kamige && compiled.missing.length) {
         throw new StoreError(409, 'build_unfinished', `This kamige still needs ${namesList(compiled.missing.map(part => PART_LABELS[part]))} before it can be played. Open it, write those parts, then press Play again.`, { problems: missingProblems(compiled.missing) });
     }
@@ -105,6 +106,7 @@ export function playPlan(build) {
             missing: compiled.missing,
             opening,
             ...(direction ? { direction } : {}),
+            ...(kamige && kamigeSettings(build).exactNumbers ? { exactMeters: true } : {}),
             // The setup's own copy, frozen into the campaign at Begin (milestone M11).
             bible: campaignBible(build.parts.bible.value),
             keepsakes: clone(build.parts.keepsakes.value),

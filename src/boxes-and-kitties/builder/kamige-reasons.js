@@ -18,6 +18,16 @@ const SHAPES = Object.freeze({
 
 // Codes of checkKamige, authoredKamige and the script check, most particular first. `$1` is what the brackets caught.
 const REASONS = [
+    [/^places\.place\.(\d+):count$/, 'places', 'Place $1 does not have the number of actions this story needs. Open Places to see how many it takes.'],
+    [/^places\.place\.(\d+):text$/, 'places', 'Place $1 has an action with nothing written in it, or with words the game cannot use. Write it again.'],
+    [/^(?:places|core)\.places\b/, 'places', 'The story needs six places, each with a name of its own.'],
+    [/^core\.(acts?)\b/, 'core', 'The story needs three chapters, each with a title, a goal and three steps.'],
+    [/^core\.digest\b/, 'core', 'Nothing is written yet about what is really going on. Write it under World.'],
+    [/^cast\.people:count$/, 'cast', 'The story needs six people. Give each one a name, a role and a secret.'],
+    [/^cast\.person\.(\d+):text$/, 'cast', 'Person $1 needs a name, a role and a secret.'],
+    [/^cast\.people:duplicate/, 'cast', 'Two people share a name. Give each one a name of their own.'],
+    [/^loot\.items:/, 'loot', 'The list of items is too short, too long or has a gap. Open Loot to see how many it takes.'],
+    [/^finale\.actions:/, 'finale', 'The finale needs five actions, each with something written in it.'],
     [/banned-name\((.+)\)/, null, 'The game does not use the name \'$1\'. Choose another one.'],
     [/^script:too-long$/, 'script', 'The script is over 1,200,000 characters, the most one kamige can hold. Shorten some scenes.'],
     [/^script\.(.+)\.recalls:(.+):may-be-unheard$/, 'script', 'A script line in the scene \'$1\' reminds the player of the line \'$2\', but the player may not have heard it. Make an earlier scene on every path wait for that line, or take the reminder out.'],
