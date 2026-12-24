@@ -865,6 +865,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
 
     const promptPanel = createPromptPanel({
         hardRules: rules?.hardRules,
+        kamige: Boolean(kamige),
         initialValue: draft.customPrompt,
         maxChars: rules?.customPromptMaxChars,
         inputId: 'bk-setup-custom-prompt',

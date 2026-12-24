@@ -53,6 +53,7 @@ function normaliseHardRules(list) {
 
 export function createPromptPanel({
     hardRules = null,
+    kamige = false,
     initialValue = '',
     maxChars = CUSTOM_PROMPT_MAX_CHARS,
     inputId = 'bk-custom-prompt-input',
@@ -89,7 +90,7 @@ export function createPromptPanel({
             dataset: { bkHardRule: rule.id || '' },
         }, [
             h('strong', { class: 'bk-hard-rule-name', text: rule.title }),
-            h('span', { class: 'bk-hard-rule-detail', text: `: ${(document.getElementById('bk-root')?.dataset.bkKind && rule.kamige) || rule.detail}` }),
+            h('span', { class: 'bk-hard-rule-detail', text: `: ${(kamige && rule.kamige) || rule.detail}` }),
         ])));
     }
     renderRules(hardRules);
