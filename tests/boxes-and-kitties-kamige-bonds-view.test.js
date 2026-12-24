@@ -102,6 +102,7 @@ describe('the Bonds page of a kamige', () => {
         play.bonds.refresh(false);
         expect(textOf(play.why())).toBe('Toby: Liked: honest. Heart +1.');
         expect(textOf(play.element.querySelector('.bk-stagecard'))).toContain('Stranger, now Noticed');
+        expect(play.element.style).toHaveProperty('--bk-card');
         expect(play.cues).toEqual(['bond']);
         expect(play.tabs[1].dataset.bkUnread).toBe('true');
         play.bonds.refresh(false);
