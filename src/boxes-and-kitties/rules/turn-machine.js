@@ -748,7 +748,7 @@ export function skip(state, game, input) {
         after = applyPreview(after, batch, game.at);
     };
     for (let [line] = skippableLines(after, game.world); line; [line] = skippableLines(after, game.world)) {
-        const { effects } = sceneTopics(after, game.world, line.npc).find(topic => topic.id.endsWith(`-${line.id}`));
+        const { effects } = sceneTopics(after, game.world, line.npc).find(topic => topic.id === `line-${line.id}`);
         add([event('scene.skipped', state.turn, { scene, lines: [line.id] })]);
         const resolved = resolveEffects(after, effects, {
             seed: game.seed, campaignId: game.campaignId, turn: state.turn, world: game.world, tierId: game.tierId,

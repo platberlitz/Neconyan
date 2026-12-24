@@ -1,11 +1,15 @@
 // Saving, loading and ending a kamige through the real server (milestone V7).
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
+import { testing } from '../src/boxes-and-kitties/service.js';
+import { loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { endedTellings, readReading } from '../src/boxes-and-kitties/store/reading.js';
 import { readFamilyDraws } from '../src/boxes-and-kitties/store/saves.js';
-import { campaignDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { campaignDir, featureRoot, kamigeSlotsDir } from '../src/boxes-and-kitties/store/paths.js';
 import { campaignSeed } from '../src/boxes-and-kitties/store/secret.js';
 import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
 import { begin, next, ok, settledState } from './boxes-and-kitties-kamige-server.js';
@@ -118,5 +122,81 @@ describe('Saving and loading a kamige through the server', () => {
         const list = await ok(server, 'DELETE', `/campaigns/${id}/saves/20`);
         assert.equal(list.slots.find(entry => entry.slot === '20').saved, null);
         assert.equal((await call(server, 'DELETE', `/campaigns/${id}/saves/21`)).status, 400);
+    });
+
+    it('refuses to remove a save while a page is being written', async t => {
+        const server = await startServer(t);
+        const root = featureRoot(server.accountRoot);
+        const id = await begin(server, STORY);
+        const state = await settledState(server, id);
+        assert.equal((await save(server, id, state, '1')).status, 201);
+        let release;
+        let asking;
+        const held = new Promise(resolve => { release = resolve; });
+        const asked = new Promise(resolve => { asking = resolve; });
+        testing.setNarrator({
+            binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+            orchestration: 'off',
+            generate: async () => {
+                // The first request only asks whether the action is possible. Nothing is filed yet.
+                if (loadCampaign(root, id).state.phase === 'narrating') {
+                    asking();
+                    await held;
+                }
+                return { text: 'The oven ticks as it cools, and the street outside stays quiet.', model: 'mock' };
+            },
+        });
+        t.after(async () => {
+            release();
+            await testing.idle();
+            testing.setNarrator(null);
+        });
+        const typed = call(server, 'POST', `/campaigns/${id}/choose`, { seq: state.seq, freeAction: 'I look closely at the old oven.' });
+        await asked;
+        const refused = await call(server, 'DELETE', `/campaigns/${id}/saves/1`);
+        const list = await call(server, 'GET', `/campaigns/${id}/saves`);
+        // Let go before the checks: a reply still held would keep the server from closing.
+        release();
+        assert.equal(refused.status, 409);
+        assert.match(JSON.stringify(refused.data), /The next page is still being written\. Wait for it, then delete\./);
+        const saved = answer => answer.slots.find(entry => entry.slot === '1').saved;
+        assert.ok(saved(list.data), 'the save is still there');
+        assert.ok((await typed).status < 300);
+        await settledState(server, id);
+        await testing.idle();
+        assert.equal(saved(await ok(server, 'DELETE', `/campaigns/${id}/saves/1`)), null);
+    });
+
+    it('opens the Hall and plays on when the save list is damaged, and says so in the list', async t => {
+        const server = await startServer(t);
+        const root = featureRoot(server.accountRoot);
+        const id = await begin(server, STORY);
+        let state = await settledState(server, id);
+        assert.equal((await save(server, id, state, '1')).status, 201);
+        assert.equal('notice' in await ok(server, 'GET', `/campaigns/${id}/saves`), false);
+        const data = path.join(kamigeSlotsDir(root, id), 'data');
+        const folders = fs.readdirSync(data);
+        fs.writeFileSync(path.join(kamigeSlotsDir(root, id), 'index.json'), '{"schema":"bk.slots/1","slo');
+
+        await ok(server, 'GET', '/overview?kind=kamige');
+        assert.equal((await ok(server, 'GET', `/campaigns/${id}`)).save.canLoad, true);
+        for (let steps = 0; steps < 3; steps++) state = await press(server, id, state, next(state));
+        const notice = 'The saves of this kamige cannot be read. They are kept on this device, and saving again starts a new list.';
+        const list = await ok(server, 'GET', `/campaigns/${id}/saves`);
+        assert.deepEqual([list.notice, list.canSave, list.slots.some(entry => entry.saved)], [notice, true, false]);
+        const refused = await call(server, 'POST', `/campaigns/${id}/load`, { slot: '1', requestId: requestId(), confirm: true });
+        assert.equal(refused.status, 409);
+        assert.ok(JSON.stringify(refused.data).includes(notice));
+        assert.equal((await call(server, 'DELETE', `/campaigns/${id}/saves/1`)).status, 409);
+
+        const saved = await save(server, id, state, '2');
+        assert.equal(saved.status, 201);
+        assert.equal('notice' in saved.data, false, 'a new list has begun');
+        assert.deepEqual(folders.filter(name => !fs.readdirSync(data).includes(name)), []);
+        const back = await load(server, id, '2');
+        fs.writeFileSync(path.join(kamigeSlotsDir(root, id), 'index.json'), '');
+        await giveUp(server, back);
+        await ok(server, 'GET', '/archive?kind=kamige');
+        await ok(server, 'GET', `/archive/${back}`);
     });
 });

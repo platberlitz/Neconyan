@@ -111,11 +111,12 @@ export async function openSaves({ api, view = null, id = view.id, activeCampaign
 
     function draw(focus = null) {
         list.replaceChildren(...shelf.slots.filter(entry => (view ? !entry.auto : entry.saved)).map(row));
-        if (!list.children.length) list.append(h('li', {}, [h('p', { text: 'There is no save yet.' })]));
+        if (!list.children.length && !shelf.notice) list.append(h('li', {}, [h('p', { text: 'There is no save yet.' })]));
         if (focus) (list.querySelector(`[data-bk-slot="${focus}"]`) ?? list.querySelector('button'))?.focus({ preventScroll: true });
     }
 
     draw();
+    status.textContent = shelf.notice ?? '';
     const popup = new Popup(h('div', { id: 'bk-saves', class: 'bk-saves' }, [
         h('h3', { text: view ? 'Save' : 'Load save' }),
         status,

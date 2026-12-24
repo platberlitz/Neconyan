@@ -223,7 +223,7 @@ import {
     resolveFamilyId,
 } from './store/continuations.js';
 import {
-    canSaveKamige, deleteSlot, keepAutomaticSave, loadFromSlot, publicSlots, saveToSlot, slotDirOf, summarizeSlots, tellingOf,
+    canSaveKamige, deleteSlot, keepAutomaticSave, loadFromSlot, publicSlots, saveToSlot, slotDirOf, slotsNotice, summarizeSlots, tellingOf,
 } from './store/save-slots.js';
 import { addReading, kamigeKeyOf, readReading } from './store/reading.js';
 import { carriedInto, forgetTellings, keepMoments, markTold, readAlbumPicture, syncCarry } from './store/carry.js';
@@ -8072,6 +8072,7 @@ export async function listKamigeSaves(accountRoot, id) {
     const familyId = tellingOf(root, id);
     const { liveId } = familyScope(readRegister(root), familyId);
     const live = liveId ? openLive(root, liveId) : null;
+    const notice = slotsNotice(root, familyId);
     const slots = publicSlots(root, familyId).map(({ saved, ...slot }) => {
         const shown = { ...saved };
         delete shown.place;
@@ -8084,6 +8085,7 @@ export async function listKamigeSaves(accountRoot, id) {
         // A finished story keeps no 'Before your last load'.
         ended: !live || live.state.status !== 'active',
         canSave: Boolean(live) && canSaveKamige(live.state, { busy: isCampaignBusy(root, liveId) }).ok,
+        ...(notice ? { notice } : {}),
     };
 }
 
@@ -8091,7 +8093,14 @@ export async function removeKamigeSave(accountRoot, id, slot) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
     if (!isKamigeRun(root, id)) throw new StoreError(409, 'not_a_kamige', 'This game is not a kamige, so it has no save slots.');
-    await deleteSlot(root, tellingOf(root, id), slot);
+    const familyId = tellingOf(root, id);
+    const liveOf = () => familyScope(readRegister(root), familyId).liveId;
+    const remove = () => {
+        const live = liveOf();
+        return deleteSlot(root, familyId, slot, { busy: Boolean(live) && isCampaignBusy(root, live) });
+    };
+    const liveId = liveOf();
+    await (liveId ? withLock(campaignLockKey(root, liveId), remove) : remove());
     return listKamigeSaves(accountRoot, id);
 }
 

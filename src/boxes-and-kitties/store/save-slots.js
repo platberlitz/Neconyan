@@ -37,13 +37,50 @@ function assertSlot(slot, known) {
     if (!known.includes(slot)) throw new StoreError(400, 'slot_unknown', 'That save slot does not exist. Open the save list again.');
 }
 
-export function readSlots(root, familyId) {
-    return readJson(indexPath(root, familyId), SLOTS_SCHEMA, { optional: true })?.slots ?? {};
+const SAVES_DAMAGED = 'The saves of this kamige cannot be read. They are kept on this device, and saving again starts a new list.';
+
+const isPlain = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const isWhole = ({ slots, kept = [] }) => isPlain(slots)
+    && Object.entries(slots).every(([slot, entry]) => isSlot(slot) && isCampaignId(entry?.dir) && typeof entry.digest === 'string')
+    && Array.isArray(kept) && kept.every(isCampaignId);
+
+/**
+ * The save list. A damaged one is never taken for an empty one, as its folders still
+ * hold the saves. `kept` names the folders of a damaged list that was set aside.
+ */
+function openIndex(root, familyId) {
+    const file = indexPath(root, familyId);
+    let index = null;
+    try {
+        index = readJson(file, SLOTS_SCHEMA, { optional: true });
+    } catch {
+        return { slots: {}, kept: [], damaged: true };
+    }
+    if (!index) return { slots: {}, kept: [], damaged: exists(file) };
+    return isWhole(index) ? { slots: index.slots, kept: index.kept ?? [], damaged: false } : { slots: {}, kept: [], damaged: true };
+}
+
+export const readSlots = (root, familyId) => openIndex(root, familyId).slots;
+
+/** What to say in place of a save list that cannot be read, or null. */
+export const slotsNotice = (root, familyId) => (openIndex(root, familyId).damaged ? SAVES_DAMAGED : null);
+
+function assertReadable(root, familyId) {
+    if (openIndex(root, familyId).damaged) throw new StoreError(409, 'save_damaged', SAVES_DAMAGED);
 }
 
 function writeSlots(root, familyId, slots) {
-    fs.mkdirSync(kamigeSlotsDir(root, familyId), { recursive: true });
-    writeJsonAtomic(indexPath(root, familyId), { schema: SLOTS_SCHEMA, slots });
+    const dir = kamigeSlotsDir(root, familyId);
+    fs.mkdirSync(dir, { recursive: true });
+    let { kept, damaged } = openIndex(root, familyId);
+    if (damaged) {
+        // Copied, not moved: a stop before the new list is written must not leave an empty one.
+        fs.copyFileSync(indexPath(root, familyId), path.join(dir, `index.damaged-${newId()}.json`));
+        crashPoint('kamige-save:after-aside');
+        const held = Object.values(slots).map(entry => entry.dir);
+        kept = listDirectories(path.join(dir, 'data')).filter(name => isCampaignId(name) && !held.includes(name));
+    }
+    writeJsonAtomic(indexPath(root, familyId), { schema: SLOTS_SCHEMA, slots, ...(kept.length ? { kept } : {}) });
 }
 
 /** Whether a kamige can be saved now: whenever it waits for the player, in the middle of a conversation too. */
@@ -68,6 +105,7 @@ function putSlot(root, familyId, slot, { campaign, state, dir, world = readWorld
         digest,
         turn: state.turn,
         chapter: state.act,
+        runId: campaign.id,
         sceneId: state.kamige.scene?.id ?? null,
         sceneTitle: world.sealed.kamige.chart.scenes.find(scene => scene.id === state.kamige.scene?.id)?.title ?? null,
         place: state.scene?.location ?? null,
@@ -77,9 +115,11 @@ function putSlot(root, familyId, slot, { campaign, state, dir, world = readWorld
     return entry;
 }
 
-/** Removes save folders that no slot holds any more. */
+/** Removes save folders that no slot holds any more. A list that cannot be read lets go of none. */
 function sweepSlots(root, familyId) {
-    const held = new Set(Object.values(readSlots(root, familyId)).map(entry => entry.dir));
+    const { slots, kept, damaged } = openIndex(root, familyId);
+    if (damaged) return;
+    const held = new Set([...Object.values(slots).map(entry => entry.dir), ...kept]);
     const data = path.join(kamigeSlotsDir(root, familyId), 'data');
     if (exists(data)) for (const name of listDirectories(data)) if (!held.has(name)) removePath(path.join(data, name));
 }
@@ -104,9 +144,11 @@ export function saveToSlot(root, loaded, slot, { busy = false, replace = false, 
     });
 }
 
-export function deleteSlot(root, familyId, slot) {
+export function deleteSlot(root, familyId, slot, { busy = false } = {}) {
     if (!isSlot(slot)) assertSlot(slot, []);
     return withFamilyLock(root, familyId, () => {
+        if (busy) throw new StoreError(409, 'save_not_ready', 'The next page is still being written. Wait for it, then delete.');
+        assertReadable(root, familyId);
         const { [slot]: gone, ...rest } = readSlots(root, familyId);
         if (gone) writeSlots(root, familyId, rest);
         sweepSlots(root, familyId);
@@ -131,8 +173,10 @@ export function keepAutomaticSave(root, loaded, { at } = {}) {
     const slot = automaticSlot(loaded.state, loaded.world);
     if (!slot) return null;
     const familyId = familyIdOf(loaded.campaign);
-    const known = readSlots(root, familyId)[slot];
-    if (known?.sceneId === loaded.state.kamige.scene.id && known.turn === loaded.state.turn) return null;
+    const { slots: { [slot]: known }, damaged } = openIndex(root, familyId);
+    // Only a save the player asks for starts a new list.
+    if (damaged) return null;
+    if (known?.runId === loaded.campaign.id && known.sceneId === loaded.state.kamige.scene.id && known.turn === loaded.state.turn) return null;
     // Nothing under the family lock ever waits, so this cannot run in the middle of a load.
     putSlot(root, familyId, slot, loaded, at);
     sweepSlots(root, familyId);
@@ -243,9 +287,9 @@ function finishLoad(root, intent, { shadowDir, isJobActive } = {}) {
 /** Takes back a load that never reached its new run: the slots and the open run are as they were. */
 function undoLoad(root, familyId, intent) {
     if (intent) {
-        const rest = readSlots(root, familyId);
+        const { slots: rest, damaged } = openIndex(root, familyId);
         delete rest[BEFORE_LOAD];
-        if (intent.wroteBefore) writeSlots(root, familyId, intent.before ? { ...rest, [BEFORE_LOAD]: intent.before } : rest);
+        if (intent.wroteBefore && !damaged) writeSlots(root, familyId, intent.before ? { ...rest, [BEFORE_LOAD]: intent.before } : rest);
         removePath(path.join(campaignsDir(root), `.creating-${intent.continuationId}`));
     }
     removePath(kamigeLoadDir(root, familyId));
@@ -291,6 +335,7 @@ export function loadFromSlot(root, {
             delete rest.at;
             return resultOf(familyId, family.revision, rest, true);
         }
+        assertReadable(root, familyId);
         const slots = readSlots(root, familyId);
         const chosen = slots[slot];
         if (!chosen) throw new StoreError(404, 'slot_unknown', 'There is no save in that slot. Choose another one.');
@@ -376,8 +421,10 @@ export function loadFromSlot(root, {
 /** What a kamige says about its saves in place of a campaign's one save. */
 export function summarizeSlots(root, save, state, { busy = false } = {}) {
     const { ok, reason } = canSaveKamige(state, { busy });
-    const available = Object.keys(readSlots(root, save.familyId)).length > 0;
-    return { ...save, slots: true, used: false, damaged: false, available, canSave: ok, canLoad: available && !busy, reason, turn: null, act: null, savedAt: null };
+    const { slots, damaged } = openIndex(root, save.familyId);
+    const available = Object.keys(slots).length > 0;
+    // A damaged list still opens: it is the list that says so.
+    return { ...save, slots: true, used: false, damaged: false, available, canSave: ok, canLoad: (available || damaged) && !busy, reason, turn: null, act: null, savedAt: null };
 }
 
 /** Where a save's own files are. */

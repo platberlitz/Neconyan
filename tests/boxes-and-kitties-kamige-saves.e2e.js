@@ -1,5 +1,9 @@
 /* global document, window, MutationObserver */
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect } from '@playwright/test';
+import { listLiveCampaignIds } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { featureRoot, kamigeSlotsDir } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, goToChoicesPage, layoutProblems, openAccount, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
 import { beginStory, closeStageCard, follow, openKamige, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
@@ -74,6 +78,20 @@ for (const phone of [true, false]) {
         await answer(page, phone, 'Delete');
         await expect(slot(page, '20')).toContainText('Empty');
         await answer(page, phone, 'Close');
+
+        // A list damaged on disk says so, and the game stays open behind it.
+        const root = featureRoot(path.join(app.dataRoot, 'default-user'));
+        const index = path.join(kamigeSlotsDir(root, listLiveCampaignIds(root)[0]), 'index.json');
+        const whole = fs.readFileSync(index, 'utf8');
+        fs.writeFileSync(index, whole.slice(0, 100));
+        for (const [item, name] of [['.bk-menu-load-save', 'load'], ['.bk-menu-save-once', 'save']]) {
+            await openMenu(page, phone, item);
+            await expect(page.locator(`${SAVES} .bk-saves-status`)).toHaveText('The saves of this kamige cannot be read. They are kept on this device, and saving again starts a new list.');
+            await expect(page.locator(SAVES)).not.toContainText('There is no save yet.');
+            await screenshot(page, info, `saves-damaged-${name}-${size}`);
+            await answer(page, phone, 'Close');
+        }
+        fs.writeFileSync(index, whole);
 
         for (let turn = 0; turn < 3; turn++) {
             await follow(page, () => playOne(page, phone, turn));
