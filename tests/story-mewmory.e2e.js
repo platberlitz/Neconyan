@@ -1,4 +1,4 @@
-/* global window */
+/* global requestAnimationFrame, window */
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect } from '@playwright/test';
@@ -44,35 +44,46 @@ async function openMemory(page) {
 
 const closeMemory = page => page.evaluate(() => window.NeconyanShell.closeMewmory());
 
+/** Runs what starts a reading and waits until the page shows how that reading ended, or why it never began. */
+async function readBy(page, start) {
+    const before = await page.evaluate(async src => {
+        window.testMewmory = (await import(src)).mewmory;
+        return window.testMewmory.view?.health?.processing?.id ?? null;
+    }, MEMORY);
+    await start();
+    await page.waitForFunction(id => {
+        const { error, view } = window.testMewmory;
+        const run = view?.health?.processing;
+        return Boolean(error) || (run && run.id !== id && run.status !== 'running');
+    }, before);
+    expect(await page.evaluate(() => [window.testMewmory.error, window.testMewmory.view.health.processing.status])).toEqual(['', 'complete']);
+}
+
 /** Reads the story into memory. `extract` answers for the recording model; without it the provider knows Mara's passages. */
 async function record(app, page, body = { all: true }, extract = null) {
     app.provider.mode.reply = extract;
-    await page.evaluate(async ([src, options]) => (await import(src)).processMewmory(options), [MEMORY, body]);
-    await expect.poll(() => page.evaluate(async src => {
-        const { mewmory } = await import(src);
-        return mewmory.busy || mewmory.view?.health?.processing?.status === 'running';
-    }, MEMORY)).toBe(false);
-    expect(await page.evaluate(async src => (await import(src)).mewmory.error, MEMORY)).toBe('');
+    await readBy(page, () => page.evaluate(async ([src, options]) => (await import(src)).processMewmory(options), [MEMORY, body]));
     app.provider.mode.reply = null;
 }
 
 /** Remembers one thing about the clock, in words no passage uses. */
 const CLOCK = 'It stopped at a quarter to nine.';
-function rememberClock(body) {
+/** Answers for the recording model: each fact is drawn from the passage that holds its words. */
+const remember = facts => body => {
     const { sources = [] } = JSON.parse(body.messages.at(-1).content);
-    const source = sources.find(item => item.text?.includes('The clock stops.'));
-    return reply(JSON.stringify({
-        records: source ? [{ id: 'event:clock', kind: 'event', text: CLOCK, refs: [{ id: source.id, revision: source.revision }] }] : [],
-        activeNpcIds: [],
-        interviews: [],
-    }));
-}
+    const records = Object.entries(facts).flatMap(([words, text], index) => {
+        const source = sources.find(item => item.text?.includes(words));
+        return source ? [{ id: `event:fact-${index}`, kind: 'event', text, refs: [{ id: source.id, revision: source.revision }] }] : [];
+    });
+    return reply(JSON.stringify({ records, activeNpcIds: [], interviews: [] }));
+};
+const rememberClock = remember({ 'The clock stops.': CLOCK });
 
-/** Presses Continue and gives back what the writing model was sent. */
-async function continueStory(app, page, text) {
+/** Presses Continue, or `press`, and gives back what the writing model was sent. */
+async function continueStory(app, page, text, press = () => page.locator('#sbstory-continue').click()) {
     const before = app.provider.calls.length;
     app.provider.mode.reply = reply(text);
-    await page.locator('#sbstory-continue').click();
+    await press();
     const allow = consentQuestion(page).locator('.popup-button-ok');
     await expect.poll(async () => app.provider.calls.length > before || await allow.isVisible()).toBe(true);
     if (await allow.isVisible()) await allow.click();
@@ -127,8 +138,8 @@ for (const phone of [true, false]) {
         await shot(page, 'panel-on', phone);
 
         app.provider.mode.reply = null;
-        await workspace.getByRole('button', { name: 'Update now', exact: true }).click();
-        await expect.poll(() => records(folderOf(app, id)).join('\n')).toContain('Mara accepted the gift');
+        await readBy(page, () => workspace.getByRole('button', { name: 'Update now', exact: true }).click());
+        expect(records(folderOf(app, id)).join('\n')).toContain('Mara accepted the gift');
         await workspace.getByRole('tab', { name: 'Archive' }).click();
         await expect(workspace.locator('.mewmory-record').first()).toBeVisible();
         await expect(workspace.locator('option[value="share"]')).toHaveCount(0);
@@ -254,4 +265,107 @@ test('a passage leaves the prompt only when a memory or a summary stands in for 
     expect(both).toContain(CLOCK);
     expect(both).not.toContain('The clock stops.');
     expect(ownedFiles(app), 'no card, chat or shared memory was made').toEqual(files);
+});
+
+test('Directions and Retry send what Mewmory remembers, and Retry nothing from the text it replaces', async ({ app }) => {
+    const { page } = await writer(app);
+    await openStart(page);
+    await startBlank(page, TITLE);
+    for (const text of ['The rain begins.', 'The clock stops.', 'The street is dark.']) await add(page, text);
+    const workspace = await openMemory(page);
+    await workspace.getByLabel('Use Mewmory in this chat').check();
+    await expect.poll(() => enabled(page)).toBe(true);
+    await closeMemory(page);
+    // Recall looks for shared words; the hour is in no passage.
+    const HOUR = 'The clock stopped at a quarter to nine.';
+    await record(app, page, { all: true }, remember({ 'The clock stops.': HOUR }));
+
+    app.provider.mode.reply = reply(JSON.stringify([{ title: 'Up the stairs', description: 'She climbs.', instruction: 'She climbs the stairs.', pacing: 'steady' }]));
+    await page.locator('#sbstory-more-button').click();
+    await page.locator('#sbstory-studio-menu button', { hasText: 'Clarify & Brief' }).click();
+    await page.locator('#sbstory-prewrite-tray [aria-controls="sbstory-prewrite-directions"]').click();
+    await page.locator('.sbstory-directions-suggest').click();
+    const allow = consentQuestion(page).locator('.popup-button-ok');
+    const card = page.locator('.sbstory-direction-card', { hasText: 'Up the stairs' });
+    await expect(allow.or(card).first()).toBeVisible();
+    if (await allow.isVisible()) await allow.click();
+    await expect(card).toBeVisible();
+    const directed = await continueStory(app, page, 'She looked back once.', () => card.locator('.sbstory-direction-write').click());
+    expect(directed).toContain('She climbs the stairs.');
+    expect(directed).toContain(HOUR);
+
+    // One memory comes from an earlier passage, the other only from the words Retry is about to replace.
+    const REPLACED = 'She looked back because someone was following her.';
+    await record(app, page, { all: true }, remember({ 'The clock stops.': HOUR, 'She looked back once.': REPLACED }));
+    expect(records(folderOf(app, await openId(page)))).toEqual(expect.arrayContaining([HOUR, REPLACED]));
+    const retried = await continueStory(app, page, 'She never looked back.', () => page.locator('#sbstory-retry').click());
+    expect(retried).toContain('The street is dark.');
+    expect(retried).toContain(HOUR);
+    expect(retried).not.toContain('She looked back once.');
+    expect(retried).not.toContain(REPLACED);
+    expect((await passages(page)).at(-1)).not.toContain('She looked back once.');
+});
+
+test('one press on the switch is enough, and a refused update keeps its message until one works', async ({ app }) => {
+    const { page } = await writer(app);
+    await openStart(page);
+    await startBlank(page, TITLE);
+    await add(page, EYES);
+    await openMemory(page);
+    await closeMemory(page);
+    await add(page, GIFT);
+
+    // The server has already taken in the new passage, and the panel does not know yet.
+    const late = Promise.withResolvers();
+    const held = Promise.withResolvers();
+    const inspect = async route => {
+        const response = await route.fetch();
+        held.resolve();
+        await late.promise;
+        await route.fulfill({ response });
+    };
+    await page.route('**/api/mewmory/inspect', inspect);
+    const workspace = await openMemory(page);
+    await held.promise;
+    const toggle = workspace.getByLabel('Use Mewmory in this chat');
+    await expect(toggle).toBeEnabled();
+    const answered = page.waitForResponse('**/api/mewmory/enabled');
+    await toggle.click();
+    await answered;
+    late.resolve();
+    await page.unroute('**/api/mewmory/inspect', inspect);
+    await expect.poll(() => enabled(page)).toBe(true);
+    await expect(toggle).toBeChecked();
+
+    const refuse = route => route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ error: 'Mewmory is busy updating other chats. Try again in a moment.' }) });
+    await page.route('**/api/mewmory/process', refuse);
+    const update = workspace.getByRole('button', { name: 'Update now', exact: true });
+    const status = workspace.locator('.mewmory-status');
+    await update.click();
+    await expect(status).toContainText('Mewmory is busy updating other chats.');
+    // The panel reads the story again by itself shortly after every press.
+    await (await page.waitForResponse('**/api/mewmory/inspect')).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(status).toContainText('Mewmory is busy updating other chats.');
+    await page.unroute('**/api/mewmory/process', refuse);
+    app.provider.mode.reply = null;
+    await update.click();
+    await expect(status).not.toContainText('Mewmory is busy');
+    await expect(workspace.locator('.mewmory-overview')).toContainText('2 of 2 messages');
+});
+
+test('the delete question warns about memories when it cannot find out whether there are any', async ({ app }) => {
+    const { page } = await writer(app);
+    await openStart(page);
+    await startBlank(page, TITLE);
+    await add(page, EYES);
+    const folder = folderOf(app, await openId(page));
+    await backToStories(page);
+    await page.route('**/api/story-studio/manuscripts/memories', route => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
+    await tool(page, TITLE, 'Delete');
+    const question = page.locator('dialog.popup[open]');
+    await expect(question).toContainText('Any memories it has are deleted with it.');
+    await question.locator('.popup-button-ok').click();
+    await expect(row(page, TITLE)).toHaveCount(0);
+    expect(fs.existsSync(folder)).toBe(false);
 });
