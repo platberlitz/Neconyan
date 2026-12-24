@@ -60,8 +60,12 @@
             "seconds": 150,
             "tests": 2
         },
+        "boxes-and-kitties-kamige-maker-kinds.e2e.js": {
+            "seconds": 960,
+            "tests": 6
+        },
         "boxes-and-kitties-kamige-maker-tabs.e2e.js": {
-            "seconds": 150,
+            "seconds": 195,
             "tests": 2
         },
         "boxes-and-kitties-kamige-maker.e2e.js": {

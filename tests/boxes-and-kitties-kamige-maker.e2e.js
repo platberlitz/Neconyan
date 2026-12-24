@@ -1,93 +1,11 @@
 /* global document */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, chooseBest, goToSetupStep, layoutProblems, openAccount, press, screenshot, tableState, takeAdvance } from './boxes-and-kitties-e2e-helpers.js';
-import { closeStageCard, follow, lastRoll, openKamige, phase, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { ROOT, openAccount, press } from './boxes-and-kitties-e2e-helpers.js';
+import { openKamige } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { BUILDER, FACTS, FINALE, PANEL, PEOPLE, PLACES, PREMISE, SKILLS, hands } from './boxes-and-kitties-kamige-maker-e2e-helpers.js';
 
 // The Maker's screen for kamige (milestone V10): a whole short story made by hand, with no model, and played.
-
-const BUILDER = `${ROOT} .bk-bld`;
-const PANEL = `${BUILDER} .bk-bld-panel`;
-const SKILLS = ['notice', 'survival', 'persuade', 'tinker', 'athletics'];
-
-const PREMISE = {
-    title: 'The Winter Ferry', pitch: 'One ferry, one long winter, and a mate who never says what she means.', setting: 'A small ferry on a cold strait.',
-    playerRole: 'The new deckhand, hired for one season.', objective: 'Bring the ferry through the winter.', threat: 'The company wants to sell her in spring.',
-};
-const PLACES = ['The Wheelhouse', 'The Car Deck', 'The Galley', 'The Harbour Wall', 'The Ticket Hut', 'The Lamp Room'];
-const PEOPLE = [['Marta Quill', 'First mate'], ['Osk Bramwell', 'Engineer'], ['Tilly Fenwick', 'Ticket seller'], ['Captain Yarrow', 'Captain'], ['Ivo Lanthorn', 'Lamp keeper'], ['Pearl Dunnock', 'Cook']];
-const FACTS = ['The ferry has never missed a crossing.', 'Marta turned down a post on the mainland.', 'The company has already found a buyer.'];
-const FINALE = ['Hold the wheel through the storm', 'Read the ice ahead of the bow', 'Talk the crew into one last crossing', 'Mend the engine while it runs', 'Haul the last rope in by hand'];
-
-/** What a person does in the Maker, on a phone. */
-function hands(page, info) {
-    const phone = true;
-    const show = async name => {
-        expect(await layoutProblems(page)).toEqual([]);
-        await screenshot(page, info, `maker-${name}-phone`);
-    };
-    const saved = async () => {
-        // The bar with 'Play' gives way to the keyboard while a field is in use.
-        await page.evaluate(() => document.activeElement?.blur());
-        await expect.poll(async () => `${await page.locator(`${BUILDER} .bk-bld-save`).textContent()} | ${await page.locator(`${BUILDER} .bk-bld-alert`).textContent()}`, { timeout: 20000 }).toBe('Saved | ');
-    };
-    const field = name => page.locator(`${PANEL} [data-bk-bld-field="${name}"]`);
-    const tab = async id => {
-        await press(page, page.locator(`${BUILDER} .bk-bld-tab[data-bk-bld-tab="${id}"]`), phone);
-        await expect(page.locator(PANEL)).toHaveAttribute('data-bk-bld-tab', id);
-        await expect(page.locator(`${PANEL} > *`)).toHaveCount(1);
-    };
-    const card = async id => {
-        const opener = page.locator(`${PANEL} [data-bk-bld-card="${id}"] .bk-bld-open`);
-        if (await opener.getAttribute('aria-expanded') !== 'true') await press(page, opener, phone);
-        await expect(opener).toHaveAttribute('aria-expanded', 'true');
-        const editor = page.locator(`#bk-bld-edit-${id}`);
-        await expect(editor).toBeVisible();
-        return editor;
-    };
-    const write = async words => {
-        for (const [name, value] of Object.entries(words)) {
-            const control = field(name);
-            if (await control.evaluate(node => node.tagName) === 'SELECT') await control.selectOption(value);
-            else await control.fill(value);
-        }
-    };
-    /** Fills every blank line of an open card that a person can see. */
-    const fillBlanks = async (editor, words) => {
-        for (const control of await editor.locator('input[type="text"]:visible, textarea:visible').all()) {
-            if (await control.inputValue()) continue;
-            const name = await control.getAttribute('data-bk-bld-field');
-            const text = words(name);
-            if (text) await control.fill(text);
-        }
-    };
-    /** Plays the build on screen to whatever ending it reaches. */
-    const play = async (name, picture) => {
-        await press(page, page.locator(`${BUILDER} .bk-bld-primary`), phone);
-        const problems = page.locator(`${BUILDER} .bk-bld-finding`);
-        const steps = page.locator(`${ROOT} .bk-setup-pager`);
-        await expect.poll(async () => await problems.count() > 0 || (await steps.isVisible() && !await page.locator(BUILDER).isVisible()), { timeout: 30000 }).toBe(true);
-        expect(await problems.allTextContents(), 'nothing is left to put right').toEqual([]);
-
-        await goToSetupStep(page, 'character', phone);
-        await page.locator('#bk-setup-name').fill(name);
-        await goToSetupStep(page, 'terms', phone);
-        await press(page, page.locator('#bk-setup-accept'), phone);
-        await press(page, page.locator(`${ROOT} .bk-begin`), phone);
-        await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 60000 });
-        await settled(page);
-        await show(picture);
-        const plain = page.locator(`${ROOT} .bk-page--choices :is(.bk-plaque-plain, .bk-talk-chip, .bk-talk-leave, .bk-hearing)`);
-        for (let turn = 0; turn < 160 && (await tableState(page)).view === 'table'; turn++) {
-            await settled(page);
-            await closeStageCard(page, phone);
-            if (await phase(page) === 'awaiting-advance') await takeAdvance(page, phone);
-            else if (await plain.count()) await follow(page, () => playOne(page, phone, turn));
-            else await lastRoll(page, () => chooseBest(page, phone));
-        }
-    };
-    return { card, field, fillBlanks, play, saved, show, tab, write };
-}
 
 test('a short kamige is made by hand on a phone, with no model, and played to an ending', async ({ app }, info) => {
     test.setTimeout(600000);
@@ -200,25 +118,7 @@ test('a short mystery without bonds, every word written ahead, is made by hand a
     const { page } = await openAccount(app, { phone });
     const faults = [];
     page.on('pageerror', error => faults.push(String(error.stack || error.message).split('\n').slice(0, 6).join(' | ')));
-    const { card, field, fillBlanks, play, saved, show, tab, write } = hands(page, info);
-    const add = async (within, at = 0) => press(page, within.locator('.bk-bld-add:visible').nth(at), phone);
-    /** Opens every drawer of a card, spoilers too. */
-    const openAll = async editor => {
-        const shut = editor.locator('details:not([open])');
-        for (let left = await shut.count(); left > 0; left--) {
-            await press(page, shut.first().locator('summary').first(), phone);
-            await expect(shut).toHaveCount(left - 1);
-        }
-        await expect(editor.getByText('Opening the script.')).toHaveCount(0);
-    };
-    /** A new hearing or question opens its own card. */
-    const addPuzzle = async (kind, id) => {
-        await card('puzzle-list');
-        await press(page, page.locator(`${PANEL} [data-bk-bld-add="${kind}"]`), phone);
-        await expect(page.locator(`${PANEL} [data-bk-bld-card="${id}"] .bk-bld-open`)).toHaveAttribute('aria-expanded', 'true');
-        return card(id);
-    };
-    const drawerOf = (editor, label) => editor.locator('details').filter({ has: page.locator('summary', { hasText: label }) }).last();
+    const { add, addPuzzle, card, drawerOf, field, fillBlanks, openAll, play, saved, show, tab, write } = hands(page, info);
     const results = name => (/results\./.test(name) ? 'The lamp gutters, and you learn a little more than you wanted.' : '');
 
     await openKamige(page);
@@ -227,9 +127,9 @@ test('a short mystery without bonds, every word written ahead, is made by hand a
     await field('brief').fill('A lamp went out on a ferry, and somebody lies about it.');
     await write({ 'kamige.focus': 'mystery', 'kamige.script': 'ahead' });
     await expect(field('kamige.bonds')).not.toBeChecked();
-    const settings = page.locator(`${PANEL} .bk-bld-kamige`);
-    await add(settings);
-    await write({ 'meters.0.name': 'Suspicion', 'meters.0.icon': 'eye' });
+    // A mystery starts with a meter of its own, since a hearing has to cost something.
+    await expect(field('meters.0.name')).toHaveValue('Dread');
+    await write({ 'meters.0.name': 'Suspicion' });
     await saved();
 
     await tab('premise');
@@ -309,32 +209,32 @@ test('a short mystery without bonds, every word written ahead, is made by hand a
     const gives = drawerOf(talk, 'What this line changes');
     await press(page, gives.locator('summary').first(), phone);
     await add(gives);
-    await write({ [`talks.${ids[0]}.0.effects.0.what`]: 'fact|fact-1' });
+    await write({ [`talks.${ids[0]}.0.effects.0.what`]: { label: 'Learn: The lamp was put out by hand.' } });
     await show('mystery-line');
     await saved();
 
     await tab('puzzles');
-    const hearing = await addPuzzle('testimony', 'hearing-1');
+    const { id: heard, editor: hearing } = await addPuzzle('testimony', 'hearing');
     await openAll(hearing);
-    const free = await field('testimonies.hearing-1.scene').locator('option').evaluateAll(nodes => nodes.map(node => ({ id: node.value, label: node.textContent })).filter(node => node.id));
+    const free = await field(`testimonies.${heard}.scene`).locator('option').evaluateAll(nodes => nodes.map(node => ({ id: node.value, label: node.textContent })).filter(node => node.id));
     const second = free.filter(scene => scene.label.startsWith('2.'));
     expect(second.length).toBeGreaterThan(1);
     await write({
-        'testimonies.hearing-1.title': 'The engineer explains', 'testimonies.hearing-1.scene': second[0].id, 'testimonies.hearing-1.npc': 'osk-bramwell', 'testimonies.hearing-1.pattern': 'lie',
-        'testimonies.hearing-1.statements.0.text': 'The wind blew the lamp out.', 'testimonies.hearing-1.statements.1.text': 'I was below with the engine.', 'testimonies.hearing-1.statements.2.text': 'Nobody came aboard that night.',
-        'testimonies.hearing-1.contradictions.0.evidence': 'fact|fact-1', 'testimonies.hearing-1.contradictions.0.reveal': 'He looks at his fingers. There is soot on them.',
-        'testimonies.hearing-1.contradictions.0.hints': 'Think about the lamp.\nCan wind pinch a wick?\nShow him that it was put out by hand.',
-        'testimonies.hearing-1.routes.skill.text': 'Press him about the soot', 'testimonies.hearing-1.routes.costly.text': 'Let him walk away for now', 'testimonies.hearing-1.routes.costly.says': 'I did it. Ask me why another day.',
+        [`testimonies.${heard}.title`]: 'The engineer explains', [`testimonies.${heard}.scene`]: second[0].id, [`testimonies.${heard}.npc`]: 'osk-bramwell', [`testimonies.${heard}.pattern`]: 'lie',
+        [`testimonies.${heard}.statements.0.text`]: 'The wind blew the lamp out.', [`testimonies.${heard}.statements.1.text`]: 'I was below with the engine.', [`testimonies.${heard}.statements.2.text`]: 'Nobody came aboard that night.',
+        [`testimonies.${heard}.contradictions.0.evidence`]: { label: 'Fact: The lamp was put out by hand.' }, [`testimonies.${heard}.contradictions.0.reveal`]: 'He looks at his fingers. There is soot on them.',
+        [`testimonies.${heard}.contradictions.0.hints`]: 'Think about the lamp.\nCan wind pinch a wick?\nShow him that it was put out by hand.',
+        [`testimonies.${heard}.routes.skill.text`]: 'Press him about the soot', [`testimonies.${heard}.routes.costly.text`]: 'Let him walk away for now', [`testimonies.${heard}.routes.costly.says`]: 'I did it. Ask me why another day.',
     });
     await fillBlanks(hearing, name => (name.endsWith('press.gist') ? 'He says it again, and slower.' : results(name)));
     await press(page, hearing.getByRole('button', { name: 'Add the price' }), phone);
     await show('mystery-hearing');
     await saved();
-    const question = await addPuzzle('question', 'question-1');
+    const { id: asked, editor: question } = await addPuzzle('question', 'question');
     await openAll(question);
     await write({
-        'deductions.question-1.scene': second[1].id, 'deductions.question-1.question': 'How did the lamp go out?', 'deductions.question-1.answer': 'fact|fact-1',
-        'deductions.question-1.hints': 'The glass was warm.\nNobody felt a draught.\nA hand did it.', 'deductions.question-1.reveal': 'Somebody wanted the deck dark.', 'deductions.question-1.missed': 'The lamp keeps its secret for now.',
+        [`deductions.${asked}.scene`]: second[1].id, [`deductions.${asked}.question`]: 'How did the lamp go out?', [`deductions.${asked}.answer`]: { label: 'Fact: The lamp was put out by hand.' },
+        [`deductions.${asked}.hints`]: 'The glass was warm.\nNobody felt a draught.\nA hand did it.', [`deductions.${asked}.reveal`]: 'Somebody wanted the deck dark.', [`deductions.${asked}.missed`]: 'The lamp keeps its secret for now.',
     });
     await show('mystery-question');
     await saved();

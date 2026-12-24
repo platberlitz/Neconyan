@@ -5,7 +5,7 @@ import { ROOT, goToChoicesPage, goToSetupStep, press } from './boxes-and-kitties
 // Steps the Kamige Maker browser tests share.
 
 /** The right answer to each bundled question, by its words: a wrong one would cost tries and still let the scene go on. */
-const ANSWERS = [[/twelfth chair/i, 'npc:rumia-rudd'], [/forget/i, 'item:well-water'], [/What proves the van never re/i, 'item:mileage-book'], [/lamp go out|engineer explains/i, 'fact:fact-1']];
+const ANSWERS = [[/twelfth chair/i, 'npc:rumia-rudd'], [/forget/i, 'item:well-water'], [/What proves the van never re/i, 'item:mileage-book'], [/lamp go out|engineer explains/i, 'The lamp was put out by hand.']];
 
 /** Opens the kamige Hall and returns every heading painted on the way. */
 export async function openKamige(page) {
@@ -29,14 +29,14 @@ export async function settled(page) {
     await expect.poll(() => phase(page), { timeout: 30000 }).toMatch(/^awaiting-/);
 }
 
-/** Opens the picker, picks the first of `wanted` ('item:KEY', 'fact:ID', 'npc:ID') on offer and shows it. */
+/** Opens the picker, picks the first of `wanted` ('item:KEY', 'fact:ID', 'npc:ID', or words it shows) on offer and shows it. */
 export async function showEvidence(page, phone, wanted) {
     await press(page, page.locator(`${ROOT} .bk-hearing-present`), phone);
     const options = page.locator(`${ROOT} .bk-present-option`);
     await expect(options.first()).toBeVisible();
-    const held = await options.evaluateAll(nodes => nodes.map(node => node.dataset.bkPresent));
-    const pick = wanted.find(entry => held.includes(entry));
-    expect(pick, `one of ${wanted} among ${held}`).toBeTruthy();
+    const held = await options.evaluateAll(nodes => nodes.map(node => ({ id: node.dataset.bkPresent, words: node.textContent })));
+    const pick = wanted.map(entry => held.find(({ id, words }) => id === entry || words.includes(entry))?.id).find(Boolean);
+    expect(pick, `one of ${wanted} among ${JSON.stringify(held)}`).toBeTruthy();
     await press(page, page.locator(`${ROOT} .bk-present-option[data-bk-present="${pick}"]`), phone);
     await press(page, page.locator(`${ROOT} .bk-present-send`), phone);
 }

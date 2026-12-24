@@ -80,6 +80,17 @@ describe('the lists of the Maker', () => {
         expect(textOf(only(state, when, 'Said only when'))).toContain('the route is Bryony.');
         expect(textOf(only({}, when, 'Said only when'))).toContain('a condition from the file this came from.');
     });
+
+    test('open the script of every scene of a bundled story', async () => {
+        const { sceneScript } = await import('../public/scripts/boxes-and-kitties/builder/kamige-script.js');
+        const { buildFromKamige } = await import('../src/boxes-and-kitties/builder/kamige-compile.js');
+        const { parts } = buildFromKamige(JSON.parse(fs.readFileSync(new URL('../default/content/boxes-and-kitties/kamige/twelve-for-supper.json', import.meta.url), 'utf8')));
+        const state = { value: part => structuredClone(parts[part]?.value), names: null, answer: {} };
+        for (const { id } of parts.scenes.value.scenes) {
+            const drawn = h('div', {}, sceneScript({ state }, id));
+            expect(drawn.querySelectorAll('textarea').length).toBeGreaterThan(0);
+        }
+    });
 });
 
 describe('the meters on the Brief', () => {

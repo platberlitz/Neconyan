@@ -33,6 +33,7 @@ for (const phone of [true, false]) {
         const root = featureRoot(path.join(app.dataRoot, 'default-user'));
         const make = async (scenarioId, more) => (await createBuild(root, { kind: 'kamige', scenarioId, ...more })).body.build.id;
         const open = await make('twelve-for-supper', { sealed: false, title: 'Supper, open' });
+        const spare = await make('twelve-for-supper', { sealed: false, title: 'Supper, spare' });
         const sealed = await make('twelve-for-supper', { title: 'Supper, sealed' });
         const show = async name => {
             expect(await layoutProblems(page), name).toEqual([]);
@@ -118,12 +119,15 @@ for (const phone of [true, false]) {
 
         // Simple Mode takes the rarer settings away and deletes nothing.
         await tab('brief');
-        for (const name of ['kamige.script', 'kamige.loops', 'meters.0.name']) await expect(page.locator(`${PANEL} [data-bk-bld-field="${name}"]`)).toHaveCount(1);
+        const rules = () => press(page, page.locator(`${PANEL} .bk-bld-drawer > summary`).filter({ hasText: 'More rules' }), phone);
+        await rules();
+        for (const name of ['kamige.script', 'kamige.loops', 'meters.0.name', 'kamige.exactNumbers', 'kamige.systems.levels']) await expect(page.locator(`${PANEL} [data-bk-bld-field="${name}"]`)).toHaveCount(1);
         await simple(true);
         await tab('premise');
         await tab('brief');
-        for (const name of ['kamige.script', 'kamige.loops', 'meters.0.name', 'kamige.exactNumbers']) await expect(page.locator(`${PANEL} [data-bk-bld-field="${name}"]`)).toHaveCount(0);
-        await expect(page.locator(`${PANEL} [data-bk-bld-field="kamige.focus"]`)).toHaveCount(1);
+        await rules();
+        for (const name of ['kamige.script', 'kamige.loops', 'kamige.exactNumbers', 'kamige.systems.levels']) await expect(page.locator(`${PANEL} [data-bk-bld-field="${name}"]`)).toHaveCount(0);
+        for (const name of ['kamige.focus', 'meters.0.name', 'kamige.systems.fights']) await expect(page.locator(`${PANEL} [data-bk-bld-field="${name}"]`)).toHaveCount(1);
         await show('maker-simple');
         await tab('puzzles');
         await expect(page.locator(`${PANEL} [data-bk-bld-field="spoilers"]`)).toHaveCount(0);
@@ -208,6 +212,99 @@ for (const phone of [true, false]) {
         await press(page, page.locator(`${ROOT} .bk-setup .bk-back`).first(), phone);
         await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 30000 });
         await mine();
+
+        // Tick boxes answer to their words, and are tall enough for a thumb.
+        await press(page, cardOf(spare).locator('[data-bk-build-edit]'), phone);
+        await expect(page.locator(BUILDER)).toBeVisible({ timeout: 30000 });
+        const field = name => page.locator(`${PANEL} [data-bk-bld-field="${name}"]`);
+        const drawerOf = (within, label) => within.locator('details').filter({ has: page.locator('summary', { hasText: label }) }).last();
+        await tab('brief');
+        await press(page, drawerOf(page.locator(PANEL), 'More rules').locator('summary').first(), phone);
+        const labels = page.locator(`${PANEL} .bk-accept:visible`);
+        const heights = await labels.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height));
+        expect(heights.length).toBeGreaterThan(3);
+        expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
+        const fights = field('kamige.systems.fights');
+        const before = await fights.isChecked();
+        await press(page, labels.filter({ has: page.locator('[data-bk-bld-field="kamige.systems.fights"]') }).locator('span').first(), phone);
+        await expect(fights).toBeChecked({ checked: !before });
+        await fights.scrollIntoViewIfNeeded();
+        await show('fix-tick-boxes');
+
+        // What opens a route is a secret; a route the player picks needs its question instead.
+        await tab('routes');
+        await card('routes');
+        const asked = await field('routes.lock.ask.prompt').inputValue();
+        expect(asked).toContain('This choice decides whose story you follow');
+        for (const at of [0, 1, 2]) await expect(field(`routes.lock.ask.options.${at}.label`)).not.toHaveValue('');
+        await show('fix-route-question');
+        await field('routes.lock.mode').selectOption('earned');
+        const opens = page.locator('#bk-bld-edit-routes .bk-bld-shutter');
+        await expect(opens).toHaveCount(1, { timeout: 15000 });
+        await expect(field('routes.lock.ask.prompt')).toHaveCount(0);
+        await expect(field('routes.lock.stage')).toBeHidden();
+        await show('fix-route-shut');
+        await press(page, opens.locator('summary').first(), phone);
+        await expect(field('routes.lock.stage')).toBeVisible();
+        await show('fix-route-open');
+        await field('routes.lock.mode').selectOption('chosen');
+        await expect(field('routes.lock.ask.prompt')).toHaveValue(asked, { timeout: 15000 });
+
+        // Words are asked about before they go; an empty entry goes at once.
+        await tab('puzzles');
+        const hearings = page.locator(`${PANEL} [data-bk-bld-card^="hearing-"]`);
+        await card('puzzle-list');
+        const were = await hearings.count();
+        await press(page, page.locator(`${PANEL} [data-bk-bld-add="testimony"]`), phone);
+        await expect(hearings).toHaveCount(were + 1);
+        const blank = await card(await hearings.last().getAttribute('data-bk-bld-card'));
+        await press(page, blank.getByRole('button', { name: 'Remove this testimony' }), phone);
+        await expect(hearings).toHaveCount(were);
+        const kept = await page.locator(`${PANEL} [data-bk-bld-card]`).nth(1).getAttribute('data-bk-bld-card');
+        const full = await card(kept);
+        await press(page, full.getByRole('button', { name: 'Remove this testimony' }), phone);
+        const sure = full.getByRole('button', { name: 'Delete for good' });
+        await expect(sure).toBeVisible();
+        await sure.scrollIntoViewIfNeeded();
+        await show('fix-remove-asks');
+        await expect(page.locator(`${PANEL} [data-bk-bld-card="${kept}"]`)).toHaveCount(1);
+
+        // The box for a line is as tall as its words.
+        await tab('scenes');
+        const lined = await card(await page.locator(`${PANEL} [data-bk-bld-card]`).nth(1).getAttribute('data-bk-bld-card'));
+        const drawer = lined.locator('.bk-bld-drawer').filter({ hasText: 'Script' }).last();
+        await press(page, drawer.locator('summary').first(), phone);
+        const words = drawer.locator('textarea').first();
+        await words.fill('The last plate is still warm, and nobody at the table will say why. '.repeat(9).slice(0, 600));
+        await expect.poll(() => words.evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+        await words.scrollIntoViewIfNeeded();
+        await show('fix-long-line');
+
+        // Clearing the chapters keeps a version first, and that version brings them back.
+        const laidOut = () => requireBuild(root, spare).build.parts.scenes?.value?.scenes?.length ?? 0;
+        const chapters = laidOut();
+        expect(chapters).toBeGreaterThan(0);
+        const clear = page.locator(`${PANEL} .bk-bld-clear`);
+        if (!await clear.isVisible()) await card(await page.locator(`${PANEL} [data-bk-bld-card]`).first().getAttribute('data-bk-bld-card'));
+        await press(page, clear, phone);
+        await expect(clear).toContainText('Save a version and clear');
+        await expect(page.locator(PANEL)).toContainText('A version is saved first');
+        await clear.scrollIntoViewIfNeeded();
+        await show('fix-clear-asks');
+        await press(page, clear, phone);
+        await expect(page.locator(`${PANEL} .bk-bld-lay`)).toBeVisible({ timeout: 15000 });
+        expect(laidOut()).toBe(0);
+        await tab('brief');
+        await press(page, page.locator(`${PANEL} summary`).filter({ hasText: 'Fine-tuning' }), phone);
+        const version = page.locator(`${PANEL} .bk-bld-version-row`).filter({ hasText: 'Before clearing the chapters' });
+        await expect(version).toHaveCount(1);
+        await version.scrollIntoViewIfNeeded();
+        await show('fix-clear-version');
+        await press(page, version.locator('.bk-bld-version-restore'), phone);
+        await expect.poll(laidOut, { timeout: 15000 }).toBe(chapters);
+        await press(page, page.locator(`${BUILDER} .bk-bld-back`), phone);
+        await expect(page.locator(BUILDER)).toHaveCount(0);
+
         const bin = cardOf(open).locator('[data-bk-build-delete]');
         await press(page, bin, phone);
         await press(page, bin, phone);
