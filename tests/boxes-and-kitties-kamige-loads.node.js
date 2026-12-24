@@ -1,11 +1,13 @@
 // Saving, loading and ending a kamige through the real server (milestone V7).
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { endedTellings, readReading } from '../src/boxes-and-kitties/store/reading.js';
 import { readFamilyDraws } from '../src/boxes-and-kitties/store/saves.js';
-import { campaignDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { campaignDir, featureRoot, kamigeSlotsDir } from '../src/boxes-and-kitties/store/paths.js';
 import { campaignSeed } from '../src/boxes-and-kitties/store/secret.js';
 import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
 import { begin, next, ok, settledState } from './boxes-and-kitties-kamige-server.js';
@@ -118,5 +120,38 @@ describe('Saving and loading a kamige through the server', () => {
         const list = await ok(server, 'DELETE', `/campaigns/${id}/saves/20`);
         assert.equal(list.slots.find(entry => entry.slot === '20').saved, null);
         assert.equal((await call(server, 'DELETE', `/campaigns/${id}/saves/21`)).status, 400);
+    });
+
+    it('opens the Hall and plays on when the save list is damaged, and says so in the list', async t => {
+        const server = await startServer(t);
+        const root = featureRoot(server.accountRoot);
+        const id = await begin(server, STORY);
+        let state = await settledState(server, id);
+        assert.equal((await save(server, id, state, '1')).status, 201);
+        assert.equal('notice' in await ok(server, 'GET', `/campaigns/${id}/saves`), false);
+        const data = path.join(kamigeSlotsDir(root, id), 'data');
+        const folders = fs.readdirSync(data);
+        fs.writeFileSync(path.join(kamigeSlotsDir(root, id), 'index.json'), '{"schema":"bk.slots/1","slo');
+
+        await ok(server, 'GET', '/overview?kind=kamige');
+        assert.equal((await ok(server, 'GET', `/campaigns/${id}`)).save.canLoad, true);
+        for (let steps = 0; steps < 3; steps++) state = await press(server, id, state, next(state));
+        const notice = 'The saves of this kamige cannot be read. They are kept on this device, and saving again starts a new list.';
+        const list = await ok(server, 'GET', `/campaigns/${id}/saves`);
+        assert.deepEqual([list.notice, list.canSave, list.slots.some(entry => entry.saved)], [notice, true, false]);
+        const refused = await call(server, 'POST', `/campaigns/${id}/load`, { slot: '1', requestId: requestId(), confirm: true });
+        assert.equal(refused.status, 409);
+        assert.ok(JSON.stringify(refused.data).includes(notice));
+        assert.equal((await call(server, 'DELETE', `/campaigns/${id}/saves/1`)).status, 409);
+
+        const saved = await save(server, id, state, '2');
+        assert.equal(saved.status, 201);
+        assert.equal('notice' in saved.data, false, 'a new list has begun');
+        assert.deepEqual(folders.filter(name => !fs.readdirSync(data).includes(name)), []);
+        const back = await load(server, id, '2');
+        fs.writeFileSync(path.join(kamigeSlotsDir(root, id), 'index.json'), '');
+        await giveUp(server, back);
+        await ok(server, 'GET', '/archive?kind=kamige');
+        await ok(server, 'GET', `/archive/${back}`);
     });
 });
