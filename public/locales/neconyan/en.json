@@ -16314,6 +16314,7 @@
   "Name this story": "Name this story",
   "Delete '${0}'? One recovery copy goes to your chat backups.": "Delete '${0}'? One recovery copy goes to your chat backups.",
   "Delete '${0}'? One recovery copy goes to your chat backups. Its memories are deleted with it.": "Delete '${0}'? One recovery copy goes to your chat backups. Its memories are deleted with it.",
+  "Delete '${0}'? One recovery copy goes to your chat backups. Any memories it has are deleted with it.": "Delete '${0}'? One recovery copy goes to your chat backups. Any memories it has are deleted with it.",
   "The new story was made, but its memories could not be copied. Mewmory starts empty there.": "The new story was made, but its memories could not be copied. Mewmory starts empty there.",
   "The story could not be renamed. Try again.": "The story could not be renamed. Try again.",
   "The story could not be duplicated. Try again.": "The story could not be duplicated. Try again.",

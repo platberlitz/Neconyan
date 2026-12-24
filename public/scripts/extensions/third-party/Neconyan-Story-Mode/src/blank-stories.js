@@ -62,9 +62,10 @@ export async function duplicateStory(story) {
 }
 
 export async function deleteStory(story) {
-    const question = await blankStoryHasMemories(story.id)
-        ? `Delete '${story.title}'? One recovery copy goes to your chat backups. Its memories are deleted with it.`
-        : `Delete '${story.title}'? One recovery copy goes to your chat backups.`;
+    const memories = await blankStoryHasMemories(story.id);
+    let question = `Delete '${story.title}'? One recovery copy goes to your chat backups.`;
+    if (memories === null) question = `Delete '${story.title}'? One recovery copy goes to your chat backups. Any memories it has are deleted with it.`;
+    else if (memories) question = `Delete '${story.title}'? One recovery copy goes to your chat backups. Its memories are deleted with it.`;
     if (!await confirmPopup(question)) return false;
     try {
         await deleteBlankStory(story.id);
