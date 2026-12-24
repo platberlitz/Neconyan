@@ -9,6 +9,7 @@ import { newBuild } from '../src/boxes-and-kitties/builder/model.js';
 import { readBuildFile } from '../src/boxes-and-kitties/builder/transfer.js';
 import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { readReading } from '../src/boxes-and-kitties/store/reading.js';
 import { AT, ID } from './boxes-and-kitties-build-fixture.js';
 import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
 import { ok } from './boxes-and-kitties-kamige-server.js';
@@ -194,6 +195,8 @@ describe('A kamige build on the server', () => {
         const server = await startServer(t);
         const root = featureRoot(server.accountRoot);
         const { id } = await make(server, 'kneading-you');
+        const exported = async () => JSON.stringify(await ok(server, 'GET', `/builds/${id}/export`));
+        const unplayed = await exported();
         const first = await beginBuild(server, id);
         finish(root, first, BAKERY, 'both-names-on-the-door');
         const found = await album(server, id);
@@ -204,6 +207,14 @@ describe('A kamige build on the server', () => {
             const { carried } = openRun({ root }, run).state.kamige;
             assert.deepEqual([carried.telling, carried.routes, carried.facts.includes(SECRET)], [2, ['toby'], true]);
         }
+
+        const read = readReading(root, id);
+        assert.ok(Object.keys(read).length, 'something was read');
+        const file = await exported();
+        assert.equal(file, unplayed, 'no play, Album, carried fact or reading record goes into the file');
+        const words = JSON.stringify(Object.values(read)).match(/"[0-9a-f]{8,}"/g) ?? [];
+        // The story's own remembered lines ask for a "carried" fact by name; what a player carries is a set.
+        assert.deepEqual([first, next.id, '"carried":{', '"telling":2', '"runs"', '"plays"', '"forgotten"', ...words].filter(word => file.includes(word)), []);
 
         const asked = await call(server, 'DELETE', `/builds/${id}`);
         assert.deepEqual([asked.status, asked.data.error], [409, 'album_choice']);
