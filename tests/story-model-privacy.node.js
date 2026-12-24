@@ -121,10 +121,11 @@ test('no server code reads the cast except the size check and the blank story fi
     assert.deepEqual(named(/listManuscriptCasts/), ['endpoints/story-studio.js', 'story-studio/manuscripts.js']);
     const uses = text('endpoints/story-studio.js').split('\n').filter(line => line.includes('listManuscriptCasts') && !line.trimStart().startsWith('assertManuscriptId'));
     assert.deepEqual(uses, ['route(\'/manuscripts/casts\', directories => listManuscriptCasts(directories), \'stories\');']);
-    // Nothing that runs a reply reads blank story files. Mewmory does, but its store hands every reader the reduced story
-    // from standalone-source.js, without the cast, the ideas or the notes; the tests below look at what it sends and saves.
+    // Nothing that runs a reply reads blank story files. Litterbox stores and restores deleted copies without reading
+    // them for a model, and Mewmory hands every reader the reduced story from standalone-source.js, without the cast,
+    // the ideas or the notes; the tests below look at what it sends and saves.
     assert.deepEqual(named(/story-studio\/manuscripts\.js'/), ['account-search.js', 'endpoints/mewmory.js', 'endpoints/story-studio.js',
-        'mewmory/standalone-source.js', 'mewmory/store.js', 'operations/import-stories.js']);
+        'litterbox/story-kind.js', 'mewmory/standalone-source.js', 'mewmory/store.js', 'operations/import-stories.js']);
     assert.ok(!text('endpoints/mewmory.js').includes('readManuscript'));
     assert.ok(!/story_mode/.test(text('mewmory/store.js')));
 });

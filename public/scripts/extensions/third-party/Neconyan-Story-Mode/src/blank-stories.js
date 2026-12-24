@@ -2,6 +2,8 @@
  * What the start page can do with stories that belong to no character, apart
  * from opening them: ask for a title, rename, duplicate and delete.
  */
+import { t } from '../../../../i18n.js';
+import { confirmDelete, runDelete } from '../../../../litterbox-policy.js';
 import * as api from './api.js';
 import { confirmPopup } from './archive.js';
 import { blankStoryHasMemories, deleteBlankStory, duplicateBlankStory, renameBlankStory } from './standalone.js';
@@ -63,16 +65,34 @@ export async function duplicateStory(story) {
 
 export async function deleteStory(story) {
     const memories = await blankStoryHasMemories(story.id);
-    let question = `Delete '${story.title}'? One recovery copy goes to your chat backups.`;
-    if (memories === null) question = `Delete '${story.title}'? One recovery copy goes to your chat backups. Any memories it has are deleted with it.`;
-    else if (memories) question = `Delete '${story.title}'? One recovery copy goes to your chat backups. Its memories are deleted with it.`;
-    if (!await confirmPopup(question)) return false;
+    const move = await confirmDelete({
+        today: () => {
+            if (memories === null) return confirmPopup(t`Delete '${story.title}'? One recovery copy goes to your chat backups. Any memories it has are deleted with it.`);
+            if (memories) return confirmPopup(t`Delete '${story.title}'? One recovery copy goes to your chat backups. Its memories are deleted with it.`);
+            return confirmPopup(t`Delete '${story.title}'? One recovery copy goes to your chat backups.`);
+        },
+        ask: {
+            title: t`Move ${story.title} to the Litterbox?`,
+            lines: memories === true
+                ? [t`Its memories go to the Litterbox with it.`]
+                : memories === null
+                    ? [t`Any memories it has go to the Litterbox with it.`]
+                    : [],
+            gone: { kind: 'story', label: story.title, memories },
+        },
+    });
+    if (!move) return false;
+    let outcome;
     try {
-        await deleteBlankStory(story.id);
+        outcome = await runDelete(move, extra => deleteBlankStory(story.id, extra));
     } catch (error) {
-        report('The story could not be deleted. Try again.', error);
+        const message = error?.code && error?.message ? error.message : t`The story could not be deleted. Try again.`;
+        report(message, error);
         return false;
     }
+    if (!outcome) return false;
+    move.note(outcome);
     await forgetStory(story.id);
+    await move.offerUndo();
     return true;
 }

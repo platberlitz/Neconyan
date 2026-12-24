@@ -156,15 +156,25 @@ test('a blank story can be renamed, duplicated, exported and deleted', async ({ 
     await expect(row('Three Nights copy')).toContainText('18 words');
     expect(storyFolders(app)).toHaveLength(2);
 
+    await expect.poll(() => page.evaluate(async () => (await import('/scripts/litterbox-policy.js')).isLitterboxOn()), { timeout: 30000 }).toBe(true);
     await tool('Three Nights copy', 'Delete');
     await popup.locator('.popup-button-cancel').click();
     await expect(row('Three Nights copy')).toHaveCount(1);
     await tool('Three Nights copy', 'Delete');
+    await expect(popup).toContainText('Move Three Nights copy to the Litterbox?');
     await popup.locator('.popup-button-ok').click();
     await expect(row('Three Nights copy')).toHaveCount(0);
     expect(storyFolders(app)).toHaveLength(1);
     const backups = path.join(app.dataRoot, 'default-user', 'backups');
-    expect(fs.readdirSync(backups).filter(name => name.startsWith('chat_meownuscript_three_nights_copy_'))).toHaveLength(1);
+    const legacyBackups = fs.existsSync(backups)
+        ? fs.readdirSync(backups).filter(name => name.startsWith('chat_meownuscript_three_nights_copy_'))
+        : [];
+    expect(legacyBackups).toHaveLength(0);
+    const litterboxRoot = path.join(app.dataRoot, 'default-user', 'litterbox', 'items');
+    const kept = fs.readdirSync(litterboxRoot)
+        .map(name => JSON.parse(fs.readFileSync(path.join(litterboxRoot, name, 'manifest.json'), 'utf8')))
+        .filter(item => item.kind === 'story' && item.label === 'Three Nights copy');
+    expect(kept).toHaveLength(1);
 
     await tool('Three Nights', 'Export');
     const dialog = page.locator('#sbstory-export-dialog');

@@ -153,9 +153,10 @@ for (const phone of [true, false]) {
             await row(page, TITLE).locator('.sbstory-timeline-open').click();
             await expect.poll(() => openTitle(page)).toBe(TITLE);
         }
+        await expect.poll(() => page.evaluate(async () => (await import('/scripts/litterbox-policy.js')).isLitterboxOn()), { timeout: 30000 }).toBe(true);
         await openTimelines(page);
         await row(page, `${TITLE} - branch 2`).locator('.sbstory-timeline-delete').click();
-        await expect(popup).toContainText('One recovery copy goes to your chat backups.');
+        await expect(popup).toContainText(`Move ${TITLE} - branch 2 to the Litterbox?`);
         await popup.locator('.popup-button-ok').click();
         await expect(row(page, `${TITLE} - branch 2`)).toHaveCount(0);
         await expect(page.locator('.sbstory-timeline')).toHaveCount(3);

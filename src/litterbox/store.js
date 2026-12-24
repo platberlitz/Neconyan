@@ -9,7 +9,7 @@ export const LITTERBOX_PAGE_SIZE = 50;
 export const LITTERBOX_DEFAULT_RETENTION_DAYS = 30;
 export const LITTERBOX_MAX_RETENTION_DAYS = 365;
 export const LITTERBOX_KINDS = Object.freeze(['character', 'chat', 'group-chat', 'group', 'lorebook', 'preset', 'persona', 'background',
-    'conversation-dm', 'conversation-group', 'agent', 'agent-group']);
+    'conversation-dm', 'conversation-group', 'agent', 'agent-group', 'story']);
 const KINDS = new Set(LITTERBOX_KINDS);
 const MAIN_ROLES = Object.freeze({ character: 'card', chat: 'chat', 'group-chat': 'chat' });
 /** The role of the one file that decides whether an item's original is still there. */
@@ -446,7 +446,7 @@ export function listItems(directories, { offset = 0, limit = LITTERBOX_PAGE_SIZE
 export const restoreStepKey = (id, n) => `litterbox:${id}:restore:${n}`;
 
 /** Linked data the server puts back or reports by itself. Anything else is written by the page. */
-const SERVER_LINKS = new Set(['notebooks', 'defaultMarker', 'conversationLinks']);
+const SERVER_LINKS = new Set(['notebooks', 'defaultMarker', 'conversationLinks', 'storyLorebook']);
 
 /** A restore of only some of the files carries no links: they stay with the rest of the item. */
 export const pageMustConfirm = item => !item.manifest.restore?.partial && Object.keys(item.manifest.linked).some(name => !SERVER_LINKS.has(name));

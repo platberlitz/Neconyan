@@ -167,9 +167,10 @@ for (const phone of [true, false]) {
         const copy = storyFolders(app).find(folder => JSON.parse(fs.readFileSync(path.join(folder, 'meta.json'), 'utf8')).title === `${TITLE} copy`);
         expect(records(copy).join('\n')).toContain('Mara accepted the gift');
 
+        await expect.poll(() => page.evaluate(async () => (await import('/scripts/litterbox-policy.js')).isLitterboxOn()), { timeout: 30000 }).toBe(true);
         await tool(page, `${TITLE} copy`, 'Delete');
         const question = page.locator('dialog.popup[open]');
-        await expect(question).toContainText('Its memories are deleted with it.');
+        await expect(question).toContainText('Its memories go to the Litterbox with it.');
         await shot(page, 'delete-question', phone);
         await question.locator('.popup-button-ok').click();
         await expect(row(page, `${TITLE} copy`)).toHaveCount(0);
@@ -361,10 +362,11 @@ test('the delete question warns about memories when it cannot find out whether t
     await add(page, EYES);
     const folder = folderOf(app, await openId(page));
     await backToStories(page);
+    await expect.poll(() => page.evaluate(async () => (await import('/scripts/litterbox-policy.js')).isLitterboxOn()), { timeout: 30000 }).toBe(true);
     await page.route('**/api/story-studio/manuscripts/memories', route => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
     await tool(page, TITLE, 'Delete');
     const question = page.locator('dialog.popup[open]');
-    await expect(question).toContainText('Any memories it has are deleted with it.');
+    await expect(question).toContainText('Any memories it has go to the Litterbox with it.');
     await question.locator('.popup-button-ok').click();
     await expect(row(page, TITLE)).toHaveCount(0);
     expect(fs.existsSync(folder)).toBe(false);

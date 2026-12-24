@@ -8,14 +8,16 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import express from 'express';
 import { router as storyStudioRouter } from '../src/endpoints/story-studio.js';
-import { roleplayAccountBase } from '../src/roleplay-store.js';
+import { initialiseRoleplayAccount, roleplayAccountBase } from '../src/roleplay-store.js';
 import { MANUSCRIPT_MAX_BYTES } from '../src/story-studio/manuscripts.js';
 import { fixture } from './roleplay-transactions-fixture.js';
 
-function userRoot(t) {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-manuscripts-'));
-    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-    return { root, backups: path.join(root, 'backups') };
+function userRoot(t, handle = 'owner') {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-manuscripts-'));
+    const root = path.join(base, handle);
+    fs.mkdirSync(root, { recursive: true });
+    t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+    return { root, backups: path.join(root, 'backups'), worlds: path.join(root, 'worlds') };
 }
 
 async function server(t, directories, { signedIn = true, handle = 'owner' } = {}) {
@@ -144,8 +146,8 @@ test('the size limit counts UTF-8 bytes, refuses the whole save and never trims'
 });
 
 test('one account never reaches another, and an id can only name a story folder', async t => {
-    const first = userRoot(t);
-    const second = userRoot(t);
+    const first = userRoot(t, 'owner');
+    const second = userRoot(t, 'other');
     const owner = await server(t, first, { handle: 'owner' });
     const other = await server(t, second, { handle: 'other' });
     const { story } = (await owner('/manuscripts/create', { title: 'Private' })).body;
@@ -522,8 +524,9 @@ test('a branch that cannot be made whole leaves nothing behind', async t => {
     await refused({ id, mesId: 1 }, 422);
 });
 
-test('delete keeps one recovery copy and removes the story with its saved working data', async t => {
+test('delete moves the story to the Litterbox and removes it with its saved working data', async t => {
     const directories = userRoot(t);
+    initialiseRoleplayAccount({ owner: 'owner', directories });
     const post = await server(t, directories);
     const { story } = (await post('/manuscripts/create', { title: '../Lamp & light' })).body;
     await post('/manuscripts/save', nextSave(story, [passage('Rain.')]));
@@ -532,15 +535,14 @@ test('delete keeps one recovery copy and removes the story with its saved workin
     await post('/state/save', { ...locator, patch: { archive: [{ id: 'cut', originalIndex: 0, text: 'A cut line' }] }, expectedRevisions: state.revisions });
     const sidecars = path.join(directories.root, 'story-studio', 'standalone');
     assert.equal(fs.readdirSync(sidecars).length, 1);
-    const saved = fs.readFileSync(fileOf(directories, story.id), 'utf8');
 
     const removed = await post('/manuscripts/delete', { id: story.id });
     assert.equal(removed.status, 200);
+    assert.equal(typeof removed.body.litterbox?.id, 'string');
+    assert.equal(removed.body.story?.backup, null);
     assert.equal(fs.existsSync(folderOf(directories, story.id)), false);
     assert.deepEqual(fs.readdirSync(sidecars), []);
-    const [backup] = fs.readdirSync(directories.backups);
-    assert.match(backup, /^chat_meownuscript_lamp_light_\d{8}-\d{6}_ms_[0-9a-f]{16}\.jsonl$/);
-    assert.equal(fs.readFileSync(path.join(directories.backups, backup), 'utf8'), saved);
+    assert.equal(fs.existsSync(directories.backups) ? fs.readdirSync(directories.backups).length : 0, 0);
     assert.equal((await post('/manuscripts/get', { id: story.id })).status, 404);
     assert.equal((await post('/state/save', { ...locator, patch: { archive: [] }, expectedRevisions: state.revisions })).status, 404, 'a late save cannot bring the working data back');
 });

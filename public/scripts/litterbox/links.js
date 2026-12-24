@@ -112,6 +112,9 @@ async function showRestored(answer) {
         case 'conversation-group':
             await (await import('../neconyan-conversation/store-sync.js')).adoptConversationRestore(answer.conversation?.scope);
             break;
+        case 'story':
+            globalThis.dispatchEvent(new CustomEvent('neconyan:story-restored', { detail: { id: answer.recordId, title: answer.name } }));
+            break;
     }
 }
 
