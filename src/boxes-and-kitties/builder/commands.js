@@ -374,7 +374,7 @@ function sealedPatch(current, body) {
  * other: unlocks first, then words (each recorded against the parts upstream
  * of it), then locks. A part left as it was keeps its status.
  */
-function openPatch(saved, body, at) {
+function openPatch(saved, body, at, notices = []) {
     const current = withKeys(withSceneBasis(saved));
     let next = clone(current);
     if (body.title !== undefined) next.title = body.title;
@@ -392,7 +392,7 @@ function openPatch(saved, body, at) {
         next = setPart(next, part, change.value, { by: { kind: 'player', label: '' }, at, basis: basisFor(next, part) });
     }
     for (const part of partIds) if (changes[part]?.locked === true) next = setLock(next, part, true);
-    return markStale(withSceneBasis(current.kind === 'kamige' ? withMeters(withRenames(withKeys(next, current), current), current) : next, current));
+    return markStale(withSceneBasis(current.kind === 'kamige' ? withMeters(withRenames(withKeys(next, current), current), current, notices) : next, current));
 }
 
 /**
@@ -421,7 +421,9 @@ async function clearFrame(root, id, revision, at) {
 export async function layFrame(root, id, body, { at = nowIso() } = {}) {
     if (!Number.isInteger(body?.revision)) throw new StoreError(400, 'bad_revision', 'A save needs the revision it was made against.');
     if (body.clear) return clearFrame(root, id, body.revision, at);
+    let notices = [];
     const saved = await store.updateBuild(root, id, { revision: body.revision, at }, current => {
+        notices = [];
         if (current.kind !== 'kamige' || current.sealed) throw new StoreError(409, 'no_frame', 'Only an open kamige has chapters to lay out.');
         const { parts, brief } = kamigeFrame(current);
         let next = clone(current);
@@ -429,22 +431,24 @@ export async function layFrame(root, id, body, { at = nowIso() } = {}) {
         for (const part of ['scenes', 'endings', 'routes'].filter(name => parts[name])) {
             next = setPart(next, part, parts[part], { by: { kind: 'player', label: '' }, at, basis: basisFor(next, part) });
         }
-        return markStale(withSceneBasis(withPrices(next), current));
+        return markStale(withSceneBasis(withPrices(next, notices), current));
     });
-    return answerOf(root, saved);
+    return { ...answerOf(root, saved), ...(notices.length ? { notices } : {}) };
 }
 
 export async function putBuild(root, id, body, { at = nowIso() } = {}) {
     if (!Number.isInteger(body?.revision)) throw new StoreError(400, 'bad_revision', 'A save needs the revision it was made against.');
     let advisories = [];
     let renamed = null;
+    let notices = [];
     const saved = await store.updateBuild(root, id, { revision: body.revision, at, saveId: body.saveId ?? null }, current => {
-        const next = current.sealed ? sealedPatch(current, body) : openPatch(current, body, at);
+        notices = [];
+        const next = current.sealed ? sealedPatch(current, body) : openPatch(current, body, at, notices);
         renamed = current.sealed ? null : renamedSince(next, withKeys(current));
         advisories = sanitiseBuild(next).advisories;
         return next;
     });
-    return { ...answerOf(root, saved), advisories, ...(renamed ? { renamed } : {}) };
+    return { ...answerOf(root, saved), advisories, ...(renamed ? { renamed } : {}), ...(notices.length ? { notices } : {}) };
 }
 
 /** 'Duplicate': '<title> (copy)', a new id, the same seed and parts, no versions and no play history. */

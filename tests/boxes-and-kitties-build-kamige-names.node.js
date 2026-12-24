@@ -79,6 +79,14 @@ describe('The names in a kamige build', () => {
         assert.match(kamigeReason('cast.person.4:banned-name(Hale)').text, /does not use the name 'Hale'/);
     });
 
+    it('calls a line by its words, as the page does', () => {
+        const build = buildOf('twelve-for-supper');
+        const line = Object.values(build.parts.talks.value).flat().find(entry => entry.label);
+        const { text } = kamigeReason(`line.${line.id}:speaker-absent:somebody`, labelsOf(build));
+        assert.ok(text.startsWith(`The line '${line.label}' is said by somebody`), text);
+        assert.ok(!text.includes(line.id));
+    });
+
     it('calls a route by the name the page shows', () => {
         const build = buildOf('twelve-for-supper');
         const [route, other] = build.parts.routes.value.routes.filter(entry => entry.npc !== 'solo');

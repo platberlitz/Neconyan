@@ -49,7 +49,15 @@ export function labelsOf(build) {
     const people = Object.fromEntries(namesOf(build).people.filter(person => person.name).map(person => [person.id, person.name]));
     const routes = build.parts.routes.value.routes.map(route => [route.id, route.title || (route.npc === 'solo' ? 'Your own way' : people[route.npc])]);
     const meters = kamigeSettings(build).meters.map(meter => [meter.id, meter.name]);
-    return Object.fromEntries([...Object.entries(people), ...meters, ...routes].filter(([, name]) => name));
+    const { scenes } = build.parts.scenes.value;
+    const { testimonies, deductions } = build.parts.testimonies.value;
+    const written = [
+        ...scenes.flatMap(scene => (scene.decisions ?? []).map(decision => [decision.id, decision.prompt])),
+        ...Object.values(build.parts.talks.value).flat().map(line => [line.id, line.label]),
+        ...deductions.map(entry => [entry.id, entry.question]),
+        ...[...scenes, ...testimonies, ...build.parts.endings.value].map(entry => [entry.id, entry.title]),
+    ];
+    return Object.fromEntries([...written, ...Object.entries(people), ...meters, ...routes].filter(([id, name]) => id && name));
 }
 
 /**

@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, it } from 'node:test';
 import { compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
-import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
+import { buildFromKamige, kamigeWritten } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { kamigeFrame } from '../src/boxes-and-kitties/builder/kamige-frame.js';
 import { playPlan } from '../src/boxes-and-kitties/builder/begin.js';
 import { withMeters } from '../src/boxes-and-kitties/builder/kamige-meters.js';
 import { namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
 import { emptyPartValue, newBuild } from '../src/boxes-and-kitties/builder/model.js';
 import { KAMIGE_TABLES } from '../src/boxes-and-kitties/rules/tables/kamige-v1.js';
+import { crowdedPoints } from '../src/boxes-and-kitties/worldgen/kamige.js';
 import { AT, ID } from './boxes-and-kitties-build-fixture.js';
 
 // A kamige whose chapters are laid out must stay playable while its meters come, go and change,
@@ -25,11 +26,11 @@ const KINDS = { romance: { focus: 'romance' }, mystery: { focus: 'mystery', bond
 const BONDED = Object.keys(KINDS).filter(kind => kind !== 'plain');
 const TAGS = { likes: ['honest', 'gentle', 'playful', 'curious'], dislikes: ['pushy', 'blunt', 'secretive', 'reckless'] };
 
-function worded(value, key = '') {
-    if (Array.isArray(value)) return value.map(entry => worded(entry, key));
-    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name, entry]) => [name, worded(entry, name)]));
-    if (value !== '') return value;
-    return key === 'title' ? 'A plain title' : 'Say what has to be said';
+/** Every blank gets words of its own, so that two texts that change places are noticed. */
+function worded(value, path = '') {
+    if (Array.isArray(value)) return value.map((entry, at) => worded(entry, `${path} ${at}`));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name, entry]) => [name, worded(entry, `${path} ${name}`)]));
+    return value === '' ? `Say it here:${path}` : value;
 }
 
 const readingsOf = build => build.parts.scenes.value.scenes;
@@ -79,12 +80,16 @@ const faults = build => {
     const { missing, errors } = compileBuild(build);
     return [...missing, ...errors.map(error => error.code)];
 };
-const wordsOf = value => {
-    if (Array.isArray(value)) return value.flatMap(wordsOf);
+/** Every text with the place it stands in, told by ids where there are any. */
+const wordsOf = (value, place) => {
     if (!value || typeof value !== 'object') return [];
-    return Object.entries(value).flatMap(([key, entry]) => (typeof entry === 'string' ? (['title', 'goal', 'prompt', 'label', 'gist', 'says', 'text', 'reveal', 'epilogue'].includes(key) ? [entry] : []) : wordsOf(entry)));
+    return Object.entries(value).flatMap(([key, entry]) => {
+        const here = `${place} > ${Array.isArray(value) ? entry?.id ?? entry?.route ?? key : key}`;
+        if (typeof entry !== 'string') return wordsOf(entry, here);
+        return ['title', 'goal', 'prompt', 'label', 'gist', 'says', 'text', 'reveal', 'epilogue'].includes(key) ? [[here, entry]] : [];
+    });
 };
-const allWords = build => ['scenes', 'talks', 'testimonies', 'routes', 'endings'].flatMap(part => wordsOf(build.parts[part].value)).sort();
+const allWords = build => Object.fromEntries(['scenes', 'talks', 'testimonies', 'routes', 'endings'].flatMap(part => wordsOf(build.parts[part].value, part)));
 
 describe('The meters of a kamige whose chapters are laid out', () => {
     for (const length of LENGTHS) {
@@ -219,5 +224,114 @@ describe('Bonds switched after the chapters are laid out', () => {
         const texts = refusals(build).map(problem => problem.text);
         assert.ok(texts.some(text => text.includes('costs nothing yet')), texts.join(' '));
         assert.ok(!texts.some(text => /Write one/.test(text)), texts.join(' '));
+    });
+});
+
+/** The build after a change of its Brief, and what the change said about itself. */
+const changed = (build, kamige) => {
+    const notices = [];
+    return { build: withMeters({ ...build, brief: { ...build.brief, kamige: { ...build.brief.kamige, ...kamige } } }, build, notices), notices };
+};
+const payingLines = (build, scenes, amount, count) => {
+    const { bonded, meters } = build.brief.kamige;
+    for (const scene of scenes) {
+        const here = bonded.filter(id => scene.present.includes(id));
+        if (!here.length) continue;
+        build.parts.talks.value[scene.id] = Array.from({ length: count }, (_, n) => ({
+            id: `${scene.id}-own-${n}`, npc: here[n % here.length], kind: 'tell', label: `Say kind thing number ${n}`, gist: 'They smile.',
+            effects: [{ type: 'meter.add', meter: meters[n % meters.length].id, npc: here[n % here.length], amount }],
+        }));
+    }
+};
+/** Every answer and line that can pay points, by where it stands. */
+const payers = build => new Map([
+    ...readingsOf(build).flatMap(scene => scene.decisions.flatMap(decision => decision.options.map(option => [`${decision.id}:${option.id}`, option]))),
+    ...Object.values(build.parts.talks.value).flat().map(line => [line.id, line]),
+]);
+const paysOf = entry => (entry.effects ?? []).reduce((sum, effect) => sum + (effect.type === 'meter.add' ? effect.amount : 0), 0);
+const total = build => [...payers(build).values()].reduce((sum, entry) => sum + paysOf(entry), 0);
+
+describe('What a change of meters does unasked', () => {
+    it('says how many points it took off, also when they were too many before', () => {
+        const build = laidOut({ length: 'short', kind: 'romance', meters: SETS.both });
+        const [scene] = readingsOf(build);
+        scene.title = 'The long wait';
+        payingLines(build, [scene], 2, 4);
+        assert.ok(faults(build).some(code => code.includes('points')), 'too much before the change');
+        const after = changed(build, { meters: SETS['another and trust'] });
+        assert.deepEqual(faults(after.build), []);
+        const lost = total(build) - total(after.build);
+        assert.ok(lost > 1);
+        assert.equal(after.notices.length, 1);
+        assert.ok(after.notices[0].includes(`${lost} points were taken off in 'The long wait'`), after.notices[0]);
+        assert.deepEqual(changed(after.build, { meters: SETS.both }).notices, [], 'nothing is left to take off');
+    });
+
+    it('takes nothing off that could have stayed', () => {
+        const build = laidOut({ length: 'epic', kind: 'romance', people: 5, meters: SETS.both });
+        payingLines(build, readingsOf(build).filter(scene => scene.act < 3), 2, 10);
+        const after = changed(build, { meters: SETS['another and trust'] }).build;
+        assert.deepEqual(faults(after), []);
+        const { written } = kamigeWritten(after);
+        const now = payers({ parts: { scenes: { value: written.chart }, talks: { value: written.talks } } });
+        let lowered = 0;
+        for (const [place, entry] of payers(build)) {
+            const paying = now.get(place);
+            if (paysOf(paying) >= paysOf(entry)) continue;
+            lowered++;
+            const kept = paying.effects;
+            for (const effect of entry.effects) {
+                const meter = effect.meter === 'heart' ? 'meter-1' : effect.meter;
+                paying.effects = [...kept, { ...effect, meter, amount: 1 }];
+                assert.ok(crowdedPoints(written, 'epic'), `a point could have stayed on ${place}`);
+            }
+            paying.effects = kept;
+        }
+        assert.ok(lowered > 20);
+    });
+
+    it('keeps the stage that was chosen while the player is asked instead', () => {
+        const build = laidOut({ length: 'standard', kind: 'romance', meters: SETS.both });
+        const lockOf = entry => entry.parts.routes.value.lock;
+        lockOf(build).stage = 'close';
+        const none = withSet(build, [DREAD]);
+        assert.equal(lockOf(none).mode, 'chosen');
+        assert.ok(!faults(none).some(code => code.includes('stage')), faults(none).join(' '));
+        assert.equal(lockOf(withSet(none, SETS.both)).stage, 'close');
+        const asked = mode => entry => withMeters({ ...entry, parts: { ...entry.parts, routes: { ...entry.parts.routes, value: { ...entry.parts.routes.value, lock: { ...lockOf(entry), mode } } } } }, entry);
+        const chosen = asked('chosen')(build);
+        assert.ok(lockOf(chosen).ask);
+        assert.deepEqual(faults(chosen), []);
+        assert.equal(lockOf(asked('earned')(chosen)).stage, 'close');
+    });
+
+    it('asks a story meter for the price before it asks somebody else, and says when it does that', () => {
+        const build = laidOut({ length: 'short', kind: 'both', meters: SETS.both });
+        const [first, second] = build.brief.kamige.bonded;
+        const third = namesOf(build).people.find(person => !build.brief.kamige.bonded.includes(person.id)).id;
+        const [hearing] = build.parts.testimonies.value.testimonies;
+        Object.assign(hearing, { npc: third, title: 'What was seen' });
+        priceOf(build)[0].npc = first;
+        const others = changed(build, { bonded: [second] });
+        assert.deepEqual(priceOf(others.build), [{ type: 'meter.add', meter: 'trust', npc: second, amount: -1 }]);
+        assert.equal(others.notices.length, 1);
+        assert.match(others.notices[0], /^The costly way in 'What was seen' now takes points of Trust from /);
+        build.brief.kamige.meters = [HEART, TRUST, DREAD];
+        const story = changed(build, { bonded: [second] });
+        assert.deepEqual(priceOf(story.build), [{ type: 'meter.add', meter: 'dread', amount: 1 }]);
+        assert.deepEqual(story.notices, []);
+    });
+
+    it('saves a half-written story whose points cannot be counted', () => {
+        const story = JSON.parse(fs.readFileSync(new URL('../default/content/boxes-and-kitties/kamige/kneading-you.json', import.meta.url), 'utf8'));
+        const { build } = newBuild({ id: ID, seed: 'seed', at: AT, ...buildFromKamige(story) });
+        build.parts.routes.value.routes = [null];
+        const next = structuredClone(build);
+        next.brief.kamige.meters = [TRUST];
+        const notices = [];
+        const saved = withMeters(next, build, notices);
+        assert.deepEqual(saved.brief.kamige.meters.map(meter => meter.id), ['trust']);
+        assert.equal(saved.parts.scenes.value.scenes.length, build.parts.scenes.value.scenes.length);
+        assert.deepEqual(notices, []);
     });
 });

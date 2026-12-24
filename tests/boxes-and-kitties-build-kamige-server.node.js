@@ -393,6 +393,28 @@ describe('Somebody taken out of a kamige', () => {
     });
 });
 
+describe('A save that changes more than was typed', () => {
+    it('says which points went when a meter did, and says nothing otherwise', async t => {
+        const server = await startServer(t);
+        const { id } = await make(server, 'kneading-you');
+        let answer = await ok(server, 'GET', `/builds/${id}`);
+        const { bonded } = answer.build.brief.kamige;
+        const scene = answer.build.parts.scenes.value.scenes.find(entry => entry.present.some(npc => bonded.includes(npc)));
+        const npc = scene.present.find(entry => bonded.includes(entry));
+        const talks = structuredClone(answer.build.parts.talks.value);
+        talks[scene.id] = [1, 2, 3].map(n => ({ id: `paid-${n}`, npc, kind: 'tell', label: `Say it ${n}`, gist: 'It is said.', effects: [{ type: 'meter.add', meter: 'trust', npc, amount: 2 }] }));
+        const written = await put(server, answer.build, { talks });
+        assert.equal(written.status, 200);
+        assert.equal(written.data.notices, undefined);
+        answer = written.data;
+        const kamige = { ...answer.build.brief.kamige, meters: [{ id: 'trust', name: 'Trust', icon: 'shield', role: 'safety', scope: 'person' }] };
+        const saved = await ok(server, 'PUT', `/builds/${id}`, { revision: answer.build.revision, brief: { ...answer.build.brief, kamige } });
+        assert.equal(saved.notices.length, 1);
+        assert.match(saved.notices[0], /^Some answers or lines paid more than the changed meters allow, so \d+ points were taken off in '/);
+        assert.ok(saved.notices[0].includes(`'${scene.title}'`), saved.notices[0]);
+    });
+});
+
 describe('A build that shows exact numbers', () => {
     it('begins with them shown, and leaves the choice to the player afterwards', async t => {
         const server = await startServer(t);

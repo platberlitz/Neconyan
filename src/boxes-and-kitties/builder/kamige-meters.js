@@ -6,6 +6,7 @@ import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { crowdedPoints, sceneOffers } from '../worldgen/kamige.js';
 import { kamigeWritten } from './kamige-compile.js';
 import { skeletonOf } from './kamige-frame.js';
+import { labelsOf } from './kamige-names.js';
 import { kamigeSettings } from './kamige-parts.js';
 
 const PAID = Object.freeze(['scenes', 'talks', 'testimonies', 'bonds']);
@@ -66,7 +67,7 @@ function restart(bonds, had, has) {
 }
 
 /** The costly way of a hearing must cost something, so a price whose meter or person is gone is asked of another. */
-function reprice(value, saved, { meters, bonded, bonds }) {
+function reprice(value, saved, { meters, bonded, bonds }, charged) {
     const has = bondsOf(bonds ? meters : []);
     const story = meters.filter(meter => !bondOf(meter)).map(meter => meter.id);
     const stands = effect => isPoint(effect) && (effect.npc ? Object.values(has).includes(effect.meter) && bonded.includes(effect.npc) : story.includes(effect.meter));
@@ -77,17 +78,34 @@ function reprice(value, saved, { meters, bonded, bonds }) {
         const old = saved.testimonies.find(entry => entry.id === hearing.id)?.routes?.costly?.effects?.find(isPoint);
         const worth = Math.min(MOST, Math.abs(old?.amount ?? 1));
         const meter = has.safety ?? has.closeness;
-        const npc = bonded.includes(hearing.npc) ? hearing.npc : bonded[0];
-        const price = meter && npc ? { type: 'meter.add', meter, npc, amount: -worth }
-            : story.length ? { type: 'meter.add', meter: story[0], amount: old && !old.npc ? old.amount : worth } : null;
+        const taken = npc => (meter && npc ? { type: 'meter.add', meter, npc, amount: -worth } : null);
+        const told = story.length ? { type: 'meter.add', meter: story[0], amount: old && !old.npc ? old.amount : worth } : null;
+        const own = bonded.includes(hearing.npc) ? taken(hearing.npc) : null;
+        const price = own ?? told ?? taken(bonded[0]);
+        if (price?.npc && !own) charged?.(hearing, price);
         return price ? { ...hearing, routes: { ...hearing.routes, costly: { ...costly, effects: [...effects.filter(effect => !isPoint(effect)), price] } } } : hearing;
     }) };
 }
 
+/** Says when a hearing is paid by somebody other than the person it is with. */
+const chargedIn = (build, notices) => (hearing, { meter, npc }) => {
+    const names = labelsOf(build);
+    notices.push(`The costly way in '${hearing.title || hearing.id}' now takes points of ${names[meter] ?? meter} from ${names[npc] ?? npc}, because the person in that hearing is nobody to bond with. You can change the price on the Puzzles tab.`);
+};
+
+/** Says how many points were taken off, and in which scenes. */
+function loweredNotice({ points, titles }) {
+    const named = titles.slice(0, 3).map(title => `'${title}'`);
+    const rest = titles.length - named.length;
+    if (rest) named.push(rest === 1 ? '1 more scene' : `${rest} more scenes`);
+    const where = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)}` : named[0];
+    return `Some answers or lines paid more than the changed meters allow, so ${points === 1 ? '1 point was' : `${points} points were`} taken off in ${where}. Look at them on the Scenes tab.`;
+}
+
 /** The build with a price on every hearing whose way out is written. */
-export const withPrices = build => {
+export const withPrices = (build, notices = []) => {
     const { value } = build.parts.testimonies;
-    return { ...build, parts: { ...build.parts, testimonies: { ...build.parts.testimonies, value: reprice(value, value, kamigeSettings(build)) } } };
+    return { ...build, parts: { ...build.parts, testimonies: { ...build.parts.testimonies, value: reprice(value, value, kamigeSettings(build), chargedIn(build, notices)) } } };
 };
 
 /**
@@ -134,21 +152,45 @@ function sweep(value, meters) {
     return value;
 }
 
-/** Points moved to other meters can add up to more than a story may pay: answers give one back at a time, then lines. */
+/**
+ * Points moved to other meters can add up to more than a story may pay: answers give one back at a
+ * time, then lines. Whatever turns out to have room after all is paid again.
+ */
 function fit(build) {
     const story = structuredClone(kamigeWritten(build).written);
+    const { length } = build.parts.premise.value;
     const bonds = Object.values(bondsOf(story.meters));
+    // Counting a large story takes long, so a scene is only counted again once it pays something else.
+    const counted = new Map();
+    const fine = new Set();
+    const offersOf = scene => counted.get(scene) ?? counted.set(scene, sceneOffers(story, scene)).get(scene);
+    const pay = ({ scene, effect }, amount) => {
+        effect.amount += amount;
+        for (const other of story.chart.scenes) if (other.id === scene.id && counted.delete(other)) fine.delete(other);
+    };
+    const crowded = () => crowdedPoints(story, length, offersOf, fine);
     const from = (crowd, choices) => crowd.scenes.flatMap(scene => choices(scene).flatMap(choice => (choice.effects ?? [])
         .filter(effect => isPoint(effect) && effect.npc === crowd.npc && effect.amount > 0 && bonds.includes(effect.meter) && (!crowd.meter || effect.meter === crowd.meter))
-        .map(effect => ({ choice, effect, paid: sceneOffers(story, scene).people.get(crowd.npc) ?? 0 }))))
+        .map(effect => ({ scene, choice, effect, paid: offersOf(scene).people.get(crowd.npc) ?? 0 }))))
         .sort((a, b) => b.paid - a.paid || b.effect.amount - a.effect.amount)[0];
-    for (let crowd = crowdedPoints(story, build.parts.premise.value.length); crowd; crowd = crowdedPoints(story, build.parts.premise.value.length)) {
+    const taken = [];
+    for (let crowd = crowded(); crowd; crowd = crowded()) {
         const found = from(crowd, scene => (scene.decisions ?? []).flatMap(decision => decision.options ?? [])) ?? from(crowd, scene => story.talks[scene.id] ?? []);
         if (!found) break;
-        found.effect.amount -= 1;
-        if (!found.effect.amount) found.choice.effects = found.choice.effects.filter(effect => effect !== found.effect);
+        pay(found, -1);
+        taken.push(found);
     }
-    return { scenes: story.chart.scenes, talks: story.talks };
+    const lost = taken.reverse().filter(step => {
+        const offers = offersOf(step.scene);
+        pay(step, 1);
+        if (!crowded()) return false;
+        pay(step, -1);
+        counted.set(step.scene, offers);
+        return true;
+    });
+    for (const { choice } of lost) choice.effects = choice.effects.filter(effect => !isPoint(effect) || effect.amount);
+    const scenes = new Set(lost.map(step => step.scene));
+    return { scenes: story.chart.scenes, talks: story.talks, lowered: { points: lost.length, titles: story.chart.scenes.filter(scene => scenes.has(scene)).map(scene => scene.title || scene.id) } };
 }
 
 /** Answers that still pay what the frame laid out for the old meters pay what it lays out for the new ones. */
@@ -195,7 +237,7 @@ function settleLock({ scenes, lock, routes }, mode, has) {
         let next = 0;
         const options = routes.map(route => ({ route: route.id, label: (route.npc === SOLO ? alone : people[next++])?.label ?? lock.said?.[route.id] ?? '' }));
         const prompt = question?.prompt?.includes(ROUTE_WARNING) ? question.prompt : `${ROUTE_WARNING}.`;
-        return { scenes: swap((scene.decisions ?? []).filter(decision => decision !== question)), lock: { scene: lock.scene, mode, ask: { prompt, options } } };
+        return { scenes: swap((scene.decisions ?? []).filter(decision => decision !== question)), lock: { scene: lock.scene, mode, ...(lock.stage ? { stage: lock.stage } : {}), ask: { prompt, options } } };
     }
     if (mode === 'earned' && lock.ask) {
         const label = route => lock.ask.options?.find(option => option.route === route.id)?.label ?? '';
@@ -218,14 +260,17 @@ function settleLock({ scenes, lock, routes }, mode, has) {
     return { scenes, lock: lock.mode === mode ? lock : { ...lock, mode } };
 }
 
-/** The build with its points, its good endings and its route question in step with its meters. */
-export function withMeters(given, before) {
+/**
+ * The build with its points, its good endings and its route question in step with its meters.
+ * What this changed in a way nobody asked for is said in `notices`.
+ */
+export function withMeters(given, before, notices = []) {
     if (given.kind !== 'kamige') return given;
     const build = keepMeters(given, before);
     const [was, now] = [kamigeSettings(before), kamigeSettings(build)];
     const [stood, stands] = [bondsClash(before), bondsClash(build)];
     // Chapters laid out for the other choice wait as they are; only a hearing keeps a price that can be paid.
-    if (stands) return shapeOf(was.meters) !== shapeOf(now.meters) || was.bonded.join() !== now.bonded.join() ? withPrices(build) : build;
+    if (stands) return shapeOf(was.meters) !== shapeOf(now.meters) || was.bonded.join() !== now.bonded.join() ? withPrices(build, notices) : build;
     const old = stood ? { ...now } : was;
     const [had, has] = [bondsOf(old.meters), bondsOf(now.meters)];
     const changed = shapeOf(old.meters) !== shapeOf(now.meters);
@@ -236,7 +281,7 @@ export function withMeters(given, before) {
         for (const part of PAID) put(part, move(parts[part].value, old.meters, now.meters, part === 'scenes'));
         put('bonds', restart(parts.bonds.value, had, has));
     }
-    if (changed || stood || was.bonded.join() !== now.bonded.join()) put('testimonies', reprice(parts.testimonies.value, build.parts.testimonies.value, now));
+    if (changed || stood || was.bonded.join() !== now.bonded.join()) put('testimonies', reprice(parts.testimonies.value, build.parts.testimonies.value, now, chargedIn(build, notices)));
     const { lock, routes } = parts.routes.value;
     if (!now.bonds || !lock?.scene) return { ...build, parts };
     const [did, does] = [Object.keys(had).length > 0, Object.keys(has).length > 0];
@@ -252,6 +297,7 @@ export function withMeters(given, before) {
             const fitted = fit({ ...build, parts });
             put('scenes', { ...parts.scenes.value, scenes: fitted.scenes });
             put('talks', fitted.talks);
+            if (fitted.lowered.points) notices.push(loweredNotice(fitted.lowered));
         } catch {
             // Rules that are only half written cannot be counted; saving goes on, and Play says what is wrong.
         }

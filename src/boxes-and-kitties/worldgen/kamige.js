@@ -691,31 +691,36 @@ const firstHalf = (kamige, lengthId) => list(kamige.chart?.scenes).filter(isComm
     .slice(0, Math.floor(KAMIGE_TABLES.scenes[lengthId] * KAMIGE_TABLES.chapters / 2));
 
 /** Nobody may reach the last stage before the story is half told, however well it goes. */
-function earlyTopStage(kamige, lengthId) {
+function earlyTopStage(kamige, lengthId, offersOf = scene => sceneOffers(kamige, scene)) {
     const early = firstHalf(kamige, lengthId);
     const top = KAMIGE_TABLES.stages.at(-1);
     const roles = Object.fromEntries(list(kamige.meters).filter(meter => meter.role).map(meter => [meter.role, meter.id]));
     const both = roles.closeness && roles.safety;
     return list(kamige.bonded).filter(npc => {
         const start = role => kamige.people?.[npc]?.start?.[roles[role]] ?? 0;
-        const gained = role => early.reduce((sum, scene) => sum + (sceneOffers(kamige, scene).meters.get(`${npc}:${roles[role]}`)?.up ?? 0), start(role));
+        const gained = role => early.reduce((sum, scene) => sum + (offersOf(scene).meters.get(`${npc}:${roles[role]}`)?.up ?? 0), start(role));
         const [closeness, safety] = ['closeness', 'safety'].map(role => Math.min(KAMIGE_TABLES.meters.range[1], roles[role] ? gained(role) : 0));
-        const total = early.reduce((sum, scene) => sum + (sceneOffers(kamige, scene).people.get(npc) ?? 0), start('closeness') + start('safety'));
+        const total = early.reduce((sum, scene) => sum + (offersOf(scene).people.get(npc) ?? 0), start('closeness') + start('safety'));
         return both ? closeness >= top.closeness && safety >= top.safety && total >= top.from : (closeness + safety) * 2 >= top.from;
     }).map(npc => `bonded.${npc}:top-stage-too-early`);
 }
 
-/** The first person the story pays more than it may, and the scenes that do it; null when nobody is. */
-export function crowdedPoints(kamige, lengthId) {
+/**
+ * The first person the story pays more than it may, and the scenes that do it; null when nobody is.
+ * `fine` collects the scenes that keep within their limits, so asking again passes over them.
+ */
+export function crowdedPoints(kamige, lengthId, offersOf = scene => sceneOffers(kamige, scene), fine = new Set()) {
     for (const scene of list(kamige.chart?.scenes)) {
-        const offers = sceneOffers(kamige, scene);
+        if (fine.has(scene)) continue;
+        const offers = offersOf(scene);
         for (const [key, { up }] of offers.meters) {
             const [npc, meter] = key.split(':');
             if (npc && up > KAMIGE_TABLES.meters.perPersonPerScene) return { npc, meter, scenes: [scene] };
         }
         for (const [npc, points] of offers.people) if (points > KAMIGE_TABLES.offers.story.total) return { npc, scenes: [scene] };
+        fine.add(scene);
     }
-    const [early] = earlyTopStage(kamige, lengthId);
+    const [early] = earlyTopStage(kamige, lengthId, offersOf);
     return early ? { npc: early.split(/[.:]/)[1], scenes: firstHalf(kamige, lengthId) } : null;
 }
 

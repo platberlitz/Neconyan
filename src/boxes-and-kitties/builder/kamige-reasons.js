@@ -109,9 +109,11 @@ export function kamigeReason(code, names = {}) {
     const text = whole.replace(/^scene\.[^:]+:(?=(?:testimony|deduction|decision|line)\.)/, '');
     const fault = SHAPE_CODE.test(text) ? SHAPES[text.slice(text.lastIndexOf(':') + 1)] : null;
     if (fault) return { part: partIn(text), code: whole, text: fault(labelOf(partIn(text))) };
+    // This one is about the id itself.
+    const known = text.endsWith(':reserved-id') ? {} : names;
     for (const [pattern, part, sentence] of REASONS) {
         const match = pattern.exec(text);
-        if (match) return { part: part ?? partIn(text), code: whole, ...(match[1] ? { id: match[1] } : {}), text: sentence.replace(/\$(\d)/g, (_, n) => (Object.hasOwn(names, match[Number(n)] ?? '') ? names[match[Number(n)]] : match[Number(n)] ?? '')) };
+        if (match) return { part: part ?? partIn(text), code: whole, ...(match[1] ? { id: match[1] } : {}), text: sentence.replace(/\$(\d)/g, (_, n) => (Object.hasOwn(known, match[Number(n)] ?? '') ? known[match[Number(n)]] : match[Number(n)] ?? '')) };
     }
     const part = partIn(text);
     return { part, code: whole, text: `${labelOf(part) ?? 'This build'} does not work as it is written. Check it, then try again.` };
