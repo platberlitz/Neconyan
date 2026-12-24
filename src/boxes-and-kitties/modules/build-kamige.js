@@ -246,7 +246,7 @@ const WORDS = {
                 hearing.statements.forEach((statement, at) => {
                     const lie = broken.get(statement.id);
                     const about = lie
-                        ? `THE FALSE ONE, said by ${who}: ${PATTERN_WORDS[hearing.pattern] ?? PATTERN_WORDS.lie}. It cannot be true beside this${lie.evidence?.fact ? ` fact: ${story.factOf(lie.evidence.fact)}` : ` item: ${String(lie.evidence?.item ?? '').replace(/-/g, ' ')}`}`
+                        ? `THE FALSE ONE, said by ${who}: ${PATTERN_WORDS[hearing.pattern] ?? PATTERN_WORDS.lie}. It cannot be true beside this${lie.evidence?.fact ? ` fact: ${story.factOf(lie.evidence.fact)}` : ` item: ${String(lie.evidence?.item ?? '').replace(/-/g, ' ')}`}. Deny outright something it says, so that no order of events lets both be true; where it does not bear that kind of falsehood, a plain denial is right`
                         : `a true statement by ${who}, which no fact contradicts`;
                     blanks.said(statement, 'text', `${id}.${statement.id}`, about, 200);
                     statement.press ??= { gist: '' };
@@ -497,7 +497,7 @@ function slotSpec(part, step) {
                 ...slots.map(slotText),
                 ...lists,
                 slots.some(slot => slot.from) ? 'A pick from a list is an array of its entries, spelled as they stand there.' : '',
-                slots.some(slot => slot.speakers) ? `A list of lines is an array of { "tag": "narrate", "text": "" } and { "tag": "say", "speaker": "<id>", "expression": "", "text": "" }, each text at most ${KAMIGE_TABLES.script.line} characters. An expression is one of ${EXPRESSIONS.join(', ')}.` : '',
+                slots.some(slot => slot.speakers) ? `A list of lines is an array of { "tag": "narrate", "text": "" } and { "tag": "say", "speaker": "<id>", "expression": "", "text": "" }, each text at most ${KAMIGE_TABLES.script.line} characters. The text of a "say" holds only the words spoken, without quotation marks; what the speaker does goes into a "narrate" of its own. Inside a text, quote with single quotes only. An expression is one of ${EXPRESSIONS.join(', ')}.` : '',
             ].filter(Boolean).join('\n');
         },
         example: '{ "<key>": "" }',

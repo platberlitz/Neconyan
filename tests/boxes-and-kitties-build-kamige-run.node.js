@@ -437,6 +437,7 @@ describe('Checking a kamige', () => {
         assert.equal(count('Read only this clue and this person.'), Object.values(build.parts.bonds.value.people).flatMap(sheet => Object.values(sheet.clues ?? {}).filter(Boolean)).length);
         assert.equal(count('Does this scene say anything the facts so far do not allow'), build.parts.scenes.value.scenes.length);
         const contradiction = requests.find(request => JSON.stringify(request.messages).includes('Can both be true?'));
+        assert.match(JSON.stringify(contradiction.messages), /when they cannot both be true, nothing is wrong and the answer is no/);
         assert.ok(!JSON.stringify(contradiction.messages).includes(testimonies[0].statements[1].text), 'only the one statement is shown');
     });
 

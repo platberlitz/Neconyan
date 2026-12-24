@@ -198,6 +198,11 @@ export const CASES = {
             }
             keep(build, 'testimonies', undefined, written.value.value);
             const { asked, faults } = await judged(live, build, 'testimonies', pattern);
+            // The judge must also see it when the evidence has nothing to do with the statement.
+            const idle = structuredClone(build);
+            for (const fact of idle.parts.facts.value) fact.text = 'The bus leaves from the square on market days.';
+            const caught = await judged(live, idle, 'testimonies', `${pattern}-idle`);
+            if (caught.faults.length < caught.asked) faults.push('the check let idle evidence pass');
             rows.push({ name: pattern, passed: asked > 0 && !faults.length, tries: written.tries, faults, hearing: build.parts.testimonies.value.testimonies[0], facts: build.parts.facts.value });
         }
         return rows;

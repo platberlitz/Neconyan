@@ -50,7 +50,7 @@ function contradictionQuestions(build, factText) {
         if (!said(statement) || !proof) return null;
         return {
             part: 'testimonies', where: hearing.title,
-            ask: 'Read only this statement and this evidence. Can both be true?',
+            ask: 'Read only this statement and this evidence. Can both be true? The statement is meant to be false and the evidence is meant to show it: when they cannot both be true, nothing is wrong and the answer is no.',
             show: { statement, evidence: proof },
             issue: 'The statement and what breaks it can both be true.',
             suggestion: 'Change the false statement so that the evidence shows it cannot be true.',

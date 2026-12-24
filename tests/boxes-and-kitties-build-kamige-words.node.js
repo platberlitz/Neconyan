@@ -91,6 +91,8 @@ describe('The words of a kamige', () => {
         assert.match(told('scenes'), /an answer to 'This choice decides whose story you follow[^\n]*that means/);
         const free = build.parts.scenes.value.scenes.find(scene => scene.kind === 'free-time');
         assert.match(told('script', [free.id]), /may be shown in the narration/);
+        assert.match(told('script', [free.id]), /holds only the words spoken, without quotation marks/);
+        assert.match(told('testimonies'), /THE FALSE ONE[^\n]*Deny outright something it says/);
         const alone = drafted('short', { focus: 'mystery' });
         assert.doesNotMatch(kamigeSpec('cast').slots(contextOf(alone)), /grow close to/);
     });
