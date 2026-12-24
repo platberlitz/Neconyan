@@ -416,7 +416,8 @@ function readLines(raw, slot, errors, gm) {
 function readSlot(raw, slot, errors, gm) {
     if (slot.speakers) return readLines(raw, slot, errors, gm);
     if (slot.from) {
-        const picked = [...new Set((Array.isArray(raw) ? raw : []).map(tidy))];
+        // Some models repeat an entry whole, "fact-8: ...", where its id was asked for.
+        const picked = [...new Set((Array.isArray(raw) ? raw : []).map(tidy).map(entry => slot.from.find(id => entry.startsWith(`${id}:`)) ?? entry))];
         const strange = picked.filter(id => !slot.from.includes(id));
         for (const id of strange) errors.push(`${slot.key}:not-in-the-list:${id.slice(0, 40)}`);
         if (picked.length < slot.least || picked.length > slot.most) errors.push(`${slot.key}:choose-${slot.least}-to-${slot.most}`);
@@ -456,7 +457,7 @@ function slotText(slot) {
         const who = slot.speakers.length ? `"narrate" or "say" by ${slot.speakers.join(', ')}` : '"narrate" only';
         return `- "${slot.key}" (${slot.least} to ${slot.most} lines, ${who}): ${slot.about}`;
     }
-    if (slot.from) return `- "${slot.key}" (${slot.least} to ${slot.most} of the list): ${slot.about}`;
+    if (slot.from) return `- "${slot.key}" (${slot.least} to ${slot.most} of the list): Give the id alone. ${slot.about}`;
     return `- "${slot.key}" (${slot.min > 1 ? `${slot.min} to ${slot.max}` : `at most ${slot.max}`} characters): ${slot.about}`;
 }
 

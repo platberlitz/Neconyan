@@ -93,6 +93,10 @@ export const THINKING_MODULES = Object.freeze(['build-questions', 'build-core', 
 
 export const ORDINARY_ATTEMPT_MS = 120_000;
 export const ORDINARY_STEP_DEADLINE_MS = 300_000;
+/** A kamige's longest replies: a script step alone runs to 12,000 tokens. */
+export const LONG_MODULES = Object.freeze(['build-scenes', 'build-talks', 'build-testimonies', 'build-script', 'proofread', 'humanise']);
+export const LONG_ATTEMPT_MS = 240_000;
+export const LONG_STEP_DEADLINE_MS = 540_000;
 export const THINKING_ATTEMPT_MS = 600_000;
 export const THINKING_STEP_DEADLINE_MS = 900_000;
 export const JOB_DEADLINE_MARGIN_MS = 60_000;
@@ -138,13 +142,13 @@ export function stepRouting(values, moduleId, part = null) {
 }
 
 /** One step's attempt timeout and whole-step deadline. */
-export function stepTiming(moduleId, { thinking = false } = {}) {
+export function stepTiming(moduleId, { thinking = false, part = null } = {}) {
     const think = stepThinks(moduleId, { thinking });
-    return {
-        think,
-        attemptTimeoutMs: think ? THINKING_ATTEMPT_MS : ORDINARY_ATTEMPT_MS,
-        deadlineMs: think ? THINKING_STEP_DEADLINE_MS : ORDINARY_STEP_DEADLINE_MS,
-    };
+    if (think) return { think, attemptTimeoutMs: THINKING_ATTEMPT_MS, deadlineMs: THINKING_STEP_DEADLINE_MS };
+    // A revision takes as long as the part it writes again.
+    return LONG_MODULES.includes(moduleId === 'build-revise' && part ? `build-${part}` : moduleId)
+        ? { think, attemptTimeoutMs: LONG_ATTEMPT_MS, deadlineMs: LONG_STEP_DEADLINE_MS }
+        : { think, attemptTimeoutMs: ORDINARY_ATTEMPT_MS, deadlineMs: ORDINARY_STEP_DEADLINE_MS };
 }
 
 /**
@@ -152,8 +156,8 @@ export function stepTiming(moduleId, { thinking = false } = {}) {
  * once, by its longest member, plus a margin.
  * @param {string[][]} groups module ids, one array per group run in parallel
  */
-export function jobDeadlineMs(groups, { thinking = false } = {}) {
-    return groups.reduce((sum, group) => sum + Math.max(0, ...group.map(moduleId => stepTiming(moduleId, { thinking }).deadlineMs)), 0) + JOB_DEADLINE_MARGIN_MS;
+export function jobDeadlineMs(groups, { thinking = false, part = null } = {}) {
+    return groups.reduce((sum, group) => sum + Math.max(0, ...group.map(moduleId => stepTiming(moduleId, { thinking, part }).deadlineMs)), 0) + JOB_DEADLINE_MARGIN_MS;
 }
 
 /** The runner's stall timer: longer only for a job that holds a thinking step. */

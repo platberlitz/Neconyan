@@ -143,7 +143,7 @@ export function planBuildRun(build, { action, parts = null, thinking = false, kn
         groups = [...first, ...(last.length ? [last] : [])].map(group => group.map(part => `build-${part}`));
     }
     const modules = groups.flat();
-    const settings = { thinking: thinking === true };
+    const settings = { thinking: thinking === true, ...(revise ? { part: revise.part } : {}) };
     // Questions raised while writing or revising are worded together at the end of the job.
     const timed = voice && (action === 'write' || action === 'revise') ? [...groups, ['build-ask']] : groups;
     return {
@@ -343,7 +343,7 @@ export async function executeBuildJob(job, deps) {
     stopIfAbandoned();
 
     const runStep = async (moduleId, part, module, makeCtx, signal, { withLore = true, label = '' } = {}) => {
-        const timing = stepTiming(moduleId, { thinking });
+        const timing = stepTiming(moduleId, { thinking, part });
         const { think, values } = stepRouting(snapshot, moduleId, part);
         const deadlineAt = Math.min(job.deadlineAt ?? Infinity, Date.now() + timing.deadlineMs);
         const resolved = await deps.contextFor({ moduleId, part, think, values, attemptTimeoutMs: timing.attemptTimeoutMs, deadlineAt, signal });

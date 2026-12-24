@@ -109,6 +109,20 @@ describe('The words of a kamige', () => {
         assert.deepEqual(refusal('script', { [`${scene.id}.lines`]: [{ tag: 'narrate', text: 'x'.repeat(601) }] }, [scene.id]), [`${scene.id}.lines.1:too-long`]);
     });
 
+    it('take an entry of a list that was repeated whole', () => {
+        const build = worldOnly('short', { focus: 'romance' });
+        for (const part of ['places', 'finale', 'facts']) write(build, part);
+        layOut(build);
+        const ctx = contextOf(build);
+        const [who] = build.brief.kamige.bonded;
+        const said = replyTo(slotsFor('bonds', ctx));
+        const likes = said[`${who}.likes`];
+        said[`${who}.likes`] = [`${likes[0]}: says what is so`, ...likes.slice(1)];
+        const read = kamigeModule('bonds').validate({ value: said, coverage: 'Words.', questions: [], characterChecks: [] }, ctx);
+        assert.deepEqual(read.errors ?? [], []);
+        assert.deepEqual(read.value.value.people[who].likes, likes);
+    });
+
     it('keep the length somebody chose before the premise was written', () => {
         const premise = worldOnly('short', { focus: 'both' }).parts.premise.value;
         const written = chosen => {
