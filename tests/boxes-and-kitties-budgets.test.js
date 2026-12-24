@@ -241,6 +241,8 @@ describe('Boxes & Kitties budgets', () => {
         // ending, actor-art and beats. Startup and all lazy caps are unchanged.
         // Raised 1587.5 -> 1600 KiB for global Web Search, Chatroom on/off and Chatroom style controls
         // in Table Studio, Setup and the active Sheet. Startup and the table's own cap are unchanged.
+        // Raised 1600 -> 1603 KiB (1,640,566 B measured) for Asset Studio's switch from automatic drawing to downloaded
+        // art (views/workshop-backgrounds.js), fetched with that page. Startup and the table's own cap are unchanged.
         // Raised 1586.5 -> 1605 KiB (1,643,145 B measured) for Kamige Maker (V3): the lazy views/kamige-scene.js and views/kamige-setup.js,
         // components/kamige-reader.js and components/kamige-prefs.js, its Hall words, and their hooks. The Hall left the startup graph.
         // Raised 1605 -> 1605.5 KiB (1,644,029 B measured) for the V3 review: Auto's dialog check, 'Talk to' cards and the kamige sheet's skills.

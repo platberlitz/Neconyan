@@ -1100,6 +1100,7 @@ export const refreshedKnowledgeCases = [
     ['Can I hide Own action control in Boxes & Kitties Table Studio?', 'bk.free-actions', 'free actions are always available and can never be hidden'],
     ['Where are Own action and Act or speak placed in Boxes & Kitties Table and Battle views?', 'bk.free-actions', 'top of the choices area in Table view and at the top of the battle cards in Battle view'],
     ['How do Use downloaded art and automatic Quick Image Gen 4-image cap work in Boxes & Kitties?', 'bk.lore-web-art', 'up to 3 new per turn separately'],
+    ['How do I Switch to downloaded art in the middle of a Boxes & Kitties campaign?', 'bk.lore-web-art', 'stops automatic drawing'],
     ['How do live streaming and Write in smaller parts work in Boxes & Kitties?', 'bk.streaming-roles-delete', 'Show the story as it arrives'],
     ['Do live speaker bubbles and stage sprites stream in real time when Proofreader is on in Boxes & Kitties?', 'bk.streaming-roles-delete', 'live speaker bubbles and updating stage sprites in real time'],
     ['Can NPCs have their own asides in Boxes & Kitties?', 'bk.streaming-roles-delete', 'Aside badge alongside the Game Master'],

@@ -890,6 +890,93 @@ export function matchScenarioSprite({ actor, scenarioId, installedChapters, useA
     };
 }
 
+// Which downloaded pictures suit each sort of target the story model picks for.
+export const ART_PICK_KINDS = Object.freeze({
+    scene: Object.freeze(['background']),
+    ally: Object.freeze(['companion-portrait']),
+    foe: Object.freeze(['archetype-sprite', 'boss-sprite']),
+});
+
+// Foes are keyed by name, because battles reuse their actor ids and a numbered
+// group shares one picture. `who` tells a changed place or person apart.
+function actorPickTarget(actor) {
+    const type = inferActorSide(actor) === 'enemy' ? 'foe' : 'ally';
+    const who = normalisePhrase(stripActorOrdinal(actor.name || actor.role || actor.archetype || ''));
+    const key = type === 'foe' ? `foe:${who.replaceAll(' ', '-').slice(0, 80)}` : `ally:${actor.id}`;
+    return { key, type, who };
+}
+
+function scenePickTarget(scene) {
+    const heading = normalisePhrase(scene?.title || scene?.heading || '').slice(0, 160);
+    return scene?.location
+        ? { key: `location:${scene.location}`, type: 'scene', who: '' }
+        : { key: 'scene', type: 'scene', who: heading };
+}
+
+/** The model's pick for a target: undefined when undecided or no longer installed, null for none. */
+function pickedEntry(target, artPicks, installedChapters) {
+    const record = artPicks && Object.hasOwn(artPicks, target.key) ? artPicks[target.key] : null;
+    if (!record || record.who !== target.who) return undefined;
+    if (record.id === null) return null;
+    const entry = getArtSearchIndex().byId.get(record.id);
+    return entry && ART_PICK_KINDS[target.type].includes(entry.kind) && chapterReady(entry, installedChapters) ? entry : undefined;
+}
+
+function pickedBackdrop({ scene, artPicks, descriptor, installedChapters }) {
+    const entry = pickedEntry(scenePickTarget(scene), artPicks, installedChapters);
+    if (entry === undefined) return undefined;
+    if (entry === null) return matchBackdrop({ descriptor, installedChapters, useArtPacks: false });
+    return {
+        asset: entry.asset,
+        assetId: entry.id,
+        url: versionedAssetUrl(entry.id),
+        source: 'pack',
+        focus: entry.focus ?? { x: 50, y: 50 },
+        genre: entry.genre,
+        installed: true,
+        matched: true,
+    };
+}
+
+/**
+ * The place and people on stage whose downloaded picture the story model may
+ * choose: only kinds that are not drawn automatically, and nobody who already
+ * has their own picture. Uses only public campaign/state fields.
+ */
+export function artPickTargets({ campaign = {}, state = {}, world = null, installedChapters = new Set(), assetsManifest = null } = {}) {
+    if (state?.table?.useArtPacks === false || ownLook(campaign?.frozen, state?.table)) return [];
+    const targets = new Map();
+    const manual = slot => {
+        const ref = state?.assets?.[slot];
+        return Boolean(ref?.url && !ref.auto && !assetsManifest?.items?.[ref.assetId]?.auto);
+    };
+    const describe = parts => [...new Set(parts.flat().filter(part => typeof part === 'string' && part.trim()).map(part => part.trim()))].join('; ');
+    if (state?.table?.autoArt?.backgrounds !== true) {
+        const scene = state?.scene ?? {};
+        const target = scenePickTarget(scene);
+        const place = (world?.sealed?.locations ?? []).find(entry => entry.id === scene.location);
+        const text = describe([scene.locationName || place?.name, scene.title, scene.heading, scene.artCue, scene.mood || state?.turns?.at?.(-1)?.mood]);
+        if (text && !manual(target.key) && !manual('scene')) targets.set(target.key, { ...target, text });
+    }
+    if (state?.table?.autoArt?.sprites !== true) {
+        const scenarioId = campaign?.frozen?.scenario?.id || null;
+        for (const [kind, actors] of [
+            ['party', collectPublicParty(state)],
+            ['enemy', collectPublicEnemies(state)],
+            ['cast', collectPublicCast(state, world)],
+        ]) {
+            for (const actor of actors) {
+                const target = actorPickTarget(actor);
+                if (!target.who || targets.has(target.key) || hasRealActorArt(actor) || manual(`${kind}:${actor.id}`)) continue;
+                if (matchScenarioSprite({ actor, scenarioId, installedChapters })) continue;
+                const text = describe([stripActorOrdinal(actor.name), actor.role, actor.archetype, actor.title, actor.epithet, actor.summary, actor.trait, actor.tags ?? []]);
+                targets.set(target.key, { ...target, text });
+            }
+        }
+    }
+    return [...targets.values()];
+}
+
 /**
  * Matches scene backdrop, cover, ending plate, actor sprites, actorFocus, and read-compat battleSprites for an active campaign.
  * Uses only public campaign/state fields (never sealed spoilers).
@@ -903,6 +990,7 @@ export function matchCampaignArt({
     assetsManifest = [],
     gmAppearance = null,
     artIndex = null,
+    artPicks = null,
 } = {}) {
     // An own look never borrows a pack's stage, portraits or outfits.
     const own = ownLook(campaign?.frozen, state?.table);
@@ -945,7 +1033,12 @@ export function matchCampaignArt({
         arenaTags: Array.isArray(battle?.tags) ? battle.tags : [],
     };
 
-    const backdrop = matchBackdrop({ descriptor, installedChapters, useArtPacks });
+    // The story model's picks lead for every kind that is not drawn automatically.
+    const picksFor = kind => (useArtPacks && !own && state?.table?.autoArt?.[kind] !== true ? artPicks : null);
+    const scenePicks = picksFor('backgrounds');
+    const spritePicks = picksFor('sprites');
+    const picked = scenePicks ? pickedBackdrop({ scene, artPicks: scenePicks, descriptor, installedChapters }) : undefined;
+    const backdrop = picked === undefined ? matchBackdrop({ descriptor, installedChapters, useArtPacks }) : picked;
 
     const coverId = useArtPacks && scenarioId && coversInstalled ? (SCENARIO_COVER_IDS[scenarioId] || null) : null;
     const endingClass = state?.ending?.class || '';
@@ -966,10 +1059,17 @@ export function matchCampaignArt({
             ['cast', collectPublicCast(state, world), false],
             ['enemy', collectPublicEnemies(state), true],
         ];
+        // A pick of "none" is an answer too: it returns no picture rather than undecided.
+        const pickedSprite = actor => {
+            const entry = spritePicks ? pickedEntry(actorPickTarget(actor), spritePicks, installedChapters) : undefined;
+            if (entry === undefined) return null;
+            return entry ? { url: `api/boxes-and-kitties/art/asset/${entry.id}`, focus: entry.focus ?? { x: 50, y: 20 } } : {};
+        };
         for (const [kind, actors, allowBestEffort] of groups) {
             for (const actor of actors) {
                 if (hasRealActorArt(actor)) continue;
                 const match = matchScenarioSprite({ actor, scenarioId, installedChapters, useArtPacks, index: artIndex ?? undefined })
+                    ?? pickedSprite(actor)
                     ?? matchActorSprite({ actor, descriptor, installedChapters, useArtPacks, allowBestEffort });
                 if (match?.url) {
                     const slot = `${kind}:${actor.id}`;

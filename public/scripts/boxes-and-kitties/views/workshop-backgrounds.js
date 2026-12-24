@@ -241,6 +241,42 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
             toggle('backgrounds', 'Fill missing scene backgrounds automatically (up to 4 per campaign)'),
             toggle('sprites', 'Fill missing character sprites automatically (reuses Library first; up to 3 new expressions per turn, uses your Quick Image Gen provider)'),
             momentToggle(),
+            downloadedArtSwitch(auto),
+        ]);
+    }
+
+    // Offered while anything is drawn automatically: one tap stops that and
+    // lets the story model choose from the installed art packs instead.
+    function downloadedArtSwitch(auto) {
+        const packs = data.packDefaults || {};
+        if (packs.borrowsPacks === false) return null;
+        if (!packs.hasGenrePacks) {
+            return h('div', { class: 'bk-as-checks bk-as-pack-switch' }, [
+                h('p', { class: 'bk-ws-quiet', text: 'Download an art pack to play with downloaded art instead of automatic drawing.' }),
+                h('div', { class: 'bk-as-actions' }, [button('Manage Art Packs', { iconName: 'fa-images', onclick: () => artPacks('') })]),
+            ]);
+        }
+        if (!auto.backgrounds && !auto.sprites) {
+            return packs.useArtPacks === false
+                ? null
+                : h('p', { class: 'bk-ws-quiet', text: 'The story model chooses scenes and characters from your downloaded art.' });
+        }
+        return h('div', { class: 'bk-as-checks bk-as-pack-switch' }, [
+            h('p', { class: 'bk-ws-quiet', text: 'Stops automatic drawing and lets the story model choose from your downloaded art instead. Art you added yourself stays.' }),
+            h('div', { class: 'bk-as-actions' }, [
+                button('Switch to downloaded art', {
+                    iconName: 'fa-images',
+                    className: 'bk-as-use-downloaded',
+                    disabled: busy || !canMutate(),
+                    onclick: () => run('Switching to downloaded art...', async () => {
+                        const next = { ...auto, backgrounds: false, sprites: false };
+                        const res = await patchTable(api, campaignId, data, { useArtPacks: true, autoArt: next });
+                        data.autoArt = res?.campaign?.table?.autoArt || next;
+                        await refresh();
+                        say('Switched to downloaded art. Automatic drawing is off for this campaign.');
+                    }),
+                }),
+            ]),
         ]);
     }
 

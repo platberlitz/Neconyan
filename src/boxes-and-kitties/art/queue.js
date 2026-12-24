@@ -1139,9 +1139,10 @@ export function createCampaignArtQueue({
     /**
      * Cancels or supersedes queued, running and deferred automatic art jobs
      * whose slots are now covered by downloaded or bundled art. Manual jobs
-     * started by the player are left untouched.
+     * started by the player are left untouched. With `stopTurnedOff`, jobs of a
+     * kind whose automatic drawing is now off stop too, covered or not.
      */
-    function cancelCoveredAutoJobs(root, campaignId, { dataRoot = null } = {}) {
+    function cancelCoveredAutoJobs(root, campaignId, { dataRoot = null, stopTurnedOff = false } = {}) {
         const key = campaignKey(root, campaignId);
         const effectiveDataRoot = dataRoot ?? resolveArtDataRoot(root);
         let loaded;
@@ -1155,7 +1156,10 @@ export function createCampaignArtQueue({
         const precomputedArt = loaded.state?.table?.useArtPacks !== false
             ? campaignArt(loaded.campaign, loaded.state, { dataRoot: effectiveDataRoot, useArtPacks: true, world })
             : null;
-        const covered = (slot, jobDataRoot) => isSlotCoveredByArtPacks({
+        const autoArt = loaded.state?.table?.autoArt;
+        const turnedOff = slot => stopTurnedOff
+            && (/^(scene$|location:)/.test(slot) ? !autoArt?.backgrounds : !autoArt?.sprites);
+        const covered = (slot, jobDataRoot) => turnedOff(String(slot ?? '')) || isSlotCoveredByArtPacks({
             slot,
             campaign: loaded.campaign,
             state: loaded.state,
