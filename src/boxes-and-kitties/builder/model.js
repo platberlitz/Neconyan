@@ -956,10 +956,11 @@ export function refreshProposals(build) {
  * player accepts it. `before` is the part's value hash when the job read it;
  * if the player edited the part meanwhile the suggestion arrives stale.
  */
-export function makeProposal(build, { id, part, after, coverage = '', questions = [], by = null, at = null, jobId = null, before }) {
+export function makeProposal(build, { id, part, after, coverage = '', questions = [], by = null, at = null, jobId = null, before, late = false }) {
     requirePart(build, part);
     if (!smallId(id)) throw new StoreError(400, 'bad_proposal', 'That suggestion id is not valid.');
-    if (build.parts[part].locked) throw lockedError();
+    // Words that were already on their way when the part was locked may still wait beside it.
+    if (build.parts[part].locked && !late) throw lockedError();
     if (build.proposals.length >= BUILD_COUNTS.proposals) {
         throw new StoreError(409, 'too_many_suggestions', `This build has ${BUILD_COUNTS.proposals} suggestions waiting. Use or discard some, then try again.`);
     }

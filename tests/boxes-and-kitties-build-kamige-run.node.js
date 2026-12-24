@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import { buildSkeleton } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { KAMIGE_WORD_PARTS, slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
-import { PART_VALUES, call, moduleOf, readBuild, run, settled, startServer } from './boxes-and-kitties-build-run-fixture.js';
+import { testing } from '../src/boxes-and-kitties/service.js';
+import { PART_VALUES, call, moduleOf, readBuild, run, settled, startServer, ticket } from './boxes-and-kitties-build-run-fixture.js';
 
 const TOLD = buildFromKamige(JSON.parse(fs.readFileSync(new URL('../default/content/boxes-and-kitties/kamige/twelve-for-supper.json', import.meta.url), 'utf8'))).parts;
 const valueOf = part => {
@@ -72,4 +73,105 @@ describe('Writing a kamige', () => {
             });
         }
     }
+});
+
+describe('A kamige run that is disturbed', () => {
+    const start = async (server, id) => {
+        const started = await run(server, await readBuild(server, id), { action: 'write' });
+        assert.equal(started.status, 202, JSON.stringify(started.data));
+        return started.data.generation.operationId;
+    };
+    const retry = async (server, operation) => {
+        const again = await call(server, 'POST', `/generations/${operation}/retry`, {});
+        assert.equal(again.status, 202, JSON.stringify(again.data));
+        return settled(server, operation);
+    };
+    const save = async (server, id, body) => {
+        const { revision } = await readBuild(server, id);
+        const saved = await call(server, 'PUT', `/builds/${id}`, { revision, ...body });
+        assert.equal(saved.status, 200, JSON.stringify(saved.data));
+    };
+
+    it('carries on after a restart and pays for no step twice', async t => {
+        const { server, id } = await begun(t, { focus: 'both', script: 'ahead' });
+        server.model.hold('build-script');
+        const operation = await start(server, id);
+        await server.model.waitFor('build-script');
+        testing.restart();
+        server.model.releaseAll();
+        await testing.idle();
+        const cut = await ticket(server, operation);
+        assert.deepEqual([cut.status, cut.reason, cut.retryable], ['interrupted', 'server_restarted', true]);
+        const kept = await readBuild(server, id);
+        const before = server.model.calls.length;
+        const done = await retry(server, operation);
+        assert.equal(done.status, 'completed', JSON.stringify(done).slice(0, 1500));
+        const asked = server.model.calls.slice(before);
+        assert.ok(asked.includes('build-script'));
+        for (const part of ['premise', 'cast', 'scenes', 'testimonies', 'bonds', 'talks', 'routes']) assert.ok(!asked.includes(`build-${part}`), part);
+        const after = await readBuild(server, id);
+        assert.deepEqual(after.parts.scenes.value, kept.parts.scenes.value);
+        assert.equal((await call(server, 'POST', '/drafts', { buildId: id })).status, 201);
+    });
+
+    it('keeps every script step but the one that failed, and Retry writes only that one', async t => {
+        const { server, id, answer } = await begun(t, { focus: 'romance', script: 'ahead' });
+        let refused = null;
+        server.model.answers.set('build-script', async request => {
+            const step = String(stepOf(request));
+            if (step !== 'early') refused ??= step;
+            return step === refused ? { text: 'I would rather not.', model: 'mock' } : answer(request);
+        });
+        const operation = await start(server, id);
+        const failed = await settled(server, operation);
+        assert.equal(failed.status, 'failed');
+        assert.deepEqual(failed.result.failed.map(item => item.part), ['script']);
+        assert.deepEqual(failed.result.failed[0].scenes, refused.split(','));
+        const scenes = (await readBuild(server, id)).parts.script.value.scenes;
+        assert.ok(Object.keys(scenes).length > 3);
+        for (const scene of refused.split(',')) assert.ok(!scenes[scene]?.lines?.length, scene);
+        server.model.answers.set('build-script', answer);
+        const before = server.model.calls.length;
+        assert.equal((await retry(server, operation)).status, 'completed');
+        assert.deepEqual(server.model.calls.slice(before), ['build-script']);
+        assert.equal((await call(server, 'POST', '/drafts', { buildId: id })).status, 201);
+    });
+
+    for (const [name, change] of [['edited', null], ['locked', true]]) {
+        it(`never writes over a part ${name} while its step is running`, async t => {
+            const { server, id, answer } = await begun(t, { focus: 'romance' });
+            const asked = Promise.withResolvers();
+            const gate = Promise.withResolvers();
+            server.model.answers.set('build-scenes', async request => {
+                const words = await answer(request);
+                asked.resolve();
+                await gate.promise;
+                return words;
+            });
+            const operation = await start(server, id);
+            await asked.promise;
+            const { scenes } = structuredClone((await readBuild(server, id)).parts.scenes.value);
+            scenes[0].title = 'The Kitchen, Before Anyone Woke';
+            await save(server, id, { parts: { scenes: { value: { scenes, flags: [] } } } });
+            if (change) await save(server, id, { parts: { scenes: { locked: true } } });
+            gate.resolve();
+            await settled(server, operation);
+            const after = await readBuild(server, id);
+            assert.deepEqual(after.parts.scenes.value.scenes, scenes, 'a person\u2019s own words stay');
+            const late = (after.proposals ?? []).filter(entry => entry.part === 'scenes');
+            assert.equal(late.length, 1, 'the late words wait as one suggestion');
+            const shown = (await call(server, 'GET', `/builds/${id}`)).data;
+            assert.match(JSON.stringify(shown.build.proposals ?? shown.proposals), /"stale":true/);
+            assert.notEqual(late[0].after.scenes[0].title, scenes[0].title);
+        });
+    }
+
+    it('writes nothing into parts somebody has written or locked before', async t => {
+        const { server, id } = await begun(t, { focus: 'mystery' });
+        const loot = ['A brass key', 'A torn menu', 'A silver bell'];
+        await save(server, id, { parts: { loot: { value: loot } } });
+        await start(server, id).then(operation => settled(server, operation));
+        assert.deepEqual((await readBuild(server, id)).parts.loot.value, loot);
+        assert.ok(!server.model.calls.includes('build-loot'));
+    });
 });

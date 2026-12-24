@@ -162,12 +162,8 @@ export async function writeKamige({ root, id, job, parts, read, report, progress
         const at = now();
         const saved = await checkpoint(root, id, current => {
             const record = current.parts[part];
-            if (record.locked) {
-                outcome = 'locked';
-                return null;
-            }
             const seen = latest[part];
-            if (!seen.suggested && valueHash(record.value) === seen.hash) {
+            if (!record.locked && !seen.suggested && valueHash(record.value) === seen.hash) {
                 outcome = 'written';
                 const next = setPart(current, part, mergeKamigeStep(part, record.value, share), { by, at, basis: basisFor(current, part), status: 'drafted' });
                 return markStale(withSceneBasis(next, current));
@@ -181,7 +177,9 @@ export async function writeKamige({ root, id, job, parts, read, report, progress
             outcome = 'suggested';
             seen.value = mergeKamigeStep(part, seen.value, share);
             return makeProposal({ ...current, proposals: others }, {
-                id: proposalId, part, after: seen.value, coverage, by, at, jobId: job.id, before: seen.hash,
+                id: proposalId, part, after: seen.value, coverage, by, at, jobId: job.id, late: true,
+                // A locked part may still hold what the step read; its suggestion is late all the same.
+                before: record.locked && valueHash(record.value) === seen.hash ? valueHash(null) : seen.hash,
                 questions: questions.map(question => question.plain),
             });
         }, at);
