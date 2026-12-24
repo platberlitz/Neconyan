@@ -106,7 +106,7 @@ function fakeServer(start, routes = {}) {
     return server;
 }
 
-async function open(server, { settings = null, gms = { house: [BEAU], custom: [] } } = {}) {
+async function open(server, { settings = null, gms = { house: [BEAU], custom: [] }, onPlay } = {}) {
     installPage();
     const view = await builder.openBuilder({
         api: server.api,
@@ -119,6 +119,7 @@ async function open(server, { settings = null, gms = { house: [BEAU], custom: []
         rules: {},
         lorebooks: { books: [] },
         settings: () => settings,
+        onPlay,
         onClose() {},
     });
     views.push(view);
@@ -322,4 +323,36 @@ describe('Asking for questions', () => {
         expect(view.querySelector('.bk-bld-primary').textContent).toBe('Connect a model first');
         expect(server.calls.some(call => call.path.endsWith('/estimate'))).toBe(false);
     });
+});
+
+describe('Play after a save that failed', () => {
+    for (const kind of ['campaign', 'kamige']) {
+        test(`starts nothing in a ${kind}, keeps the words, and plays once they are saved`, async () => {
+            const whole = build({ kind });
+            const extra = kind === 'kamige' ? ['scenes', 'talks', 'script', 'testimonies', 'bonds', 'routes', 'loops'] : [];
+            for (const part of [...Object.keys(whole.parts), ...extra]) whole.parts[part] = { value: {}, ...whole.parts[part], status: 'edited' };
+            const server = fakeServer(whole);
+            const save = server.builderApi.save;
+            server.builderApi.save = async () => { throw Object.assign(new Error('offline'), { status: 500 }); };
+            const played = [];
+            const view = await open(server, { onPlay: async id => { played.push(id); } });
+            const { state } = view.bkBuilder;
+            const primary = view.querySelector('.bk-bld-primary');
+            await waitFor(() => primary.dataset.bkMode === 'play');
+            state.editTitle('The Salt Road Again');
+
+            primary.click();
+            await waitFor(() => !primary.disabled);
+            expect(played).toEqual([]);
+            expect(view.querySelector('.bk-bld-job-alert').textContent).toBe('Your last changes are not saved yet, so the story did not start. Try again in a moment.');
+            expect(state.title()).toBe('The Salt Road Again');
+
+            server.builderApi.save = save;
+            primary.click();
+            await waitFor(() => played.length);
+            expect(played).toEqual([ID]);
+            expect(server.saves.at(-1).title).toBe('The Salt Road Again');
+            expect(view.querySelector('.bk-bld-job-alert').textContent).toBe('');
+        });
+    }
 });

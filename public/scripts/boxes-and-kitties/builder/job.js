@@ -247,10 +247,13 @@ export function attachJobs(ctx, { root, bar }) {
 
     async function play() {
         busy = true;
+        alert.textContent = '';
         draw();
         await state.flush();
         box.hidden = true;
-        if (!state.conflict) await Promise.resolve(state.id && ctx.onPlay(state.id)).catch(error => {
+        // The account still holds the older words, and a story would start from those.
+        if (state.dirty && !state.conflict) shout(null, 'Your last changes are not saved yet, so the story did not start. Try again in a moment.');
+        else if (!state.conflict) await Promise.resolve(state.id && ctx.onPlay(state.id)).catch(error => {
             shout(error, 'This build could not be played. Try again.');
             showProblems(error?.body?.problems);
         });
