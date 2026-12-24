@@ -176,6 +176,9 @@ export function publicKamige(state, world, { exact = false, tierId = null } = {}
     const bondMeters = kamige.meters.filter(isBondMeter);
     const people = world?.sealed?.kamige?.people ?? {};
     const routes = world?.sealed?.kamige?.routes?.routes ?? [];
+    // Learned in an earlier telling: told in the Journal, but never evidence in this one.
+    const earlier = (kamige.carried?.facts ?? []).filter(id => !(state.revealedFacts ?? []).includes(id))
+        .map(id => (world?.sealed?.facts ?? []).find(fact => fact.id === id)?.text).filter(Boolean);
     // Only the two gentler difficulties say what might move somebody.
     const hinting = CLUE_TIERS.includes(tierId);
     return {
@@ -209,5 +212,6 @@ export function publicKamige(state, world, { exact = false, tierId = null } = {}
         })),
         changes: publicChanges(state, world),
         route: publicRoute(kamige, routes),
+        ...(earlier.length ? { earlier } : {}),
     };
 }

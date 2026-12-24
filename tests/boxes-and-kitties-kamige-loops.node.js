@@ -1,0 +1,276 @@
+// What one telling of a kamige leaves for the next, and the Album (milestone V8).
+// Every later telling here is begun the way a player begins one, through the server.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { saveCampaignAsset } from '../src/boxes-and-kitties/art/store.js';
+import { evaluateEnding } from '../src/boxes-and-kitties/rules/endings.js';
+import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
+import { commitEvents } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { forgetTellings, keepMoments, readAlbumPicture, syncCarry } from '../src/boxes-and-kitties/store/carry.js';
+import { armCrash, disarmCrashes } from '../src/boxes-and-kitties/store/crash-points.js';
+import { campaignDir, carryPath, featureRoot, readRecordPath } from '../src/boxes-and-kitties/store/paths.js';
+import { addReading, readReading } from '../src/boxes-and-kitties/store/reading.js';
+import { sealCampaign } from '../src/boxes-and-kitties/store/seal.js';
+import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
+import { playKamige, press } from './boxes-and-kitties-kamige-fixture.js';
+import { ENDINGS, othersThan, player, start } from './boxes-and-kitties-kamige-reader.js';
+import { begin, ok, settledState } from './boxes-and-kitties-kamige-server.js';
+import { openRun } from './boxes-and-kitties-kamige-stored.js';
+
+const BAKERY = bundledKamige().entries['kneading-you'];
+const SUPPER = bundledKamige().entries['twelve-for-supper'];
+const SECRET = 'noor-works-for-the-landlord';
+let clock = Date.parse('2026-12-24T10:00:00.000Z');
+const later = () => new Date(clock += 60000).toISOString();
+const requestId = () => `request-${clock += 1}`;
+
+/** The open game, played on by hand in the same account. */
+function open(root, id) {
+    const run = openRun({ root }, id);
+    run.game.at = later();
+    run.step = (from, events) => commitEvents(root, id, from, events, { at: run.game.at, campaign: run.campaign });
+    return run;
+}
+
+/** Plays an open game to the ending of that name, as the reader of `ENDINGS` does. */
+function finish(root, id, story, ending) {
+    const run = open(root, id);
+    const { npc, prefer = [], avoid } = ENDINGS[story.scenario.id][ending];
+    playKamige(run, player(run.world, { npc, prefer: avoid ? othersThan(run.world, avoid) : prefer }), { solve: true });
+    assert.equal(run.state.ending.id, ending);
+    addReading(root, id, campaignDir(root, id));
+    sealCampaign(root, id, { at: later() });
+    return run.state;
+}
+
+/** Stops an open game early by an empty meter. */
+function stop(root, id, how) {
+    const run = open(root, id);
+    run.state = run.step(run.state, [{ type: 'effects.applied', turn: run.state.turn, data: { effects: [{ type: how, value: -99, source: 'nerve' }], stage: 'outcome' } }]);
+    const { events } = evaluateStop(run.state, run.game);
+    run.state = run.step(run.state, events);
+    addReading(root, id, campaignDir(root, id));
+    sealCampaign(root, id, { at: later() });
+    return run.state;
+}
+
+function evaluateStop(state, game) {
+    const found = evaluateEnding(state, game.world);
+    return { events: [{ type: 'ending.triggered', turn: state.turn, data: { ...found, turn: state.turn, at: game.at } }] };
+}
+
+const again = async (server, id) => (await ok(server, 'POST', `/archive/${id}/restart`, { from: 'beginning', requestId: requestId(), confirm: true })).id;
+const album = async (server, id) => (await ok(server, 'GET', '/kamige/album')).kamige.find(entry => entry.id === id);
+const carriedBy = (root, id) => openRun({ root }, id).state.kamige.carried;
+const titleOf = (story, id) => story.world.sealed.endings.find(ending => ending.id === id).title;
+
+async function place(t) {
+    const server = await startServer(t);
+    return { server, root: featureRoot(server.accountRoot) };
+}
+
+describe('The tellings of a kamige', () => {
+    for (const ending of ['a-very-good-reference', 'see-you-at-the-terminus']) {
+        it(`opens Noor's story after '${ending}', and plays it to both its endings`, async t => {
+            const { server, root } = await place(t);
+            const first = await begin(server, BAKERY);
+            assert.equal(carriedBy(root, first), null, 'a first telling remembers nothing');
+            finish(root, first, BAKERY, ending);
+            const second = await again(server, first);
+            assert.equal(carriedBy(root, second).telling, 2);
+            assert.ok(carriedBy(root, second).facts.includes(SECRET));
+            finish(root, second, BAKERY, 'declared-interest');
+            const third = await begin(server, BAKERY);
+            assert.equal(carriedBy(root, third).telling, 3, 'New kamige begins a telling as Play again does');
+            finish(root, third, BAKERY, 'satisfactory-with-notes');
+            const found = await album(server, BAKERY.scenario.id);
+            assert.deepEqual(found.endings.map(entry => entry.title), [ending, 'declared-interest', 'satisfactory-with-notes'].map(id => titleOf(BAKERY, id)));
+        });
+    }
+
+    it('keeps Noor\'s story shut after the solo ending and after an early stop', async t => {
+        const { server, root } = await place(t);
+        const first = await begin(server, BAKERY);
+        finish(root, first, BAKERY, 'the-light-in-the-window');
+        const second = await again(server, first);
+        stop(root, second, 'resolve');
+        const third = await again(server, second);
+        const carried = carriedBy(root, third);
+        assert.deepEqual([carried.telling, carried.routes, carried.endings], [3, ['own'], ['the-light-in-the-window']]);
+        const found = await album(server, BAKERY.scenario.id);
+        assert.equal(found.endings.length, 1);
+        assert.deepEqual(found.early.map(entry => entry.title), [BAKERY.world.sealed.kamige.earlyEndings.resolve.title]);
+        assert.equal([...found.endings, ...found.early].some(entry => entry.opens), false);
+    });
+
+    it('reaches \'Thirteen for Supper\' only by what the two other stories taught', async t => {
+        const { server, root } = await place(t);
+        const { prefer } = ENDINGS['twelve-for-supper']['thirteen-for-supper'];
+        const first = await begin(server, SUPPER);
+        const alone = open(root, first);
+        playKamige(alone, player(alone.world, { prefer }), { solve: true });
+        assert.notEqual(alone.state.ending.id, 'thirteen-for-supper', 'the same answers fail in a first telling');
+        sealCampaign(root, first, { at: later() });
+        const second = await again(server, first);
+        finish(root, second, SUPPER, 'two-tickets-out');
+        const third = await again(server, second);
+        finish(root, third, SUPPER, 'an-empty-grave');
+        const fourth = await again(server, third);
+        const { facts, telling } = carriedBy(root, fourth);
+        assert.equal(telling, 4);
+        for (const fact of ['bryony-held-rumia-down', 'rumia-was-buried-alive']) assert.ok(facts.includes(fact), fact);
+        const { state } = await ok(server, 'GET', `/campaigns/${fourth}`);
+        assert.ok(state.kamige.earlier.length >= 2, 'the Journal has them');
+        assert.equal(state.revealedFacts.some(fact => facts.includes(fact.id)), false, 'they are no evidence');
+        finish(root, fourth, SUPPER, 'thirteen-for-supper');
+    });
+
+    it('counts an ending at once, and opens what it unlocks in the next telling only', async t => {
+        const { server, root } = await place(t);
+        const id = BAKERY.scenario.id;
+        const first = await begin(server, BAKERY);
+        const { seq } = await settledState(server, first);
+        await ok(server, 'POST', `/campaigns/${first}/save`, { seq, slot: '1', requestId: requestId(), confirm: true });
+        finish(root, first, BAKERY, 'both-names-on-the-door');
+        const loaded = (await ok(server, 'POST', `/campaigns/${first}/load`, { slot: '1', requestId: requestId(), confirm: true })).id;
+        assert.equal(carriedBy(root, loaded), null, 'a save plays on with the set its telling began with');
+        let found = await album(server, id);
+        assert.equal(found.endings.length, 1);
+        assert.equal(found.endings[0].opens, true);
+        assert.deepEqual((await ok(server, 'GET', `/archive/${first}`)).album, { again: false, opens: true });
+        finish(root, loaded, BAKERY, 'both-names-on-the-door');
+        assert.deepEqual((await ok(server, 'GET', `/archive/${loaded}`)).album, { again: true, opens: false });
+        const next = await again(server, loaded);
+        assert.deepEqual([carriedBy(root, next).telling, carriedBy(root, next).routes], [2, ['toby']], 'one telling, though it ended twice');
+        found = await album(server, id);
+        assert.equal(found.endings[0].opens, false, 'it is open now');
+        const { bundled } = await ok(server, 'GET', '/scenarios?kind=kamige');
+        assert.deepEqual(bundled.filter(card => card.finished).map(card => card.id), [id]);
+        const { items, total } = await ok(server, 'GET', '/archive?kind=kamige');
+        assert.deepEqual([total, items[0].kamigeId, items[0].found], [1, id, [titleOf(BAKERY, 'both-names-on-the-door')]]);
+    });
+
+    it('never sends the name of an ending or a story that was not found', async t => {
+        const { server, root } = await place(t);
+        const first = await begin(server, SUPPER);
+        finish(root, first, SUPPER, 'the-first-bus-home');
+        const sent = JSON.stringify([await ok(server, 'GET', '/kamige/album'), await ok(server, 'GET', '/archive?kind=kamige'), await ok(server, 'GET', `/archive/${first}`)]);
+        const found = await album(server, SUPPER.scenario.id);
+        assert.equal(found.total, 7);
+        for (const ending of [...SUPPER.world.sealed.endings, ...BAKERY.world.sealed.endings].filter(entry => entry.id !== 'the-first-bus-home')) {
+            assert.equal(sent.includes(ending.title), false, ending.title);
+        }
+        for (const title of ['The Shop With the Lamp On', 'What the Sexton Buried']) assert.equal(sent.includes(title), false, title);
+    });
+
+    it('forgets the Album, what carries over and what was read, and nothing else', async t => {
+        const { server, root } = await place(t);
+        const id = BAKERY.scenario.id;
+        const first = await begin(server, BAKERY);
+        finish(root, first, BAKERY, 'both-names-on-the-door');
+        const going = await again(server, first);
+        const before = carriedBy(root, going);
+        const state = await settledState(server, going);
+        await ok(server, 'POST', `/campaigns/${going}/save`, { seq: state.seq, slot: '1', requestId: requestId(), confirm: true });
+        assert.ok(Object.keys(readReading(root, id)).length);
+        const refused = await call(server, 'POST', `/kamige/${id}/forget`, {});
+        assert.equal(refused.status, 400);
+        await ok(server, 'POST', `/kamige/${id}/forget`, { confirm: true });
+        const found = await album(server, id);
+        assert.deepEqual([found.endings, found.early, found.stories, found.pictures, found.canForget], [[], [], [], [], false]);
+        assert.deepEqual(readReading(root, id), {});
+        assert.deepEqual(carriedBy(root, going), before, 'a game in progress keeps remembering');
+        assert.ok((await ok(server, 'GET', `/campaigns/${going}/saves`)).slots.find(entry => entry.slot === '1').saved);
+        assert.equal((await call(server, 'GET', `/archive/${first}`)).status, 200, 'the finished game stays');
+        assert.equal((await call(server, 'POST', `/kamige/${id}/forget`, { confirm: true })).status, 409);
+        assert.equal(carriedBy(root, await begin(server, BAKERY)), null, 'the count is back at one');
+        finish(root, going, BAKERY, 'request-stop');
+        assert.deepEqual((await album(server, id)).endings.map(entry => entry.title), [titleOf(BAKERY, 'request-stop')]);
+    });
+
+    it('finishes a Forget that stopped half-way', async t => {
+        const { server, root } = await place(t);
+        const id = BAKERY.scenario.id;
+        for (const point of ['forget:after-write', 'forget:after-clear']) {
+            const run = await begin(server, BAKERY);
+            finish(root, run, BAKERY, 'both-names-on-the-door');
+            syncCarry(root);
+            armCrash(point);
+            assert.throws(() => forgetTellings(root, id));
+            disarmCrashes();
+            assert.deepEqual((await album(server, id)).endings, [], point);
+            assert.equal(fs.existsSync(readRecordPath(root, id)), false, point);
+            assert.equal(JSON.parse(fs.readFileSync(carryPath(root, id), 'utf8')).clearing, undefined);
+        }
+    });
+
+    it('keeps everything when a finished game is deleted, but counts one telling fewer', async t => {
+        const { server, root } = await place(t);
+        const id = BAKERY.scenario.id;
+        const first = await begin(server, BAKERY);
+        finish(root, first, BAKERY, 'both-names-on-the-door');
+        const { title } = (await ok(server, 'GET', `/archive/${first}`)).chronicle;
+        await ok(server, 'POST', `/archive/${first}/remove`, { confirm: title });
+        const found = await album(server, id);
+        assert.deepEqual([found.endings.length, found.endings[0].archiveId, found.stories.length], [1, null, 1]);
+        assert.ok(Object.keys(readReading(root, id)).length);
+        const carried = carriedBy(root, await begin(server, BAKERY));
+        assert.deepEqual([carried.telling, carried.routes], [1, ['toby']]);
+        assert.ok(carried.facts.includes(SECRET));
+    });
+
+    for (const [story, scene, question, npc, fact, route] of [
+        ['kneading-you', 'last-tram-first-loaf', 'kr-chapel', 'billie-oduya', 'line-may-be-cut', 'toby'],
+        ['kneading-you', 'the-tasting', 'kr-mothers-loaf', 'tobias-toby-penhallow', 'the-loaf-was-his-mothers', 'toby'],
+        ['twelve-for-supper', 'the-bus-does-not-wait', 'tr-blame-the-cat', 'bryony-sallow', 'bryony-has-scratches', 'kit'],
+        ['twelve-for-supper', 'twelve-chairs', 'tr-old-custom', 'mrs-agnes-thistlewood', 'twelfth-place-left-handed', 'kit'],
+    ]) {
+        it(`offers '${question}' first to who remembers it, and never in a first telling`, () => {
+            const asked = carried => {
+                const play = start(story, { carried });
+                playKamige(play, player(play.game.world), { solve: true, until: state => state.kamige.scene.id === scene });
+                assert.equal(play.state.kamige.scene.id, scene);
+                press(play, play.state.choices.talks.find(card => card.npc === npc));
+                return play.state.choices.offered.map(card => card.line?.topic);
+            };
+            assert.equal(asked({ telling: 2, routes: [route], endings: [], scenes: [], facts: [fact] })[0], `line-${question}`);
+            const first = asked(null);
+            assert.ok(first.length && !first.includes(`line-${question}`));
+        });
+    }
+
+    it('keeps a special moment as soon as it is drawn, and after its game is deleted', async t => {
+        const { server, root } = await place(t);
+        const id = await begin(server, BAKERY);
+        const bytes = Buffer.from('a picture');
+        saveCampaignAsset(root, id, { bytes, label: 'The first loaf', moment: { key: 't4-embrace', kind: 'embrace' } });
+        keepMoments(root, id);
+        const [picture] = (await album(server, BAKERY.scenario.id)).pictures;
+        assert.equal(picture.label, 'The first loaf');
+        const name = picture.url.split('/').at(-1);
+        assert.deepEqual(readAlbumPicture(root, BAKERY.scenario.id, name), bytes);
+        stop(root, id, 'resolve');
+        const { title } = (await ok(server, 'GET', `/archive/${id}`)).chronicle;
+        await ok(server, 'POST', `/archive/${id}/remove`, { confirm: title });
+        assert.deepEqual((await album(server, BAKERY.scenario.id)).pictures, [picture], 'once, and still there');
+        assert.equal((await call(server, 'GET', `/kamige/${BAKERY.scenario.id}/album/${name}`)).status, 200);
+    });
+
+    it('answers a kamige it does not know and a picture that is gone', async t => {
+        const { server } = await place(t);
+        const unknown = await call(server, 'POST', '/kamige/no-such-story/forget', { confirm: true });
+        assert.deepEqual([unknown.status, /Only a kamige has an Album/.test(JSON.stringify(unknown.data))], [404, true]);
+        assert.equal((await call(server, 'GET', `/kamige/${BAKERY.scenario.id}/album/nothing`)).status, 404);
+        assert.equal((await call(server, 'GET', `/kamige/${BAKERY.scenario.id}/album/..%2Fcarry`)).status, 404);
+    });
+
+    it('leaves a first telling as it was, beside a record outside every game', async t => {
+        const { server, root } = await place(t);
+        const id = await begin(server, BAKERY);
+        const [begun] = openRun({ root }, id).state ? [fs.readFileSync(path.join(root, 'campaigns', id, 'events.jsonl'), 'utf8')] : [];
+        assert.equal(begun.includes('"carried":{'), false);
+    });
+});

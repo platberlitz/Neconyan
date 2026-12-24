@@ -224,6 +224,13 @@ describe('What is rolled in a written kamige', () => {
         assert.deepEqual(checkKamige(world, { lengthId: 'short' }).errors, ['ending.early-frost:reserved-id']);
     });
 
+    it('refuses an ending that teaches a fact the story does not have', () => {
+        const world = structuredClone(worldOf('kneading-you'));
+        assert.deepEqual(checkKamige(world, { lengthId: 'standard' }).errors, []);
+        world.sealed.endings[0].learned = ['nobody-wrote-this'];
+        assert.ok(checkKamige(world, { lengthId: 'standard' }).errors.includes(`ending.${world.sealed.endings[0].id}:unknown-fact`));
+    });
+
     it('refuses a story written ahead that leaves a roll or an early stop without words', () => {
         const problems = edit => {
             const world = structuredClone(worldOf('twelve-for-supper'));

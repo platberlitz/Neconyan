@@ -354,8 +354,26 @@ export function kamigeLoadDir(root, familyId) {
 
 /** What one account has read of one kamige, over all its tellings. */
 export function readRecordPath(root, kamigeId) {
+    return path.join(kamigeRecordDir(root, kamigeId), 'read.json');
+}
+
+/** What earlier tellings of a kamige left, outside its runs too. */
+export function carryPath(root, kamigeId) {
+    return path.join(kamigeRecordDir(root, kamigeId), 'carry.json');
+}
+
+/** The special moments kept for the Album. */
+export function albumDir(root, kamigeId) {
+    return path.join(kamigeRecordDir(root, kamigeId), 'album');
+}
+
+export function kamigeRecordsDir(root) {
+    return inside(root, 'kamige');
+}
+
+function kamigeRecordDir(root, kamigeId) {
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(String(kamigeId)) || ['__proto__', 'constructor', 'prototype'].includes(kamigeId)) {
         throw new StoreError(400, 'bad_id', 'That kamige is not known.');
     }
-    return inside(root, 'kamige', String(kamigeId), 'read.json');
+    return inside(root, 'kamige', String(kamigeId));
 }

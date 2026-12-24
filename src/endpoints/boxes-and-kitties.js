@@ -610,6 +610,7 @@ export const SCHEMAS = Object.freeze({
         puzzleId: { required: true, check: isString(48), code: 'no_lead' },
     }),
     skip: closed({ seq: SEQ }),
+    forget: closed({ confirm: { required: true, check: value => value === true, code: 'confirm_required' } }),
     present: closed({
         seq: SEQ,
         requestId: { required: true, check: isString(120), code: 'bad_request_id' },
@@ -2127,6 +2128,15 @@ router.get('/campaigns/:id/save', route(QUERIES.none, async (request, response) 
     response.json(await bk.getCampaignSave(accountRoot(request), request.params.id));
 }));
 
+// What every telling of a kamige left: the Album, forgetting it, and its pictures.
+router.get('/kamige/album', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.kamigeAlbum(accountRoot(request)));
+}));
+router.get('/kamige/:id/album/:picture', route(QUERIES.none, async (request, response) => {
+    sendPicture(response, await bk.albumPicture(accountRoot(request), request.params.id, request.params.picture));
+}));
+router.post('/kamige/:id/forget', playRoute(SCHEMAS.forget, bk.forgetKamige));
+
 // A kamige's twenty slots and its automatic saves.
 router.get('/campaigns/:id/saves', route(QUERIES.none, async (request, response) => {
     response.json(await bk.listKamigeSaves(accountRoot(request), request.params.id));
@@ -2391,6 +2401,9 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /archive/:id/export',
     'POST /archive/:id/remove',
     'POST /archive/:id/restart',
+    'GET /kamige/album',
+    'GET /kamige/:id/album/:picture',
+    'POST /kamige/:id/forget',
     'GET /campaigns/:id/saves',
     'DELETE /campaigns/:id/saves/:slot',
     'GET /campaigns/:id/save',

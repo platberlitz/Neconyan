@@ -226,6 +226,8 @@ import {
     canSaveKamige, deleteSlot, keepAutomaticSave, loadFromSlot, publicSlots, saveToSlot, slotDirOf, summarizeSlots, tellingOf,
 } from './store/save-slots.js';
 import { addReading, kamigeKeyOf, readReading } from './store/reading.js';
+import { carriedInto, forgetTellings, keepMoments, markTold, readAlbumPicture, syncCarry } from './store/carry.js';
+import { albumEntries, endingNote, finishedBefore, hallRows } from './album.js';
 import { readBeginning, restartArchivedCampaign as restartFromArchive } from './store/restart.js';
 import {
     listCastLibrary,
@@ -432,6 +434,7 @@ const artQueue = createCampaignArtQueue({
         publish(root, id, { type: 'art-progress', ...progress });
         // A moment picture changes the table view, not a slot, so send it fresh.
         if (progress.moment && ['queued', 'done'].includes(progress.status)) publishFresh(root, id);
+        if (progress.moment && progress.status === 'done') noteAlbum(() => keepMoments(root, id));
     },
     onStateChanged: (root, id) => {
         publishFresh(root, id);
@@ -1593,6 +1596,16 @@ function commitEvents(root, id, state, events, options = {}) {
     return next;
 }
 
+/** Brings the Album up to date. A failure here is made good the next time it is opened. */
+function noteAlbum(work) {
+    try {
+        work();
+    } catch (error) {
+        if (error instanceof SimulatedCrash) throw error;
+        console.warn('[Boxes & Kitties] The Album could not be brought up to date.', error.message);
+    }
+}
+
 function keepKamige(root, id, before, state, { at = now(), campaign } = {}) {
     const dir = campaignDir(root, id);
     const { scene } = state.kamige;
@@ -1634,6 +1647,7 @@ function finishJob(root, id, loaded, world, events, at) {
         void artQueue.cancelCampaignJobs(root, id, { waitMs: 500 });
         sealCampaign(root, id, { at });
         clearCheckpoint(root, id);
+        if (state.kamige) noteAlbum(() => syncCarry(root));
         publishTerminal(root, id, { type: 'sealed', id });
     }
 }
@@ -4937,9 +4951,9 @@ export function publicOutcome(outcome, view) {
 
 // The events that make a just-begun run playable: party, frozen powers, the
 // house GM in the story and the template opening.
-function firstPlayableEvents(created, world, { frozenPowers, companion = null, persona = null, cast = null, sheetFields = null, levels = null, at }) {
+function firstPlayableEvents(created, world, { frozenPowers, companion = null, persona = null, cast = null, sheetFields = null, levels = null, carried = null, at }) {
     const loaded = { dir: created.dir, campaign: created.campaign, state: created.state, seed: created.seed };
-    const game = { ...gameFor(loaded, world, at), persona };
+    const game = { ...gameFor(loaded, world, at), persona, carried };
     const leads = (cast?.members ?? []).filter(member => member.role === 'starter');
     // The persona sheet's words (plan 8.4); its numbers are already in the first sheet.
     const sheet = sheetFields && !created.state.sheetPack ? [{ type: 'sheet.enabled', turn: 0, data: { ...sheetTerms(), source: 'begin', kind: sheetFields.kind, sheet: sheetFields } }] : [];
@@ -5284,8 +5298,9 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             },
             // The party, powers and opening land before the folder is published,
             // so a new adventure is never visible without its first playable state.
-            firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: powers, companion, persona: snapshot?.persona ?? null, cast: frozenCast.manifest, sheetFields: inputs.sheetFields, levels: inputs.levels, at }),
+            firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: powers, companion, persona: snapshot?.persona ?? null, cast: frozenCast.manifest, sheetFields: inputs.sheetFields, levels: inputs.levels, carried: carriedInto(root, entry.scenario.id, world), at }),
         });
+        if (world.sealed?.kamige) markTold(root, entry.scenario.id);
         chatroom.begin(created.dir, body.chatroom, build?.chatroom);
         if (world.sealed?.kamige) await writeCampaignLook(root, created.id, kamigeLook(root));
         if (snapshot) rememberPersona(root, snapshot.persona.personaId);
@@ -5340,11 +5355,13 @@ function ofKind(rows, kind) {
 }
 
 /** The bundled stories of one kind, as cards. A kamige's genre and warnings travel with its card. */
-function bundledCards(kind, dataRoot) {
+function bundledCards(kind, dataRoot, root = null) {
     const cardOf = scenario => ({ ...scenarioCard(scenario), art: scenarioArt(scenario, { dataRoot }) });
     if (kind !== 'kamige') return Object.values(bundledScenarios().entries).map(({ scenario }) => cardOf(scenario));
+    const finished = root ? finishedBefore(root) : new Set();
     return Object.values(bundledKamige().entries).map(({ scenario, card, world }) => ({
         ...cardOf(scenario),
+        ...(finished.has(scenario.id) ? { finished: true } : {}),
         kind: 'kamige',
         focus: world.sealed.kamige.focus,
         genreLabel: genreFor(scenario.genre).label,
@@ -6041,7 +6058,7 @@ export async function listScenarios(accountRoot, { kind = null } = {}) {
     const dataRoot = resolveArtDataRoot(root);
     const attachArt = scenario => ({ ...scenarioCard(scenario), art: scenarioArt(scenario, { dataRoot }) });
     return {
-        bundled: bundledCards(kind, dataRoot),
+        bundled: bundledCards(kind, dataRoot, root),
         mine: kind === 'kamige' ? [] : listUserScenarios(root).sort(byNewest).map(attachArt),
         limits: { maxScenarios: MAX_USER_SCENARIOS, importBytes: IMPORT_MAX_BYTES },
     };
@@ -6178,9 +6195,9 @@ export async function overview(accountRoot, { kind = null } = {}) {
         ...(othersActive ? { othersActive } : {}),
         active: visible.filter(row => (row.status === 'active' || row.status === 'ending') && !row.parked).map(enrichRow),
         parked: visible.filter(row => (row.status === 'active' || row.status === 'ending') && row.parked === true).map(enrichRow),
-        archivedCount: visible.filter(row => row.status === 'archived').length,
+        archivedCount: archivedRowsOf(root, kind).length,
         limits: { maxActiveCampaigns: MAX_ACTIVE_CAMPAIGNS },
-        scenarios: bundledCards(kind, dataRoot),
+        scenarios: bundledCards(kind, dataRoot, root),
         art: hallArt({ dataRoot }),
         webSearch: await getWebSearchStatus(accountDirectories.get(root)),
         artPacks: packs
@@ -7256,9 +7273,15 @@ function archivedRows(root) {
         .sort((a, b) => String(b.endedAt ?? '').localeCompare(String(a.endedAt ?? '')) || a.id.localeCompare(b.id));
 }
 
+// The Hall of Records lists every campaign, and every kamige once.
+function archivedRowsOf(root, kind) {
+    const rows = ofKind(archivedRows(root), kind);
+    return kind === 'kamige' ? hallRows(root, rows, key => kamigeWorld(root, key)) : rows;
+}
+
 export async function listArchive(accountRoot, { cursor = 0, limit = 20, kind = null } = {}) {
     const root = await ready(accountRoot);
-    const rows = ofKind(archivedRows(root), kind);
+    const rows = archivedRowsOf(root, kind);
     const page = rows.slice(cursor, cursor + limit).map(row => {
         const save = saveSummary(root, { campaignId: row.id, registerRow: row });
         const tierDisplayLabel = row.tier === 'ironcat' && row.continuedFromSave
@@ -7274,6 +7297,7 @@ export async function listArchive(accountRoot, { cursor = 0, limit = 20, kind = 
             endedAt: row.endedAt ?? null,
             ending: row.ending ?? null,
             familyId: row.familyId ?? row.id,
+            ...(row.kamigeId ? { kamigeId: row.kamigeId, found: row.found } : {}),
             continuedFromSave: row.continuedFromSave === true,
             restartedFrom: row.restartedFrom ?? null,
             closure: row.closure ?? null,
@@ -7315,6 +7339,7 @@ export async function getArchive(accountRoot, id) {
             verification: verification.status,
             problems: verification.problems,
             save,
+            ...(row?.kind === 'kamige' ? { album: endingNote(root, id, key => kamigeWorld(root, key)) } : {}),
             ...chatroom.summary(root, archiveDir(root, id), { readOnly: true }),
             ...(verification.verified ? { restart: restartOptionsFor(save) } : {}),
         };
@@ -7483,6 +7508,8 @@ export async function removeCampaign(accountRoot, id, body = {}, { requireArchiv
         result = await withLock(campaignLockKey(root, id), () => withLock(accountLockKey(root), () => {
             const current = inspectRemovableCampaign(root, id, { requireArchived });
             checkRemovalConfirmation(root, id, current, body);
+            // What an ended kamige left is kept in the Album before the game goes.
+            if (registerRow(root, id)?.kind === 'kamige') syncCarry(root);
             const when = now();
             const intent = writeDeleteIntent(root, id, {
                 kind: current.kind,
@@ -8205,6 +8232,57 @@ export async function loadCampaignFromSave(accountRoot, id, body = {}) {
     };
 }
 
+/** The opening of a kamige played again, told to somebody who remembers what they have found since. */
+function rememberTellings(root, { dir, campaign, world, seed, state }, at) {
+    if (!state.kamige) return state;
+    const carried = carriedInto(root, kamigeKeyOf(campaign), world);
+    if (canonicalJson(carried) === canonicalJson(state.kamige.carried ?? null)) return state;
+    const fresh = { ...state, opening: null, kamige: { ...state.kamige, carried } };
+    const game = { ...gameFor({ dir, campaign, state: fresh, seed }, world, at), persona: readPersona(dir) };
+    return tm.applyPreview(fresh, tm.openingEvents(fresh, game), at);
+}
+
+/** The kamige of this account as it stands now, or null when it is gone. */
+function kamigeWorld(root, key) {
+    try {
+        const { world } = scenarioEntry(root, key);
+        return world?.sealed?.kamige ? world : null;
+    } catch {
+        return null;
+    }
+}
+
+const kamigeCards = root => bundledCards('kamige', resolveArtDataRoot(root));
+
+export async function kamigeAlbum(accountRoot) {
+    const root = await ready(accountRoot);
+    return { kamige: albumEntries(root, kamigeCards(root), key => kamigeWorld(root, key)) };
+}
+
+function assertKamige(root, key) {
+    if (!kamigeWorld(root, key) && !syncCarry(root).has(key)) {
+        throw new StoreError(404, 'no_kamige', 'There\'s no Album for this one. Only a kamige has an Album. Go back to the Hall and choose one.');
+    }
+}
+
+export async function forgetKamige(accountRoot, key, body = {}) {
+    const root = await ready(accountRoot);
+    if (body.confirm !== true) throw new StoreError(400, 'confirm_required', 'Couldn\'t forget these tellings, so nothing has changed. Try again.');
+    return withLock(accountLockKey(root), async () => {
+        assertKamige(root, key);
+        forgetTellings(root, key);
+        return { status: 200, body: await kamigeAlbum(accountRoot) };
+    });
+}
+
+export async function albumPicture(accountRoot, key, name) {
+    const root = await ready(accountRoot);
+    assertKamige(root, key);
+    const bytes = readAlbumPicture(root, key, name);
+    if (!bytes) throw new StoreError(404, 'not_found', 'This picture has gone missing. The moment still counts.');
+    return { bytes, mime: 'image/webp' };
+}
+
 export async function restartArchivedCampaign(accountRoot, id, body = {}) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
@@ -8222,9 +8300,11 @@ export async function restartArchivedCampaign(accountRoot, id, body = {}) {
             parkId,
             isJobActive: cid => isCampaignBusy(root, cid),
             at: now(),
+            reopen: staged => rememberTellings(root, staged, now()),
         });
     });
     const loaded = openLive(root, result.id);
+    if (!result.idempotent && loaded.state.kamige) markTold(root, kamigeKeyOf(loaded.campaign));
     if (!result.idempotent && isInitialTemplateOpening(loaded.state)) ensureOpeningJob(root, result.id);
     if (result.parkedId && !result.idempotent) {
         publish(root, result.parkedId, { type: 'state', view: viewOf(root, result.parkedId, openLive(root, result.parkedId)) });

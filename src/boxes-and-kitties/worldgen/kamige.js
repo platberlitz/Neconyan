@@ -621,6 +621,7 @@ function endingProblems(kamige, sealed, known) {
             ...(owned ? [] : ['not-one-route']),
             // The game names its early stops so, and shows such an ending as one.
             ...(String(ending.id).startsWith('early-') ? ['reserved-id'] : []),
+            ...(list(ending.learned).every(id => list(sealed.facts).some(fact => fact.id === id)) ? [] : ['unknown-fact']),
             ...(ending.when === undefined ? [] : conditionProblems(ending.when, known)),
         ].map(error => `ending.${ending.id}:${error}`);
     });
@@ -1147,7 +1148,7 @@ function playRoute(kamige, sealed, route, carried, memory, lengthId) {
                     continue;
                 }
                 reached.endings.add(ending.id);
-                leave(reached.finished, [...learned(state), ...[`ending:${ending.id}`, `route:${id}`].filter(name => memory.includes(name))]);
+                leave(reached.finished, [...learned(state), ...[`ending:${ending.id}`, `route:${id}`, ...list(ending.learned).map(fact => `fact:${fact}`)].filter(name => memory.includes(name))]);
             }
             if (earned && led && after.length) {
                 const whole = after.map(state => plus(state.before, state.after)).reduce(least);

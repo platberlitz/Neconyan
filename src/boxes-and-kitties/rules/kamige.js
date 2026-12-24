@@ -14,6 +14,7 @@ import { decisionsOf, routeOpen, settledRoute } from './routes.js';
 import { KAMIGE_TABLES } from './tables/kamige-v1.js';
 import { hasSettled, hearingOffer, runningHearing, skippedHearing, unsettledIn } from './testimony.js';
 import { kamigeTerms } from './version.js';
+import { asksEarlier } from './loops.js';
 
 const list = value => (Array.isArray(value) ? value : []);
 const lineTopic = id => `line-${id}`;
@@ -52,12 +53,15 @@ const linesOf = (world, scene) => list(kamigeOf(world)?.talks?.[scene.id]);
 export function sceneTopics(state, world, npc) {
     const scene = currentScene(state, world);
     if (!scene) return [];
-    return linesOf(world, scene).filter(line => line.npc === npc).map(line => ({
+    const lines = linesOf(world, scene).filter(line => line.npc === npc);
+    const needed = lines.findIndex(line => list(scene.required).includes(line.id));
+    return lines.map((line, index) => ({
         id: lineTopic(line.id),
         kind: line.kind,
         scene: scene.id,
-        // What the scene needs comes first, then its other lines, then the usual ones.
-        order: list(scene.required).includes(line.id) ? -2 : -1,
+        // What the scene needs comes first, then its other lines, then the usual ones. A remembered
+        // question written ahead of it keeps that place: the needed line would teach what it already knows.
+        order: list(scene.required).includes(line.id) ? -2 : index < needed && asksEarlier(line.when).length ? -3 : -1,
         label: line.label,
         keys: list(line.keys),
         gist: line.gist,
@@ -270,6 +274,7 @@ export function kamigeBeginEvents(state, game) {
             return [npc, { values, stage: bondStage(values, list(kamige.meters)) }];
         })),
         systems: { ...kamige.systems },
+        ...(game.carried ? { carried: clone(game.carried) } : {}),
     });
     return [enabled, ...openChapter(applyPreview(state, [enabled], game.at), game)];
 }

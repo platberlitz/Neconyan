@@ -2571,9 +2571,98 @@
               "id": "noor-writes-things-down"
             }
           ]
+        },
+        {
+          "id": "kr-plain",
+          "npc": "noor-castellan",
+          "kind": "ask",
+          "label": "Tell Noor: 'You take it plain. You always take it plain.'",
+          "gist": "Noor agrees that she does, and does not believe that you have served her before. She writes something down.",
+          "effects": [],
+          "when": {
+            "any": [
+              {
+                "seen": {
+                  "route": "toby"
+                }
+              },
+              {
+                "seen": {
+                  "route": "billie"
+                }
+              },
+              {
+                "seen": {
+                  "route": "noor"
+                }
+              },
+              {
+                "seen": {
+                  "route": "own"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "kr-butter",
+          "npc": "noor-castellan",
+          "kind": "ask",
+          "label": "Ask Noor whether she would like butter on it tonight",
+          "gist": "Nobody asks her that. She says not tonight, and that she is glad to have been asked.",
+          "effects": [],
+          "when": {
+            "seen": {
+              "route": "noor"
+            }
+          }
         }
       ],
       "last-tram-first-loaf": [
+        {
+          "id": "kr-chapel",
+          "npc": "billie-oduya",
+          "kind": "ask",
+          "label": "Tell Billie: 'The Miss Tolleys get off at the chapel.'",
+          "gist": "Billie is delighted, and wants to know how you know it after two nights.",
+          "effects": [],
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "seen": {
+                      "route": "toby"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "billie"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "noor"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "own"
+                    }
+                  }
+                ]
+              },
+              {
+                "carried": "line-may-be-cut"
+              },
+              {
+                "not": {
+                  "fact": "line-may-be-cut"
+                }
+              }
+            ]
+          }
+        },
         {
           "id": "billie-line",
           "npc": "billie-oduya",
@@ -2667,6 +2756,35 @@
           "label": "Ask Noor whether she has seen a letter like it",
           "gist": "She says all such letters are written by the same tired sort of person. She folds her own notebook shut.",
           "effects": []
+        },
+        {
+          "id": "kr-fair",
+          "npc": "noor-castellan",
+          "kind": "ask",
+          "label": "Tell Noor that you hope the report will be a fair one",
+          "gist": "Noor says that she hopes so too. Then she says that she means for your sake.",
+          "effects": [],
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "seen": {
+                      "route": "toby"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "billie"
+                    }
+                  }
+                ]
+              },
+              {
+                "fact": "lease-at-the-market"
+              }
+            ]
+          }
         }
       ],
       "a-slow-afternoon": [],
@@ -2695,6 +2813,50 @@
       ],
       "the-day-off": [],
       "the-tasting": [
+        {
+          "id": "kr-mothers-loaf",
+          "npc": "tobias-toby-penhallow",
+          "kind": "ask",
+          "label": "Tell Toby that you know whose loaf it was first",
+          "gist": "Toby says that he has never told anybody that. He decides that you tasted it in the salt.",
+          "effects": [],
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "seen": {
+                      "route": "toby"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "billie"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "noor"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "own"
+                    }
+                  }
+                ]
+              },
+              {
+                "carried": "the-loaf-was-his-mothers"
+              },
+              {
+                "not": {
+                  "fact": "the-loaf-was-his-mothers"
+                }
+              }
+            ]
+          }
+        },
         {
           "id": "toby-salt",
           "npc": "tobias-toby-penhallow",
@@ -2857,6 +3019,7 @@
     "endings": [
       {
         "id": "both-names-on-the-door",
+        "learned": ["noor-works-for-the-landlord"],
         "title": "Both Names on the Door",
         "class": "triumph",
         "priority": 20,
@@ -2884,6 +3047,7 @@
       },
       {
         "id": "a-very-good-reference",
+        "learned": ["noor-works-for-the-landlord"],
         "title": "A Very Good Reference",
         "class": "pyrrhic",
         "priority": 10,
@@ -2898,6 +3062,7 @@
       },
       {
         "id": "request-stop",
+        "learned": ["noor-works-for-the-landlord"],
         "title": "Request Stop",
         "class": "triumph",
         "priority": 20,
@@ -2925,6 +3090,7 @@
       },
       {
         "id": "see-you-at-the-terminus",
+        "learned": ["noor-works-for-the-landlord"],
         "title": "See You at the Terminus",
         "class": "pyrrhic",
         "priority": 10,
@@ -3021,6 +3187,15 @@
             },
             {
               "tag": "narrate",
+              "text": "Your key always sticks. You remember that, although this is your first night.",
+              "when": {
+                "telling": true,
+                "op": ">=",
+                "value": 2
+              }
+            },
+            {
+              "tag": "narrate",
               "text": "A tall man in a floury shirt opens the door from the inside. He looks at you, then at your suitcase, then at the clock."
             },
             {
@@ -3041,6 +3216,15 @@
             },
             {
               "tag": "narrate",
+              "text": "You remember the cat. The cat does not remember you, or does not care to say so.",
+              "when": {
+                "telling": true,
+                "op": ">=",
+                "value": 2
+              }
+            },
+            {
+              "tag": "narrate",
               "text": "At the counter a woman in a grey coat puts down the exact money for one plain roll. She has a notebook open beside her cup."
             },
             {
@@ -3054,6 +3238,34 @@
               "speaker": "tobias-toby-penhallow",
               "expression": "neutral",
               "text": "That's Noor. Same roll, every night since October. She'll be back for another at four. She's the easy part of the job."
+            },
+            {
+              "tag": "narrate",
+              "text": "You have met these people before. They have not met you. It will all have to be earned again.",
+              "when": {
+                "any": [
+                  {
+                    "seen": {
+                      "route": "toby"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "billie"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "noor"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "own"
+                    }
+                  }
+                ]
+              }
             }
           ],
           "after": {
@@ -3191,6 +3403,33 @@
               {
                 "tag": "narrate",
                 "text": "It is not friendship. It is not a slammed door either."
+              }
+            ],
+            "line:kr-plain": [
+              {
+                "tag": "say",
+                "speaker": "noor-castellan",
+                "text": "I do. I do not believe that you have served me before."
+              },
+              {
+                "tag": "narrate",
+                "text": "She looks at the roll, and then at you. She writes something down, and it takes her longer than usual."
+              }
+            ],
+            "line:kr-butter": [
+              {
+                "tag": "say",
+                "speaker": "noor-castellan",
+                "text": "Nobody asks me that."
+              },
+              {
+                "tag": "narrate",
+                "text": "She thinks about it with great care."
+              },
+              {
+                "tag": "say",
+                "speaker": "noor-castellan",
+                "text": "Not tonight, thank you. I am glad to have been asked."
               }
             ]
           }
@@ -3336,6 +3575,22 @@
                 "tag": "narrate",
                 "text": "You leave the last slice beside it. It eats like a duchess and does not say thank you."
               }
+            ],
+            "line:kr-chapel": [
+              {
+                "tag": "say",
+                "speaker": "billie-oduya",
+                "text": "They do! I thought nobody noticed that but me."
+              },
+              {
+                "tag": "narrate",
+                "text": "Behind one of the patches of rubbed glass, two hands wave at you."
+              },
+              {
+                "tag": "say",
+                "speaker": "billie-oduya",
+                "text": "You've been here two nights. What are you, a timetable?"
+              }
             ]
           }
         },
@@ -3366,6 +3621,24 @@
               "speaker": "noor-castellan",
               "expression": "neutral",
               "text": "Some of us have a roll."
+            },
+            {
+              "tag": "narrate",
+              "text": "Noor turns a page of her notebook. You know who it is for. You do not say so.",
+              "when": {
+                "any": [
+                  {
+                    "seen": {
+                      "route": "toby"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "billie"
+                    }
+                  }
+                ]
+              }
             }
           ],
           "after": {
@@ -3466,6 +3739,24 @@
             {
               "tag": "narrate",
               "text": "She has not taken a bite of it."
+            },
+            {
+              "tag": "narrate",
+              "text": "You know why. You look at the letter, so that you will not look at her.",
+              "when": {
+                "any": [
+                  {
+                    "seen": {
+                      "route": "toby"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "billie"
+                    }
+                  }
+                ]
+              }
             }
           ],
           "after": {
@@ -3584,6 +3875,22 @@
                 "tag": "narrate",
                 "text": "It has not improved. But there is a date on it now, and you have always worked better with a date."
               }
+            ],
+            "line:kr-fair": [
+              {
+                "tag": "say",
+                "speaker": "noor-castellan",
+                "text": "So do I."
+              },
+              {
+                "tag": "narrate",
+                "text": "She says it very quickly, and then she looks as if she would like to have it back."
+              },
+              {
+                "tag": "say",
+                "speaker": "noor-castellan",
+                "text": "For your sake, I mean."
+              }
             ]
           }
         },
@@ -3596,6 +3903,34 @@
             {
               "tag": "narrate",
               "text": "All three of them are at the harbour wall, by accident, each pretending to be on the way to somewhere."
+            },
+            {
+              "tag": "narrate",
+              "text": "You remember this afternoon. There was not enough of it to go round.",
+              "when": {
+                "any": [
+                  {
+                    "seen": {
+                      "route": "toby"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "billie"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "noor"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "own"
+                    }
+                  }
+                ]
+              }
             },
             {
               "tag": "say",
@@ -3684,6 +4019,34 @@
             {
               "tag": "narrate",
               "text": "The order is for twelve dozen rolls, by seven in the morning. At eleven at night the oven makes a noise like a dropped piano, and goes cold."
+            },
+            {
+              "tag": "narrate",
+              "text": "You remember that noise. You had hoped that you were remembering it wrong.",
+              "when": {
+                "any": [
+                  {
+                    "seen": {
+                      "route": "toby"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "billie"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "noor"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "own"
+                    }
+                  }
+                ]
+              }
             },
             {
               "tag": "say",
@@ -3862,6 +4225,34 @@
             {
               "tag": "narrate",
               "text": "There is a knock. Then there is another knock. By ten o'clock three people are standing on your stairs."
+            },
+            {
+              "tag": "narrate",
+              "text": "You have put out four cups already. You did it before the first knock.",
+              "when": {
+                "any": [
+                  {
+                    "seen": {
+                      "route": "toby"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "billie"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "noor"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "own"
+                    }
+                  }
+                ]
+              }
             },
             {
               "tag": "say",
@@ -4110,6 +4501,22 @@
                 "tag": "narrate",
                 "text": "One of them is sick on a bollard. You decide not to pass that on."
               }
+            ],
+            "line:kr-mothers-loaf": [
+              {
+                "tag": "say",
+                "speaker": "tobias-toby-penhallow",
+                "text": "I've never told anybody that."
+              },
+              {
+                "tag": "narrate",
+                "text": "You remember him telling you. You cannot think of a way to say so."
+              },
+              {
+                "tag": "say",
+                "speaker": "tobias-toby-penhallow",
+                "text": "It's the salt, isn't it? Anybody could taste that it's somebody's."
+              }
             ]
           }
         },
@@ -4140,6 +4547,34 @@
             {
               "tag": "narrate",
               "text": "Tomorrow night you close up, and the long sums begin. Whoever is closest to you by then will decide whose story you follow. Tonight there is only the snow."
+            },
+            {
+              "tag": "narrate",
+              "text": "You have seen this snow before. It is every bit as good this time.",
+              "when": {
+                "any": [
+                  {
+                    "seen": {
+                      "route": "toby"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "billie"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "noor"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "own"
+                    }
+                  }
+                ]
+              }
             }
           ],
           "after": {
@@ -4230,6 +4665,24 @@
               "speaker": "noor-castellan",
               "expression": "neutral",
               "text": "I have my coat on already. I only mention it."
+            },
+            {
+              "tag": "narrate",
+              "text": "You know who will stand up at the Market with the report. Tonight she is only somebody with her coat on.",
+              "when": {
+                "any": [
+                  {
+                    "seen": {
+                      "route": "toby"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "billie"
+                    }
+                  }
+                ]
+              }
             }
           ],
           "after": {
@@ -4331,6 +4784,15 @@
               {
                 "tag": "narrate",
                 "text": "He does not say who asked last. He straightens the bread book, which was straight."
+              },
+              {
+                "tag": "narrate",
+                "text": "You know who asked last. You wait for him to tell you himself.",
+                "when": {
+                  "seen": {
+                    "route": "toby"
+                  }
+                }
               }
             ],
             "good-knife:careful": [
@@ -4890,6 +5352,15 @@
               "text": "Inside, the seats are green plush and the windows are white with frost, all ferns and feathers. Your breath hangs in the air. Billie takes the driver's stool out of habit."
             },
             {
+              "tag": "narrate",
+              "text": "You have sat here with her before. You let her show it to you for the first time.",
+              "when": {
+                "seen": {
+                  "route": "billie"
+                }
+              }
+            },
+            {
               "tag": "say",
               "speaker": "billie-oduya",
               "expression": "neutral",
@@ -5223,6 +5694,15 @@
             },
             {
               "tag": "narrate",
+              "text": "You have sat here with her before. She has not sat here with you.",
+              "when": {
+                "seen": {
+                  "route": "noor"
+                }
+              }
+            },
+            {
+              "tag": "narrate",
               "text": "This time you know who she is. You know who pays her, and what the notes are for. She looks at your face, and she sees that you know."
             },
             {
@@ -5354,6 +5834,15 @@
             {
               "tag": "narrate",
               "text": "You let her in. She sits down at your table and sets the plate in front of her, exactly in the middle. You have rolls left from the morning."
+            },
+            {
+              "tag": "narrate",
+              "text": "The butter is on the table already. You put it out before she knocked.",
+              "when": {
+                "seen": {
+                  "route": "noor"
+                }
+              }
             }
           ],
           "after": {
@@ -5864,6 +6353,15 @@
               "speaker": "philippa-marchpane",
               "expression": "thinking",
               "text": "They'll ask you something at that Market, and it won't be about salt. What do you think the shop is for?"
+            },
+            {
+              "tag": "narrate",
+              "text": "You remember the question. You had forgotten how much you would want to get it right.",
+              "when": {
+                "seen": {
+                  "route": "own"
+                }
+              }
             }
           ],
           "after": {

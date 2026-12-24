@@ -1357,6 +1357,45 @@
     "talks": {
       "the-bus-does-not-wait": [
         {
+          "id": "tr-blame-the-cat",
+          "npc": "bryony-sallow",
+          "kind": "ask",
+          "label": "Tell Bryony: 'You were going to blame the cat.'",
+          "gist": "Bryony does not know what you mean. Then she says that it was him, because who else would it be?",
+          "effects": [],
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "seen": {
+                      "route": "bryony"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "kit"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "own"
+                    }
+                  }
+                ]
+              },
+              {
+                "carried": "bryony-has-scratches"
+              },
+              {
+                "not": {
+                  "fact": "bryony-has-scratches"
+                }
+              }
+            ]
+          }
+        },
+        {
           "id": "kit-no-miss-rudd",
           "npc": "kit-arkwright",
           "kind": "ask",
@@ -1381,6 +1420,43 @@
               "id": "bryony-has-scratches"
             }
           ]
+        },
+        {
+          "id": "tr-surname",
+          "npc": "kit-arkwright",
+          "kind": "ask",
+          "label": "Tell Kit: 'I never told you her surname.'",
+          "gist": "Kit says that you must have told him, and then that somebody else must have. He looks at the door.",
+          "effects": [],
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "seen": {
+                      "route": "bryony"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "kit"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "own"
+                    }
+                  }
+                ]
+              },
+              {
+                "carried": "kit-knew-the-surname"
+              },
+              {
+                "fact": "kit-knew-the-surname"
+              }
+            ]
+          }
         }
       ],
       "nobody-of-that-name": [
@@ -1399,10 +1475,90 @@
           "label": "Ask Dr Peake what is in the cordial",
           "gist": "He says herbs, honey and good well water. He pours it himself, and he watches the glass and not you.",
           "effects": []
+        },
+        {
+          "id": "tr-hospital",
+          "npc": "dr-orrin-peake",
+          "kind": "ask",
+          "label": "Ask Dr Peake how far it is to the hospital",
+          "gist": "Dr Peake says that it is fourteen miles on a bad road, and asks if you are unwell.",
+          "effects": [],
+          "when": {
+            "seen": {
+              "route": "own"
+            }
+          }
         }
       ],
-      "an-hour-before-dark": [],
+      "an-hour-before-dark": [
+        {
+          "id": "tr-the-well-keeps",
+          "npc": "kit-arkwright",
+          "kind": "ask",
+          "label": "Ask Kit if the same day has ever come round to him twice",
+          "gist": "Kit says that they say the well keeps what is dropped in it. He does not know what it means.",
+          "effects": [],
+          "when": {
+            "any": [
+              {
+                "seen": {
+                  "route": "bryony"
+                }
+              },
+              {
+                "seen": {
+                  "route": "kit"
+                }
+              },
+              {
+                "seen": {
+                  "route": "own"
+                }
+              }
+            ]
+          }
+        }
+      ],
       "twelve-chairs": [
+        {
+          "id": "tr-old-custom",
+          "npc": "mrs-agnes-thistlewood",
+          "kind": "ask",
+          "label": "Tell Mrs Thistlewood: 'You were going to say it is an old custom.'",
+          "gist": "Mrs Thistlewood expects that she was. She is very sorry for you.",
+          "effects": [],
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "seen": {
+                      "route": "bryony"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "kit"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "own"
+                    }
+                  }
+                ]
+              },
+              {
+                "carried": "twelfth-place-left-handed"
+              },
+              {
+                "not": {
+                  "fact": "twelfth-place-left-handed"
+                }
+              }
+            ]
+          }
+        },
         {
           "id": "agnes-twelfth-place",
           "npc": "mrs-agnes-thistlewood",
@@ -1863,7 +2019,23 @@
             },
             {
               "tag": "narrate",
+              "text": "You knew that nobody would look back. You have got off this bus before. It is the first day again.",
+              "when": {
+                "telling": true,
+                "op": ">=",
+                "value": 2
+              }
+            },
+            {
+              "tag": "narrate",
               "text": "In your pocket is the invitation. 'Come for the Well Supper. Come early. Please.' The ink is smudged from left to right, where her left hand dragged across it. Rumia smudges everything she writes."
+            },
+            {
+              "tag": "narrate",
+              "text": "You did come early. You have come early every time, and every time she is already under the yews.",
+              "when": {
+                "carried": "rumia-was-buried-alive"
+              }
             },
             {
               "tag": "narrate",
@@ -1883,7 +2055,21 @@
             },
             {
               "tag": "narrate",
+              "text": "She is pleased to meet you, and she means it. You look at her hands. You know what they did, and she does not.",
+              "when": {
+                "carried": "bryony-held-rumia-down"
+              }
+            },
+            {
+              "tag": "narrate",
               "text": "A young man with clay on his boots nods at you. He was humming when you came in, some counting rhyme, and he has stopped."
+            },
+            {
+              "tag": "narrate",
+              "text": "You know what he was counting. He does not know that you know.",
+              "when": {
+                "carried": "rumia-was-buried-alive"
+              }
             },
             {
               "tag": "narrate",
@@ -1976,6 +2162,42 @@
                 "expression": "neutral",
                 "text": "Suit yourself. It's not far. Nothing is, here."
               }
+            ],
+            "line:tr-surname": [
+              {
+                "tag": "say",
+                "speaker": "kit-arkwright",
+                "text": "You must have."
+              },
+              {
+                "tag": "narrate",
+                "text": "You did not. The first time, you let it go by."
+              },
+              {
+                "tag": "say",
+                "speaker": "kit-arkwright",
+                "text": "Then somebody said it. People talk."
+              },
+              {
+                "tag": "narrate",
+                "text": "He looks at the door while he says it, as if somebody might come in and help him."
+              }
+            ],
+            "line:tr-blame-the-cat": [
+              {
+                "tag": "say",
+                "speaker": "bryony-sallow",
+                "text": "Blame him for what?"
+              },
+              {
+                "tag": "narrate",
+                "text": "Then she sees where you are looking."
+              },
+              {
+                "tag": "say",
+                "speaker": "bryony-sallow",
+                "text": "Oh. Well, it was him. Who else would it be?"
+              }
             ]
           }
         },
@@ -2004,6 +2226,36 @@
             {
               "tag": "narrate",
               "text": "He has a dark bottle and a tray of very small glasses. He is already pouring."
+            },
+            {
+              "tag": "narrate",
+              "text": "You know which well the water came from. He holds the glass up to the light, and it is perfectly clear.",
+              "when": {
+                "all": [
+                  {
+                    "any": [
+                      {
+                        "seen": {
+                          "route": "bryony"
+                        }
+                      },
+                      {
+                        "seen": {
+                          "route": "kit"
+                        }
+                      },
+                      {
+                        "seen": {
+                          "route": "own"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "carried": "rumia-tested-the-well"
+                  }
+                ]
+              }
             }
           ],
           "after": {
@@ -2078,6 +2330,22 @@
                 "tag": "narrate",
                 "text": "On your way out you look at the plant. All the leaves on that side are brown. Yours was not the first glass."
               }
+            ],
+            "line:tr-hospital": [
+              {
+                "tag": "say",
+                "speaker": "dr-orrin-peake",
+                "text": "Fourteen miles. It is a bad road at night."
+              },
+              {
+                "tag": "narrate",
+                "text": "He has the answer ready. He gives it very kindly."
+              },
+              {
+                "tag": "say",
+                "speaker": "dr-orrin-peake",
+                "text": "Why do you ask? Are you unwell?"
+              }
             ]
           }
         },
@@ -2089,7 +2357,25 @@
             },
             {
               "tag": "narrate",
+              "text": "You know that there used to be twelve.",
+              "when": {
+                "seen": {
+                  "route": "kit"
+                }
+              }
+            },
+            {
+              "tag": "narrate",
               "text": "The well has a new lid. The wood is still yellow, and somebody has used far too many nails."
+            },
+            {
+              "tag": "narrate",
+              "text": "You know whose nails they are, and who told him to use them.",
+              "when": {
+                "seen": {
+                  "route": "kit"
+                }
+              }
             },
             {
               "tag": "say",
@@ -2172,6 +2458,26 @@
                 "tag": "narrate",
                 "text": "Behind the windows, one after another, people are filling their glasses. The pipes all run from the well."
               }
+            ],
+            "line:tr-the-well-keeps": [
+              {
+                "tag": "say",
+                "speaker": "kit-arkwright",
+                "text": "They say the well keeps what's dropped in it."
+              },
+              {
+                "tag": "narrate",
+                "text": "You ask him what that has to do with days."
+              },
+              {
+                "tag": "say",
+                "speaker": "kit-arkwright",
+                "text": "I don't know. It's only what they say."
+              },
+              {
+                "tag": "narrate",
+                "text": "He does not laugh at you. You had been hoping that he would."
+              }
             ]
           }
         },
@@ -2204,6 +2510,36 @@
               "speaker": "kit-arkwright",
               "expression": "neutral",
               "text": "I wouldn't sit there."
+            },
+            {
+              "tag": "narrate",
+              "text": "You were not going to. You know which hand it is laid for.",
+              "when": {
+                "all": [
+                  {
+                    "any": [
+                      {
+                        "seen": {
+                          "route": "bryony"
+                        }
+                      },
+                      {
+                        "seen": {
+                          "route": "kit"
+                        }
+                      },
+                      {
+                        "seen": {
+                          "route": "own"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "carried": "twelfth-place-left-handed"
+                  }
+                ]
+              }
             }
           ],
           "after": {
@@ -2272,6 +2608,17 @@
                 "tag": "narrate",
                 "text": "You ask her who did. She looks at you with great kindness, and has no idea what you mean."
               }
+            ],
+            "line:tr-old-custom": [
+              {
+                "tag": "say",
+                "speaker": "mrs-agnes-thistlewood",
+                "text": "Was I? I expect I was, love. I do go on."
+              },
+              {
+                "tag": "narrate",
+                "text": "You tell her that she has said it to you before. She pats your hand. She is very sorry for you."
+              }
             ]
           }
         },
@@ -2294,6 +2641,36 @@
             {
               "tag": "narrate",
               "text": "There are two saucers on the floor. One is full, from the tap. The other has been licked clean."
+            },
+            {
+              "tag": "narrate",
+              "text": "You know what is under the full one. You wait, because she has to be the one to lift it.",
+              "when": {
+                "all": [
+                  {
+                    "any": [
+                      {
+                        "seen": {
+                          "route": "bryony"
+                        }
+                      },
+                      {
+                        "seen": {
+                          "route": "kit"
+                        }
+                      },
+                      {
+                        "seen": {
+                          "route": "own"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "carried": "the-van-slip"
+                  }
+                ]
+              }
             }
           ],
           "after": {
@@ -2349,6 +2726,13 @@
                 "speaker": "bryony-sallow",
                 "expression": "neutral",
                 "text": "I believe you, you know. About Rumia. Even if nobody else does."
+              },
+              {
+                "tag": "narrate",
+                "text": "She has believed you before. You wish that it did not still help.",
+                "when": {
+                  "carried": "bryony-held-rumia-down"
+                }
               }
             ],
             "bryony-believes:together": [
@@ -2386,6 +2770,29 @@
             {
               "tag": "narrate",
               "text": "A picture has been pricked out in the clay for people to fill in. This year it is twelve guests at a table."
+            },
+            {
+              "tag": "narrate",
+              "text": "It was twelve guests before, too. It is always this year.",
+              "when": {
+                "any": [
+                  {
+                    "seen": {
+                      "route": "bryony"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "kit"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "own"
+                    }
+                  }
+                ]
+              }
             },
             {
               "tag": "say",
@@ -2456,6 +2863,29 @@
               "speaker": "mrs-agnes-thistlewood",
               "expression": "pleased",
               "text": "Sit down, love. You'll have questions. I don't mind questions while my hands are busy."
+            },
+            {
+              "tag": "narrate",
+              "text": "You have asked her before. She was just as kind about it then.",
+              "when": {
+                "any": [
+                  {
+                    "seen": {
+                      "route": "bryony"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "kit"
+                    }
+                  },
+                  {
+                    "seen": {
+                      "route": "own"
+                    }
+                  }
+                ]
+              }
             }
           ],
           "after": {},
@@ -2479,6 +2909,13 @@
               "text": "There's a camp bed behind the counter, if you'd sooner not be on your own."
             },
             {
+              "tag": "narrate",
+              "text": "You know who came in by that back door, and who let him in.",
+              "when": {
+                "carried": "bryony-held-rumia-down"
+              }
+            },
+            {
               "tag": "say",
               "speaker": "kit-arkwright",
               "expression": "worried",
@@ -2486,7 +2923,28 @@
             },
             {
               "tag": "narrate",
+              "text": "You know what keeps him awake.",
+              "when": {
+                "carried": "rumia-was-buried-alive"
+              }
+            },
+            {
+              "tag": "narrate",
               "text": "Mrs Thistlewood has already turned down the bed in the guest room, and left a glass of water beside it."
+            },
+            {
+              "tag": "narrate",
+              "text": "Bryony told you one half of it, and Kit told you the other. Neither of them will ever remember it. You could take both halves out into the lane tonight, by yourself.",
+              "when": {
+                "all": [
+                  {
+                    "carried": "bryony-held-rumia-down"
+                  },
+                  {
+                    "carried": "rumia-was-buried-alive"
+                  }
+                ]
+              }
             }
           ],
           "after": {
@@ -2561,6 +3019,13 @@
               "speaker": "bryony-sallow",
               "expression": "worried",
               "text": "I do it every night. I don't know who it's for. I wash it in the morning, and it's never been used."
+            },
+            {
+              "tag": "narrate",
+              "text": "You think you know whose cup it is.",
+              "when": {
+                "carried": "bryony-held-rumia-down"
+              }
             },
             {
               "tag": "narrate",
@@ -2711,6 +3176,13 @@
             {
               "tag": "narrate",
               "text": "It is twenty to twelve. You have the van slip in your hand. One patient, for hospital. Collected from the shop, back door, 11.40 pm."
+            },
+            {
+              "tag": "narrate",
+              "text": "You have stood here before. You know what she is going to remember, and it does not make it any easier.",
+              "when": {
+                "carried": "bryony-held-rumia-down"
+              }
             },
             {
               "tag": "narrate",
@@ -2865,6 +3337,13 @@
             {
               "tag": "narrate",
               "text": "On the shelf is the burial book. Outside, past the wall, are the graves."
+            },
+            {
+              "tag": "narrate",
+              "text": "You know which of them has nobody's name in the book.",
+              "when": {
+                "carried": "rumia-was-buried-alive"
+              }
             }
           ],
           "after": {
@@ -3024,6 +3503,13 @@
               "tag": "narrate",
               "text": "He is humming between the words. You think of what he told you on the first day. You asked for Rumia, and he said that there was no Miss Rudd here. You had never told him her surname.",
               "recalls": "kit-no-miss-rudd"
+            },
+            {
+              "tag": "narrate",
+              "text": "You know what is under the yews. You stay where you are.",
+              "when": {
+                "carried": "rumia-was-buried-alive"
+              }
             }
           ],
           "after": {
@@ -3164,7 +3650,28 @@
             },
             {
               "tag": "narrate",
+              "text": "She never went fourteen miles. You have stood where she is.",
+              "when": {
+                "carried": "rumia-was-buried-alive"
+              }
+            },
+            {
+              "tag": "narrate",
               "text": "Behind the hedge, where you would not see it from the bus, there is a white van. Somebody has washed it. They have only washed the back."
+            },
+            {
+              "tag": "narrate",
+              "text": "You do not need the van to tell you what happened. You need it to tell everybody else.",
+              "when": {
+                "all": [
+                  {
+                    "carried": "bryony-held-rumia-down"
+                  },
+                  {
+                    "carried": "rumia-was-buried-alive"
+                  }
+                ]
+              }
             }
           ],
           "after": {
@@ -3211,6 +3718,20 @@
             {
               "tag": "narrate",
               "text": "The lamp is on in the window behind him. Nobody comes to the door."
+            },
+            {
+              "tag": "narrate",
+              "text": "You count, because by now you count everything. Eleven doors with somebody behind them. Then you. Then Rumia. It comes to thirteen.",
+              "when": {
+                "all": [
+                  {
+                    "carried": "bryony-held-rumia-down"
+                  },
+                  {
+                    "carried": "rumia-was-buried-alive"
+                  }
+                ]
+              }
             }
           ],
           "after": {
@@ -3253,6 +3774,20 @@
             {
               "tag": "narrate",
               "text": "You run out of hand at the churchyard gate. That is one mile. You walk back, and count it again, and it is still one mile."
+            },
+            {
+              "tag": "narrate",
+              "text": "On the way back you say it aloud, in order. What Bryony told you, and then what Kit told you. It takes the whole mile, and there is nothing left over.",
+              "when": {
+                "all": [
+                  {
+                    "carried": "bryony-held-rumia-down"
+                  },
+                  {
+                    "carried": "rumia-was-buried-alive"
+                  }
+                ]
+              }
             }
           ],
           "after": {
@@ -3317,6 +3852,141 @@
             {
               "tag": "narrate",
               "text": "It is the first time that he has said her name. The whole table goes on smiling. You still have your coat on, and you have not sat down."
+            },
+            {
+              "tag": "narrate",
+              "text": "You know both halves of it. You try to put them in order, and they will not stay where you put them. Your hands are shaking.",
+              "when": {
+                "all": [
+                  {
+                    "carried": "bryony-held-rumia-down"
+                  },
+                  {
+                    "carried": "rumia-was-buried-alive"
+                  },
+                  {
+                    "meter": "dread",
+                    "op": ">=",
+                    "value": 6
+                  }
+                ]
+              }
+            },
+            {
+              "tag": "narrate",
+              "text": "There are twelve chairs. One of them has been kept for you, and it was never yours. You fetch another from beside the wall and set it down next to it.",
+              "when": {
+                "all": [
+                  {
+                    "carried": "bryony-held-rumia-down"
+                  },
+                  {
+                    "carried": "rumia-was-buried-alive"
+                  },
+                  {
+                    "meter": "dread",
+                    "op": "<=",
+                    "value": 5
+                  }
+                ]
+              }
+            },
+            {
+              "tag": "say",
+              "speaker": "mrs-agnes-thistlewood",
+              "text": "That's one too many, love.",
+              "when": {
+                "all": [
+                  {
+                    "carried": "bryony-held-rumia-down"
+                  },
+                  {
+                    "carried": "rumia-was-buried-alive"
+                  },
+                  {
+                    "meter": "dread",
+                    "op": "<=",
+                    "value": 5
+                  }
+                ]
+              }
+            },
+            {
+              "tag": "narrate",
+              "text": "You ask her to count again.",
+              "when": {
+                "all": [
+                  {
+                    "carried": "bryony-held-rumia-down"
+                  },
+                  {
+                    "carried": "rumia-was-buried-alive"
+                  },
+                  {
+                    "meter": "dread",
+                    "op": "<=",
+                    "value": 5
+                  }
+                ]
+              }
+            },
+            {
+              "tag": "say",
+              "speaker": "mrs-agnes-thistlewood",
+              "text": "Eleven of us. And you. And...",
+              "when": {
+                "all": [
+                  {
+                    "carried": "bryony-held-rumia-down"
+                  },
+                  {
+                    "carried": "rumia-was-buried-alive"
+                  },
+                  {
+                    "meter": "dread",
+                    "op": "<=",
+                    "value": 5
+                  }
+                ]
+              }
+            },
+            {
+              "tag": "narrate",
+              "text": "Her hand has come to rest on the back of the twelfth chair. She looks at the knife, on the left, where she put it.",
+              "when": {
+                "all": [
+                  {
+                    "carried": "bryony-held-rumia-down"
+                  },
+                  {
+                    "carried": "rumia-was-buried-alive"
+                  },
+                  {
+                    "meter": "dread",
+                    "op": "<=",
+                    "value": 5
+                  }
+                ]
+              }
+            },
+            {
+              "tag": "narrate",
+              "text": "Bryony is watching you from her place. Kit is watching you from his. They do not remember what they told you. You remember all of it.",
+              "when": {
+                "all": [
+                  {
+                    "carried": "bryony-held-rumia-down"
+                  },
+                  {
+                    "carried": "rumia-was-buried-alive"
+                  },
+                  {
+                    "meter": "dread",
+                    "op": "<=",
+                    "value": 5
+                  }
+                ]
+              }
             }
           ]
         }

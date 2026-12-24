@@ -175,6 +175,11 @@ describe('Bundled hearings', () => {
 
 /** Answers that earn a route, for the lines only its reader sees. */
 const LATER_TELLING = { telling: 2, routes: ['toby'], endings: [], scenes: [], facts: [] };
+/** A reader who has finished every story of this kamige but, at most, one, and learned all of it. */
+const everything = (routes, facts) => [null, ...routes].map(unread => ({ telling: 5, routes: routes.filter(route => route !== unread), endings: [], scenes: [], facts }));
+const BAKERY = everything(['toby', 'billie', 'noor', 'own'], ['line-may-be-cut', 'the-loaf-was-his-mothers', 'noor-works-for-the-landlord']);
+const VILLAGE = everything(['bryony', 'kit', 'own'], ['bryony-has-scratches', 'bryony-held-rumia-down', 'kit-knew-the-surname', 'rumia-tested-the-well',
+    'rumia-was-buried-alive', 'the-van-slip', 'twelfth-place-left-handed']);
 const ROUTE_READERS = {
     'kneading-you': [0, 1, 2].flatMap(nth => [
         { follows: 'toby', nth },
@@ -182,6 +187,7 @@ const ROUTE_READERS = {
         { follows: 'noor', nth, carried: LATER_TELLING },
         { follows: 'nobody in particular', nth },
         { follows: 'nobody in particular', nth: 3 },
+        ...BAKERY.flatMap(carried => ['toby', 'billie', 'noor', 'nobody in particular'].map(follows => ({ follows, nth, carried }))),
     ]),
     'twelve-for-supper': [
         ['bryony-lamp:tell', 'hour-before-dark:bryony', 'bryony-believes:together', 'petals:bryony', 'route:bryony'],
@@ -191,6 +197,7 @@ const ROUTE_READERS = {
         names,
         [...names, 'back-step:dark', 'minding:bobbin', 'at-the-back-door:breathe', 'new-graves:dark', 'boots:bobbin', 'by-the-spade:breathe',
             'the-van:dark', 'saucer:bobbin', 'on-the-lane:breathe'],
+        ...VILLAGE.map(carried => Object.assign([...names], { carried })),
     ]),
 };
 

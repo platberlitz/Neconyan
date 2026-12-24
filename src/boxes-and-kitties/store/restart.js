@@ -245,6 +245,7 @@ export async function restartArchivedCampaign(root, {
     isJobActive = null,
     at = new Date().toISOString(),
     shadowDir,
+    reopen = null,
 }) {
     assertCampaignId(campaignId);
     if (!RESTART_POINTS.includes(from)) {
@@ -324,7 +325,8 @@ export async function restartArchivedCampaign(root, {
             const room = from === 'save' ? roomAtTurn(readRoom(source.dir), source.savedTurn) : null;
             if (room) writeFileAtomic(campaignFile(staging, CHATROOM_FILE), jsonText(room));
 
-            const initialState = resetForPlay(source.state, id);
+            const opened = resetForPlay(source.state, id);
+            const initialState = reopen ? reopen({ dir: staging, campaign, world: source.world, seed: secret.seed, state: opened }) : opened;
             const batch = buildBatch({
                 head: { seq: 0, hash: genesisHash(id) },
                 at,
