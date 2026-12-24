@@ -196,6 +196,7 @@
 - **Mewmory** now works in blank **Meownuscript** stories: switch on **Use Mewmory in this chat** and it remembers your passages and Cast while you write, starts a branch with only what had happened by then, and never reads Private notes or anyone switched **Off**.
 - In **Boxes & Kitties**, **End of Act** screens, **Thinking** notices during character talks, paused error notices, fallback narration, choice prompts, dice roll strips and page counters now sit on solid or high-contrast backing panels so they stay readable over stage art in every layout and theme.
 - Boxes & Kitties now keeps **Web Search** (Off, Auto, Always), **Chatroom** on/off, and **Chatroom style** as global settings across all active and new stories, changeable from **Table Studio**, **Setup**, or while playing.
+- Added typo-tolerant fuzzy search across **Lorebooks**, lorebook pickers and **Boxes & Kitties** lorebook attachment lists, with relevance ranking, folder-name matching, clear buttons and keyboard shortcuts.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -423,6 +424,7 @@
 - PR #1344 (2026-12-24) `feat(boxes-and-kitties): make web search and chatroom settings global`
 - PR #1345 (2026-12-24) `docs(agents): require pr-screenshots hosting and merge commits`
 - PR #1346 (2026-12-24) `fix(boxes-and-kitties): give transparent table screens readable surfaces`
+- PR #1347 (2026-12-24) `feat(lorebooks): add fuzzy search for lorebooks, pickers and B&K`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

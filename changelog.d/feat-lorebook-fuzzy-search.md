@@ -1,1 +1,0 @@
-Added typo-tolerant fuzzy search across **Lorebooks**, lorebook pickers and **Boxes & Kitties** lorebook attachment lists, with relevance ranking, folder-name matching, clear buttons and keyboard shortcuts.
