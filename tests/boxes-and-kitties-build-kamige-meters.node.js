@@ -335,3 +335,30 @@ describe('What a change of meters does unasked', () => {
         assert.deepEqual(notices, []);
     });
 });
+
+describe('Bonds turned on while there is no room for their meters', () => {
+    const named = (id, name) => ({ id, name, icon: 'star', scope: 'story' });
+    const brief = (build, kamige) => ({ ...build, brief: { ...build.brief, kamige: { ...build.brief.kamige, ...kamige } } });
+    const start = laidOut({ length: 'short', kind: 'mystery', meters: SETS.both });
+    const off = withMeters(brief(start, { bonds: false }), start);
+
+    for (const [count, how] of [[3, 'one'], [4, 'two']]) {
+        it(`keeps all ${count} meters, leaves bonds off and says what to take out`, () => {
+            const own = ['Dread', 'Fog', 'Rumour', 'Salt'].slice(0, count).map((name, at) => named(`own-${at}`, name));
+            const full = withMeters(brief(off, { meters: own }), off);
+            for (const change of [{ bonds: true }, { focus: 'romance' }]) {
+                const notices = [];
+                const after = withMeters(brief(full, change), full, notices);
+                assert.deepEqual(after.brief.kamige, full.brief.kamige);
+                assert.equal(notices.length, 1);
+                assert.match(notices[0], new RegExp(`^Bonds stay off until you take out ${how} of the meters 'Dread', 'Fog'`));
+                assert.match(notices[0], /because Heart and Trust come back with bonds and a kamige holds four meters at most\.$/);
+            }
+            const roomy = withMeters(brief(full, { meters: own.slice(0, 2) }), full);
+            const notices = [];
+            const on = withMeters(brief(roomy, { bonds: true }), roomy, notices);
+            assert.deepEqual(on.brief.kamige.meters.map(meter => meter.name), ['Heart', 'Trust', 'Dread', 'Fog']);
+            assert.deepEqual(notices, []);
+        });
+    }
+});

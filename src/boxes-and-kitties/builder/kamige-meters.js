@@ -120,8 +120,10 @@ export function bondsClash(build) {
     return routed === bonds ? null : bonds ? 'bonds:on' : 'bonds:off';
 }
 
+const listed = names => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+
 /** Without bonds a story counts no meter for people: they wait in `kept` until bonds are on again. */
-function keepMeters(build, before) {
+function keepMeters(build, before, notices) {
     const { kept: own, ...saved } = build.brief?.kamige ?? {};
     const [old, now] = [kamigeSettings(before), kamigeSettings(build)];
     const waiting = own ?? before.brief?.kamige?.kept ?? [];
@@ -129,6 +131,16 @@ function keepMeters(build, before) {
     if (now.bonds) {
         if (!own && !waiting.length) return build;
         const { meters = [] } = saved;
+        const over = meters.some(bondOf) ? 0 : waiting.length + meters.length - KAMIGE_TABLES.meters.max;
+        if (over > 0) {
+            // No meter is ever dropped for another: the switch waits until there is room.
+            const { focus, bonds } = before.brief?.kamige ?? {};
+            const rest = { ...saved };
+            delete rest.focus;
+            delete rest.bonds;
+            notices.push(`Bonds stay off until you take out ${over === 1 ? 'one' : 'two'} of the meters ${listed(meters.map(meter => `'${meter.name || 'without a name'}'`))}, because ${listed(waiting.map(meter => meter.name || 'the meters for people'))} come back with bonds and a kamige holds four meters at most.`);
+            return put({ ...rest, ...(focus === undefined ? {} : { focus }), ...(bonds === undefined ? {} : { bonds }), kept: waiting });
+        }
         return put({ ...saved, ...(!meters.some(bondOf) && waiting.length ? { meters: [...waiting, ...meters].slice(0, KAMIGE_TABLES.meters.max) } : {}) });
     }
     const people = now.meters.filter(bondOf);
@@ -266,7 +278,7 @@ function settleLock({ scenes, lock, routes }, mode, has) {
  */
 export function withMeters(given, before, notices = []) {
     if (given.kind !== 'kamige') return given;
-    const build = keepMeters(given, before);
+    const build = keepMeters(given, before, notices);
     const [was, now] = [kamigeSettings(before), kamigeSettings(build)];
     const [stood, stands] = [bondsClash(before), bondsClash(build)];
     // Chapters laid out for the other choice wait as they are; only a hearing keeps a price that can be paid.
