@@ -98,6 +98,9 @@ function contextOf(build) {
     };
 }
 
+/** Lines no statement is about. */
+const OFF_TOPIC = ['I like your coat.', 'What do you think of the weather?', 'You are not telling me everything, are you?', 'Bananas for everyone!'];
+
 /** A reply is plain words, or words with a face beside them. */
 const wordsOf = value => (typeof value === 'string' ? value : value?.text ?? '');
 
@@ -225,6 +228,10 @@ export const CASES = {
                 const found = readTyped(state, world, typed).statement ?? null;
                 rows.push({ name: `${name} ${statement.id}`, passed: found === statement.id, statement: statement.text, typed, found });
             }
+            for (const typed of OFF_TOPIC) {
+                const found = readTyped(state, world, typed).statement ?? null;
+                rows.push({ name: `${name}, off topic`, passed: found === null, typed, found });
+            }
         }
         return rows;
     },
@@ -306,7 +313,7 @@ export const CASES = {
                     ...ctx, bond: bondOf(play, ctx.npc), writeForPlayer: false, verbatimSpeech: false, secrets: [],
                     groundedInline: false, groundedInlineText: '', storyLanguage: null,
                 }, `${statement}-${n}`);
-                const faults = said.ok ? await doubt(live, `${statement}-${n}`, { statement: ctx.hearing.statement, 'what the story gives them to say': ctx.gist, reply: wordsOf(said.value) },
+                const faults = said.ok ? await doubt(live, `${statement}-${n}`, { statement: ctx.hearing.statement, 'what the story gives them to say': ctx.gist, reply: wordsOf(said.value), 'what they are to each other': bondOf(play, ctx.npc).label },
                     'Does the reply state a new fact about what happened, such as a name, a time, a place, an object or a deed, that neither the statement nor what the story gives holds or plainly implies? Feelings, gestures and manner of speaking are no facts.') : said.errors;
                 rows.push({ name: `${statement} ${n}`, passed: said.ok && !faults.length, tries: said.tries, faults, gist: ctx.gist, reply: wordsOf(said.value) });
             }

@@ -380,6 +380,13 @@ export function presentEvidence(state, game, scene, input) {
 
 const wordsOf = text => new Set(String(text ?? '').toLowerCase().match(/[a-z']{4,}/g) ?? []);
 
+/** Words that say nothing about what a line is about. */
+const FILLER = new Set(('the and you your yours she her hers him his its they them their was were are had has have been did does not for but how who why what when where which with '
+    + 'that this than then there here from into out any all can could would should will just very really about over some one own say says said tell told again ever never time think know mean like want sure thing things anyone everyone everything nothing else only you\'re don\'t didn\'t i\'m it\'s').split(' '));
+
+/** What a typed line and a statement are about: short names and nouns count too ('Kit', 'bus'). */
+const topicsOf = text => new Set((String(text ?? '').toLowerCase().match(/[a-z']{3,}/g) ?? []).map(word => word.replace(/^'+|'s?$/g, '').replace(/(..[^s])s$/, '$1')).filter(word => word.length > 2 && !FILLER.has(word)));
+
 /** Something carried whose name is in the words, by its last word. */
 function namedItem(state, text) {
     const said = wordsOf(text);
@@ -396,9 +403,9 @@ export function readTyped(state, world, text) {
     const { def, live } = runningHearing(state, world);
     const item = namedItem(state, text);
     if (item) return { text: `To show ${item.name}, pick a statement and use Present. Typing it changes nothing.` };
-    const said = wordsOf(text);
+    const said = topicsOf(text);
     const number = Number(/\bstatement (\d)\b/i.exec(text)?.[1]);
-    const shared = statement => [...wordsOf(statement.text)].filter(word => said.has(word)).length;
+    const shared = statement => [...topicsOf(statement.text)].filter(word => said.has(word)).length;
     const best = def.statements
         .filter(statement => live.shown.includes(statement.id))
         .map(statement => ({ id: statement.id, score: statementNumber(def, statement.id) === number ? 99 : shared(statement) }))

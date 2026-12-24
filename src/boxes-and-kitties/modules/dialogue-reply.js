@@ -79,7 +79,7 @@ const OUTCOME_WORDS = Object.freeze({
 
 // What the rules settled about a statement, in words the reply must keep to.
 const HEARING_WORDS = Object.freeze({
-    pressed: 'The hero asked for more about this statement. It still stands: the person adds to it and gives nothing else away.',
+    pressed: 'The hero asked for more about this statement. It still stands. The person holds to it in other words, with the settled summary, and shows how they feel about being asked. Every new detail would pass for evidence, so add none: no time, place, object, sound, weather, habit, deed or witness that is not in the statement or the summary.',
     'no-match': 'What the hero showed does not touch this statement. It still stands, and the person says so in their own way.',
     contradiction: 'What the hero showed breaks this statement. The person can no longer keep it up, and says what the settled summary gives.',
 });

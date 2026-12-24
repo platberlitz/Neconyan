@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 
 import { evaluateCondition } from '../src/boxes-and-kitties/rules/endings.js';
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
-import { hintHearing, openHints } from '../src/boxes-and-kitties/rules/testimony.js';
+import { hintHearing, openHints, readTyped } from '../src/boxes-and-kitties/rules/testimony.js';
 import { currentScene } from '../src/boxes-and-kitties/rules/kamige.js';
 import { publicCampaign } from '../src/boxes-and-kitties/store/public.js';
 import { publicKamige } from '../src/boxes-and-kitties/store/public-kamige.js';
@@ -211,10 +211,30 @@ describe('Kamige testimony', () => {
         assert.match(shown.dialogue.pointed.text, /Tide slip/);
         assert.deepEqual(shown.events, []);
         assert.match(type('Bananas for everyone').dialogue.pointed.text, /statement/);
+        assert.match(type('What was it that you were told about the stair?').dialogue.pointed.text, /statement/);
         type('Are you sure nobody came up the stair?');
         assert.deepEqual(live(play).pressed, ['s2']);
         assert.deepEqual(purse(play.state), before);
         assert.equal(live(play).patience, 5);
+    });
+});
+
+describe('Words typed in a hearing', () => {
+    const texts = ['Kit was with me the whole evening.', 'The bus stops outside my window at seven.', 'I never touched the bell that night.'];
+    const statements = texts.map((text, at) => ({ id: `s${at + 1}`, text }));
+    const world = { sealed: { kamige: { testimonies: [{ id: 'h', statements }], deductions: [] }, facts: [], cast: [] } };
+    const state = { kamige: { testimony: { id: 'h', shown: ['s1', 's2', 's3'] } }, adventure: { pockets: [] }, sheet: { inventory: [] } };
+    const found = text => readTyped(state, world, text).statement ?? null;
+
+    it('find a statement by its short names and nouns too', () => {
+        assert.equal(found('Was Kit really here all evening?'), 's1');
+        assert.equal(found('Did the bus stop by the window?'), 's2');
+        assert.equal(found('Is there a bus at seven?'), 's2');
+    });
+
+    it('find nothing where only filler words are shared', () => {
+        assert.equal(found('What was that with the, you know, whole thing?'), null);
+        assert.equal(found('Was that you, or was it me?'), null);
     });
 });
 
