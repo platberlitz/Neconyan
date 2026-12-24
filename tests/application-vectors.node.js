@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { fixture } from './roleplay-transactions-fixture.js';
+import { fixture, png } from './roleplay-transactions-fixture.js';
 
 const { acceptApplicationOperation, runOperation } = await import('../src/operations/jobs.js');
 await import('../src/operations/vectors.js');
@@ -16,9 +16,10 @@ const { getJob } = await import('../src/jobs/store.js');
 const { vectorIndexPath, vectorItem } = await import('../src/operations/vector-index.js');
 const { getStringHash } = await import('../public/scripts/macro-primitives.js');
 const { runChatProfile } = await import('../src/generation/service.js');
+const { write: writeCard } = await import('../src/character-card-parser.js');
 
-function prepared(t, owner = 'fixture') {
-    const f = fixture(t, false, owner);
+function prepared(t, owner = 'fixture', group = false) {
+    const f = fixture(t, group, owner);
     const directories = f.scope.directories;
     directories.vectors = path.join(directories.root, 'vectors');
     directories.files = path.join(directories.root, 'user/files');
@@ -110,15 +111,13 @@ authoringRenameTest('one accepted vector prompt prepares chat and file contribut
     assert.equal(calls, 3);
 });
 
-test('a summary prompt is sent with the real names and the whole summary is embedded', async t => {
-    const p = prepared(t);
+async function summarised(p, summary) {
     Object.assign(p.settings.extension_settings.vectors, { summarize: true, summary_threshold: 0,
         summary_prompt: 'Note what {{user}} told {{char}}.' });
     Object.assign(p.settings, { _settingsRevision: 3, name1: 'Marcus', main_api: 'openai',
         active_generation: { api: 'openai', source: 'custom', model: 'fixture' },
         oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:6000/v1', custom_model: 'fixture' } });
     p.saveSettings();
-    const summary = 'Facts:\nMarcus: promised to return the ring.\nNova: accepted it.';
     const sent = [];
     const embedded = [];
     const fetch = async (_url, request) => {
@@ -131,9 +130,32 @@ test('a summary prompt is sent with the real names and the whole summary is embe
             embedded.push(...JSON.parse(request.body).input);
             return embeddings(url, request);
         } });
-    assert.equal(sent.length, 2);
-    for (const body of sent) assert.equal(body.messages[0].content, 'Note what Marcus told Nova.');
+    return { prompts: sent.map(body => body.messages[0].content), embedded };
+}
+
+test('a summary prompt is sent with the real names and the whole summary is embedded', async t => {
+    const summary = 'Facts:\nMarcus: promised to return the ring.\nNova: accepted it.';
+    const { prompts, embedded } = await summarised(prepared(t), summary);
+    assert.deepEqual(prompts, ['Note what Marcus told Nova.', 'Note what Marcus told Nova.']);
     assert.deepEqual(embedded, [summary, summary]);
+});
+
+test('a group chat summary prompt never takes the placeholder in the header as a name', async t => {
+    const p = prepared(t, 'fixture', true);
+    const records = fs.readFileSync(p.f.filename, 'utf8').trim().split('\n').map(JSON.parse);
+    Object.assign(records[0], { user_name: 'unused', character_name: 'unused' });
+    fs.writeFileSync(p.f.filename, records.map(row => JSON.stringify(row)).join('\n') + '\n');
+    const { prompts } = await summarised(p, 'A ring was promised.');
+    assert.deepEqual(prompts, ['Note what Marcus told Character.', 'Note what Marcus told Character.']);
+});
+
+test('a summary prompt uses the Character name of a card titled differently', async t => {
+    const p = prepared(t);
+    const data = { name: 'Nova RPG v3 by Someone', nickname: 'Nova', description: 'Original' };
+    fs.writeFileSync(path.join(p.base.directories.characters, 'Nova.png'),
+        writeCard(png, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: data.name, data })));
+    const { prompts } = await summarised(p, 'A ring was promised.');
+    assert.deepEqual(prompts, ['Note what Marcus told Nova.', 'Note what Marcus told Nova.']);
 });
 
 test('WebLLM pauses the accepted job and the server publishes only its acknowledged local vectors', async t => {
