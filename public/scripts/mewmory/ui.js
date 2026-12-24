@@ -1,6 +1,6 @@
 import {
-    changeMewmory, getMewmoryLocator, getMewmoryScope, hideOverflowMessages, initMewmory, isMewmoryOffRecord, jumpToChatMessage,
-    MEWMORY_CONFIG_CHANGED_KEY, mewmory, notifyMewmory, processMewmory, putMessageBackOnRecord, refreshMewmory, requestMewmory,
+    changeMewmory, clearMewmoryPress, getMewmoryLocator, getMewmoryScope, hideOverflowMessages, initMewmory, isMewmoryOffRecord, jumpToChatMessage,
+    MEWMORY_CONFIG_CHANGED_KEY, mewmory, notifyMewmory, processMewmory, putMessageBackOnRecord, refreshMewmory, refuseMewmoryPress, requestMewmory,
     retryMewmoryVisibilityRestore, reviewCountLabel, setMewmoryOffRecord, stopMewmoryBackfill,
 } from './index.js';
 import { chat, getRequestHeaders } from '../../script.js';
@@ -245,12 +245,12 @@ export async function act(action, { refresh = true } = {}) {
     try {
         await action(scope);
         if (scope !== getMewmoryScope()) return;
-        mewmory.error = '';
+        clearMewmoryPress();
         // The action may have changed job or config state through another route, so
         // an inspection that started before it must never answer this refresh.
         if (refresh) await refreshMewmory(filters(), { force: true });
     } catch (error) {
-        if (scope === getMewmoryScope()) mewmory.error = error.message;
+        if (scope === getMewmoryScope()) refuseMewmoryPress(error);
     } finally {
         if (ui.running === scope) ui.running = false;
         render();
@@ -3252,7 +3252,7 @@ function render() {
     status.dataset.state = headerStatus.state;
     heading.append(where, status, button('Refresh', () => {
         retryFailedViews();
-        return act(() => refreshMewmory(filters(), { force: true }), { refresh: false });
+        return act(async () => {});
     }));
     header.append(heading);
     if (mewmory.view) renderOverview(header);

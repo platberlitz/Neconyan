@@ -44,6 +44,10 @@ let shownAutoHideFailure = null;
 let restoringVisibility = false;
 let pendingDisable = null;
 let lastRecall = null;
+/** The chat whose update request is still on its way to the server. */
+let updating = '';
+/** What stopped the last press in a chat. Reading the chat again does not answer it, so the message stays until something does. */
+let refusedPress = null;
 let decorateFrame = 0;
 /** Neconyan: the set of held reviews this page has shown, and the chat a reply carried held messages into before its read. */
 let shownReviewKey = '';
@@ -103,6 +107,22 @@ export function notifyMewmory() {
         icon?.classList.toggle('fa-brain', !mewmory.error);
         icon?.classList.toggle('fa-triangle-exclamation', Boolean(mewmory.error));
     }
+}
+
+export function refuseMewmoryPress(error) {
+    refusedPress = { scope: getMewmoryScope(), message: error.message, mark: processingMark() };
+    mewmory.error = error.message;
+}
+
+export function clearMewmoryPress() {
+    refusedPress = null;
+    mewmory.error = '';
+}
+
+/** A press that failed is answered by the next press, another chat or a newer memory update. */
+function standingRefusal() {
+    if (refusedPress && (refusedPress.scope !== getMewmoryScope() || refusedPress.mark !== processingMark())) refusedPress = null;
+    return refusedPress?.message || '';
 }
 
 const READ_ONLY_MEWMORY_ROUTES = new Set(['config/get', 'inspect', 'source/get', 'validate', 'tokens', 'search', 'export', 'record/history', 'duplicates', 'message', 'estimate', 'export/markdown', 'lore', 'story', 'character', 'ask', 'conflicts', 'shared']);
@@ -201,7 +221,7 @@ async function refreshCurrentChat(filters, { signal }) {
         mewmory.stories = config.stories;
         mewmory.spend = config.spend ?? null;
         if (!view || !mewmory.view || view.revision >= mewmory.view.revision) mewmory.view = view;
-        mewmory.error = '';
+        mewmory.error = standingRefusal();
         return view;
     } catch (error) {
         if (current()) mewmory.error = error.message;
@@ -210,7 +230,7 @@ async function refreshCurrentChat(filters, { signal }) {
         if (current()) {
             mewmory.loading = false;
             const processing = mewmory.view?.health?.processing;
-            mewmory.busy = processing?.status === 'running' || Boolean(mewmory.view?.operations?.some(job => ['queued', 'running'].includes(job.state)));
+            mewmory.busy = updating === currentKey || processing?.status === 'running' || Boolean(mewmory.view?.operations?.some(job => ['queued', 'running'].includes(job.state)));
             mewmory.backfilling = Boolean(processing?.status === 'running' && processing.all);
             if (processing?.status === 'failed') mewmory.error = processing.error;
             const operation = mewmory.view?.operations?.[0];
@@ -240,7 +260,17 @@ export async function changeMewmory(route, data = {}, { scope = getMewmoryScope(
     }
     let result;
     try {
-        result = await requestMewmory(route, request, { scope, signal });
+        try {
+            result = await requestMewmory(route, request, { scope, signal });
+        } catch (error) {
+            // The server takes in new messages before it switches, so a page that has not seen them yet is one step behind.
+            // The writer's choice does not depend on them: read the chat again and repeat it once.
+            if (route !== 'enabled' || disabling || Object.hasOwn(data, 'revision') || error?.status !== 409) throw error;
+            const view = await refreshMewmory(mewmory.filters, { force: true });
+            if (!view || scope !== getMewmoryScope()) throw error;
+            result = view.enabled === data.enabled ? view
+                : await requestMewmory(route, { ...request, revision: view.revision }, { scope, signal });
+        }
     } catch (error) {
         if (disabling && scope === getMewmoryScope()) await refreshMewmory();
         throw error;
@@ -429,7 +459,7 @@ export async function stopMewmoryBackfill() {
         if (scope === getMewmoryScope()) await refreshMewmory();
     } catch (error) {
         if (scope === getMewmoryScope()) {
-            mewmory.error = error.message;
+            refuseMewmoryPress(error);
             notifyMewmory();
         }
     }
@@ -840,6 +870,8 @@ export async function processMewmory({ all = false, checkpoint = false, unreadOn
     const locator = getMewmoryLocator();
     if (!locator || !mewmory.view?.enabled) return;
     const currentKey = getMewmoryScope();
+    updating = currentKey;
+    clearMewmoryPress();
     mewmory.busy = true;
     mewmory.backfilling = all;
     notifyMewmory();
@@ -852,10 +884,9 @@ export async function processMewmory({ all = false, checkpoint = false, unreadOn
             mewmory.error = '';
         }
     } catch (error) {
-        if (getMewmoryScope() === currentKey) {
-            mewmory.error = error.message;
-        }
+        if (getMewmoryScope() === currentKey) refuseMewmoryPress(error);
     } finally {
+        if (updating === currentKey) updating = '';
         if (getMewmoryScope() === currentKey) {
             mewmory.busy = mewmory.view?.health?.processing?.status === 'running';
             mewmory.backfilling = mewmory.busy && mewmory.view.health.processing.all;
