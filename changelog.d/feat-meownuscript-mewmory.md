@@ -1,1 +1,0 @@
-**Mewmory** now works in blank **Meownuscript** stories: switch on **Use Mewmory in this chat** and it remembers your passages and Cast while you write, starts a branch with only what had happened by then, and never reads Private notes or anyone switched **Off**.
