@@ -144,9 +144,10 @@ export function saveToSlot(root, loaded, slot, { busy = false, replace = false, 
     });
 }
 
-export function deleteSlot(root, familyId, slot) {
+export function deleteSlot(root, familyId, slot, { busy = false } = {}) {
     if (!isSlot(slot)) assertSlot(slot, []);
     return withFamilyLock(root, familyId, () => {
+        if (busy) throw new StoreError(409, 'save_not_ready', 'The next page is still being written. Wait for it, then delete.');
         assertReadable(root, familyId);
         const { [slot]: gone, ...rest } = readSlots(root, familyId);
         if (gone) writeSlots(root, familyId, rest);

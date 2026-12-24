@@ -144,6 +144,10 @@ describe('Saving and loading a kamige', () => {
         await save(account, run, '1');
         await assert.rejects(save(account, run, '2', { busy: true }), error => error.code === 'save_not_ready' && error.message === 'The next page is still being written. Wait for it, then save.');
         await assert.rejects(load(account, run.id, '1', { isJobActive: () => true }), { status: 409 });
+        await assert.rejects(async () => deleteSlot(account.root, run.id, '1', { busy: true }), {
+            status: 409, code: 'save_not_ready', message: 'The next page is still being written. Wait for it, then delete.',
+        });
+        assert.ok(slotOf(account, run.id, '1'));
         assert.equal(slotOf(account, run.id, '2'), null);
         assert.equal(slotOf(account, run.id, 'before'), null);
         assert.deepEqual(listLiveCampaignIds(account.root), [run.id]);

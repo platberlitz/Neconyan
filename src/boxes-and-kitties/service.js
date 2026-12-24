@@ -8066,7 +8066,14 @@ export async function removeKamigeSave(accountRoot, id, slot) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
     if (!isKamigeRun(root, id)) throw new StoreError(409, 'not_a_kamige', 'This game is not a kamige, so it has no save slots.');
-    await deleteSlot(root, tellingOf(root, id), slot);
+    const familyId = tellingOf(root, id);
+    const liveOf = () => familyScope(readRegister(root), familyId).liveId;
+    const remove = () => {
+        const live = liveOf();
+        return deleteSlot(root, familyId, slot, { busy: Boolean(live) && isCampaignBusy(root, live) });
+    };
+    const liveId = liveOf();
+    await (liveId ? withLock(campaignLockKey(root, liveId), remove) : remove());
     return listKamigeSaves(accountRoot, id);
 }
 
