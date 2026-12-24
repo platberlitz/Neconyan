@@ -1439,11 +1439,23 @@ export function kamigeSkeleton({ lengthId, people, places, meters = STOCK_METERS
     const together = people.length > 2 ? Math.min(3, people.length) : people.length;
     const place = index => places[index % places.length];
     const isFree = position => Array.from({ length: free }, (_, index) => perChapter - 2 - index * 2).includes(position);
+    // Nobody may reach the last stage before the story is half told, and on a single meter one point an hour gets there.
+    const half = Math.floor(perChapter * KAMIGE_TABLES.chapters / 2);
+    const most = both ? Infinity : asks(KAMIGE_TABLES.stages.at(-1)) - 1;
+    const given = new Map();
+    const offer = (npc, gain, turn) => {
+        const effects = stockPoints(npc, gain, turn, meters);
+        if (scenes.length >= half) return effects;
+        const total = (given.get(npc) ?? 0) + effects.reduce((sum, effect) => sum + effect.amount, 0);
+        if (total > most) return [];
+        given.set(npc, total);
+        return effects;
+    };
     const spend = (id, who) => ({
         id: `${id}-spend`,
         prompt: 'Who do you spend the time with?',
         options: [
-            ...who.slice(0, KAMIGE_TABLES.decisions.maxOptions - 1).map(person => ({ id: person.id, label: `Spend it with ${person.name}`, effects: stockPoints(person.id, 1, 0, meters) })),
+            ...who.slice(0, KAMIGE_TABLES.decisions.maxOptions - 1).map(person => ({ id: person.id, label: `Spend it with ${person.name}`, effects: offer(person.id, 1, 0) })),
             { id: 'alone', label: 'Keep the time to yourself', effects: [] },
         ],
     });
@@ -1475,7 +1487,7 @@ export function kamigeSkeleton({ lengthId, people, places, meters = STOCK_METERS
         scenes.push({
             ...base, ...announces, title: `A Common Matter ${act}.${position}`, kind: 'story', goal: 'Learn what is wanted here, and by whom.', present: who.map(person => person.id),
             decisions: [{ id: `${id}-side`, prompt: 'Whose side do you take?', options: [
-                ...who.map(person => ({ id: person.id, label: `Stand with ${person.name}`, effects: stockPoints(person.id, gain, told, meters) })),
+                ...who.map(person => ({ id: person.id, label: `Stand with ${person.name}`, effects: offer(person.id, gain, told) })),
                 { id: 'nobody', label: 'Take nobody\'s side', effects: [] },
             ] }],
         });

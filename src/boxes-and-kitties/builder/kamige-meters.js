@@ -52,18 +52,19 @@ function move(value, was, now) {
     return value;
 }
 
-/** The first bond meter of a story whose chapters were laid out without one: its answers start to pay. */
-function pay(scenes, build, settings) {
-    const frame = skeletonOf(build, settings)?.chart.scenes ?? [];
-    return scenes.map(scene => {
-        const laidOut = frame.find(entry => entry.id === scene.id);
-        return { ...scene, decisions: (scene.decisions ?? []).map(decision => {
-            const same = laidOut?.decisions.find(entry => entry.id === decision.id);
-            return { ...decision, options: (decision.options ?? []).map((option, at) => ((option.effects ?? []).some(isPoint)
-                ? option
-                : { ...option, effects: [...(option.effects ?? []), ...(same?.options[at]?.effects ?? [])] })) };
+/** Answers that still pay what the frame laid out for the old meters pay what it lays out for the new ones. */
+function repay(scenes, saved, build, was, now) {
+    const chart = settings => new Map((skeletonOf(build, settings)?.chart.scenes ?? []).map(scene => [scene.id, scene]));
+    const [old, next] = [chart(was), chart(now)];
+    const bonding = meters => effect => isPoint(effect) && Object.values(bondsOf(meters)).includes(effect.meter);
+    const paid = option => JSON.stringify((option?.effects ?? []).filter(bonding(was.meters)));
+    return scenes.map((scene, n) => ({ ...scene, decisions: (scene.decisions ?? []).map((decision, d) => {
+        const [before, after] = [old, next].map(frame => frame.get(scene.id)?.decisions.find(entry => entry.id === decision.id)?.options);
+        return { ...decision, options: (decision.options ?? []).map((option, at) => {
+            if (!after?.[at] || paid(saved[n].decisions[d].options[at]) !== paid(before?.[at])) return option;
+            return { ...option, effects: [...after[at].effects, ...(option.effects ?? []).filter(effect => !bonding(now.meters)(effect))] };
         }) };
-    });
+    }) }));
 }
 
 /** A good ending asks how close somebody is, or for one answer where no meter can say. */
@@ -128,7 +129,7 @@ export function withMeters(build, before) {
     if (!now.bonds || !lock?.scene) return { ...build, parts };
     const [did, does] = [Object.keys(had).length > 0, Object.keys(has).length > 0];
     let { scenes } = parts.scenes.value;
-    if (changed && !did && does) scenes = pay(scenes, build, now);
+    if (changed && does) scenes = repay(scenes, build.parts.scenes.value.scenes, build, { ...now, meters: old.meters }, now);
     if (changed && did !== does) put('endings', askEndings(parts.endings.value, scenes, routes, does));
     const mode = !does ? 'chosen' : changed && !did ? 'earned' : lock.mode ?? 'earned';
     const settled = settleLock({ scenes, lock, routes }, mode, has);

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { draftFrame } from '../src/boxes-and-kitties/builder/kamige-draft.js';
+import { withMeters } from '../src/boxes-and-kitties/builder/kamige-meters.js';
 import { emptyPartValue, newBuild } from '../src/boxes-and-kitties/builder/model.js';
 import { AT, ID } from './boxes-and-kitties-build-fixture.js';
 
@@ -45,6 +46,7 @@ const KINDS = {
     'a mystery without bonds': { focus: 'mystery' },
     'a mystery with bonds': { focus: 'mystery', bonds: true },
     'a mystery and romance': { focus: 'both' },
+    'a romance with a meter of the whole story': { focus: 'romance', meters: [{ id: 'heart', name: 'Heart', icon: 'heart', role: 'closeness' }, { id: 'rumour', name: 'Rumour', icon: 'bell' }] },
 };
 
 describe('A kamige laid out for a model', () => {
@@ -62,5 +64,23 @@ describe('A kamige laid out for a model', () => {
                 assert.deepEqual(draftFrame(build), draftFrame(structuredClone(build)), 'a run that starts again lays out the same story');
             });
         }
+    }
+});
+
+const HEART = { id: 'heart', name: 'Heart', icon: 'heart', role: 'closeness' };
+const TRUST = { id: 'trust', name: 'Trust', icon: 'shield', role: 'safety' };
+
+describe('Chapters whose meters change after they are laid out', () => {
+    for (const length of ['short', 'standard', 'long', 'epic']) {
+        it(`still hold together with one meter, and with two again: ${length}`, () => {
+            const build = finished(worldOnly('twelve-for-supper', length, { focus: 'romance', meters: [HEART, TRUST] }));
+            const on = (before, meters) => withMeters({ ...before, brief: { ...before.brief, kamige: { ...before.brief.kamige, meters } } }, before);
+            const codes = next => (compileBuild(next).errors ?? []).map(error => error.code);
+            const single = on(build, [HEART]);
+            assert.deepEqual(codes(single), []);
+            const both = on(single, [HEART, TRUST]);
+            assert.deepEqual(codes(both), []);
+            assert.deepEqual(both.parts.scenes.value, build.parts.scenes.value);
+        });
     }
 });
