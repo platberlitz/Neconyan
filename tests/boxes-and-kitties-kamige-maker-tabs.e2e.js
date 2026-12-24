@@ -246,6 +246,14 @@ for (const phone of [true, false]) {
         await show('fix-route-shut');
         await press(page, opens.locator('summary').first(), phone);
         await expect(field('routes.lock.stage')).toBeVisible();
+        // A choice stands a second time only where its dropdown cuts it.
+        const mode = field('routes.lock.mode');
+        const whole = page.locator('#bk-bld-edit-routes .bk-bld-chosen', { hasText: 'Whoever is closest enough' });
+        await expect(whole).toBeHidden();
+        await mode.evaluate(node => { node.style.width = '9rem'; });
+        await expect(whole).toBeVisible();
+        await mode.evaluate(node => { node.style.width = ''; });
+        await expect(whole).toBeHidden();
         await show('fix-route-open');
         await field('routes.lock.mode').selectOption('chosen');
         await expect(field('routes.lock.ask.prompt')).toHaveValue(asked, { timeout: 15000 });
@@ -257,6 +265,8 @@ for (const phone of [true, false]) {
         const were = await hearings.count();
         await press(page, page.locator(`${PANEL} [data-bk-bld-add="testimony"]`), phone);
         await expect(hearings).toHaveCount(were + 1);
+        // A new entry opens by itself; a press before that would shut it again.
+        await expect(hearings.last().locator('.bk-bld-open')).toHaveAttribute('aria-expanded', 'true');
         const blank = await card(await hearings.last().getAttribute('data-bk-bld-card'));
         await press(page, blank.getByRole('button', { name: 'Remove this testimony' }), phone);
         await expect(hearings).toHaveCount(were);

@@ -1,3 +1,4 @@
+/* global document, globalThis */
 import fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { installFakeDom, textOf } from './boxes-and-kitties-fake-dom.js';
@@ -69,12 +70,23 @@ describe('the lists of the Maker', () => {
     });
 
     test('show a long choice in full, and a condition in words', async () => {
-        const { choice, only } = await import('../public/scripts/boxes-and-kitties/builder/kamige-form.js');
+        const { choice, fit, only } = await import('../public/scripts/boxes-and-kitties/builder/kamige-form.js');
         const long = 'The letter was posted after the shop had closed';
-        const shown = value => choice('x', 'What breaks it', value, [{ id: 'a', label: long }, { id: 'b', label: 'Short' }], () => {}).querySelector('.bk-bld-chosen');
-        expect(textOf(shown('a'))).toContain(long);
-        expect(shown('a').hidden).toBe(false);
-        expect(shown('b').hidden).toBe(true);
+        const { createElement } = document;
+        document.createElement = tag => (tag === 'canvas' ? { getContext: () => ({ measureText: text => ({ width: text.length * 8 }) }) } : createElement(tag));
+        globalThis.getComputedStyle = () => ({ font: '16px serif', paddingLeft: '10px', paddingRight: '30px' });
+        const shown = (value, clientWidth) => {
+            const element = choice('x', 'What breaks it', value, [{ id: 'a', label: long }, { id: 'b', label: 'Short' }], () => {});
+            const control = element.querySelector('select');
+            control.clientWidth = clientWidth;
+            fit([control]);
+            return element.querySelector('.bk-bld-chosen');
+        };
+        expect(textOf(shown('a', 200))).toContain(long);
+        expect(shown('a', 200).hidden).toBe(false);
+        expect(shown('a', 600).hidden).toBe(true);
+        expect(shown('b', 200).hidden).toBe(true);
+        delete globalThis.getComputedStyle;
         const when = { route: 'bryony' };
         const state = { answer: { conditions: { [JSON.stringify(when)]: 'the route is Bryony' } } };
         expect(textOf(only(state, when, 'Said only when'))).toContain('the route is Bryony.');

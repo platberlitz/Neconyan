@@ -87,22 +87,34 @@ export function choice(name, label, value, options, onChange, { none = 'Not chos
     // Names can go; the words of the id are still easier to read than its code.
     if (value && !list.some(option => option.id === value)) list.push({ id: value, label: /[a-z]/.test(value) ? value.split('|').at(-1).replace(/-/g, ' ') : value });
     const { control, element } = selectField({ name, label, value: value ?? '', options: list, hint, onChange: id => { tell(id); onChange(id); } });
-    // A select cuts a long choice off, so the whole of it stands below.
-    const full = h('p', { class: 'bk-quiet bk-bld-chosen' });
+    // Where the select cuts the choice off, the whole of it stands below.
+    const full = control.full = h('p', { class: 'bk-quiet bk-bld-chosen', hidden: true });
     const tell = id => {
         full.textContent = list.find(option => option.id === id)?.label ?? '';
-        full.hidden = full.textContent.length < 24;
+        if (control.fitted) fit([control]);
     };
     tell(control.value);
+    sizes?.observe(control);
     element.append(full);
     return element;
 }
 
 /** Boxes as tall as their words, measured together: one at a time, a long script froze the page. */
-function fit(boxes) {
-    for (const { style } of boxes) style.height = 'auto';
-    const tall = boxes.map(box => box.scrollHeight + box.offsetHeight - box.clientHeight);
-    boxes.forEach(({ style }, at) => { style.height = `${tall[at]}px`; });
+export function fit(boxes) {
+    for (const { full, style } of boxes) if (!full) style.height = 'auto';
+    const found = boxes.map(box => (box.full ? fits(box) : box.scrollHeight + box.offsetHeight - box.clientHeight));
+    boxes.forEach(({ full, style }, at) => {
+        if (full) full.hidden = found[at];
+        else style.height = `${found[at]}px`;
+    });
+}
+let ruler;
+/** Whether a select shows its whole choice; it does not say so itself. */
+function fits(control) {
+    const { font, paddingLeft, paddingRight } = getComputedStyle(control);
+    ruler ??= document.createElement('canvas').getContext('2d');
+    ruler.font = font;
+    return ruler.measureText(control.full.textContent).width <= control.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
 }
 // Only a new width counts: a drawer that opens, a page that turns.
 const sizes = globalThis.ResizeObserver && new ResizeObserver(seen => {
