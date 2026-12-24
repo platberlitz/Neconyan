@@ -17,7 +17,7 @@ import * as store from '../store/builds.js';
 import { createCastSelection, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { compileBuild, layoutCast } from './compile.js';
-import { kamigeReasons } from './kamige-reasons.js';
+import { kamigeProblems, kamigeReasons, missingProblems } from './kamige-reasons.js';
 import { BUILD_COUNTS } from './model.js';
 import { campaignBible, campaignOpeningDirection } from './notes.js';
 
@@ -74,10 +74,13 @@ export function playPlan(build) {
     if (compiled.missing.includes('premise')) throw new StoreError(409, 'needs_premise', PREMISE_FIRST_MESSAGE);
     const kamige = build.kind === 'kamige';
     if (kamige && compiled.missing.length) {
-        throw new StoreError(409, 'build_unfinished', `This kamige still needs ${namesList(compiled.missing.map(part => PART_LABELS[part]))} before it can be played. Open it, write those parts, then press Play again.`);
+        throw new StoreError(409, 'build_unfinished', `This kamige still needs ${namesList(compiled.missing.map(part => PART_LABELS[part]))} before it can be played. Open it, write those parts, then press Play again.`, { problems: missingProblems(compiled.missing) });
     }
     if (kamige && compiled.errors.length && !build.sealed) {
-        throw new StoreError(409, 'build_invalid', kamigeReasons(compiled.errors.map(error => error.code)), { errors: compiled.errors.map(error => `${error.part}:${error.code}`).slice(0, 40) });
+        throw new StoreError(409, 'build_invalid', kamigeReasons(compiled.errors.map(error => error.code)), {
+            errors: compiled.errors.map(error => `${error.part}:${error.code}`).slice(0, 40),
+            problems: kamigeProblems(compiled.errors.map(error => error.code)),
+        });
     }
     if (!compiled.scenario || compiled.errors.length) {
         const parts = [...new Set(compiled.errors.map(error => PART_LABELS[error.part] ?? error.part))];

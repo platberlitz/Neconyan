@@ -111,6 +111,8 @@ const CAPS = Object.freeze({
 });
 
 const KAMIGE_FACTS_MAX = 40;
+// Two for every route: five people's and the player's own.
+const KAMIGE_ENDINGS_MAX = 16;
 
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g; // eslint-disable-line no-control-regex
 const SLUG = /^[a-z0-9][a-z0-9-]{0,47}$/;
@@ -402,7 +404,7 @@ const KAMIGE_VARIANTS = {
     },
     finale: (ctx, value, where) => whole(ctx, value, BUILD_COUNTS.finale, where).map((action, i) => kamigeAction(ctx, action ?? '', `${where}.${i}`) ?? ''),
     endings(ctx, value, where) {
-        return whole(ctx, value, BUILD_COUNTS.endingsMax, where).map((ending, i) => {
+        return whole(ctx, value, KAMIGE_ENDINGS_MAX, where).map((ending, i) => {
             const { title, epilogue, ...rules } = isObject(ending) ? ending : {};
             return {
                 title: line(ctx, title, CAPS.endingTitle, `${where}.${i}.title`),

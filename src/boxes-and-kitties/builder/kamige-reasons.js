@@ -81,7 +81,7 @@ export function kamigeReason(code) {
     if (fault) return { part: partIn(text), code: whole, text: fault(labelOf(partIn(text))) };
     for (const [pattern, part, sentence] of REASONS) {
         const match = pattern.exec(text);
-        if (match) return { part: part ?? partIn(text), code: whole, text: sentence.replace(/\$(\d)/g, (_, n) => match[Number(n)] ?? '') };
+        if (match) return { part: part ?? partIn(text), code: whole, ...(match[1] ? { id: match[1] } : {}), text: sentence.replace(/\$(\d)/g, (_, n) => match[Number(n)] ?? '') };
     }
     const part = partIn(text);
     return { part, code: whole, text: `${labelOf(part) ?? 'This build'} does not work as it is written. Check it, then try again.` };
@@ -92,6 +92,18 @@ function partIn(code) {
     if (name === 'action') return 'places';
     return Object.hasOwn(PARTS, name ?? '') ? name : null;
 }
+
+/** One entry for each thing to put right: the part to open, what is wrong there, and what it is about. */
+export function kamigeProblems(codes) {
+    const seen = new Map();
+    for (const code of codes) {
+        const { part, text, id = null } = kamigeReason(code);
+        if (!seen.has(text)) seen.set(text, { part, text, ...(id ? { id } : {}) });
+    }
+    return [...seen.values()].slice(0, 40);
+}
+
+export const missingProblems = parts => parts.map(part => ({ part, text: `${labelOf(part) ?? 'One part'}: nothing is written here yet.` }));
 
 /** The first few reasons as one message, each said once. */
 export function kamigeReasons(codes, most = 3) {

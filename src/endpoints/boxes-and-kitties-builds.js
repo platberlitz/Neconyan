@@ -92,6 +92,7 @@ export const SCHEMAS = Object.freeze({
         parts: { check: isPartChanges, code: 'bad_part' },
     }),
     empty: closed({}),
+    frame: closed({ revision: { required: true, check: value => Number.isInteger(value) && value >= 1, code: 'bad_revision' } }),
     // What becomes of a kamige's Album when its build is deleted.
     remove: closed({ album: { check: value => value === 'keep' || value === 'forget', code: 'bad_album' } }),
     version: closed({ name: { check: isText(80), code: 'bad_name' } }),
@@ -241,6 +242,12 @@ router.delete('/:id', route(async (request, response) => {
     response.json(await builds.deleteBuild(root, request.params.id, choice));
 }));
 
+// The chapters of a kamige laid out for writing by hand.
+router.post('/:id/frame', route(async (request, response) => {
+    const body = SCHEMAS.frame(request.body ?? {});
+    response.json(await builds.layFrame(await featureRoot(request), request.params.id, body));
+}));
+
 router.post('/:id/copy', route(async (request, response) => {
     SCHEMAS.empty(request.body ?? {});
     sendResult(response, await builds.duplicateBuild(await featureRoot(request), request.params.id));
@@ -346,5 +353,6 @@ export const BUILD_ROUTE_TABLE = Object.freeze([
     'DELETE /:id/proposals/:proposalId',
     'POST /:id/run',
     'POST /:id/estimate',
+    'POST /:id/frame',
     'GET /:id/job',
 ]);

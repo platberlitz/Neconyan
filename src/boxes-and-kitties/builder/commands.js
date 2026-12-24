@@ -20,6 +20,7 @@ import { readUserScenario } from '../store/user-scenarios.js';
 import { worldgenInput } from '../worldgen/run.js';
 import { compileBuild } from './compile.js';
 import { buildFromKamige } from './kamige-compile.js';
+import { kamigeFrame } from './kamige-frame.js';
 import { namesOf, renamedSince, withRenames } from './kamige-names.js';
 import {
     BUILD_LIMITS,
@@ -387,6 +388,22 @@ function openPatch(saved, body, at) {
  * @param {{revision: number, saveId?: string, title?: string, brief?: object, interview?: object, setup?: object,
  *   parts?: Record<string, {value?: unknown, locked?: boolean}>}} body
  */
+/** Lays out the chapters of a kamige with every word left blank. No model is asked. */
+export async function layFrame(root, id, body, { at = nowIso() } = {}) {
+    if (!Number.isInteger(body?.revision)) throw new StoreError(400, 'bad_revision', 'A save needs the revision it was made against.');
+    const saved = await store.updateBuild(root, id, { revision: body.revision, at }, current => {
+        if (current.kind !== 'kamige' || current.sealed) throw new StoreError(409, 'no_frame', 'Only an open kamige has chapters to lay out.');
+        const { parts, brief } = kamigeFrame(current);
+        let next = clone(current);
+        next.brief.kamige = { ...next.brief.kamige, ...brief };
+        for (const part of ['scenes', 'endings', 'routes'].filter(name => parts[name])) {
+            next = setPart(next, part, parts[part], { by: { kind: 'player', label: '' }, at, basis: basisFor(next, part) });
+        }
+        return markStale(withSceneBasis(next, current));
+    });
+    return answerOf(root, saved);
+}
+
 export async function putBuild(root, id, body, { at = nowIso() } = {}) {
     if (!Number.isInteger(body?.revision)) throw new StoreError(400, 'bad_revision', 'A save needs the revision it was made against.');
     let advisories = [];
