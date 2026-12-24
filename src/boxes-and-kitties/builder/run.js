@@ -26,6 +26,7 @@ import { buildFrozenCast, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { checkVoicedRound, knownNames, namesIn, resolveAsker, withRoundWording } from './ask.js';
 import { buildSkeleton, missingParts } from './compile.js';
+import { kamigeSettings } from './kamige-parts.js';
 import { planKamigeWrite, writeKamige } from './kamige-run.js';
 import { SAMPLE_COVERAGE, SAMPLE_STAND_IN_COVERAGE, checkSampleOpening } from './sample.js';
 import {
@@ -169,6 +170,7 @@ function personaText(persona) {
 export async function gatherMaterial(root, build, directories, { at = new Date().toISOString() } = {}) {
     const material = {
         brief: build.brief,
+        ...(build.kind === 'kamige' ? { kamige: kamigeSettings(build) } : {}),
         answers: build.interview.rounds.flatMap(round => round.questions.map(question => ({ plain: question.plain, answer: question.answer, skipped: question.skipped }))),
         checks: [],
         cards: [],
@@ -415,6 +417,7 @@ export async function executeBuildJob(job, deps) {
                 questions,
                 names: used,
                 answers: data.answers,
+                kamige: Boolean(data.kamige),
                 prose: deps.prose ?? null,
                 limits,
             }), job.signal, { withLore: false });

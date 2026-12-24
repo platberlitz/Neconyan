@@ -44,7 +44,7 @@ export function briefBlocks(material) {
     if (skipped.length) blocks.push(`# Questions the player skipped (do not ask them again)\n${dataBlock('skipped', skipped.map(item => `- ${clean(item.plain, QUESTION_MAX)}`).join('\n'))}`);
     const decided = (material?.checks ?? []).filter(check => check.decision);
     if (decided.length) {
-        const lines = decided.map(check => `- ${check.subjectName} (${check.trait}): ${check.decision === 'allow' ? `allowed for this campaign only: ${clean(check.proposed, CHECK_TEXT_MAX)}` : 'keep as written'}`).join('\n');
+        const lines = decided.map(check => `- ${check.subjectName} (${check.trait}): ${check.decision === 'allow' ? `allowed for this ${material.kamige ? 'kamige' : 'campaign'} only: ${clean(check.proposed, CHECK_TEXT_MAX)}` : 'keep as written'}`).join('\n');
         blocks.push(`# Character checks the player answered\n${dataBlock('checks', lines)}`);
     }
     return blocks.join('\n\n');
@@ -72,7 +72,7 @@ export function loreEvidence(material) {
 
 /** The task lines every builder step ends with when it can see people. */
 export function canonLines(material) {
-    return hasPeople(material) ? [CANON_RULE] : [];
+    return hasPeople(material) ? [(material?.kamige ? CANON_RULE.replaceAll('campaign', 'kamige') : CANON_RULE)] : [];
 }
 
 function question(item) {

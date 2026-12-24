@@ -510,7 +510,7 @@ function isKamige(root, id) {
 }
 
 /** What a model can do for a kamige so far. */
-const KAMIGE_ACTIONS = ['write'];
+const KAMIGE_ACTIONS = ['questions', 'write'];
 
 /** Refuses work a model cannot do for this kind of build, and parts the build does not have. */
 export function assertModelWork(root, id, { action, parts = null }) {

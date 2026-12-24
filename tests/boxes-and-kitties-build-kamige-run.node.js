@@ -75,6 +75,32 @@ describe('Writing a kamige', () => {
     }
 });
 
+describe('What the Game Master asks about a kamige', () => {
+    async function asked(t, kamige) {
+        const { server, id } = await begun(t, kamige);
+        server.model.answers.set('build-questions', JSON.stringify({ questions: [{ plain: 'What kind of route suits the lamplighter?', suggestions: ['Slow Burn', 'Second Chance'] }], characterChecks: [] }));
+        const started = await run(server, await readBuild(server, id), { action: 'questions' });
+        assert.equal(started.status, 202, JSON.stringify(started.data));
+        assert.equal((await settled(server, started.data.generation.operationId)).status, 'completed');
+        const { rounds } = (await readBuild(server, id)).interview;
+        assert.deepEqual(rounds.map(round => round.questions.map(question => question.plain)), [['What kind of route suits the lamplighter?']]);
+        return JSON.stringify(server.model.requests.find(request => moduleOf(request) === 'build-questions'));
+    }
+
+    it('asks a romance about people, routes and its meters', async t => {
+        const prompt = await asked(t, { focus: 'romance' });
+        for (const words of ['Its focus is romance', 'Slow Burn', 'Platonic Soulmates', 'Heart', 'what must never happen']) assert.ok(prompt.includes(words), words);
+        assert.ok(!prompt.includes('how hard the testimony'));
+        assert.doesNotMatch(prompt, /preparing a Boxes & Kitties campaign/);
+    });
+
+    it('asks a mystery without bonds about its testimony, never about romance', async t => {
+        const prompt = await asked(t, { focus: 'mystery', bonds: false });
+        for (const words of ['Its focus is mystery', 'how hard the testimony', 'Dread']) assert.ok(prompt.includes(words), words);
+        assert.ok(!prompt.includes('Slow Burn'));
+    });
+});
+
 describe('A kamige run that is disturbed', () => {
     const start = async (server, id) => {
         const started = await run(server, await readBuild(server, id), { action: 'write' });
