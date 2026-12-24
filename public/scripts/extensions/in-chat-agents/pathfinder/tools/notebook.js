@@ -1,6 +1,7 @@
 import { getActiveTunnelVisionBooks, getToolArgumentError, TOOL_NAMES } from '../pathfinder-tool-bridge.js';
 import { registerToolAction, registerToolFormatter } from '../../tool-action-registry.js';
 import { logToolCallStarted, logToolCallCompleted, logToolCallError } from '../activity-feed.js';
+import { translate } from '../host-translate.js';
 
 const NOTEBOOK_KEY = 'pathfinder_notebook';
 const notebookWrites = new WeakMap();
@@ -158,7 +159,9 @@ async function executeNotebookAction(args, options, origin) {
 }
 
 async function notebookFormatter(args) {
-    return `📓 Pawthfinder: ${args.action === 'write' ? 'Writing to' : args.action === 'delete' ? 'Deleting from' : 'Reading'} notebook...`;
+    if (args.action === 'write') return translate('📓 Pawthfinder: Writing to notebook...');
+    if (args.action === 'delete') return translate('📓 Pawthfinder: Deleting from notebook...');
+    return translate('📓 Pawthfinder: Reading notebook...');
 }
 
 export function getDefinition() {

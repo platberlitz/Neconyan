@@ -1506,8 +1506,16 @@
         width: 100%;
     }
 
+    /* As wide as the longest word at least: the row wraps before a caption is cut off. */
     .pf--summary-actions .menu_button {
         flex: 1 1 140px;
+        min-width: min-content;
+    }
+
+    .pf--summary-actions .menu_button > span {
+        overflow: visible;
+        overflow-wrap: break-word;
+        white-space: normal;
     }
 
     .pf--settings .pf--natural-summary-open {

@@ -10,6 +10,8 @@ import { MAX_IMAGE_BYTES, MAX_PROVIDER_RESPONSE_BYTES,
 import { prepareQuickImageReference } from './quick-image-gen-reference.js';
 import { assertProxyImageConfigured, proxyImageEndpoint, proxyRefSources } from './quick-image-gen-proxy-endpoint.js';
 import { imageReferenceBaseUrl, publishImageReferenceLink } from './image-reference-links.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const fail = (message, code = 'QIG_PROXY_ERROR') => Object.assign(new Error(message), { status: 409, code });
 
@@ -106,21 +108,21 @@ function sourceFromJson(value) {
 }
 
 async function proxyResponse(response, request, signal) {
-    if (!response.ok) throw fail(`The image service returned an error (${response.status}). Check the service settings and try again.`);
+    if (!response.ok) throw fail(formatLocaleSlots(uiText('The image service returned an error (${0}). Check the service settings and try again.'), response.status));
     if (request.mode === 'responses') {
         let data;
         try { data = JSON.parse(await readResponseText(response, MAX_PROVIDER_RESPONSE_BYTES)); } catch {
-            throw fail('The image proxy returned an unreadable Responses result.', 'QIG_BAD_IMAGE');
+            throw fail(uiText('The image proxy returned an unreadable Responses result.'), 'QIG_BAD_IMAGE');
         }
         const source = extractResponsesImageSource(data);
-        if (!source) throw fail('The image proxy returned no completed image.', 'QIG_BAD_IMAGE');
+        if (!source) throw fail(uiText('The image proxy returned no completed image.'), 'QIG_BAD_IMAGE');
         return source;
     }
     const mime = (response.headers.get('content-type') || '').toLowerCase().split(';', 1)[0];
     if (mime.startsWith('image/') || mime === 'application/octet-stream') {
         return Buffer.from(await readResponseArrayBuffer(response, MAX_IMAGE_BYTES));
     }
-    if (request.mode === 'comfy') throw fail('The Comfy proxy returned no image.', 'QIG_BAD_IMAGE');
+    if (request.mode === 'comfy') throw fail(uiText('The Comfy proxy returned no image.'), 'QIG_BAD_IMAGE');
     const plain = mime === 'text/event-stream' ? null : await readResponseText(response, MAX_PROVIDER_RESPONSE_BYTES);
     if (mime === 'text/event-stream' || plain !== null && looksLikeSsePayload(plain)) {
         const stream = plain === null ? response : new Response(plain, { headers: { 'content-type': 'text/event-stream' } });
@@ -132,7 +134,7 @@ async function proxyResponse(response, request, signal) {
                 const status = String(parsed?.status || parsed?.type || parsed?.event || '').toLowerCase();
                 const event = String(eventName || '').toLowerCase();
                 const failed = /(?:^|[._-])(?:failed|error|expired|timeout|timed_out|canceled|cancelled)$/i;
-                if (failed.test(status) || failed.test(event)) throw fail('The image proxy reported a failed generation.');
+                if (failed.test(status) || failed.test(event)) throw fail(uiText('The image proxy reported a failed generation.'));
                 const terminal = parsed?.done === true || /(?:^|[._-])(?:done|complete|completed|succeeded|success)$/i.test(status)
                     || /(?:^|[._-])(?:done|complete|completed|succeeded|success)$/i.test(event);
                 const provisional = !terminal && /(?:^|[._-])(?:queued|pending|processing|running|preview|partial_image|progress)$/i.test(status || event);
@@ -140,9 +142,9 @@ async function proxyResponse(response, request, signal) {
             }, { signal, maxBytes: MAX_PROVIDER_RESPONSE_BYTES });
         } catch (error) {
             if (signal?.aborted) throw error;
-            throw fail('The proxy image stream did not return a final image.');
+            throw fail(uiText('The proxy image stream did not return a final image.'));
         }
-        if (!completed.value) throw fail('The proxy image stream did not return a final image.', 'QIG_BAD_IMAGE');
+        if (!completed.value) throw fail(uiText('The proxy image stream did not return a final image.'), 'QIG_BAD_IMAGE');
         return completed.value;
     }
     if (plain !== null) {

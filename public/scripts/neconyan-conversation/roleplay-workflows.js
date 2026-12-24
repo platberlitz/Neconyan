@@ -1579,7 +1579,7 @@ export async function runRoleplayAgentAction({ mode, agentIds = [], companionId 
     const job = accepted?.jobId ? await waitForAgentJob(accepted.jobId, account) : null;
     const current = await adoptSavedAgentResult(locator, account, messageIndex);
     const state = job?.state ?? accepted?.state ?? null;
-    const error = typeof job?.error === 'string' ? job.error : job?.error?.message ?? '';
+    const error = typeof job?.error === 'string' || job?.error?.message ? shownError(job.error) : '';
     return { state, error, jobId: accepted?.jobId ?? null, current };
 }
 

@@ -5,6 +5,9 @@ import { parse } from 'acorn';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const companionPath = '../public/scripts/extensions/in-chat-agents/companion/';
+// A blob: module cannot resolve relative imports, so each one becomes the real companion file as a data: URL.
+const readCompanionModule = name => read(`${companionPath}${name}`).replace(/^(import .* from ')\.\/([^']+)(';)$/gm, (_, start, file, end) =>
+    `${start}data:text/javascript;base64,${Buffer.from(readCompanionModule(file)).toString('base64')}${end}`);
 
 function declarations(path, names) {
     const source = read(path);
@@ -30,7 +33,9 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 1280, height: 900 
                 Object.assign(window, await load(viewSource));
                 window.css = await load(cssSource);
                 window.isExternalMediaAllowed = () => false;
-            }, { viewSource: read(`${companionPath}view-state.js`), cssSource: read('../node_modules/@adobe/css-tools/dist/esm/adobe-css-tools.mjs') });
+                window.translate = text => text;
+                window.formatLocaleSlots = (text, ...values) => text.replace(/\$\{(\d+)\}/g, (match, index) => values[index] ?? match);
+            }, { viewSource: readCompanionModule('view-state.js'), cssSource: read('../node_modules/@adobe/css-tools/dist/esm/adobe-css-tools.mjs') });
             await page.addScriptTag({ content: [
                 declarations('../public/scripts/utils.js', ['escapeHtml']),
                 declarations('../public/scripts/chats.js', ['isExternalMediaUrl', 'stripCssCommentsQuoteAware', 'unescapeCssText', 'extractCssUrls', 'hasExternalCssUrl', 'sanitizeInlineStyleExternalMedia', 'encodeStyleTags', 'decodeStyleTags', 'addDOMPurifyHooks']),

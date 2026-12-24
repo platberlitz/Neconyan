@@ -1,4 +1,4 @@
-import { t } from '../i18n.js';
+import { t, translate } from '../i18n.js';
 import { h } from '../notebooks/dom.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../popup.js';
 
@@ -9,7 +9,7 @@ const body = (title, ...lines) => h('div', { class: 'nn-litterbox-ask', 'data-i1
 const DOUBLE_TAP_MS = 400;
 
 /** Asks before anything is lost. Enter, Escape and the focus all keep things as they are. */
-export async function confirmLoss({ title, text, action, keep = t`Keep` }) {
+export async function confirmLoss({ title, text, action, keep = translate('Keep', 'scoped.litterbox.keep') }) {
     // Counted from when the question is on screen; until then no press can be meant for it.
     let shownAt = Infinity;
     const popup = new Popup(body(title, text), POPUP_TYPE.CONFIRM, null, {

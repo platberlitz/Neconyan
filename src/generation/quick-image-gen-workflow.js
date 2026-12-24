@@ -17,6 +17,7 @@ import { prepareRoleplayWorldInfo } from './world-info.js';
 import { buildSavedProxyImageContext } from './quick-image-gen-proxy.js';
 import { freezeQuickImageReferenceSources } from './quick-image-gen-reference.js';
 import { QIG_FUNCTION_TOOL_NAME } from '../../public/scripts/extensions/quick-image-gen/lib/function-tool.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const fail = (message, code = 'QIG_RESULT_RECOVERY') => roleplayError(code, message, 409);
 // A changed chat or settings stops the reply that asked for the picture; only the picture itself may fail quietly.
@@ -79,7 +80,7 @@ async function renderQuickImages(context, request, { generateText, fetchImpl = f
     const checkSource = lease => {
         context.signal.throwIfAborted();
         assertRoleplaySourceLocked(lease, context.job.intent.source);
-        if (roleplaySettingsHash(readSavedImageSettings(context.directories)) !== request.settingsHash) throw fail('The saved image settings changed.', 'QIG_SETTINGS_CHANGED');
+        if (roleplaySettingsHash(readSavedImageSettings(context.directories)) !== request.settingsHash) throw fail(uiText('The saved image settings changed.'), 'QIG_SETTINGS_CHANGED');
         freezeQuickImageReferenceSources({ ...context, referenceSources: request.snapshot.quickImageGenReferenceSources });
         for (const parent of parents) if (roleplayHash(mediaDirectoryEvidence(path.join(context.directories.root, parent.relative))) !== roleplayHash(parent.after)) {
             throw fail('The accepted image destination changed.', 'QIG_SOURCE_CHANGED');
@@ -129,7 +130,7 @@ async function renderQuickImages(context, request, { generateText, fetchImpl = f
                 const response = await runQuickImageTextStep(context, { base, account, effectId: 'manual', stage: 'scene-description',
                     instruction, snapshot: request.snapshot, beforeDispatch: checkSource, generate: generateText });
                 sourceText = cleanSceneDescription(response.text);
-                if (!sourceText) throw fail('The image scene description contains no usable text.', 'QIG_TEXT_INVALID');
+                if (!sourceText) throw fail(uiText('The image scene description contains no usable text.'), 'QIG_TEXT_INVALID');
             }
             let generatedPrompt = sourceText;
             if (request.options.useLLMPrompt) {
@@ -139,7 +140,7 @@ async function renderQuickImages(context, request, { generateText, fetchImpl = f
                     instruction, snapshot: request.snapshot, prefill: request.snapshot.quickImageGenTextAI.prefill,
                     beforeDispatch: checkSource, generate: generateText });
                 generatedPrompt = cleanImagePrompt(response.text, response.prefill, request.profile, sourceText);
-                if (!generatedPrompt) throw fail('The image prompt contains no usable text.', 'QIG_TEXT_INVALID');
+                if (!generatedPrompt) throw fail(uiText('The image prompt contains no usable text.'), 'QIG_TEXT_INVALID');
             }
             const styled = await prepareConversationScopedImagePrompt(context, { effectId: 'manual', prompt: generatedPrompt,
                 negative: request.negative, snapshot: request.snapshot, matchText: request.scene, llmSceneText: request.scene,

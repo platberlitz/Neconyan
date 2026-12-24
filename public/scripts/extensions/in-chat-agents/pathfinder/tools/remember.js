@@ -5,6 +5,8 @@ import { createEntry } from '../entry-manager.js';
 import { getToolArgumentError, getToolWriteOptions, getUnknownBookError, getWritableBooks, isToolReadCurrent, resolveTargetBook, TOOL_NAMES } from '../pathfinder-tool-bridge.js';
 import { registerToolAction, registerToolFormatter } from '../../tool-action-registry.js';
 import { logToolCallStarted, logToolCallCompleted, logToolCallError } from '../activity-feed.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { translate } from '../host-translate.js';
 
 const COMPACT_DESCRIPTION = 'Create a new lorebook entry to remember information for future reference.';
 
@@ -86,7 +88,7 @@ async function rememberAction(args, options = {}) {
 }
 
 async function rememberFormatter(args) {
-    return `💾 Pawthfinder: Creating memory "${args.title || 'untitled'}"...`;
+    return formatLocaleSlots(translate('💾 Pawthfinder: Creating memory "${0}"...'), args.title || translate('untitled', 'scoped.pathfinder.untitled'));
 }
 
 export function getDefinition() {

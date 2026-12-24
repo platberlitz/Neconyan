@@ -1,5 +1,6 @@
 import { getCurrentLocale, translate } from '../../../i18n.js';
 import { formatInterfaceCount, formatLocaleSlots } from '../../../localization-format.js';
+import { shownError } from '../../../shown-error.js';
 import { escapeHtml } from '../../../utils.js';
 import { getAgents, getCompanionConfig, isCompanionAgent, isCompanionPromptExcluded, setCompanionPromptExcluded } from '../agent-store.js';
 import { getCompanionReferenceIds } from './companion-shared.js';
@@ -33,11 +34,11 @@ export function getCompanionPromptExclusionHelp(agent) {
     return getPromptExclusionFollowUp(agent);
 }
 
-/** Link lists a companion card can change in place, in the order they are shown. */
+/** Link lists a companion card can change in place, in the order they are shown. `linked` takes a name or a number of companions. */
 export const COMPANION_QUICK_LINKS = Object.freeze([
-    { field: 'dependencies', title: 'Runs after', help: 'Reads their latest notes first and runs again when they change.', flag: 'waitForDependencies' },
-    { field: 'contextRecipientAgentIds', title: 'Sends notes to', help: 'They get this companion’s latest note as extra context.', flag: 'sendContextToCompanions' },
-    { field: 'batchAgentIds', title: 'Shares one request with', help: 'Runs with them in one request when their connections and models match.', flag: 'batch' },
+    { field: 'dependencies', title: 'Runs after', linked: () => translate('Runs after ${0}', 'scoped.agents.link_runs_after'), help: 'Reads their latest notes first and runs again when they change.', flag: 'waitForDependencies' },
+    { field: 'contextRecipientAgentIds', title: 'Sends notes to', linked: () => translate('Sends notes to ${0}', 'scoped.agents.link_sends_notes'), help: 'They get this companion’s latest note as extra context.', flag: 'sendContextToCompanions' },
+    { field: 'batchAgentIds', title: 'Shares one request with', linked: () => translate('Shares one request with ${0}', 'scoped.agents.link_shares_request'), help: 'Runs with them in one request when their connections and models match.', flag: 'batch' },
 ]);
 
 const openLinkPanels = new Set();
@@ -87,14 +88,14 @@ function isLinked(ids, candidate) {
 /** Plain summary of a companion's links, such as 'Runs after Plot Compass · Sends notes to 2'. */
 export function describeCompanionLinks(agent, companions = getOtherCompanions(agent)) {
     const config = getCompanionConfig(agent);
-    const parts = COMPANION_QUICK_LINKS.map(({ field, title }) => {
+    const parts = COMPANION_QUICK_LINKS.map(({ field, linked: caption }) => {
         const ids = new Set(config[field] ?? []);
         const linked = companions.filter(candidate => isLinked(ids, candidate));
         if (!linked.length) return '';
-        return `${title} ${linked.length === 1 ? linked[0].name : linked.length}`;
+        return formatLocaleSlots(caption(), linked.length === 1 ? linked[0].name : linked.length);
     }).filter(Boolean);
     if (parts.length) return parts.join(' · ');
-    return companions.length ? 'Not connected' : 'No other companions yet';
+    return companions.length ? translate('Not connected') : translate('No other companions yet');
 }
 
 /** Quiet 1-line summary shown on paused companion cards instead of the full quick-controls tray. */
@@ -108,10 +109,7 @@ export function describePausedCompanionSummary(agent, companions = getOtherCompa
     } else {
         parts.push(translate('Note history is off'));
     }
-    const linksSummary = describeCompanionLinks(agent, companions);
-    if (linksSummary && linksSummary !== 'No other companions yet') {
-        parts.push(linksSummary);
-    }
+    if (companions.length) parts.push(describeCompanionLinks(agent, companions));
     return parts.join(' · ');
 }
 
@@ -313,7 +311,7 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
     const insertDepth = config.chatHistoryInsertDepth === null || config.chatHistoryInsertDepth === undefined ? '' : String(config.chatHistoryInsertDepth);
     const open = isCompanionLinksOpen(scope, agent.id);
     const summaryText = describeCompanionLinks(agent, companions);
-    const isConnected = summaryText !== 'Not connected' && summaryText !== 'No other companions yet';
+    const isConnected = COMPANION_QUICK_LINKS.some(({ field }) => companions.some(candidate => isLinked(new Set(config[field] ?? []), candidate)));
     const groups = open
         ? `<div class="ica--companion-quick-groups">${buildCompanionQuickGroupsHtml(agent, companions, { scope, displayAgentName })}</div>`
         : '<div class="ica--companion-quick-groups" data-quick-groups-pending></div>';
@@ -388,7 +386,7 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
         <div class="ica--companion-quick" data-companion-quick="${id}">
             ${promptSettings}
             <details class="ica--companion-quick-links"${open ? ' open' : ''}${isConnected ? ' data-connected="true"' : ''}>
-                <summary><i class="fa-solid fa-link" aria-hidden="true"></i><span data-i18n="scoped.links.connections">Connections</span><small>${escapeHtml(summaryText)}</small></summary>
+                <summary><i class="fa-solid fa-link" aria-hidden="true"></i><span data-i18n="scoped.links.connections">Connections</span><small data-i18n-ignore>${escapeHtml(summaryText)}</small></summary>
                 ${groups}
                 ${companions.length ? '<button type="button" class="menu_button ica--companion-quick-more" data-quick-more data-i18n="scoped.companion.more_link_options">More connection options</button>' : ''}
             </details>
@@ -569,7 +567,7 @@ export function bindCompanionQuickControls(root, { scope, save, refreshPromptCon
             }
         } catch (error) {
             if (change.kind === 'exclude') target.checked = isCompanionPromptExcluded(agentId);
-            toastr.error(escapeHtml(error?.message || String(error)), 'Could not save the companion');
+            toastr.error(escapeHtml(shownError(error)), 'Could not save the companion');
         } finally {
             inputsToRestore.forEach(input => { input.disabled = false; });
             const rendered = [...getRoot().querySelectorAll('[data-companion-quick]')]

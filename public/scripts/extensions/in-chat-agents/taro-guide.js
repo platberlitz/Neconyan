@@ -1,4 +1,6 @@
-import { t, translate } from '../../i18n.js';
+import { localizeMessage, t, translate } from '../../i18n.js';
+import { formatLocaleSlots } from '../../localization-format.js';
+import { shownError } from '../../shown-error.js';
 import { getAssistantIconSrc } from '../../neconyan-assistant-art.js';
 import {
     TARO_GUIDE_ANSWERS_VERSION,
@@ -136,7 +138,7 @@ export function createTaroGuide({ root, deps = {} }) {
         try {
             return String(deps.getBlockedReason?.() || '').trim();
         } catch (error) {
-            return error?.message || 'The agent library is not ready yet.';
+            return error?.message ? shownError(error) : 'The agent library is not ready yet.';
         }
     }
 
@@ -159,7 +161,7 @@ export function createTaroGuide({ root, deps = {} }) {
             });
         } catch (error) {
             result = null;
-            setStatus(error?.message || t`Taro could not read your agents. Try again.`, 'error');
+            setStatus(error?.message ? shownError(error) : t`Taro could not read your agents. Try again.`, 'error');
             return;
         }
         selectedTemplateIds = mergePickSelection({
@@ -458,7 +460,7 @@ export function createTaroGuide({ root, deps = {} }) {
     function formatCurrentExecutionModes(current) {
         if (!current) return '';
         if (current.appendAgentsExecutionMode === current.companionExecutionMode) {
-            return t`Current: ${executionModeLabel(current.appendAgentsExecutionMode)}.`;
+            return formatLocaleSlots(translate('Current: ${0}.', 'scoped.agents.current_choice'), executionModeLabel(current.appendAgentsExecutionMode));
         }
         return t`Current: After-reply agents (${executionModeLabel(current.appendAgentsExecutionMode)}), Companion agents (${executionModeLabel(current.companionExecutionMode)}).`;
     }
@@ -468,7 +470,7 @@ export function createTaroGuide({ root, deps = {} }) {
         const mode = normalizeExecutionMode(selectedExecutionMode ?? result.executionRhythm.recommendedMode);
         const label = executionModeLabel(mode);
         const alreadySet = isExecutionModeAlreadySet(mode);
-        rhythmApplyButton.textContent = alreadySet ? t`Using ${label}` : t`Use ${label}`;
+        rhythmApplyButton.textContent = alreadySet ? formatLocaleSlots(translate('Using ${0}', 'scoped.agents.using_connection'), label) : formatLocaleSlots(translate('Use ${0}', 'scoped.agents.use_mode'), label);
         rhythmApplyButton.disabled = busy || alreadySet;
         rhythmApplyButton.setAttribute('aria-busy', String(busy));
     }
@@ -489,7 +491,7 @@ export function createTaroGuide({ root, deps = {} }) {
             setStatus(t`Execution rhythm set to ${label}.`, 'saved');
             deps.onApplied?.();
         } catch (error) {
-            setStatus(error?.message || t`Execution rhythm could not be updated. Try again.`, 'error');
+            setStatus(error?.message ? shownError(error) : t`Execution rhythm could not be updated. Try again.`, 'error');
         } finally {
             busy = false;
             render();
@@ -509,7 +511,7 @@ export function createTaroGuide({ root, deps = {} }) {
             setStatus(t`Restored previous execution rhythm.`, 'saved');
             deps.onApplied?.();
         } catch (error) {
-            setStatus(error?.message || t`The execution rhythm could not be restored. Check Connections & defaults.`, 'error');
+            setStatus(error?.message ? shownError(error) : t`The execution rhythm could not be restored. Check Connections & defaults.`, 'error');
         } finally {
             busy = false;
             render();
@@ -620,7 +622,7 @@ export function createTaroGuide({ root, deps = {} }) {
         const scopeLine = element('p', 'ica--taro-guide-scope', scope);
         const budget = element('p', 'ica--taro-guide-budget', budgetLine());
         const notes = element('ul', 'ica--taro-guide-notes');
-        for (const note of result.notes) notes.append(element('li', '', note));
+        for (const note of result.notes) notes.append(element('li', '', localizeMessage(note)));
 
         const list = element('div', 'ica--taro-guide-rows');
         for (const pick of result.picks) list.append(makePickRow(pick));
@@ -770,7 +772,7 @@ export function createTaroGuide({ root, deps = {} }) {
             computeResults();
             view = 'results';
         } catch (error) {
-            setStatus(error?.message || t`The agents could not be switched on. Try again.`, 'error');
+            setStatus(error?.message ? shownError(error) : t`The agents could not be switched on. Try again.`, 'error');
             computeResults();
         } finally {
             busy = false;
@@ -797,8 +799,8 @@ export function createTaroGuide({ root, deps = {} }) {
             deps.onApplied?.();
             computeResults();
         } catch (error) {
-            const message = error?.message || t`The switches could not be undone. Check the agent list.`;
-            if (isTerminalTaroUndoError(message)) undoState = null;
+            const message = error?.message ? shownError(error) : t`The switches could not be undone. Check the agent list.`;
+            if (isTerminalTaroUndoError(error?.message)) undoState = null;
             setStatus(
                 undoState
                     ? t`${message} Press Undo to try again.`

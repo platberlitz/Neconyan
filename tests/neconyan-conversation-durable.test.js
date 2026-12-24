@@ -138,6 +138,7 @@ async function loadAttachments() {
         getCurrentLocale: () => 'en',
         localizeMessage: text => String(text ?? ''),
         t: (strings, ...values) => String.raw({ raw: strings }, ...values),
+        translate: text => text,
     }));
     return import('../public/scripts/neconyan-conversation/attachments.js');
 }

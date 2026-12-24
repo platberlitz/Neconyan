@@ -3,6 +3,8 @@ import { parseEntryUid } from '../tree-store.js';
 import { getDeletableBooks, getToolArgumentError, getToolWriteOptions, getUnknownBookError, getWritableBooks, resolveTargetBook, TOOL_NAMES } from '../pathfinder-tool-bridge.js';
 import { registerToolAction, registerToolFormatter } from '../../tool-action-registry.js';
 import { logToolCallStarted, logToolCallCompleted, logToolCallError } from '../activity-feed.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { translate } from '../host-translate.js';
 
 const COMPACT_DESCRIPTION = 'Disable or delete a lorebook entry that is no longer relevant.';
 
@@ -61,7 +63,7 @@ async function forgetAction(args, options = {}) {
 }
 
 async function forgetFormatter(args) {
-    return `🗑️ Pawthfinder: Forgetting entry UID:${args.uid}...`;
+    return formatLocaleSlots(translate('🗑️ Pawthfinder: Forgetting entry UID:${0}...'), args.uid);
 }
 
 export function getDefinition() {

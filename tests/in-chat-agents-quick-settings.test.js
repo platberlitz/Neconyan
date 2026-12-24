@@ -13,7 +13,7 @@ describe('agent shortcuts', () => {
         const initial = companion('saved-agent', { includeInChatHistory: false });
         const runtime = vm.createContext({
             savedDraft: JSON.stringify(initial), savedExclusion: false, savedAgentEdits: false,
-            savedAgentIsCurrent: () => true, accountIsCurrent: () => true, editorClosed: false, template: {},
+            uiText: text => text, savedAgentIsCurrent: () => true, accountIsCurrent: () => true, editorClosed: false, template: {},
             editorEl: [{}], applyEditorObjectives: settings => settings, keepPlotCompassControlsEdited: jest.fn(),
             isCompanionAgent: () => true, lockBundledAgentCustomization: jest.fn(), saveAgent: jest.fn(async () => {}),
             captureAgentSaveGuard: () => () => true, syncCompanionChatHistoryConfig: jest.fn(async () => 0),

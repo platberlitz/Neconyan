@@ -5,6 +5,7 @@ import { isNovelAICompatibleProxyUrl, isOpenAIChatCompletionsEndpoint } from '..
 import { buildNovelAIProxyRequestUrl, findEmbeddedPngRange, isNovelAIV3OrNewerModel, isNovelAIV4PromptModel } from '../../public/scripts/extensions/quick-image-gen/lib/hosted-provider.js';
 import { assertSafeConfigurableEndpoint } from '../../public/scripts/extensions/quick-image-gen/lib/network-runtime.js';
 import { MAX_IMAGE_BYTES } from '../../public/scripts/extensions/quick-image-gen/lib/security.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const sizes = ['512x768', '768x512', '640x640', '832x1216', '1216x832', '1024x1024',
     '1024x1536', '1536x1024', '1472x1472', '1088x1920', '1920x1088'];
@@ -115,6 +116,6 @@ export function decodeNovelAIOutput(value) {
         throw new Error('NovelAI ZIP response has no PNG image.');
     }
     const range = findEmbeddedPngRange(bytes);
-    if (!range) throw new Error('NovelAI response has no PNG image.');
+    if (!range) throw new Error(uiText('NovelAI response has no PNG image.'));
     return bytes.subarray(range.start, range.end);
 }

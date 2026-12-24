@@ -1,6 +1,7 @@
-import { translate } from "../../../i18n.js";
+import { getCurrentLocale, translate } from "../../../i18n.js";
 import { uiText } from "../../../ui-text.js";
-import { formatLocaleSlots } from "../../../localization-format.js";
+import { formatInterfaceCount, formatLocaleSlots } from "../../../localization-format.js";
+import { SCOPED_CAPTIONS, shownStyleName } from "../captions.js";
 import { prefersReducedUiMotion } from "../../../ui-motion.js";
 import { VARIATION_CONFIRM_ABOVE, VARIATION_LIMIT } from "./sandbox-plan.js";
 import {
@@ -106,7 +107,9 @@ export function createSandboxView(mount, api) {
 
     const options = (items, selected) => items
         .map(({ id, name }) => `<option value="${escapeHtml(id)}" ${id === selected ? "selected" : ""}>${escapeHtml(name)}</option>`).join("");
-    const providerName = id => api.listProviders().find(provider => provider.id === id)?.name || id || "";
+    // For display only: some services have a description instead of a name.
+    const shownProviders = () => api.listProviders().map(({ id, name }) => ({ id, name: name && translate(name) }));
+    const providerName = id => shownProviders().find(provider => provider.id === id)?.name || id || "";
     const thumbnail = entry => entry.thumbnail || entry.url;
 
     function groupOf(job, jobs) {
@@ -115,7 +118,7 @@ export function createSandboxView(mount, api) {
 
     function renderSummary(info) {
         const { width, height } = info.values;
-        const parts = [info.providerName, info.modelName, width && height ? `${width} × ${height}` : ""].filter(Boolean);
+        const parts = [providerName(info.provider), info.modelName, width && height ? `${width} × ${height}` : ""].filter(Boolean);
         const warnings = info.warnings.length ? `
             <div class="qig-sandbox-callout" role="note">
                 ${info.warnings.map(text => `<p>${escapeHtml(translate(text))}</p>`).join("")}
@@ -124,7 +127,7 @@ export function createSandboxView(mount, api) {
         paint("summary", `
             <div class="qig-sandbox-summary-line">
                 <span data-i18n-ignore>${escapeHtml(parts.join(" · "))}</span>
-                ${button("change", "fa-sliders", translate(uiText("Change")))}
+                ${button("change", "fa-sliders", SCOPED_CAPTIONS.change(translate))}
             </div>${warnings}`);
     }
 
@@ -173,7 +176,7 @@ export function createSandboxView(mount, api) {
             ["images", translate(uiText("Images")), images.length],
             ["variations", translate(uiText("Variations")), 0],
             ["queue", translate(uiText("Queue")), waiting],
-            ["recent", translate(uiText("Recent")), 0],
+            ["recent", SCOPED_CAPTIONS.recentTab(translate), 0],
         ];
         paint("tabs", tabs.map(([id, label, count]) => `<button type="button" role="tab" class="menu_button" id="qig-sandbox-tab-${id}" data-action="tab" data-value="${id}" aria-controls="qig-sandbox-panel" aria-selected="${draft.tab === id}" tabindex="${draft.tab === id ? 0 : -1}"><span>${label}</span>${count ? `<span class="qig-sandbox-count">${count}</span>` : ""}</button>`).join(""));
         region("panel").setAttribute("aria-labelledby", `qig-sandbox-tab-${draft.tab}`);
@@ -232,11 +235,11 @@ export function createSandboxView(mount, api) {
             </div>` : "";
         return `
             <p class="qig-sandbox-note">${translate(uiText("Changes here stay in the Sandbox."))}</p>
-            ${field(translate(uiText("Service")), `<select class="text_pole" data-override="provider" data-i18n-ignore>${options(api.listProviders(), info.provider)}</select>`,
+            ${field(translate(uiText("Service")), `<select class="text_pole" data-override="provider" data-i18n-ignore>${options(shownProviders(), info.provider)}</select>`,
         info.ignored.length ? fill(uiText("This service ignores: ${0}."), info.ignored.map(label => translate(label)).join(", ")) : "")}
             ${field(translate(uiText("Configuration")), `<select class="text_pole" data-configuration data-i18n-ignore>${options(configurations, draft.configurationId)}</select>`)}
             ${modelControl(info)}
-            ${field(translate(uiText("Style")), `<select class="text_pole" data-override="style">${options(api.listStyles(), values.style)}</select>`)}
+            ${field(translate(uiText("Style")), `<select class="text_pole" data-override="style">${options(api.listStyles().map(({ id, name }) => ({ id, name: shownStyleName(id, name, translate) })), values.style)}</select>`)}
             <div class="qig-sandbox-field" role="group" aria-label="${escapeHtml(translate(uiText("Size")))}" data-key="size">
                 <span>${translate(uiText("Size"))}</span>
                 <div class="qig-sandbox-chips">${aspects}</div>
@@ -294,14 +297,14 @@ export function createSandboxView(mount, api) {
     function variationSummary() {
         const { total, factors, invalid } = api.countVariations();
         if (invalid.length) return { total, blocked: true, text: fill(uiText("These values cannot be used: ${0}."), invalid.join(", ")) };
-        if (total > VARIATION_LIMIT) return { total, blocked: true, text: fill(uiText("That makes ${0} images. One run can draw ${1} at most."), total, VARIATION_LIMIT) };
+        if (total > VARIATION_LIMIT) return { total, blocked: true, text: formatInterfaceCount("sandbox_too_many", total, { translate, getCurrentLocale }, VARIATION_LIMIT) };
         if (total < 2) return { total, blocked: true, text: translate(uiText("Add at least two values to compare.")) };
-        return { total, blocked: false, text: fill(uiText("${0} images"), factors.length > 1 ? `${factors.join(" × ")} = ${total}` : total) };
+        return { total, blocked: false, text: formatInterfaceCount("sandbox_images", total, { translate, getCurrentLocale }, factors.length > 1 ? `${factors.join(" × ")} = ${total}` : total) };
     }
 
     function variationsPanel({ draft, busy }) {
         const kinds = [
-            { id: "none", name: translate(uiText("Nothing")) }, { id: "prompt", name: translate(uiText("Prompt")) },
+            { id: "none", name: SCOPED_CAPTIONS.varyNothing(translate) }, { id: "prompt", name: translate(uiText("Prompt")) },
             { id: "configuration", name: translate(uiText("Configuration")) }, { id: "steps", name: translate(uiText("Steps")) },
             { id: "cfgScale", name: translate(uiText("CFG")) }, { id: "sampler", name: translate(uiText("Sampler")) },
             { id: "seed", name: translate(uiText("Seed")) }, { id: "size", name: translate(uiText("Size")) },
@@ -318,7 +321,7 @@ export function createSandboxView(mount, api) {
     }
 
     const JOB_STATES = {
-        queued: () => translate(uiText("Waiting")), running: () => translate(uiText("Drawing")), done: () => translate(uiText("Done")),
+        queued: () => SCOPED_CAPTIONS.jobWaiting(translate), running: () => SCOPED_CAPTIONS.jobDrawing(translate), done: () => translate(uiText("Done")),
         failed: () => translate(uiText("Failed")), cancelled: () => translate(uiText("Stopped")),
     };
 
@@ -429,7 +432,7 @@ export function createSandboxView(mount, api) {
             const caption = [
                 providerName(metadata.provider || entry.provider),
                 metadata.width && metadata.height ? `${metadata.width} × ${metadata.height}` : "",
-                Number(metadata.seed) >= 0 ? fill(uiText("Seed ${0}"), metadata.seed) : "",
+                Number(metadata.seed) >= 0 ? formatLocaleSlots(SCOPED_CAPTIONS.seedNumber(translate), metadata.seed) : "",
                 source?.state === "done" && source.entries.length === 1 ? formatElapsed(source.endedAt - source.startedAt) : "",
                 label,
             ].filter(Boolean).join(" · ");
@@ -461,7 +464,7 @@ export function createSandboxView(mount, api) {
         const empty = !current && !state.busy && !note ? `<div class="qig-sandbox-empty" data-key="empty"><strong>${translate(uiText("Nothing drawn yet"))}</strong><p>${translate(uiText("Type what you want to see, then press Generate."))}</p></div>` : "";
         const strip = state.results.length > 1 || (state.busy && state.results.length) ? `
             <div class="qig-sandbox-filmstrip" role="group" aria-label="${escapeHtml(translate(uiText("Pictures from this session")))}" data-key="filmstrip">
-                ${state.results.map((result, index) => `<button type="button" class="qig-sandbox-thumb" data-key="result-${escapeHtml(result.entry.id || index)}" data-action="pick" data-value="${index}" aria-pressed="${result === current}" title="${escapeHtml(result.label || result.entry.prompt)}" aria-label="${escapeHtml(fill(uiText("Picture ${0}"), state.results.length - index))}" data-i18n-ignore><img src="${escapeHtml(thumbnail(result.entry))}" alt="" loading="lazy">${result.label ? `<span>${escapeHtml(result.label)}</span>` : ""}</button>`).join("")}
+                ${state.results.map((result, index) => `<button type="button" class="qig-sandbox-thumb" data-key="result-${escapeHtml(result.entry.id || index)}" data-action="pick" data-value="${index}" aria-pressed="${result === current}" title="${escapeHtml(result.label || result.entry.prompt)}" aria-label="${escapeHtml(formatLocaleSlots(SCOPED_CAPTIONS.pictureNumber(translate), state.results.length - index))}" data-i18n-ignore><img src="${escapeHtml(thumbnail(result.entry))}" alt="" loading="lazy">${result.label ? `<span>${escapeHtml(result.label)}</span>` : ""}</button>`).join("")}
             </div>` : "";
         paint("stage", `${progress}${note}${empty}${picture.replace("<div class=\"qig-sandbox-result\"", `${strip}<div class="qig-sandbox-result"`)}${current ? "" : strip}`);
         updateElapsed();
@@ -471,7 +474,7 @@ export function createSandboxView(mount, api) {
         const paused = state.paused ? `<div class="qig-sandbox-paused" data-key="paused"><span data-i18n-ignore>${escapeHtml(fill(uiText("Queue paused, ${0} waiting"), state.waiting))}</span>${button("resume", "fa-play", translate(uiText("Resume")))}</div>` : "";
         paint("bar", `${paused}<div class="qig-sandbox-pair" data-key="main">
             ${state.busy ? button("stop", "fa-stop", translate(uiText("Stop"))) : button("generate", "fa-paintbrush", translate(uiText("Generate")), { extra: "menu_button_primary" })}
-            ${button("queue", "fa-plus", translate(uiText("Queue")))}</div>`);
+            ${button("queue", "fa-plus", SCOPED_CAPTIONS.addToQueue(translate))}</div>`);
         const live = state.busy ? progressText(state) : "";
         paint("live", escapeHtml(live));
     }
@@ -524,7 +527,7 @@ export function createSandboxView(mount, api) {
         if (warning) return submitted(warning);
         message = "";
         const count = prompts?.length || 1;
-        api.toast.success(count > 1 ? fill(uiText("${0} prompts added to the queue."), count) : translate(uiText("Added to the queue.")), "Image Sandbox");
+        api.toast.success(count > 1 ? formatInterfaceCount("sandbox_prompts_added", count, { translate, getCurrentLocale }) : translate(uiText("Added to the queue.")), "Image Sandbox");
         render();
     }
 
@@ -536,7 +539,7 @@ export function createSandboxView(mount, api) {
             return;
         }
         if (total > VARIATION_CONFIRM_ABOVE
-            && !await api.confirm(fill(uiText("Draw ${0} images? Your image service may charge for each one."), total), { okButton: "Generate", finalText: true })) return;
+            && !await api.confirm(formatInterfaceCount("sandbox_draw_images", total, { translate, getCurrentLocale }), { okButton: "Generate", finalText: true })) return;
         if (!destroyed && !api.getState().busy) submitted(api.runVariations());
     }
 
@@ -567,7 +570,7 @@ export function createSandboxView(mount, api) {
         const images = [...files].filter(file => file.type.startsWith("image/"));
         if (!images.length) return;
         const left = await api.addImageFiles(images);
-        if (left) api.toast.warning(fill(uiText("${0} images did not fit. The Sandbox holds 16 at most."), left), "Image Sandbox");
+        if (left) api.toast.warning(formatInterfaceCount("sandbox_no_room", left, { translate, getCurrentLocale }), "Image Sandbox");
         api.updateDraft({ tab: "images" });
     }
 
@@ -578,14 +581,14 @@ export function createSandboxView(mount, api) {
     function openCompare(first) {
         const { results } = api.getState();
         const names = results.map((result, index) => ({
-            id: String(index), name: [fill(uiText("Picture ${0}"), results.length - index), result.label].filter(Boolean).join(" · "),
+            id: String(index), name: [formatLocaleSlots(SCOPED_CAPTIONS.pictureNumber(translate), results.length - index), result.label].filter(Boolean).join(" · "),
         }));
         const left = Math.max(0, results.findIndex(result => result.entry === first));
         const right = left + 1 < results.length ? left + 1 : left - 1;
         const picker = (side, label, selected) => field(label, `<select class="text_pole" data-side="${side}" data-i18n-ignore>${options(names, String(selected))}</select>`);
         api.createPopup("qig-sandbox-compare", translate(uiText("Compare")), `
             <div class="qig-sandbox-compare">
-                <div class="qig-sandbox-grid">${picker("left", translate(uiText("Left")), left)}${picker("right", translate(uiText("Right")), right)}</div>
+                <div class="qig-sandbox-grid">${picker("left", SCOPED_CAPTIONS.leftPicture(translate), left)}${picker("right", SCOPED_CAPTIONS.rightPicture(translate), right)}</div>
                 <div class="qig-sandbox-compare-view" data-i18n-ignore><img data-image="right" alt=""><img data-image="left" alt=""><span aria-hidden="true"></span></div>
                 <input type="range" min="0" max="100" value="50" aria-label="${escapeHtml(translate(uiText("Move the dividing line")))}">
             </div>`, popup => {
@@ -846,7 +849,7 @@ export function createSandboxView(mount, api) {
                 api.toast.warning(translate(uiText("That file has no prompts in it.")), "Image Sandbox");
                 return;
             }
-            if (!await api.confirm(fill(uiText("Add ${0} prompts to the queue? Your image service may charge for each picture."), prompts.length), { okButton: "Add", finalText: true })) return;
+            if (!await api.confirm(formatInterfaceCount("sandbox_add_prompts", prompts.length, { translate, getCurrentLocale }), { okButton: "Add", finalText: true })) return;
             enqueue(prompts);
             if (skipped) api.toast.warning(fill(uiText("Only the first ${0} prompts were added."), IMPORT_PROMPT_LIMIT), "Image Sandbox");
         } catch (error) {

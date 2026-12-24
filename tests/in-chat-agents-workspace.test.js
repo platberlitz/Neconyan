@@ -424,6 +424,7 @@ describe('agent workbench state', () => {
         const labels = [];
         const button = { toggleClass() {}, attr() {}, find: () => ({ text: value => labels.push(value) }) };
         const runtime = vm.createContext({
+            t: strings => strings.join(''),
             $: () => button,
             getGlobalSettings: () => settings,
             areAgentsGloballyEnabled: () => false,
@@ -459,6 +460,8 @@ test('manual runs expose failure, cancellation, and completion without leaking r
         getAgentGenerationCancelRevision: () => 0,
         lastManualRunFeedback: null,
         updateAgentOverview() {},
+        localizeMessage: text => String(text ?? ''),
+        shownError: error => String(error?.message ?? error),
     });
     const source = indexSource.match(/^async function runAgentWithFeedback\([\s\S]*?^}/m)[0];
     vm.runInContext([getFunction('getAgentWorkspaceIdentity'), getFunction('isCurrentAgentWorkspace'), source].join('\n'), runtime);

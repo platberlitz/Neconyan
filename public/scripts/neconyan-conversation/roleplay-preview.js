@@ -5,6 +5,7 @@ import { power_user } from '../power-user.js';
 import { getStreamingUpdateInterval } from '../mobile-streaming.js';
 import { applyRoleplayPreviewFrame } from './roleplay-preview-frames.js';
 import { StreamingThinkingIndicator } from '../streaming-thinking.js';
+import { translate } from '../i18n.js';
 
 const labels = {
     preparing: 'Preparing reply…', generating: 'Writing reply…', agents: 'Running Agents…',
@@ -212,7 +213,7 @@ export function observeRoleplayPreview(jobId, { account, isCurrent, onTerminal, 
         const messageId = replacement ? Number(replacement.dataset.roleplayReplacement) : messages.length;
         const finishDraw = () => {
             const status = node.querySelector('[data-roleplay-stage-status]') || node.querySelector('[role="status"]');
-            const label = labels[latest.stage] || labels.preparing;
+            const label = translate(labels[latest.stage] || labels.preparing);
             if (status.textContent !== label) status.textContent = label;
             const icon = node.querySelector('[data-roleplay-stage-icon]');
             icon.className = `neconyan-reply-status fa-solid ${stageIcons[latest.stage] || stageIcons.preparing}`;
@@ -250,7 +251,7 @@ export function observeRoleplayPreview(jobId, { account, isCurrent, onTerminal, 
                 node = messageElement[0];
                 node.id = 'neconyan-roleplay-preview';
                 node.style.flexShrink = '0';
-                node.setAttribute('aria-label', 'Reply in progress');
+                node.setAttribute('aria-label', translate('Reply in progress'));
                 const status = document.createElement('small');
                 status.className = 'sr-only';
                 status.setAttribute('role', 'status');

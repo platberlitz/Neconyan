@@ -37,6 +37,7 @@ import { buildSavedProxyImageContext } from './quick-image-gen-proxy.js';
 import { captureBoundQuickImageReferenceSources } from './quick-image-gen-reference.js';
 import { roleplayAccountBase, roleplayAccountStamp, roleplayHash } from '../roleplay-store.js';
 import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 // Matches the browser regex: flexible whitespace and the curly apostrophe iOS
 // keyboards produce, so "y’all" and "you  all" are broad addresses too.
@@ -158,7 +159,7 @@ export function buildAvailabilityAutoResponderText(settings, characterName, user
 }
 
 export function buildDelayedReplyNoticeText(speakerName, activity) {
-    return `${speakerName} is ${activity} right now. Replies may take a little longer.`;
+    return formatLocaleSlots(uiText('${0} is ${1} right now. Replies may take a little longer.'), speakerName, activity);
 }
 
 /** Chat name plus both card names, so mentions of either name find the participant. */

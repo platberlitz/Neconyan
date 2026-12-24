@@ -4,14 +4,36 @@
  * promotion asks which piece you want before anything is played.
  */
 import { h, clear } from '../../../notebooks/dom.js';
-import { t } from '../../../i18n.js';
+import { t, translate } from '../../../i18n.js';
 
 const FILES = 'abcdefgh';
 // The two Unicode chess sets are drawn differently by every font, so the sides read apart, and the
 // pal's pieces are tinted ginger on top of that.
 const WHITE_GLYPHS = { P: '♙', N: '♘', B: '♗', R: '♖', Q: '♕', K: '♔' };
 const BLACK_GLYPHS = { P: '♟', N: '♞', B: '♝', R: '♜', Q: '♛', K: '♚' };
-const PIECE_NAMES = { P: 'pawn', N: 'knight', B: 'bishop', R: 'rook', Q: 'queen', K: 'king' };
+// Spoken labels, one whole phrase per piece: owner and piece agree in most languages.
+const YOUR_PIECES = {
+    P: () => translate('your pawn', 'scoped.games.your_pawn'),
+    N: () => translate('your knight', 'scoped.games.your_knight'),
+    B: () => translate('your bishop', 'scoped.games.your_bishop'),
+    R: () => translate('your rook', 'scoped.games.your_rook'),
+    Q: () => translate('your queen', 'scoped.games.your_queen'),
+    K: () => translate('your king', 'scoped.games.your_king'),
+};
+const PAL_PIECES = {
+    P: () => translate('your pal\'s pawn', 'scoped.games.pal_pawn'),
+    N: () => translate('your pal\'s knight', 'scoped.games.pal_knight'),
+    B: () => translate('your pal\'s bishop', 'scoped.games.pal_bishop'),
+    R: () => translate('your pal\'s rook', 'scoped.games.pal_rook'),
+    Q: () => translate('your pal\'s queen', 'scoped.games.pal_queen'),
+    K: () => translate('your pal\'s king', 'scoped.games.pal_king'),
+};
+const PROMOTIONS = {
+    Q: () => translate('you queen', 'scoped.games.promote_queen'),
+    R: () => translate('you rook', 'scoped.games.promote_rook'),
+    B: () => translate('you bishop', 'scoped.games.promote_bishop'),
+    N: () => translate('you knight', 'scoped.games.promote_knight'),
+};
 
 function glyphFor(piece) {
     const shaped = piece?.[0] === 'w' ? WHITE_GLYPHS[piece[1]] : BLACK_GLYPHS[piece?.[1]];
@@ -45,16 +67,12 @@ export function createChessView({ onMove } = {}) {
     let cells = [];
     let cursor = null;
 
-    function sideName() {
-        return state?.you === 'b' ? 'your pal' : 'you';
-    }
-
     function pieceLabel(piece) {
         if (!piece) {
             return '';
         }
-        const owner = piece[0] === state?.you ? 'your' : 'your pal\'s';
-        return `${owner} ${PIECE_NAMES[piece[1]] || 'piece'}`;
+        const own = piece[0] === state?.you;
+        return (own ? YOUR_PIECES : PAL_PIECES)[piece[1]]?.() || (own ? 'your piece' : 'your pal\'s piece');
     }
 
     function tap(index) {
@@ -119,7 +137,7 @@ export function createChessView({ onMove } = {}) {
                 type: 'button',
                 class: 'neco-games-chess-promo',
                 dataset: { kind },
-                'aria-label': `${sideName()} ${PIECE_NAMES[upper] || 'piece'}`,
+                'aria-label': PROMOTIONS[upper]?.() || 'you piece',
                 onclick: () => choosePromotion(kind),
             }, h('span', { class: 'neco-games-chess-glyph', 'aria-hidden': 'true', text: glyphFor(`${state?.you || 'w'}${upper}`) })));
         }
@@ -204,7 +222,7 @@ export function createChessView({ onMove } = {}) {
                     side: piece ? (piece[0] === state.you ? 'you' : 'pal') : '',
                 },
                 tabindex: position === cursor ? '0' : '-1',
-                'aria-label': `${squareName(index)}, ${piece ? pieceLabel(piece) : 'empty'}`,
+                'aria-label': `${squareName(index)}, ${piece ? pieceLabel(piece) : translate('empty', 'scoped.games.square_empty')}`,
                 onclick: () => {
                     cursor = position;
                     tap(index);

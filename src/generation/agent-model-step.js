@@ -146,7 +146,7 @@ async function runSingleAgentModelStep(context, { base, account, name, identity,
             const messages = prefill.messages;
             // Neconyan: a marked trailing assistant message is a prefill; the server drops it when the model cannot accept one.
             if (prefill.active) markAssistantPrefill(messages[messages.length - 1]);
-            if (!Array.isArray(messages) || !messages.length || Buffer.byteLength(JSON.stringify(messages)) > 2 * 1024 * 1024) throw fail('The Agent request is empty or too large.');
+            if (!Array.isArray(messages) || !messages.length || Buffer.byteLength(JSON.stringify(messages)) > 2 * 1024 * 1024) throw fail(uiText('The Agent request is empty or too large.'));
             const limit = lock(() => getChatProfileContextLimit(context.directories, binding)) ?? fallbackContext;
             const counter = await getCounter(tokenizer);
             const tokens = messages.reduce((sum, message) => sum + counter.count(JSON.stringify(message)) + 4, 16);
@@ -175,7 +175,7 @@ async function runSingleAgentModelStep(context, { base, account, name, identity,
         if (response === undefined) {
             const dispatch = limit => {
                 context.signal.throwIfAborted();
-                if (unresolvedProviderStep(context.directories, context.job.id, { scope: context.providerScope, currentStep: reference?.step })) throw fail('An uncertain provider result cannot be repeated automatically.');
+                if (unresolvedProviderStep(context.directories, context.job.id, { scope: context.providerScope, currentStep: reference?.step })) throw fail(uiText('An uncertain provider result cannot be repeated automatically.'));
                 return generate({ context: base, jobContext: context, binding, modelOverride, messages: input.messages, stepNamespace: key,
                     maxTokens: limit, signal: context.signal, stream: false, userName: macros.names?.user ?? 'User',
                     characterName: macros.names?.char ?? 'Assistant', macroEnvironment: createMacroEnvironment(macros, {}, { readOnly: true }),

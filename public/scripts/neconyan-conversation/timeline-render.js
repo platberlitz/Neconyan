@@ -9,7 +9,7 @@ import {
     messageFormatting,
     name1,
 } from '../../script.js';
-import { t } from '../i18n.js';
+import { localizeMessage, t, translate } from '../i18n.js';
 import { isLowMemoryModeActive, subscribeLowMemoryState } from '../low-memory-mode.js';
 import { user_avatar } from '../personas.js';
 import { updateMessageTokenCounts } from '../message-token-counts.js';
@@ -255,9 +255,9 @@ function createConversationSelfieCommandActions(message) {
         button.dataset.sbConversationAction = 'generate-selfie-command';
         button.dataset.messageId = message.id;
         button.dataset.selfieIndex = String(index);
-        button.title = request.context ? `Generate selfie: ${request.context}` : 'Generate selfie with Quick Image Gen';
+        button.title = request.context ? t`Generate selfie: ${request.context}` : t`Generate selfie with Quick Image Gen`;
         button.setAttribute('aria-label', button.title);
-        button.innerHTML = '<i class="fa-solid fa-camera" aria-hidden="true"></i><span>Generate selfie</span>';
+        button.innerHTML = `<i class="fa-solid fa-camera" aria-hidden="true"></i><span>${escapeHtmlText(t`Generate selfie`)}</span>`;
         actions.appendChild(button);
     });
 
@@ -283,7 +283,7 @@ function createConversationReplyReferenceElement(reference, className) {
 
     const name = document.createElement('span');
     name.className = 'sb-conversation-reply-name';
-    name.textContent = reference?.name || 'Speaker';
+    name.textContent = reference?.name || t`Speaker`;
 
     const text = document.createElement('span');
     text.className = 'sb-conversation-reply-text';
@@ -353,6 +353,12 @@ export function clearConversationReplyTarget() {
     renderConversationComposerReplyPreview();
 }
 
+/** The sender name to show. A saved name shows as saved, except on the app's own status notice. */
+function getConversationMessageShownName(message) {
+    if (message.extra?.conversation_mode_notice) return translate('Status', 'scoped.conversation.notice_status');
+    return message.name || (message.role === 'user' ? name1 || translate('You', 'scoped.conversation.you') : getCurrentCharName());
+}
+
 function createConversationMessageElement(message, { avatar, groupId, settings, index, fingerprint }) {
     const item = document.createElement('article');
     item.className = 'sb-conversation-message';
@@ -374,7 +380,7 @@ function createConversationMessageElement(message, { avatar, groupId, settings, 
         avatarWrap.dataset.avatarType = message.role === 'user' ? 'persona' : 'avatar';
         avatarWrap.tabIndex = 0;
         avatarWrap.role = 'button';
-        avatarWrap.setAttribute('aria-label', `Show full picture for ${message.name || (message.role === 'user' ? name1 || 'You' : getCurrentCharName())}`);
+        avatarWrap.setAttribute('aria-label', t`Show full picture for ${getConversationMessageShownName(message)}`);
     }
     const image = document.createElement('img');
     image.alt = '';
@@ -403,7 +409,7 @@ function createConversationMessageElement(message, { avatar, groupId, settings, 
         sleeper.draggable = false;
         sleeper.setAttribute('role', 'button');
         sleeper.tabIndex = 0;
-        sleeper.title = 'Pet sleeping cat';
+        sleeper.title = t`Pet sleeping cat`;
         sleeper.setAttribute('aria-label', sleeper.title);
         bubble.appendChild(sleeper);
     }
@@ -412,7 +418,7 @@ function createConversationMessageElement(message, { avatar, groupId, settings, 
     meta.className = 'sb-conversation-message-meta';
     const name = document.createElement('span');
     name.className = 'sb-conversation-message-name';
-    name.textContent = message.name || (message.role === 'user' ? name1 || 'You' : getCurrentCharName());
+    name.textContent = getConversationMessageShownName(message);
     const time = document.createElement('time');
     time.className = 'sb-conversation-message-time';
     const sentAt = timestampToMoment(message.send_date);
@@ -441,22 +447,22 @@ function createConversationMessageElement(message, { avatar, groupId, settings, 
     const moreActions = document.createElement('button');
     moreActions.type = 'button';
     moreActions.className = 'sb-conversation-more-actions';
-    moreActions.innerHTML = '<i class="fa-solid fa-ellipsis" aria-hidden="true"></i><span>More actions</span>';
+    moreActions.innerHTML = `<i class="fa-solid fa-ellipsis" aria-hidden="true"></i><span>${escapeHtmlText(t`More actions`)}</span>`;
     moreActions.dataset.sbConversationAction = 'toggle-message-actions';
     moreActions.dataset.messageId = message.id;
-    moreActions.title = 'More actions';
-    moreActions.setAttribute('aria-label', 'More actions');
+    moreActions.title = t`More actions`;
+    moreActions.setAttribute('aria-label', moreActions.title);
     moreActions.setAttribute('aria-expanded', 'false');
     moreActions.setAttribute('aria-controls', actionBarId);
     if (settings.editable_messages) {
         const editButton = document.createElement('button');
         editButton.type = 'button';
         editButton.className = 'sb-conversation-message-action sb-conversation-message-edit fa-solid fa-pencil';
-        editButton.title = 'Edit Conversation message';
-        editButton.setAttribute('aria-label', 'Edit Conversation message');
+        editButton.title = t`Edit Conversation message`;
+        editButton.setAttribute('aria-label', editButton.title);
         editButton.dataset.sbConversationAction = 'edit-message';
         editButton.dataset.messageId = message.id;
-        editButton.innerHTML = '<span class="sb-conversation-action-label">Edit</span>';
+        editButton.innerHTML = `<span class="sb-conversation-action-label">${escapeHtmlText(t`Edit`)}</span>`;
         actionBar.appendChild(editButton);
     }
 
@@ -464,25 +470,25 @@ function createConversationMessageElement(message, { avatar, groupId, settings, 
         const polishButton = document.createElement('button');
         polishButton.type = 'button';
         polishButton.className = 'sb-conversation-message-action sb-conversation-message-polish fa-solid fa-wand-magic-sparkles';
-        polishButton.title = 'Rewrite reply with AI';
-        polishButton.setAttribute('aria-label', 'Rewrite reply with AI');
+        polishButton.title = t`Rewrite reply with AI`;
+        polishButton.setAttribute('aria-label', polishButton.title);
         polishButton.dataset.sbConversationAction = 'polish-character-message';
         polishButton.dataset.messageId = message.id;
-        polishButton.innerHTML = '<span class="sb-conversation-action-label">Rewrite reply with AI</span>';
+        polishButton.innerHTML = `<span class="sb-conversation-action-label">${escapeHtmlText(polishButton.title)}</span>`;
         actionBar.appendChild(polishButton);
     }
 
     const messageActions = [
-        { action: 'reply-message', icon: 'fa-reply', label: 'Reply' },
-        { action: 'copy-message', icon: 'fa-copy', label: 'Copy message' },
-        { action: 'toggle-message-pin', icon: 'fa-thumbtack', label: message.extra?.conversation_pinned ? 'Unpin message' : 'Pin message' },
-        { action: 'branch-from-message', icon: 'fa-code-branch', label: 'Branch from here' },
+        { action: 'reply-message', icon: 'fa-reply', label: t`Reply` },
+        { action: 'copy-message', icon: 'fa-copy', label: t`Copy message` },
+        { action: 'toggle-message-pin', icon: 'fa-thumbtack', label: message.extra?.conversation_pinned ? t`Unpin message` : t`Pin message` },
+        { action: 'branch-from-message', icon: 'fa-code-branch', label: t`Branch from here` },
     ];
     if (!['user', 'system'].includes(message.role || '')) {
-        messageActions.push({ action: 'speak-message', icon: 'fa-volume-high', label: 'Speak' });
-        messageActions.push({ action: 'regenerate-message', icon: 'fa-rotate-right', label: 'Regenerate message' });
+        messageActions.push({ action: 'speak-message', icon: 'fa-volume-high', label: t`Speak` });
+        messageActions.push({ action: 'regenerate-message', icon: 'fa-rotate-right', label: t`Regenerate message` });
     }
-    messageActions.push({ action: 'delete-message', icon: 'fa-trash-can', label: 'Delete message' });
+    messageActions.push({ action: 'delete-message', icon: 'fa-trash-can', label: t`Delete message` });
     for (const messageAction of messageActions) {
         const actionButton = document.createElement('button');
         actionButton.type = 'button';
@@ -509,7 +515,9 @@ function createConversationMessageElement(message, { avatar, groupId, settings, 
     const text = document.createElement('div');
     text.className = 'sb-conversation-message-text';
     if (message.mes) {
-        text.innerHTML = messageFormatting(message.mes, message.name, false, message.role === 'user', -1, strictReplySanitizerOverrides(), false);
+        // The delay notice is the app's own sentence: saved and sent to the model in English, shown translated.
+        const shownText = message.extra?.conversation_mode_notice ? localizeMessage(message.mes) : message.mes;
+        text.innerHTML = messageFormatting(shownText, message.name, false, message.role === 'user', -1, strictReplySanitizerOverrides(), false);
         stripForeignPortraitUrls(text);
         highlightConversationMentions(text, avatar);
     }
@@ -531,7 +539,7 @@ function createConversationMessageElement(message, { avatar, groupId, settings, 
         figure.className = 'sb-conversation-image-preview';
         const img = document.createElement('img');
         img.src = imageUrl;
-        img.alt = message.extra?.image_prompt || 'Generated image';
+        img.alt = message.extra?.image_prompt || t`Generated image`;
         img.loading = 'lazy';
         figure.appendChild(img);
         text.appendChild(figure);
@@ -582,7 +590,7 @@ function syncTimelineTransientNodes(timeline, participants, { avatar, groupId, b
     const several = participants.length > 2 && !participants.some(participant => participant.token_count !== undefined);
     if (followingLatest) {
         if (several) {
-            rows.push({ key: 'several', avatar: participants[0]?.avatar, name: 'Several people', role: 'partner', several: true });
+            rows.push({ key: 'several', avatar: participants[0]?.avatar, name: t`Several people`, role: 'partner', several: true });
         } else {
             participants.forEach(participant => {
                 const typingAvatar = participant?.avatar || avatar;
@@ -593,7 +601,7 @@ function syncTimelineTransientNodes(timeline, participants, { avatar, groupId, b
         if (conversationState.imageGenerationActive) {
             const participant = getPrimaryTypingParticipant(avatar, { branchId, groupId, personaId });
             const imageAvatar = participant?.avatar || avatar;
-            rows.push({ key: 'image', avatar: imageAvatar, name: 'Image generation',
+            rows.push({ key: 'image', avatar: imageAvatar, name: t`Image generation`,
                 role: participant && imageAvatar !== avatar ? 'partner' : 'character', image: true });
         }
     }
@@ -610,13 +618,13 @@ function syncTimelineTransientNodes(timeline, participants, { avatar, groupId, b
             item.dataset.sbTransientKey = row.key;
             item.innerHTML = `<div class="sb-conversation-message-avatar"><img alt="" decoding="async"></div>
                 <div class="sb-conversation-message-bubble"><div class="sb-conversation-message-meta"><span class="sb-conversation-message-name"></span>${row.image
-        ? '<button type="button" class="sb-conversation-stop-image" data-sb-conversation-action="stop-image-generation">Stop</button>' : ''}</div>
+        ? `<button type="button" class="sb-conversation-stop-image" data-sb-conversation-action="stop-image-generation">${escapeHtmlText(t`Stop`)}</button>` : ''}</div>
                 <div class="sb-conversation-message-text sb-conversation-typing-dots"><span></span><span></span><span></span></div></div>`;
             if (row.several) {
                 const text = item.querySelector('.sb-conversation-message-text');
                 text.className = 'sb-conversation-message-text';
                 text.style.cssText = 'font-style: italic; opacity: 0.8; display: flex; align-items: center; gap: 8px;';
-                text.innerHTML = '<span>Several people are typing</span><span class="sb-conversation-typing-dots"><span></span><span></span><span></span></span>';
+                text.innerHTML = `<span>${escapeHtmlText(t`Several people are typing`)}</span><span class="sb-conversation-typing-dots"><span></span><span></span><span></span></span>`;
             }
         }
         if (item.dataset.role !== row.role) item.dataset.role = row.role;
@@ -1345,7 +1353,9 @@ export function renderConversationTimeline() {
                 <div>
                     <strong>${unavailableGroup ? 'No Conversation members available' : 'Choose a DM to begin'}</strong>
                     <p>${unavailableGroup
-        ? `${escapeHtmlText(unavailableGroup.name || 'This group')} does not currently have any eligible Conversation members. Add or enable a member, then try again.`
+        ? escapeHtmlText(unavailableGroup.name
+            ? t`${unavailableGroup.name} does not currently have any eligible Conversation members. Add or enable a member, then try again.`
+            : t`This group does not currently have any eligible Conversation members. Add or enable a member, then try again.`)
         : 'Use the Pals rail plus button to start messaging a character without opening the character drawer.'}</p>
                 </div>
             </div>

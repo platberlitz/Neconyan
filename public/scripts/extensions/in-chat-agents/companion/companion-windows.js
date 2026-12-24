@@ -1,6 +1,7 @@
 import { chat, getCurrentChatId } from '../../../../script.js';
 import { translate } from '../../../i18n.js';
 import { formatLocaleSlots } from '../../../localization-format.js';
+import { shownError } from '../../../shown-error.js';
 import { escapeHtml } from '../../../utils.js';
 import {
     areAgentsGloballyEnabled,
@@ -465,7 +466,7 @@ export function buildCompanionWindowHtml({
     const safeName = escapeHtml(name);
     const sourceLabel = dice
         ? 'Roll here, then add the result to your message or send it to the story'
-        : entry?.preview ? 'Live reply' : entry ? `Message #${entry.messageIndex}` : 'No note in this chat yet';
+        : entry?.preview ? 'Live reply' : entry ? formatLocaleSlots(translate('Message #${0}', 'scoped.ica.window_message'), entry.messageIndex) : 'No note in this chat yet';
     const emptyMessage = entry || dice ? '' : EMPTY_WINDOW_NOTE_HTML;
     const noteContent = deferNote ? '' : (noteHtml || emptyMessage);
     const runDisabled = canRun ? '' : ' disabled';
@@ -474,9 +475,7 @@ export function buildCompanionWindowHtml({
     const pausedNote = !areAgentsGloballyEnabled() || !isAgentEnabledForCurrentScope(agent)
         ? '<p class="ica--cwin-paused">Runs are off for this companion. Its saved note stays here.</p>'
         : '';
-    const toggleWindowLabel = formatLocaleSlots(collapsed
-        ? translate('Expand ${0} window', 'scoped.ica.window_expand')
-        : translate('Collapse ${0} window', 'scoped.ica.window_collapse'), name);
+    const toggleWindowLabel = windowToggleLabel(collapsed, name);
 
     return `
         <section class="ica--cwin" data-agent-id="${escapeHtml(agent.id)}" data-collapsed="${collapsed}" data-front="${isFront}" role="region" aria-labelledby="${titleId}">
@@ -740,6 +739,12 @@ export function getCompanionWindowRenderKey({ noteKey = '', agent = null, noteHt
     ]);
 }
 
+function windowToggleLabel(collapsed, name) {
+    return formatLocaleSlots(collapsed
+        ? translate('Expand ${0} window', 'scoped.ica.window_expand')
+        : translate('Collapse ${0} window', 'scoped.ica.window_collapse'), name);
+}
+
 function syncWindowCollapsedState(section, collapsed, name) {
     if (!section) {
         return;
@@ -748,8 +753,8 @@ function syncWindowCollapsedState(section, collapsed, name) {
     const button = section.querySelector('[data-action="cwin-collapse"]');
     if (button) {
         button.setAttribute('aria-expanded', String(!collapsed));
-        button.title = collapsed ? 'Expand window' : 'Collapse window';
-        button.setAttribute('aria-label', `${collapsed ? 'Expand' : 'Collapse'} ${name} window`);
+        button.title = collapsed ? translate('Expand window') : translate('Collapse window');
+        button.setAttribute('aria-label', windowToggleLabel(collapsed, name));
         const icon = button.querySelector('i');
         icon?.classList.toggle('fa-chevron-down', collapsed);
         icon?.classList.toggle('fa-chevron-up', !collapsed);
@@ -1265,7 +1270,7 @@ function handleWindowClick(event) {
     runCompanionViewAction(control, () => performWindowAction(control.dataset.action, section, control, agentId))
         .catch(error => {
             console.error('[InChatAgents] Companion window action failed:', error);
-            globalThis.toastr?.error?.(error?.message || 'That action could not finish. Try again.');
+            globalThis.toastr?.error?.(error?.message ? shownError(error) : 'That action could not finish. Try again.');
         });
 }
 

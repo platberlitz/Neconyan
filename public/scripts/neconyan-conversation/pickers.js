@@ -5,6 +5,7 @@ import {
     getThumbnailUrlForViewport,
     name1,
 } from '../../script.js';
+import { t, translate } from '../i18n.js';
 import { user_avatar } from '../personas.js';
 import { power_user } from '../power-user.js';
 import { foldSearchText } from '../util/fuzzy-search.js';
@@ -519,7 +520,7 @@ export async function createAndOpenConversationGroup(memberAvatars, { sourceAvat
                 }
             }, 100);
         }
-        toastr.success(`Opened group Conversation for ${group.name || 'this group'}.`, '', CONVERSATION_SAFE_TOAST_OPTIONS);
+        toastr.success(t`Opened group Conversation for ${group.name || translate('this group', 'scoped.conversation.this_group')}.`, '', CONVERSATION_SAFE_TOAST_OPTIONS);
     }
 
     return opened;

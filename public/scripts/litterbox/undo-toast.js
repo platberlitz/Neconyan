@@ -1,4 +1,5 @@
-import { t } from '../i18n.js';
+import { getCurrentLocale, t, translate } from '../i18n.js';
+import { formatInterfaceCount } from '../localization-format.js';
 import { litterboxToast } from './toast.js';
 import { itemName } from './wording.js';
 
@@ -6,7 +7,7 @@ const UNDO_MS = 8000;
 
 /** 'Alice moved to the Litterbox.' with Undo and a way in. The restore code only loads when Undo is pressed. */
 export function showUndoToast(items) {
-    const message = items.length === 1 ? t`${itemName(items[0])} moved to the Litterbox.` : t`${items.length} items moved to the Litterbox.`;
+    const message = items.length === 1 ? t`${itemName(items[0])} moved to the Litterbox.` : formatInterfaceCount('litterbox_moved', items.length, { translate, getCurrentLocale });
     return litterboxToast(message, {
         timeOut: UNDO_MS,
         actions: [
@@ -22,7 +23,7 @@ async function undo(items) {
         let restored = 0;
         for (const item of items) if (await restoreRow(item, { quiet: items.length > 1 })) restored++;
         if (items.length > 1) {
-            if (restored === items.length) litterboxToast(t`${restored} items restored.`);
+            if (restored === items.length) litterboxToast(formatInterfaceCount('litterbox_restored', restored, { translate, getCurrentLocale }));
             else litterboxToast(t`${restored} of ${items.length} restored. The rest are still in the Litterbox.`, { type: 'warning' });
         }
     } catch (error) {

@@ -4,6 +4,7 @@ import { getNanoGptModelCapabilities } from '../../public/scripts/extensions/qui
 import { supportsPixaiContextImages } from '../../public/scripts/extensions/quick-image-gen/lib/pixai-editing.js';
 import { getKieReferenceLimit } from '../../public/scripts/extensions/quick-image-gen/lib/kie.js';
 import { proxyImageEndpoint } from './quick-image-gen-proxy-endpoint.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 /** Only routes that actually send source pixels may offer image editing. */
 export function supportsQuickImageEditing(settings) {
@@ -32,7 +33,7 @@ export function supportsQuickImageEditing(settings) {
 /** Per-request source selection never changes the owner's saved reference settings. */
 export function withQuickImageEdit(settings, reference) {
     if (reference === undefined) return settings;
-    if (!supportsQuickImageEditing(settings)) throw Object.assign(new Error('This Quick Image Gen provider or model does not support Scratchpad image editing. Choose a provider with image input.'), { status: 409, code: 'QIG_EDIT_UNSUPPORTED' });
+    if (!supportsQuickImageEditing(settings)) throw Object.assign(new Error(uiText('This Quick Image Gen provider or model does not support Scratchpad image editing. Choose a provider with image input.')), { status: 409, code: 'QIG_EDIT_UNSUPPORTED' });
     const fields = {
         gptimage: { __qigEditReference: reference },
         nanobanana: { nanobananaRefImages: [reference] },

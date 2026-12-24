@@ -253,6 +253,8 @@ describe('Agent progress toast', () => {
         expect(root.querySelector('.ica--progress-count').textContent).toBe('0/3');
 
         expect(chips(toast).map(chip => chip.dataset.status)).toEqual(['pending', 'pending', 'pending']);
+        // Each chip and its label hold an Agent's name, which the page's localiser must leave alone.
+        expect(chips(toast).map(chip => chip.getAttribute('data-i18n-ignore'))).toEqual(['', '', '']);
         expect(chips(toast).map(chip => chip.querySelector('.ica--progress-glyph').textContent)).toEqual(['·', '·', '·']);
         expect(getAgentProgressToast('post-gen:4')).toBe(toast);
     });

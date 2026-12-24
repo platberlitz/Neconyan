@@ -55,14 +55,14 @@ export function captureAgentRequest(base, account, source, { avatar, mode = 'run
         if (message.is_user && !['companions', 'repair-companions', 'companion-output'].includes(mode)) throw fail(uiText('This Agent action edits assistant messages only.'));
         if (mode === 'companion-output') {
             const note = getActiveCompanionResults(message)[companionId];
-            if (typeof companionId !== 'string' || !companionId || note?.status !== 'done' || !note.content?.trim()) throw fail('Select an existing finished companion note.');
+            if (typeof companionId !== 'string' || !companionId || note?.status !== 'done' || !note.content?.trim()) throw fail(uiText('Select an existing finished companion note.'));
         }
         const binding = connection ? captureGenerationBinding(base.directories, connection, acknowledgement) : null;
         return { ids, binding, mode };
     });
     const worldInfo = captureRoleplayWorldInfo(base, account, source, { avatar, maxContext: 8192, serverPrompt: true,
         trigger: 'continue', agentIds: selection.ids, agentContext: true, mediaPolicyVersion: 1, mediaBinding: selection.binding });
-    if (!worldInfo.agents) throw fail('The saved message has no Agent work or history to use.');
+    if (!worldInfo.agents) throw fail(uiText('The saved message has no Agent work or history to use.'));
     const saved = withRoleplayAccount(base, account, lease => assertRoleplaySourceLocked(lease, source));
     const records = saved.records.slice(0, source.message.index + 2);
     const request = { worldInfo, macros: savedRoleplayMacroSnapshot(worldInfo, records), binding: selection.binding,
@@ -115,7 +115,7 @@ export async function runAgentJob(context, { generate, host = roleplayNativeHost
                 extra.inChatAgentTransformRedo = [...redoList, entry].slice(-10);
             } else {
                 const entry = redoList.at(-1);
-                if (!entry || entry.beforeText !== text) throw fail('The saved redo does not match this message text.');
+                if (!entry || entry.beforeText !== text) throw fail(uiText('The saved redo does not match this message text.'));
                 text = entry.afterText;
                 redoList.pop();
                 extra.inChatAgentTransformRedo = redoList;
@@ -123,7 +123,7 @@ export async function runAgentJob(context, { generate, host = roleplayNativeHost
             extra.inChatAgentTransformHistory = Array.isArray(stored) ? stored : [];
         } else if (isManualThinkingRecovery) {
             const input = thinkingRecoveryInput(message, saved.records[source.message.index + 2]);
-            if (!input.eligible) throw fail('This message has no completed thinking-only reply to recover.');
+            if (!input.eligible) throw fail(uiText('This message has no completed thinking-only reply to recover.'));
             const recoveryGenerationType = input.continuation ? 'continue' : 'normal';
             const result = await runRoleplayThinkingRecovery(context, { ...options, manualAgentId: selected[0].id,
                 reasoning: input.reasoning, continuation: input.continuation, continuationPrefix: input.prefix,

@@ -242,9 +242,20 @@ img.expression.default {
 }
 
 #expressions_container .expression_tabs {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
     max-width: 420px;
     margin-bottom: 12px;
+}
+
+/* Equal widths while the words fit; a longer word gets the room it needs, and the row wraps when there is none left. */
+#expressions_container .expression_tabs,
+#expressions_container .expression_pair:has(> .expression_choice) {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+#expressions_container :is(.expression_tabs, .expression_pair) > .expression_choice {
+    flex: 1 1 0;
+    min-width: min-content;
 }
 
 #expressions_container .expression_choice,
@@ -1004,10 +1015,6 @@ img.expression.default {
     /* The picture column already uses 144px, so these stack at full width. */
     #expressions_container .expression_base .expression_pair {
         grid-template-columns: minmax(0, 1fr);
-    }
-
-    #expressions_container .expression_base .expression_choice_block .expression_pair {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     #expressions_container .expression_base .expression_choice {

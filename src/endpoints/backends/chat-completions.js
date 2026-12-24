@@ -104,6 +104,7 @@ import {
     validateVertexRegion,
 } from '../provider-url-validation.js';
 import { uiText } from '../../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../../public/scripts/localization-format.js';
 
 const API_OPENAI = 'https://api.openai.com/v1';
 const API_CLAUDE = 'https://api.anthropic.com/v1';
@@ -355,10 +356,10 @@ export function unsupportedReasoningMessage(support, effort) {
     const selected = labels[canonical] ?? 'This reasoning level';
     const aliasTarget = support.effortAliases?.[canonical];
     if (aliasTarget && labels[aliasTarget]) {
-        return `${selected} acts as ${labels[aliasTarget]} on this model. Choose ${choices} in Reasoning Effort, then try again.`;
+        return formatLocaleSlots(uiText('${0} acts as ${1} on this model. Choose ${2} in Reasoning Effort, then try again.'), selected, labels[aliasTarget], choices);
     }
     if (support.state === 'no-selector') {
-        return 'This model does not expose an effort setting. Remove the effort override or choose another model.';
+        return uiText('This model does not expose an effort setting. Remove the effort override or choose another model.');
     }
     if (support.forbiddenReason === 'gemini-family-limit' && support.forbidden && !choices) {
         return canonical === 'none' ? 'Reasoning cannot be turned off for this Gemini model. Choose another level.'
@@ -367,7 +368,7 @@ export function unsupportedReasoningMessage(support, effort) {
     if (support.state === 'unknown' && support.forbidden) {
         return 'Reasoning cannot be disabled for this model. Choose another model to turn it off.';
     }
-    return `${selected} is not available for this model. Choose ${choices} in Reasoning Effort, then try again.`;
+    return formatLocaleSlots(uiText('${0} is not available for this model. Choose ${1} in Reasoning Effort, then try again.'), selected, choices);
 }
 
 /**
@@ -384,7 +385,7 @@ export function getCustomSecretIdError(request) {
     if (secretIdExists(request.user.directories, SECRET_KEYS.CUSTOM, secretId)) {
         return '';
     }
-    return 'This endpoint profile points at an API key that no longer exists. Type the key again and press Connect to rebind it.';
+    return uiText('This endpoint profile points at an API key that no longer exists. Type the key again and press Connect to rebind it.');
 }
 
 /**
@@ -398,14 +399,14 @@ export async function describeCustomStatusFailure(response) {
     const looksLikeHtml = /text\/html/i.test(contentType) || /^\s*<(!doctype|html)/i.test(body);
     if (response.status === 401 || response.status === 403) {
         return looksLikeHtml
-            ? `The endpoint sent a login page (HTTP ${response.status}). The URL is behind a web login that an API key cannot pass.`
-            : `The endpoint rejected the API key (HTTP ${response.status}). Check the key saved for this profile.`;
+            ? formatLocaleSlots(uiText('The endpoint sent a login page (HTTP ${0}). The URL is behind a web login that an API key cannot pass.'), response.status)
+            : formatLocaleSlots(uiText('The endpoint rejected the API key (HTTP ${0}). Check the key saved for this profile.'), response.status);
     }
     if (response.status === 404) {
-        return 'The endpoint has no /models route at this URL (HTTP 404). Check that the URL ends with the API base, for example /v1.';
+        return uiText('The endpoint has no /models route at this URL (HTTP 404). Check that the URL ends with the API base, for example /v1.');
     }
     if (looksLikeHtml) {
-        return `The endpoint answered with a web page (HTTP ${response.status}) instead of a model list. Check the URL.`;
+        return formatLocaleSlots(uiText('The endpoint answered with a web page (HTTP ${0}) instead of a model list. Check the URL.'), response.status);
     }
     let detail = '';
     try {
@@ -414,7 +415,9 @@ export async function describeCustomStatusFailure(response) {
     } catch {
         detail = body.trim().slice(0, 200);
     }
-    return `The endpoint returned HTTP ${response.status}${detail ? `: ${detail}` : ''}.`;
+    return detail
+        ? formatLocaleSlots(uiText('The endpoint returned HTTP ${0}: ${1}.'), response.status, detail)
+        : formatLocaleSlots(uiText('The endpoint returned HTTP ${0}.'), response.status);
 }
 
 function getOpenAiCompatibleServerUrl(requestBody) {
@@ -507,7 +510,7 @@ function prepareCustomApiFormat(request) {
     if (format === CUSTOM_API_FORMATS.CHAT) return '';
     const staleSecretError = getCustomSecretIdError(request);
     if (staleSecretError) return staleSecretError;
-    if (!Array.isArray(body.messages)) return 'This API format needs a list of messages. Choose Chat Completions in API Format for plain text prompts.';
+    if (!Array.isArray(body.messages)) return uiText('This API format needs a list of messages. Choose Chat Completions in API Format for plain text prompts.');
     let baseUrl;
     try {
         baseUrl = getCustomApiBaseUrl(body.custom_url, format);
@@ -2167,7 +2170,7 @@ async function sendAzureOpenAIRequest(request, response) {
     if (!azure_base_url || !azure_deployment_name || !azure_api_version || !apiKey) {
         return response.status(400).send({
             error: {
-                message: 'Azure OpenAI configuration is incomplete. Please provide Base URL, Deployment Name, API Version, and API Key in the connection settings.',
+                message: uiText('Azure OpenAI configuration is incomplete. Please provide Base URL, Deployment Name, API Version, and API Key in the connection settings.'),
             },
         });
     }
@@ -2284,13 +2287,13 @@ async function sendCustomNativeStatus(request, statusResponse, { format, apiKey,
     };
     if (!response.ok) return fail(await describeCustomStatusFailure(response));
     const data = tryParse(await response.text());
-    if (!data) return fail('The endpoint answered with a web page instead of a model list. Check the URL and that no login wall sits in front of it.');
+    if (!data) return fail(uiText('The endpoint answered with a web page instead of a model list. Check the URL and that no login wall sits in front of it.'));
     const models = isGemini
         ? (Array.isArray(data.models) ? data.models : [])
             .filter(model => model?.name && (!model.supportedGenerationMethods || model.supportedGenerationMethods.includes('generateContent')))
             .map(model => ({ id: String(model.name).replace(/^models\//, '') }))
         : (Array.isArray(data.data) ? data.data : []).filter(model => model?.id);
-    if (!models.length) return fail('The endpoint returned no models in this API format. Check API Format and the URL.');
+    if (!models.length) return fail(uiText('The endpoint returned no models in this API format. Check API Format and the URL.'));
     console.info('Available models:', models.map(model => model.id));
     return statusResponse.send({ data: models });
 }
@@ -2419,7 +2422,7 @@ export async function handleChatCompletionsStatus(request, statusResponse) {
             apiUrl = API_COMETAPI;
             apiKey = readSecret(request.user.directories, SECRET_KEYS.COMETAPI, request.body.secret_id);
             headers = {};
-            throw new Error('This provider is temporarily disabled.');
+            throw new Error(uiText('This provider is temporarily disabled.'));
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.MOONSHOT) {
             apiUrl = parseHttpBaseUrl(request.body.reverse_proxy || API_MOONSHOT, 'Moonshot API URL').toString();
             apiKey = request.body.reverse_proxy ? request.body.proxy_password : readSecret(request.user.directories, SECRET_KEYS.MOONSHOT, request.body.secret_id);
@@ -2855,8 +2858,8 @@ export async function handleChatCompletionsStatus(request, statusResponse) {
             if (request.body?.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM) {
                 const timedOut = e?.name === 'TimeoutError' || e?.name === 'AbortError';
                 const message = timedOut
-                    ? `The endpoint did not answer within ${Math.round(CUSTOM_STATUS_TIMEOUT_MS / 1000)} seconds. Check the URL and that the server is reachable.`
-                    : `The endpoint could not be reached: ${e?.cause?.message || e?.message || 'unknown error'}.`;
+                    ? formatLocaleSlots(uiText('The endpoint did not answer within ${0} seconds. Check the URL and that the server is reachable.'), Math.round(CUSTOM_STATUS_TIMEOUT_MS / 1000))
+                    : formatLocaleSlots(uiText('The endpoint could not be reached: ${0}.'), e?.cause?.message || e?.message || 'unknown error');
                 return statusResponse.send({ error: true, bypass: true, data: [], message });
             }
             if (isProviderUrlValidationError(e)) {
@@ -3238,7 +3241,7 @@ function forwardResponsesApiStream(fetchResponse, expressResponse, request, onDi
                         break;
                     }
                     if (event.type === 'response.failed' || event.type === 'error') {
-                        const message = event.response?.error?.message || event.error?.message || event.message || 'The reply could not be completed.';
+                        const message = event.response?.error?.message || event.error?.message || event.message || uiText('The reply could not be completed.');
                         writeDelta({ error: { message } });
                         finishStream();
                         break;

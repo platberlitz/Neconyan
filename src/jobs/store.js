@@ -1133,8 +1133,8 @@ function hasSavedProviderResult(directories, job, step = job.recoveryStep) {
 const LEGACY_REPLY_UPGRADE = 'retainedReplyUpgrade';
 const RETAINED_REPLY_MIGRATION = 1;
 const LEGACY_ARTIFACT_MAX_BYTES = 16 * 1024 * 1024;
-const LEGACY_REPLY_MISSING = 'The finished reply from the previous version was kept in job history, but its saved model result is missing, so it was not sent again.';
-const LEGACY_REPLY_CONFLICT = 'Another step of this saved reply needs recovery, so the finished reply was kept in job history and was not written to the chat.';
+const LEGACY_REPLY_MISSING = uiText('The finished reply from the previous version was kept in job history, but its saved model result is missing, so it was not sent again.');
+const LEGACY_REPLY_CONFLICT = uiText('Another step of this saved reply needs recovery, so the finished reply was kept in job history and was not written to the chat.');
 const SAVED_PROVIDER_STEP = /^provider:[a-f0-9]{64}$/;
 const retryableDismissal = reason => reason === 'restart' || reason === 'expired';
 

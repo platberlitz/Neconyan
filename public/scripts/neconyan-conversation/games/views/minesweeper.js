@@ -63,16 +63,18 @@ export function createMinesweeperView({ onMove } = {}) {
         const row = Math.floor(index / state.cols) + 1;
         const col = (index % state.cols) + 1;
         if (state.flagged[index] && !state.revealed[index]) {
-            return `Row ${row}, column ${col}, flagged`;
+            return t`Row ${row}, column ${col}, flagged`;
         }
         if (!state.revealed[index]) {
-            return `Row ${row}, column ${col}, hidden`;
+            return t`Row ${row}, column ${col}, hidden`;
         }
         const value = state.grid[index];
         if (value === MINE) {
-            return `Row ${row}, column ${col}, mine`;
+            return t`Row ${row}, column ${col}, mine`;
         }
-        return `Row ${row}, column ${col}, ${value ? `${value} nearby` : 'empty'}`;
+        return value
+            ? t`Row ${row}, column ${col}, ${value} nearby`
+            : t`Row ${row}, column ${col}, empty`;
     }
 
     function paint({ focusCell = null } = {}) {

@@ -22,6 +22,9 @@ import { groupContextMembers } from '../../../group-member-context.js';
 import { eventSource, event_types } from '../../../events.js';
 import { getWorldInfoPrompt } from '../../../world-info.js';
 import { getStringHash } from '../../../utils.js';
+import { t } from '../../../i18n.js';
+import { formatLocaleSlots } from '../../../localization-format.js';
+import { uiText } from '../../../ui-text.js';
 import { runWhenScrollSettles } from '../../../chat-render-lifecycle/anchor.js';
 import { getConnectionProfileDisplayName } from '../profile-utils.js';
 import { runAgentActionOnServer } from '../server-agent-actions.js';
@@ -555,7 +558,7 @@ export function updateCompanionResult(message, agentId, update = {}) {
         return null;
     }
     if (Object.hasOwn(update, 'content') && (typeof update.content !== 'string' || update.content.length > MAX_COMPANION_RESULT_CHARS)) {
-        throw new Error('Keep the note within 65,536 characters before saving.');
+        throw new Error(uiText('Keep the note within 65,536 characters before saving.'));
     }
     const editsContent = Object.hasOwn(update, 'content') || Object.hasOwn(update, 'status');
     // A no-op update must not restamp the note: a new updatedAt changes the chat
@@ -3117,18 +3120,18 @@ async function runPlotCompassBeforeConversationInternal(agentId) {
 
     const promptMessages = await buildCompanionPromptMessages(agent, chat.length, 'normal');
     const label = String(agent.name ?? '').trim() || 'The companion';
-    if (!isCurrent()) throw new Error(`The chat changed before ${label} could run.`);
+    if (!isCurrent()) throw new Error(formatLocaleSlots(uiText('The chat changed before ${0} could run.'), label));
     const response = await requestPromptTransform(agent, promptMessages, getCompanionConfig(agent).maxTokens, {
         acceptOutput: output => !isCompanionRefusal(output), fallbackOnRefusal: true,
         isEmptyOutput: isEmptyCompanionOutput, cancelRevision, isCurrent,
     });
-    if (!isCurrent()) throw new Error(`The chat changed while ${label} was running.`);
+    if (!isCurrent()) throw new Error(formatLocaleSlots(uiText('The chat changed while ${0} was running.'), label));
     if (response.lengthLimited) throw new Error('The reply reached its output limit. Increase the limit and try again.');
     const content = capResultContent(response.output);
     if (isCompanionRefusal(content)) throw companionRefusalError();
-    if (!content) throw new Error(`${label} returned no output.`);
+    if (!content) throw new Error(formatLocaleSlots(uiText('${0} returned no output.'), label));
     const tokenUsage = await buildCompanionTokenUsage(promptMessages, content);
-    if (!isCurrent()) throw new Error(`The chat changed while ${label} was running.`);
+    if (!isCurrent()) throw new Error(formatLocaleSlots(uiText('The chat changed while ${0} was running.'), label));
     const holder = {};
     const result = setCompanionResult(holder, agent, { status: 'done', content, error: '', tokenUsage,
         profileId: response.profileId, profileLabel: getProfileLabel(agent, response.profileId),
@@ -3137,7 +3140,7 @@ async function runPlotCompassBeforeConversationInternal(agentId) {
     chat_metadata[PLOT_COMPASS_OPENING_NOTES_KEY] = { ...previousNotes, [agentId]: result };
     try {
         // The server needs this note before it builds the first reply's prompt.
-        if (!await getContext().saveChat({ deferBackup: false, throwOnError: true })) throw new Error('Chat was not saved');
+        if (!await getContext().saveChat({ deferBackup: false, throwOnError: true })) throw new Error(uiText('Chat was not saved'));
     } catch (error) {
         if (getCurrentChatId() === chatId && chat_metadata[PLOT_COMPASS_OPENING_NOTES_KEY]?.[agentId] === result) {
             if (previousNotes) chat_metadata[PLOT_COMPASS_OPENING_NOTES_KEY] = previousNotes;
@@ -3327,7 +3330,7 @@ export async function applyAgentPostPassesToCompanionResult(transformerAgentId, 
         const text = getCompanionResults(chat[messageIndex])[companionAgentId]?.content ?? '';
         const changed = text !== result.content;
         if (changed) await emitCompanionResultsUpdated(messageIndex, companionAgentId);
-        else toastr.info(`"${transformer.name}" made no changes to the companion note.`, 'In-Chat Agents');
+        else toastr.info(t`"${transformer.name}" made no changes to the companion note.`, 'In-Chat Agents');
         return { text, changed };
     }
 
@@ -3351,7 +3354,7 @@ export async function applyAgentPostPassesToCompanionResult(transformerAgentId, 
     }
 
     if (!passResult.changed) {
-        toastr.info(`"${transformer.name}" made no changes to the companion note.`, 'In-Chat Agents');
+        toastr.info(t`"${transformer.name}" made no changes to the companion note.`, 'In-Chat Agents');
         return passResult;
     }
 

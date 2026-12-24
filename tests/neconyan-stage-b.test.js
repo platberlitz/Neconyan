@@ -563,6 +563,7 @@ describe('Agent setup apply and recovery', () => {
                 buildConnectionProfileNameMap: () => new Map(), rememberAgentSetupSelection: async () => false,
                 syncToolAgentRegistrations: sync, populateProfileDropdown() {}, renderAgentList() {}, renderAgentSetupControls() {},
                 toastr: { error() {} }, escapeHtml: value => value,
+                shownError: error => String(error?.message ?? error), t: strings => strings.join(''),
             });
             vm.runInContext(action, context);
             await context.loadSelectedAgentSetup();

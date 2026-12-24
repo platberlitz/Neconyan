@@ -26,20 +26,20 @@ function buildGoals(agent, scope, identity, { available, editor, levelLabel }) {
     const goals = getPlotCompassGoals(agent.settings, identity, scope);
     const filled = PLOT_COMPASS_GOALS.filter(goal => goals[goal]).length;
     const fields = {
-        character: ['Character objectives', translate('What do the characters want?')],
-        shortTerm: ['Short-term objectives', translate('What should happen in the next few scenes?')],
-        longTerm: ['Long-term objectives', translate('Where is the story heading over time?')],
+        character: [translate('Character objectives'), translate('What do the characters want?')],
+        shortTerm: [translate('Short-term objectives'), translate('What should happen in the next few scenes?')],
+        longTerm: [translate('Long-term objectives'), translate('Where is the story heading over time?')],
     };
     const key = `${agent.id ?? ''}:${scope}`;
     const open = !editor && openGoals.get(key) === true;
     return `<details class="ica--plot-goals ica--trope-quick" data-role="plot-compass-goals" data-plot-scope="${scope}"${editor ? '' : ` data-plot-goals-key="${escapeHtml(key)}"`}${open ? ' open' : ''}>
-            <summary class="ica--trope-quick-toggle"><span class="ica--trope-quick-label"><span>More objectives</span> ${filled ? `<span class="ica--plot-goals-count" data-i18n-ignore>${filled}/${PLOT_COMPASS_GOALS.length}</span>` : '<span class="ica--plot-goals-hint">Optional</span>'}</span><i class="fa-solid fa-chevron-down ica--trope-quick-chevron" aria-hidden="true"></i></summary>
+            <summary class="ica--trope-quick-toggle"><span class="ica--trope-quick-label"><span>${escapeHtml(translate('More objectives'))}</span> ${filled ? `<span class="ica--plot-goals-count" data-i18n-ignore>${filled}/${PLOT_COMPASS_GOALS.length}</span>` : `<span class="ica--plot-goals-hint">${escapeHtml(translate('Optional'))}</span>`}</span><i class="fa-solid fa-chevron-down ica--trope-quick-chevron" aria-hidden="true"></i></summary>
             <div class="ica--trope-quick-body">${PLOT_COMPASS_GOALS.map(goal => {
         const [label, placeholder] = fields[goal];
         const value = escapeHtml(goals[goal]);
         return `
-                <label class="ica--plot-goal"><span>${label}</span>
-                    <textarea class="text_pole textarea_compact" rows="1" data-role="plot-compass-goal" data-plot-scope="${scope}" data-plot-goal="${goal}" data-plot-available="${available}" data-plot-saved-value="${value}" maxlength="${PLOT_COMPASS_OBJECTIVE_MAX_CHARS}" data-i18n-ignore placeholder="${escapeHtml(available ? placeholder : translate('Open a chat to set this objective'))}" aria-label="${escapeHtml(`${translate(label)}: ${translate(levelLabel)}`)}"${available ? '' : ' disabled'}>${value}</textarea>
+                <label class="ica--plot-goal"><span>${escapeHtml(label)}</span>
+                    <textarea class="text_pole textarea_compact" rows="1" data-role="plot-compass-goal" data-plot-scope="${scope}" data-plot-goal="${goal}" data-plot-available="${available}" data-plot-saved-value="${value}" maxlength="${PLOT_COMPASS_OBJECTIVE_MAX_CHARS}" data-i18n-ignore placeholder="${escapeHtml(available ? placeholder : translate('Open a chat to set this objective'))}" aria-label="${escapeHtml(`${label}: ${levelLabel}`)}"${available ? '' : ' disabled'}>${value}</textarea>
                 </label>`;
     }).join('')}
             </div>
@@ -52,7 +52,7 @@ export function buildPlotCompassControls(agent, { panel = false, editor = false,
         installPlotCompassDrafts();
     }
     const settings = agent.settings ?? {};
-    const labels = { global: 'Global', character: identity.groupId ? 'This group' : 'This character card', chat: 'This chat only' };
+    const labels = { global: translate('Global'), character: identity.groupId ? translate('This group') : translate('This character card'), chat: translate('This chat only') };
     const accessibleLabels = {
         global: [
             translate('Include Global objective', 'scoped.ica.plot_include_global'),
@@ -76,16 +76,16 @@ export function buildPlotCompassControls(agent, { panel = false, editor = false,
         const enabled = isPlotCompassObjectiveEnabled(settings, identity, scope);
         const [includeLabel, objectiveLabel] = accessibleLabels[scope];
         return `<div class="ica--plot-objective-layer">
-            <label class="checkbox_label"><input type="checkbox" data-role="plot-compass-enabled" data-plot-scope="${scope}" data-plot-saved-value="${enabled}" data-i18n-ignore aria-label="${escapeHtml(includeLabel)}"${enabled ? ' checked' : ''}${available ? '' : ' disabled'}><span>${labels[scope]}</span></label>
+            <label class="checkbox_label"><input type="checkbox" data-role="plot-compass-enabled" data-plot-scope="${scope}" data-plot-saved-value="${enabled}" data-i18n-ignore aria-label="${escapeHtml(includeLabel)}"${enabled ? ' checked' : ''}${available ? '' : ' disabled'}><span>${escapeHtml(labels[scope])}</span></label>
             <textarea class="text_pole textarea_compact" rows="1" data-role="plot-compass-objective" data-plot-scope="${scope}" data-plot-available="${available}" data-plot-saved-value="${objective}" maxlength="${PLOT_COMPASS_OBJECTIVE_MAX_CHARS}" data-i18n-ignore placeholder="${escapeHtml(available ? translate('Where should the story go?') : translate('Open a chat to set this objective'))}" aria-label="${escapeHtml(objectiveLabel)}"${available ? '' : ' disabled'}>${objective}</textarea>
             ${buildGoals(agent, scope, identity, { available, editor, levelLabel: labels[scope] })}
         </div>`;
     }).join('');
     return `
         <div class="ica--plot-objective-composer ${editor ? '' : panel ? 'ica--tpanel-plot-objective' : 'ica--companion-plot-objective'}" data-plot-identity="${escapeHtml(stampPlotCompassIdentity(identity))}">
-            <div class="ica--regex-note">Enabled objectives add together. Empty objectives do nothing. ${editor ? 'Save the agent to apply changes.' : 'Save and run to apply changes.'}</div>
+            <div class="ica--regex-note">${escapeHtml(editor ? translate('Enabled objectives add together. Empty objectives do nothing. Save the agent to apply changes.') : translate('Enabled objectives add together. Empty objectives do nothing. Save and run to apply changes.'))}</div>
             <div class="ica--plot-objective-list">${layers}</div>
-            ${editor ? '' : `<button type="button" class="menu_button menu_button_primary ica--plot-objective-save ${panel ? '' : 'ica--companion-control-action'}" data-action="${panel ? 'panel-plot-compass-save' : 'plot-compass-save'}" title="Save objectives and run Plot Compass"><i class="fa-solid fa-compass"></i><span>Save and run</span></button>`}
+            ${editor ? '' : `<button type="button" class="menu_button menu_button_primary ica--plot-objective-save ${panel ? '' : 'ica--companion-control-action'}" data-action="${panel ? 'panel-plot-compass-save' : 'plot-compass-save'}" title="${escapeHtml(translate('Save objectives and run Plot Compass'))}"><i class="fa-solid fa-compass"></i><span>${escapeHtml(translate('Save and run'))}</span></button>`}
         </div>`;
 }
 

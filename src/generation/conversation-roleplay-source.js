@@ -193,7 +193,7 @@ function readRoleplayGroup(directories, groupId) {
     const id = optionalIdentifier(groupId, 'source group');
     const filename = sanitize(`${id}.json`);
     if (!id || filename !== `${id}.json`) {
-        throw fail('The source Roleplay group could not be found.', 404, 'roleplay_group_not_found');
+        throw fail(uiText('The source Roleplay group could not be found.'), 404, 'roleplay_group_not_found');
     }
     const filePath = path.join(directories.groups, filename);
     let raw;
@@ -269,9 +269,9 @@ export function readConversationAsideEventSource(request, event) {
     const saved = readAsideSource(directories, locator, locator.group ? event.source.groupId : '');
     const messages = saved.records.slice(1);
     const source = messages[event.messageIndex];
-    if (!source) throw fail('The saved Roleplay message no longer exists.', 409, 'roleplay_message_out_of_range');
+    if (!source) throw fail(uiText('The saved Roleplay message no longer exists.'), 409, 'roleplay_message_out_of_range');
     if (getRoleplaySourceMessageRevision(source) !== event.messageRevision) {
-        throw fail('The saved Roleplay message changed after this aside was captured.', 409, 'roleplay_message_revision_mismatch');
+        throw fail(uiText('The saved Roleplay message changed after this aside was captured.'), 409, 'roleplay_message_revision_mismatch');
     }
     if (event.kind === 'mention' && !(source?.is_user === true || source?.role === 'user')) {
         throw fail('A mention aside requires a user-authored Roleplay message.', 409, 'roleplay_mention_not_user');
@@ -280,7 +280,7 @@ export function readConversationAsideEventSource(request, event) {
     if (!locator.group) return { locator, messages, metadata, instanceId: saved.instanceId, group: null, source };
     const group = saved.group ?? readRoleplayGroup(directories, event.source.groupId);
     if (getRoleplayGroupRevision(group) !== event.groupRevision) {
-        throw fail('The source Roleplay group changed after this aside was captured.', 409, 'roleplay_group_revision_mismatch');
+        throw fail(uiText('The source Roleplay group changed after this aside was captured.'), 409, 'roleplay_group_revision_mismatch');
     }
     return { locator, messages, metadata, instanceId: saved.instanceId, group, source };
 }
@@ -300,7 +300,7 @@ export function captureConversationRoleplaySource(request, submission, { charact
 
     const saved = readAsideSource(directories, locator, locator.group ? submission.source.groupId : '', accountLease);
     if (submission.instanceId !== undefined && submission.instanceId !== saved.instanceId) {
-        throw fail('The saved Roleplay chat was replaced after this aside was accepted.', 409, 'roleplay_chat_replaced');
+        throw fail(uiText('The saved Roleplay chat was replaced after this aside was accepted.'), 409, 'roleplay_chat_replaced');
     }
     const messages = saved.records.slice(1);
     if (submission.messageIndex >= messages.length) {

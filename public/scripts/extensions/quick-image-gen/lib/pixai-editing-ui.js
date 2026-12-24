@@ -20,24 +20,25 @@ import {
     fitPixaiEditImage,
 } from "./pixai-editing-canvas.js";
 import { uiText } from "../../../ui-text.js";
+import { SCOPED_CAPTIONS } from "../captions.js";
 
 // The PixAI editing dialog: redraw a whole picture, repaint a painted area, extend the canvas,
 // or apply one ready-made Toolbox edit. The dialog only builds the edit; the caller uploads the
 // pictures and spends the credits. The original picture is never changed.
 
 const SDEDIT_LABELS = Object.freeze({
-    original: "Keep the original",
-    following: "Follow the prompt a little",
-    moreFollowing: "Follow the prompt",
-    slightlyCreative: "A little creative",
-    creative: "Most creative",
+    original: uiText("Keep the original"),
+    following: uiText("Follow the prompt a little"),
+    moreFollowing: uiText("Follow the prompt"),
+    slightlyCreative: uiText("A little creative"),
+    creative: uiText("Most creative"),
 });
 
 const KINDS = Object.freeze([
     { kind: "redraw", label: "Redraw" },
-    { kind: "inpaint", label: "Repaint an area" },
-    { kind: "outpaint", label: "Extend picture" },
-    { kind: "toolbox", label: "Toolbox edit" },
+    { kind: "inpaint", label: uiText("Repaint an area") },
+    { kind: "outpaint", label: uiText("Extend picture") },
+    { kind: "toolbox", label: uiText("Toolbox edit") },
 ]);
 
 const DEFAULT_LOAD = Object.freeze({
@@ -187,6 +188,7 @@ export function openPixaiEditDialog({
     createPopup,
     hidePopup,
     load = DEFAULT_LOAD,
+    translate = text => text,
 }) {
     return new Promise((resolve) => {
         let settled = false;
@@ -201,7 +203,7 @@ export function openPixaiEditDialog({
         };
 
         const tabs = KINDS.filter((entry) => entry.kind !== "toolbox" || toolbox || PIXAI_TOOLBOX_TOOLS.length)
-            .map((entry, index) => `<button type="button" class="menu_button qig-pixai-edit-tab" data-kind="${entry.kind}" aria-pressed="${index === 0 ? "true" : "false"}">${escapeHtml(uiText(entry.label))}</button>`)
+            .map((entry, index) => `<button type="button" class="menu_button qig-pixai-edit-tab" data-kind="${entry.kind}" aria-pressed="${index === 0 ? "true" : "false"}">${escapeHtml(entry.kind === "redraw" ? SCOPED_CAPTIONS.redraw(translate) : uiText(entry.label))}</button>`)
             .join("");
 
         const html = `
@@ -217,8 +219,8 @@ export function openPixaiEditDialog({
             <div class="qig-pixai-edit-panel" data-panel="inpaint" hidden>
                 <div class="qig-pixai-edit-canvas-wrap"><canvas class="qig-pixai-edit-canvas qig-pixai-edit-paint" aria-label="${escapeHtml(uiText("Picture to edit"))}"></canvas></div>
                 <div class="qig-pixai-edit-controls">
-                    <button type="button" class="menu_button qig-pixai-edit-brush" data-erase="false" aria-pressed="true">${escapeHtml(uiText("Paint"))}</button>
-                    <button type="button" class="menu_button qig-pixai-edit-brush" data-erase="true" aria-pressed="false">${escapeHtml(uiText("Erase"))}</button>
+                    <button type="button" class="menu_button qig-pixai-edit-brush" data-erase="false" aria-pressed="true">${escapeHtml(SCOPED_CAPTIONS.paint(translate))}</button>
+                    <button type="button" class="menu_button qig-pixai-edit-brush" data-erase="true" aria-pressed="false">${escapeHtml(SCOPED_CAPTIONS.erase(translate))}</button>
                     <label class="qig-pixai-edit-label" for="qig-pixai-edit-brush-size">${escapeHtml(uiText("Brush size"))}</label>
                     <input id="qig-pixai-edit-brush-size" class="qig-pixai-edit-brush-size" type="range" min="4" max="200" step="2" value="48">
                     <button type="button" class="menu_button qig-pixai-edit-clear">${escapeHtml(uiText("Clear paint"))}</button>

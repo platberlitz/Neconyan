@@ -9,6 +9,8 @@ import { detectImageFormat } from '../../public/scripts/extensions/quick-image-g
 import { pixaiEditSources } from '../../public/scripts/extensions/quick-image-gen/lib/pixai-editing.js';
 import { MAX_IMAGE_BYTES, MAX_PROVIDER_RESPONSE_BYTES, normalizeImageSource,
     readResponseArrayBuffer } from '../../public/scripts/extensions/quick-image-gen/lib/security.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const invalid = message => Object.assign(new Error(message), { status: 409, code: 'QIG_INVALID_REFERENCE' });
 const recovery = message => Object.assign(new Error(message), { status: 409, code: 'QIG_RESULT_RECOVERY' });
@@ -135,7 +137,7 @@ export async function prepareQuickImageReference(context, { name, source, finger
                 return { bytes, evidence: { rawHash: expected.rawHash, physical: expected.physical } };
             }
             const file = readRoleplayFile(accountImage(context.directories, source), maxBytes);
-            if (!file) throw invalid('The saved account reference image is missing.');
+            if (!file) throw invalid(uiText('The saved account reference image is missing.'));
             return { bytes: file.bytes, evidence: { rawHash: file.rawHash, physical: file.physical } };
         }));
     } else if (/^data:/i.test(source)) {
@@ -148,13 +150,13 @@ export async function prepareQuickImageReference(context, { name, source, finger
             response = await fetchImpl(url, { signal: AbortSignal.any([context.signal, AbortSignal.timeout(30_000)]), redirect: 'error' });
         } catch (error) {
             if (context.signal.aborted) throw error;
-            throw invalid('The reference image could not be downloaded.');
+            throw invalid(uiText('The reference image could not be downloaded.'));
         }
-        if (!response.ok) throw invalid(`The reference image could not be downloaded (error ${response.status}). Check the URL and try again.`);
+        if (!response.ok) throw invalid(formatLocaleSlots(uiText('The reference image could not be downloaded (error ${0}). Check the URL and try again.'), response.status));
         bytes = Buffer.from(await readResponseArrayBuffer(response, maxBytes));
     }
     const format = detectImageFormat(bytes);
-    if (!format || !bytes.length || bytes.length > maxBytes) throw invalid('The reference image is unsupported or too large.');
+    if (!format || !bytes.length || bytes.length > maxBytes) throw invalid(uiText('The reference image is unsupported or too large.'));
     withAccount(() => {
         if (roleplayHash(readSettingsLocked()) !== fingerprint) throw invalid('The accepted reference settings changed.');
         const data = { sourceHash, fingerprint, ...(evidence ? { evidence } : {}) };

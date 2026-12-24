@@ -70,6 +70,7 @@ for (const phone of [false, true]) {
                 const getPrimaryTypingParticipant = () => null;
                 const getPositiveTokenCount = value => Math.max(0, Number(value) || 0);
                 ${source('message-token-counts.js', 'updateMessageTokenCounts')}
+                ${source('neconyan-conversation/render-utils.js', 'escapeHtmlText')}
                 ${source('neconyan-conversation/timeline-render.js', 'placeTimelineChildAfter', 'syncTimelineTransientNodes')}
                 window.run = () => {
                     const timeline = document.querySelector('#timeline');

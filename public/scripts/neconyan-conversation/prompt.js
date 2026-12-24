@@ -1,5 +1,6 @@
 import { browserPromptMediaContext, promptAttachmentHash, validatePromptImageCopies } from '../prompt-media-client.js';
 import { getCharacterChatName } from '../character-names.js';
+import { t } from '../i18n.js';
 import { composeConversationPromptMessages } from './prompt-messages.js';
 import { composeConversationSystemPrompt } from './prompt-system.js';
 import { user_avatar } from '../personas.js';
@@ -115,7 +116,7 @@ export function renderConversationAttachments(container, message) {
         } else {
             const img = document.createElement('img');
             img.src = url;
-            img.alt = title || 'Uploaded image';
+            img.alt = title || t`Uploaded image`;
             img.loading = 'lazy';
             figure.appendChild(img);
         }

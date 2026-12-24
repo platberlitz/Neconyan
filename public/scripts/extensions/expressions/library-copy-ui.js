@@ -1,6 +1,7 @@
 import { characters, saveSettingsDebounced } from '../../../script.js';
 import { extension_settings } from '../../extensions.js';
-import { t } from '../../i18n.js';
+import { getCurrentLocale, t, translate } from '../../i18n.js';
+import { formatInterfaceCount } from '../../localization-format.js';
 import { Popup, POPUP_TYPE } from '../../popup.js';
 import { shownError } from '../../shown-error.js';
 import { escapeHtml } from '../../utils.js';
@@ -28,9 +29,10 @@ export async function expressionFolderFor(kind, avatar, name) {
     return override?.path || defaultSpriteFolderName(characters.find(item => item.avatar === avatar)?.name ?? name, avatar);
 }
 
+const counted = (family, count, ...others) => formatInterfaceCount(family, count, { translate, getCurrentLocale }, ...others);
+
 function resultText(result, toLibrary) {
-    const place = toLibrary ? t`your Boxes & Kitties Library` : t`Character Expressions`;
-    const parts = [result.copied === 1 ? t`Copied 1 picture to ${place}.` : t`Copied ${result.copied} pictures to ${place}.`];
+    const parts = [counted(toLibrary ? 'expression_copied_library' : 'expression_copied_page', result.copied)];
     const same = result.kept + result.unchanged;
     if (same) parts.push(t`${same} already there and left alone.`);
     if (result.skipped.length) {
@@ -178,19 +180,15 @@ export async function openLibraryCopy({ direction, kind, avatar, name, folder, p
             }
             const state = !row.label ? 'none' : !exists(row) ? 'new' : replace ? 'replace' : 'kept';
             item.dataset.state = state;
-            badge.textContent = { none: t`Not copied`, new: t`New`, replace: t`Replaces a picture`, kept: t`Kept` }[state];
+            badge.textContent = { none: t`Not copied`, new: translate('New', 'scoped.expressions.copy_new'), replace: t`Replaces a picture`, kept: translate('Kept', 'scoped.expressions.copy_kept') }[state];
         }
         const now = plan();
         const lines = [];
         if (!rows.length) lines.push(t`There are no Library pictures to copy yet. Make some in the Boxes & Kitties Workshop first.`);
         else {
-            lines.push(now.total === 1 ? t`Copies 1 picture.` : t`Copies ${now.total} pictures.`);
-            if (now.kept) lines.push(now.kept === 1 ? t`Keeps 1 that is already there.` : t`Keeps ${now.kept} that are already there.`);
-            if (now.empty) {
-                lines.push(toLibrary
-                    ? now.empty === 1 ? t`1 face has no picture to copy.` : t`${now.empty} faces have no picture to copy.`
-                    : now.empty === 1 ? t`1 Library picture is not copied.` : t`${now.empty} Library pictures are not copied.`);
-            }
+            lines.push(counted('library_copies', now.total));
+            if (now.kept) lines.push(counted('library_keeps', now.kept));
+            if (now.empty) lines.push(counted(toLibrary ? 'library_faces_empty' : 'library_not_copied', now.empty));
         }
         const text = lines.join(' ');
         if (summary.textContent !== text) summary.textContent = text;
@@ -205,7 +203,7 @@ export async function openLibraryCopy({ direction, kind, avatar, name, folder, p
         }
         left.textContent = notes.join(' ');
         left.hidden = !notes.length;
-        submit.textContent = working ? t`Copying...` : now.total === 1 ? t`Copy 1 picture` : t`Copy ${now.total} pictures`;
+        submit.textContent = working ? t`Copying...` : counted('library_copy_button', now.total);
         submit.disabled = working || !now.total;
         cancel.disabled = replaceBox.input.disabled = similarBox.input.disabled = working;
     }
@@ -219,7 +217,7 @@ export async function openLibraryCopy({ direction, kind, avatar, name, folder, p
         if (working) return;
         const { chosen, replaced } = plan();
         if (replaced) {
-            const question = replaced === 1 ? t`Replace 1 picture of ${name}?` : t`Replace ${replaced} pictures of ${name}?`;
+            const question = counted('library_replace', replaced, name);
             const sure = await Popup.show.confirm(escapeHtml(question), t`The old pictures are deleted. This cannot be undone.`, { okButton: t`Replace`, cancelButton: t`Cancel` });
             if (!sure) return;
         }

@@ -8,6 +8,8 @@ let quick;
 beforeAll(async () => {
     await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
         getCurrentLocale: () => 'en',
+        localizeMessage: text => String(text ?? ''),
+        t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), ''),
         translate: (text, key = null) => translations[key || text] ?? text,
     }));
     await jest.unstable_mockModule('../public/scripts/utils.js', () => ({

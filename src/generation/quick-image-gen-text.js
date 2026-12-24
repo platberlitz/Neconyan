@@ -7,6 +7,7 @@ import { roleplayError, roleplayHash, withRoleplayAccount } from '../roleplay-st
 import { captureChatProfile, captureProfilePresetBinding, getChatProfileContextLimit } from './profiles.js';
 import { runChatProfile } from './service.js';
 import { imageSceneMessage } from './quick-image-gen-scene.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const fail = (message, code = 'QIG_TEXT_INVALID') => roleplayError(code, message, 409);
 const bounded = (value, max, fallback) => {
@@ -21,11 +22,11 @@ export function captureQuickImageTextSettings(directories, settings, mainBinding
     const override = settings.llmOverrideEnabled === true;
     let binding = mainBinding;
     if (override) {
-        if (!settings.llmOverrideProfileId) throw fail('Choose the saved separate image Text AI profile.');
+        if (!settings.llmOverrideProfileId) throw fail(uiText('Choose the saved separate image Text AI profile.'));
         binding = { kind: 'profile', ...captureChatProfile(directories, settings.llmOverrideProfileId) };
         binding = captureProfilePresetBinding(directories, binding, settings.llmOverridePreset || '');
     }
-    if (!binding?.fingerprint) throw fail('The image text AI needs a saved connection.', 'QIG_CLASSIFIER_BINDING');
+    if (!binding?.fingerprint) throw fail(uiText('The image text AI needs a saved connection.'), 'QIG_CLASSIFIER_BINDING');
     const role = settings.llmRequestRole ?? 'default';
     if (!['default', 'user', 'system'].includes(role)) throw fail('The image Text AI request role is invalid.');
     const depth = override ? bounded(settings.llmOverrideChatDepth, 1000, 0) : 0;
@@ -69,7 +70,7 @@ export async function runQuickImageTextStep(context, { base, account, effectId, 
         const { count } = await getCounter(snapshot.tokenizer);
         const available = withAccount(() => getChatProfileContextLimit(context.directories, textAI.binding)) ?? 8192;
         const maxTokens = Math.min(textAI.maxTokens, available - await count(JSON.stringify(messages)) - 64);
-        if (!Number.isSafeInteger(maxTokens) || maxTokens < 1) throw fail('The image Text AI request exceeds the saved connection context.');
+        if (!Number.isSafeInteger(maxTokens) || maxTokens < 1) throw fail(uiText('The image Text AI request exceeds the saved connection context.'));
         input = { identity, messages, maxTokens, prefill: resolvedPrefill, binding: textAI.binding };
         if (Buffer.byteLength(JSON.stringify(input)) > 2 * 1024 * 1024) throw fail('The saved image Text AI input is too large.');
         withAccount(lease => {
@@ -84,7 +85,7 @@ export async function runQuickImageTextStep(context, { base, account, effectId, 
         response = withAccount(() => readArtifact(context.directories, context.job.id, reference.step));
     }
     if (response === undefined) {
-        if (unresolvedProviderStep(context.directories, context.job.id)) throw fail('The previous image Text AI outcome is unknown; it cannot be repeated.', 'QIG_RESULT_RECOVERY');
+        if (unresolvedProviderStep(context.directories, context.job.id)) throw fail(uiText('The previous image Text AI outcome is unknown; it cannot be repeated.'), 'QIG_RESULT_RECOVERY');
         response = await generate({ context: base, jobContext: context, binding: input.binding, messages: input.messages,
             maxTokens: input.maxTokens, signal: context.signal, stream: false,
             userName: snapshot.macros.names.user, characterName: snapshot.macros.names.char,
@@ -98,7 +99,7 @@ export async function runQuickImageTextStep(context, { base, account, effectId, 
             }),
         });
     }
-    if (typeof response?.text !== 'string' || !response.text.trim() || Buffer.byteLength(response.text) > 256 * 1024) throw fail('The image Text AI returned no usable text.');
+    if (typeof response?.text !== 'string' || !response.text.trim() || Buffer.byteLength(response.text) > 256 * 1024) throw fail(uiText('The image Text AI returned no usable text.'));
     const result = { identity, text: response.text, prefill: input.prefill };
     withAccount(() => writeArtifact(context.directories, context.job.id, `${name}:result`, { ...result, hash: roleplayHash(result) }));
     return result;

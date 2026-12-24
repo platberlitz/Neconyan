@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, jest, test } from '@jest/globals';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
+import { uiText } from '../public/scripts/ui-text.js';
 
 const source = readFileSync(new URL('../public/scripts/extensions/expressions/index.js', import.meta.url), 'utf8');
 
@@ -11,7 +13,7 @@ function slice(name) {
 
 function setup(fetch) {
     const runtime = {
-        console: { debug() {}, log() {}, warn() {}, error() {} }, encodeURIComponent, fetch,
+        console: { debug() {}, log() {}, warn() {}, error() {} }, encodeURIComponent, fetch, formatLocaleSlots, uiText,
         managedPersonaAvatar: null, spriteListLoadRevision: 0, spriteCache: {}, failedSpriteFolders: new Set(),
         getManagedPersona: () => null, getChatGeneration: () => 1, getCurrentChatId: () => 'chat',
         getExpressionsList: async () => ['joy'], getExpressionFolderCharacter: () => null,

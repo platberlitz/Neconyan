@@ -939,12 +939,13 @@ export function recoverWaitingRoleplayWorkflow({ job, directories, owner }) {
     else if (children.some(child => ['failed', 'interrupted', 'conflict', 'cancelled'].includes(child.state))) {
         const child = children.find(child => ['failed', 'interrupted', 'conflict', 'cancelled'].includes(child.state));
         const reason = typeof child.error?.message === 'string' && child.error.message.trim()
-            ? child.error.message.trim().slice(0, 500) : 'A reply step stopped before it finished.';
+            ? child.error.message.trim().slice(0, 500) : uiText('A reply step stopped before it finished.');
         const uncertainty = child.recoverability === 'unknown-outcome'
-            ? ' The provider may still have processed this request, so it was not retried automatically.' : '';
+            ? uiText('The provider may still have processed this request, so it was not retried automatically.') : '';
         const code = child.error?.code === 'GENERATION_BLOCKED' || String(child.error?.code || '').startsWith('MEWMORY_WAIT_')
             ? child.error.code : 'ROLEPLAY_WORKFLOW_CHILD';
-        updateJob(directories, current.id, { state: 'interrupted', stage: 'child-needs-recovery', error: { code, message: reason + uncertainty,
+        updateJob(directories, current.id, { state: 'interrupted', stage: 'child-needs-recovery', error: { code, message: [reason, uncertainty].filter(Boolean).join(' '),
+            ...(uncertainty ? { messageParts: [reason, uncertainty] } : {}),
             ...(child.error?.reason === 'protected-file' ? { reason: child.error.reason } : {}),
             ...(child.error?.generationOutcome ? { generationOutcome: child.error.generationOutcome } : {}) } });
     }

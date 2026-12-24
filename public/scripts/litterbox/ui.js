@@ -1,6 +1,8 @@
-import { t, translate } from '../i18n.js';
+import { getCurrentLocale, t, translate } from '../i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
 import { button, clear, h, setButtonPressed } from '../notebooks/dom.js';
 import { Popup, POPUP_TYPE } from '../popup.js';
+import { shownError } from '../shown-error.js';
 import { listLitterbox, litterboxRequest } from './api.js';
 import { confirmLoss, lossText } from './dialogs.js';
 import { applyRestoreAnswer } from './links.js';
@@ -10,7 +12,7 @@ import { litterboxToast } from './toast.js';
 import { formatSize, groupRows, kindIcon, kindName, LITTERBOX_FILTERS, lossOf, rowDetails } from './wording.js';
 
 const SEARCH_FROM = 8;
-const itemCount = count => count === 1 ? t`1 item` : t`${count} items`;
+const counted = (family, count, ...others) => formatInterfaceCount(family, count, { translate, getCurrentLocale }, ...others);
 const nameOf = row => row.label || kindName(row.kind);
 
 export class LitterboxScreen {
@@ -146,11 +148,8 @@ export class LitterboxScreen {
     }
 
     #group(rows) {
-        const sameKind = rows.every(row => row.kind === rows[0].kind);
-        const filter = sameKind && LITTERBOX_FILTERS.find(([, , kinds]) => kinds.includes(rows[0].kind));
-        const what = filter ? `${rows.length} ${translate(filter[1]).toLocaleLowerCase()}` : itemCount(rows.length);
         return h('section', { class: 'nn-litterbox-group' },
-            h('div', { class: 'nn-litterbox-line' }, h('h4', { text: t`Deleted together: ${what}`, 'data-i18n-ignore': '' }),
+            h('div', { class: 'nn-litterbox-line' }, h('h4', { text: counted('litterbox_together', rows.length), 'data-i18n-ignore': '' }),
                 button(t`Restore all`, event => void this.#restoreAll(rows, event.currentTarget), { icon: 'fa-rotate-left' })),
             rows.map(row => this.#row(row)));
     }
@@ -158,11 +157,12 @@ export class LitterboxScreen {
     #row(row) {
         const unreadable = row.state === 'unreadable';
         const name = nameOf(row);
-        const restore = unreadable ? button(t`Download files`, () => void downloadRow(row), { icon: 'fa-download' })
-            : button(t`Restore`, event => void this.#restore(row, event.currentTarget), { icon: 'fa-rotate-left', className: 'notes-primary' });
-        restore.setAttribute('aria-label', unreadable ? t`Download the files of ${name}` : t`Restore ${name}`);
-        const remove = button(t`Delete now`, () => void this.#delete(row));
-        remove.setAttribute('aria-label', t`Delete ${name} now`);
+        // The spoken labels hold a name, so the localiser must not read them again. The visible words are translated here.
+        const restore = unreadable ? button(t`Download files`, () => void downloadRow(row), { icon: 'fa-download', userText: true })
+            : button(translate('Restore', 'scoped.litterbox.restore'), event => void this.#restore(row, event.currentTarget), { icon: 'fa-rotate-left', className: 'notes-primary', userText: true });
+        restore.setAttribute('aria-label', unreadable ? t`Download the files of ${name}` : formatLocaleSlots(translate('Restore ${0}', 'scoped.litterbox.restore_named'), name));
+        const remove = button(t`Delete now`, () => void this.#delete(row), { userText: true });
+        remove.setAttribute('aria-label', formatLocaleSlots(translate('Delete ${0} now', 'scoped.litterbox.delete_now_named'), name));
         return h('article', { class: 'nn-litterbox-row', dataset: { litterboxItem: row.id } },
             h('i', { class: `fa-solid ${kindIcon(row.kind)}`, 'aria-hidden': 'true' }),
             h('div', { class: 'nn-litterbox-text' },
@@ -199,7 +199,7 @@ export class LitterboxScreen {
         return this.#work(async () => {
             let restored = 0;
             for (const row of rows) if (await restoreRow(row, { quiet: true, findRow: id => this.#rows.find(other => other.id === id) })) restored++;
-            if (restored === rows.length) litterboxToast(t`${itemCount(restored)} restored.`);
+            if (restored === rows.length) litterboxToast(counted('litterbox_restored', restored));
             else litterboxToast(t`${restored} of ${rows.length} restored. The rest are still in the Litterbox.`, { type: 'warning' });
         }, trigger, t`Restoring...`);
     }
@@ -218,7 +218,7 @@ export class LitterboxScreen {
             } catch (error) {
                 if (error.code === 'LITTERBOX_ITEM_GONE') return;
                 console.error('[Litterbox] Delete failed', error);
-                litterboxToast(error.code ? error.message : t`Could not delete ${nameOf(row)}. Try again.`, { type: 'error' });
+                litterboxToast(error.code ? shownError(error) : t`Could not delete ${nameOf(row)}. Try again.`, { type: 'error' });
             }
         });
     }
@@ -229,14 +229,14 @@ export class LitterboxScreen {
         let everything;
         try { everything = this.#filter === 'all' ? this.#list : await listLitterbox(); } catch { return void this.reload(); }
         const sure = await confirmLoss({
-            title: t`Empty the Litterbox?`, text: t`${itemCount(everything.ids.length)} (${formatSize(everything.bytes)}) will be deleted for good. This cannot be undone.`, action: t`Empty Litterbox`,
+            title: t`Empty the Litterbox?`, text: counted('litterbox_empty', everything.ids.length, formatSize(everything.bytes)), action: t`Empty Litterbox`,
         });
         if (!sure) return;
         await this.#work(async () => {
             try {
                 const { kept } = await litterboxRequest('/empty', { ids: everything.ids });
                 window.dispatchEvent(new Event('neconyan:litterbox-purged'));
-                if (kept) litterboxToast(t`${itemCount(kept)} could not be deleted. Try again.`, { type: 'warning' });
+                if (kept) litterboxToast(counted('litterbox_not_deleted', kept), { type: 'warning' });
             } catch (error) {
                 console.error('[Litterbox] Emptying failed', error);
                 litterboxToast(t`The Litterbox could not be emptied. Try again.`, { type: 'error' });

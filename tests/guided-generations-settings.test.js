@@ -20,6 +20,7 @@ describe('Guided Generations settings migration', () => {
             extension_settings: extensionSettings,
             renderExtensionTemplateAsync: jest.fn(async () => ''),
         }));
+        await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: String.raw }));
         await jest.unstable_mockModule('../public/scripts/extensions/guided-generations/scripts/shared.js', () => ({
             extensionName: 'guided-generations',
             flushActiveGuides: jest.fn(async () => []),
