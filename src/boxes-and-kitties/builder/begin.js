@@ -17,6 +17,7 @@ import * as store from '../store/builds.js';
 import { createCastSelection, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { compileBuild, layoutCast } from './compile.js';
+import { kamigeReasons } from './kamige-reasons.js';
 import { BUILD_COUNTS } from './model.js';
 import { campaignBible, campaignOpeningDirection } from './notes.js';
 
@@ -25,6 +26,7 @@ export const PART_LABELS = Object.freeze({
     premise: 'the premise', core: 'the chapters', cast: 'the cast', places: 'the places', loot: 'the loot',
     calamities: 'the complications', finale: 'the finale', endings: 'the endings', facts: 'the facts',
     ally: 'the starting ally', encounters: 'the encounters', bestiary: 'the creatures', puzzles: 'the leads', world: 'the world',
+    brief: 'the brief', scenes: 'the scenes', talks: 'the lines', script: 'the script', testimonies: 'the testimonies', bonds: 'the bonds', routes: 'the routes', loops: 'the loops',
 });
 
 /** 'Mira', 'Mira and Hesketh', 'Mira, Hesketh and Ines': names exactly as written. */
@@ -70,17 +72,24 @@ function startingAllies(compiled, input) {
 export function playPlan(build) {
     const compiled = compileBuild(build);
     if (compiled.missing.includes('premise')) throw new StoreError(409, 'needs_premise', PREMISE_FIRST_MESSAGE);
+    const kamige = build.kind === 'kamige';
+    if (kamige && compiled.missing.length) {
+        throw new StoreError(409, 'build_unfinished', `This kamige still needs ${namesList(compiled.missing.map(part => PART_LABELS[part]))} before it can be played. Open it, write those parts, then press Play again.`);
+    }
+    if (kamige && compiled.errors.length && !build.sealed) {
+        throw new StoreError(409, 'build_invalid', kamigeReasons(compiled.errors.map(error => error.code)), { errors: compiled.errors.map(error => `${error.part}:${error.code}`).slice(0, 40) });
+    }
     if (!compiled.scenario || compiled.errors.length) {
         const parts = [...new Set(compiled.errors.map(error => PART_LABELS[error.part] ?? error.part))];
         throw new StoreError(409, 'build_invalid', `Some of this build needs another look before it can be played: ${namesList(parts)}. Open it, fix those parts, then press Play again.`, {
-            errors: compiled.errors.map(error => `${error.part}:${error.code}`).slice(0, 40),
+            errors: compiled.errors.map(error => (kamige ? error.part : `${error.part}:${error.code}`)).slice(0, 40),
         });
     }
     const input = compiled.ok ? compiled.input : pinnedInput(compiled.input, compiled.words, layoutCast(build));
     const opening = build.parts.opening.value.pinned?.text || null;
     const direction = campaignOpeningDirection(build.parts.opening.value.direction);
     const sealed = build.sealed === true;
-    const allies = sealed ? [] : startingAllies(compiled, input);
+    const allies = sealed || kamige ? [] : startingAllies(compiled, input);
     return {
         scenario: { ...compiled.scenario, spoilerSealed: sealed, ...(allies.length ? { startingAllies: allies } : {}) },
         world: compiled.ok ? compiled.world : null,

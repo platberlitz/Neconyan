@@ -199,11 +199,12 @@ export function markStale(build) {
  * parts from earlier groups, so the parts inside one group run together.
  * @param {string[]} parts the parts to write
  */
-export function stepOrder(parts) {
-    const wanted = PART_IDS.filter(part => parts.includes(part));
+export function stepOrder(parts, kind = 'campaign') {
+    const needs = dependenciesOf(kind);
+    const wanted = partIdsOf(kind).filter(part => parts.includes(part));
     const depth = new Map();
     const depthOf = part => {
-        if (!depth.has(part)) depth.set(part, PART_DEPENDENCIES[part].reduce((max, dep) => Math.max(max, depthOf(dep) + 1), 0));
+        if (!depth.has(part)) depth.set(part, needs[part].reduce((max, dep) => Math.max(max, depthOf(dep) + 1), 0));
         return depth.get(part);
     };
     const groups = [];

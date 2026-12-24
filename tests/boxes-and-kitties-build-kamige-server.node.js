@@ -1,0 +1,227 @@
+// Kamige builds through the real server (milestone V9): made, listed, changed, moved, played and deleted.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+import { compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
+import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
+import { newBuild } from '../src/boxes-and-kitties/builder/model.js';
+import { readBuildFile } from '../src/boxes-and-kitties/builder/transfer.js';
+import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
+import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { AT, ID } from './boxes-and-kitties-build-fixture.js';
+import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
+import { ok } from './boxes-and-kitties-kamige-server.js';
+import { openRun } from './boxes-and-kitties-kamige-stored.js';
+import { finish, requestId } from './boxes-and-kitties-kamige-tellings.js';
+
+const BAKERY = bundledKamige().entries['kneading-you'];
+const SECRET = 'noor-works-for-the-landlord';
+const fileOf = id => JSON.parse(fs.readFileSync(new URL(`../default/content/boxes-and-kitties/kamige/${id}.json`, import.meta.url), 'utf8'));
+
+const make = async (server, scenarioId, sealed = false) => (await ok(server, 'POST', '/builds', { kind: 'kamige', scenarioId, ...(sealed ? {} : { sealed }) })).build;
+const put = (server, { id, revision }, parts) => call(server, 'PUT', `/builds/${id}`, { revision, parts: Object.fromEntries(Object.entries(parts).map(([part, value]) => [part, { value }])) });
+const said = ({ data }) => data.message;
+const album = async (server, id) => (await ok(server, 'GET', '/kamige/album')).kamige.find(entry => entry.id === id);
+
+async function beginBuild(server, buildId) {
+    let { draft } = await ok(server, 'POST', '/drafts', { buildId });
+    if (!draft.worldReady) await ok(server, 'POST', `/drafts/${draft.id}/world`, { revision: draft.revision });
+    for (let tries = 0; tries < 200 && !draft.worldReady; tries++) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+        ({ draft } = await ok(server, 'GET', `/drafts/${draft.id}`));
+    }
+    const { scenario } = draft;
+    return (await ok(server, 'POST', `/drafts/${draft.id}/begin`, {
+        revision: draft.revision, character: { name: 'Pip', archetype: 'scout' }, accept: true, tier: scenario.recommendedTier, length: scenario.length,
+    })).campaignId;
+}
+
+/** Every text and name the parts hold, long enough not to turn up by chance. */
+const textsIn = value => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(textsIn) : []).filter(text => text.length > 9);
+
+describe('A kamige build on the server', () => {
+    it('is made as a kamige, listed apart from campaigns, and keeps its kind', async t => {
+        const server = await startServer(t);
+        const mine = (await ok(server, 'POST', '/builds', { kind: 'kamige', title: 'Mine' })).build;
+        const campaign = (await ok(server, 'POST', '/builds', { title: 'A campaign' })).build;
+        assert.deepEqual([mine.kind, campaign.kind], ['kamige', 'campaign']);
+        const listed = async query => (await ok(server, 'GET', `/builds${query}`)).builds.map(build => build.id);
+        assert.deepEqual([await listed('?kind=kamige'), await listed('?kind=campaign'), await listed('')], [[mine.id], [campaign.id], [campaign.id]]);
+        assert.equal((await call(server, 'POST', '/builds', { kind: 'novel' })).status, 400);
+        assert.equal((await call(server, 'GET', '/builds?kind=novel')).status, 400);
+        const copy = (await ok(server, 'POST', `/builds/${mine.id}/copy`, {})).build;
+        assert.equal(copy.kind, 'kamige');
+        assert.equal((await put(server, campaign, { scenes: { scenes: [], flags: [] } })).status, 400, 'a campaign has no scenes');
+    });
+
+    it('hides everything but the premise while it is sealed', async t => {
+        const server = await startServer(t);
+        const { id } = await make(server, 'twelve-for-supper', true);
+        const { parts, brief } = buildFromKamige(fileOf('twelve-for-supper'));
+        const shown = JSON.stringify([await ok(server, 'GET', `/builds/${id}`), await ok(server, 'GET', '/builds?kind=kamige')]);
+        const { title, pitch } = parts.premise.value;
+        const secret = [...textsIn({ ...parts, premise: null }).filter(text => text !== 'scenario'), ...brief.kamige.bonded].filter(text => !`${title} ${pitch}`.includes(text));
+        assert.ok(secret.length > 300);
+        assert.deepEqual(secret.filter(text => shown.includes(JSON.stringify(text).slice(1, -1))), []);
+    });
+
+    it('travels word for word, and takes nothing of its plays along', async t => {
+        const server = await startServer(t);
+        for (const scenarioId of ['kneading-you', 'twelve-for-supper']) {
+            const { id } = await make(server, scenarioId);
+            const played = scenarioId === 'kneading-you' ? await beginBuild(server, id) : null;
+            const file = await ok(server, 'GET', `/builds/${id}/export`);
+            for (const key of ['plays', 'versions', 'album', 'saves', 'compiled', 'revision', 'id']) assert.equal(key in file, false, key);
+            if (played) assert.equal(JSON.stringify(file).includes(played), false);
+            const { build: from } = await ok(server, 'GET', `/builds/${id}`);
+            const imported = await ok(server, 'POST', '/builds/import', file);
+            assert.deepEqual([imported.build.kind, imported.invalid, imported.build.plays.length], ['kamige', [], 0]);
+            assert.notEqual(imported.build.id, id);
+            const words = build => Object.fromEntries(Object.entries(build.parts).map(([part, record]) => [part, record.value]));
+            assert.deepEqual(words(imported.build), words(from));
+            assert.deepEqual(imported.build.brief, from.brief);
+        }
+    });
+
+    it('refuses what it cannot keep, says why, and stays as it was', async t => {
+        const server = await startServer(t);
+        const build = await make(server, 'twelve-for-supper');
+        const script = build.parts.script.value;
+        const deep = levels => (levels ? { all: [deep(levels - 1)] } : { route: 'own' });
+        const line = { tag: 'narrate', text: 'x'.repeat(600) };
+        const long = Object.fromEntries(Array.from({ length: 51 }, (_, index) => [`scene-${index}`, { lines: Array.from({ length: 40 }, () => line) }]));
+        for (const [parts, reason] of [
+            [{ script: { ...script, scenes: long } }, /1,200,000 characters/],
+            [{ endings: build.parts.endings.value.map(ending => ({ ...ending, when: deep(20) })) }, /nested too deeply/],
+            [{ scenes: { scenes: [{ id: 'Not An Id' }], flags: [] } }, /name the game cannot use/],
+            [{ talks: { supper: 'not a list' } }, /wrong kind/],
+            [{ bonds: { people: JSON.parse('{"__proto__":{"age":"30"}}') } }, /name the game cannot use/],
+        ]) {
+            const refused = await put(server, build, parts);
+            assert.equal(refused.status, 400, `${reason}`);
+            assert.match(said(refused), reason);
+        }
+        const after = (await ok(server, 'GET', `/builds/${build.id}`)).build;
+        assert.deepEqual([after.revision, after.parts], [build.revision, build.parts]);
+    });
+
+    it('is refused at Play with what to change, never with a crash', async t => {
+        const server = await startServer(t);
+        const cases = [
+            ['routes', () => ({ lock: {}, routes: [] }), /still needs .*[Rr]outes/],
+            ['endings', value => value.map((ending, index) => (index ? ending : { ...ending, id: 'early-bird' })), /'early-bird'.*starts with 'early-'/],
+            ['script', value => {
+                const [scene] = Object.keys(value.scenes);
+                value.scenes[scene].lines[0].recalls = 'bryony-scratches';
+                return value;
+            }, /may not have heard it/],
+            ['testimonies', value => {
+                value.testimonies[0].routes.costly.effects = [{ type: 'resolve', value: -3, source: 'nerve' }];
+                return value;
+            }, /costly way/],
+        ];
+        for (const [part, change, reason] of cases) {
+            const build = await make(server, 'twelve-for-supper');
+            const changed = await put(server, build, { [part]: change(structuredClone(build.parts[part].value)) });
+            assert.equal(changed.status, 200, `${part}: ${said(changed)}`);
+            const refused = await call(server, 'POST', '/drafts', { buildId: build.id });
+            assert.equal(refused.status, 409, part);
+            assert.match(said(refused), reason);
+        }
+        await ok(server, 'GET', '/overview?kind=kamige');
+        const writing = await call(server, 'POST', `/builds/${(await make(server, 'kneading-you')).id}/run`, { revision: 1, action: 'write' });
+        assert.deepEqual([writing.status, writing.data.error], [409, 'kamige_not_written']);
+    });
+
+    it('plays to an ending, keeps an Album of its own and is remembered in the next telling', async t => {
+        const server = await startServer(t);
+        const root = featureRoot(server.accountRoot);
+        const { id } = await make(server, 'kneading-you');
+        const first = await beginBuild(server, id);
+        finish(root, first, BAKERY, 'both-names-on-the-door');
+        const found = await album(server, id);
+        assert.deepEqual([found.title, found.total, found.endings.map(ending => ending.title)], ['Kneading You', 8, ['Both Names on the Door']]);
+        assert.deepEqual((await album(server, 'kneading-you')).endings, [], 'the bundled story has an Album of its own');
+        const next = await ok(server, 'POST', `/archive/${first}/restart`, { from: 'beginning', requestId: requestId(), confirm: true });
+        for (const run of [next.id, await beginBuild(server, id)]) {
+            const { carried } = openRun({ root }, run).state.kamige;
+            assert.deepEqual([carried.telling, carried.routes, carried.facts.includes(SECRET)], [2, ['toby'], true]);
+        }
+
+        const asked = await call(server, 'DELETE', `/builds/${id}`);
+        assert.deepEqual([asked.status, asked.data.error], [409, 'album_choice']);
+        assert.match(said(asked), /^Forget its Album too\? If you keep it, the endings you found stay in your Album\./);
+        await ok(server, 'GET', `/builds/${id}`);
+        await ok(server, 'DELETE', `/builds/${id}`, { album: 'keep' });
+        assert.equal((await call(server, 'GET', `/builds/${id}`)).status, 404);
+        const kept = await album(server, id);
+        assert.deepEqual([kept.title, kept.total, kept.endings.length], ['Kneading You', 8, 1]);
+        await ok(server, 'GET', `/campaigns/${next.id}`);
+        await ok(server, 'GET', `/archive/${first}`);
+    });
+
+    it('takes its Album with it when that is asked for, and asks nothing when there is none', async t => {
+        const server = await startServer(t);
+        const { id } = await make(server, 'kneading-you');
+        const run = await beginBuild(server, id);
+        finish(featureRoot(server.accountRoot), run, BAKERY, 'a-very-good-reference');
+        await ok(server, 'DELETE', `/builds/${id}`, { album: 'forget' });
+        assert.equal(await album(server, id), undefined);
+        await ok(server, 'GET', `/archive/${run}`);
+        await ok(server, 'DELETE', `/builds/${(await make(server, 'kneading-you')).id}`);
+    });
+});
+
+describe('An imported kamige file', () => {
+    const { build } = newBuild({ id: ID, seed: 'seed', at: AT, ...buildFromKamige(fileOf('twelve-for-supper')) });
+    const file = () => structuredClone({
+        schema: 'bk.build-file/2', kind: 'kamige', title: build.title, sealed: false, seed: build.seed, layout: build.origin.layout, brief: build.brief, interview: build.interview, setup: build.setup, cards: [],
+        parts: Object.fromEntries(Object.entries(build.parts).map(([part, { value, status, locked }]) => [part, { value, status, locked }])),
+    });
+    const GARBAGE = [null, 0, -1, 1e308, '', 'x', 'x'.repeat(5000), true, [], {}, [[[]]], { all: [] }, { when: 'x' }, ['constructor'], { constructor: 1 }];
+
+    it('is kept or refused with a reason, whatever has been done to it', () => {
+        // The same places and values each time, so a failure can be read again.
+        let seed = 7;
+        const next = max => {
+            seed = (seed * 1103515245 + 12345) % 2147483648;
+            return Math.floor(seed / 65536) % max;
+        };
+        const seen = { kept: 0, refused: 0 };
+        for (let n = 0; n < 150; n++) {
+            const changed = file();
+            let at = changed.parts;
+            const path = [];
+            for (let depth = 1 + next(12); depth > 0; depth--) {
+                const keys = Object.keys(at);
+                if (!keys.length) break;
+                const key = keys[next(keys.length)];
+                path.push(key);
+                if (depth === 1 || !at[key] || typeof at[key] !== 'object') {
+                    at[key] = GARBAGE[next(GARBAGE.length)];
+                    break;
+                }
+                at = at[key];
+            }
+            try {
+                const { init } = readBuildFile(changed);
+                const made = newBuild({ id: ID, seed: 'seed', at: AT, ...init });
+                compileBuild(made.build);
+                seen.kept++;
+            } catch (error) {
+                assert.ok(error.status >= 400 && error.status < 500 && error.message.length > 20, `${path.join('.')}: ${error.stack}`);
+                seen.refused++;
+            }
+        }
+        assert.ok(seen.kept > 10 && seen.refused > 10, JSON.stringify(seen));
+    });
+
+    it('is refused when it is nested without end', () => {
+        const changed = file();
+        let inner = {};
+        for (let n = 0; n < 5000; n++) inner = { all: [inner] };
+        changed.parts.endings.value[0].when = inner;
+        assert.throws(() => readBuildFile(changed), error => error.status === 400 && /nested too deeply/.test(error.message));
+    });
+});

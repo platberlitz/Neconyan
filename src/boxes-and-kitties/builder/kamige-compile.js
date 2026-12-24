@@ -75,6 +75,15 @@ export function kamigeWritten(build) {
     return { written, errors };
 }
 
+/**
+ * As much of the story as the Album needs, without compiling: which endings there are and
+ * what opens them. The Hall reads this, so it must stay cheap.
+ */
+export function kamigeOutline(build) {
+    const { endings, routes, systems } = kamigeWritten(build).written;
+    return { sealed: { endings, kamige: { systems, ...(routes ? { routes } : {}) } } };
+}
+
 /** A story file (bk.kamige-file) as what a new kamige build is made from. */
 export function buildFromKamige({ scenario, words, kamige }) {
     const { scripts, routes, endings } = kamige;

@@ -4,6 +4,7 @@
 // strict check, which keeps known fields only and caps every text.
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { LANTERN_BELOW_SCENARIO, LANTERN_BELOW_WORLD } from './content/the-lantern-below.js';
@@ -356,6 +357,12 @@ let kamige = null;
 export function bundledKamige() {
     kamige ??= loadBundledKamige();
     return kamige;
+}
+
+/** The story file of a bundled kamige as written, or null: what 'Build out' starts from. */
+export function readKamigeFile(id) {
+    if (!Object.hasOwn(bundledKamige().entries, id)) return null;
+    return JSON.parse(fs.readFileSync(path.join(KAMIGE_DIR, `${id}.json`), 'utf8'));
 }
 
 function startingAlliesFor(scenario) {

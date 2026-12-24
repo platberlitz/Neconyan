@@ -91,6 +91,7 @@ import { createJobRunner } from './jobs.js';
 import { chatroomTerms, copiedCast, namesList, openingLeavesOut, playChatroom, playPlan, playPlanFor, recordPlay } from './builder/begin.js';
 import { writeSampleOpening } from './builder/sample.js';
 import { keepCampaign, keepSurprise } from './builder/commands.js';
+import { kamigeOutline } from './builder/kamige-compile.js';
 import { campaignBible, campaignKeepsakes, campaignOpeningDirection } from './builder/notes.js';
 import { createBuildJobs } from './builder/jobs.js';
 import { createSheetJobs, personaFingerprint } from './sheet-jobs.js';
@@ -191,6 +192,7 @@ import {
     writeCampaignLook,
 } from './store/appearance.js';
 import { checkColourChangeList } from '../../public/scripts/boxes-and-kitties/shared/dialogue-colours.js';
+import { listBuilds, readBuild } from './store/builds.js';
 import { accountLockKey, campaignLockKey, withLock } from './store/lock.js';
 import {
     StoreError,
@@ -199,11 +201,13 @@ import {
     audioLibraryDir,
     campaignAsset,
     campaignDir,
+    carryPath,
     featureRoot,
     isCampaignId,
     kamigeLoadDir,
     loadIntentPath,
     newId,
+    readRecordPath,
     settingsPath,
     uiProfilePath,
     uiProfilesDir,
@@ -8257,13 +8261,24 @@ function rememberTellings(root, { dir, campaign, world, seed, state }, at) {
 function kamigeWorld(root, key) {
     try {
         const { world } = scenarioEntry(root, key);
-        return world?.sealed?.kamige ? world : null;
+        if (world?.sealed?.kamige) return world;
     } catch {
+        // Not one of the bundled ones: it may be a build.
+    }
+    try {
+        const build = isCampaignId(key) ? readBuild(root, key)?.build : null;
+        return build?.kind === 'kamige' ? kamigeOutline(build) : null;
+    } catch {
+        // A damaged build keeps its Album; only what the build itself says is missing.
         return null;
     }
 }
 
-const kamigeCards = root => bundledCards('kamige', resolveArtDataRoot(root));
+/** The kamige the Album shows: the bundled ones, and the player's own once they were played. */
+const kamigeCards = root => [
+    ...bundledCards('kamige', resolveArtDataRoot(root)),
+    ...listBuilds(root, { kind: 'kamige' }).filter(card => card.kind === 'kamige' && (fs.existsSync(carryPath(root, card.id)) || fs.existsSync(readRecordPath(root, card.id)))),
+];
 
 export async function kamigeAlbum(accountRoot) {
     const root = await ready(accountRoot);

@@ -8,12 +8,12 @@ const PARTS = Object.freeze({
 
 /** What a shape check refused, by the last word of its code. */
 const SHAPES = Object.freeze({
-    shape: 'holds something of the wrong kind. Take it out or write it again.',
-    id: 'has a name the game cannot use. Use small letters, numbers and hyphens, 64 at most.',
-    'too-many': 'holds more than the game can keep. Take some out.',
-    'too-long': 'has a text that is too long. Shorten it to 600 characters or fewer.',
-    'too-deep': 'has conditions nested too deeply. Make them simpler.',
-    name: 'has a field name the game cannot use. Rename it or take it out.',
+    shape: part => `Something in ${part} is of the wrong kind. Take it out or write it again.`,
+    id: part => `Something in ${part} has a name the game cannot use. Use small letters, numbers and hyphens, 64 at most.`,
+    'too-many': part => `There is more in ${part} than the game can keep. Take some out.`,
+    'too-long': part => `A text in ${part} is too long. Keep a line to 600 characters and the name of a meter to 12.`,
+    'too-deep': part => `A condition in ${part} is nested too deeply. Make it simpler.`,
+    name: part => `Something in ${part} has a field name the game cannot use. Rename it or take it out.`,
 });
 
 // Codes of checkKamige, authoredKamige and the script check, most particular first. `$1` is what the brackets caught.
@@ -32,7 +32,10 @@ const REASONS = [
     [/^ending\.(.+):not-one-route$/, 'endings', 'The ending \'$1\' does not belong to one route. Let its condition name exactly one.'],
     [/^ending\.(.+?):/, 'endings', 'The ending \'$1\' cannot be reached as it is written. Check its condition.'],
     [/^early-endings/, 'script', 'A story written ahead needs a title and at least one line for each way it can stop early: Health, Resolve, Doom and giving up.'],
-    [/^(?:testimony|deduction)\.(.+):.*cost/, 'testimonies', 'The costly way in \'$1\' asks for something the player may not have. Let it cost a meter, which can always be paid.'],
+    [/^testimony\.(.+?):costly-way:cost-not-always-payable/, 'testimonies', 'The costly way in \'$1\' asks for something the player may not have. Let it cost a meter, which can always be paid.'],
+    [/^testimony\.(.+?):no-costly-way$/, 'testimonies', '\'$1\' has no costly way, so a player without evidence could never leave it. Write one, and let it cost a meter.'],
+    [/^testimony\.(.+?):costly-way:/, 'testimonies', 'The costly way in \'$1\' has a price the game cannot take. Let it cost a meter.'],
+    [/^(?:testimony|deduction)\.(.+?):.*(?:fact|item|person)-unknown:(.+)$/, 'testimonies', '\'$1\' asks for \'$2\', which is nowhere in the story. Add it, or ask for something that is.'],
     [/^testimony\.(.+):decisive-off$/, 'testimonies', 'Decisive hearings are off, but \'$1\' is one. Turn them on in the Brief, or take the hearing out of the last scene.'],
     [/^testimony\.(.+):results$/, 'testimonies', '\'Press hard\' in \'$1\' needs its five results, one for each way a roll can go.'],
     [/^testimony\.(.+):needs-one-scene$/, 'testimonies', '\'$1\' needs exactly one scene that opens it. Name it in that scene.'],
@@ -47,6 +50,8 @@ const REASONS = [
     [/^bonded:count$/, 'brief', 'Choose two to five people to bond with. One is enough only when the story has a single route.'],
     [/^bonded\.(.+?):/, 'brief', '\'$1\' cannot be somebody to bond with. Choose a person who is in the cast, once.'],
     [/^(?:people|event)\.(.+?):/, 'bonds', 'Bonds has something about \'$1\' that the game cannot use. Check their likes, their stages and their heart events.'],
+    [/^line\.(.+?):speaker-absent/, 'talks', 'The line \'$1\' is said by somebody who is not in its scene. Add them to the scene, or give the line to somebody else.'],
+    [/^line\.(.+?):/, 'talks', 'The line \'$1\' cannot be said as it is written. Check its text, its condition and what it gives.'],
     [/^talks\.(.+):scene-unknown$/, 'talks', 'Lines are written for a scene \'$1\' that does not exist. Add the scene, or take the lines out.'],
     [/^talks?[.:]/, 'talks', 'One of the lines cannot be said where it stands. Check who says it and what it gives.'],
     [/^routes:too-many$/, 'routes', 'This length has no room for so many routes. Take one out, or choose a longer length.'],
@@ -60,19 +65,24 @@ const REASONS = [
     [/^(?:finale|places)\..*skill/, null, 'Every action in a kamige needs to name its skill. Choose one for each action.'],
 ];
 
+/** Codes of the shape checks begin with the part and end with one of those words. */
+const SHAPE_CODE = /^(?!routes:too-many$)(?:scenes|talks|script|testimonies|bonds|routes|loops|endings|facts|finale|places|brief)[.:](?:.*:)?(?:shape|id|too-many|too-deep|name|(?<!^script:)too-long)$/;
+
 const labelOf = part => PARTS[part] ?? null;
 
 /** {part, code, text} for one code. `part` is null when the code belongs to no single part. */
 export function kamigeReason(code) {
-    const text = String(code);
+    const whole = String(code);
+    // What a scene holds is named by itself: the hearing is wrong, not the scene around it.
+    const text = whole.replace(/^scene\.[^:]+:(?=(?:testimony|deduction|decision|line)\.)/, '');
+    const fault = SHAPE_CODE.test(text) ? SHAPES[text.slice(text.lastIndexOf(':') + 1)] : null;
+    if (fault) return { part: partIn(text), code: whole, text: fault(labelOf(partIn(text))) };
     for (const [pattern, part, sentence] of REASONS) {
         const match = pattern.exec(text);
-        if (match) return { part: part ?? partIn(text), code: text, text: sentence.replace(/\$(\d)/g, (_, n) => match[Number(n)] ?? '') };
+        if (match) return { part: part ?? partIn(text), code: whole, text: sentence.replace(/\$(\d)/g, (_, n) => match[Number(n)] ?? '') };
     }
     const part = partIn(text);
-    const fault = SHAPES[text.slice(text.lastIndexOf(':') + 1)];
-    if (fault) return { part, code: text, text: `${labelOf(part) ?? 'This build'} ${fault}` };
-    return { part, code: text, text: `${labelOf(part) ?? 'This build'} does not work as it is written. Check it, then try again.` };
+    return { part, code: whole, text: `${labelOf(part) ?? 'This build'} does not work as it is written. Check it, then try again.` };
 }
 
 function partIn(code) {

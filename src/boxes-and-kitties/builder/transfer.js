@@ -15,6 +15,7 @@ import { clone } from '../rules/canonical.js';
 import { promptLikeScore, sanitiseText } from '../prompts/sanitise.js';
 import { StoreError, isCustomStyleId } from '../store/paths.js';
 import { compileBuild } from './compile.js';
+import { kamigeReasons } from './kamige-reasons.js';
 import {
     BUILD_COUNTS,
     BUILD_KINDS,
@@ -22,8 +23,8 @@ import {
     BUILD_SCHEMA,
     CHATROOM_DEFAULT,
     CHATROOM_STYLES,
-    PART_IDS,
     isEmptyPartValue,
+    partIdsOf,
     sanitiseBuild,
 } from './model.js';
 import { ownerByName } from './notes.js';
@@ -62,8 +63,9 @@ function withoutConnections(value) {
 
 /** '<slug>.bk-build.json' from the build's title. */
 export function buildFileName(build) {
-    const title = String(build?.title || build?.parts?.premise?.value?.title || 'campaign build');
-    const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'campaign-build';
+    const kind = build?.kind === 'kamige' ? 'kamige' : 'campaign';
+    const title = String(build?.title || build?.parts?.premise?.value?.title || `${kind} build`);
+    const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || `${kind}-build`;
     return `${slug}${BUILD_FILE_SUFFIX}`;
 }
 
@@ -122,7 +124,7 @@ export function exportBuildFile(build, { cards = [], names = new Map(), promptCh
             })),
         },
         // Who wrote each part (a model's name) stays out; the words, status and lock travel.
-        parts: Object.fromEntries(PART_IDS.map(part => {
+        parts: Object.fromEntries(partIdsOf(build.kind).map(part => {
             const record = build.parts[part];
             const value = part === 'keepsakes' ? record.value.map(item => ({ ...item, owner: ownerByName(item.owner, names) })) : clone(record.value);
             return [part, { value, status: record.status, locked: record.locked, at: record.at, basis: record.basis }];
@@ -152,6 +154,19 @@ function fileError(status, code, message) {
     return new StoreError(status, code, message);
 }
 
+// No build this game writes comes near this; a deeper file is damaged or made to break the reader.
+const NESTING_MAX = 40;
+
+/** Whether a parsed file is nested deeper than any build. Walks level by level, so depth cannot exhaust it. */
+function tooDeep(raw) {
+    let level = [raw];
+    for (let depth = 0; level.length; depth++) {
+        if (depth > NESTING_MAX) return true;
+        level = level.flatMap(item => (item && typeof item === 'object' ? Object.values(item).filter(child => child && typeof child === 'object') : []));
+    }
+    return false;
+}
+
 /** Refuses what is not a build file this version reads; returns the file's version. */
 function checkSchema(raw) {
     if (!isObject(raw)) throw fileError(400, 'bad_build_file', 'That file is not a campaign build.');
@@ -159,7 +174,7 @@ function checkSchema(raw) {
     const match = /^([a-z.-]+)\/(\d+)$/.exec(String(raw.schema ?? ''));
     if (!match || match[1] !== BUILD_FILE_SCHEMA_NAME) throw fileError(400, 'bad_build_file', 'That file is not a campaign build.');
     if (Number(match[2]) > BUILD_FILE_MAJOR) {
-        throw fileError(409, 'build_file_newer', 'This campaign build was made by a newer version of Neconyan. Update Neconyan to import it.');
+        throw fileError(409, 'build_file_newer', `This ${raw.kind === 'kamige' ? 'kamige' : 'campaign'} build was made by a newer version of Neconyan. Update Neconyan to import it.`);
     }
     return Number(match[2]);
 }
@@ -208,6 +223,9 @@ export function readBuildFile(raw) {
     if (hasKind && !BUILD_KINDS.includes(raw.kind)) {
         throw fileError(400, 'bad_build_file', 'That file does not say whether it holds a campaign or a kamige, so it cannot be imported. Export the build again, then import the new file.');
     }
+    if (tooDeep(raw)) throw fileError(400, 'bad_build_file', 'That file is nested too deeply to be a build. Export the build again, then import the new file.');
+    const kind = hasKind ? raw.kind : 'campaign';
+    const partIds = partIdsOf(kind);
     const advisories = [];
     for (const key of Object.keys(raw)) if (!FILE_KEYS.includes(key) || (key === 'kind' && !hasKind)) advisories.push(`file.${key}:dropped`);
     const flagged = new Set();
@@ -215,7 +233,7 @@ export function readBuildFile(raw) {
     const parts = {};
     if (isObject(raw.parts)) {
         for (const [part, record] of Object.entries(raw.parts)) {
-            if (!PART_IDS.includes(part)) {
+            if (!partIds.includes(part)) {
                 advisories.push(`parts.${part}:dropped`);
                 continue;
             }
@@ -259,7 +277,7 @@ export function readBuildFile(raw) {
 
     const { build, advisories: cleaned, errors } = sanitiseBuild({
         schema: BUILD_SCHEMA,
-        kind: hasKind ? raw.kind : 'campaign',
+        kind,
         id: 'aaaaaaaaaaaaaaaaaaaa',
         revision: 1,
         title: words.title,
@@ -278,13 +296,13 @@ export function readBuildFile(raw) {
     if (errors.includes('brief:too_long')) {
         throw fileError(413, 'brief_too_long', `The brief in this file is longer than ${BUILD_LIMITS.brief.toLocaleString('en-GB')} characters, so it cannot be imported.`);
     }
-    if (errors.length) throw fileError(400, 'bad_build_file', 'That file holds something the game cannot keep.');
+    if (errors.length) throw fileError(400, 'bad_build_file', kind === 'kamige' ? `That file was not imported. ${kamigeReasons(errors)}` : 'That file holds something the game cannot keep.');
 
     // The world words are checked by the same rules as a generated world.
     const compiled = compileBuild(build);
-    for (const error of compiled.errors) if (PART_IDS.includes(error.part)) flagged.add(error.part);
-    const invalid = PART_IDS.filter(part => flagged.has(part) && !isEmptyPartValue(part, build.parts[part].value));
-    for (const part of PART_IDS) {
+    for (const error of compiled.errors) if (partIds.includes(error.part)) flagged.add(error.part);
+    const invalid = partIds.filter(part => flagged.has(part) && !isEmptyPartValue(part, build.parts[part].value));
+    for (const part of partIds) {
         const record = build.parts[part];
         if (record.status === 'empty') continue;
         record.by = { kind: 'import', label: '' };
