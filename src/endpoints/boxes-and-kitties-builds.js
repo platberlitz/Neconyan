@@ -301,7 +301,7 @@ router.post('/:id/run', route(async (request, response) => {
     const id = request.params.id;
     const submission = request.get('X-BK-Submission') ?? null;
     if (submission !== null && !SUBMISSION.test(submission)) throw new RequestError(400, 'bad_submission', 'That submission key is not valid.');
-    builds.assertModelWork(await featureRoot(request), id, body);
+    const kind = builds.assertModelWork(await featureRoot(request), id, body);
     const context = generationContext(request);
     const outcome = await generations.runGeneration({
         ...context,
@@ -314,7 +314,7 @@ router.post('/:id/run', route(async (request, response) => {
         },
         submission,
         request: { kind: 'build', id, body },
-        label: 'Boxes & Kitties: campaign build',
+        label: `Boxes & Kitties: ${kind} build`,
     }, () => bk.builds.start(context.root, id, body));
     if (outcome.replay) {
         response.status(202).json({ replay: true, generation: outcome.ticket });

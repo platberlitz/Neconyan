@@ -8,6 +8,7 @@ import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile
 import { KAMIGE_WORD_PARTS, kamigeSteps, mergeKamigeStep, slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
 import { kamigePolishModule } from '../src/boxes-and-kitties/modules/build-polish.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
+import { selectJobs } from '../src/jobs/store.js';
 import { PART_VALUES, call, moduleOf, readBuild, run, settled, startServer, ticket } from './boxes-and-kitties-build-run-fixture.js';
 
 const TOLD = buildFromKamige(JSON.parse(fs.readFileSync(new URL('../default/content/boxes-and-kitties/kamige/twelve-for-supper.json', import.meta.url), 'utf8'))).parts;
@@ -38,7 +39,7 @@ function replyTo(slots) {
 }
 
 /** A server whose connection can write every part of the build it is shown. */
-async function begun(t, kamige) {
+async function begun(t, kamige, length = 'short') {
     const server = await startServer(t);
     const made = await call(server, 'POST', '/builds', {
         kind: 'kamige', title: 'Supper', brief: { text: 'A supper for twelve in a house nobody leaves.', genres: ['gothic-horror'], mode: 'auto', kamige },
@@ -47,7 +48,7 @@ async function begun(t, kamige) {
     const { id } = made.data.build;
     const answer = async request => {
         const part = partOf(request);
-        const value = KAMIGE_WORD_PARTS.includes(part) ? replyTo(slotsFor(part, contextOf(await readBuild(server, id)), stepOf(request))) : valueOf(part);
+        const value = KAMIGE_WORD_PARTS.includes(part) ? replyTo(slotsFor(part, contextOf(await readBuild(server, id)), stepOf(request))) : part === 'premise' ? { ...valueOf(part), length } : valueOf(part);
         return { text: JSON.stringify({ value, coverage: `Wrote the ${part}.`, questions: [], characterChecks: [] }), model: 'mock' };
     };
     for (const part of new Set([...KAMIGE_WORD_PARTS, ...Object.keys(PART_VALUES)])) server.model.answers.set(`build-${part}`, answer);
@@ -73,6 +74,20 @@ describe('Writing a kamige', () => {
                 assert.equal(begins.status, 201, JSON.stringify(begins.data).slice(0, 1500));
             });
         }
+    }
+});
+
+describe('The longest kamige', () => {
+    for (const script of ['live', 'ahead']) {
+        it(`drafts an epic mystery and romance, ${script}, to a game that can begin`, async t => {
+            const { server, id } = await begun(t, { focus: 'both', script }, 'epic');
+            const done = await write(server, id);
+            assert.equal(done.status, 'completed', JSON.stringify(done).slice(0, 1500));
+            t.diagnostic(`${server.model.requests.length} steps`);
+            assert.deepEqual(selectJobs(server.directories, () => true).map(job => job.label), ['Boxes & Kitties: kamige build']);
+            const begins = await call(server, 'POST', '/drafts', { buildId: id });
+            assert.equal(begins.status, 201, JSON.stringify(begins.data).slice(0, 1500));
+        });
     }
 });
 

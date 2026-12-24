@@ -515,6 +515,7 @@ function isKamige(root, id) {
 export function assertModelWork(root, id, { action, parts = null }) {
     const kamige = isKamige(root, id);
     if (!kamige && parts?.some(part => !PART_IDS.includes(part))) throw new StoreError(400, 'bad_part', 'A campaign does not have that part.');
+    return kamige ? 'kamige' : 'campaign';
 }
 
 export function listVersions(root, id) {
