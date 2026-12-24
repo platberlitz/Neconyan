@@ -259,14 +259,15 @@ export const CASES = {
     /** A scene written ahead keeps to the people present and to the facts so far. Reads the build of a whole run. */
     async script(live, { from }) {
         const { build } = JSON.parse(fs.readFileSync(from, 'utf8'));
-        const { asked, faults } = await judged(live, build, 'script', 'script');
+        const { faults } = await judged(live, build, 'script', 'script');
         const scenes = build.parts.scenes.value.scenes;
-        const strangers = scenes.flatMap(scene => (build.parts.script.value.scenes[scene.id]?.lines ?? [])
-            .filter(line => line.speaker && !scene.present.includes(line.speaker)).map(line => `${scene.id}: ${line.speaker}`));
-        return [
-            { name: 'the facts so far', passed: asked > 0 && !faults.length, asked, faults },
-            { name: 'the people present', passed: !strangers.length, faults: strangers },
-        ];
+        const strangers = scene => (build.parts.script.value.scenes[scene.id]?.lines ?? [])
+            .filter(line => line.speaker && !scene.present.includes(line.speaker)).map(line => `${line.speaker} is not there`);
+        const about = scene => faults.filter(fault => fault.issue.startsWith(`${scene.title}: `) || fault.issue.startsWith('no answer')).map(fault => fault.issue);
+        return scenes.map(scene => {
+            const wrong = [...build.parts.script.value.scenes[scene.id]?.lines?.length ? [] : ['no script'], ...strangers(scene), ...about(scene)];
+            return { name: scene.id, passed: !wrong.length, faults: wrong };
+        });
     },
 
     /** The narrator gives each stage word the warmth it allows, and no more. */

@@ -354,7 +354,7 @@ const WORDS = {
         },
     },
     script: {
-        job: 'Write these scenes in full, line by line, as the player will read them. Narration is neutral and never speaks for the player. People say only what they can know at this point of the story. What an answer or a talk leads to is written once for each of them.',
+        job: 'Write these scenes in full, line by line, as the player will read them. Narration is neutral and never speaks for the player. People say only what they can know at this point of the story. What an answer or a talk leads to is written once for each of them, and is short: one to three lines.',
         maxTokens: 12000,
         prose: true,
         lay(ctx, story, step) {
@@ -488,6 +488,10 @@ const BOUND = new Set(['scenes', 'endings', 'bonds', 'talks', 'script']);
 
 function factLines(part, step, build) {
     const facts = factsOf(build);
+    if (part === 'facts') {
+        const places = namesOf(build).places.map(place => place.name).filter(Boolean);
+        return places.length ? `The scenes take place at: ${places.join('; ')}. The player goes to each of them, so no fact may close one off or make it impossible to reach.` : '';
+    }
     if (!BOUND.has(part) || !facts.length) return '';
     const lines = ['These facts are true all through the story. Nothing you write may contradict them:', ...facts.map(fact => `- ${fact.text}`)];
     const mine = part === 'script' && Array.isArray(step) ? scenesIn(build).filter(scene => step.includes(scene.id))

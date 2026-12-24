@@ -115,6 +115,7 @@ describe('The words of a kamige', () => {
         const never = facts.filter(fact => scenes.every(one => at(one).open.includes(fact.text)));
         assert.ok(never.length > 0);
         for (const part of ['scenes', 'endings', 'bonds']) assert.ok(kamigeSpec(part).slots(ctx).includes(`- ${text}`), part);
+        assert.match(kamigeSpec('facts').slots(ctx), /The scenes take place at: [^\n]+no fact may close one off/);
         const first = scenes[0];
         const prompt = kamigeSpec('script', [first.id]).slots(ctx);
         for (const fact of facts) assert.ok(prompt.includes(`- ${fact.text}`));
