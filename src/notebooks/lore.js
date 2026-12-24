@@ -13,6 +13,7 @@ import {
     listNotebookIdsLocked, loadNotebookLocked, notebookControlRoot, readJsonLocked, requireNoteLocked,
     runOperationLocked, updateNoteLocked, writeJsonLocked, sectionHash,
 } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const BINDING_SCHEMA = 1;
 const MAX_BINDING_HISTORY = 50;
@@ -41,9 +42,9 @@ function bindingsFile(lease, notebookId) {
 export function readBindingsLocked(lease, notebookId) {
     const value = readJsonLocked(lease, bindingsFile(lease, notebookId), () => ({ schema: BINDING_SCHEMA, revision: null, bindings: {} }));
     if (!isRecord(value) || (value.bindings != null && !isRecord(value.bindings))) {
-        throw new NotebookError('NOTEBOOK_CONTROL_DAMAGED', 'These lore links could not be read.', 500);
+        throw new NotebookError('NOTEBOOK_CONTROL_DAMAGED', uiText('These lore links could not be read.'), 500);
     }
-    if (value.schema > BINDING_SCHEMA) throw new NotebookError('NOTEBOOK_SCHEMA_UNSUPPORTED', 'These lore links were saved by a newer version of Neconyan.', 409);
+    if (value.schema > BINDING_SCHEMA) throw new NotebookError('NOTEBOOK_SCHEMA_UNSUPPORTED', uiText('These lore links were saved by a newer version of Neconyan.'), 409);
     value.bindings ||= {};
     return value;
 }
@@ -73,17 +74,17 @@ export function readBookLocked(lease, book) {
     try {
         data = parseSavedWorldInfo(file.bytes.toString('utf8'));
     } catch {
-        throw new NotebookError('LOREBOOK_DAMAGED', 'That lorebook could not be read.', 409);
+        throw new NotebookError('LOREBOOK_DAMAGED', uiText('That lorebook could not be read.'), 409);
     }
     if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
-        throw new NotebookError('LOREBOOK_DAMAGED', 'That lorebook could not be read.', 409);
+        throw new NotebookError('LOREBOOK_DAMAGED', uiText('That lorebook could not be read.'), 409);
     }
     return { filename, name: filename.replace(/\.json$/, ''), full, file, data, revision: worldInfoRevision(data) };
 }
 
 function requireBookLocked(lease, book) {
     const value = readBookLocked(lease, book);
-    if (!value) throw new NotebookError('LOREBOOK_NOT_FOUND', 'That lorebook could not be found.', 404);
+    if (!value) throw new NotebookError('LOREBOOK_NOT_FOUND', uiText('That lorebook could not be found.'), 404);
     return value;
 }
 
@@ -317,7 +318,7 @@ export function listBindingsLocked(lease, notebookId, { noteId = null } = {}) {
 
 function requireBinding(value, bindingId) {
     const binding = value.bindings[bindingId];
-    if (!binding) throw new NotebookError('LORE_BINDING_NOT_FOUND', 'That lore link could not be found.', 404);
+    if (!binding) throw new NotebookError('LORE_BINDING_NOT_FOUND', uiText('That lore link could not be found.'), 404);
     return binding;
 }
 
@@ -373,20 +374,20 @@ export function previewPublicationLocked(lease, { notebookId, noteId, selector, 
     const source = resolveLoreSource(entry.text, normalised);
     if (source.status !== 'ok') {
         throw new NotebookError(source.status === 'ambiguous' ? 'LORE_SELECTOR_AMBIGUOUS' : 'LORE_SELECTOR_MISSING',
-            source.status === 'ambiguous' ? 'More than one heading matches. Rename one so the section is clear.' : 'That section could not be found in the note.', 409);
+            source.status === 'ambiguous' ? uiText('More than one heading matches. Rename one so the section is clear.') : uiText('That section could not be found in the note.'), 409);
     }
-    if (!source.text.trim()) throw new NotebookError('LORE_SOURCE_EMPTY', 'That section is empty, so there is nothing to publish.', 409);
-    if (Buffer.byteLength(source.text) > MAX_LORE_TEXT) throw new NotebookError('LORE_SOURCE_TOO_LARGE', 'That section is too large for one lore entry.', 413);
+    if (!source.text.trim()) throw new NotebookError('LORE_SOURCE_EMPTY', uiText('That section is empty, so there is nothing to publish.'), 409);
+    if (Buffer.byteLength(source.text) > MAX_LORE_TEXT) throw new NotebookError('LORE_SOURCE_TOO_LARGE', uiText('That section is too large for one lore entry.'), 413);
     const target = requireBookLocked(lease, filename);
     const existingBindings = readBindingsLocked(lease, notebookId);
     const { bindingId, binding } = bindingForPublication(existingBindings, notebookId, noteId, normalised, filename, uid);
     const effectiveUid = uid ?? binding?.uid ?? null;
     const current = entryOf(target, effectiveUid);
     if (effectiveUid !== null && effectiveUid !== undefined && !current) {
-        throw new NotebookError('LORE_ENTRY_NOT_FOUND', 'That lore entry no longer exists.', 404);
+        throw new NotebookError('LORE_ENTRY_NOT_FOUND', uiText('That lore entry no longer exists.'), 404);
     }
     if (targetTakenElsewhere(lease, notebookId, bindingId, filename, effectiveUid)) {
-        throw new NotebookError('LORE_TARGET_BOUND', 'Another note section already publishes to that entry. Detach it first.', 409);
+        throw new NotebookError('LORE_TARGET_BOUND', uiText('Another note section already publishes to that entry. Detach it first.'), 409);
     }
     const before = current ? String(current.content ?? '') : null;
     const entryTitle = current ? lorebookEntryTitle(current) : (title?.trim() || (normalised.kind === 'heading' ? normalised.path.at(-1) : entry.title));
@@ -427,10 +428,10 @@ export function publishToLoreLocked(lease, {
     return runOperationLocked(lease, { operationId, kind: 'lore-publish', args }, () => {
         const preview = previewPublicationLocked(lease, { notebookId, noteId, selector: normalised, book: filename, uid, title });
         if (expectedSourceHash !== preview.sourceHash) {
-            throw new NotebookError('LORE_SOURCE_CHANGED', 'The note section changed after you reviewed it. Review it again.', 409, { preview });
+            throw new NotebookError('LORE_SOURCE_CHANGED', uiText('The note section changed after you reviewed it. Review it again.'), 409, { preview });
         }
         if ((preview.targetHash ?? null) !== (expectedTargetHash ?? null)) {
-            throw new NotebookError('LORE_TARGET_CHANGED', 'The lore entry changed after you reviewed it. Review it again.', 409, { preview });
+            throw new NotebookError('LORE_TARGET_CHANGED', uiText('The lore entry changed after you reviewed it. Review it again.'), 409, { preview });
         }
         const value = readBindingsLocked(lease, notebookId);
         const existing = value.bindings[preview.bindingId];
@@ -492,9 +493,9 @@ export function publishToLoreLocked(lease, {
 }
 
 export function setBindingPolicyLocked(lease, { operationId, notebookId, bindingId, policy, liveOrigins = ['user'] }) {
-    if (!['manual', 'live'].includes(policy)) throw new NotebookError('LORE_POLICY_INVALID', 'Choose manual or live updates.', 400);
+    if (!['manual', 'live'].includes(policy)) throw new NotebookError('LORE_POLICY_INVALID', uiText('Choose manual or live updates.'), 400);
     const origins = policy === 'live' ? [...new Set(liveOrigins)].filter(origin => ['user', 'assistant', 'external'].includes(origin)) : [];
-    if (policy === 'live' && !origins.length) throw new NotebookError('LORE_POLICY_INVALID', 'Live updates need at least one allowed origin.', 400);
+    if (policy === 'live' && !origins.length) throw new NotebookError('LORE_POLICY_INVALID', uiText('Live updates need at least one allowed origin.'), 400);
     return runOperationLocked(lease, { operationId, kind: 'lore-policy', args: { notebookId, bindingId, policy, origins } }, () => {
         const value = readBindingsLocked(lease, notebookId);
         const binding = requireBinding(value, bindingId);
@@ -533,7 +534,7 @@ export function detachBindingLocked(lease, { operationId, notebookId, bindingId 
 export function relinkBookBindingsLocked(lease, notebookId, from, to = null) {
     const value = readBindingsLocked(lease, notebookId);
     const entries = Object.entries(value.bindings);
-    const damaged = () => new NotebookError('NOTEBOOK_CONTROL_DAMAGED', 'These lore links could not be read.', 500);
+    const damaged = () => new NotebookError('NOTEBOOK_CONTROL_DAMAGED', uiText('These lore links could not be read.'), 500);
     if (value.detached != null && !Array.isArray(value.detached)) throw damaged();
     const affected = binding => isRecord(binding) && (binding.book === from || (to && binding.book === to));
     for (const [, binding] of entries) {
@@ -588,13 +589,13 @@ export function pullLoreIntoNoteLocked(lease, { operationId, notebookId, binding
         const value = readBindingsLocked(lease, notebookId);
         const binding = requireBinding(value, bindingId);
         const target = targetState(lease, binding);
-        if (target.status !== 'ok') throw new NotebookError('LORE_ENTRY_NOT_FOUND', 'That lore entry no longer exists.', 404);
-        if (contentHash(target.text) !== expectedLoreHash) throw new NotebookError('LORE_TARGET_CHANGED', 'The lore entry changed after you reviewed it.', 409);
+        if (target.status !== 'ok') throw new NotebookError('LORE_ENTRY_NOT_FOUND', uiText('That lore entry no longer exists.'), 404);
+        if (contentHash(target.text) !== expectedLoreHash) throw new NotebookError('LORE_TARGET_CHANGED', uiText('The lore entry changed after you reviewed it.'), 409);
         const state = loadNotebookLocked(lease, notebookId, { force: true });
         const entry = requireNoteLocked(state, binding.noteId);
-        if (entry.hash !== expectedRevision) throw new NotebookError('NOTE_CONFLICT', 'This note changed since you reviewed it.', 409, { currentRevision: entry.hash });
+        if (entry.hash !== expectedRevision) throw new NotebookError('NOTE_CONFLICT', uiText('This note changed since you reviewed it.'), 409, { currentRevision: entry.hash });
         const source = resolveLoreSource(entry.text, binding.selector);
-        if (source.status !== 'ok') throw new NotebookError('LORE_SELECTOR_MISSING', 'The linked section could not be found in the note.', 409);
+        if (source.status !== 'ok') throw new NotebookError('LORE_SELECTOR_MISSING', uiText('The linked section could not be found in the note.'), 409);
         let change;
         if (binding.selector.kind === 'note') {
             const front = splitFrontmatter(entry.text);
@@ -635,7 +636,7 @@ export function repairBindingLocked(lease, { operationId, notebookId, bindingId,
         const state = loadNotebookLocked(lease, notebookId);
         const entry = requireNoteLocked(state, binding.noteId);
         const source = resolveLoreSource(entry.text, normalised);
-        if (source.status !== 'ok') throw new NotebookError('LORE_SELECTOR_MISSING', 'That section could not be found in the note.', 409);
+        if (source.status !== 'ok') throw new NotebookError('LORE_SELECTOR_MISSING', uiText('That section could not be found in the note.'), 409);
         binding.selector = normalised;
         binding.publishedChildren = source.children;
         pushBindingHistory(binding, { action: 'repair', operationId, selector: normalised });
@@ -688,7 +689,7 @@ export function applyLiveUpdatesLocked(lease, { notebookId, noteId, origin, oper
 export function readLoreEntryPageLocked(lease, { book, uid }) {
     const target = requireBookLocked(lease, book);
     const entry = entryOf(target, uid);
-    if (!entry) throw new NotebookError('LORE_ENTRY_NOT_FOUND', 'That lore entry could not be found.', 404);
+    if (!entry) throw new NotebookError('LORE_ENTRY_NOT_FOUND', uiText('That lore entry could not be found.'), 404);
     return {
         book: target.name,
         uid: Number(uid),
@@ -708,15 +709,15 @@ export function readLoreEntryPageLocked(lease, { book, uid }) {
 /** Saves the live World Info record itself. Only content and title change. */
 export function saveLoreEntryPageLocked(lease, { operationId, book, uid, expectedEntryHash, content, comment }) {
     if (typeof content !== 'string' || content.length > MAX_LORE_TEXT) throw new NotebookError('LORE_CONTENT_INVALID', 'Entry text must be text under 512 KiB.', 400);
-    if (comment !== undefined && (typeof comment !== 'string' || comment.length > 500)) throw new NotebookError('LORE_CONTENT_INVALID', 'The title is too long.', 400);
+    if (comment !== undefined && (typeof comment !== 'string' || comment.length > 500)) throw new NotebookError('LORE_CONTENT_INVALID', uiText('The title is too long.'), 400);
     const filename = bookFilename(book);
     const args = { book: filename, uid, expectedEntryHash, content, comment };
     return runOperationLocked(lease, { operationId, kind: 'lore-entry-save', args }, () => {
         const target = requireBookLocked(lease, filename);
         const entry = entryOf(target, uid);
-        if (!entry) throw new NotebookError('LORE_ENTRY_NOT_FOUND', 'That lore entry could not be found.', 404);
+        if (!entry) throw new NotebookError('LORE_ENTRY_NOT_FOUND', uiText('That lore entry could not be found.'), 404);
         if (entryHash(entry) !== expectedEntryHash) {
-            throw new NotebookError('LORE_TARGET_CHANGED', 'This entry changed in the lorebook editor since you opened it.', 409, { current: readLoreEntryPageLocked(lease, { book: filename, uid }) });
+            throw new NotebookError('LORE_TARGET_CHANGED', uiText('This entry changed in the lorebook editor since you opened it.'), 409, { current: readLoreEntryPageLocked(lease, { book: filename, uid }) });
         }
         const data = structuredClone(target.data);
         const next = { ...entry, content };

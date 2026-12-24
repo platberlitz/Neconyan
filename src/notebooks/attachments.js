@@ -12,6 +12,7 @@ import {
     readJsonLocked, runOperationLocked, updateManifestLocked, writeJsonLocked,
 } from './store.js';
 import { resolveLink } from './note-index.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
@@ -71,10 +72,10 @@ function matchesMagic(kind, bytes) {
  */
 export function validateAttachment(name, bytes) {
     const type = attachmentType(name);
-    if (!type) throw new NotebookError('ATTACHMENT_TYPE_UNSUPPORTED', 'That file type cannot be attached to a note.', 415);
-    if (bytes.length > MAX_ATTACHMENT_BYTES) throw new NotebookError('ATTACHMENT_TOO_LARGE', 'Attachments can be up to 20 MiB.', 413);
+    if (!type) throw new NotebookError('ATTACHMENT_TYPE_UNSUPPORTED', uiText('That file type cannot be attached to a note.'), 415);
+    if (bytes.length > MAX_ATTACHMENT_BYTES) throw new NotebookError('ATTACHMENT_TOO_LARGE', uiText('Attachments can be up to 20 MiB.'), 413);
     if (type.magic && !matchesMagic(type.magic, bytes)) {
-        throw new NotebookError('ATTACHMENT_TYPE_MISMATCH', 'That file does not contain what its name says.', 415);
+        throw new NotebookError('ATTACHMENT_TYPE_MISMATCH', uiText('That file does not contain what its name says.'), 415);
     }
     return type;
 }
@@ -92,7 +93,7 @@ function safeStem(name) {
 
 export function attachmentPathIsSafe(relative) {
     try {
-        const clean = normaliseRelativePath(relative, { label: 'attachment path' });
+        const clean = normaliseRelativePath(relative);
         return !/\.md$/i.test(clean) && Boolean(attachmentType(clean)) ? clean : null;
     } catch {
         return null;
@@ -170,7 +171,7 @@ function attachmentReferenceMap(state) {
  */
 export function readAttachmentLocked(lease, { notebookId, path: relative }) {
     const clean = attachmentPathIsSafe(relative);
-    if (!clean) throw new NotebookError('ATTACHMENT_NOT_FOUND', 'That attachment could not be found.', 404);
+    if (!clean) throw new NotebookError('ATTACHMENT_NOT_FOUND', uiText('That attachment could not be found.'), 404);
     loadNotebookLocked(lease, notebookId);
     const target = path.join(notebookContentRoot(accountRootOf(lease), notebookId), clean);
     let file;
@@ -179,7 +180,7 @@ export function readAttachmentLocked(lease, { notebookId, path: relative }) {
     } catch {
         file = null;
     }
-    if (!file) throw new NotebookError('ATTACHMENT_NOT_FOUND', 'That attachment could not be found.', 404);
+    if (!file) throw new NotebookError('ATTACHMENT_NOT_FOUND', uiText('That attachment could not be found.'), 404);
     const type = attachmentType(clean);
     return { bytes: file.bytes, path: clean, mime: type.mime, inline: type.inline, hash: file.rawHash };
 }
@@ -195,17 +196,17 @@ function attachmentTrashFile(lease, notebookId) {
 export function trashAttachmentLocked(lease, { operationId, notebookId, path: relative }) {
     return runOperationLocked(lease, { operationId, kind: 'attachment-trash', args: { notebookId, path: relative } }, () => {
         const clean = attachmentPathIsSafe(relative);
-        if (!clean) throw new NotebookError('ATTACHMENT_NOT_FOUND', 'That attachment could not be found.', 404);
+        if (!clean) throw new NotebookError('ATTACHMENT_NOT_FOUND', uiText('That attachment could not be found.'), 404);
         const state = loadNotebookLocked(lease, notebookId, { force: true });
         const users = attachmentReferenceMap(state).get(foldKey(clean)) ?? [];
         if (users.length) {
-            throw new NotebookError('ATTACHMENT_IN_USE', 'Notes still link to this attachment.', 409, {
+            throw new NotebookError('ATTACHMENT_IN_USE', uiText('Notes still link to this attachment.'), 409, {
                 notes: users.map(id => ({ id, title: state.byId.get(id)?.title })),
             });
         }
         const root = accountRootOf(lease);
         const source = path.join(notebookContentRoot(root, notebookId), clean);
-        if (!fs.existsSync(source)) throw new NotebookError('ATTACHMENT_NOT_FOUND', 'That attachment could not be found.', 404);
+        if (!fs.existsSync(source)) throw new NotebookError('ATTACHMENT_NOT_FOUND', uiText('That attachment could not be found.'), 404);
         const id = `a_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
         const held = path.join(notebookControlRoot(root, notebookId), 'attachment-trash', id);
         createRoleplayDirectory(path.dirname(held), root);
@@ -228,7 +229,7 @@ export function restoreAttachmentLocked(lease, { operationId, notebookId, trashI
     return runOperationLocked(lease, { operationId, kind: 'attachment-restore', args: { notebookId, trashId } }, () => {
         const trash = readJsonLocked(lease, attachmentTrashFile(lease, notebookId), () => ({ schema: 1, entries: [] }));
         const index = trash.entries.findIndex(entry => entry.id === trashId);
-        if (index < 0 || !/^a_[a-f0-9]{16}$/.test(trashId)) throw new NotebookError('ATTACHMENT_NOT_FOUND', 'That attachment is not in Trash.', 404);
+        if (index < 0 || !/^a_[a-f0-9]{16}$/.test(trashId)) throw new NotebookError('ATTACHMENT_NOT_FOUND', uiText('That attachment is not in Trash.'), 404);
         const record = trash.entries[index];
         const state = loadNotebookLocked(lease, notebookId, { force: true });
         const taken = new Set([...state.attachments.map(item => foldKey(item.path)), ...state.entries.map(entry => foldKey(entry.path))]);

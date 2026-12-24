@@ -14,7 +14,7 @@ test('an exited owned sync process cancels its termination timer instead of leav
     const clearTimeout = jest.fn();
     const kill = jest.fn();
     const context = vm.createContext({ entry, clearTimeout, clearInterval: jest.fn(), setTimeout: () => timer, process: { kill },
-        runtimes: new Map(), folderClaims: new Map(), stoppedRuntimes: new Map(), runtimeKey: () => 'owned', physicalKey: () => '1:2' });
+        runtimes: new Map(), folderClaims: new Map(), stoppedRuntimes: new Map(), runtimeKey: () => 'owned', physicalKey: () => '1:2', uiText: text => text });
     vm.runInContext(functionSource('stopEntry'), context);
     await context.stopEntry(entry);
     expect(clearTimeout).toHaveBeenCalledWith(timer);

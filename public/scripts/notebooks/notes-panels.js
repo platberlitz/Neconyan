@@ -7,9 +7,9 @@ import { formatDiff } from './line-diff.js';
 import { headingOutline } from './render.js';
 import { renderHeadingOutline } from './outline.js';
 import { blankPropertyRow, createPropertyDraft, propertyChanges, RESERVED_PROPERTIES } from './property-fields.js';
-import { proposalLabel, regionLabel, userPhrase } from './user-text.js';
-import { t, translate } from '../i18n.js';
-import { formatLocaleSlots } from '../localization-format.js';
+import { proposalLabel, regionLabel, userPhrase, versionReason } from './user-text.js';
+import { getCurrentLocale, localizeMessage, t, translate } from '../i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
 
 const TABS = [['properties', 'Properties'], ['links', 'Links'], ['lore', 'Lore'], ['ai', 'AI access'], ['history', 'History']];
 const LORE_STATUS = {
@@ -24,7 +24,9 @@ const LORE_STATUS = {
     failed: ['Needs attention', 'The last publication did not finish. Nothing was overwritten.'],
 };
 const ORIGIN_LABEL = { user: 'You', assistant: 'Assistant', external: 'Changed outside Neconyan', import: 'Import', lore: 'From lore',
-    capture: 'Saved from chat', restore: 'Restore', 'lore-copy': 'Copied from lore' };
+    capture: 'Saved from chat', restore: 'Restore', 'lore-copy': 'Copied from lore', system: 'Neconyan' };
+// These reasons already say who made the version, so the line leaves the origin out.
+const REASON_NAMES_ORIGIN = new Set(['assistant', 'external-change', 'external-create', 'import', 'import-update', 'capture', 'lore-pull', 'lore-copy']);
 
 let renderToken = 0;
 
@@ -32,6 +34,13 @@ async function dialog(content, options = {}) {
     let popup = null;
     const result = await callGenericPopup(content, POPUP_TYPE.CONFIRM, '', { wide: true, ...options, onOpen: value => { popup = value; } });
     return { ok: result === POPUP_RESULT.AFFIRMATIVE, result, popup };
+}
+
+/** The last failed update of a lore link: the server saves a code, and a message where it has one. */
+function loreError(error) {
+    if (error.message) return localizeMessage(error.message);
+    const code = error.code ?? error;
+    return code === 'LORE_PUBLISH_INTERRUPTED' ? translate('publishing was interrupted', 'scoped.notebooks.lore_error_lore_publish_interrupted') : code;
 }
 
 function notice(text, kind = '') {
@@ -99,7 +108,7 @@ async function propertiesPanel(app) {
     const properties = detail.properties ?? {};
     const out = [];
     if (detail.propertiesError) {
-        out.push(notice(`The properties block at the top of this note could not be read: ${detail.propertiesError}. Your text is untouched; fix it in Write view.`, 'warning'));
+        out.push(notice(t`The properties block at the top of this note could not be read: ${localizeMessage(detail.propertiesError)}. Your text is untouched; fix it in Write view.`, 'warning'));
     }
     out.push(section('Favourite',
         button(detail.favourite ? 'Remove from favourites' : 'Add to favourites', async () => {
@@ -123,7 +132,7 @@ async function propertiesPanel(app) {
     const draft = state.propertyDraft;
     const current = () => `${app.state.account}:${app.state.notebookId}:${app.state.note?.id}` === scope && getCurrentUserHandle() === state.account;
     const inputs = {};
-    for (const [key, placeholder] of [['tags', 'idea, magic'], ['aliases', 'Other names'], ['type', 'location, character...']]) {
+    for (const [key, placeholder] of [['tags', translate('idea, magic')], ['aliases', 'Other names'], ['type', translate('location, character...')]]) {
         inputs[key] = h('input', { id: `notes-prop-${key}`, class: 'text_pole notes-input', value: draft.fields[key], placeholder,
             oninput: event => { draft.fields[key] = event.target.value; } });
     }
@@ -137,7 +146,7 @@ async function propertiesPanel(app) {
         const container = h('div', { class: 'notes-property-row' }, field('Field', key), field('Value', value),
             button('', () => { row.removed = true; container.remove(); }, { icon: 'fa-xmark', title: 'Remove field', className: 'notes-property-remove' }));
         if (row.kind !== 'text') container.append(h('small', { class: 'notes-hint notes-property-kind', text: row.kind === 'list'
-            ? 'Keep square brackets for a list, for example ["one", "two"].' : row.kind === 'boolean' ? 'Value: true or false.' : 'Value: a number.' }));
+            ? t`Keep square brackets for a list, for example ["one", "two"].` : row.kind === 'boolean' ? 'Value: true or false.' : 'Value: a number.' }));
         customRows.append(container);
         if (focus) key.focus();
     }
@@ -183,7 +192,7 @@ async function propertiesPanel(app) {
                 ? userPhrase`Saved from a chat (${item.speaker}) on ${formatTime(item.capturedAt ?? item.at)}. The copy here stays even if the message changes.`
                 : item.kind === 'chat'
                     ? `Saved from a chat on ${formatTime(item.capturedAt ?? item.at)}. The copy here stays even if the message changes.`
-                    : `${item.kind ?? 'Source'} on ${formatTime(item.at)}`)))));
+                    : formatLocaleSlots(translate('${0} on ${1}', 'scoped.notebooks.source_on'), item.kind ?? translate('Source'), formatTime(item.at)))))));
     }
 
     const files = await app.request('/attachments/list', { notebookId: state.notebookId });
@@ -218,7 +227,7 @@ export function refreshLinksOutline(app) {
     clear(target);
     target.append(headings.length
         ? renderHeadingOutline(headings, { onJump: offset => jumpTo(app, offset), collapsed: app.outlineCollapsed() })
-        : notice('Add headings (start a line with #) to see an outline here.'));
+        : notice(t`Add headings (start a line with #) to see an outline here.`));
 }
 
 async function linksPanel(app) {
@@ -253,7 +262,7 @@ async function linksPanel(app) {
         if (link.status === 'external') return h('li', {}, userPhrase`Web link: ${link.target ?? label}`);
         if (link.status === 'attachment') return h('li', {}, userPhrase`File: ${link.path ?? label}`);
         return h('li', { text: label, 'data-i18n-ignore': '' });
-    })) : notice('This note does not link to anything yet. Type [[ to link a note.')));
+    })) : notice(t`This note does not link to anything yet. Type [[ to link a note.`)));
 
     const backlinks = links.backlinks ?? [];
     out.push(section('Notes that link here', backlinks.length ? h('ul', { class: 'notes-plain-list' }, ...backlinks.map(item => h('li', { class: 'notes-backlink' },
@@ -291,12 +300,12 @@ async function pickEntry(app, book, { allowNew = false } = {}) {
     const list = h('ul', { class: 'notes-plain-list notes-link-results' });
     if (allowNew) list.append(h('li', {}, button('New entry', () => { chosen = { uid: null }; ref?.completeAffirmative(); }, { icon: 'fa-plus', className: 'notes-primary' })));
     for (const entry of entries.entries ?? []) {
-        const name = entry.title || `Entry ${entry.uid}`;
-        const label = entry.title && entry.disabled ? userPhrase`${entry.title} (disabled)` : `${name}${entry.disabled ? ' (disabled)' : ''}`;
+        const name = entry.title || formatLocaleSlots(translate('Entry ${0}', 'scoped.notebooks.entry'), entry.uid);
+        const label = entry.disabled ? formatLocaleSlots(translate('${0} (disabled)', 'scoped.notebooks.disabled_entry'), name) : name;
         list.append(h('li', {}, button(label, () => {
             chosen = entry;
             ref?.completeAffirmative();
-        }, { className: 'notes-quiet', userText: Boolean(entry.title) && !entry.disabled })));
+        }, { className: 'notes-quiet', userText: true })));
     }
     await callGenericPopup(h('div', { class: 'notes-dialog' }, h('p', {}, userPhrase`Choose an entry in ${book}.`), list), POPUP_TYPE.TEXT, '',
         { wide: true, okButton: 'Close', onOpen: value => { ref = value; } });
@@ -342,12 +351,14 @@ async function publishFlow(app, { selector = null, book = null, uid = undefined,
         h('h3', {}, preview.createsEntry ? userPhrase`Create "${preview.entryTitle}" in ${preview.book}` : userPhrase`Update "${preview.entryTitle}" in ${preview.book}`),
         h('p', {}, userPhrase`From: ${preview.noteTitle}, ${regionLabel(preview.selector, preview.selectorLabel)}`),
         h('p', { class: 'notes-hint', text: 'Exactly this text becomes the entry\'s content:' }),
-        h('pre', { class: 'notes-diff', text: preview.after || '(empty)' }),
+        h('pre', { class: 'notes-diff', text: preview.after || translate('(empty)') }),
         preview.before && !preview.createsEntry ? h('details', {}, h('summary', { text: 'Current entry text' }), h('pre', { class: 'notes-diff', text: preview.before })) : null,
         h('p', { text: preview.createsEntry
             ? 'A new entry is made with ordinary settings and no keywords. Add keywords in the lorebook editor when you are ready.'
-            : `Kept as they are: ${(preview.preserved ?? []).slice(0, 12).join(', ') || 'all other settings'}.` }),
-        notice(`Published is not the same as active. This entry is ${preview.enabled ? 'enabled' : 'disabled'}, and the lorebook is only used in chats where it is switched on. Your note stays a private draft.`));
+            : preview.preserved?.length ? t`Kept as they are: ${preview.preserved.slice(0, 12).join(', ')}.` : t`Kept as they are: all other settings.` }),
+        notice(preview.enabled
+            ? t`Published is not the same as active. This entry is enabled, and the lorebook is only used in chats where it is switched on. Your note stays a private draft.`
+            : t`Published is not the same as active. This entry is disabled, and the lorebook is only used in chats where it is switched on. Your note stays a private draft.`));
     const { ok } = await dialog(view, { okButton: 'Publish', cancelButton: 'Not now', large: true });
     if (!ok) return;
     const result = await app.request('/lore/publish', { operationId: newOperationId('publish'), notebookId: state.notebookId, noteId: state.note.id,
@@ -380,9 +391,11 @@ async function entryPage(app, book, uid) {
     const view = h('div', { class: 'notes-dialog notes-entry-page' },
         h('p', { class: 'notes-live-badge' }, userPhrase`Live World Info: ${book}`),
         notice('You are editing the real lorebook entry, not a copy. Keywords and activation settings stay as they are; change them in the lorebook editor.'),
-        // Two sentences: the keywords are the user's; the state after them stays with the run-time localiser.
+        // Two sentences: the keywords are the user's; the state after them is whole for each case.
         h('p', { class: 'notes-hint' }, (page.keys ?? []).join(', ') ? userPhrase`Keywords: ${(page.keys ?? []).join(', ')}.` : 'Keywords: none.',
-            ' ', `${page.enabled ? 'Enabled' : 'Disabled'}${page.constant ? ', always on' : ''}.`),
+            ' ', page.constant
+                ? page.enabled ? translate('Enabled, always on.', 'scoped.notebooks.enabled_always') : translate('Disabled, always on.', 'scoped.notebooks.disabled_always')
+                : page.enabled ? translate('Enabled.', 'scoped.notebooks.enabled') : translate('Disabled.', 'scoped.notebooks.disabled')),
         field('Entry name', comment), field('Entry text', content), status,
         h('div', { class: 'notes-nav-actions' },
             button('Save entry', save, { icon: 'fa-floppy-disk', className: 'notes-primary' }),
@@ -514,7 +527,7 @@ function bindingRow(app, binding) {
             binding.enabled === false ? translate('entry disabled') : binding.enabled ? translate('entry enabled') : null,
             binding.policy === 'live' ? translate('updates when you save') : translate('updates only when you choose'),
         ].filter(Boolean).join(', ') }),
-        binding.lastError ? notice(`Last attempt: ${binding.lastError.message ?? binding.lastError.code ?? binding.lastError}`, 'warning') : null,
+        binding.lastError ? notice(t`Last attempt: ${loreError(binding.lastError)}`, 'warning') : null,
         h('div', { class: 'notes-nav-actions notes-wrap' }, ...actions));
 }
 
@@ -564,7 +577,7 @@ async function aiPanel(app) {
     const proposals = app.failed(waiting) ? [] : waiting.proposals ?? [];
     out.push(section('Assistant changes waiting for you', proposals.length
         ? h('ul', { class: 'notes-plain-list' }, ...proposals.map(item => h('li', { class: 'notes-file-row' },
-            h('span', {}, item.summary?.label ? userPhrase`${proposalLabel(item.summary)} (not saved yet)` : `${item.summary?.label ?? 'Change'} (not saved yet)`),
+            h('span', {}, item.summary?.label ? userPhrase`${proposalLabel(item.summary)} (not saved yet)` : t`Change (not saved yet)`),
             button('Review', async () => { await app.dialogs.reviewProposal(app, item.id); void renderDetails(app); }, { icon: 'fa-eye' }))))
         : notice('Nothing is waiting.')));
     out.push(notice('Turning access off stops future use. It cannot take back text an AI has already been sent, and files on the server are not encrypted.'));
@@ -602,8 +615,10 @@ function contextSection(app, note, context, update) {
             scope?.character ? scopeBox(userPhrase`This character (${scope.characterName ?? scope.character})`, 'character', scope.character) : null,
             scopeBox('Everywhere', 'global', '*'),
             ...scopes.filter(item => !(scope && ((item.kind === 'chat' && item.id === scope.chat) || (item.kind === 'character' && item.id === scope.character))) && item.kind !== 'global')
-                .map(item => scopeBox(item.kind === 'chat' ? userPhrase`chat: ${item.id}` : item.kind === 'character' ? userPhrase`character: ${item.id}`
-                    : userPhrase`${item.kind}: ${item.id}`, item.kind, item.id))) : null,
+                .map(item => scopeBox(item.kind === 'chat'
+                    ? h('span', { 'data-i18n-ignore': '' }, formatLocaleSlots(translate('chat: ${0}', 'scoped.notebooks.scope_chat'), item.id))
+                    : item.kind === 'character' ? h('span', { 'data-i18n-ignore': '' }, formatLocaleSlots(translate('character: ${0}', 'scoped.notebooks.scope_character'), item.id))
+                        : userPhrase`${item.kind}: ${item.id}`, item.kind, item.id))) : null,
         notice('Parts of this note already published as lore reach replies through the lorebook only, never twice.'),
         scope ? button('Preview for this chat', () => void contextPreview(app, scope), { icon: 'fa-magnifying-glass' }) : null);
 }
@@ -631,16 +646,21 @@ async function contextPreview(app, scope) {
         app.request('/context/inspect', { chat: scope.chat, limit: 5 }),
     ]);
     if (app.failed(preview)) return;
+    // For a note that is held back whole, the server sends a code instead of a heading. A heading can have the same name, so ask first.
+    const regionNames = item => preview.withheld?.some(held => held.notebookId === item.notebookId && held.noteId === item.noteId)
+        ? item.regions.map(region => region === 'note' ? translate('note', 'scoped.notebooks.region_note')
+            : region === 'unresolved' ? translate('unresolved', 'scoped.notebooks.region_unresolved') : region)
+        : item.regions;
     const view = h('div', { class: 'notes-dialog' },
         h('p', { text: `Pinned notes for this chat use about ${preview.usedTokens} of ${preview.budgetTokens} tokens (estimated as characters divided by 4). Reference notes are matched against the latest messages when a reply is written.` }),
         preview.items?.length ? h('ul', { class: 'notes-plain-list' }, ...preview.items.map(item => h('li', {}, contextItem(item)))) : h('p', { text: 'Nothing pinned would be added right now.' }),
         preview.overflow?.length ? notice(userPhrase`Left out because they do not fit: ${preview.overflow.map(item => item.title).join(', ')}.`, 'warning') : null,
         preview.withheld?.length ? notice(userPhrase`Held back because they are linked to lore that needs repair: ${preview.withheld.map(item => item.title).join(', ')}.`) : null,
         preview.excludedBound?.length ? h('p', { class: 'notes-hint' }, userPhrase`Sent through the lorebook instead: ${preview.excludedBound
-            .map(item => `${item.title} (${item.regions.join(', ')})`).join('; ')}.`) : null,
+            .map(item => `${item.title} (${regionNames(item).join(', ')})`).join('; ')}.`) : null,
         !app.failed(inspect) && inspect.records?.length ? h('details', {}, h('summary', { text: 'Used in recent replies' }),
             h('ul', { class: 'notes-plain-list' }, ...inspect.records.map(record => h('li', {}, `${formatTime(record.at)}: `,
-                (record.items ?? []).length ? (record.items ?? []).flatMap((item, index) => [index ? ', ' : '', usedItem(item)]) : 'no notes'))))
+                (record.items ?? []).length ? (record.items ?? []).flatMap((item, index) => [index ? ', ' : '', usedItem(item)]) : translate('no notes', 'scoped.notebooks.no_notes_used')))))
             : null);
     await callGenericPopup(view, POPUP_TYPE.TEXT, '', { wide: true, okButton: 'Close' });
 }
@@ -689,6 +709,17 @@ async function shareOnce(app, scope) {
 
 /* ---------- History ---------- */
 
+/** One version: when, who and why, for example '11:03: You, edited (3 saves), current'. */
+function versionLine(entry, current) {
+    const reason = entry.reason && entry.reason !== 'autosave' ? versionReason(entry.reason) : '';
+    const label = entry.origin ? ORIGIN_LABEL[entry.origin] : ORIGIN_LABEL.user;
+    const origin = label ? translate(label) : entry.origin;
+    const what = REASON_NAMES_ORIGIN.has(entry.reason) ? reason : [origin, reason].filter(Boolean).join(', ');
+    const saves = entry.saves > 1 ? ` (${formatInterfaceCount('notebooks_saves', entry.saves, { translate, getCurrentLocale })})` : '';
+    const line = `${formatTime(entry.at)}: ${what}${saves}`;
+    return current ? formatLocaleSlots(translate('${0}, current', 'scoped.notebooks.current_version'), line) : line;
+}
+
 async function historyPanel(app) {
     const { state } = app;
     const note = state.note;
@@ -698,7 +729,7 @@ async function historyPanel(app) {
     return [section('Earlier versions',
         notice('Typing is grouped into one version every few minutes. Assistant edits, restores and changes made outside Neconyan always keep the version before them.'),
         entries.length ? h('ul', { class: 'notes-plain-list notes-history' }, ...entries.map((entry, index) => h('li', { class: 'notes-file-row' },
-            h('span', { text: `${formatTime(entry.at)}: ${ORIGIN_LABEL[entry.origin] ?? entry.origin ?? 'You'}${entry.reason && entry.reason !== 'autosave' ? `, ${entry.reason}` : ''}${entry.saves > 1 ? ` (${entry.saves} saves)` : ''}${index === 0 && entry.revision === note.revision ? ', current' : ''}` }),
+            h('span', { 'data-i18n-ignore': '', text: versionLine(entry, index === 0 && entry.revision === note.revision) }),
             index === 0 && entry.revision === note.revision ? null : button('View', () => void viewRevision(app, entry), { icon: 'fa-clock-rotate-left' }))))
             : notice('No earlier versions yet.'))];
 }
@@ -710,7 +741,7 @@ async function viewRevision(app, entry) {
     const current = app.elements.textarea.value;
     const view = h('div', { class: 'notes-dialog' },
         h('p', { text: `Version from ${formatTime(read.at)}. Lines marked - are in the note now; lines marked + are in this version.` }),
-        h('pre', { class: 'notes-diff', text: formatDiff(current, read.text ?? '') || '(identical)' }));
+        h('pre', { class: 'notes-diff', text: formatDiff(current, read.text ?? '') || t`(identical)` }));
     const { ok, result } = await dialog(view, { okButton: 'Restore this version', cancelButton: 'Close', customButtons: ['Restore as a copy'], large: true });
     const asCopy = result === 2;
     if (!ok && !asCopy) return;

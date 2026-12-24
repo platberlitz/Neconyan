@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, jest, test } from '@jest/globals';
+import { uiText } from '../public/scripts/ui-text.js';
 
 const source = fs.readFileSync(new URL('../public/scripts/notebooks/assistant-chat.js', import.meta.url), 'utf8')
     .replace(/^import .*\n/gm, '').replaceAll('export ', '').replaceAll('import(', 'load(');
@@ -21,7 +22,7 @@ function fixture() {
         getCurrentUserHandle: () => account, getCurrentChatId: () => chatId, getChatGeneration: () => generation,
         doNewChat: jest.fn(async () => { chatId = 'new'; generation++; }),
         document: { querySelector: selector => selector === '#send_textarea' && chatId === 'old' ? null : selector === '#sb_conversation_input' && activeBranch === 'old-branch' ? null : composer },
-        Event, setTimeout,
+        Event, setTimeout, uiText,
         NeconyanShell: shell,
         load: async path => path.includes('welcome-screen') ? { openBundledAssistant: open }
             : path.endsWith('context.js') ? { createConversationBranchForAvatar: create, getActiveConversationBranch: () => ({ id: activeBranch }) }

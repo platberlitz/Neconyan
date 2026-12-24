@@ -1,5 +1,5 @@
 import { DOMPurify, showdown } from '../../lib.js';
-import { t } from '../i18n.js';
+import { t, translate } from '../i18n.js';
 import { replySwipes } from './swipes.js';
 
 const converter = new showdown.Converter({ tables: true, strikethrough: true, simpleLineBreaks: true });
@@ -32,7 +32,7 @@ export function sessionPrintHtml(session, { reasoning = false, sources = false, 
         const version = versions > 1 ? ` (${t`version ${Number(message.swipeIndex) + 1} of ${versions}`})` : '';
         parts.push(`<section><h2>${escape(name + version)}</h2>`);
         if (message.rehearsal) parts.push(`<p><em>${escape(t`Rehearsal: a draft, not an event in the story.`)}</em></p>`);
-        if (reasoning && !user && message.reasoning) parts.push(`<h3>${escape(t`Thinking`)}</h3>${prose(message.reasoning)}`);
+        if (reasoning && !user && message.reasoning) parts.push(`<h3>${escape(translate('Thinking', 'scoped.scratchpad.thinking'))}</h3>${prose(message.reasoning)}`);
         parts.push(prose(message.text));
         for (const attachment of user && Array.isArray(message.attachments) ? message.attachments : []) {
             const name = attachment.name || t`Attachment`;

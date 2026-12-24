@@ -1,4 +1,5 @@
 import { NotebookError } from './paths.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 /*
  * Notebook policy evaluation. Policies live in Neconyan-owned control data
@@ -120,7 +121,7 @@ export function applyPolicyPatch(policies, patch, { noteExists = () => true, at 
     if (patch.notes !== undefined) {
         if (!patch.notes || typeof patch.notes !== 'object') throw new NotebookError('NOTEBOOK_POLICY_INVALID', 'Note policies are malformed.', 400);
         for (const [noteId, notePatch] of Object.entries(patch.notes)) {
-            if (!noteExists(noteId)) throw new NotebookError('NOTE_NOT_FOUND', 'That note could not be found.', 404);
+            if (!noteExists(noteId)) throw new NotebookError('NOTE_NOT_FOUND', uiText('That note could not be found.'), 404);
             const current = { ...(next.notes[noteId] ?? {}) };
             if (notePatch === null) {
                 delete next.notes[noteId];
@@ -137,7 +138,7 @@ export function applyPolicyPatch(policies, patch, { noteExists = () => true, at 
                     const mode = requireChoice(notePatch.context.mode, CONTEXT_MODES, 'Context use');
                     const scopes = mode === 'off' ? [] : cleanScopes(notePatch.context.scopes ?? []);
                     if (mode !== 'off' && scopes.length === 0) {
-                        throw new NotebookError('NOTEBOOK_POLICY_INVALID', 'Choose at least one chat, character or lorebook for this note.', 400);
+                        throw new NotebookError('NOTEBOOK_POLICY_INVALID', uiText('Choose at least one chat, character or lorebook for this note.'), 400);
                     }
                     current.context = mode === 'off' ? undefined : { mode, scopes, order: Number.isInteger(notePatch.context.order) ? notePatch.context.order : 0 };
                     if (!current.context) delete current.context;

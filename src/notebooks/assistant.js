@@ -24,6 +24,7 @@ import {
     writeJsonLocked,
 } from './store.js';
 import { applyLiveUpdatesLocked, previewPublicationLocked, publishToLoreLocked } from './lore.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 /*
  * Assistant access to notebooks. Both the browser tool path and the native
@@ -165,16 +166,16 @@ export function createGrantLocked(lease, { notebookId, noteId = null, folder = n
         requireNoteId(noteId);
         const state = loadNotebookLocked(lease, notebookId);
         const entry = requireNoteLocked(state, noteId);
-        if (expectedRevision && expectedRevision !== entry.hash) throw new NotebookError('NOTE_CONFLICT', 'The note changed before it could be shared. Read it again.', 409);
+        if (expectedRevision && expectedRevision !== entry.hash) throw new NotebookError('NOTE_CONFLICT', uiText('The note changed before it could be shared. Read it again.'), 409);
         grant.noteId = noteId;
         grant.revision = entry.hash;
         if (scope === 'selection') {
             const start = Number(selection?.start);
             const end = Number(selection?.end);
             if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > entry.text.length) {
-                throw new NotebookError('GRANT_INVALID', 'Select some text first.', 400);
+                throw new NotebookError('GRANT_INVALID', uiText('Select some text first.'), 400);
             }
-            if (end - start > MAX_READ_CHARS) throw new NotebookError('GRANT_INVALID', 'That selection is too long to share at once.', 413);
+            if (end - start > MAX_READ_CHARS) throw new NotebookError('GRANT_INVALID', uiText('That selection is too long to share at once.'), 413);
             const selectedText = entry.text.slice(start, end);
             grant.selection = { start, end, hash: sectionHash(selectedText), text: selectedText };
             grant.operations = ops.filter(item => item === 'read' || item === 'edit');
@@ -226,7 +227,7 @@ function grantFor(lease, grantId, at) {
     if (typeof grantId !== 'string' || !/^g_[a-f0-9]{24}$/.test(grantId)) throw denied();
     const grant = readGrants(lease, at).entries[grantId];
     /* A missing grant was ended by its owner, timed out, or was the share ending soonest when more than 100 were open. Nothing records which, so the wording must be true for all three. */
-    if (!grant) throw new NotebookError('GRANT_EXPIRED', 'That note or selection is no longer shared. Share it again to continue.', 403);
+    if (!grant) throw new NotebookError('GRANT_EXPIRED', uiText('That note or selection is no longer shared. Share it again to continue.'), 403);
     return grant;
 }
 
@@ -246,7 +247,7 @@ function grantSelection(lease, grant, noteText) {
     const index = typeof shared === 'string' && shared.length === end - start && sectionHash(shared) === hash
         ? noteText.indexOf(shared) : -1;
     if (index === -1 || noteText.indexOf(shared, index + 1) !== -1) {
-        throw new NotebookError('NOTE_SELECTION_STALE', 'The shared selection changed. Share it again to continue.', 409);
+        throw new NotebookError('NOTE_SELECTION_STALE', uiText('The shared selection changed. Share it again to continue.'), 409);
     }
     return { start: index, end: index + shared.length, text: shared };
 }
@@ -781,7 +782,7 @@ export function storeProposalLocked(lease, { proposal, callId, request = null, o
 
 export function readProposalLocked(lease, proposalId) {
     const item = readProposals(lease).entries[proposalId];
-    if (!item) throw new NotebookError('PROPOSAL_NOT_FOUND', 'That proposed change could not be found.', 404);
+    if (!item) throw new NotebookError('PROPOSAL_NOT_FOUND', uiText('That proposed change could not be found.'), 404);
     return item;
 }
 
@@ -799,16 +800,16 @@ export function listProposalsLocked(lease, { notebookId = null, state = 'waiting
 export function decideProposalLocked(lease, { proposalId, proposalHash: expectedHash, decision, actor }) {
     const data = readProposals(lease);
     const item = data.entries[proposalId];
-    if (!item) throw new NotebookError('PROPOSAL_NOT_FOUND', 'That proposed change could not be found.', 404);
-    if (item.hash !== expectedHash) throw new NotebookError('PROPOSAL_STALE', 'This proposal changed. Review it again.', 409);
+    if (!item) throw new NotebookError('PROPOSAL_NOT_FOUND', uiText('That proposed change could not be found.'), 404);
+    if (item.hash !== expectedHash) throw new NotebookError('PROPOSAL_STALE', uiText('This proposal changed. Review it again.'), 409);
     if (item.state === 'applied') return { ...item.result, replayed: true };
-    if (item.state === 'denied') return { status: 'denied', committed: false, message: 'Not saved.' };
-    if (item.state === 'expired') throw new NotebookError('PROPOSAL_STALE', 'This proposal expired. Ask the assistant again.', 409);
+    if (item.state === 'denied') return { status: 'denied', committed: false, message: uiText('Not saved.') };
+    if (item.state === 'expired') throw new NotebookError('PROPOSAL_STALE', uiText('This proposal expired. Ask the assistant again.'), 409);
     if (decision === 'deny') {
         item.state = 'denied';
         item.decidedAt = now();
         writeJsonLocked(lease, proposalsFile(lease), data);
-        return { status: 'denied', committed: false, message: 'Not saved.' };
+        return { status: 'denied', committed: false, message: uiText('Not saved.') };
     }
     if (decision !== 'allow') throw new NotebookError('PROPOSAL_DECISION_INVALID', 'Choose save or discard.', 400);
     let result;

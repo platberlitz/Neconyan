@@ -9,6 +9,7 @@ import { roleplayEntityContent } from '../generation/roleplay-source.js';
 import { CONVERSATION_STORE_KEY } from '../../public/scripts/neconyan-conversation/constants.js';
 import { normaliseScenarioNoteRefs } from '../../public/scripts/scratchpad/scenario-note-references.js';
 import { ScratchpadError } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const invalid = message => new ScratchpadError('SCRATCHPAD_IMAGE_TARGET', message, 409);
 
@@ -26,7 +27,7 @@ export function readPersonaTargetLocked(lease, avatar) {
     const settings = settingsFile && JSON.parse(settingsFile.bytes.toString('utf8'));
     const name = settings?.power_user?.personas?.[avatar];
     const file = readRoleplayFile(path.join(directories.avatars, avatar), 20 * 1024 * 1024);
-    if (!file || typeof name !== 'string' || !name.trim()) throw invalid('The shared persona no longer exists.');
+    if (!file || typeof name !== 'string' || !name.trim()) throw invalid(uiText('The shared persona no longer exists.'));
     const descriptor = settings.power_user.persona_descriptions?.[avatar];
     return { avatar, name, file, kind: 'persona', description: String(descriptor?.description || ''), appendices: descriptor?.appendices };
 }
@@ -42,9 +43,9 @@ export function readScenarioNoteTargetLocked(lease, avatar, noteId) {
         try {
             portraitFile = readScenarioAvatarFile(roleplayLease(lease).scope.directories, portrait);
         } catch {
-            throw invalid('The Scenario Note portrait could not be read. Pick the picture again.');
+            throw invalid(uiText('The Scenario Note portrait could not be read. Pick the picture again.'));
         }
-        if (!portraitFile) throw invalid('The Scenario Note portrait could not be read. Pick the picture again.');
+        if (!portraitFile) throw invalid(uiText('The Scenario Note portrait could not be read. Pick the picture again.'));
     }
     const bytes = portraitFile ? portraitFile.bytes : persona.file.bytes;
     return { ...persona, kind: 'persona-note', noteId, avatarValue: portrait, name: `${persona.name}: ${note.name}`,
@@ -71,7 +72,7 @@ export function resolvePersonaTargetLocked(lease, source, session, message, name
 export function readImageCardLocked(lease, avatar) {
     if (!validRoleplayAvatar(avatar)) throw invalid('Choose an existing shared character card.');
     const file = readRoleplayFile(path.join(roleplayLease(lease).scope.directories.characters, avatar), 64 * 1024 * 1024);
-    if (!file) throw invalid('The shared character card no longer exists.');
+    if (!file) throw invalid(uiText('The shared character card no longer exists.'));
     const parsed = roleplayEntityContent('character', avatar, file.bytes).data;
     const data = parsed.data ?? parsed;
     return { file, character: { ...parsed, ...data, avatar, data }, name: String(data.name ?? parsed.name ?? '').trim().slice(0, 200) };
@@ -146,8 +147,8 @@ export function captureImageTargetsLocked(lease, source, targets, { shared = tru
 
 export function resolveImageTargetLocked(lease, source, message, name) {
     const matches = (message.targets ?? []).filter(target => target.name.toLowerCase() === name.trim().toLowerCase());
-    if (matches.length !== 1) throw invalid(matches.length ? 'More than one shared character has that name. Ask for an unambiguous target.' : 'This reply did not share that character. Request a new image suggestion with its card shared.');
+    if (matches.length !== 1) throw invalid(matches.length ? uiText('More than one shared character has that name. Ask for an unambiguous target.') : uiText('This reply did not share that character. Request a new image suggestion with its card shared.'));
     const captured = captureImageTargetsLocked(lease, source, matches);
-    if (captured.length !== 1) throw invalid('That shared character does not belong to this shared Scratchpad context or was renamed. Request a new image suggestion.');
+    if (captured.length !== 1) throw invalid(uiText('That shared character does not belong to this shared Scratchpad context or was renamed. Request a new image suggestion.'));
     return { ...captured[0], ...readImageCardLocked(lease, captured[0].avatar) };
 }

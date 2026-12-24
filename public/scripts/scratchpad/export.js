@@ -1,4 +1,4 @@
-import { t } from '../i18n.js';
+import { t, translate } from '../i18n.js';
 import { h } from '../notebooks/dom.js';
 import { callGenericPopup, POPUP_RESULT, POPUP_TYPE } from '../popup.js';
 import { exportReply, replySwipes } from './swipes.js';
@@ -55,7 +55,7 @@ export function sessionMarkdown(session, { reasoning = false, sources = false, a
         const position = Number(message.swipeIndex) + 1;
         parts.push(versions > 1 ? `## ${heading} (${t`version ${position} of ${versions}`})` : `## ${heading}`);
         if (message.rehearsal) parts.push(`*${t`Rehearsal: a draft, not an event in the story.`}*`);
-        if (reasoning && !user && message.reasoning) parts.push(`<details>\n<summary>${t`Thinking`}</summary>\n\n${message.reasoning}\n\n</details>`);
+        if (reasoning && !user && message.reasoning) parts.push(`<details>\n<summary>${translate('Thinking', 'scoped.scratchpad.thinking')}</summary>\n\n${message.reasoning}\n\n</details>`);
         if (message.text) parts.push(message.text);
         for (const attachment of user && Array.isArray(message.attachments) ? message.attachments : []) {
             const name = linkText(attachment.name) || t`Attachment`;
@@ -86,10 +86,10 @@ export function withoutAttachments(session) {
     }) };
 }
 
-function choice(type, name, label, hint, checked, onChange) {
+function choice(type, name, label, hint, checked, onChange, { ownLabel = false } = {}) {
     return h('label', { class: 'scratchpad-check' },
         h('input', { type, name, checked, onchange: event => onChange(event.currentTarget.checked) }),
-        h('span', { text: label }), h('small', { text: hint }));
+        h('span', { text: label, 'data-i18n-ignore': ownLabel ? '' : null }), h('small', { text: hint }));
 }
 
 /** Resolves with `{ format, reasoning, sources, attachments }`, or null when the user cancels. */
@@ -104,7 +104,7 @@ export async function chooseSessionExport({ onPdf } = {}) {
             choice('radio', 'scratchpad-export-format', t`PDF / print`, t`Opens a print view. Choose Save as PDF in your browser's print options.`, false, () => { options.format = 'pdf'; })),
         h('fieldset', { class: 'scratchpad-export-group' },
             h('legend', { text: t`Also include` }),
-            choice('checkbox', 'scratchpad-export-reasoning', t`Thinking`, t`The assistants' thinking, where a reply saved it.`, false, value => { options.reasoning = value; }),
+            choice('checkbox', 'scratchpad-export-reasoning', translate('Thinking', 'scoped.scratchpad.thinking'), t`The assistants' thinking, where a reply saved it.`, false, value => { options.reasoning = value; }, { ownLabel: true }),
             choice('checkbox', 'scratchpad-export-sources', t`Web search sources`, t`The query and the numbered links under each reply.`, false, value => { options.sources = value; }),
             choice('checkbox', 'scratchpad-export-attachments', t`Attached files and images`, t`Makes the file much larger. A file too large to import again is imported without them.`, false, value => { options.attachments = value; })),
         h('p', { class: 'scratchpad-review-hint', text: t`Without extras, the export keeps the conversation and pinned note. A Scratchpad file also keeps the assistants used and their tone, but not sharing settings, connections or prompt overrides.` }));

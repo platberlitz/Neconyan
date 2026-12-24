@@ -2,6 +2,8 @@ import { decode } from 'html-entities';
 
 import { safeFetchFollowRedirects } from '../safe-http.js';
 import { byteLength, isPlainObject, normaliseSearchUrl, plainSearchText } from './web-search-record.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 export const MAX_WEB_PAGES = 3;
 export const MAX_WEB_PAGE_BYTES = 2 * 1024 * 1024;
@@ -61,25 +63,25 @@ export function htmlToText(html) {
 }
 
 function pageFailure(error) {
-    if (error?.name === 'TimeoutError') return 'The page took too long to answer.';
+    if (error?.name === 'TimeoutError') return uiText('The page took too long to answer.');
     switch (error?.code) {
         case 'SAFE_HTTP_TOO_LARGE':
         case 'SCRATCHPAD_WEB_PAGE_TOO_LARGE':
-            return 'The page is too large to read.';
+            return uiText('The page is too large to read.');
         case 'SAFE_HTTP_TOO_MANY_REDIRECTS':
         case 'SAFE_HTTP_BAD_REDIRECT':
-            return 'The page redirected too many times.';
+            return uiText('The page redirected too many times.');
         case 'SCRATCHPAD_WEB_PAGE_TYPE':
-            return 'The address is not a web page or plain text.';
+            return uiText('The address is not a web page or plain text.');
         case 'SCRATCHPAD_WEB_PAGE_EMPTY':
-            return 'The page has no readable text. It may be built by scripts.';
+            return uiText('The page has no readable text. It may be built by scripts.');
         case 'SCRATCHPAD_WEB_PAGE_STATUS':
             return error.message;
         default:
             break;
     }
-    if (String(error?.code ?? '').startsWith('SAFE_HTTP_')) return 'This address is private, local or not allowed, so it was not read.';
-    return 'The page could not be reached.';
+    if (String(error?.code ?? '').startsWith('SAFE_HTTP_')) return uiText('This address is private, local or not allowed, so it was not read.');
+    return uiText('The page could not be reached.');
 }
 
 async function readBody(response) {
@@ -113,7 +115,7 @@ async function readPage(url, { signal, fetch, lookupAddresses, timeoutMs }) {
     });
     if (!response.ok) {
         try { response.body?.destroy?.(); } catch { /* the status error still wins */ }
-        throw Object.assign(new Error(`The page answered with error ${Number(response.status) || 0}.`), { code: 'SCRATCHPAD_WEB_PAGE_STATUS' });
+        throw Object.assign(new Error(formatLocaleSlots(uiText('The page answered with error ${0}.'), Number(response.status) || 0)), { code: 'SCRATCHPAD_WEB_PAGE_STATUS' });
     }
     const type = String(response.headers?.get?.('content-type') ?? '').split(';')[0].trim().toLowerCase();
     const html = !type || type === 'text/html' || type === 'application/xhtml+xml';
@@ -181,7 +183,7 @@ export function webPagesMetadata(plan, result) {
     const pages = Array.isArray(result?.pages) ? result.pages : [];
     return normaliseStoredWebPages(plan.urls.map(url => {
         const page = pages.find(item => item?.url === url);
-        return { url, title: page?.title, error: page ? page.error : 'The page could not be reached.' };
+        return { url, title: page?.title, error: page ? page.error : uiText('The page could not be reached.') };
     }));
 }
 

@@ -4,7 +4,7 @@ import { attachmentUrl, newOperationId } from './api.js';
 import { CANVAS_LIMITS, changeCanvasDocument, serializeCanvasDocument, validateCanvasDocument } from './canvas-format.js';
 import { clearCanvasDraft, readCanvasDraft, saveCanvasDraft } from './canvas-drafts.js';
 import { canvasTextPrompt, chooseCanvasNote, editCanvasEdge, editCanvasNode } from './canvas-dialogs.js';
-import { userPhrase } from './user-text.js';
+import { userPhrase, versionReason } from './user-text.js';
 
 export function canvasScopeCurrent(app, snapshot) {
     const state = app.state;
@@ -209,8 +209,11 @@ export function createCanvasView(app, container) {
         const status = preview?.nodes?.find(item => item.id === node.id)?.status;
         return status ? ['note', 'link'].includes(status) || (status === 'group' && Boolean(node.label)) : node.type === 'group' && Boolean(node.label);
     };
-    const localPreview = () => (document?.nodes ?? []).map(node => ({ id: node.id, type: node.type, x: node.x, y: node.y, width: node.width, height: node.height,
-        color: node.color, label: nodeLabel(node), user: labelIsUser(node), excerpt: node.type === 'text' ? node.text.slice(0, 1200) : preview?.nodes?.find(item => item.id === node.id)?.excerpt ?? '' }));
+    const localPreview = () => (document?.nodes ?? []).map(node => {
+        const user = labelIsUser(node), label = nodeLabel(node);
+        return { id: node.id, type: node.type, x: node.x, y: node.y, width: node.width, height: node.height, color: node.color, label: user ? label : translate(label), user,
+            excerpt: node.type === 'text' ? node.text.slice(0, 1200) : preview?.nodes?.find(item => item.id === node.id)?.excerpt ?? '' };
+    });
 
     async function refreshPreview() {
         if (!usable() || !canvas || !document) return;
@@ -392,16 +395,16 @@ export function createCanvasView(app, container) {
             h('p', { class: 'notes-hint', text: 'Use version puts a historical copy in your draft. Save canvas checks the version you opened before replacing the saved file.' }));
         let chosen = null;
         let selectionVersion = 0;
-        for (const item of result.history ?? []) content.append(button(`${formatTime(item.at)} (${item.reason})`, async () => {
+        for (const item of result.history ?? []) content.append(button(`${formatTime(item.at)} (${versionReason(item.reason)})`, async () => {
             const ticket = ++selectionVersion;
             chosen = null;
-            output.textContent = 'Loading the selected version...';
+            output.textContent = translate('Loading the selected version...');
             const version = await app.request('/canvas/history/read', { notebookId: captured.scope.notebookId, canvasId: captured.canvas.id, historyId: item.id });
             if (!sameDocument(captured) || ticket !== selectionVersion || version?.status !== 'success') return;
             chosen = version.document;
             output.textContent = version.text;
         }, { className: 'notes-canvas-history-item' }));
-        const output = h('pre', { class: 'notes-canvas-history-source', text: 'Choose a saved version.' });
+        const output = h('pre', { class: 'notes-canvas-history-source', text: translate('Choose a saved version.') });
         content.append(output);
         const { callGenericPopup, POPUP_RESULT, POPUP_TYPE } = await import('../popup.js');
         if (!sameDocument(captured)) return;

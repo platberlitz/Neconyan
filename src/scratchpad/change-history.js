@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 /** Saved Scratchpad changes kept per chat or shared bucket, newest first. */
 export const MAX_CHANGE_HISTORY = 50;
 export const MAX_HISTORY_ENTRY_BYTES = 128 * 1024;
-export const TOO_LARGE_REASON = 'Too large to keep an automatic undo snapshot.';
+export const TOO_LARGE_REASON = uiText('Too large to keep an automatic undo snapshot.');
 const SHORTENED_NOTE = 'The text shown here was shortened.';
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -185,7 +186,7 @@ export function recordChange(history, input, { id: entryId = crypto.randomUUID()
 export function markChangeUndone(history, entryId, { undoneAt = new Date().toISOString() } = {}) {
     const list = normaliseChangeHistory(history);
     const index = list.findIndex(item => item.id === entryId);
-    if (index < 0) throw fail('SCRATCHPAD_HISTORY_MISSING', 'That saved change is no longer in Change history.', 404);
+    if (index < 0) throw fail('SCRATCHPAD_HISTORY_MISSING', uiText('That saved change is no longer in Change history.'), 404);
     const entry = list[index];
     if (entry.status === 'undone') throw fail('SCRATCHPAD_HISTORY_UNDONE', 'That change was already undone.', 409);
     if (!entry.undoable) throw fail('SCRATCHPAD_HISTORY_NOT_UNDOABLE', entry.undoUnavailableReason, 409);

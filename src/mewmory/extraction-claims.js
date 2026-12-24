@@ -1,4 +1,5 @@
 import { hash, refKey, uniqueRefs } from './core.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const fields = { entity: ['name', 'text', 'aliases', 'appearance', 'speech'], state: ['text'] };
 const grammaticalWords = new Set(('a an and are as at be been being by for from had has have her here him his i in is it its of on or our she so than that the their them then there they this to was we were who with you your').split(' '));
@@ -345,7 +346,7 @@ export function pendingNpcClaim(proposed, claim, active) {
     return {
         kind: 'npc_claim', recordId, key: hash(['npc_claim', recordId, field, normal(value), normal(replaces || '')]),
         proposal: { id: recordId, entityId, kind, name, isCharacter, subjectIds, active, claim: { field, value, replaces } },
-        reason: 'The cited passage did not establish this detail for the proposed character.',
+        reason: uiText('The cited passage did not establish this detail for the proposed character.'),
     };
 }
 

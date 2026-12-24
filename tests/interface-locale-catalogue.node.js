@@ -88,7 +88,7 @@ test('the interface catalogue collects captions from helpers, fallbacks, templat
     })) {
         assert.ok(keys.has(key), `missing ${key}`);
         assert.equal(english[key], caption, key);
-        assert.equal(aliases[key], caption, key);
+        assert.ok(!Object.hasOwn(aliases, key), `${key} is a scoped key and must stay out of en-aliases.json`);
     }
     for (const caption of ['Vectorize all', 'Mark entries in this lorebook for Vectorization', 'Entries in \'${0}\' will also match by meaning with Vectorization. Their keywords are kept and still work.', 'Keyword entries to change: ${0}', 'Include constant entries (${0})', 'Turn on lorebook retrieval in replies', 'Changes the Vectorization setting for every active lorebook, not just this one.', 'Entries marked for Vectorization: ${0}', 'Could not save the lorebook, so no entries were changed. Reload it and try again.']) {
         assert.ok(keys.has(caption), `missing ${caption}`);

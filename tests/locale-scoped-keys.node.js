@@ -259,7 +259,8 @@ test('Story Mode word-count and Hopper timeline scoped keys stay isolated across
     assert.equal(supplementFiles.length, 17);
     const aliases = readJson('neconyan/en-aliases.json');
     for (const key of [...STORY_MODE_WORD_COUNT_KEYS, ...HOPPER_TIMELINE_KEYS]) {
-        assert.equal(aliases[key], catalogue[key], `missing alias for ${key}`);
+        assert.equal(typeof catalogue[key], 'string', `missing ${key} in en.json`);
+        assert.ok(!Object.hasOwn(aliases, key), `${key} is a scoped key and must stay out of en-aliases.json`);
     }
     for (const file of supplementFiles) {
         const lang = file.replace(/\.json$/, '');
@@ -359,7 +360,8 @@ test('In-Chat Agents starter-kit count scoped keys stay isolated and preserve no
     assert.equal(supplementFiles.length, 17);
     const aliases = readJson('neconyan/en-aliases.json');
     for (const key of ICA_KIT_COUNT_KEYS) {
-        assert.equal(aliases[key], catalogue[key], `missing alias for ${key}`);
+        assert.equal(typeof catalogue[key], 'string', `missing ${key} in en.json`);
+        assert.ok(!Object.hasOwn(aliases, key), `${key} is a scoped key and must stay out of en-aliases.json`);
     }
     const cognateLocales = new Set(['fr-fr', 'nl-nl']);
     const expectedManyLabels = {

@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { getActiveCompanionResults, isEmptyOutputSentinel } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const POLICY_VERSION = 'mewmory-2';
 export const RECORD_KINDS = ['entity', 'state', 'event', 'relationship', 'knowledge', 'commitment', 'interview', 'overview'];
@@ -20,7 +22,7 @@ export function object(value, label = 'Value') {
 
 export function text(value, label, max = 32000, optional = false) {
     if (optional && (value === undefined || value === '')) return '';
-    if (typeof value !== 'string' || !value.trim() || value.length > max) fail(label + ' is empty or too long.');
+    if (typeof value !== 'string' || !value.trim() || value.length > max) fail(formatLocaleSlots(uiText('${0} is empty or too long.'), label));
     return value.trim();
 }
 
@@ -410,7 +412,7 @@ export function syncSources(state, messages, context = [], { trackerAgentIds = [
                 && state.sources[ref.id]?.active && dates.has(state.sources[ref.id]?.identity))?.id;
         }
         sourceId ||= 'chat:' + hash([message.mewmory_id || identity, occurrence, ...(inherited.length ? [state.sourceNamespace] : [])]).slice(0, 32);
-        if (assigned.has(sourceId)) fail('Some messages in this chat share the same ID, so Mewmory cannot tell them apart. Reload the page and save the chat, then try again.', 409);
+        if (assigned.has(sourceId)) fail(uiText('Some messages in this chat share the same ID, so Mewmory cannot tell them apart. Reload the page and save the chat, then try again.'), 409);
         assigned.add(sourceId);
         const prior = state.sources[sourceId];
         const audience = message.extra?.group_scene;
@@ -643,10 +645,10 @@ export function validateRefs(state, refs, { asOf = Infinity, allowedRefs = null 
         object(ref, 'Source reference');
         const normalized = { id: id(ref.id), revision: ref.revision };
         if (!Number.isSafeInteger(ref.revision) || ref.revision < 1 || !sourceEligible(state, normalized, asOf)
-            || (allowedRefs && !allowedRefs.has(refKey(normalized)))) fail('A message or lore entry this memory is based on was edited, deleted, or switched off, so it can no longer be used. Reload Mewmory and try again.', 409);
+            || (allowedRefs && !allowedRefs.has(refKey(normalized)))) fail(uiText('A message or lore entry this memory is based on was edited, deleted, or switched off, so it can no longer be used. Reload Mewmory and try again.'), 409);
         return normalized;
     }));
-    if (!result.length) fail('A memory must be based on at least one chat message or lore entry. Tick one under the sources it is based on.');
+    if (!result.length) fail(uiText('A memory must be based on at least one chat message or lore entry. Tick one under the sources it is based on.'));
     return result;
 }
 
@@ -663,9 +665,9 @@ function correctionSignatures(state, recordId) {
 
 export function validateRecord(state, input, { asOf, origin = 'author', allowedRefs = null, allowedDependencies = null, restoreProof = false } = {}) {
     object(input, 'Memory');
-    if (!RECORD_KINDS.includes(input.kind)) fail('Choose a memory type from the list.');
+    if (!RECORD_KINDS.includes(input.kind)) fail(uiText('Choose a memory type from the list.'));
     const previousRecord = state.records.find(record => record.id === input.id);
-    if (previousRecord && previousRecord.kind !== input.kind) fail('An existing memory cannot be switched to a different type. Make a new memory instead.');
+    if (previousRecord && previousRecord.kind !== input.kind) fail(uiText('An existing memory cannot be switched to a different type. Make a new memory instead.'));
     const record = {
         id: id(input.id), kind: input.kind, storyId: state.storyId, branchId: state.branchId,
         version: 1, createdAt: Date.now(), asOf: asOf ?? Math.max(0, state.timeline.length - 1),
@@ -678,7 +680,7 @@ export function validateRecord(state, input, { asOf, origin = 'author', allowedR
             object(dependency, 'Dependency');
             const parent = recordRevision(state, dependency.id, dependency.version);
             if (!recordEligible(state, parent, { asOf })
-                || (allowedDependencies && !allowedDependencies.has(dependency.id))) fail('A memory this one builds on was changed, rejected, or switched off. Reload Mewmory and try again.', 409);
+                || (allowedDependencies && !allowedDependencies.has(dependency.id))) fail(uiText('A memory this one builds on was changed, rejected, or switched off. Reload Mewmory and try again.'), 409);
             return { id: parent.id, version: parent.version };
         }),
         significance: input.significance || 'low',
@@ -687,43 +689,43 @@ export function validateRecord(state, input, { asOf, origin = 'author', allowedR
         excluded: origin === 'author' && input.excluded === true,
     };
     record.subjectNames = Object.fromEntries(record.subjectIds.filter(subject => input.subjectNames?.[subject])
-        .map(subject => [subject, text(input.subjectNames[subject], 'Subject name', 200)]));
-    if (!['active', 'background', 'resolved', 'uncertain', 'invalidated'].includes(record.status)) fail('Choose a status from the list.');
-    if (!['low', 'medium', 'high'].includes(record.significance)) fail('Choose low, medium, or high importance.');
+        .map(subject => [subject, text(input.subjectNames[subject], uiText('Subject name'), 200)]));
+    if (!['active', 'background', 'resolved', 'uncertain', 'invalidated'].includes(record.status)) fail(uiText('Choose a status from the list.'));
+    if (!['low', 'medium', 'high'].includes(record.significance)) fail(uiText('Choose low, medium, or high importance.'));
     if (record.significance !== 'low' && !record.evidenceRefs.some(ref => state.sources[ref.id]?.type === 'chat')) {
-        fail('Medium or high importance needs at least one chat message that shows why it matters. Tick a chat message under the sources it is based on, or set importance to low.');
+        fail(uiText('Medium or high importance needs at least one chat message that shows why it matters. Tick a chat message under the sources it is based on, or set importance to low.'));
     }
     if (['interview', 'overview', 'knowledge'].includes(record.kind)) {
         const owner = state.records.find(item => item.kind === 'entity' && item.entityId === record.ownerId
             && item.isCharacter && recordEligible(state, item, { asOf }));
-        if (!owner || record.ownerId === 'player') fail('Pawspective and \'what a character knows\' memories must belong to a character played by the AI, not to you.');
-        if (!record.subjectIds.length) fail('Choose who or what this memory is about.');
+        if (!owner || record.ownerId === 'player') fail(uiText('Pawspective and \'what a character knows\' memories must belong to a character played by the AI, not to you.'));
+        if (!record.subjectIds.length) fail(uiText('Choose who or what this memory is about.'));
     }
     if (['entity', 'state'].includes(record.kind)) {
         record.entityId = id(input.entityId, 'Entity ID');
     }
     if (record.kind === 'entity') {
         record.name = text(input.name, 'Name', 200);
-        record.aliases = list(input.aliases || [], 'Aliases', 20).map(value => text(value, 'Alias', 200));
+        record.aliases = list(input.aliases || [], 'Aliases', 20).map(value => text(value, uiText('Alias'), 200));
         record.isCharacter = input.isCharacter === true && record.entityId !== 'player';
         record.appearance = text(input.appearance, 'Appearance', 12000, true);
         record.speech = text(input.speech, 'Speech notes', 12000, true);
     }
     if (['event', 'relationship'].includes(record.kind)) {
         record.evidenceStatus = input.evidenceStatus || 'uncertain';
-        if (!['established', 'reported', 'disputed', 'uncertain'].includes(record.evidenceStatus)) fail('Choose how certain this is from the list.');
+        if (!['established', 'reported', 'disputed', 'uncertain'].includes(record.evidenceStatus)) fail(uiText('Choose how certain this is from the list.'));
     }
     if (record.kind === 'knowledge') {
         record.method = input.method;
-        if (!['witnessed', 'told', 'read', 'inferred', 'author'].includes(record.method)) fail('Choose how the character found this out: saw it, was told, read it, worked it out, or author note.');
-        const quote = text(input.evidenceText, 'Knowledge evidence', 4000);
+        if (!['witnessed', 'told', 'read', 'inferred', 'author'].includes(record.method)) fail(uiText('Choose how the character found this out: saw it, was told, read it, worked it out, or author note.'));
+        const quote = text(input.evidenceText, uiText('Knowledge evidence'), 4000);
         record.evidenceText = record.refs.map(ref => findQuote(sourceAt(state, ref).text, quote)).find(Boolean);
         if (!record.evidenceText) {
-            fail('The quote showing how the character learned this must be copied word for word from one of the chosen messages or lore entries.');
+            fail(uiText('The quote showing how the character learned this must be copied word for word from one of the chosen messages or lore entries.'));
         }
     }
     if (record.kind === 'commitment') {
-        record.triggerTerms = list(input.triggerTerms || [], 'Commitment cues', 12).map(value => text(value, 'Cue', 160));
+        record.triggerTerms = list(input.triggerTerms || [], 'Commitment cues', 12).map(value => text(value, uiText('Cue'), 160));
         const previousProof = previousRecord?.commitmentProof;
         const proof = origin === 'author' && !restoreProof
             ? (previousRecord?.ownerId === record.ownerId && previousRecord?.text === record.text ? previousProof : null)
@@ -746,18 +748,18 @@ export function validateRecord(state, input, { asOf, origin = 'author', allowedR
             object(turn, 'Interview turn');
             return { question: text(turn.question, 'Question', 2000), answer: text(turn.answer, 'Answer', 8000) };
         });
-        if (!record.interview.length) fail('The Pawspective interview has no questions and answers.');
-        record.searchDescription = text(input.searchDescription, 'Search description', 1500);
+        if (!record.interview.length) fail(uiText('The Pawspective interview has no questions and answers.'));
+        record.searchDescription = text(input.searchDescription, uiText('Search description'), 1500);
         record.previousId = input.previousId ? id(input.previousId) : '';
-        record.changeExplanation = text(input.changeExplanation, 'Change explanation', 4000, true);
+        record.changeExplanation = text(input.changeExplanation, uiText('Change explanation'), 4000, true);
         record.isInWorldEvent = false;
         if (record.previousId && !state.records.some(item => item.id === record.previousId && item.kind === 'interview'
             && item.ownerId === record.ownerId && item.subjectIds.some(subject => record.subjectIds.includes(subject))
-            && recordEligible(state, item, { asOf }))) fail('The earlier Pawspective interview this one replaces was changed or removed. Reload Mewmory and try again.');
+            && recordEligible(state, item, { asOf }))) fail(uiText('The earlier Pawspective interview this one replaces was changed or removed. Reload Mewmory and try again.'));
     }
     if (origin !== 'author' && !['interview', 'overview'].includes(record.kind)
         && record.dependencies.some(dependency => ['interview', 'overview'].includes(state.records.find(item => item.id === dependency.id)?.kind))) {
-        fail('A fact cannot be based only on a character\'s own opinion from a Pawspective interview. Base it on a chat message or lore entry instead.');
+        fail(uiText('A fact cannot be based only on a character\'s own opinion from a Pawspective interview. Base it on a chat message or lore entry instead.'));
     }
     return record;
 }
@@ -804,9 +806,9 @@ export function undoRecord(state, recordId) {
     const last = state.audit.findLast(item => item.recordId === recordId && item.afterVersion === record?.version);
     const targetVersion = last?.action === 'undo' ? last.restoredFromVersion : record?.version;
     const entry = state.audit.findLast(item => item.recordId === recordId && item.afterVersion === targetVersion && item.action !== 'undo');
-    if (!entry) fail('There is no earlier version of this memory to go back to.');
+    if (!entry) fail(uiText('There is no earlier version of this memory to go back to.'));
     if (entry.before && !recordEligible(state, entry.before, { includeExcluded: true })) {
-        fail('The earlier version cannot be restored because a message it was based on has since been edited, rejected, or left out of memory.', 409);
+        fail(uiText('The earlier version cannot be restored because a message it was based on has since been edited, rejected, or left out of memory.'), 409);
     }
     if (entry.before) putRecord(state, { ...entry.before, authorOverride: true, origin: 'author', createdAt: Date.now() }, { force: true });
     else putRecord(state, { ...record, status: 'invalidated', authorOverride: true, origin: 'author' }, { force: true });

@@ -8,6 +8,7 @@ import { cancelMemoryWork } from './cancel-work.js';
 import { fail, hash, pendingReviewHolds, refKey, text } from './core.js';
 import { mutateState, normalizeLocator, readChatShared, readStateShared } from './store.js';
 import { loadCurrentStateSync } from './sources.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 // These match system_messages' notice types. Narrator and assistant-message
 // rows can be ordinary dialogue and are intentionally not included.
@@ -93,44 +94,44 @@ function restoreLocked(lease, locator, initial) {
     if (!restore || restore.status === 'complete') return initial;
     if (initial.enabled || initial.branchId !== restore.branchId
         || protectedState.accountId !== restore.account.accountId || protectedState.dataEpoch !== restore.account.dataEpoch) {
-        fail('This chat or account changed before hidden messages could be restored. Reload and try again.', 409);
+        fail(uiText('This chat or account changed before hidden messages could be restored. Reload and try again.'), 409);
     }
     const resource = protectedState.resources[restore.instanceId];
     if (!resource || resource.kind !== 'chat' || resource.status !== 'live'
         || hash(resource.locator) !== hash(protectedLocator(locator))) {
-        fail('The saved chat changed or no longer exists. Its hidden messages were not changed.', 409);
+        fail(uiText('The saved chat changed or no longer exists. Its hidden messages were not changed.'), 409);
     }
     const receiptKey = restore.attemptKey && roleplayHash([protectedState.accountId, 'chat-write', restore.attemptKey]);
     const receipt = receiptKey && protectedState.submissions[receiptKey];
     if (receipt) {
-        if (receipt.state !== 'closed') fail('An earlier chat restoration must finish first.', 409);
+        if (receipt.state !== 'closed') fail(uiText('An earlier chat restoration must finish first.'), 409);
         return mutateState(scope.directories, locator, current => {
-            if (current.visibilityRestore?.operationKey !== restore.operationKey || current.enabled) fail('Mewmory changed while restoring this chat.', 409);
+            if (current.visibilityRestore?.operationKey !== restore.operationKey || current.enabled) fail(uiText('Mewmory changed while restoring this chat.'), 409);
             Object.assign(current.visibilityRestore, { status: 'complete', error: '', restored: restore.attemptCount || 0,
                 source: receipt.outcome, finishedAt: Date.now() });
         });
     }
     const captured = captureRoleplayStorageSourceLocked(lease, protectedLocator(locator));
-    if (captured.saved.instanceId !== restore.instanceId) fail('The saved chat was replaced before messages could be restored.', 409);
+    if (captured.saved.instanceId !== restore.instanceId) fail(uiText('The saved chat was replaced before messages could be restored.'), 409);
     if (captured.changed) saveRoleplayAccount(lease);
     const changed = restoreMewmoryHidden(captured.saved.records);
     if (!changed.restored) {
         return mutateState(scope.directories, locator, current => {
-            if (current.visibilityRestore?.operationKey !== restore.operationKey || current.enabled) fail('Mewmory changed while restoring this chat.', 409);
+            if (current.visibilityRestore?.operationKey !== restore.operationKey || current.enabled) fail(uiText('Mewmory changed while restoring this chat.'), 409);
             Object.assign(current.visibilityRestore, { status: 'complete', error: '', restored: 0, finishedAt: Date.now() });
         });
     }
     // A changed source needs a fresh native attempt key; a key never names two writes.
     const attemptKey = 'mewmory-restore:' + hash([restore.operationKey, captured.source, randomUUID()]);
     mutateState(scope.directories, locator, current => {
-        if (current.visibilityRestore?.operationKey !== restore.operationKey || current.enabled) fail('Mewmory changed while restoring this chat.', 409);
+        if (current.visibilityRestore?.operationKey !== restore.operationKey || current.enabled) fail(uiText('Mewmory changed while restoring this chat.'), 409);
         Object.assign(current.visibilityRestore, { status: 'pending', error: '', attemptKey,
             attemptSource: captured.source, attemptCount: changed.restored });
     });
     const result = commitSingleChatWriteLocked(lease, { operationKey: attemptKey, sourceKind: 'storage', mode: 'update',
         source: captured.source, records: changed.records, backup: { deferBackup: true } }, roleplayNativeHost);
     return mutateState(scope.directories, locator, current => {
-        if (current.visibilityRestore?.operationKey !== restore.operationKey || current.enabled) fail('Mewmory changed while restoring this chat.', 409);
+        if (current.visibilityRestore?.operationKey !== restore.operationKey || current.enabled) fail(uiText('Mewmory changed while restoring this chat.'), 409);
         Object.assign(current.visibilityRestore, { status: 'complete', error: '', restored: changed.restored,
             source: result, finishedAt: Date.now() });
     });
@@ -168,17 +169,17 @@ export function disableMewmory(base, locator, { account, branchId, revision, ope
             const previous = memory.visibilityRestore;
             if (previous?.operationKey === operationKey) {
                 if (previous.instanceId !== sourceInstanceId || previous.branchId !== branchId) fail('This off request belongs to another chat.', 409);
-                if (memory.enabled) fail('This earlier off request is no longer current. Reload the chat.', 409);
+                if (memory.enabled) fail(uiText('This earlier off request is no longer current. Reload the chat.'), 409);
                 admitted = true;
                 cancelMemoryWork(base.directories, locator, base.owner);
                 return restoreLocked(lease, locator, memory);
             }
-            if (previous && previous.status !== 'complete') fail('Finish restoring hidden messages before changing Mewmory.', 409);
+            if (previous && previous.status !== 'complete') fail(uiText('Finish restoring hidden messages before changing Mewmory.'), 409);
             if (!Number.isSafeInteger(revision) || revision !== memory.revision || branchId !== memory.branchId) {
-                fail('Mewmory changed somewhere else. Reload before turning it off.', 409);
+                fail(uiText('Mewmory changed somewhere else. Reload before turning it off.'), 409);
             }
             const captured = captureRoleplayStorageSourceLocked(lease, protectedLocator(locator));
-            if (captured.saved.instanceId !== sourceInstanceId) fail('The saved chat was replaced. Reload before turning off Mewmory.', 409);
+            if (captured.saved.instanceId !== sourceInstanceId) fail(uiText('The saved chat was replaced. Reload before turning off Mewmory.'), 409);
             if (captured.changed) saveRoleplayAccount(lease);
             memory = mutateState(base.directories, locator, current => {
                 current.enabled = false;
@@ -202,7 +203,7 @@ export function disableMewmory(base, locator, { account, branchId, revision, ope
 /** Turns Mewmory off in a blank story. It never hides passages there, so there is nothing to show again and the story is not written. */
 export function stopStandaloneMemory({ owner, directories }, locator, revision) {
     if (!Number.isSafeInteger(revision) || revision !== readStateShared(directories, locator).revision) {
-        fail('Mewmory changed somewhere else. Reload before turning it off.', 409);
+        fail(uiText('Mewmory changed somewhere else. Reload before turning it off.'), 409);
     }
     const state = mutateState(directories, locator, current => {
         current.enabled = false;

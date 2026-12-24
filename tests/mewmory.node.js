@@ -1831,7 +1831,7 @@ test('saved context limits stay unchanged and size errors name the role, counts 
     await assert.rejects(callJsonRole(directories, saved, 'extractor', 'Extract facts.', { text: 'long passage '.repeat(400) }), error => {
         assert.equal(error.status, 409);
         assert.match(error.message, /Facts and events needs [\d,]+ tokens.*reserves 900.*context limit is 1,024/);
-        assert.match(error.message, /Context limit, tokens.*Messages per update/);
+        assert.match(error.message, /Model context size, tokens.*Maximum messages per memory request/);
         assert.doesNotMatch(error.message, /extractor|configured context/);
         return true;
     });
@@ -2310,7 +2310,7 @@ test('profile-bound Azure and Workers settings resolve without active-writer def
         },
     });
     fs.unlinkSync(path.join(directories.openAI_Settings, 'Workers.json'));
-    assert.throws(() => resolveModelProfile(directories, 'workers'), /workers ai account id/);
+    assert.throws(() => resolveModelProfile(directories, 'workers'), /Cloudflare Account ID/);
     const content = JSON.stringify({ records: [], interviews: [], activeNpcIds: [] });
     for (const api of ['azure', 'openai', 'claude', 'makersuite']) {
         const config = publicConfig(directories);

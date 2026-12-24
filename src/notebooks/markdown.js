@@ -1,4 +1,5 @@
 import { parseDocument, isMap, isScalar, isSeq } from 'yaml';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const FRONTMATTER_LIMIT = 64 * 1024;
 const BLOCK_ID = /[ \t]\^([A-Za-z0-9][A-Za-z0-9-]{0,63})[ \t]*$/;
@@ -89,21 +90,21 @@ export function splitFrontmatter(text) {
         const parsed = parseFrontmatterData(raw);
         return { raw, rawStart: start, rawEnd: match.index, data: parsed.data, error: parsed.error, bodyStart, body: source.slice(bodyStart) };
     }
-    return { raw: null, data: {}, error: 'The properties block at the top of this note is never closed.', bodyStart: 0, body: source };
+    return { raw: null, data: {}, error: uiText('The properties block at the top of this note is never closed.'), bodyStart: 0, body: source };
 }
 
 export function parseFrontmatterData(raw) {
     if (!raw.trim()) return { data: {}, error: null };
-    if (Buffer.byteLength(raw, 'utf8') > FRONTMATTER_LIMIT) return { data: {}, error: 'The properties block is too large to read.' };
+    if (Buffer.byteLength(raw, 'utf8') > FRONTMATTER_LIMIT) return { data: {}, error: uiText('The properties block is too large to read.') };
     try {
         const document = parseDocument(raw, { maxAliasCount: 20, uniqueKeys: true, prettyErrors: false, strict: true });
-        if (document.errors.length) return { data: {}, error: 'The properties block is not valid YAML.' };
+        if (document.errors.length) return { data: {}, error: uiText('The properties block is not valid YAML.') };
         const data = document.toJS({ maxAliasCount: 20 });
         if (data === null || data === undefined) return { data: {}, error: null };
-        if (typeof data !== 'object' || Array.isArray(data)) return { data: {}, error: 'The properties block must be a list of named fields.' };
+        if (typeof data !== 'object' || Array.isArray(data)) return { data: {}, error: uiText('The properties block must be a list of named fields.') };
         return { data, error: null };
     } catch {
-        return { data: {}, error: 'The properties block is not valid YAML.' };
+        return { data: {}, error: uiText('The properties block is not valid YAML.') };
     }
 }
 
@@ -166,14 +167,14 @@ export function updateFrontmatter(text, changes) {
     const split = splitFrontmatter(source);
     if (split.error) throw Object.assign(new Error(split.error), { code: 'NOTE_PROPERTIES_INVALID' });
     const document = parseDocument(split.raw ?? '', { maxAliasCount: 20, uniqueKeys: true });
-    if (document.contents !== null && !isMap(document.contents)) throw Object.assign(new Error('The properties block must be a list of named fields.'), { code: 'NOTE_PROPERTIES_INVALID' });
+    if (document.contents !== null && !isMap(document.contents)) throw Object.assign(new Error(uiText('The properties block must be a list of named fields.')), { code: 'NOTE_PROPERTIES_INVALID' });
     for (const [key, value] of Object.entries(changes)) {
-        if (!/^[^\s:#][^:\n]{0,63}$/u.test(key)) throw Object.assign(new Error('A property name is invalid.'), { code: 'NOTE_PROPERTIES_INVALID' });
+        if (!/^[^\s:#][^:\n]{0,63}$/u.test(key)) throw Object.assign(new Error(uiText('A property name is invalid.')), { code: 'NOTE_PROPERTIES_INVALID' });
         if (value === null || value === undefined || (Array.isArray(value) && !value.length)) {
             document.delete(key);
             continue;
         }
-        if (plainValue(value) === undefined) throw Object.assign(new Error('Properties can be text, numbers, yes/no values or lists.'), { code: 'NOTE_PROPERTIES_INVALID' });
+        if (plainValue(value) === undefined) throw Object.assign(new Error(uiText('Properties can be text, numbers, yes/no values or lists.')), { code: 'NOTE_PROPERTIES_INVALID' });
         const existing = document.get(key, true);
         document.set(key, propertyNode(document, existing, value));
     }

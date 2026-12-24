@@ -15,6 +15,8 @@ import { beginServerWork } from '../android-wake.js';
 import { createReviewBatch, getLegacyReview, lookupReview, removeReviewItems, reviewMemorySources, reviewPolicy, reviewVersions } from './pending-review.js';
 import { overDailyLimit } from './spend.js';
 import { batchState, memberHeard, memoryAudience, memoryFloor, memoryHorizon, sameAudience, sourceAudience } from './viewers.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 /** Lets a test look at the working state as a model request goes out, and at the state a batch hands back. */
 export const testHooks = { beforeModelRequest: null, afterBatch: null };
@@ -360,8 +362,8 @@ function applyCommitmentDecisions(state, output, input, context) {
         const resolution = commitmentResolution(decision, previous, sources, shown);
         if (!resolution) {
             const reason = decision?.outcome === 'open'
-                ? 'A related event may complete this promise. Its outcome still needs review.' : decision
-                    ? 'The cited source did not establish the outcome of this promise.' : 'The update left out a valid decision for this open promise.';
+                ? uiText('A related event may complete this promise. Its outcome still needs review.') : decision
+                    ? uiText('The cited source did not establish the outcome of this promise.') : uiText('The update left out a valid decision for this open promise.');
             unresolved.push(pendingCommitment(previous, reason));
             continue;
         }
@@ -389,8 +391,8 @@ function modelOutput(name, action) {
         return action();
     } catch (error) {
         if (error.status && error.status !== 400) throw error;
-        fail('The ' + ROLE_LABELS[name] + ' model sent back something Mewmory could not save: ' + error.message
-            + ' Nothing from these messages was kept. Try again, or choose a different model for ' + ROLE_LABELS[name] + ' in Mewmory settings.', 502);
+        fail(formatLocaleSlots(uiText('The ${0} model sent back something Mewmory could not save: ${1} Nothing from these messages was kept. Try again, or choose a different model for ${2} in Mewmory settings.'),
+            ROLE_LABELS[name], error.message, ROLE_LABELS[name]), 502);
     }
 }
 
@@ -415,7 +417,7 @@ export function applyExtraction(state, output, input, skipped = [], interviewSki
     const events = [];
     const activeRequested = new Set(cleanIds(output.activeNpcIds).flatMap(id => typeof id === 'string' && id.startsWith('entity:') ? [id, id.slice('entity:'.length)] : [id]));
     for (const proposed of records.slice().sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9))) try {
-        if (!objectiveKinds.includes(proposed.kind) || seen.has(proposed.id)) fail('The reply listed a memory of an unknown type, or the same memory twice.');
+        if (!objectiveKinds.includes(proposed.kind) || seen.has(proposed.id)) fail(uiText('The reply listed a memory of an unknown type, or the same memory twice.'));
         seen.add(proposed.id);
         let candidate = { ...proposed, ...settleSignificance(state, proposed, refs) };
         const allowedRefs = new Set(refs);
@@ -423,10 +425,10 @@ export function applyExtraction(state, output, input, skipped = [], interviewSki
         if (candidate.kind === 'entity' || candidate.kind === 'state') {
             const actual = state.records.find(record => record.id === candidate.id);
             if (actual?.authorOverride || (actual && actual.asOf > input.asOf)) continue;
-            if (actual && actual.entityId !== candidate.entityId) fail('The reply assigned an existing memory to a different character.');
+            if (actual && actual.entityId !== candidate.entityId) fail(uiText('The reply assigned an existing memory to a different character.'));
             if (candidate.kind === 'entity' && candidate.inferredEntityId && state.records.some(record => record.kind === 'entity'
                 && record.id !== candidate.id && (record.entityId === candidate.entityId
-                    || (typeof candidate.name === 'string' && record.name?.toLocaleLowerCase() === candidate.name.toLocaleLowerCase())))) fail('The proposed NPC identity already belongs to another memory.');
+                    || (typeof candidate.name === 'string' && record.name?.toLocaleLowerCase() === candidate.name.toLocaleLowerCase())))) fail(uiText('The proposed NPC identity already belongs to another memory.'));
             const previous = view.records.find(record => record.id === candidate.id && recordEligible(view, record, { asOf: input.asOf }));
             if (state.locator?.group && actual && previous?.version !== actual.version) continue;
             inherited = previous;
@@ -440,10 +442,10 @@ export function applyExtraction(state, output, input, skipped = [], interviewSki
             for (const ref of [...(previous?.refs || []), ...(previous?.evidenceRefs || [])]) allowedRefs.add(refKey(ref));
         }
         if (candidate.kind === 'knowledge' && !memberHeard(state, audience, cleanId(candidate.ownerId))) {
-            fail('A character cannot know a line they did not hear, so that memory was left out.');
+            fail(uiText('A character cannot know a line they did not hear, so that memory was left out.'));
         }
         if (candidate.kind === 'event' && !eventSpeechAttribution(candidate, sources, [...shown, ...records])) {
-            fail('The cited passage did not establish who spoke the line quoted in this event.');
+            fail(uiText('The cited passage did not establish who spoke the line quoted in this event.'));
         }
         if (candidate.kind === 'commitment') {
             // Ordinary extraction cannot replace an existing commitment or bypass the selected version's outcome check.
@@ -503,10 +505,10 @@ export function applyExtraction(state, output, input, skipped = [], interviewSki
 export function interviewInput(state, request, asOf) {
     const eligible = eligibleRecords(state, { asOf });
     const owner = eligible.find(record => record.kind === 'entity' && record.entityId === request.ownerId && record.isCharacter);
-    if (!owner || request.ownerId === 'player' || !request.subjectIds.length) fail('A Pawspective interview was requested for someone who is not a known AI character, or without saying who it is about.');
+    if (!owner || request.ownerId === 'player' || !request.subjectIds.length) fail(uiText('A Pawspective interview was requested for someone who is not a known AI character, or without saying who it is about.'));
     const knowledge = request.knowledgeIds.map(key => knowledgeForTime(state, key, asOf))
         .map(record => record?.ownerId === request.ownerId ? record : null);
-    if (!knowledge.length || knowledge.some(record => !record)) fail('A Pawspective interview can only use things this character actually learned in the story, and none were given.');
+    if (!knowledge.length || knowledge.some(record => !record)) fail(uiText('A Pawspective interview can only use things this character actually learned in the story, and none were given.'));
     const history = eligible.filter(record => record.kind === 'interview' && record.ownerId === request.ownerId
         && record.subjectIds.some(subject => request.subjectIds.includes(subject)))
         .sort((a, b) => b.asOf - a.asOf || b.createdAt - a.createdAt).slice(0, 3).reverse();
@@ -535,11 +537,11 @@ export function applyInterview(state, request, output, input, jobId) {
     if (output.changed === 'false' || output.changed === 'true') output = { ...output, changed: output.changed === 'true' };
     if (output.changed === undefined && Array.isArray(output.interview)) output = { ...output, changed: true };
     if (output.changed === false) {
-        if (Array.isArray(output.interview) && output.interview.length) fail('The reply said nothing changed but still included new interview content.');
+        if (Array.isArray(output.interview) && output.interview.length) fail(uiText('The reply said nothing changed but still included new interview content.'));
         return;
     }
     if (output.changed !== true) {
-        fail('The reply was not a Pawspective interview in the expected format.');
+        fail(uiText('The reply was not a Pawspective interview in the expected format.'));
     }
     const knowledge = request.knowledgeIds.map(key => knowledgeForTime(state, key, input.asOf));
     const evidenceKey = interviewEvidenceKey(state, request, input.asOf);
@@ -567,14 +569,14 @@ export function applyInterview(state, request, output, input, jobId) {
     record.evidenceKey = evidenceKey;
     const saved = putRecord(state, record, { automatic: true });
     if (saved.authorOverride) return;
-    if (!recordEligible(state, saved, { asOf: input.asOf })) fail('The new Pawspective interview could not be saved because something it relies on changed. These messages will be tried again.', 409);
+    if (!recordEligible(state, saved, { asOf: input.asOf })) fail(uiText('The new Pawspective interview could not be saved because something it relies on changed. These messages will be tried again.'), 409);
     const overviews = list(output.overviews, 'Subject overviews', request.subjectIds.length);
     if (overviews.length !== request.subjectIds.length
         || new Set(overviews.map(item => object(item, 'Subject overview').subjectId)).size !== request.subjectIds.length) {
-        fail('The reply must include one short summary for each person or thing the interview is about.');
+        fail(uiText('The reply must include one short summary for each person or thing the interview is about.'));
     }
     for (const overview of overviews) {
-        if (!request.subjectIds.includes(overview.subjectId)) fail('The reply summarised someone or something the interview was not about.');
+        if (!request.subjectIds.includes(overview.subjectId)) fail(uiText('The reply summarised someone or something the interview was not about.'));
         const current = validateRecord(state, {
             id: 'overview:' + hash([record.id, overview.subjectId]).slice(0, 32),
             kind: 'overview', ownerId: request.ownerId, subjectIds: [overview.subjectId],
@@ -649,7 +651,7 @@ async function runBatch(directories, locator, options, call) {
     const assertAdmission = (current, currentConfig) => {
         options.signal?.throwIfAborted();
         if (!current.enabled || current.lastDisableId !== lastDisableId
-            || ['pending', 'failed'].includes(current.visibilityRestore?.status)) fail('Mewmory was switched off while memories were updating.', 409);
+            || ['pending', 'failed'].includes(current.visibilityRestore?.status)) fail(uiText('Mewmory was switched off while memories were updating.'), 409);
         // Profile identities can change without changing processingVersion.
         const identityChanged = Object.entries(identities).some(([name, identity]) => {
             const live = resolvedRoleIdentity(currentConfig, name);
@@ -658,7 +660,7 @@ async function runBatch(directories, locator, options, call) {
         const samePolicy = processingVersion(currentConfig) === policy && reviewPolicy(currentConfig) === admittedReviewPolicy;
         const sameMemory = memoryFingerprint(current) === snapshotMemory;
         if (!samePolicy || !sameMemory || identityChanged || readFingerprint(current, sourceCount, contextIds) !== snapshotRead) {
-            const error = new Error('The chat, Mewmory settings, or a memory you edited changed while this was running, so this result was discarded. It will be tried again.');
+            const error = new Error(uiText('The chat, Mewmory settings, or a memory you edited changed while this was running, so this result was discarded. It will be tried again.'));
             error.status = 409;
             error.staleSource = !identityChanged && samePolicy && sameMemory;
             throw error;
@@ -716,7 +718,7 @@ async function runBatch(directories, locator, options, call) {
             }
         }
         loadCurrentStateSync(directories, locator);
-        if (options.signal?.aborted) fail('Mewmory request cancelled.', 499);
+        if (options.signal?.aborted) fail(uiText('Mewmory request cancelled.'), 499);
         return mutateState(directories, locator, current => {
             const currentConfig = readConfig(directories);
             assertAdmission(current, currentConfig);
@@ -833,7 +835,7 @@ function admitLegacyReview(state, config, id, reviewedRefs) {
     const input = extractionInput(state, refs, asOf, false);
     input.provenance = { policy: POLICY_VERSION, jobId: id, role: 'extractor',
         model: config.roles.extractor.model, modelRevision: config.roles.extractor.modelRevision };
-    createReviewBatch(state, [{ id, key: id, kind: 'legacy', reason: 'Earlier update needs a source review.' }], {
+    createReviewBatch(state, [{ id, key: id, kind: 'legacy', reason: uiText('Earlier update needs a source review.') }], {
         jobId: id, refs, input, memoryRefs: reviewMemorySources(state, input), policy: reviewPolicy(config), automatic: false,
     });
     return lookupReview(state, id);
@@ -847,7 +849,7 @@ export function admitReviewAttempt(directories, locator, state, config, { id, au
         const batch = automatic ? current.reviewBatches?.find(batch => batch.id === id && batch.automatic)
             : lookupReview(current, id) || admitLegacyReview(current, config, id, reviewedRefs);
         if (!batch) {
-            if (!automatic) fail('That memory no longer needs review. Reload Mewmory.', 409);
+            if (!automatic) fail(uiText('That memory no longer needs review. Reload Mewmory.'), 409);
             return;
         }
         const items = automatic ? batch.items : batch.items.filter(item => item.id === id);
@@ -885,7 +887,7 @@ export async function runReviewAttempt(directories, locator, { attemptId, signal
             if (dispatched || !live || live.policy !== reviewPolicy(liveConfig)
                 || items.some(item => !live.items.some(open => open.id === item.id))
                 || (automatic && (!liveConfig.autoUpdate || !stillFollowing())) || overDailyLimit(directories, liveConfig)) {
-                fail('Those memories changed or this repair is no longer available. Review them again before retrying.', 409);
+                fail(uiText('Those memories changed or this repair is no longer available. Review them again before retrying.'), 409);
             }
             dispatched = true;
         };

@@ -7,6 +7,10 @@ import { expect, jest, test } from '@jest/globals';
 import { CANVAS_LIMITS, changeCanvasDocument, serializeCanvasDocument, validateCanvasDocument } from '../public/scripts/notebooks/canvas-format.js';
 import { clearCanvasDraft, readCanvasDraft, saveCanvasDraft } from '../public/scripts/notebooks/canvas-drafts.js';
 
+// i18n.js needs a browser; without a dictionary its translate() gives the English text back.
+jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ translate: text => text }));
+const { versionReason } = await import('../public/scripts/notebooks/user-text.js');
+
 const source = fs.readFileSync(new URL('../public/scripts/notebooks/canvas.js', import.meta.url), 'utf8');
 const dialogs = fs.readFileSync(new URL('../public/scripts/notebooks/canvas-dialogs.js', import.meta.url), 'utf8');
 const appSource = fs.readFileSync(new URL('../public/scripts/notebooks/notes-app.js', import.meta.url), 'utf8');
@@ -84,7 +88,7 @@ function fixture() {
         changeCanvasDocument: changed,
         saveCanvasDraft: (...args) => saveCanvasDraft(...args.slice(0, 3), cloned(args[3]), args[4]), readCanvasDraft, clearCanvasDraft,
         editCanvasNode, editCanvasEdge: jest.fn(), chooseCanvasNote: jest.fn(), canvasTextPrompt: jest.fn(), downloadCanvas, popupModule, console,
-        translate: text => text });
+        translate: text => text, versionReason });
     vm.runInContext(functionSource(domSource, 'button') + '\n' + functionSource(userTextSource, 'userWords') + '\n' + functionSource(userTextSource, 'userPhrase') + '\n'
         + functionSource(source, 'canvasScopeCurrent') + '\n'
         + functionSource(source, 'createCanvasView').replace('await import(\'../popup.js\')', 'await popupModule()'), context);
@@ -456,7 +460,8 @@ test('Canvas node dialogs preserve unknown fields and prevent malformed geometry
     const context = vm.createContext({ h: element, field: (label, input) => element('label', { text: label }, input),
         changeCanvasDocument: changed,
         callGenericPopup: async (content, _type, _value, options) => { popup = { content, options }; },
-        POPUP_RESULT: { AFFIRMATIVE: 1 }, POPUP_TYPE: { CONFIRM: 1 } });
+        POPUP_RESULT: { AFFIRMATIVE: 1 }, POPUP_TYPE: { CONFIRM: 1 },
+        t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), '') });
     vm.runInContext(functionSource(dialogs, 'editCanvasNode'), context);
     await context.editCanvasNode(document, document.nodes[0], () => current, applied);
     const x = find(popup.content, node => node.attributes['data-canvas-field'] === 'x');

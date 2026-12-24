@@ -9,6 +9,7 @@ import { recall } from './retrieval.js';
 import { mergeVectorIndex, updateIndex } from './search.js';
 import { loadCurrentState } from './sources.js';
 import { mutateState, normalizeLocator } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const types = new Set(['recall', 'index']);
 const targetFor = (locator, branchId) => ({ kind: 'mewmory', id: hash(locator), branchId });
@@ -23,7 +24,7 @@ export async function startOperation(directories, owner, operation, body, { retr
     const key = text(body.submissionKey, 'Submission key', 256);
     const previous = listJobs(directories, { owner, includeDismissed: true }).find(job => job.submissionKey === key);
     if (previous) {
-        if (previous.type !== 'mewmory.' + operation || hash(previous.intent) !== hash(intent)) fail('This request was already sent for a different task. Reload Mewmory and try again.', 409);
+        if (previous.type !== 'mewmory.' + operation || hash(previous.intent) !== hash(intent)) fail(uiText('This request was already sent for a different task. Reload Mewmory and try again.'), 409);
         return { job: previous, created: false };
     }
     const state = await loadCurrentState(directories, locator);
@@ -45,7 +46,7 @@ function assertCurrent(state, config, job, embeddingVersion = job.config?.embedd
         || !state.enabled || job.config?.revision !== config.revision
         || (embeddingVersion !== undefined && embeddingVersion !== roleVersion(config, 'embedding'))
         || (job.type !== 'mewmory.index' && job.config?.fingerprint !== generationFingerprint(state, config))) {
-        fail('The chat or Mewmory settings changed before this could start. Try again.', 409);
+        fail(uiText('The chat or Mewmory settings changed before this could start. Try again.'), 409);
     }
 }
 
@@ -96,7 +97,7 @@ export function registerMewmoryOperations({ call = callJsonRole, embedFn = embed
                 let indexed = 0;
                 mutateState(directories, locator, current => {
                     assertCurrent(current, readConfig(directories), job, embeddingVersion);
-                    if (current.indexOperation !== job.id) fail('Memory search changed while it was being rebuilt. Start the rebuild again.', 409);
+                    if (current.indexOperation !== job.id) fail(uiText('Memory search changed while it was being rebuilt. Start the rebuild again.'), 409);
                     // Keep paid vectors for unchanged documents, even when new messages arrive.
                     // The freshly rebuilt copy goes last so its entries win over older ones.
                     const merged = mergeVectorIndex(current, config, [current.index, state.index]);

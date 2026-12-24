@@ -2,6 +2,7 @@ import { fail, finishReviewItems, hash, POLICY_VERSION, recordReviewScope, refKe
 import { EXTRACTION_REPAIR_CONTRACT } from './contracts.js';
 import { resolvedRoleIdentity, roleVersion } from './models.js';
 import { sameAudience } from './viewers.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const repairContractVersion = hash(EXTRACTION_REPAIR_CONTRACT);
 
@@ -120,7 +121,7 @@ export function getLegacyReview(state, config, id, reviewedRefs) {
     if (!item) return null;
     if (!Array.isArray(reviewedRefs) || reviewedRefs.length !== item.sourceRefs.length
         || reviewedRefs.some((ref, index) => !ref || refKey(ref) !== refKey(item.sourceRefs[index]))) {
-        fail('Those messages have changed. Review the current sources and try again.', 409);
+        fail(uiText('Those messages have changed. Review the current sources and try again.'), 409);
     }
     return item;
 }

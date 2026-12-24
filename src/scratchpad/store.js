@@ -21,6 +21,8 @@ import { splitReply } from '../../public/scripts/scratchpad/proposals.js';
 import { normaliseScenarioNoteRefs } from '../../public/scripts/scratchpad/scenario-note-references.js';
 import { normaliseRehearsalLabel } from '../../public/scripts/scratchpad/rehearsal.js';
 import { markChangeUndone, normaliseChangeHistory, recordChange } from './change-history.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 export const SCRATCHPAD_SCHEMA = 1;
 export const ASSISTANT_IDS = BUILTIN_ASSISTANT_IDS;
@@ -208,7 +210,7 @@ export function normaliseLorebooks(value) {
         throw fail('SCRATCHPAD_LOREBOOK_INVALID', 'Choose lorebooks to share, or none.');
     }
     const books = [...new Set(value.map(name => name.trim()).filter(Boolean))];
-    if (books.length > MAX_GENERAL_LOREBOOKS) throw fail('SCRATCHPAD_LOREBOOK_INVALID', `Share up to ${MAX_GENERAL_LOREBOOKS} lorebooks by hand.`);
+    if (books.length > MAX_GENERAL_LOREBOOKS) throw fail('SCRATCHPAD_LOREBOOK_INVALID', formatLocaleSlots(uiText('Share up to ${0} lorebooks by hand.'), MAX_GENERAL_LOREBOOKS));
     return books;
 }
 
@@ -219,7 +221,7 @@ export function normaliseSettings(input, previous = defaultSettings(), { allowIn
     settings.assistants ??= {};
     if (source.assistants !== undefined) settings.assistants = normaliseAssistantSnapshots({ ...settings.assistants, ...normaliseAssistantSnapshots(source.assistants) });
     if (source.notes !== undefined) {
-        if (!Array.isArray(source.notes) || source.notes.length > MAX_NOTE_REFERENCES) throw fail('SCRATCHPAD_NOTES_INVALID', `Choose up to ${MAX_NOTE_REFERENCES} notes or sections.`);
+        if (!Array.isArray(source.notes) || source.notes.length > MAX_NOTE_REFERENCES) throw fail('SCRATCHPAD_NOTES_INVALID', formatLocaleSlots(uiText('Choose up to ${0} notes or sections.'), MAX_NOTE_REFERENCES));
         const seen = new Set();
         settings.notes = source.notes.map(item => {
             if (!isPlainObject(item)) throw fail('SCRATCHPAD_NOTES_INVALID', 'Choose a saved note or section.');
@@ -283,7 +285,7 @@ export function normaliseSettings(input, previous = defaultSettings(), { allowIn
     if (typeof source.stream === 'boolean') settings.stream = source.stream;
     for (const key of ['prefill', 'partialPrefill']) {
         if (source[key] === undefined) continue;
-        if (typeof source[key] !== 'string' || byteLength(source[key]) > MAX_INPUT_BYTES) throw fail('SCRATCHPAD_PREFILL_INVALID', 'A prefill must be text up to 64 KiB long.');
+        if (typeof source[key] !== 'string' || byteLength(source[key]) > MAX_INPUT_BYTES) throw fail('SCRATCHPAD_PREFILL_INVALID', uiText('A prefill must be text up to 64 KiB long.'));
         settings[key] = source[key];
     }
     if (typeof source.webSearch === 'boolean') settings.webSearch = source.webSearch;
@@ -305,7 +307,7 @@ export function normaliseSettings(input, previous = defaultSettings(), { allowIn
             const text = source.assistantPrompts[assistant];
             if (text === null) delete settings.assistantPrompts[assistant];
             else if (typeof text !== 'string' || !text.trim() || byteLength(text) > 64000) {
-                throw fail('SCRATCHPAD_PROMPT_INVALID', 'Write a prompt between 1 and 64000 bytes, or reset it to the default.');
+                throw fail('SCRATCHPAD_PROMPT_INVALID', uiText('Write a prompt between 1 and 64000 bytes, or reset it to the default.'));
             } else settings.assistantPrompts[assistant] = text;
         }
     }
@@ -329,7 +331,7 @@ export function normaliseSettings(input, previous = defaultSettings(), { allowIn
     if (source.participants !== undefined) {
         const participants = Array.isArray(source.participants) ? orderedAssistants(source.participants) : [];
         if (!participants.length) throw fail('SCRATCHPAD_PARTICIPANTS_INVALID', 'Choose at least one assistant for the round table.');
-        if (participants.length > 3) throw fail('SCRATCHPAD_PARTICIPANTS_INVALID', 'Choose up to three assistants for the round table.');
+        if (participants.length > 3) throw fail('SCRATCHPAD_PARTICIPANTS_INVALID', uiText('Choose up to three assistants for the round table.'));
         settings.participants = participants;
     }
     return settings;
@@ -436,7 +438,7 @@ function normaliseMessage(input, { allowInternalKeys = false, allowSwipes = true
 
 export function normalisePinnedNote(value = '') {
     if (typeof value !== 'string') throw fail('SCRATCHPAD_PINNED_NOTE_INVALID', 'The pinned note must be text.');
-    if (byteLength(value) > MAX_PINNED_NOTE_BYTES) throw fail('SCRATCHPAD_PINNED_NOTE_TOO_LARGE', 'The pinned note is too long. Keep it within 16 KiB.', 413);
+    if (byteLength(value) > MAX_PINNED_NOTE_BYTES) throw fail('SCRATCHPAD_PINNED_NOTE_TOO_LARGE', uiText('The pinned note is too long. Keep it within 16 KiB.'), 413);
     return value;
 }
 
@@ -497,7 +499,7 @@ export function readCleanupLocked(lease) {
         }
         return { enabled: input.shared === true && input.enabled, keep: input.keep };
     } catch {
-        throw fail('SCRATCHPAD_CLEANUP_DAMAGED', 'The saved Scratchpad cleanup setting could not be read.', 500);
+        throw fail('SCRATCHPAD_CLEANUP_DAMAGED', uiText('The saved Scratchpad cleanup setting could not be read.'), 500);
     }
 }
 
@@ -512,7 +514,7 @@ export function emptyBucket(source) {
 }
 
 function damagedBucket() {
-    return fail('SCRATCHPAD_DAMAGED', 'This Scratchpad file could not be read. It has not been changed.', 500);
+    return fail('SCRATCHPAD_DAMAGED', uiText('This Scratchpad file could not be read. It has not been changed.'), 500);
 }
 
 export function normaliseBucket(input, source, { allowInternalKeys = false } = {}) {
@@ -571,7 +573,7 @@ function readStoredBucketLocked(lease, source) {
     try {
         parsed = JSON.parse(file.bytes.toString('utf8'));
     } catch {
-        throw fail('SCRATCHPAD_DAMAGED', 'This Scratchpad file could not be read.', 500);
+        throw fail('SCRATCHPAD_DAMAGED', uiText('This Scratchpad file could not be read.'), 500);
     }
     if (parsed?.source?.kind !== source.kind || parsed?.source?.key !== source.key) {
         throw fail('SCRATCHPAD_DAMAGED', 'This Scratchpad file belongs to another session list.', 500);
@@ -731,16 +733,16 @@ export function writeChatBucketLocked(lease, bucket, { cleanupApplied = false } 
     } catch (error) {
         if (error?.code !== 'AUTHORING_FILE_TOO_LARGE') throw error;
         throw fail('SCRATCHPAD_STORAGE_FULL', cleanup.enabled
-            ? 'Scratchpad is full for this session list. Delete long replies from the open session, then try again.'
-            : 'Scratchpad is full for this session list. Delete old sessions or long replies, or turn on automatic cleanup in Sessions, then try again.', 413);
+            ? uiText('Scratchpad is full for this session list. Delete long replies from the open session, then try again.')
+            : uiText('Scratchpad is full for this session list. Delete old sessions or long replies, or turn on automatic cleanup in Sessions, then try again.'), 413);
     }
 }
 
 export function scratchpadAccountBase(request) {
     const handle = request.user?.profile?.handle;
     const base = roleplayAccountBase(request.user?.directories);
-    if (!base) throw fail('SCRATCHPAD_UNAVAILABLE', 'Scratchpad is not ready for this account yet.', 503);
-    const accountChanged = () => fail('ACCOUNT_CHANGED', 'The signed-in account changed. Reload the page and try again.', 409);
+    if (!base) throw fail('SCRATCHPAD_UNAVAILABLE', uiText('Scratchpad is not ready for this account yet.'), 503);
+    const accountChanged = () => fail('ACCOUNT_CHANGED', uiText('The signed-in account changed. Reload the page and try again.'), 409);
     if (!handle || base.owner !== handle) throw accountChanged();
     const expected = request.get?.('X-Neconyan-Account');
     if (expected !== undefined && expected !== base.owner) throw accountChanged();
@@ -763,13 +765,13 @@ export function mutateBucket(base, source, change) {
 
 export function findSession(bucket, sessionId) {
     const session = bucket.sessions.find(item => item.id === sessionId);
-    if (!session) throw fail('SCRATCHPAD_SESSION_MISSING', 'This Scratchpad session no longer exists.', 404);
+    if (!session) throw fail('SCRATCHPAD_SESSION_MISSING', uiText('This Scratchpad session no longer exists.'), 404);
     return session;
 }
 
 export function findMessage(session, messageId) {
     const message = session.messages.find(item => item.id === messageId);
-    if (!message) throw fail('SCRATCHPAD_MESSAGE_MISSING', 'This message no longer exists.', 404);
+    if (!message) throw fail('SCRATCHPAD_MESSAGE_MISSING', uiText('This message no longer exists.'), 404);
     return message;
 }
 
@@ -815,7 +817,7 @@ function nextName(bucket, assistant, excludeId, settings) {
 export function createSession(bucket, input = {}, { inheritSettings = true } = {}) {
     if (bucket.cleanup?.enabled) removeOldestSessions(bucket, bucket.sessions.length - MAX_SESSIONS + 1);
     if (bucket.sessions.length >= MAX_SESSIONS) {
-        throw fail('SCRATCHPAD_SESSION_LIMIT', `There are already ${MAX_SESSIONS} Scratchpad sessions here. Delete one to start another.`, 409);
+        throw fail('SCRATCHPAD_SESSION_LIMIT', formatLocaleSlots(uiText('There are already ${0} Scratchpad sessions here. Delete one to start another.'), MAX_SESSIONS), 409);
     }
     const assistant = normaliseAssistant(input.assistant);
     const previous = inheritSettings ? bucket.sessions.find(item => item.id === bucket.activeSessionId) : null;
@@ -873,7 +875,7 @@ export function branchSession(bucket, sessionId, messageId) {
     const original = findSession(bucket, sessionId);
     const message = findMessage(original, messageId);
     if (message.state === 'pending' || hasPendingImages(message)) {
-        throw fail('SCRATCHPAD_REPLY_PENDING', 'Wait for the reply or image to finish before branching from it.', 409);
+        throw fail('SCRATCHPAD_REPLY_PENDING', uiText('Wait for the reply or image to finish before branching from it.'), 409);
     }
     const index = original.messages.indexOf(message);
     const kept = original.messages.slice(0, message.role === 'user' ? index : index + 1).filter(item => item.state !== 'pending');
@@ -910,14 +912,14 @@ export function updateSession(bucket, sessionId, input = {}) {
     if (input.pinnedNote !== undefined) {
         const note = normalisePinnedNote(input.pinnedNote);
         if (input.expectedPinnedNote !== (session.pinnedNote || '')) {
-            throw fail('SCRATCHPAD_PINNED_NOTE_CHANGED', 'The pinned note changed elsewhere. Copy your draft, reopen the note and try again.', 409);
+            throw fail('SCRATCHPAD_PINNED_NOTE_CHANGED', uiText('The pinned note changed elsewhere. Copy your draft, reopen the note and try again.'), 409);
         }
         session.pinnedNote = note;
     }
     if (input.settings !== undefined) session.settings = normaliseSettings(input.settings, session.settings);
     if (input.name !== undefined) {
         const name = boundedString(input.name, MAX_NAME_LENGTH, { trim: true });
-        if (!name) throw fail('SCRATCHPAD_NAME_REQUIRED', 'Give the session a name.');
+        if (!name) throw fail('SCRATCHPAD_NAME_REQUIRED', uiText('Give the session a name.'));
         session.name = name;
         session.automaticName = false;
     }
@@ -932,7 +934,7 @@ export function updateSession(bucket, sessionId, input = {}) {
     if (typeof input.temporary === 'boolean') session.temporary = input.temporary;
     if (typeof input.pinned === 'boolean') {
         if (input.pinned && session.temporary) {
-            throw fail('SCRATCHPAD_PIN_TEMPORARY', 'A temporary session cannot be pinned. Start a regular session to keep it.');
+            throw fail('SCRATCHPAD_PIN_TEMPORARY', uiText('A temporary session cannot be pinned. Start a regular session to keep it.'));
         }
         session.pinned = input.pinned;
     }
@@ -945,7 +947,7 @@ export function updateSession(bucket, sessionId, input = {}) {
 export function deleteSession(bucket, sessionId) {
     const session = findSession(bucket, sessionId);
     if (session.messages.some(message => message.state === 'pending' || hasPendingImages(message))) {
-        throw fail('SCRATCHPAD_REPLY_PENDING', 'Stop the reply in progress before deleting this session.', 409);
+        throw fail('SCRATCHPAD_REPLY_PENDING', uiText('Stop the reply in progress before deleting this session.'), 409);
     }
     bucket.sessions = bucket.sessions.filter(item => item.id !== sessionId);
     if (bucket.activeSessionId === sessionId) bucket.activeSessionId = bucket.sessions[0]?.id ?? null;
@@ -960,7 +962,7 @@ export function activateSession(bucket, sessionId) {
 export function clearSession(bucket, sessionId) {
     const session = findSession(bucket, sessionId);
     if (session.messages.some(message => message.state === 'pending' || hasPendingImages(message))) {
-        throw fail('SCRATCHPAD_REPLY_PENDING', 'Stop the reply in progress before clearing this session.', 409);
+        throw fail('SCRATCHPAD_REPLY_PENDING', uiText('Stop the reply in progress before clearing this session.'), 409);
     }
     session.messages = [];
     delete session.summary;
@@ -970,12 +972,12 @@ export function clearSession(bucket, sessionId) {
 export function updateMessage(bucket, sessionId, messageId, text, { tokenCount } = {}) {
     const session = findSession(bucket, sessionId);
     const message = findMessage(session, messageId);
-    if (message.state === 'pending' || hasPendingImages(message)) throw fail('SCRATCHPAD_REPLY_PENDING', 'Wait for the reply or image to finish before editing it.', 409);
-    if (typeof text !== 'string' || (!text.trim() && !message.attachments?.length)) throw fail('SCRATCHPAD_TEXT_REQUIRED', 'A message needs some text or an attachment.');
-    if (byteLength(text) > (message.role === 'user' ? MAX_INPUT_BYTES : MAX_MESSAGE_BYTES)) throw fail('SCRATCHPAD_TEXT_TOO_LARGE', 'That message is too long.', 413);
+    if (message.state === 'pending' || hasPendingImages(message)) throw fail('SCRATCHPAD_REPLY_PENDING', uiText('Wait for the reply or image to finish before editing it.'), 409);
+    if (typeof text !== 'string' || (!text.trim() && !message.attachments?.length)) throw fail('SCRATCHPAD_TEXT_REQUIRED', uiText('A message needs some text or an attachment.'));
+    if (byteLength(text) > (message.role === 'user' ? MAX_INPUT_BYTES : MAX_MESSAGE_BYTES)) throw fail('SCRATCHPAD_TEXT_TOO_LARGE', uiText('That message is too long.'), 413);
     for (const [index, image] of Object.entries(message.images ?? {})) {
         const part = imagePart(text, index);
-        if (!part || imageChangeHash(part.change) !== image.changeHash) throw fail('SCRATCHPAD_IMAGE_CHANGED', 'Keep generated image suggestions in their original order and unchanged when editing the reply. Send a new message for a different image.', 409);
+        if (!part || imageChangeHash(part.change) !== image.changeHash) throw fail('SCRATCHPAD_IMAGE_CHANGED', uiText('Keep generated image suggestions in their original order and unchanged when editing the reply. Send a new message for a different image.'), 409);
     }
     message.text = text;
     if (Number.isSafeInteger(tokenCount) && tokenCount >= 0) message.token_count = tokenCount;
@@ -995,7 +997,7 @@ export function updateMessage(bucket, sessionId, messageId, text, { tokenCount }
 export function deleteMessage(bucket, sessionId, messageId) {
     const session = findSession(bucket, sessionId);
     const message = findMessage(session, messageId);
-    if (message.state === 'pending' || hasPendingImages(message)) throw fail('SCRATCHPAD_REPLY_PENDING', 'Stop the reply or image before deleting it.', 409);
+    if (message.state === 'pending' || hasPendingImages(message)) throw fail('SCRATCHPAD_REPLY_PENDING', uiText('Stop the reply or image before deleting it.'), 409);
     session.messages = session.messages.filter(item => item.id !== messageId);
     touch(session);
 }
@@ -1008,7 +1010,7 @@ export function keepComparedReply(bucket, sessionId, messageId) {
     const siblings = session.messages.filter(item => item !== message && item.role === 'assistant' && item.compareGroup === message.compareGroup
         && (item.assistant ?? '') === (message.assistant ?? ''));
     if ([message, ...siblings].some(item => item.state === 'pending' || hasPendingImages(item))) {
-        throw fail('SCRATCHPAD_REPLY_PENDING', 'Wait for both replies to finish before keeping one.', 409);
+        throw fail('SCRATCHPAD_REPLY_PENDING', uiText('Wait for both replies to finish before keeping one.'), 409);
     }
     const removed = new Set(siblings.map(item => item.id));
     session.messages = session.messages.filter(item => !removed.has(item.id));
@@ -1019,7 +1021,7 @@ export function keepComparedReply(bucket, sessionId, messageId) {
 export function swipeMessage(bucket, sessionId, messageId, index) {
     const session = findSession(bucket, sessionId);
     const message = findMessage(session, messageId);
-    if (session.messages.some(item => item.state === 'pending') || hasPendingImages(message)) throw fail('SCRATCHPAD_REPLY_PENDING', 'Wait for the reply or image to finish before switching replies.', 409);
+    if (session.messages.some(item => item.state === 'pending') || hasPendingImages(message)) throw fail('SCRATCHPAD_REPLY_PENDING', uiText('Wait for the reply or image to finish before switching replies.'), 409);
     const swipes = replySwipes(message);
     if (message.role !== 'assistant' || !Number.isSafeInteger(index) || index < 0 || index >= swipes.length) throw fail('SCRATCHPAD_SWIPE_INVALID', 'Choose a saved reply version.');
     const selected = selectReplySwipe(message, index);
@@ -1080,11 +1082,11 @@ export function projectPending(bucket, readJob) {
             if (message.state !== 'pending') continue;
             const job = message.jobId ? readJob(message.jobId) : null;
             if (!job) {
-                Object.assign(message, { state: 'failed', error: 'This reply stopped before it finished.' });
+                Object.assign(message, { state: 'failed', error: uiText('This reply stopped before it finished.') });
             } else if (job.state === 'completed') {
-                Object.assign(message, { state: 'failed', error: 'This reply finished but could not be saved. Try again.' });
+                Object.assign(message, { state: 'failed', error: uiText('This reply finished but could not be saved. Try again.') });
             } else if (['cancelled', 'failed', 'interrupted', 'conflict'].includes(job.state)) {
-                Object.assign(message, { state: 'failed', error: job.state === 'cancelled' ? 'Stopped.' : (job.error?.message || 'This reply stopped before it finished.') });
+                Object.assign(message, { state: 'failed', error: job.state === 'cancelled' ? 'Stopped.' : (job.error?.message || uiText('This reply stopped before it finished.')) });
             }
         }
     }
@@ -1104,7 +1106,7 @@ export function projectPendingImages(bucket, readJob) {
         if (image.state !== 'pending') continue;
         if (!job || ['completed', 'cancelled', 'failed', 'interrupted', 'conflict'].includes(job.state)) {
             image.state = job?.state === 'cancelled' ? 'cancelled' : 'failed';
-            image.error = job?.state === 'cancelled' ? 'Image stopped.' : job?.error?.message || 'This image did not finish saving. Open its job before retrying.';
+            image.error = job?.state === 'cancelled' ? 'Image stopped.' : job?.error?.message || uiText('This image did not finish saving. Open its job before retrying.');
         }
     }
     return bucket;

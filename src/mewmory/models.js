@@ -24,6 +24,8 @@ import {
     DECISION_MODES, DECISION_ROLES, defaultDecisionThreshold,
     effectiveDecisionMode, EXTRACTION_FOCUS_MODES,
 } from '../../public/scripts/mewmory/jev-presets.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const ROLE_LABELS = { extractor: 'Facts and events', pawspective: 'Pawspective interviews', embedding: 'Embeddings', selector: 'Recall selector', fallback: 'Recall fallback' };
 export const MAX_FALLBACK_PROFILES = 10;
@@ -61,12 +63,12 @@ export function isLocalEndpoint(endpoint) {
 
 export function validateEndpoint(endpoint, { localOnly, allowRemote }) {
     let url;
-    try { url = new URL(endpoint); } catch { fail('Enter the full web address of the model service, starting with http:// or https://.'); }
+    try { url = new URL(endpoint); } catch { fail(uiText('Enter the full web address of the model service, starting with http:// or https://.')); }
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-        fail('Enter the model service address without a username or password (credentials) and without anything after ? or #. Put API keys in the API key field instead.');
+        fail(uiText('Enter the model service address without a username or password (credentials) and without anything after ? or #. Put API keys in the API key field instead.'));
     }
     if (!isLocalEndpoint(url.href) && (localOnly || !allowRemote)) {
-        fail('This role is not allowed to send your story to a service on another computer. Tick \'Allow sending story data to a service on another computer\' for this role, or use a service running on this machine.', 403);
+        fail(uiText('This role is not allowed to send your story to a service on another computer. Tick \'Allow sending story data to a service on another computer\' for this role, or use a service running on this machine.'), 403);
     }
     return normaliseEndpoint(url);
 }
@@ -78,20 +80,20 @@ function normaliseEndpoint(url) {
 }
 
 function integer(value, label, min, max) {
-    if (!Number.isSafeInteger(value) || value < min || value > max) fail(label + ' must be between ' + min + ' and ' + max + '.');
+    if (!Number.isSafeInteger(value) || value < min || value > max) fail(formatLocaleSlots(uiText('${0} must be between ${1} and ${2}.'), label, min, max));
     return value;
 }
 
 function prefix(value, label) {
     if (value === undefined) return '';
-    if (typeof value !== 'string' || value.length > 500) fail(label + ' must be text of at most 500 characters.');
+    if (typeof value !== 'string' || value.length > 500) fail(formatLocaleSlots(uiText('${0} must be text of at most 500 characters.'), label));
     return value;
 }
 
 /** Kept exactly as written: a prefill's spacing and line breaks are part of what the model continues. */
 function prefillText(value, label) {
     if (value === undefined) return '';
-    if (typeof value !== 'string' || value.length > MAX_PREFILL_LENGTH) fail(label + ' must be text of at most ' + MAX_PREFILL_LENGTH.toLocaleString('en-GB') + ' characters.');
+    if (typeof value !== 'string' || value.length > MAX_PREFILL_LENGTH) fail(formatLocaleSlots(uiText('${0} must be text of at most ${1} characters.'), label, MAX_PREFILL_LENGTH.toLocaleString('en-GB')));
     return value.replace(/\r\n?/g, '\n');
 }
 
@@ -115,9 +117,9 @@ function validateRetrieval(input = {}) {
         ['resultLimit', 1, 64], ['maxPerSource', 1, 64], ['neighbourChunks', 0, 2], ['batchSize', 1, 10]]) {
         integer(result[key], RETRIEVAL_LABELS[key], min, max);
     }
-    if (result.chunkOverlap >= result.chunkSize / 2) fail('Text repeated between passages must be less than half the maximum passage length.');
+    if (result.chunkOverlap >= result.chunkSize / 2) fail(uiText('Text repeated between passages must be less than half the maximum passage length.'));
     for (const key of ['semanticWeight', 'minSimilarity']) {
-        if (typeof result[key] !== 'number' || !Number.isFinite(result[key]) || result[key] < 0 || result[key] > 1) fail(RETRIEVAL_LABELS[key] + ' must be between 0 and 1.');
+        if (typeof result[key] !== 'number' || !Number.isFinite(result[key]) || result[key] < 0 || result[key] > 1) fail(formatLocaleSlots(uiText('${0} must be between 0 and 1.'), RETRIEVAL_LABELS[key]));
     }
     if (typeof result.includeFiles !== 'boolean') fail('Attached-file retrieval must be switched on or off.');
     if (typeof result.includePassages !== 'boolean') fail('Original chat passages in recall must be switched on or off.');
@@ -128,7 +130,7 @@ function validateRetrieval(input = {}) {
 function validateFallbackProfiles(value = []) {
     if (!Array.isArray(value)) fail('Fallback connections are in the wrong format.');
     const ids = [...new Set(value.map(id => text(id, 'Fallback connection', 250)))];
-    if (ids.length > MAX_FALLBACK_PROFILES) fail('Choose at most ' + MAX_FALLBACK_PROFILES + ' fallback connections.');
+    if (ids.length > MAX_FALLBACK_PROFILES) fail(formatLocaleSlots(uiText('Choose at most ${0} fallback connections.'), MAX_FALLBACK_PROFILES));
     return ids;
 }
 
@@ -146,7 +148,7 @@ export function validateConfig(input) {
     if (!['reply', 'wait'].includes(result.historyCatchUp)) fail('Choose whether to reply immediately or wait for memory.');
     result.extractionFocus = input.extractionFocus === undefined ? 'balanced' : input.extractionFocus;
     if (!EXTRACTION_FOCUS_MODES.includes(result.extractionFocus)) fail('Choose a Memory detail focus from the list.');
-    result.extractionInstructions = text(input.extractionInstructions || '', 'Custom memory focus instructions, optional', 2000, true);
+    result.extractionInstructions = text(input.extractionInstructions || '', uiText('Extra memory instructions (optional)'), 2000, true);
     result.recentMessages = integer(input.recentMessages === undefined ? 10 : input.recentMessages, 'Keep at least this many recent messages', 1, 100000);
     result.historyBatchMessages = integer(input.historyBatchMessages === undefined ? 5 : input.historyBatchMessages, 'Remove older chat in groups of', 1, 10000);
     result.autoHideTokens = integer(input.autoHideTokens, 'Hide older messages at this chat size, tokens', 1024, 2000000);
@@ -157,7 +159,7 @@ export function validateConfig(input) {
     result.retrieval = validateRetrieval(input.retrieval);
     result.fallbackProfileIds = validateFallbackProfiles(input.fallbackProfileIds);
     result.sharedProfileId = text(input.sharedProfileId || '', 'Connection profile for all roles', 250, true);
-    result.sharedModelOverride = result.sharedProfileId ? text(input.sharedModelOverride || '', 'Model override for all roles', 250, true) : '';
+    result.sharedModelOverride = result.sharedProfileId ? text(input.sharedModelOverride || '', uiText('Model override for all roles'), 250, true) : '';
     if (!TOKENIZERS.includes(input.writerTokenizer)) fail('Choose a token counter for replies from the list.');
     result.writerTokenizer = input.writerTokenizer;
     object(input.roles, 'Model roles');
@@ -169,11 +171,11 @@ export function validateConfig(input) {
             if (!['custom', 'native'].includes(provider)) fail('Choose a valid embedding connection.');
             const native = provider === 'native';
             const useShared = name !== 'embedding' && role.useShared === true;
-            if (enabled && useShared && !result.sharedProfileId) fail('Choose a connection profile for all roles, or pick a connection for this role.');
+            if (enabled && useShared && !result.sharedProfileId) fail(uiText('Choose a connection profile for all roles, or pick a connection for this role.'));
             const profileId = text(role.profileId || '', 'Connection profile', 250, true);
             // A role on the shared profile keeps its own choice saved for when it is switched back.
             const ownOptional = !enabled || useShared || Boolean(profileId) || native;
-            const endpoint = text(role.endpoint, 'Endpoint', 2048, ownOptional);
+            const endpoint = text(role.endpoint, uiText('OpenAI-compatible endpoint'), 2048, ownOptional);
             const allowRemote = role.allowRemote === true;
             const modelText = text(role.model, 'Model', 250, ownOptional);
             const modelOverride = text(role.modelOverride, 'Model override', 250, true);
@@ -185,7 +187,7 @@ export function validateConfig(input) {
                     ? defaultDecisionThreshold(modelOverride || modelText)
                     : role.decisionThreshold;
                 if (typeof decisionThreshold !== 'number' || !Number.isFinite(decisionThreshold) || decisionThreshold < 0 || decisionThreshold > 1) {
-                    fail('Decision score threshold must be between 0 and 1.');
+                    fail(uiText('Decision score threshold must be between 0 and 1.'));
                 }
                 decisionFields.decisionMode = decisionMode;
                 decisionFields.decisionThreshold = decisionThreshold;
@@ -197,11 +199,11 @@ export function validateConfig(input) {
                 ...(name === 'embedding' ? { provider } : {}),
                 ...decisionFields,
                 modelOverride,
-                modelRevision: text(role.modelRevision, 'Model revision', 250, true), allowRemote,
+                modelRevision: text(role.modelRevision, uiText('Model revision'), 250, true), allowRemote,
                 contextTokens: integer(role.contextTokens, 'Model context size, tokens', 1024, 2000000),
                 maxOutputTokens: integer(role.maxOutputTokens, 'Maximum response length, tokens', name === 'embedding' ? 0 : 128, 64000),
                 timeoutMs: Number.isSafeInteger(role.timeoutMs) && role.timeoutMs >= 1000 && role.timeoutMs <= 300000 ? role.timeoutMs
-                    : fail('Request timeout, seconds must be between 1 and 300.'),
+                    : fail(uiText('Request timeout, seconds must be between 1 and 300.')),
                 tokenizer: role.tokenizer,
                 allowedData: [...new Set(list(role.allowedData, 'Allowed data', SOURCE_TYPES.length))],
                 queryPrefix: prefix(role.queryPrefix, 'Query prefix'),
@@ -215,7 +217,7 @@ export function validateConfig(input) {
             if (result.roles[name].allowedData.some(type => !SOURCE_TYPES.includes(type))) fail('Choose what this role may read from the list.');
             const decision = DECISION_ROLES.includes(name) && effectiveDecisionMode({ ...result.roles[name],
                 model: useShared ? result.sharedModelOverride || modelText : modelOverride || modelText }) === 'decision';
-            if (!decision && role.maxOutputTokens >= role.contextTokens) fail('Maximum response length, tokens must be lower than Model context size, tokens.');
+            if (!decision && role.maxOutputTokens >= role.contextTokens) fail(uiText('Maximum response length, tokens must be lower than Model context size, tokens.'));
         } catch (error) {
             fail(ROLE_LABELS[name] + ': ' + error.message, error.status);
         }
@@ -281,7 +283,7 @@ function connectionRole(config, role) {
 
 function resolveNativeRole(directories, role) {
     const nativePolicy = captureVectorPolicy({ directories });
-    if (nativePolicy.source === 'webllm') fail('Choose a server provider in Vectorization; browser embeddings cannot run in Mewmory background jobs.');
+    if (nativePolicy.source === 'webllm') fail(uiText('Choose a server provider in Vectorization; browser embeddings cannot run in Mewmory background jobs.'));
     return { ...role, nativePolicy, model: nativePolicy.settings.model || nativePolicy.source, endpoint: nativePolicy.settings.apiUrl || '',
         queryPrefix: nativePolicy.settings.queryPrefix || '', documentPrefix: nativePolicy.settings.documentPrefix || '' };
 }
@@ -295,7 +297,7 @@ export function readConfig(directories) {
             continue;
         }
         if (role.enabled && role.sharedMissing) {
-            role.error = 'Choose a connection profile for all roles, or pick a connection for this role.';
+            role.error = uiText('Choose a connection profile for all roles, or pick a connection for this role.');
             continue;
         }
         if (!role.enabled || !role.profileId) continue;
@@ -370,7 +372,7 @@ export function saveConfig(directories, input) {
     const secretsFile = path.join(directories.root, SECRETS_FILE);
     withChatFileLocks([filename, secretsFile], () => {
         const current = readJson(filename, null) || defaultConfig();
-        if (input.revision !== current.revision) fail('Mewmory settings were changed in another tab. Reload the page, then save again.', 409);
+        if (input.revision !== current.revision) fail(uiText('Mewmory settings were changed in another tab. Reload the page, then save again.'), 409);
         for (const key of ['historyMode', 'recentMessages', 'historyBatchMessages', 'historyCatchUp', 'extractionFocus', 'extractionInstructions', 'dailyTokenLimit']) {
             if (input[key] === undefined) validated[key] = current[key] ?? defaultConfig()[key];
         }
@@ -473,18 +475,18 @@ export function resolvedRoleIdentity(config, name) {
 
 function authorizeRole(config, name, dataTypes) {
     const role = config.roles[name];
-    if (!ROLE_NAMES.includes(name) || !role?.enabled) fail('Enable ' + (ROLE_LABELS[name] || 'the model role') + ' in Mewmory settings, then save the configuration.', 409);
+    if (!ROLE_NAMES.includes(name) || !role?.enabled) fail(formatLocaleSlots(uiText('Enable ${0} in Mewmory settings, then save the configuration.'), ROLE_LABELS[name] || 'the model role'), 409);
     if (role.error) fail(ROLE_LABELS[name] + ': ' + role.error, 409);
     let endpoint = role.endpoint;
     if (role.nativePolicy) {
         const local = role.nativePolicy.source === 'transformers' || (endpoint && isLocalEndpoint(endpoint));
-        if (!local && (config.localOnly || !role.allowRemote)) fail('The saved Vectorization provider is remote. Allow remote access for Embeddings or choose a local provider.', 403);
+        if (!local && (config.localOnly || !role.allowRemote)) fail(uiText('The saved Vectorization provider is remote. Turn on “Allow sending story data to a service on another computer” for Embeddings or choose a local provider.'), 403);
     } else if (!role.connection || endpoint) {
         endpoint = validateEndpoint(endpoint, { localOnly: config.localOnly, allowRemote: role.allowRemote });
     } else if (config.localOnly || !role.allowRemote) {
-        fail('This role is not allowed to send your story to a service on another computer, and the chosen connection profile is one. Tick \'Allow sending story data to a service on another computer\' for this role, or pick a local profile.', 403);
+        fail(uiText('This role is not allowed to send your story to a service on another computer, and the chosen connection profile is one. Tick \'Allow sending story data to a service on another computer\' for this role, or pick a local profile.'), 403);
     }
-    if (dataTypes.some(type => !role.allowedData.includes(type))) fail(ROLE_LABELS[name] + ' cannot read the information it needs. Check ‘Sources this model may read’ in Mewmory settings.', 403);
+    if (dataTypes.some(type => !role.allowedData.includes(type))) fail(formatLocaleSlots(uiText('${0} cannot read the information it needs. Check ‘Sources this model may read’ in Mewmory settings.'), ROLE_LABELS[name]), 403);
     return { role, endpoint };
 }
 
@@ -509,7 +511,7 @@ export function resolveDecisionUrl(endpoint, connection) {
 
 export function validateDecisionModel(url, model) {
     if (new URL(url).hostname === 'api.typesafe.ai' && /^~?typesafe\//i.test(model.trim())) {
-        fail('This Jev model name belongs to OpenRouter. For the TypeSafe API, choose the TypeSafe direct preset or set the model to jev-latest.');
+        fail(uiText('This Jev model name belongs to OpenRouter. For the TypeSafe API, choose the TypeSafe direct preset or set the model to jev-latest.'));
     }
 }
 
@@ -585,11 +587,11 @@ export function parseDecisionOutput(data, input, threshold = 0.5) {
             relevanceType: 'direct',
             currentCueRefs: cueRefs,
             memoryEvidenceRefs: (candidate.sourceRefs?.length ? candidate.sourceRefs : [candidate.recordId]).slice(0, 24),
-            justification: `Picked by Jev decision model (score ${score.toFixed(2)}, threshold ${threshold.toFixed(2)}).`,
+            justification: formatLocaleSlots(uiText('Picked by Jev decision model (score ${0}, threshold ${1}).'), score.toFixed(2), threshold.toFixed(2)),
         })),
         rejections: rejected.map(({ candidate, score }) => ({
             recordId: candidate.recordId,
-            justification: `Below Jev decision threshold (${score.toFixed(2)} < ${threshold.toFixed(2)}).`,
+            justification: formatLocaleSlots(uiText('Below Jev decision threshold (${0} < ${1}).'), score.toFixed(2), threshold.toFixed(2)),
         })),
         needsEvidence: [],
     };
@@ -601,14 +603,14 @@ async function requestModel(directories, config, name, payload, dataTypes, signa
     const checkCurrent = () => {
         const current = readConfig(directories);
         if (current.revision !== config.revision || hash([current.localOnly, current.roles[name]]) !== hash([config.localOnly, config.roles[name]])) {
-            fail('Model permissions or settings changed while this was running. Try again; it will use the new settings.', 409);
+            fail(uiText('Model permissions or settings changed while this was running. Try again; it will use the new settings.'), 409);
         }
     };
     checkCurrent();
     const { role, endpoint } = authorizeRole(connectionRole ? { ...config, roles: { ...config.roles, [name]: connectionRole } } : config, name, dataTypes);
     const base = (endpoint || (role.connection?.api === 'openai' ? 'https://api.openai.com/v1' : '')).replace(/\/(?:chat\/completions|embeddings)\/?$/, '');
     const decisionUrl = decision ? resolveDecisionUrl(endpoint, role.connection) : '';
-    if (decision && !decisionUrl) fail('The connection for ' + ROLE_LABELS[name] + ' has no System One endpoint. Choose a custom connection with its decision endpoint in Mewmory settings.', 502);
+    if (decision && !decisionUrl) fail(formatLocaleSlots(uiText('The connection for ${0} has no System One endpoint. Choose a custom connection with its decision endpoint in Mewmory settings.'), ROLE_LABELS[name]), 502);
     const url = decision && decisionUrl ? decisionUrl : base + (name === 'embedding' ? '/embeddings' : '/chat/completions');
     if (decision) validateDecisionModel(url, role.model);
     const key = role.connection
@@ -627,8 +629,8 @@ async function requestModel(directories, config, name, payload, dataTypes, signa
     const started = Date.now();
     const serviceKey = hash([url, role.model, key || '']);
     const busy = (until) => {
-        const error = new Error('The model service for ' + ROLE_LABELS[name] + ' is busy or rate limited, so Mewmory is pausing requests to it for '
-            + waitLabel(until - Date.now()) + ' instead of retrying straight away.');
+        const error = new Error(formatLocaleSlots(uiText('The model service for ${0} is busy or rate limited, so Mewmory is pausing requests to it for ${1} instead of retrying straight away.'),
+            ROLE_LABELS[name], waitLabel(until - Date.now())));
         throw Object.assign(error, { status: 502, retryAt: until });
     };
     try {
@@ -679,11 +681,11 @@ async function requestModel(directories, config, name, payload, dataTypes, signa
                 });
                 if (!response.ok && isBusyStatus(response.status)) {
                     const until = markServiceBusy(serviceKey, parseRetryAfter(response.headers.get('retry-after')));
-                    const error = new Error('The model for ' + ROLE_LABELS[name] + ' returned error code ' + response.status
-                        + '. Mewmory will wait ' + waitLabel(until - Date.now()) + ' before sending it another request.');
+                    const error = new Error(formatLocaleSlots(uiText('The model for ${0} returned error code ${1}. Mewmory will wait ${2} before sending it another request.'),
+                        ROLE_LABELS[name], response.status, waitLabel(until - Date.now())));
                     throw Object.assign(error, { status: 502, retryAt: until });
                 }
-                if (!response.ok) fail('The model for ' + ROLE_LABELS[name] + ' returned error code ' + response.status + '. Check its model connection in Mewmory settings and try again.', 502);
+                if (!response.ok) fail(formatLocaleSlots(uiText('The model for ${0} returned error code ${1}. Check its model connection in Mewmory settings and try again.'), ROLE_LABELS[name], response.status), 502);
                 return response.json();
             };
             data = decision ? await requestDecisionBatches(url, body, dispatch) : await dispatch(body);
@@ -714,15 +716,19 @@ async function requestModel(directories, config, name, payload, dataTypes, signa
             const useful = detail && !/could not complete the reply \(HTTP \d+\)$/.test(detail);
             const status = error.providerStatus || error.status;
             const retryAt = isBusyStatus(status) ? markServiceBusy(serviceKey) : 0;
-            const advice = retryAt ? '. Mewmory will wait ' + waitLabel(retryAt - Date.now()) + ' before sending it another request.'
-                : '. Check its model connection in Mewmory settings and try again.';
-            const failure = new Error('The model for ' + ROLE_LABELS[name] + ' returned error code ' + status
-                + (useful ? ' (' + detail + ')' : '') + advice);
+            const wait = retryAt ? waitLabel(retryAt - Date.now()) : '';
+            const failure = new Error(useful
+                ? retryAt
+                    ? formatLocaleSlots(uiText('The model for ${0} returned error code ${1} (${2}). Mewmory will wait ${3} before sending it another request.'), ROLE_LABELS[name], status, detail, wait)
+                    : formatLocaleSlots(uiText('The model for ${0} returned error code ${1} (${2}). Check its model connection in Mewmory settings and try again.'), ROLE_LABELS[name], status, detail)
+                : retryAt
+                    ? formatLocaleSlots(uiText('The model for ${0} returned error code ${1}. Mewmory will wait ${2} before sending it another request.'), ROLE_LABELS[name], status, wait)
+                    : formatLocaleSlots(uiText('The model for ${0} returned error code ${1}. Check its model connection in Mewmory settings and try again.'), ROLE_LABELS[name], status));
             throw Object.assign(failure, { status: 502, ...(retryAt ? { retryAt } : {}) });
         }
         // Our own time limit aborts a saved connection as 'client disconnected'; report it as the timeout it is.
         if (error.status && !(error.status === 499 && controller.signal.aborted)) throw error;
-        fail('The model for ' + ROLE_LABELS[name] + ' could not be reached or took too long. Check its model connection and timeout in Mewmory settings.', 502);
+        fail(formatLocaleSlots(uiText('The model for ${0} could not be reached or took too long. Check its model connection and timeout in Mewmory settings.'), ROLE_LABELS[name]), 502);
     } finally {
         clearTimeout(timeout);
         signal?.removeEventListener('abort', abort);
@@ -735,6 +741,11 @@ const RESPONSE_RULES = [
     'Reply with the requested JSON object and nothing else: no reasoning, no commentary, no markdown, no code fences.',
     'Write every text field in plain language, at the length the contract asks for. Leave out only what the sources do not support, and never invent.',
 ].join('\n');
+
+function failUnreadable(name) {
+    fail(formatLocaleSlots(uiText('The ${0} model replied in a format Mewmory cannot read, so nothing was saved. Try again; if it keeps happening, choose a different model for ${1} in Mewmory settings.'),
+        ROLE_LABELS[name], ROLE_LABELS[name]), 502);
+}
 
 function parseJsonReply(content) {
     const cleaned = content.trim().replace(/^<think>[\s\S]*?<\/think>\s*/i, '')
@@ -780,7 +791,8 @@ function skippedFallbackNote(directories, skipped) {
         // Profile ids still identify them.
     }
     const items = skipped.map(({ profileId, reason }) => (names.get(profileId) || profileId) + ' (' + reason + ')');
-    return (items.length === 1 ? 'Your fallback connection could not be used: ' : 'These fallback connections could not be used: ') + items.join('; ') + '.';
+    return formatLocaleSlots(items.length === 1 ? uiText('Your fallback connection could not be used: ${0}.')
+        : uiText('These fallback connections could not be used: ${0}.'), items.join('; '));
 }
 
 /**
@@ -810,7 +822,7 @@ export async function callJsonRole(directories, config, name, contract, input, {
     // A broken own connection still lets the fallbacks answer; a switched-off role or a data permission does not.
     const brokenConnection = Boolean(ROLE_NAMES.includes(name) && saved?.enabled && saved.error);
     const { role } = brokenConnection ? { role: saved } : authorizeRole(config, name, dataTypes);
-    if (brokenConnection && dataTypes.some(type => !role.allowedData.includes(type))) fail(ROLE_LABELS[name] + ' cannot read the information it needs. Check ‘Sources this model may read’ in Mewmory settings.', 403);
+    if (brokenConnection && dataTypes.some(type => !role.allowedData.includes(type))) fail(formatLocaleSlots(uiText('${0} cannot read the information it needs. Check ‘Sources this model may read’ in Mewmory settings.'), ROLE_LABELS[name]), 403);
     const messages = [
         { role: 'system', content: contract + '\n' + RESPONSE_RULES },
         { role: 'user', content: JSON.stringify(input) },
@@ -821,11 +833,10 @@ export async function callJsonRole(directories, config, name, contract, input, {
         const counter = await getCounter(activeRole.tokenizer, { tokenizerKey: 'openai', tokenizerName: activeRole.model });
         const checkBudget = (tokens, reserve) => {
             if (tokens + reserve <= activeRole.contextTokens) return;
-            fail(ROLE_LABELS[name] + ' needs ' + tokens.toLocaleString('en-GB') + ' tokens for this request and reserves '
-                + reserve.toLocaleString('en-GB') + ' for the reply, but its Mewmory context limit is '
-                + activeRole.contextTokens.toLocaleString('en-GB') + '. In Mewmory settings, set '
-                + ROLE_LABELS[name] + ' > Context limit, tokens to the limit your model service supports'
-                + (name === 'extractor' ? ', or reduce Messages per update.' : '.'), 409);
+            fail(formatLocaleSlots(name === 'extractor'
+                ? uiText('${0} needs ${1} tokens for this request and reserves ${2} for the reply, but its Mewmory context limit is ${3}. In Mewmory settings, set ${4} > Model context size, tokens to the limit your model service supports, or reduce Maximum messages per memory request.')
+                : uiText('${0} needs ${1} tokens for this request and reserves ${2} for the reply, but its Mewmory context limit is ${3}. In Mewmory settings, set ${4} > Model context size, tokens to the limit your model service supports.'),
+            ROLE_LABELS[name], tokens.toLocaleString('en-GB'), reserve.toLocaleString('en-GB'), activeRole.contextTokens.toLocaleString('en-GB'), ROLE_LABELS[name]), 409);
         };
         if (DECISION_ROLES.includes(name) && effectiveDecisionMode(activeRole) === 'decision' && Array.isArray(input?.candidates)) {
             const decisionPayload = buildDecisionPayload(input);
@@ -842,7 +853,7 @@ export async function callJsonRole(directories, config, name, contract, input, {
                         value = parseDecisionOutput(data, input, threshold);
                         object(value, 'Model output');
                     } catch {
-                        fail('The ' + ROLE_LABELS[name] + ' model replied in a format Mewmory cannot read, so nothing was saved. Try again; if it keeps happening, choose a different model for ' + ROLE_LABELS[name] + ' in Mewmory settings.', 502);
+                        failUnreadable(name);
                     }
                 },
             });
@@ -856,15 +867,15 @@ export async function callJsonRole(directories, config, name, contract, input, {
             messages: sent, stream: false, max_tokens: activeRole.maxOutputTokens, temperature: 0.2,
         }, dataTypes, signal, connectionRole, { beforeDispatch });
         let content = result.data.choices?.[0]?.message?.content;
-        if (result.data.choices?.[0]?.finish_reason === 'length') fail('The ' + ROLE_LABELS[name] + ' model ran out of reply space, so its answer was cut short and nothing was saved. Raise ' + ROLE_LABELS[name] + ' > Output limit, tokens in Mewmory settings if your model supports it, or lower Messages per update.', 502);
-        if (typeof content !== 'string') fail('The model for ' + ROLE_LABELS[name] + ' sent back an empty reply. Check its model connection in Mewmory settings, then try again.', 502);
+        if (result.data.choices?.[0]?.finish_reason === 'length') fail(formatLocaleSlots(uiText('The ${0} model ran out of reply space, so its answer was cut short and nothing was saved. Raise ${1} > Maximum response length, tokens in Mewmory settings if your model supports it, or lower Maximum messages per memory request.'), ROLE_LABELS[name], ROLE_LABELS[name]), 502);
+        if (typeof content !== 'string') fail(formatLocaleSlots(uiText('The model for ${0} sent back an empty reply. Check its model connection in Mewmory settings, then try again.'), ROLE_LABELS[name]), 502);
         if (prefill && !assistantPrefillWasSkipped(result.data)) content = joinHelperPartialPrefill(stripPrefilledReasoning(content, sent), prefill.reply);
         let value;
         try {
             value = parseJsonReply(content);
             object(value, 'Model output');
         } catch {
-            fail('The ' + ROLE_LABELS[name] + ' model replied in a format Mewmory cannot read, so nothing was saved. Try again; if it keeps happening, choose a different model for ' + ROLE_LABELS[name] + ' in Mewmory settings.', 502);
+            failUnreadable(name);
         }
         return { value, usage: { ...result.usage, input: result.usage.input || inputTokens, tokenizer: counter.name } };
     };
@@ -897,7 +908,7 @@ export async function callJsonRole(directories, config, name, contract, input, {
     }
     if (!fallbacks.length && !skipped.length) throw primaryError;
     const notes = [
-        fallbacks.length ? (fallbacks.length === 1 ? 'The fallback connection also failed.' : 'All ' + fallbacks.length + ' fallback connections also failed.') : '',
+        fallbacks.length ? (fallbacks.length === 1 ? uiText('The fallback connection also failed.') : formatLocaleSlots(uiText('All ${0} fallback connections also failed.'), fallbacks.length)) : '',
         skippedFallbackNote(directories, skipped),
     ].filter(Boolean);
     throw Object.assign(new Error(primaryError.message + ' ' + notes.join(' ')), { status: primaryError.status, ...(retryAt ? { retryAt } : {}) });
@@ -908,15 +919,15 @@ export async function embed(directories, config, texts, { query = false, dataTyp
     const counter = await getCounter(role.tokenizer, { tokenizerKey: 'openai', tokenizerName: role.model });
     const prefix = (query ? role.queryPrefix : role.documentPrefix) || '';
     const input = texts.map(value => prefix + value);
-    if (input.some(value => counter.count(value) > role.contextTokens)) fail('A passage is too long for the Embeddings context limit. Check Embeddings > Context limit, tokens in Mewmory settings against your model service’s limit.', 409);
+    if (input.some(value => counter.count(value) > role.contextTokens)) fail(uiText('A passage is too long for the Embeddings context limit. Check Embeddings > Model context size, tokens in Mewmory settings against your model service’s limit.'), 409);
     const result = await requestModel(directories, config, 'embedding', role.nativePolicy ? { input: texts, query } : { input }, dataTypes, signal);
     const rows = result.data.data;
-    if (!Array.isArray(rows) || rows.length !== texts.length) fail('The Embeddings model sent back fewer results than Mewmory asked for. Try again, or choose a different Embeddings model in Mewmory settings.', 502);
+    if (!Array.isArray(rows) || rows.length !== texts.length) fail(uiText('The Embeddings model sent back fewer results than Mewmory asked for. Try again, or choose a different Embeddings model in Mewmory settings.'), 502);
     const vectors = rows.slice().sort((a, b) => a.index - b.index).map((row, index) => {
         if (row.index !== index || !Array.isArray(row.embedding) || !row.embedding.length || row.embedding.length > 32768
-            || !row.embedding.some(value => value !== 0) || row.embedding.some(value => typeof value !== 'number' || !Number.isFinite(value))) fail('The Embeddings model sent back results Mewmory cannot use. Check that the chosen model is an embeddings model.', 502);
+            || !row.embedding.some(value => value !== 0) || row.embedding.some(value => typeof value !== 'number' || !Number.isFinite(value))) fail(uiText('The Embeddings model sent back results Mewmory cannot use. Check that the chosen model is an embeddings model.'), 502);
         return row.embedding;
     });
-    if (vectors.some(vector => vector.length !== vectors[0].length)) fail('The Embeddings model sent back results of different sizes in one reply. Choose a different Embeddings model in Mewmory settings.', 502);
+    if (vectors.some(vector => vector.length !== vectors[0].length)) fail(uiText('The Embeddings model sent back results of different sizes in one reply. Choose a different Embeddings model in Mewmory settings.'), 502);
     return spent(directories, { vectors, usage: { ...result.usage, tokenizer: counter.name } });
 }

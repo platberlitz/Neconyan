@@ -5,6 +5,7 @@ import { replySwipes } from '../../public/scripts/scratchpad/swipes.js';
 import { generatedImageReceipts, normaliseStoredImages, SCRATCHPAD_IMAGE_URL } from './image-state.js';
 import { savedSessionListsLocked } from './search.js';
 import { ScratchpadError } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const PREFIX = 'scratchpad:';
 const FILE_LIMIT = 4 * 1024 * 1024;
@@ -28,7 +29,7 @@ function readExclusions(lease) {
 /** Only the Gallery entry is removed; the receipt and image used in the reply are untouched. */
 export function removeScratchpadGalleryImagesLocked(lease, ids) {
     if (!Array.isArray(ids) || !ids.length || !ids.every(validId)) {
-        throw new ScratchpadError('SCRATCHPAD_GALLERY_INVALID', 'Choose saved Scratchpad pictures from Gallery.');
+        throw new ScratchpadError('SCRATCHPAD_GALLERY_INVALID', uiText('Choose saved Scratchpad pictures from Gallery.'));
     }
     const requested = new Set(ids);
     const excluded = readExclusions(lease);

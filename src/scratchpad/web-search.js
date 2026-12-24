@@ -27,6 +27,8 @@ import {
     webSearchQueries,
     webSearchQuery,
 } from './web-search-record.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 export {
     MAX_WEB_SEARCH_QUERIES,
@@ -94,6 +96,25 @@ const PROVIDER_NAME = {
     custom: 'The custom search service',
 };
 
+/** Whole sentences, one per case, so each finds its own translation. ${0} is the provider's own name. */
+const OFF_MESSAGE = uiText('Choose a web search provider in Context.');
+const SEARXNG_URL_MESSAGE = uiText('Add the address of your SearXNG instance in Context.');
+const CUSTOM_URL_MESSAGE = uiText('Add your custom search address in Context.');
+const KEY_MESSAGE = { a: uiText('Add a ${0} API key in Context.'), an: uiText('Add an ${0} API key in Context.') };
+/** The same refusals for a message that is being sent with Web on. */
+const SEND_MESSAGE = {
+    off: uiText('Choose a web search provider in Context. Or turn off Web search in the + menu.'),
+    'searxng-url': uiText('Add the address of your SearXNG instance in Context. Or turn off Web search in the + menu.'),
+    'custom-url': uiText('Add your custom search address in Context. Or turn off Web search in the + menu.'),
+    a: uiText('Add a ${0} API key in Context. Or turn off Web search in the + menu.'),
+    an: uiText('Add an ${0} API key in Context. Or turn off Web search in the + menu.'),
+};
+
+function keyMessage(provider, messages) {
+    const name = PROVIDER_NAME[provider] ?? 'web search';
+    return formatLocaleSlots(/^[AEIOU]/.test(name) ? messages.an : messages.a, name);
+}
+
 const BLOCKED_CUSTOM_HEADERS = new Set(['host', 'content-length', 'content-type', 'connection', 'transfer-encoding', 'cookie', 'accept']);
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
 
@@ -135,9 +156,9 @@ function fillCustomTemplate(template, query, count) {
 function normaliseCustomUrl(value) {
     const text = String(value ?? '').trim();
     if (!text) return '';
-    if (text.length > MAX_SEARCH_URL_CHARS) throw fail('SCRATCHPAD_WEB_SEARCH_URL', 'The custom search address is too long.', 413);
+    if (text.length > MAX_SEARCH_URL_CHARS) throw fail('SCRATCHPAD_WEB_SEARCH_URL', uiText('The custom search address is too long.'), 413);
     if (!text.includes('{query}')) {
-        throw fail('SCRATCHPAD_WEB_SEARCH_URL', 'Put {query} in the custom search address where the search words belong.');
+        throw fail('SCRATCHPAD_WEB_SEARCH_URL', uiText('Put {query} in the custom search address where the search words belong.'));
     }
     let first;
     let second;
@@ -145,13 +166,13 @@ function normaliseCustomUrl(value) {
         first = new URL(fillCustomTemplate(text, 'a', 1));
         second = new URL(fillCustomTemplate(text, 'b', 2));
     } catch {
-        throw fail('SCRATCHPAD_WEB_SEARCH_URL', 'Enter the full custom search address, starting with http:// or https://.');
+        throw fail('SCRATCHPAD_WEB_SEARCH_URL', uiText('Enter the full custom search address, starting with http:// or https://.'));
     }
     if (!['http:', 'https:'].includes(first.protocol)) {
-        throw fail('SCRATCHPAD_WEB_SEARCH_URL', 'Enter the full custom search address, starting with http:// or https://.');
+        throw fail('SCRATCHPAD_WEB_SEARCH_URL', uiText('Enter the full custom search address, starting with http:// or https://.'));
     }
     if (first.username || first.password || first.hash || first.origin !== second.origin) {
-        throw fail('SCRATCHPAD_WEB_SEARCH_URL', 'Enter a custom search address without sign-in details or a fragment, with {query} after the host name.');
+        throw fail('SCRATCHPAD_WEB_SEARCH_URL', uiText('Enter a custom search address without sign-in details or a fragment, with {query} after the host name.'));
     }
     return text;
 }
@@ -164,7 +185,7 @@ function normaliseCustomHeader(value) {
     const text = String(value ?? '').trim();
     if (!text) return '';
     if (!HEADER_NAME.test(text) || BLOCKED_CUSTOM_HEADERS.has(text.toLowerCase())) {
-        throw fail('SCRATCHPAD_WEB_SEARCH_HEADER', 'Enter a plain header name for the key, such as Authorization or X-API-Key.');
+        throw fail('SCRATCHPAD_WEB_SEARCH_HEADER', uiText('Enter a plain header name for the key, such as Authorization or X-API-Key.'));
     }
     return text;
 }
@@ -180,15 +201,15 @@ function customAddressIsPrivate(template) {
 function normaliseSearxngUrl(value) {
     const text = String(value ?? '').trim();
     if (!text) return '';
-    if (text.length > MAX_SEARCH_URL_CHARS) throw fail('SCRATCHPAD_WEB_SEARCH_URL', 'The SearXNG address is too long.', 413);
+    if (text.length > MAX_SEARCH_URL_CHARS) throw fail('SCRATCHPAD_WEB_SEARCH_URL', uiText('The SearXNG address is too long.'), 413);
     let url;
     try {
         url = new URL(text);
     } catch {
-        throw fail('SCRATCHPAD_WEB_SEARCH_URL', 'Enter the full address of your SearXNG instance, starting with http:// or https://.');
+        throw fail('SCRATCHPAD_WEB_SEARCH_URL', uiText('Enter the full address of your SearXNG instance, starting with http:// or https://.'));
     }
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-        throw fail('SCRATCHPAD_WEB_SEARCH_URL', 'Enter a SearXNG base address without a query, fragment or sign-in details.');
+        throw fail('SCRATCHPAD_WEB_SEARCH_URL', uiText('Enter a SearXNG base address without a query, fragment or sign-in details.'));
     }
     const pathname = url.pathname.replace(/\/+$/, '');
     return `${url.origin}${pathname === '/' ? '' : pathname}`;
@@ -252,7 +273,7 @@ export function readWebSearchLocked(lease) {
     try {
         return validateStoredConfig(JSON.parse(file.bytes.toString('utf8')));
     } catch {
-        throw fail('SCRATCHPAD_WEB_SEARCH_DAMAGED', 'The saved web search settings could not be read.', 500);
+        throw fail('SCRATCHPAD_WEB_SEARCH_DAMAGED', uiText('The saved web search settings could not be read.'), 500);
     }
 }
 
@@ -277,13 +298,13 @@ function normaliseConfigInput(input, previous) {
 export function updateWebSearchLocked(lease, input, expectedRevision, { admin = false } = {}) {
     const previous = readWebSearchLocked(lease);
     if (expectedRevision !== previous.revision) {
-        throw fail('SCRATCHPAD_WEB_SEARCH_CHANGED', 'Web search settings changed elsewhere. Reopen Context to see the saved version.', 409);
+        throw fail('SCRATCHPAD_WEB_SEARCH_CHANGED', uiText('Web search settings changed elsewhere. Reopen Context to see the saved version.'), 409);
     }
     const next = normaliseConfigInput(input, previous);
     const privateAddress = (next.searxngUrl && searxngAddressIsPrivate(next.searxngUrl))
         || (next.customUrl && customAddressIsPrivate(next.customUrl));
     if (privateAddress && !admin) {
-        throw fail('SCRATCHPAD_WEB_SEARCH_PRIVATE', 'Only an administrator can point web search at a private or local address.', 403);
+        throw fail('SCRATCHPAD_WEB_SEARCH_PRIVATE', uiText('Only an administrator can point web search at a private or local address.'), 403);
     }
     const config = { version: 1, revision: previous.revision + 1, ...next };
     writeAuthoringFileLocked(lease, configFile(lease), JSON.stringify(config), { limit: CONFIG_FILE_LIMIT });
@@ -297,15 +318,15 @@ function usableKey(value) {
 /** The key value is never read here; only the selected key id is recorded. */
 export function webSearchReadiness(directories, config) {
     if (config.provider === 'off') {
-        return { provider: 'off', configured: false, missing: 'off', message: 'Choose a web search provider in Context.' };
+        return { provider: 'off', configured: false, missing: 'off', message: OFF_MESSAGE };
     }
     if (config.provider === 'searxng') {
         return config.searxngUrl
             ? { provider: 'searxng', configured: true, missing: '', message: '' }
-            : { provider: 'searxng', configured: false, missing: 'searxng-url', message: 'Add the address of your SearXNG instance in Context.' };
+            : { provider: 'searxng', configured: false, missing: 'searxng-url', message: SEARXNG_URL_MESSAGE };
     }
     if (config.provider === 'custom' && !config.customUrl) {
-        return { provider: 'custom', configured: false, missing: 'custom-url', message: 'Add your custom search address in Context.' };
+        return { provider: 'custom', configured: false, missing: 'custom-url', message: CUSTOM_URL_MESSAGE };
     }
     const key = PROVIDER_KEY[config.provider]?.();
     const state = key ? new SecretManager(directories).getSecretState()[key] : null;
@@ -315,8 +336,7 @@ export function webSearchReadiness(directories, config) {
         return { provider: config.provider, configured: true, missing: '', message: '', keyId };
     }
     if (config.provider === 'custom') return { provider: 'custom', configured: true, missing: '', message: '' };
-    const name = PROVIDER_NAME[config.provider] ?? 'web search';
-    return { provider: config.provider, configured: false, missing: `${config.provider}-key`, message: `Add ${/^[AEIOU]/.test(name) ? 'an' : 'a'} ${name} API key in Context.` };
+    return { provider: config.provider, configured: false, missing: `${config.provider}-key`, message: keyMessage(config.provider, KEY_MESSAGE) };
 }
 
 export function webSearchState(config, directories) {
@@ -338,10 +358,10 @@ export function webSearchStateLocked(lease) {
  */
 export function planWebSearch(directories, config, text, { history = [] } = {}) {
     const query = webSearchQuery(text);
-    if (!query) throw fail('SCRATCHPAD_WEB_SEARCH_QUERY', 'Write a message first. Web search starts from that message.');
+    if (!query) throw fail('SCRATCHPAD_WEB_SEARCH_QUERY', uiText('Write a message first. Web search starts from that message.'));
     const readiness = webSearchReadiness(directories, config);
     if (!readiness.configured) {
-        throw fail('SCRATCHPAD_WEB_SEARCH_UNCONFIGURED', `${readiness.message} Or turn off Web beside the message box.`, 409);
+        throw fail('SCRATCHPAD_WEB_SEARCH_UNCONFIGURED', SEND_MESSAGE[readiness.missing] ?? keyMessage(config.provider, SEND_MESSAGE), 409);
     }
     // The query planner sees the message and the last few turns so a follow-up
     // such as 'and the second one?' can become a complete search query.
@@ -423,7 +443,7 @@ export function webSearchMetadata(plan, result) {
         .map(item => ({ title: plainSearchText(item.title, MAX_WEB_SEARCH_TITLE_CHARS), url: normaliseSearchUrl(item.url) }))
         .filter(item => item.url)
         .slice(0, MAX_WEB_SEARCH_RESULTS);
-    const error = result?.ok ? '' : plainSearchText(result?.error || 'The search service could not be reached.', 300);
+    const error = result?.ok ? '' : plainSearchText(result?.error || uiText('The search service could not be reached.'), 300);
     const queries = webSearchQueries(result?.queries);
     return {
         provider: plan.provider,
@@ -436,26 +456,31 @@ export function webSearchMetadata(plan, result) {
 
 function httpError(provider, status) {
     const definite = isDefiniteProviderRefusal(status);
-    let message = `The search service returned HTTP ${status}.`;
+    let message = formatLocaleSlots(uiText('The search service returned HTTP ${0}.'), status);
     if (provider === 'brave') {
-        if (status === 401) message = 'Brave Search rejected the API key. Check the saved key.';
-        else if (status === 403) message = 'Brave Search refused the request. Check the API key and plan.';
-        else if (status === 429) message = 'Brave Search rate limit reached. Try again later.';
-        else if (status === 503) message = 'Brave Search is unavailable right now.';
+        if (status === 401) message = uiText('Brave Search rejected the API key. Check the saved key.');
+        else if (status === 403) message = uiText('Brave Search refused the request. Check the API key and plan.');
+        else if (status === 429) message = uiText('Brave Search rate limit reached. Try again later.');
+        else if (status === 503) message = uiText('Brave Search is unavailable right now.');
     } else if (provider === 'searxng' && status === 403) {
-        message = 'SearXNG refused the request (403). Enable JSON output in its settings and check that this server is allowed to use it.';
+        message = uiText('SearXNG refused the request (403). Enable JSON output in its settings and check that this server is allowed to use it.');
     } else if (provider === 'nanogpt') {
-        if (status === 401) message = 'NanoGPT rejected the API key. Check the saved key.';
-        else if (status === 402) message = 'NanoGPT has no credit for web search.';
-        else if (status === 429) message = 'NanoGPT rate limit reached. Try again later.';
-        else if (status === 503 || status === 504) message = 'NanoGPT web search is unavailable right now.';
-    } else if (provider === 'exa' || provider === 'tavily' || provider === 'custom') {
+        if (status === 401) message = uiText('NanoGPT rejected the API key. Check the saved key.');
+        else if (status === 402) message = uiText('NanoGPT has no credit for web search.');
+        else if (status === 429) message = uiText('NanoGPT rate limit reached. Try again later.');
+        else if (status === 503 || status === 504) message = uiText('NanoGPT web search is unavailable right now.');
+    } else if (provider === 'custom') {
+        if (status === 401 || status === 403) message = uiText('The custom search service rejected the API key. Check the saved key.');
+        else if (status === 402) message = uiText('The custom search service has no credit left for web search.');
+        else if (status === 429) message = uiText('The custom search service rate limit reached. Try again later.');
+        else if (status === 503 || status === 504) message = uiText('The custom search service is unavailable right now.');
+    } else if (provider === 'exa' || provider === 'tavily') {
         const name = PROVIDER_NAME[provider];
-        if (status === 401 || status === 403) message = `${name} rejected the API key. Check the saved key.`;
-        else if (status === 402) message = `${name} has no credit left for web search.`;
-        else if (status === 429) message = `${name} rate limit reached. Try again later.`;
-        else if (provider === 'tavily' && (status === 432 || status === 433)) message = 'Tavily usage limit reached for this key or plan.';
-        else if (status === 503 || status === 504) message = `${name} is unavailable right now.`;
+        if (status === 401 || status === 403) message = formatLocaleSlots(uiText('${0} rejected the API key. Check the saved key.'), name);
+        else if (status === 402) message = formatLocaleSlots(uiText('${0} has no credit left for web search.'), name);
+        else if (status === 429) message = formatLocaleSlots(uiText('${0} rate limit reached. Try again later.'), name);
+        else if (provider === 'tavily' && (status === 432 || status === 433)) message = uiText('Tavily usage limit reached for this key or plan.');
+        else if (status === 503 || status === 504) message = formatLocaleSlots(uiText('${0} is unavailable right now.'), name);
     }
     const error = new WebSearchError(message, 'SCRATCHPAD_WEB_SEARCH_FAILED', { status, definite });
     return definite ? providerRefused(error) : error;
@@ -473,7 +498,7 @@ export async function readBoundedText(response, signal) {
     const length = Number(response.headers?.get?.('content-length'));
     if (Number.isFinite(length) && length > MAX_WEB_SEARCH_RESPONSE_BYTES) {
         try { response.body?.destroy?.(); } catch { /* the size error still wins */ }
-        throw new WebSearchError('The search service returned a response that is too large.', 'SCRATCHPAD_WEB_SEARCH_TOO_LARGE');
+        throw new WebSearchError(uiText('The search service returned a response that is too large.'), 'SCRATCHPAD_WEB_SEARCH_TOO_LARGE');
     }
     const body = response.body;
     if (!body || typeof body[Symbol.asyncIterator] !== 'function') return '';
@@ -501,7 +526,7 @@ export async function readBoundedText(response, signal) {
             total += buffer.length;
             if (total > MAX_WEB_SEARCH_RESPONSE_BYTES) {
                 try { body.destroy?.(); } catch { /* the size error still wins */ }
-                throw new WebSearchError('The search service returned a response that is too large.', 'SCRATCHPAD_WEB_SEARCH_TOO_LARGE');
+                throw new WebSearchError(uiText('The search service returned a response that is too large.'), 'SCRATCHPAD_WEB_SEARCH_TOO_LARGE');
             }
             chunks.push(buffer);
         }
@@ -516,7 +541,7 @@ async function readJson(response, signal) {
     try {
         return JSON.parse(text);
     } catch {
-        throw new WebSearchError('The search service returned a response Scratchpad could not read.', 'SCRATCHPAD_WEB_SEARCH_RESPONSE');
+        throw new WebSearchError(uiText('The search service returned a response Scratchpad could not read.'), 'SCRATCHPAD_WEB_SEARCH_RESPONSE');
     }
 }
 
@@ -599,12 +624,14 @@ async function isAdminAccountOwner(directories) {
  */
 export async function performWebSearch(plan, { directories, signal, fetch: fetchImpl = fetch, timeoutMs = WEB_SEARCH_TIMEOUT_MS, allowPrivate, lookupAddresses } = {}) {
     const provider = plan?.provider;
-    if (!WEB_SEARCH_PROVIDERS.includes(provider) || provider === 'off') throw localRefusal('Choose a web search provider in Context.');
+    if (!WEB_SEARCH_PROVIDERS.includes(provider) || provider === 'off') throw localRefusal(OFF_MESSAGE);
     let key = '';
     if (provider !== 'searxng' && (provider !== 'custom' || plan.keyId)) {
         const secretKey = PROVIDER_KEY[provider]();
         key = plan.keyId ? usableKey(readSecret(directories, secretKey, plan.keyId)) : '';
-        if (!key) throw localRefusal(`The saved ${provider === 'custom' ? 'custom search' : PROVIDER_NAME[provider]} key is no longer available.`);
+        if (!key) throw localRefusal(provider === 'custom'
+            ? uiText('The saved custom search key is no longer available.')
+            : formatLocaleSlots(uiText('The saved ${0} key is no longer available.'), PROVIDER_NAME[provider]));
     }
     const timeoutSignal = AbortSignal.timeout(timeoutMs);
     const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
@@ -667,7 +694,7 @@ export async function performWebSearch(plan, { directories, signal, fetch: fetch
         if ((provider === 'searxng' || provider === 'custom') && (fetchImpl === fetch || lookupAddresses)) {
             const effectiveAllowPrivate = typeof allowPrivate === 'boolean' ? allowPrivate : await isAdminAccountOwner(directories);
             if (!effectiveAllowPrivate && isPrivateHost(url.hostname)) {
-                throw providerRefused(new WebSearchError('Only an administrator can point web search at a private or local address.', 'SCRATCHPAD_WEB_SEARCH_PRIVATE', { definite: true }));
+                throw providerRefused(new WebSearchError(uiText('Only an administrator can point web search at a private or local address.'), 'SCRATCHPAD_WEB_SEARCH_PRIVATE', { definite: true }));
             }
             const validated = await validateOutboundTarget(url, {
                 allowPrivate: effectiveAllowPrivate,
@@ -689,12 +716,12 @@ export async function performWebSearch(plan, { directories, signal, fetch: fetch
         if (timeoutSignal.aborted) throw new WebSearchError(webSearchTimeoutMessage(timeoutMs), 'SCRATCHPAD_WEB_SEARCH_TIMEOUT');
         if (error instanceof WebSearchError) throw error;
         if (error?.code === 'SAFE_HTTP_PRIVATE_IP' || error?.code === 'SAFE_HTTP_PRIVATE_HOST') {
-            throw providerRefused(new WebSearchError('Only an administrator can point web search at a private or local address.', 'SCRATCHPAD_WEB_SEARCH_PRIVATE', { definite: true }));
+            throw providerRefused(new WebSearchError(uiText('Only an administrator can point web search at a private or local address.'), 'SCRATCHPAD_WEB_SEARCH_PRIVATE', { definite: true }));
         }
         if (/redirect/i.test(String(error?.message || ''))) {
-            throw new WebSearchError('The search service redirected the request, which Scratchpad does not follow. Check the saved address.', 'SCRATCHPAD_WEB_SEARCH_REDIRECT');
+            throw new WebSearchError(uiText('The search service redirected the request, which Scratchpad does not follow. Check the saved address.'), 'SCRATCHPAD_WEB_SEARCH_REDIRECT');
         }
-        throw new WebSearchError('The search service could not be reached.', 'SCRATCHPAD_WEB_SEARCH_UNREACHABLE');
+        throw new WebSearchError(uiText('The search service could not be reached.'), 'SCRATCHPAD_WEB_SEARCH_UNREACHABLE');
     }
     if (!response.ok) {
         try { response.body?.destroy?.(); } catch { /* the status error still wins */ }
@@ -703,8 +730,8 @@ export async function performWebSearch(plan, { directories, signal, fetch: fetch
     if ((provider === 'searxng' || provider === 'custom') && /text\/html/i.test(String(response.headers?.get?.('content-type') || ''))) {
         try { response.body?.destroy?.(); } catch { /* the response error still wins */ }
         throw providerRefused(new WebSearchError(provider === 'searxng'
-            ? 'SearXNG returned a web page instead of JSON. Enable JSON output in its settings and check the saved address.'
-            : 'The custom search service returned a web page instead of JSON. Check that the address points at a JSON search API.',
+            ? uiText('SearXNG returned a web page instead of JSON. Enable JSON output in its settings and check the saved address.')
+            : uiText('The custom search service returned a web page instead of JSON. Check that the address points at a JSON search API.'),
         'SCRATCHPAD_WEB_SEARCH_RESPONSE', { definite: true }));
     }
     let payload;
@@ -714,7 +741,7 @@ export async function performWebSearch(plan, { directories, signal, fetch: fetch
         if (signal?.aborted) throw abortReason(signal);
         if (timeoutSignal.aborted) throw new WebSearchError(webSearchTimeoutMessage(timeoutMs), 'SCRATCHPAD_WEB_SEARCH_TIMEOUT');
         if (error instanceof WebSearchError) throw error;
-        throw new WebSearchError('The search service could not be reached.', 'SCRATCHPAD_WEB_SEARCH_UNREACHABLE');
+        throw new WebSearchError(uiText('The search service could not be reached.'), 'SCRATCHPAD_WEB_SEARCH_UNREACHABLE');
     }
     return {
         ok: true,
@@ -727,14 +754,16 @@ export async function performWebSearch(plan, { directories, signal, fetch: fetch
 /** A failure message that can be shown and saved without a response body or credentials. */
 function webSearchTimeoutMessage(timeoutMs) {
     const seconds = timeoutMs / 1000;
-    return `The web search timed out after ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`;
+    return formatLocaleSlots(seconds === 1
+        ? uiText('The web search timed out after ${0} second.')
+        : uiText('The web search timed out after ${0} seconds.'), seconds);
 }
 
 export function webSearchFailure(error, timeoutMs = WEB_SEARCH_TIMEOUT_MS) {
     if (error instanceof WebSearchError) return error.message;
-    if (error?.code === 'PROVIDER_OUTCOME_UNKNOWN') return 'An earlier web search has an unknown result, so it was not sent again.';
+    if (error?.code === 'PROVIDER_OUTCOME_UNKNOWN') return uiText('An earlier web search has an unknown result, so it was not sent again.');
     if (error?.name === 'AbortError') return webSearchTimeoutMessage(timeoutMs);
-    return 'The web search could not be completed.';
+    return uiText('The web search could not be completed.');
 }
 
 export const testExports = { collectResultCandidates, normaliseCustomHeader, normaliseCustomUrl, normaliseSearxngUrl, providerBody, readBoundedText };

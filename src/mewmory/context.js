@@ -1,6 +1,7 @@
 import { currentRecords, eligibilityLookups, eligibleRecords, fail, hash, recordEligible, recordEligibleIn, recordRevision, recordRevisionIn, refKey, sourceAt, sourceEligible, sourceFingerprint } from './core.js';
 import { recordBody } from './search.js';
 import { PLAYER_REFERENCE_GUIDANCE } from './contracts.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export function assemblyFingerprint(state, config) {
     return hash([sourceFingerprint(state), state.enabled, state.activeNpcIds, state.sceneNpcIds, state.castHistory,
@@ -152,7 +153,7 @@ export function assembleContext(state, documents, { asOf = Infinity, counter, me
         if (!block) continue;
         const tokens = counter.count('\n\n' + block);
         if (used + tokens > memoryTokens) {
-            if (forcedIds.includes(document.id)) fail('Pinned memories take up more space than the memory budget allows. Unpin a memory or raise Space for recalled memories, tokens in Mewmory settings.', 409);
+            if (forcedIds.includes(document.id)) fail(uiText('Pinned memories take up more space than the memory budget allows. Unpin a memory or raise Space for recalled memories, tokens in Mewmory settings.'), 409);
             omitted.push(document.id);
             continue;
         }

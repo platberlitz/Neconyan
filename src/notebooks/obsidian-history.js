@@ -7,6 +7,7 @@ import { NotebookError, normaliseRelativePath, requireNotebookId, sha256 } from 
 import {
     accountRootOf, notebookControlRoot, pendingOperationsLocked, readJsonLocked, readManifestLocked, runOperationLocked, writeJsonLocked,
 } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const MAX_EVENTS = 2000;
 const MAX_BLOB_BYTES = 512 * 1024 * 1024;
@@ -91,7 +92,7 @@ export function recordObsidianFileLocked(lease, notebookId, file, { origin = 'ex
     return runOperationLocked(lease, { operationId, kind: 'obsidian-file-history', args }, ({ setPlan, plan }) => {
         if (!plan) {
             if (bytes && !index.blobs[file.hash] && Object.values(index.blobs).reduce((sum, size) => sum + size, 0) + bytes.length > MAX_BLOB_BYTES) {
-                throw new NotebookError('OBSIDIAN_HISTORY_LIMIT', 'The private sync history has reached its storage limit. Sync was paused; existing files were not changed.', 413);
+                throw new NotebookError('OBSIDIAN_HISTORY_LIMIT', uiText('The private sync history has reached its storage limit. Sync was paused; existing files were not changed.'), 413);
             }
             const staged = bytes ? stageAuthoringFileLocked(lease, blobFile(lease, notebookId, file.hash), bytes, { limit: MAX_ATTACHMENT_BYTES }) : null;
             plan = { type: 'obsidian-file-history', notebookId, args, staged,
@@ -127,10 +128,10 @@ export function obsidianHistoryLocked(lease, { notebookId, limit = 100 } = {}) {
 }
 
 export function obsidianHistoryFileLocked(lease, { notebookId, historyId } = {}) {
-    if (!/^oh_[a-f\d]{16}$/.test(historyId ?? '')) throw new NotebookError('OBSIDIAN_HISTORY_MISSING', 'That saved sync version was not found.', 404);
+    if (!/^oh_[a-f\d]{16}$/.test(historyId ?? '')) throw new NotebookError('OBSIDIAN_HISTORY_MISSING', uiText('That saved sync version was not found.'), 404);
     const event = readObsidianHistoryIndexLocked(lease, notebookId).events.find(item => item.id === historyId);
     const hash = event?.revision ?? event?.previous;
-    if (!event || !hash) throw new NotebookError('OBSIDIAN_HISTORY_MISSING', 'That saved sync version was not found.', 404);
+    if (!event || !hash) throw new NotebookError('OBSIDIAN_HISTORY_MISSING', uiText('That saved sync version was not found.'), 404);
     const file = readAuthoringFileLocked(lease, blobFile(lease, notebookId, hash), MAX_ATTACHMENT_BYTES);
     if (!file || file.rawHash !== hash) throw new NotebookError('OBSIDIAN_HISTORY_DAMAGED', 'That saved sync version could not be verified.', 409);
     return { bytes: file.bytes, path: event.path, revision: hash };

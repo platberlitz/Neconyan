@@ -7,6 +7,7 @@ import { normaliseRelativePath, sha256 } from './paths.js';
 import { MAX_NOTE_BYTES, walkContent } from './store.js';
 import { prepareImport } from './transfer.js';
 import { attachmentType, MAX_ATTACHMENT_BYTES } from './attachments.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 function scan({ contentRoot }) {
     const walk = walkContent(contentRoot);
@@ -35,12 +36,12 @@ function syncSnapshot({ contentRoot, known = {} }) {
         normaliseRelativePath(record.path);
         const stat = fs.lstatSync(record.full);
         if (!stat.isFile() || stat.nlink !== 1) {
-            const error = new Error('A file in the sync folder is a link or shortcut instead of a normal file. Sync has paused.');
+            const error = new Error(uiText('A file in the sync folder is a link or shortcut instead of a normal file. Sync has paused.'));
             Object.assign(error, { code: 'OBSIDIAN_UNSAFE_FILES', status: 409 });
             throw error;
         }
         if (files.length >= 5000 || record.size > MAX_ATTACHMENT_BYTES || (bytes += record.size) > 256 * 1024 * 1024) {
-            const error = new Error('This sync folder is too large to track safely. Sync was not started or has been paused.');
+            const error = new Error(uiText('This sync folder is too large to track safely. Sync was not started or has been paused.'));
             Object.assign(error, { code: 'OBSIDIAN_HISTORY_LIMIT', status: 413 });
             throw error;
         }
@@ -55,7 +56,7 @@ function syncSnapshot({ contentRoot, known = {} }) {
             stat: { size: stat.size, mtimeMs: stat.mtimeMs, ino: stat.ino, ctimeMs: stat.ctimeMs }, evidence: { rawHash: file.rawHash, physical: file.physical } });
     }
     if (walk.skipped.some(record => record.reason !== 'hidden')) {
-        const error = new Error('Some sync content could not be read safely. Fix those files before starting sync.');
+        const error = new Error(uiText('Some sync content could not be read safely. Fix those files before starting sync.'));
         Object.assign(error, { code: 'OBSIDIAN_UNSAFE_FILES', status: 409 });
         throw error;
     }

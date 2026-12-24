@@ -4,12 +4,13 @@ import { CANVAS_LIMITS, changeCanvasDocument, parseCanvasDocument, serializeCanv
 import { accountRootOf, loadNotebookLocked, notebookContentRoot, notebookControlRoot, pendingOperationsLocked, readHistoryLocked,
     readJsonLocked, readManifestLocked, readOperationLocked, recordHistoryLocked, runOperationLocked, updateManifestLocked, writeJsonLocked } from './store.js';
 import { NotebookError, foldKey, normaliseFolder, normaliseRelativePath, requireNotebookId, sha256, titleToFileStem, uniquePath } from './paths.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const MAX_CANVASES = 200;
 const at = () => new Date().toISOString();
 
 export function requireCanvasId(value) {
-    if (typeof value !== 'string' || !/^cv_[a-f\d]{16}$/.test(value)) throw new NotebookError('CANVAS_NOT_FOUND', 'That canvas could not be found.', 404);
+    if (typeof value !== 'string' || !/^cv_[a-f\d]{16}$/.test(value)) throw new NotebookError('CANVAS_NOT_FOUND', uiText('That canvas could not be found.'), 404);
     return value;
 }
 
@@ -21,7 +22,7 @@ function readMetadata(lease, notebookId) {
     readManifestLocked(lease, notebookId);
     const metadata = readJsonLocked(lease, metadataFile(lease, notebookId), () => ({ schema: 1, revision: 0, records: {} }));
     if (metadata.schema !== 1 || !metadata.records || typeof metadata.records !== 'object' || Array.isArray(metadata.records)) {
-        throw new NotebookError('CANVAS_CONTROL_DAMAGED', 'The canvas list could not be read.', 500);
+        throw new NotebookError('CANVAS_CONTROL_DAMAGED', uiText('The canvas list could not be read.'), 500);
     }
     return metadata;
 }
@@ -33,7 +34,7 @@ function writeMetadata(lease, notebookId, metadata) {
 
 function contentFile(lease, notebookId, relative) {
     const checked = normaliseRelativePath(relative);
-    if (!/\.canvas$/i.test(checked)) throw new NotebookError('CANVAS_PATH_INVALID', 'Choose a .canvas file inside this notebook.', 400);
+    if (!/\.canvas$/i.test(checked)) throw new NotebookError('CANVAS_PATH_INVALID', uiText('Choose a .canvas file inside this notebook.'), 400);
     return path.join(notebookContentRoot(accountRootOf(lease), requireNotebookId(notebookId)), checked);
 }
 
@@ -48,10 +49,10 @@ function journalFile(lease, notebookId, operationId) {
 
 function historyBytes(lease, notebookId, canvasId, revision) {
     requireCanvasId(canvasId);
-    if (typeof revision !== 'string' || !/^[a-f\d]{64}$/.test(revision)) throw new NotebookError('CANVAS_HISTORY_NOT_FOUND', 'That canvas version could not be found.', 404);
+    if (typeof revision !== 'string' || !/^[a-f\d]{64}$/.test(revision)) throw new NotebookError('CANVAS_HISTORY_NOT_FOUND', uiText('That canvas version could not be found.'), 404);
     const filename = path.join(notebookControlRoot(accountRootOf(lease), notebookId), 'history', canvasId, `${revision}.md`);
     const file = readAuthoringFileLocked(lease, filename, CANVAS_LIMITS.bytes);
-    if (!file || file.rawHash !== revision) throw new NotebookError('CANVAS_HISTORY_NOT_FOUND', 'That canvas version could not be found.', 404);
+    if (!file || file.rawHash !== revision) throw new NotebookError('CANVAS_HISTORY_NOT_FOUND', uiText('That canvas version could not be found.'), 404);
     return file.bytes;
 }
 
@@ -164,7 +165,7 @@ export function recoverCanvasOperationsLocked(lease, notebookId) {
         } catch (error) {
             if (error.status !== 409) throw error;
             warnings.push({ operationId: pending.operationId, canvasId: journal.canvasId, path: journal.record.path, code: 'CANVAS_RECOVERY_CONFLICT',
-                message: 'This canvas was changed outside Neconyan while it was being saved. A backup copy of it was kept.' });
+                message: uiText('This canvas was changed outside Neconyan while it was being saved. A backup copy of it was kept.') });
         }
     }
     return warnings;
@@ -175,7 +176,7 @@ export function canvasRecoveryReadLocked(lease, { notebookId, recoveryOperationI
     readManifestLocked(lease, notebookId);
     const operation = readOperationLocked(lease, recoveryOperationId);
     if (operation?.state !== 'pending' || operation.plan?.type !== 'canvas-write' || operation.plan.notebookId !== notebookId) {
-        throw new NotebookError('CANVAS_RECOVERY_NOT_FOUND', 'That canvas recovery copy could not be found.', 404);
+        throw new NotebookError('CANVAS_RECOVERY_NOT_FOUND', uiText('That canvas recovery copy could not be found.'), 404);
     }
     const journal = readJsonLocked(lease, journalFile(lease, notebookId, recoveryOperationId), null);
     const bytes = checkedJournal(lease, notebookId, recoveryOperationId, operation.kind, journal, operation.plan);
@@ -272,9 +273,9 @@ function rawCanvas(lease, notebookId, canvasId) {
     listCanvasesLocked(lease, notebookId);
     const metadata = readMetadata(lease, notebookId);
     const record = metadata.records[canvasId];
-    if (!record || record.deleted) throw new NotebookError('CANVAS_NOT_FOUND', 'That canvas could not be found.', 404);
+    if (!record || record.deleted) throw new NotebookError('CANVAS_NOT_FOUND', uiText('That canvas could not be found.'), 404);
     const file = readAuthoringFileLocked(lease, contentFile(lease, notebookId, record.path), CANVAS_LIMITS.bytes);
-    if (!file) throw new NotebookError('CANVAS_NOT_FOUND', 'That canvas could not be found.', 404);
+    if (!file) throw new NotebookError('CANVAS_NOT_FOUND', uiText('That canvas could not be found.'), 404);
     if (record.hash !== file.rawHash) {
         const operationId = `canvas-observe:${notebookId}:${canvasId}:${file.rawHash}`;
         runJournal(lease, notebookId, operationId, 'canvas-observe', { notebookId, canvasId, path: record.path, revision: file.rawHash }, () => ({
@@ -289,7 +290,7 @@ function rawCanvas(lease, notebookId, canvasId) {
 export function readCanvasLocked(lease, { notebookId, canvasId }) {
     const { record, file } = rawCanvas(lease, requireNotebookId(notebookId), canvasId);
     const text = file.bytes.toString('utf8');
-    if (!Buffer.from(text, 'utf8').equals(file.bytes)) throw new NotebookError('CANVAS_INVALID', 'This canvas file could not be read as plain text. Its original file is kept.', 400);
+    if (!Buffer.from(text, 'utf8').equals(file.bytes)) throw new NotebookError('CANVAS_INVALID', uiText('This canvas file could not be read as plain text. Its original file is kept.'), 400);
     return { status: 'success', canvas: { ...summary(canvasId, record), revision: file.rawHash, text, document: parseCanvasDocument(text) } };
 }
 
@@ -303,7 +304,7 @@ export function createCanvasLocked(lease, { notebookId, operationId, title = 'Un
     const args = { notebookId, title, folder, document };
     return runJournal(lease, notebookId, operationId, 'canvas-create', args, () => {
         const list = listCanvasesLocked(lease, notebookId);
-        if (list.total >= MAX_CANVASES) throw new NotebookError('CANVAS_LIMIT', 'This notebook has reached its canvas limit.', 413);
+        if (list.total >= MAX_CANVASES) throw new NotebookError('CANVAS_LIMIT', uiText('This notebook has reached its canvas limit.'), 413);
         const state = loadNotebookLocked(lease, notebookId);
         const relative = uniquePath(normaliseFolder(folder), titleToFileStem(title), '.canvas', new Set([...state.attachments, ...state.entries].map(entry => foldKey(entry.path))));
         const bytes = encodeDocument(document);
@@ -321,7 +322,7 @@ export function updateCanvasLocked(lease, { notebookId, canvasId, operationId, e
     const args = { notebookId, canvasId, expectedRevision, ...(document !== undefined ? { document } : { changes }), reason };
     return runJournal(lease, notebookId, operationId, 'canvas-update', args, () => {
         const { record, file } = rawCanvas(lease, notebookId, canvasId);
-        if (file.rawHash !== expectedRevision) throw new NotebookError('CANVAS_CONFLICT', 'This canvas changed since you opened it. Nothing was overwritten.', 409);
+        if (file.rawHash !== expectedRevision) throw new NotebookError('CANVAS_CONFLICT', uiText('This canvas changed since you opened it. Nothing was overwritten.'), 409);
         const current = parseCanvasDocument(file.bytes.toString('utf8'));
         const next = document !== undefined ? validateCanvasDocument(document) : changeCanvasDocument(current, changes);
         if (JSON.stringify(next) === JSON.stringify(current)) return { noChange: true, result: { status: 'no_change', canvasId, path: record.path, revision: file.rawHash } };
@@ -345,7 +346,7 @@ export function canvasHistoryReadLocked(lease, { notebookId, canvasId, historyId
     requireCanvasId(canvasId);
     readManifestLocked(lease, notebookId);
     const item = readHistoryLocked(lease, notebookId, canvasId).entries.find(entry => entry.id === historyId);
-    if (!item) throw new NotebookError('CANVAS_HISTORY_NOT_FOUND', 'That canvas version could not be found.', 404);
+    if (!item) throw new NotebookError('CANVAS_HISTORY_NOT_FOUND', uiText('That canvas version could not be found.'), 404);
     const bytes = historyBytes(lease, notebookId, canvasId, item.revision);
     const text = bytes.toString('utf8');
     return { status: 'success', history: item, text, document: parseCanvasDocument(text) };

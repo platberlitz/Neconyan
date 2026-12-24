@@ -30,6 +30,8 @@ import { imageChangeHash, imagePart, SCRATCHPAD_IMAGE_URL } from './image-state.
 import { readAccountSettingsFile } from '../account-settings-file.js';
 import { resolveScratchpadImageSource } from './image-sources.js';
 import { resolveImageTargetLocked, readImageCardLocked, readPersonaTargetLocked, readScenarioNoteTargetLocked, resolvePersonaTargetLocked } from './image-targets.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const SCRATCHPAD_IMAGE_JOB = 'scratchpad.image';
 const TERMINAL = new Set(['completed', 'cancelled', 'failed', 'interrupted', 'conflict']);
@@ -46,7 +48,7 @@ function accountSettings(directories) {
     if (stats && settingsCache.value && settingsCache.path === filename
         && settingsCache.mtimeMs === stats.mtimeMs && settingsCache.size === stats.size && settingsCache.ino === stats.ino) return settingsCache.value;
     const file = readAccountSettingsFile(directories);
-    if (!file) throw fail('Save your Quick Image Gen settings before generating an image.');
+    if (!file) throw fail(uiText('Save your Quick Image Gen settings before generating an image.'));
     const value = JSON.parse(file.bytes.toString('utf8'));
     if (stats) {
         settingsCache.path = filename;
@@ -60,7 +62,7 @@ function accountSettings(directories) {
 
 function configured(directories, scope = { kind: 'global' }) {
     const saved = accountSettings(directories);
-    if (saved.extension_settings?.disabledExtensions?.includes('quick-image-gen')) throw fail('Quick Image Gen is disabled. Enable it before generating an image.');
+    if (saved.extension_settings?.disabledExtensions?.includes('quick-image-gen')) throw fail(uiText('Quick Image Gen is disabled. Enable it before generating an image.'));
     // Reuse the already-parsed settings instead of reading settings.json a second time.
     const block = saved.extension_settings?.[QUICK_IMAGE_GEN_EXTENSION_ID];
     const settings = resolveCharacterImageSettings(block && typeof block === 'object' ? block : {}, scope);
@@ -74,7 +76,7 @@ export function readScratchpadImageAvailability(base) {
         const edit = supportsQuickImageEditing(settings);
         return { image: true, edit, editReason: edit ? '' : 'This Quick Image Gen provider or model does not support Scratchpad image editing. Choose a provider with image input.', reason: '' };
     } catch {
-        return { image: false, reason: 'Quick Image Gen is disabled or not configured for server images. Open Quick Image Gen to check its provider and settings.' };
+        return { image: false, reason: uiText('Quick Image Gen is disabled or not configured for server images. Open Quick Image Gen to check its provider and settings.') };
     }
 }
 
@@ -86,7 +88,7 @@ function selection(lease, source, body) {
     if (!/^\d{1,3}$/.test(index) || String(Number(index)) !== index || message.role !== 'assistant' || message.state !== 'done') throw fail('Wait for a finished assistant image suggestion.');
     if (Number(index) > 23) throw fail('Image suggestions below the first 24 change blocks are not supported. Ask for a new suggestion nearer the top of the reply.');
     const part = imagePart(message.text, index);
-    if (!part) throw fail('That image suggestion is no longer in this reply.');
+    if (!part) throw fail(uiText('That image suggestion is no longer in this reply.'));
     return { bucket, session, message, index, change: part.change, changeHash: imageChangeHash(part.change) };
 }
 
@@ -97,9 +99,9 @@ function requireTarget(lease, source, session, message, change) {
     }
     if (change.target === 'persona-avatar') return resolvePersonaTargetLocked(lease, source, session, message, change.persona);
     if (!change.character) return null;
-    if (!session.settings.include.card) throw fail('Share the character card before generating or reviewing its image.');
+    if (!session.settings.include.card) throw fail(uiText('Share the character card before generating or reviewing its image.'));
     if (source.kind === 'general' && (!sameSourceContext(source, message.contextSource) || message.sharedAvatar !== source.avatar)) {
-        throw fail('Return to the original General context and share its selected card before using this suggestion.');
+        throw fail(uiText('Return to the original General context and share its selected card before using this suggestion.'));
     }
     return resolveImageTargetLocked(lease, source, message, change.character);
 }
@@ -148,7 +150,7 @@ function imageSnapshot(lease, source, session, message, target, acknowledgement,
     try {
         negative = String(environment.evaluate(String(settings.negativePrompt ?? ''), { strictCapabilities: true }));
     } catch {
-        throw fail('Check your Quick Image Gen negative prompt.');
+        throw fail(uiText('Check your Quick Image Gen negative prompt.'));
     }
     // Avatar batches let the user review one chosen picture; the writer installs only that one.
     const count = normalizeBatchCount(settings.batchCount);
@@ -218,10 +220,10 @@ export async function acceptScratchpadImage(request, body = {}) {
                 }
             } else if (existing.providerReached !== false) {
                 // The job record was pruned, so the receipt must prove no provider request was made.
-                throw fail('The earlier image request may already have been sent. Check the provider before requesting another image.', 'SCRATCHPAD_IMAGE_OUTCOME_UNKNOWN');
+                throw fail(uiText('The earlier image request may already have been sent. Check the provider before requesting another image.'), 'SCRATCHPAD_IMAGE_OUTCOME_UNKNOWN');
             }
         }
-        if (Buffer.byteLength(change.prompt) > 40000 || Buffer.byteLength(change.negative) > 40000) throw fail('This image prompt is too long.');
+        if (Buffer.byteLength(change.prompt) > 40000 || Buffer.byteLength(change.negative) > 40000) throw fail(uiText('This image prompt is too long.'));
         const target = requireTarget(lease, bucket.source, session, message, change);
         const edit = change.action === 'edit' ? resolveScratchpadImageSource(base.directories, session, message, change.source) : null;
         const captured = imageSnapshot(lease, bucket.source, session, message, target, body.acknowledgement, edit?.reference);
@@ -290,7 +292,7 @@ export async function runScratchpadImage(context, { generate = generateQuickImag
         const current = assertImageLocked(lease, request, context.job.id);
         if (request.edit) {
             const edit = resolveScratchpadImageSource(context.directories, current.session, current.message, request.edit.source);
-            if (edit.hash !== request.edit.hash || edit.reference !== request.edit.reference) throw fail('The image editing source changed before dispatch.', 'SCRATCHPAD_IMAGE_SOURCE_CHANGED');
+            if (edit.hash !== request.edit.hash || edit.reference !== request.edit.reference) throw fail(uiText('The image editing source changed before dispatch.'), 'SCRATCHPAD_IMAGE_SOURCE_CHANGED');
         }
         configured(context.directories, request.snapshot.quickImageGenCharacterScope);
     };
@@ -304,7 +306,7 @@ export async function runScratchpadImage(context, { generate = generateQuickImag
             const approval = requireJobApproval(context, { account: request.account, key: 'scratchpad-image-prompt',
                 proposal: { kind: 'scratchpad-image-prompt', prompt: prepared.prompt, negative: prepared.negative }, assertSourceLocked: sourceCheck });
             if (approval.decision === null) return { waiting: true };
-            if (approval.decision === 'deny') { settleImage(context, request, { state: 'cancelled', error: 'Image prompt declined.' }); return { declined: true }; }
+            if (approval.decision === 'deny') { settleImage(context, request, { state: 'cancelled', error: uiText('Image prompt declined.') }); return { declined: true }; }
         }
         const seeds = batchSeeds(context, request, prepared.seedOverride, effects.length);
         for (const [index, id] of effects.entries()) {
@@ -317,7 +319,7 @@ export async function runScratchpadImage(context, { generate = generateQuickImag
                 ...(effects.length > 1 ? { batch: { index, count: effects.length } } : {}),
                 ...(request.edit ? { editReference: request.edit.reference } : {}) });
             const format = detectImageFormat(Buffer.from(image.base64, 'base64'));
-            if (!format || image.format !== (format.ext === 'jpeg' ? 'jpg' : format.ext)) throw fail('The image provider returned an invalid picture.');
+            if (!format || image.format !== (format.ext === 'jpeg' ? 'jpg' : format.ext)) throw fail(uiText('The image provider returned an invalid picture.'));
             const bitmap = await decodeServerImage(Buffer.from(image.base64, 'base64'));
             const url = await saveQuickImageToUserImages(context.directories, { ...image, chName: 'Scratchpad', filename: `scratchpad-${roleplayHash([context.job.id, effectId])}`,
                 account: request.account, owner: context.owner, assertSourceLocked: lease => assertImageLocked(lease, request, context.job.id) });
@@ -332,10 +334,10 @@ export async function runScratchpadImage(context, { generate = generateQuickImag
         const saved = readImageArtifact(context.directories, context.job.id, `provider:quick-image:${effectId}`);
         writeArtifact(context.directories, context.job.id, 'image-failure', { unknown: !saved && Boolean(unresolvedProviderStep(context.directories, context.job.id)) });
         // A retained paid result can be republished by retrying the same job, never by another purchase.
-        const message = saved ? 'The image was generated but could not be attached. Retry its saved job to finish saving, without another image request.'
-            : context.signal.aborted ? 'Image stopped.' : error.message || 'The image could not be generated.';
+        const message = saved ? uiText('The image was generated but could not be attached. Retry its saved job to finish saving, without another image request.')
+            : context.signal.aborted ? uiText('Image stopped.') : error.message || uiText('The image could not be generated.');
         // Pictures already saved from a batch stay visible; retrying reuses their saved provider results.
-        const partial = outputs.length ? { ...pictures(outputs), error: `${message} ${outputs.length} of ${effects.length} images were saved.` } : { error: message };
+        const partial = outputs.length ? { ...pictures(outputs), error: [message, formatLocaleSlots(uiText('${0} of ${1} images were saved.'), outputs.length, effects.length)].join(' ') } : { error: message };
         try { settleImage(context, request, { state: context.signal.aborted ? 'cancelled' : 'failed', ...partial }); } catch { /* The original job retains the conflict and its result. */ }
         throw error;
     }
@@ -349,14 +351,14 @@ function pictures(outputs) {
 
 export function assertScratchpadImageRetry(directories, job) {
     if (job.type === SCRATCHPAD_IMAGE_JOB && (readArtifact(directories, job.id, 'image-failure')?.unknown || unresolvedProviderStep(directories, job.id))) {
-        throw fail('The earlier image provider outcome is unknown. This saved job will not purchase the image again. Check the provider before requesting another suggestion.', 'SCRATCHPAD_IMAGE_OUTCOME_UNKNOWN');
+        throw fail(uiText('The earlier image provider outcome is unknown. This saved job will not purchase the image again. Check the provider before requesting another suggestion.'), 'SCRATCHPAD_IMAGE_OUTCOME_UNKNOWN');
     }
 }
 
 /** Which picture of an avatar batch the browser asked for; 0 is the first. */
 function requestedPicture(value) {
     if (value === undefined || value === null) return null;
-    if (!Number.isSafeInteger(value) || value < 0 || value > 9) throw fail('Choose one of the saved avatar pictures.');
+    if (!Number.isSafeInteger(value) || value < 0 || value > 9) throw fail(uiText('Choose one of the saved avatar pictures.'));
     return value;
 }
 
@@ -372,16 +374,16 @@ export async function prepareScratchpadAvatarReview(base, source, body) {
     const captured = withScratchpad(base, (lease, account) => {
         const current = selection(lease, source, body);
         const image = current.message.images?.[current.index];
-        if (!image || image.state !== 'done' || !['avatar', 'persona-avatar', 'persona-note-avatar'].includes(image.target) || !SCRATCHPAD_IMAGE_URL.test(image.url)) throw fail('Generate and save the avatar image before reviewing it.');
+        if (!image || image.state !== 'done' || !['avatar', 'persona-avatar', 'persona-note-avatar'].includes(image.target) || !SCRATCHPAD_IMAGE_URL.test(image.url)) throw fail(uiText('Generate and save the avatar image before reviewing it.'));
         const target = requireTarget(lease, current.bucket.source, current.session, current.message, current.change);
-        if (target.avatar !== image.avatar) throw fail('The avatar suggestion belongs to a different card.');
+        if (target.avatar !== image.avatar) throw fail(uiText('The avatar suggestion belongs to a different card.'));
         const picture = requested ?? image.avatarPicture ?? 0;
         const chosen = chosenPicture(image, picture);
         const filename = path.join(base.directories.root, chosen.url.replace(/^\//, ''));
         const generated = readRoleplayFile(filename, 20 * 1024 * 1024);
         const format = generated && detectImageFormat(generated.bytes);
-        if (!format || !['png', 'jpeg', 'webp'].includes(format.ext)) throw fail('This generated picture cannot be used as a card avatar. Download it separately.');
-        if (!IMAGE_HASH.test(chosen.imageHash) || generated.rawHash !== chosen.imageHash) throw fail('The saved avatar picture could not be verified. Generate it again.');
+        if (!format || !['png', 'jpeg', 'webp'].includes(format.ext)) throw fail(uiText('This generated picture cannot be used as a card avatar. Download it separately.'));
+        if (!IMAGE_HASH.test(chosen.imageHash) || generated.rawHash !== chosen.imageHash) throw fail(uiText('The saved avatar picture could not be verified. Generate it again.'));
         return { avatar: target.avatar, name: target.name, kind: target.kind, noteId: target.noteId, avatarValue: target.avatarValue,
             bytes: target.file.bytes, revision: target.file.rawHash, url: chosen.url, picture, account };
     });
@@ -397,14 +399,14 @@ export async function prepareScratchpadAvatarReview(base, source, body) {
         assertSourceLocked: lease => {
             const target = captured.kind === 'persona-note' ? readScenarioNoteTargetLocked(lease, captured.avatar, captured.noteId)
                 : (captured.kind === 'persona' ? readPersonaTargetLocked : readImageCardLocked)(lease, captured.avatar);
-            if (target.file.rawHash !== captured.revision || target.avatarValue !== captured.avatarValue) throw fail('The avatar changed while preserving its previous picture. Review it again.');
+            if (target.file.rawHash !== captured.revision || target.avatarValue !== captured.avatarValue) throw fail(uiText('The avatar changed while preserving its previous picture. Review it again.'));
         } });
     return withRoleplayAccount(base, captured.account, lease => {
         const current = selection(lease, source, body);
         const target = requireTarget(lease, current.bucket.source, current.session, current.message, current.change);
-        if (target.avatar !== captured.avatar || target.file.rawHash !== captured.revision || target.avatarValue !== captured.avatarValue) throw fail('The portrait changed before the avatar review. Review it again.');
+        if (target.avatar !== captured.avatar || target.file.rawHash !== captured.revision || target.avatarValue !== captured.avatarValue) throw fail(uiText('The portrait changed before the avatar review. Review it again.'));
         const image = current.message.images[current.index];
-        if (chosenPicture(image, captured.picture).url !== captured.url) throw fail('The avatar pictures changed. Review it again.');
+        if (chosenPicture(image, captured.picture).url !== captured.url) throw fail(uiText('The avatar pictures changed. Review it again.'));
         Object.assign(image, { previousAvatarUrl: previousAvatarUrl.startsWith('/') ? previousAvatarUrl : `/${previousAvatarUrl}`, previousAvatarRevision: captured.revision });
         // The writer installs only the picture chosen in this review.
         if (captured.picture) image.avatarPicture = captured.picture;
@@ -430,19 +432,19 @@ export function assertScratchpadAvatarWriteLocked(lease, input, avatar, revision
         || (image.avatarPicture ?? 0) !== (requestedPicture(body.picture) ?? 0)) throw fail('Review this saved avatar suggestion again before replacing the card.');
     const target = requireTarget(lease, current.bucket.source, current.session, current.message, current.change);
     if (target.avatar !== avatar) throw fail('The shared avatar target changed.');
-    if (target.file.rawHash !== revision) throw fail('The avatar changed after review. Review it again.');
+    if (target.file.rawHash !== revision) throw fail(uiText('The avatar changed after review. Review it again.'));
     const root = roleplayLease(lease).scope.directories.root;
     const backup = readRoleplayFile(path.join(root, image.previousAvatarUrl.replace(/^\//, '')), 64 * 1024 * 1024);
     if (!backup || backup.rawHash !== revision) throw fail('The saved previous picture could not be verified. Nothing was replaced.');
     // The saved proposal is the only picture the writer may install; browser-supplied bytes are never trusted.
     const chosen = chosenPicture(image);
-    if (!IMAGE_HASH.test(chosen.imageHash)) throw fail('The saved avatar picture could not be verified. Generate it again.');
+    if (!IMAGE_HASH.test(chosen.imageHash)) throw fail(uiText('The saved avatar picture could not be verified. Generate it again.'));
     let proposed;
     try { proposed = readRoleplayFile(path.join(root, chosen.url.replace(/^\//, '')), 20 * 1024 * 1024); } catch {
-        throw fail('The saved avatar picture could not be read. Review the current card again.');
+        throw fail(uiText('The saved avatar picture could not be read. Review the current card again.'));
     }
-    if (!proposed) throw fail('The saved avatar picture is no longer available. Generate it again.');
-    if (proposed.rawHash !== chosen.imageHash) throw fail('The saved avatar picture changed after review. Review it again.');
+    if (!proposed) throw fail(uiText('The saved avatar picture is no longer available. Generate it again.'));
+    if (proposed.rawHash !== chosen.imageHash) throw fail(uiText('The saved avatar picture changed after review. Review it again.'));
     return proposed.bytes;
 }
 
@@ -464,7 +466,7 @@ export function finalizeScratchpadImageSubmission(context) {
     if (job.type !== SCRATCHPAD_IMAGE_JOB || job.state !== 'waiting' || job.stage !== 'preparing' || job.cancellation?.requested) return false;
     if (readArtifact(context.directories, job.id, 'request')) { releaseJob(context.directories, job.id); return true; }
     if (Date.now() - job.createdAt < 60000) return false;
-    updateJob(context.directories, job.id, { state: 'failed', stage: null, finishedAt: Date.now(), error: { code: 'SCRATCHPAD_IMAGE_PREPARE_FAILED', message: 'The image request could not be prepared. Ask for a new suggestion.' } });
+    updateJob(context.directories, job.id, { state: 'failed', stage: null, finishedAt: Date.now(), error: { code: 'SCRATCHPAD_IMAGE_PREPARE_FAILED', message: uiText('The image request could not be prepared. Ask for a new suggestion.') } });
     return true;
 }
 

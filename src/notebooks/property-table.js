@@ -1,5 +1,6 @@
 import { permissionAwareResolver } from './note-index.js';
 import { foldKey, notebookError } from './paths.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const PROPERTY_TABLE_LIMITS = Object.freeze({ rows: 100, columns: 12, choices: 128, cellBytes: 4096, totalBytes: 512 * 1024 });
 const nameAllowed = key => typeof key === 'string' && /^[^\s:#][^:\n]{0,63}$/u.test(key);
@@ -17,17 +18,17 @@ export function notebookPropertyKeys(entries, limit = 500) {
 }
 
 export function propertyCell(entry, key) {
-    if (entry.propertiesError) return { kind: 'invalid', editable: false, display: 'Invalid properties. Edit in source.' };
-    if (entry.complexProperties?.includes(key)) return { kind: 'complex', editable: false, display: 'Nested value. Edit in source.' };
+    if (entry.propertiesError) return { kind: 'invalid', editable: false, display: uiText('Invalid properties. Edit in source.') };
+    if (entry.complexProperties?.includes(key)) return { kind: 'complex', editable: false, display: uiText('Nested value. Edit in source.') };
     if (!own(entry.properties, key)) return { kind: 'missing', editable: nameAllowed(key) && key !== 'neconyan_id', display: 'Not set' };
     const value = entry.properties[key];
     const encoded = JSON.stringify(value);
     if (encoded === undefined || Buffer.byteLength(encoded, 'utf8') > PROPERTY_TABLE_LIMITS.cellBytes) {
-        return { kind: 'large', editable: false, display: 'Large value. Edit in source.' };
+        return { kind: 'large', editable: false, display: uiText('Large value. Edit in source.') };
     }
     const kind = value === null ? 'null' : Array.isArray(value) ? 'list' : typeof value === 'string' ? 'text' : typeof value;
     return { kind, value, editable: value !== null && nameAllowed(key) && key !== 'neconyan_id',
-        display: value === null ? 'Null value. Edit in source.' : typeof value === 'string' ? value : encoded };
+        display: value === null ? uiText('Null value. Edit in source.') : typeof value === 'string' ? value : encoded };
 }
 
 function simple(value) {
@@ -65,7 +66,7 @@ export function queryPropertyTable(entries, { canRead, folder = null, tag = null
     if (filter && (!nameAllowed(filter.key) || !['contains', 'equals', 'exists', 'missing', 'greater', 'less'].includes(filter.op)
         || (!['exists', 'missing'].includes(filter.op) && !simple(filter.value))
         || (['greater', 'less'].includes(filter.op) && (typeof filter.value !== 'number' || !Number.isFinite(filter.value))))) {
-        throw notebookError('NOTE_TABLE_FILTER', 'Choose a property and a valid value for this filter.');
+        throw notebookError('NOTE_TABLE_FILTER', uiText('Choose a property and a valid value for this filter.'));
     }
     if (columns !== undefined && (!Array.isArray(columns) || columns.some(key => !nameAllowed(key)))) {
         throw notebookError('NOTE_TABLE_COLUMNS', 'Choose valid property names for the table.');

@@ -3,6 +3,7 @@ import { embed, roleVersion } from './models.js';
 import { createVectorEncoder, createVectorReader, querySumOfSquares } from './vector-storage.js';
 import { lexicalSearch } from '../../public/scripts/util/lexical-search.js';
 import { RAG_DEFAULTS } from '../../public/scripts/mewmory/rag-settings.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 export { cosine } from './vector-storage.js';
 export { terms, lexicalSearch } from '../../public/scripts/util/lexical-search.js';
 
@@ -201,10 +202,10 @@ export async function updateIndex(state, directories, config, { signal, limit = 
         usage.push(result.usage);
         dimension ||= result.vectors[0]?.length;
         if (result.vectors.length !== batch.length || !dimension || result.vectors.some(vector => !Array.isArray(vector) || vector.length !== dimension
-            || !vector.some(value => value !== 0) || vector.some(value => !Number.isFinite(value)))) fail('Embedding dimensions changed or a vector was invalid. Set a new model revision and rebuild the index.', 502);
+            || !vector.some(value => value !== 0) || vector.some(value => !Number.isFinite(value)))) fail(uiText('Embedding dimensions changed or a vector was invalid. Set a new model revision and rebuild the index.'), 502);
         batch.forEach((document, offset) => {
             const vectorF32LE = encode(result.vectors[offset]);
-            if (vectorF32LE === null) fail('Embedding dimensions changed or a vector was invalid. Set a new model revision and rebuild the index.', 502);
+            if (vectorF32LE === null) fail(uiText('Embedding dimensions changed or a vector was invalid. Set a new model revision and rebuild the index.'), 502);
             const entry = { textHash: hash(document.searchText), vectorF32LE };
             next[document.id] = entry;
             paid[document.id] = entry;

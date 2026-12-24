@@ -1,3 +1,4 @@
+import { t, translate } from '../i18n.js';
 import { callGenericPopup, POPUP_RESULT, POPUP_TYPE } from '../popup.js';
 import { button, clear, field, h } from './dom.js';
 import { NOTE_TEMPLATES, normaliseTemplates, TEMPLATE_LIMITS } from './templates.js';
@@ -23,7 +24,11 @@ export async function manageTemplates(app) {
     }
     function render() {
         clear(select);
-        for (const item of [NOTE_TEMPLATES[0], ...items]) select.append(h('option', { value: item.id, text: item.label || '(unnamed template)', 'data-i18n-ignore': '' }));
+        for (const item of [NOTE_TEMPLATES[0], ...items]) {
+            // A supplied name is a caption until the user renames it; a name they typed stays as typed.
+            const supplied = NOTE_TEMPLATES.some(base => base.id === item.id && base.label === item.label);
+            select.append(h('option', { value: item.id, text: supplied ? translate(item.label) : item.label || t`(unnamed template)`, 'data-i18n-ignore': '' }));
+        }
         select.value = selected;
         const item = items.find(item => item.id === selected) ?? NOTE_TEMPLATES[0];
         label.value = item.label;

@@ -9,6 +9,7 @@ import { admitReviewAttempt, isStaleSourceError, pendingSources, processBatch, p
 import { lookupReview, removeReviewItems } from './pending-review.js';
 import { loadCurrentState } from './sources.js';
 import { chatPath, listStories, listStoriesGradually, mutateState, readStateShared, statePath, updateProcessing } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const running = new Map();
 const reviewKey = key => key + ':review';
@@ -100,12 +101,12 @@ export async function startProcessing(directories, locator, { all = false, check
     let state = await loadCurrentState(directories, locator);
     if (running.has(key)) {
         if ((all && !state.processing?.all) || (checkpoint && !state.processing?.checkpoint)) {
-            fail('Mewmory is already updating memories for this chat. Wait for it to finish, or stop it first.', 409);
+            fail(uiText('Mewmory is already updating memories for this chat. Wait for it to finish, or stop it first.'), 409);
         }
         return state;
     }
     if (!state.enabled) return state;
-    if (atCapacity(directories, automatic)) fail('Mewmory is busy updating other chats. Try again in a moment.', 429);
+    if (atCapacity(directories, automatic)) fail(uiText('Mewmory is busy updating other chats. Try again in a moment.'), 429);
     const config = readConfig(directories);
     const failures = state.processing?.status === 'failed' ? state.processing.failures || 1 : 0;
     const job = { id: randomUUID(), status: 'running', all, checkpoint, automatic, unreadOnly: unreadOnly === true,
@@ -113,7 +114,7 @@ export async function startProcessing(directories, locator, { all = false, check
     state = mutateState(directories, locator, current => {
         current.processing = job;
         for (const batch of current.jobs) {
-            if (batch.status === 'processing') Object.assign(batch, { status: 'failed', error: 'The server restarted before this finished. It will be tried again.', finishedAt: Date.now() });
+            if (batch.status === 'processing') Object.assign(batch, { status: 'failed', error: uiText('The server restarted before this finished. It will be tried again.'), finishedAt: Date.now() });
         }
     }, state.revision);
     const controller = new AbortController();
@@ -166,7 +167,7 @@ async function run(directories, locator, branchId, job, signal, call) {
     } catch (error) {
         try {
             const failures = (job.failures || 0) + 1;
-            finish(signal.aborted ? 'cancelled' : 'failed', error.status ? error.message : 'Mewmory processing failed. Its saved memory has been kept.', error.status || 500,
+            finish(signal.aborted ? 'cancelled' : 'failed', error.status ? error.message : uiText('Mewmory processing failed. Its saved memory has been kept.'), error.status || 500,
                 signal.aborted ? {} : { failures, retryAt: retryTime(error, failures), ...(error.retryAt ? { busy: true } : {}) });
         } catch (saveError) {
             console.error('[Mewmory] Could not save processing status:', saveError);
@@ -197,17 +198,17 @@ export async function startPendingReview(directories, locator, { id, automatic =
     const existing = running.get(key);
     if (existing) {
         if (automatic || existing.itemIds?.includes(id)) return state;
-        fail('Mewmory is already updating memories for this chat. Try again when it finishes.', 409);
+        fail(uiText('Mewmory is already updating memories for this chat. Try again when it finishes.'), 409);
     }
-    if (!state.enabled) fail('Turn on Mewmory for this chat before retrying a memory.', 409);
+    if (!state.enabled) fail(uiText('Turn on Mewmory for this chat before retrying a memory.'), 409);
     if (atCapacity(directories, automatic)) {
         if (automatic) return state;
-        fail('Mewmory is busy updating other chats. Try again in a moment.', 429);
+        fail(uiText('Mewmory is busy updating other chats. Try again in a moment.'), 429);
     }
     const config = readConfig(directories);
     if (automatic && (!config.autoUpdate || !config.roles.extractor.enabled || overDailyLimit(directories, config) || !stillFollowing())) return state;
-    if (!config.roles.extractor.enabled) fail('Enable Facts and events in Mewmory settings before retrying.', 409);
-    if (overDailyLimit(directories, config)) fail('Mewmory has reached its daily token limit. Try again after the limit resets.', 429);
+    if (!config.roles.extractor.enabled) fail(uiText('Enable Facts and events in Mewmory settings before retrying.'), 409);
+    if (overDailyLimit(directories, config)) fail(uiText('Mewmory has reached its daily token limit. Try again after the limit resets.'), 429);
     const attempt = admitReviewAttempt(directories, locator, state, config, { id, automatic, reviewedRefs });
     if (!attempt) return state;
     const controller = new AbortController();
@@ -389,7 +390,7 @@ export async function pauseInterruptedProcessing(getDirectories) {
                 if (story.processing?.status !== 'running') continue;
                 const result = updateProcessing(directories, story.locator,
                     { branchId: state.branchId, jobId: state.processing?.id, status: 'running', existingOnly: true },
-                    { set: { status: 'failed', error: 'Neconyan restarted in safe mode, so this update was paused. Update memories again when you are ready.', errorStatus: 503, finishedAt: Date.now() } });
+                    { set: { status: 'failed', error: uiText('Neconyan restarted in safe mode, so this update was paused. Update memories again when you are ready.'), errorStatus: 503, finishedAt: Date.now() } });
                 if (result.changed) paused++;
             } catch (error) {
                 console.warn('[Mewmory] Could not pause saved processing:', error.message);

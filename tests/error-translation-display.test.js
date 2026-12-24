@@ -256,8 +256,8 @@ describe('the changed lines are in the source as planned', () => {
         [`${THIRD_PARTY}/Neconyan-WorldInfo-Lab/src/ui/future-tabs.js`, 'status.textContent = hostT`The health check could not finish. Technical details: ${hostMessage(errorMessage(error))}`;'],
         // Mewmory: the message gets its own element, so the label and state stay in one text node.
         ['public/scripts/mewmory/ui.js', 'const jobMessage = job.error?.message || job.warning || \'\';'],
-        ['public/scripts/mewmory/ui.js', 'const jobLine = node(\'p\', \'mewmory-caption\', job.label + \' · \' + job.state);'],
-        ['public/scripts/mewmory/ui.js', 'if (jobMessage) jobLine.append(\': \', node(\'span\', \'\', jobMessage));'],
+        ['public/scripts/mewmory/ui.js', 'const jobLine = localizedNode(\'p\', \'mewmory-caption\', (actions ? translate(job.label) : job.label) + \' · \' + labRecordCaption(job, translate).state);'],
+        ['public/scripts/mewmory/ui.js', 'if (jobMessage) jobLine.append(\': \', node(\'span\', \'\', mewmoryReason(jobMessage)));'],
         // Dialogue Colors import errors.
         [`${THIRD_PARTY}/sillytavern-character-colors/src/storage.js`, 'function hostT(strings, ...values) {'],
         [`${THIRD_PARTY}/sillytavern-character-colors/src/storage.js`, 'return importError(\'invalid_character\', hostT`Character entry "${rawKey}" is not in the expected format.`);'],

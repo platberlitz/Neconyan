@@ -20,6 +20,8 @@ import {
 } from './store.js';
 import { MAX_ATTACHMENT_BYTES, attachmentType, validateAttachment } from './attachments.js';
 import { resolveLink } from './note-index.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 export const MAX_IMPORT_ARCHIVE_BYTES = 128 * 1024 * 1024;
 export const MAX_IMPORT_ENTRIES = 5000;
@@ -62,7 +64,7 @@ function decodeName(bytes) {
     try {
         return utf8.decode(bytes);
     } catch {
-        throw archiveError('The archive contains a file name that is not valid text.');
+        throw archiveError(uiText('The archive contains a file name that is not valid text.'));
     }
 }
 
@@ -73,8 +75,8 @@ function decodeName(bytes) {
  */
 export function readZipDirectory(buffer) {
     if (!Buffer.isBuffer(buffer)) buffer = Buffer.from(buffer);
-    if (buffer.length > MAX_IMPORT_ARCHIVE_BYTES) throw archiveError('The archive is larger than 128 MB.', 'IMPORT_TOO_LARGE', 413);
-    if (buffer.length < 22) throw archiveError('That file is not a ZIP archive.');
+    if (buffer.length > MAX_IMPORT_ARCHIVE_BYTES) throw archiveError(uiText('The archive is larger than 128 MB.'), 'IMPORT_TOO_LARGE', 413);
+    if (buffer.length < 22) throw archiveError(uiText('That file is not a ZIP archive.'));
     let eocd = -1;
     const floor = Math.max(0, buffer.length - 65557);
     for (let i = buffer.length - 22; i >= floor; i--) {
@@ -83,20 +85,20 @@ export function readZipDirectory(buffer) {
             break;
         }
     }
-    if (eocd < 0) throw archiveError('That file is not a ZIP archive.');
+    if (eocd < 0) throw archiveError(uiText('That file is not a ZIP archive.'));
     const disk = buffer.readUInt16LE(eocd + 4);
     const total = buffer.readUInt16LE(eocd + 10);
     const size = buffer.readUInt32LE(eocd + 12);
     const offset = buffer.readUInt32LE(eocd + 16);
-    if (disk !== 0) throw archiveError('Multi-part archives are not supported.');
-    if (total === 0xffff || size === 0xffffffff || offset === 0xffffffff) throw archiveError('ZIP64 archives are not supported.');
-    if (total > MAX_IMPORT_ENTRIES) throw archiveError(`The archive has more than ${MAX_IMPORT_ENTRIES} entries.`, 'IMPORT_TOO_MANY_ENTRIES', 413);
-    if (offset + size > eocd) throw archiveError('The archive is damaged: its list of files cannot be read.');
+    if (disk !== 0) throw archiveError(uiText('Multi-part archives are not supported.'));
+    if (total === 0xffff || size === 0xffffffff || offset === 0xffffffff) throw archiveError(uiText('ZIP64 archives are not supported.'));
+    if (total > MAX_IMPORT_ENTRIES) throw archiveError(formatLocaleSlots(uiText('The archive has more than ${0} entries.'), MAX_IMPORT_ENTRIES), 'IMPORT_TOO_MANY_ENTRIES', 413);
+    if (offset + size > eocd) throw archiveError(uiText('The archive is damaged: its list of files cannot be read.'));
     const entries = [];
     let cursor = offset;
     const seen = new Set();
     for (let index = 0; index < total; index++) {
-        if (cursor + 46 > buffer.length || buffer.readUInt32LE(cursor) !== 0x02014b50) throw archiveError('The archive is damaged: its list of files cannot be read.');
+        if (cursor + 46 > buffer.length || buffer.readUInt32LE(cursor) !== 0x02014b50) throw archiveError(uiText('The archive is damaged: its list of files cannot be read.'));
         const madeBy = buffer.readUInt16LE(cursor + 4);
         const flags = buffer.readUInt16LE(cursor + 8);
         const method = buffer.readUInt16LE(cursor + 10);
@@ -110,18 +112,18 @@ export function readZipDirectory(buffer) {
         const localOffset = buffer.readUInt32LE(cursor + 42);
         const name = decodeName(buffer.subarray(cursor + 46, cursor + 46 + nameLength));
         cursor += 46 + nameLength + extraLength + commentLength;
-        if (flags & 0x1) throw archiveError('Encrypted archives are not supported.');
+        if (flags & 0x1) throw archiveError(uiText('Encrypted archives are not supported.'));
         if (compressedSize === 0xffffffff || uncompressedSize === 0xffffffff || localOffset === 0xffffffff) {
-            throw archiveError('ZIP64 archives are not supported.');
+            throw archiveError(uiText('ZIP64 archives are not supported.'));
         }
         const unixMode = (madeBy >>> 8) === 3 ? externalAttributes >>> 16 : 0;
         const fileType = unixMode & 0o170000;
-        if (fileType === 0o120000) throw archiveError(`The archive contains a symbolic link (${name}).`, 'IMPORT_UNSAFE_ENTRY');
-        if (fileType && fileType !== 0o100000 && fileType !== 0o040000) throw archiveError(`The archive contains a special file (${name}).`, 'IMPORT_UNSAFE_ENTRY');
-        if (seen.has(name)) throw archiveError(`The archive lists ${name} twice.`, 'IMPORT_UNSAFE_ENTRY');
+        if (fileType === 0o120000) throw archiveError(formatLocaleSlots(uiText('The archive contains a symbolic link (${0}).'), name), 'IMPORT_UNSAFE_ENTRY');
+        if (fileType && fileType !== 0o100000 && fileType !== 0o040000) throw archiveError(formatLocaleSlots(uiText('The archive contains a special file (${0}).'), name), 'IMPORT_UNSAFE_ENTRY');
+        if (seen.has(name)) throw archiveError(formatLocaleSlots(uiText('The archive lists ${0} twice.'), name), 'IMPORT_UNSAFE_ENTRY');
         seen.add(name);
         const directory = name.endsWith('/') || fileType === 0o040000;
-        if (!directory && method !== 0 && method !== 8) throw archiveError(`The archive uses an unsupported compression method (${name}).`);
+        if (!directory && method !== 0 && method !== 8) throw archiveError(formatLocaleSlots(uiText('The archive uses an unsupported compression method (${0}).'), name));
         entries.push({ name, flags, method, crc, compressedSize, uncompressedSize, localOffset, directory });
     }
     return entries;
@@ -129,10 +131,10 @@ export function readZipDirectory(buffer) {
 
 export function inflateZipEntry(buffer, entry) {
     const header = entry.localOffset;
-    if (header + 30 > buffer.length || buffer.readUInt32LE(header) !== 0x04034b50) throw archiveError(`The archive entry ${entry.name} is damaged.`);
+    if (header + 30 > buffer.length || buffer.readUInt32LE(header) !== 0x04034b50) throw archiveError(formatLocaleSlots(uiText('The archive entry ${0} is damaged.'), entry.name));
     const start = header + 30 + buffer.readUInt16LE(header + 26) + buffer.readUInt16LE(header + 28);
     const end = start + entry.compressedSize;
-    if (end > buffer.length) throw archiveError(`The archive entry ${entry.name} is truncated.`);
+    if (end > buffer.length) throw archiveError(formatLocaleSlots(uiText('The archive entry ${0} is truncated.'), entry.name));
     const slice = buffer.subarray(start, end);
     let bytes;
     if (entry.method === 0) {
@@ -141,11 +143,11 @@ export function inflateZipEntry(buffer, entry) {
         try {
             bytes = zlib.inflateRawSync(slice, { maxOutputLength: entry.uncompressedSize + 1 });
         } catch {
-            throw archiveError(`The archive entry ${entry.name} could not be expanded.`);
+            throw archiveError(formatLocaleSlots(uiText('The archive entry ${0} could not be expanded.'), entry.name));
         }
     }
     if (bytes.length !== entry.uncompressedSize || crc32(bytes) !== entry.crc) {
-        throw archiveError(`The archive entry ${entry.name} is damaged and cannot be used.`);
+        throw archiveError(formatLocaleSlots(uiText('The archive entry ${0} is damaged and cannot be used.'), entry.name));
     }
     return bytes;
 }
@@ -155,19 +157,19 @@ export function inflateZipEntry(buffer, entry) {
  * string reason for entries that are simply left out.
  */
 function archivePath(name) {
-    if (name.includes('\0') || name.includes('\\')) throw archiveError(`The archive contains an unsafe path (${name}).`, 'IMPORT_UNSAFE_ENTRY');
-    if (/^[A-Za-z]:/.test(name) || name.startsWith('/') || name.startsWith('//')) throw archiveError(`The archive contains an absolute path (${name}).`, 'IMPORT_UNSAFE_ENTRY');
+    if (name.includes('\0') || name.includes('\\')) throw archiveError(formatLocaleSlots(uiText('The archive contains an unsafe path (${0}).'), name), 'IMPORT_UNSAFE_ENTRY');
+    if (/^[A-Za-z]:/.test(name) || name.startsWith('/') || name.startsWith('//')) throw archiveError(formatLocaleSlots(uiText('The archive contains an absolute path (${0}).'), name), 'IMPORT_UNSAFE_ENTRY');
     const parts = name.replace(/\/+$/, '').split('/');
-    if (parts.some(part => part === '..')) throw archiveError(`The archive contains a path that escapes its folder (${name}).`, 'IMPORT_UNSAFE_ENTRY');
+    if (parts.some(part => part === '..')) throw archiveError(formatLocaleSlots(uiText('The archive contains a path that escapes its folder (${0}).'), name), 'IMPORT_UNSAFE_ENTRY');
     const clean = parts.filter(part => part && part !== '.');
-    if (clean.length > MAX_DEPTH + 1) throw archiveError(`The archive nests folders too deeply (${name}).`, 'IMPORT_UNSAFE_ENTRY');
+    if (clean.length > MAX_DEPTH + 1) throw archiveError(formatLocaleSlots(uiText('The archive nests folders too deeply (${0}).'), name), 'IMPORT_UNSAFE_ENTRY');
     return clean;
 }
 
 /* ---------- staging ---------- */
 
 function stageRoot(lease, stageId) {
-    if (!/^st_[a-f0-9]{32}$/.test(String(stageId))) throw new NotebookError('IMPORT_STAGE_EXPIRED', 'That import could not be found. Choose the file again.', 404);
+    if (!/^st_[a-f0-9]{32}$/.test(String(stageId))) throw new NotebookError('IMPORT_STAGE_EXPIRED', uiText('That import could not be found. Choose the file again.'), 404);
     return path.join(accountRootOf(lease), 'notebook-control', '_imports', stageId);
 }
 
@@ -211,7 +213,7 @@ export function prepareImport({ filename, bytes }) {
     const renamed = [];
     const candidates = [];
     if (/\.md$/i.test(String(filename ?? ''))) {
-        if (buffer.length > MAX_NOTE_BYTES) throw archiveError('Notes can be up to 4 MB.', 'IMPORT_TOO_LARGE', 413);
+        if (buffer.length > MAX_NOTE_BYTES) throw archiveError(uiText('Notes can be up to 4 MB.'), 'IMPORT_TOO_LARGE', 413);
         candidates.push({ parts: [String(filename).split(/[\\/]/).pop()], bytes: buffer });
     } else {
         const entries = readZipDirectory(buffer);
@@ -219,9 +221,9 @@ export function prepareImport({ filename, bytes }) {
         for (const entry of entries) {
             if (entry.directory) continue;
             declared += entry.uncompressedSize;
-            if (declared > MAX_IMPORT_TOTAL_BYTES) throw archiveError('The archive expands to more than 256 MiB.', 'IMPORT_TOO_LARGE', 413);
+            if (declared > MAX_IMPORT_TOTAL_BYTES) throw archiveError(uiText('The archive expands to more than 256 MiB.'), 'IMPORT_TOO_LARGE', 413);
             if (entry.uncompressedSize > 1024 * 1024 && entry.uncompressedSize / Math.max(1, entry.compressedSize) > MAX_COMPRESSION_RATIO) {
-                throw archiveError(`The archive entry ${entry.name} is compressed suspiciously well.`, 'IMPORT_UNSAFE_ENTRY');
+                throw archiveError(formatLocaleSlots(uiText('The archive entry ${0} is compressed suspiciously well.'), entry.name), 'IMPORT_UNSAFE_ENTRY');
             }
         }
         for (const entry of entries) {
@@ -265,7 +267,7 @@ export function prepareImport({ filename, bytes }) {
         const parts = stripTop ? candidate.parts.slice(1) : candidate.parts;
         let relative;
         try {
-            relative = normaliseRelativePath(parts.join('/'), { label: 'imported path' });
+            relative = normaliseRelativePath(parts.join('/'));
         } catch {
             excluded.push({ path: candidate.parts.join('/'), reason: 'unsafe-name' });
             continue;
@@ -315,7 +317,7 @@ export function prepareImport({ filename, bytes }) {
     const hintCounts = new Map();
     for (const note of notes) if (note.hint) hintCounts.set(note.hint, (hintCounts.get(note.hint) ?? 0) + 1);
     for (const note of notes) if (note.hint && hintCounts.get(note.hint) > 1) note.duplicateHint = true;
-    if (!notes.length && !attachments.length) throw archiveError('Nothing in that file can be imported as notes.', 'IMPORT_EMPTY');
+    if (!notes.length && !attachments.length) throw archiveError(uiText('Nothing in that file can be imported as notes.'), 'IMPORT_EMPTY');
     const stageId = `st_${crypto.randomUUID().replace(/-/g, '')}`;
     const hash = sha256(JSON.stringify([...notes, ...attachments].map(item => [item.path, item.hash]).sort()));
     const stage = {
@@ -337,7 +339,7 @@ export function prepareImport({ filename, bytes }) {
 function takeStage(lease, stageId) {
     const stage = readJsonLocked(lease, path.join(stageRoot(lease, stageId), 'stage.json'), null);
     if (!stage || stage.cancelled || !stage.ready || (!stage.committing && stage.createdAt + STAGE_TTL_MS < Date.now())) {
-        throw new NotebookError('IMPORT_STAGE_EXPIRED', 'That import has expired. Choose the file again.', 404);
+        throw new NotebookError('IMPORT_STAGE_EXPIRED', uiText('That import has expired. Choose the file again.'), 404);
     }
     return stage;
 }
@@ -359,7 +361,7 @@ function deleteStageLocked(lease, stageId) {
     const root = stageRoot(lease, stageId);
     const stage = readJsonLocked(lease, path.join(root, 'stage.json'), null);
     if (!stage) return false;
-    if (stage.committing && !stage.completed) throw new NotebookError('IMPORT_IN_PROGRESS', 'This import has started. Resume it before removing its preview.', 409);
+    if (stage.committing && !stage.completed) throw new NotebookError('IMPORT_IN_PROGRESS', uiText('This import has started. Continue it before removing its preview.'), 409);
     for (const chunk of stage.chunks ?? []) deleteAuthoringFileLocked(lease, path.join(root, chunk.name));
     deleteAuthoringFileLocked(lease, path.join(root, 'commit.json'));
     deleteAuthoringFileLocked(lease, path.join(root, 'commit-progress.json'));
@@ -417,7 +419,7 @@ export async function stageImport(base, input, { stamp = roleplayAccountStamp(ba
         const owned = fs.existsSync(parent) ? fs.readdirSync(parent).filter(id => /^st_[a-f0-9]{32}$/.test(id)).map(id => readJsonLocked(lease, path.join(stageRoot(lease, id), 'stage.json'), null)).filter(Boolean) : [];
         const removable = owned.filter(item => !item.committing || item.completed).sort((a, b) => a.createdAt - b.createdAt);
         while (owned.length >= MAX_STAGES_PER_OWNER && removable.length) { const item = removable.shift(); deleteStageLocked(lease, item.stageId); owned.splice(owned.indexOf(item), 1); }
-        if (owned.length >= MAX_STAGES_PER_OWNER) throw new NotebookError('IMPORT_STAGE_LIMIT', 'Resume the unfinished imports before choosing another file.', 409);
+        if (owned.length >= MAX_STAGES_PER_OWNER) throw new NotebookError('IMPORT_STAGE_LIMIT', uiText('Continue the unfinished imports before choosing another file.'), 409);
         writeJsonLocked(lease, path.join(stageRoot(lease, stage.stageId), 'stage.json'), stage);
         return { status: 'success' };
     }));
@@ -439,14 +441,14 @@ export async function stageImport(base, input, { stamp = roleplayAccountStamp(ba
 
 function stageBytes(lease, stage, item, cache) {
     const chunk = stage.chunks[item.chunk];
-    if (!chunk || !/^chunk-\d+\.bin$/.test(chunk.name)) throw new NotebookError('IMPORT_STAGE_DAMAGED', 'The import preview is damaged. Choose the file again.', 409);
+    if (!chunk || !/^chunk-\d+\.bin$/.test(chunk.name)) throw new NotebookError('IMPORT_STAGE_DAMAGED', uiText('The import preview is damaged. Choose the file again.'), 409);
     if (!cache.has(item.chunk)) {
         const file = readAuthoringFileLocked(lease, path.join(stageRoot(lease, stage.stageId), chunk.name), MAX_ATTACHMENT_BYTES);
-        if (!file || file.rawHash !== chunk.hash) throw new NotebookError('IMPORT_STAGE_DAMAGED', 'The import preview changed. Choose the file again.', 409);
+        if (!file || file.rawHash !== chunk.hash) throw new NotebookError('IMPORT_STAGE_DAMAGED', uiText('The import preview changed. Choose the file again.'), 409);
         cache.set(item.chunk, file.bytes);
     }
     const bytes = cache.get(item.chunk).subarray(item.offset, item.offset + item.size);
-    if (bytes.length !== item.size || sha256(bytes) !== item.hash) throw new NotebookError('IMPORT_STAGE_DAMAGED', 'The import preview is damaged. Choose the file again.', 409);
+    if (bytes.length !== item.size || sha256(bytes) !== item.hash) throw new NotebookError('IMPORT_STAGE_DAMAGED', uiText('The import preview is damaged. Choose the file again.'), 409);
     return bytes;
 }
 
@@ -456,7 +458,7 @@ function stageBytes(lease, stage, item, cache) {
  */
 export function compareStageLocked(lease, { stageId, notebookId }) {
     const stage = takeStage(lease, stageId);
-    if (stage.committing) throw new NotebookError('IMPORT_IN_PROGRESS', 'This import has started. Resume it with the same choices.', 409);
+    if (stage.committing) throw new NotebookError('IMPORT_IN_PROGRESS', uiText('This import has started. Continue it with the same choices.'), 409);
     const state = loadNotebookLocked(lease, notebookId, { force: true });
     const byPath = new Map(state.entries.map(entry => [foldKey(entry.path), entry]));
     for (const note of stage.notes) {
@@ -478,7 +480,7 @@ function writeNewFile(lease, absolute, bytes) {
     const current = readAuthoringFileLocked(lease, absolute, MAX_ATTACHMENT_BYTES + 1);
     if (current) {
         if (current.rawHash === sha256(bytes)) return false;
-        throw new NotebookError('IMPORT_PATH_TAKEN', 'A file already exists where the import wanted to write.', 409);
+        throw new NotebookError('IMPORT_PATH_TAKEN', uiText('A file already exists where the import wanted to write.'), 409);
     }
     writeAuthoringFileLocked(lease, absolute, bytes, { expected: null, limit: MAX_ATTACHMENT_BYTES + 1 });
     return true;
@@ -499,7 +501,7 @@ function commitTransferBatchLocked(lease, { operationId, stageId, notebookId, na
     const args = kind === 'import-commit' ? { stageId, name: name ?? null } : { stageId, notebookId, paths: [...selected].sort() };
     // A deleted notebook takes its preview with it; never open a new entry for it.
     if (readOperationLocked(lease, operationId)?.state !== 'done' && !fs.existsSync(path.join(stageRoot(lease, stageId), 'stage.json'))) {
-        throw new NotebookError('IMPORT_STAGE_EXPIRED', 'That import has expired. Choose the file again.', 404);
+        throw new NotebookError('IMPORT_STAGE_EXPIRED', uiText('That import has expired. Choose the file again.'), 404);
     }
     return runOperationLocked(lease, { operationId, kind, args }, ({ plan, setPlan }) => {
         const stage = takeStage(lease, stageId);
@@ -584,7 +586,7 @@ function commitTransferBatchLocked(lease, { operationId, stageId, notebookId, na
                 if (item.type === 'update') continue;
                 const bytes = stageBytes(lease, stage, item, cache);
                 try {
-                    if (item.type === 'note' && taken.has(foldKey(item.path)) && taken.get(foldKey(item.path)) !== item.noteId) throw new NotebookError('IMPORT_PATH_TAKEN', 'A note now exists at this path.', 409);
+                    if (item.type === 'note' && taken.has(foldKey(item.path)) && taken.get(foldKey(item.path)) !== item.noteId) throw new NotebookError('IMPORT_PATH_TAKEN', uiText('A note now exists at this path.'), 409);
                     const current = manifest.notes[item.noteId];
                     const absolute = path.join(notebookContentRoot(accountRootOf(lease), notebookId), ...item.path.split('/'));
                     const created = (!current || item.type === 'attachment') && writeNewFile(lease, absolute, bytes);
@@ -645,7 +647,7 @@ export const commitStageUpdate = (base, input, options) => commitTransfer(base, 
  */
 function exportSelection(state, selection) {
     if (selection === undefined) return { entries: state.entries, folders: state.folders, partial: false };
-    const invalid = () => { throw new NotebookError('EXPORT_SELECTION_INVALID', 'Choose the whole notebook, a folder or at least one note to export.'); };
+    const invalid = () => { throw new NotebookError('EXPORT_SELECTION_INVALID', uiText('Choose the whole notebook, a folder or at least one note to export.')); };
     if (!selection || typeof selection !== 'object' || Array.isArray(selection)) invalid();
     const allowed = { all: ['mode'], folder: ['mode', 'folder', 'includeSubfolders'], notes: ['mode', 'noteIds'] };
     if (!Object.hasOwn(allowed, selection.mode) || Object.keys(selection).some(key => !allowed[selection.mode].includes(key))) invalid();
@@ -654,13 +656,13 @@ function exportSelection(state, selection) {
         if (!Array.isArray(selection.noteIds) || !selection.noteIds.length || selection.noteIds.length > MAX_NOTES_PER_NOTEBOOK || selection.noteIds.some(id => typeof id !== 'string')) invalid();
         const ids = new Set(selection.noteIds);
         const entries = state.entries.filter(entry => ids.has(entry.id));
-        if (entries.length !== ids.size) throw new NotebookError('EXPORT_NOTE_NOT_FOUND', 'One of the selected notes cannot be found. Refresh and choose again.', 404);
+        if (entries.length !== ids.size) throw new NotebookError('EXPORT_NOTE_NOT_FOUND', uiText('One of the selected notes cannot be found. Refresh and choose again.'), 404);
         return { entries, folders: [], partial: true };
     }
     if (typeof selection.folder !== 'string' || (selection.includeSubfolders !== undefined && typeof selection.includeSubfolders !== 'boolean')) invalid();
     const folder = normaliseFolder(selection.folder);
     const key = foldKey(folder);
-    if (folder && !state.folders.some(item => foldKey(item) === key)) throw new NotebookError('EXPORT_FOLDER_NOT_FOUND', 'That folder cannot be found. Refresh and choose again.', 404);
+    if (folder && !state.folders.some(item => foldKey(item) === key)) throw new NotebookError('EXPORT_FOLDER_NOT_FOUND', uiText('That folder cannot be found. Refresh and choose again.'), 404);
     const includes = candidate => foldKey(candidate) === key || (selection.includeSubfolders !== false && (!key || foldKey(candidate).startsWith(`${key}/`)));
     return { entries: state.entries.filter(entry => includes(parentFolder(entry.path))), folders: state.folders.filter(includes), partial: true };
 }
@@ -674,11 +676,11 @@ export function collectExportLocked(lease, { notebookId, selection }) {
     const add = (relative, limit) => {
         const file = readAuthoringFileLocked(lease, path.join(root, ...relative.split('/')), limit);
         if (!file) {
-            if (selected.partial) throw new NotebookError('EXPORT_SOURCE_CHANGED', 'A selected note or file changed. Refresh and export again.', 409);
+            if (selected.partial) throw new NotebookError('EXPORT_SOURCE_CHANGED', uiText('A selected note or file changed. Refresh and export again.'), 409);
             return;
         }
         total += file.bytes.length;
-        if (total > MAX_EXPORT_BYTES) throw new NotebookError('EXPORT_TOO_LARGE', 'This notebook is too large to export in one archive.', 413);
+        if (total > MAX_EXPORT_BYTES) throw new NotebookError('EXPORT_TOO_LARGE', uiText('This notebook is too large to export in one archive.'), 413);
         files.push({ path: relative, bytes: file.bytes });
     };
     for (const entry of selected.entries) add(entry.path, MAX_NOTE_BYTES);

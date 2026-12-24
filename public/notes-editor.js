@@ -50,6 +50,7 @@ export function createNotesEditor(parent, options = {}) {
     let documentKey = null;
     let loading = false;
     let composing = false;
+    const captions = { text: 'Note text (Markdown)', section: 'Show section', show: title => `Show ${title || 'section'}`, ...options.captions };
     function revealSelection(view) {
         const transaction = revealFoldedSelectionTransaction(view.state);
         if (transaction) view.dispatch(transaction);
@@ -76,15 +77,15 @@ export function createNotesEditor(parent, options = {}) {
         keymap.of([...historyKeymap, ...defaultKeymap]),
         EditorView.lineWrapping,
         EditorState.tabSize.of(4),
-        EditorView.contentAttributes.of({ 'aria-label': 'Note text (Markdown)', spellcheck: 'true', autocapitalize: 'sentences' }),
+        EditorView.contentAttributes.of({ 'aria-label': captions.text, spellcheck: 'true', autocapitalize: 'sentences' }),
         codeFolding({
             preparePlaceholder: (state, range) => editorHeadings(state).find(heading => heading.from === range.from)?.text ?? 'Section',
             placeholderDOM: (view, onclick, title) => {
                 const control = parent.ownerDocument.createElement('button');
                 control.type = 'button';
                 control.className = 'menu_button notes-button notes-fold-placeholder';
-                control.textContent = 'Show section';
-                control.setAttribute('aria-label', `Show ${title || 'section'}`);
+                control.textContent = captions.section;
+                control.setAttribute('aria-label', captions.show(title));
                 control.setAttribute('aria-expanded', 'false');
                 control.addEventListener('mousedown', event => event.preventDefault());
                 control.addEventListener('click', event => {

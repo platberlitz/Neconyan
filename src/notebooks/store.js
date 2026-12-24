@@ -41,6 +41,7 @@ import {
     parseWikiTarget,
 } from './markdown.js';
 import { buildEntry, summariseEntry, resolveLink } from './note-index.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const MANIFEST_SCHEMA = 1;
 export const MAX_NOTE_BYTES = 4 * 1024 * 1024;
@@ -139,7 +140,7 @@ function migrateManifest(manifest, notebookId) {
         throw new NotebookError('NOTEBOOK_CONTROL_DAMAGED', 'The notebook manifest does not match its folder.', 500);
     }
     if (!Number.isInteger(manifest.schema) || manifest.schema > MANIFEST_SCHEMA) {
-        throw new NotebookError('NOTEBOOK_SCHEMA_UNSUPPORTED', 'This notebook was saved by a newer version of Neconyan.', 409);
+        throw new NotebookError('NOTEBOOK_SCHEMA_UNSUPPORTED', uiText('This notebook was saved by a newer version of Neconyan.'), 409);
     }
     manifest.notes = manifest.notes && typeof manifest.notes === 'object' ? manifest.notes : {};
     manifest.associations = manifest.associations && typeof manifest.associations === 'object' ? manifest.associations : {};
@@ -152,7 +153,7 @@ export function readManifestLocked(lease, notebookId) {
     const root = rootOf(lease);
     const manifest = readJsonLocked(lease, controlFile(root, notebookId, 'manifest.json'), null);
     // A marked deletion counts as gone at once, until the sweep removes the last file.
-    if (!manifest || fs.existsSync(deletionMarkerFile(root, notebookId))) throw new NotebookError('NOTEBOOK_NOT_FOUND', 'That notebook could not be found.', 404);
+    if (!manifest || fs.existsSync(deletionMarkerFile(root, notebookId))) throw new NotebookError('NOTEBOOK_NOT_FOUND', uiText('That notebook could not be found.'), 404);
     return migrateManifest(manifest, notebookId);
 }
 
@@ -176,7 +177,7 @@ export function readPoliciesLocked(lease, notebookId) {
     const policies = readJsonLocked(lease, controlFile(rootOf(lease), notebookId, 'policies.json'), emptyPolicies);
     const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
     if (!isRecord(policies) || (policies.notes != null && !isRecord(policies.notes))) {
-        throw new NotebookError('NOTEBOOK_CONTROL_DAMAGED', 'The notebook permissions could not be read.', 500);
+        throw new NotebookError('NOTEBOOK_CONTROL_DAMAGED', uiText('The notebook permissions could not be read.'), 500);
     }
     policies.notes ||= {};
     return policies;
@@ -301,9 +302,9 @@ function writeBlob(lease, notebookId, noteId, bytes) {
 }
 
 export function readBlobLocked(lease, notebookId, noteId, hash) {
-    if (!/^[a-f0-9]{64}$/.test(String(hash))) throw new NotebookError('HISTORY_NOT_FOUND', 'That revision could not be found.', 404);
+    if (!/^[a-f0-9]{64}$/.test(String(hash))) throw new NotebookError('HISTORY_NOT_FOUND', uiText('That revision could not be found.'), 404);
     const file = readText(lease, blobFile(rootOf(lease), notebookId, noteId, hash), MAX_NOTE_BYTES + 1024);
-    if (!file) throw new NotebookError('HISTORY_NOT_FOUND', 'That revision could not be found.', 404);
+    if (!file) throw new NotebookError('HISTORY_NOT_FOUND', uiText('That revision could not be found.'), 404);
     return file.text;
 }
 
@@ -411,21 +412,21 @@ export function listNotebookIdsLocked(lease) {
         .filter(id => fs.existsSync(controlFile(rootOf(lease), id, 'manifest.json')) && !isNotebookDeletedLocked(lease, id));
 }
 
-function cleanName(value, label = 'name') {
-    if (typeof value !== 'string') throw new NotebookError('NOTEBOOK_NAME_INVALID', `A ${label} is required.`, 400);
+function cleanName(value) {
+    if (typeof value !== 'string') throw new NotebookError('NOTEBOOK_NAME_INVALID', uiText('A notebook name is required.'), 400);
     const name = value.normalize('NFC').replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
-    if (!name || Buffer.byteLength(name) > 160) throw new NotebookError('NOTEBOOK_NAME_INVALID', `Choose a ${label} up to 160 bytes long.`, 400);
+    if (!name || Buffer.byteLength(name) > 160) throw new NotebookError('NOTEBOOK_NAME_INVALID', uiText('Choose a notebook name up to 160 bytes long.'), 400);
     return name;
 }
 
 export function createNotebookRecordLocked(lease, { id = newNotebookId(), name, origin = 'local', policies = emptyPolicies(), folders = ['Inbox'] }) {
     const root = rootOf(lease);
     // An interrupted import must not bring back a notebook its owner deleted.
-    if (isNotebookDeletedLocked(lease, id)) throw new NotebookError('NOTEBOOK_DELETED', 'That notebook was deleted.', 409);
+    if (isNotebookDeletedLocked(lease, id)) throw new NotebookError('NOTEBOOK_DELETED', uiText('That notebook was deleted.'), 409);
     if (listNotebookIdsLocked(lease).length >= MAX_NOTEBOOKS) {
-        throw new NotebookError('NOTEBOOK_LIMIT', 'This account already has the maximum number of notebooks.', 409);
+        throw new NotebookError('NOTEBOOK_LIMIT', uiText('This account already has the maximum number of notebooks.'), 409);
     }
-    const manifest = emptyManifest(id, cleanName(name, 'notebook name'), origin);
+    const manifest = emptyManifest(id, cleanName(name), origin);
     ensureDirectory(lease, notebookContentRoot(root, id));
     for (const folder of folders) ensureDirectory(lease, path.join(notebookContentRoot(root, id), normaliseFolder(folder)));
     writeJsonLocked(lease, controlFile(root, id, 'policies.json'), policies);
@@ -487,7 +488,7 @@ export function listNotebooksLocked(lease) {
 export function renameNotebookLocked(lease, { operationId, notebookId, name }) {
     return runOperationLocked(lease, { operationId, kind: 'rename-notebook', args: { notebookId, name } }, () => {
         const manifest = readManifestLocked(lease, notebookId);
-        manifest.name = cleanName(name, 'notebook name');
+        manifest.name = cleanName(name);
         bumpStructure(manifest);
         writeManifest(lease, manifest);
         return { status: 'success', committed: true, notebook: notebookSummary(lease, manifest) };
@@ -949,7 +950,7 @@ export function loadNotebookLocked(lease, notebookId, { force = false } = {}) {
         const { scope } = roleplayLease(lease);
         const stamp = { accountId: scope.accountId, dataEpoch: scope.dataEpoch };
         setImmediate(() => void prepareNotebook(scope, notebookId, { stamp, force: true }).catch(error => console.warn('[notebooks] background preparation failed', error.code ?? error.name)));
-        throw new NotebookError('NOTEBOOK_RECONCILING', 'These notes are being indexed in the background. Try again shortly.', 503, { notebookId });
+        throw new NotebookError('NOTEBOOK_RECONCILING', uiText('These notes are being indexed in the background. Try again shortly.'), 503, { notebookId });
     }
     const files = new Map();
     const unreadable = [];
@@ -1104,7 +1105,7 @@ function encodeText(text) {
     if (typeof text !== 'string') throw new NotebookError('NOTE_TEXT_INVALID', 'Note text must be text.', 400);
     if (text.includes('\u0000')) throw new NotebookError('NOTE_TEXT_INVALID', 'Note text cannot contain NUL characters.', 400);
     const bytes = Buffer.from(text, 'utf8');
-    if (bytes.length > MAX_NOTE_BYTES) throw new NotebookError('NOTE_TOO_LARGE', 'That note is larger than 4 MiB.', 413);
+    if (bytes.length > MAX_NOTE_BYTES) throw new NotebookError('NOTE_TOO_LARGE', uiText('That note is larger than 4 MiB.'), 413);
     return bytes;
 }
 
@@ -1122,7 +1123,7 @@ function commitNoteLocked(lease, state, {
     if (!create) {
         if (!current) throw new NotebookError('NOTE_NOT_FOUND', 'That note could not be found.', 404);
         if (expectedRevision !== undefined && expectedRevision !== current.hash) {
-            throw new NotebookError('NOTE_CONFLICT', 'This note changed somewhere else since you opened it.', 409, { currentRevision: current.hash });
+            throw new NotebookError('NOTE_CONFLICT', uiText('This note changed somewhere else since you opened it.'), 409, { currentRevision: current.hash });
         }
     }
     const before = current?.hash ?? null;
@@ -1137,10 +1138,10 @@ function commitNoteLocked(lease, state, {
     setPlan?.({ type: 'write', notebookId: state.notebookId, noteId, path: relative, fromPath, before, after, actor, origin, reason, result });
     const target = path.join(contentRoot, relative);
     const expected = create ? null : undefined;
-    if (create && fs.existsSync(target)) throw new NotebookError('NOTEBOOK_PATH_TAKEN', 'A file already exists at that location.', 409);
+    if (create && fs.existsSync(target)) throw new NotebookError('NOTEBOOK_PATH_TAKEN', uiText('A file already exists at that location.'), 409);
     if (fromPath && fromPath !== relative) {
         if (fs.existsSync(target) && foldKey(fromPath) !== foldKey(relative)) {
-            throw new NotebookError('NOTEBOOK_PATH_TAKEN', 'A file already exists at that location.', 409);
+            throw new NotebookError('NOTEBOOK_PATH_TAKEN', uiText('A file already exists at that location.'), 409);
         }
         createRoleplayDirectory(path.dirname(target), root);
         fs.renameSync(path.join(contentRoot, fromPath), target);
@@ -1205,8 +1206,8 @@ function findSection(text, change) {
     const selector = change.selector ?? (change.sectionId ? { kind: 'id', id: change.sectionId } : null);
     if (!selector) throw new NotebookError('NOTE_SELECTOR_INVALID', 'Choose a section to change.', 400);
     const resolved = resolveSection(text, selector);
-    if (resolved.status === 'missing') throw new NotebookError('NOTE_SELECTOR_MISSING', 'That section no longer exists. Read the note again.', 409);
-    if (resolved.status === 'ambiguous') throw new NotebookError('NOTE_SELECTOR_AMBIGUOUS', 'More than one section matches. Read the note again.', 409);
+    if (resolved.status === 'missing') throw new NotebookError('NOTE_SELECTOR_MISSING', uiText('That section no longer exists. Read the note again.'), 409);
+    if (resolved.status === 'ambiguous') throw new NotebookError('NOTE_SELECTOR_AMBIGUOUS', uiText('More than one section matches. Read the note again.'), 409);
     return resolved.heading;
 }
 
@@ -1216,7 +1217,7 @@ function findSection(text, change) {
  */
 export function applyNoteChanges(text, changes) {
     if (!Array.isArray(changes) || !changes.length || changes.length > 32) {
-        throw new NotebookError('NOTE_CHANGES_INVALID', 'Send between one and 32 changes.', 400);
+        throw new NotebookError('NOTE_CHANGES_INVALID', uiText('Send between one and 32 changes.'), 400);
     }
     let result = text;
     const regions = [];
@@ -1227,7 +1228,7 @@ export function applyNoteChanges(text, changes) {
             regions.push('Whole note');
         } else if (type === 'append') {
             const addition = matchNewlines(result, String(change.markdown ?? ''));
-            if (!addition) throw new NotebookError('NOTE_CHANGES_INVALID', 'There is nothing to append.', 400);
+            if (!addition) throw new NotebookError('NOTE_CHANGES_INVALID', uiText('There is nothing to append.'), 400);
             if (change.selector || change.sectionId) {
                 const heading = findSection(result, change);
                 let end = heading.end;
@@ -1247,9 +1248,9 @@ export function applyNoteChanges(text, changes) {
             const heading = findSection(result, change);
             const current = sectionBody(result, heading);
             if (change.expectedTextHash && change.expectedTextHash !== sectionHash(current)) {
-                throw new NotebookError('NOTE_SELECTION_STALE', 'That section changed since it was read.', 409);
+                throw new NotebookError('NOTE_SELECTION_STALE', uiText('That section changed since it was read.'), 409);
             }
-            if (!change.expectedTextHash) throw new NotebookError('NOTE_SELECTION_STALE', 'Read the section before replacing it.', 409);
+            if (!change.expectedTextHash) throw new NotebookError('NOTE_SELECTION_STALE', uiText('Read the section before replacing it.'), 409);
             const nl = detectNewline(result);
             const replacement = matchNewlines(result, String(change.markdown ?? '')).replace(/^(\r?\n)+|(\r?\n)+$/g, '');
             const lineBreak = result.slice(heading.lineEnd, heading.bodyStart) || nl;
@@ -1266,14 +1267,14 @@ export function applyNoteChanges(text, changes) {
             let start = -1;
             if (Number.isInteger(change.start)) {
                 if (result.slice(change.start, change.start + find.length) !== find) {
-                    throw new NotebookError('NOTE_SELECTION_STALE', 'The selected text changed. Select it again.', 409);
+                    throw new NotebookError('NOTE_SELECTION_STALE', uiText('The selected text changed. Select it again.'), 409);
                 }
                 start = change.start;
             } else {
                 start = result.indexOf(find);
-                if (start < 0) throw new NotebookError('NOTE_SELECTION_STALE', 'The selected text is no longer in the note.', 409);
+                if (start < 0) throw new NotebookError('NOTE_SELECTION_STALE', uiText('The selected text is no longer in the note.'), 409);
                 if (result.indexOf(find, start + 1) >= 0) {
-                    throw new NotebookError('NOTE_SELECTION_AMBIGUOUS', 'The selected text appears more than once. Select a longer passage.', 409);
+                    throw new NotebookError('NOTE_SELECTION_AMBIGUOUS', uiText('The selected text appears more than once. Select a longer passage.'), 409);
                 }
             }
             const replacement = matchNewlines(result, String(change.replace ?? ''));
@@ -1284,7 +1285,7 @@ export function applyNoteChanges(text, changes) {
             try {
                 result = updateFrontmatter(result, change.set ?? {});
             } catch (error) {
-                throw new NotebookError('NOTE_PROPERTIES_INVALID', error.message || 'Those properties could not be saved.', 400);
+                throw new NotebookError('NOTE_PROPERTIES_INVALID', error.message || uiText('Those properties could not be saved.'), 400);
             }
             regions.push('Properties');
         } else {
@@ -1300,7 +1301,7 @@ export function updateNoteLocked(lease, { operationId, notebookId, noteId, expec
         const state = loadNotebookLocked(lease, notebookId, { force: true });
         const entry = requireNoteLocked(state, noteId);
         if (expectedRevision !== undefined && expectedRevision !== null && expectedRevision !== entry.hash) {
-            throw new NotebookError('NOTE_CONFLICT', 'This note changed somewhere else since you opened it.', 409, { currentRevision: entry.hash });
+            throw new NotebookError('NOTE_CONFLICT', uiText('This note changed somewhere else since you opened it.'), 409, { currentRevision: entry.hash });
         }
         const { text, regions } = applyNoteChanges(entry.text, changes);
         const bytes = encodeText(text);
@@ -1378,7 +1379,7 @@ export function moveNoteLocked(lease, { operationId, notebookId, noteId, title, 
         let state = loadNotebookLocked(lease, notebookId, { force: true });
         const entry = requireNoteLocked(state, noteId);
         if (expectedRevision && expectedRevision !== entry.hash) {
-            throw new NotebookError('NOTE_CONFLICT', 'This note changed somewhere else since you opened it.', 409, { currentRevision: entry.hash });
+            throw new NotebookError('NOTE_CONFLICT', uiText('This note changed somewhere else since you opened it.'), 409, { currentRevision: entry.hash });
         }
         const targetFolder = folder === undefined ? entry.folder : normaliseFolder(folder);
         if (targetFolder) normaliseRelativePath(targetFolder);
@@ -1421,7 +1422,7 @@ export function createFolderLocked(lease, { operationId, notebookId, folder }) {
         const clean = normaliseRelativePath(normaliseFolder(folder), { label: 'folder' });
         const clash = [...state.files.values()].some(file => foldKey(file.path) === foldKey(clean))
             || state.folders.some(item => foldKey(item) === foldKey(clean) && item !== clean);
-        if (clash) throw new NotebookError('NOTEBOOK_PATH_TAKEN', 'Something with that name already exists.', 409);
+        if (clash) throw new NotebookError('NOTEBOOK_PATH_TAKEN', uiText('Something with that name already exists.'), 409);
         ensureDirectory(lease, path.join(notebookContentRoot(rootOf(lease), notebookId), clean));
         state.manifest && bumpStructure(state.manifest);
         writeManifest(lease, state.manifest);
@@ -1435,11 +1436,11 @@ export function moveFolderLocked(lease, { operationId, notebookId, folder, to, a
         let state = loadNotebookLocked(lease, notebookId, { force: true });
         const from = normaliseRelativePath(normaliseFolder(folder), { label: 'folder' });
         const target = normaliseRelativePath(normaliseFolder(to), { label: 'folder' });
-        if (!state.folders.includes(from)) throw new NotebookError('FOLDER_NOT_FOUND', 'That folder could not be found.', 404);
+        if (!state.folders.includes(from)) throw new NotebookError('FOLDER_NOT_FOUND', uiText('That folder could not be found.'), 404);
         if (foldKey(target) === foldKey(from)) return { status: 'no_change', committed: false, folder: from };
-        if (target.startsWith(`${from}/`)) throw new NotebookError('NOTEBOOK_PATH_INVALID', 'A folder cannot move inside itself.', 400);
+        if (target.startsWith(`${from}/`)) throw new NotebookError('NOTEBOOK_PATH_INVALID', uiText('A folder cannot move inside itself.'), 400);
         const taken = new Set([...state.folders, ...[...state.files.values()].map(file => file.path)].map(foldKey));
-        if (taken.has(foldKey(target))) throw new NotebookError('NOTEBOOK_PATH_TAKEN', 'Something with that name already exists.', 409);
+        if (taken.has(foldKey(target))) throw new NotebookError('NOTEBOOK_PATH_TAKEN', uiText('Something with that name already exists.'), 409);
         const affected = state.entries.filter(entry => entry.path.startsWith(`${from}/`));
         const futurePaths = new Map(affected.map(entry => [entry.id, `${target}${entry.path.slice(from.length)}`]));
         const futureEntries = state.entries.map(entry => futurePaths.has(entry.id) ? { ...entry, path: futurePaths.get(entry.id), folder: parentFolder(futurePaths.get(entry.id)) } : entry);
@@ -1488,9 +1489,9 @@ export function deleteFolderLocked(lease, { operationId, notebookId, folder }) {
         const state = loadNotebookLocked(lease, notebookId, { force: true });
         const clean = normaliseRelativePath(normaliseFolder(folder), { label: 'folder' });
         const absolute = path.join(notebookContentRoot(rootOf(lease), notebookId), clean);
-        if (!state.folders.includes(clean)) throw new NotebookError('FOLDER_NOT_FOUND', 'That folder could not be found.', 404);
+        if (!state.folders.includes(clean)) throw new NotebookError('FOLDER_NOT_FOUND', uiText('That folder could not be found.'), 404);
         const remaining = fs.readdirSync(absolute).filter(name => !name.startsWith('.author-'));
-        if (remaining.length) throw new NotebookError('FOLDER_NOT_EMPTY', 'Move or delete the notes in this folder first.', 409);
+        if (remaining.length) throw new NotebookError('FOLDER_NOT_EMPTY', uiText('Move or delete the notes in this folder first.'), 409);
         fs.rmdirSync(absolute);
         bumpStructure(state.manifest);
         writeManifest(lease, state.manifest);
@@ -1520,7 +1521,7 @@ export function setAssociationsLocked(lease, { operationId, notebookId, noteId, 
         const state = loadNotebookLocked(lease, notebookId, { force: true });
         requireNoteLocked(state, noteId);
         if (!Array.isArray(associations) || associations.length > 64) {
-            throw new NotebookError('ASSOCIATION_INVALID', 'Send up to 64 associations.', 400);
+            throw new NotebookError('ASSOCIATION_INVALID', uiText('Send up to 64 associations.'), 400);
         }
         const clean = associations.map(item => {
             if (!ASSOCIATION_KINDS.has(item?.kind) || typeof item.id !== 'string' || !item.id || item.id.length > 512) {
@@ -1594,8 +1595,8 @@ export function restoreTrashLocked(lease, { operationId, notebookId, trashId, ac
         const state = loadNotebookLocked(lease, notebookId, { force: true });
         const trash = readTrash(lease, notebookId);
         const item = trash.entries.find(entry => entry.id === trashId);
-        if (!item) throw new NotebookError('TRASH_NOT_FOUND', 'That item is no longer in Trash.', 404);
-        if (!item.hash) throw new NotebookError('TRASH_UNRECOVERABLE', 'No saved copy of that note exists.', 409);
+        if (!item) throw new NotebookError('TRASH_NOT_FOUND', uiText('That item is no longer in Trash.'), 404);
+        if (!item.hash) throw new NotebookError('TRASH_UNRECOVERABLE', uiText('No saved copy of that note exists.'), 409);
         const text = readBlobLocked(lease, notebookId, item.noteId, item.hash);
         const folder = parentFolder(item.path);
         const taken = takenPaths(state);
@@ -1621,7 +1622,7 @@ export function deleteTrashLocked(lease, { operationId, notebookId, trashId }) {
     return runOperationLocked(lease, { operationId, kind: 'delete-trash', args: { notebookId, trashId } }, () => {
         const trash = readTrash(lease, notebookId);
         const item = trash.entries.find(entry => entry.id === trashId);
-        if (!item) throw new NotebookError('TRASH_NOT_FOUND', 'That item is no longer in Trash.', 404);
+        if (!item) throw new NotebookError('TRASH_NOT_FOUND', uiText('That item is no longer in Trash.'), 404);
         trash.entries = trash.entries.filter(entry => entry.id !== trashId);
         writeTrash(lease, notebookId, trash);
         const manifest = readManifestLocked(lease, notebookId);
@@ -1659,7 +1660,7 @@ export function restoreRevisionLocked(lease, { operationId, notebookId, noteId, 
         const entry = requireNoteLocked(state, noteId);
         const history = readHistoryLocked(lease, notebookId, noteId);
         const item = history.entries.find(candidate => candidate.id === historyId);
-        if (!item) throw new NotebookError('HISTORY_NOT_FOUND', 'That revision could not be found.', 404);
+        if (!item) throw new NotebookError('HISTORY_NOT_FOUND', uiText('That revision could not be found.'), 404);
         const text = readBlobLocked(lease, notebookId, noteId, item.revision);
         if (asCopy) {
             const relative = uniquePath(entry.folder, `${entry.stem} (restored)`, '.md', takenPaths(state));
@@ -1670,7 +1671,7 @@ export function restoreRevisionLocked(lease, { operationId, notebookId, noteId, 
             return { ...result, copyOf: noteId };
         }
         if (expectedRevision && expectedRevision !== entry.hash) {
-            throw new NotebookError('NOTE_CONFLICT', 'This note changed since you opened its history. Restore it as a copy instead.', 409, { currentRevision: entry.hash });
+            throw new NotebookError('NOTE_CONFLICT', uiText('This note changed since you opened its history. Restore it as a copy instead.'), 409, { currentRevision: entry.hash });
         }
         return commitNoteLocked(lease, state, {
             noteId, path: entry.path, bytes: Buffer.from(text, 'utf8'), expectedRevision: entry.hash, actor, origin: actor.kind, reason: 'restore', operationId, setPlan,

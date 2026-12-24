@@ -5,6 +5,7 @@ import { AUTHORING_FILE_LIMIT, authoringEvidence, deleteAuthoringFileLocked, rea
 import { roleplayLease } from '../roleplay-store.js';
 import { applyCleanup, cleanupCandidates, emptyBucket, readChatBucketLocked, readCleanupLocked, readIdentitiesLocked, scratchpadFile, ScratchpadError, serialiseChatBucketLocked, writeChatBucketLocked } from './store.js';
 import { normaliseChangeHistory } from './change-history.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const SHARDS = Symbol('scratchpadSessionFiles');
 const sourceCache = new Map();
@@ -36,7 +37,7 @@ function readJson(lease, filename) {
     const file = readAuthoringFileLocked(lease, filename, AUTHORING_FILE_LIMIT);
     if (!file) return null;
     try { return JSON.parse(file.bytes.toString('utf8')); } catch {
-        throw new ScratchpadError('SCRATCHPAD_DAMAGED', 'A saved Scratchpad file could not be read. The original files were kept.', 500);
+        throw new ScratchpadError('SCRATCHPAD_DAMAGED', uiText('A saved Scratchpad file could not be read. The original files were kept.'), 500);
     }
 }
 
@@ -255,7 +256,7 @@ export function writeSharedBucketLocked(lease, bucket) {
     for (const next of writes) {
         while (Buffer.byteLength(serialiseChatBucketLocked(lease, next)) > AUTHORING_FILE_LIMIT) {
             const oldest = bucket.cleanup.enabled && cleanupCandidates(bucket).find(session => next.sessions.some(item => item.id === session.id));
-            if (!oldest) throw new ScratchpadError('SCRATCHPAD_STORAGE_FULL', 'Scratchpad is full. Delete old sessions or long replies, then try again.', 413);
+            if (!oldest) throw new ScratchpadError('SCRATCHPAD_STORAGE_FULL', uiText('Scratchpad is full. Delete old sessions or long replies, then try again.'), 413);
             bucket.sessions = bucket.sessions.filter(session => session.id !== oldest.id);
             next.sessions = next.sessions.filter(session => session.id !== oldest.id);
         }
@@ -279,7 +280,7 @@ function moveRoleplayFileLocked(lease, fromScope, toScope, selection = false) {
     if (!selection) {
         let parsed;
         try { parsed = JSON.parse(file.bytes.toString('utf8')); } catch {
-            throw new ScratchpadError('SCRATCHPAD_DAMAGED', 'A saved Scratchpad file could not be read. The original files were kept.', 500);
+            throw new ScratchpadError('SCRATCHPAD_DAMAGED', uiText('A saved Scratchpad file could not be read. The original files were kept.'), 500);
         }
         if (parsed?.source?.kind !== fromSource.kind || parsed.source.key !== fromSource.key) {
             throw new ScratchpadError('SCRATCHPAD_DAMAGED', 'A saved Scratchpad identity does not match its file.', 500);

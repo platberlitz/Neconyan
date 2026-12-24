@@ -46,7 +46,7 @@ export function renderHeadingOutline(headings, { onJump, collapsed = new Set() }
                 row.append(control);
                 item.append(children);
             } else row.append(h('span', { class: 'notes-outline-spacer', 'aria-hidden': 'true' }));
-            row.append(button(node.text || '(untitled heading)', () => onJump?.(node.offset),
+            row.append(button(node.text || t`(untitled heading)`, () => onJump?.(node.offset),
                 { className: 'notes-outline-item notes-quiet', userText: Boolean(node.text) }));
             root.append(item);
         }

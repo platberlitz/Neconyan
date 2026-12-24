@@ -405,6 +405,7 @@ import { initDataMaid } from './scripts/data-maid.js';
 import { initMewmory, prepareMewmoryGeneration, validateMewmoryGeneration, updatePreparedMewmoryPresentation, syncMewmoryMacroUse } from './scripts/mewmory/index.js';
 import { cleanMewmoryCountView, finaliseMewmoryContext } from './scripts/mewmory/prompt-proof.js';
 import { ensureMewmoryMessageIds } from './scripts/mewmory/message-identity.js';
+import { mewmoryReason } from './scripts/mewmory/shown-reason.js';
 import { buildAssistantKnowledge, getAssistantKnowledgeBudget, isNeconyanAssistant } from './scripts/neconyan-assistant-knowledge.js';
 import { resetMessageMenuViewport, revealMessageMenu } from './scripts/neconyan-message-menu-viewport.js';
 import { clearItemizedPrompts, deleteItemizedPromptForMessage, deleteItemizedPrompts, findItemizedPromptSet, restoreItemizedPrompts, initItemizedPrompts, itemizedParams, itemizedPrompts, loadItemizedPrompts, promptItemize, replaceItemizedPromptText, saveItemizedPrompts, swapItemizedPrompts } from './scripts/itemized-prompts.js';
@@ -11222,7 +11223,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                     const savedIntegrity = chat_metadata.integrity;
                     const message = document.createElement('p');
                     const [reason, advice] = [document.createElement('span'), document.createElement('span')];
-                    reason.textContent = shownError(error);
+                    reason.textContent = mewmoryReason(error.message);
                     advice.textContent = t`Your message is saved. Retry this reply when memory is ready, or reply now with extra original messages.`;
                     message.append(reason, ' ', advice);
                     const choice = await callGenericPopup(message, POPUP_TYPE.CONFIRM, null, {
