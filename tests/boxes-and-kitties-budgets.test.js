@@ -149,7 +149,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,684 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,757 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -272,7 +272,10 @@ describe('Boxes & Kitties budgets', () => {
         // be read keeping to its own kamige (views/kamige-album.js), and the full Hall's question in a kamige.
         // Raised 1683 -> 1684 KiB (1,724,150 B measured) for rebuilding a damaged Album from the finished games (views/kamige-album.js)
         // and the full Hall's note in a kamige.
-        expect(total).toBeLessThanOrEqual(1684 * KIB);
+        // Raised 1684 -> 1757 KiB (1,798,706 B measured) for making a kamige by hand (V10): the lazy builder/kamige-parts.js,
+        // builder/kamige-script.js, builder/kamige-form.js, builder/kamige-brief.js, builder/kamige-shell.js and builder/blank.js,
+        // and its way in from the Hall and Mine.
+        expect(total).toBeLessThanOrEqual(1757 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
@@ -359,7 +362,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(fs.readFileSync(path.join(modeRoot, 'api.js'), 'utf8')).toMatch(/import\('\.\/generation-follow\.js'\)/);
     });
 
-    test('keeps the lazy Campaign Builder within its caps (builder/ <= 122.5 KiB, builder/index.js and its static imports <= 30 KiB, sheet <= 16 KiB with no hex colour) and out of every eager graph', () => {
+    test('keeps the lazy Campaign Builder within its caps (builder/ <= 188 KiB, builder/index.js and its static imports <= 30 KiB, sheet <= 16 KiB with no hex colour) and out of every eager graph', () => {
         const builderRoot = path.join(modeRoot, 'builder');
         const files = walk(builderRoot);
         expect(files.length).toBeGreaterThan(0);
@@ -383,7 +386,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 117 -> 122 KiB (124,883 B measured) for the Party tab's 'Chatroom' row: builder/room.js, loaded when the row
         // is opened, and its card (builder/parts.js).
         // Raised 122 -> 122.5 KiB (125,371 B measured) for 'Edit styles' in that row (builder/room.js).
-        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(122.5 * KIB);
+        // Raised 122.5 -> 188 KiB (192,245 B measured) for the editors of a kamige (V10): scenes, lines, hearings, questions,
+        // bonds, routes, endings and the script. They load only when a kamige is open, so a campaign never fetches them.
+        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(188 * KIB);
         expect(graphBytes(path.join('builder', 'index.js'))).toBeLessThanOrEqual(30 * KIB);
         expect(Buffer.byteLength(builderStylesheet)).toBeLessThanOrEqual(16 * KIB);
         expect(builderStylesheet).not.toMatch(/#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b(?!-)/i);
