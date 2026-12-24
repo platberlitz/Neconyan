@@ -7,6 +7,7 @@ import { buildSkeleton } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { KAMIGE_WORD_PARTS, kamigeSteps, mergeKamigeStep, slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
 import { kamigePolishModule } from '../src/boxes-and-kitties/modules/build-polish.js';
+import { hasAnyFaceGlyph, hasKaomoji, houseVoicePolicy } from '../src/boxes-and-kitties/prompts/house-voice.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
 import { requireBuild, updateBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { selectJobs } from '../src/jobs/store.js';
@@ -116,6 +117,28 @@ describe('What the Game Master asks about a kamige', () => {
         for (const words of ['Its focus is mystery', 'how hard the testimony', 'Dread']) assert.ok(prompt.includes(words), words);
         assert.ok(!prompt.includes('Slow Burn'));
     });
+
+    for (const gm of ['beau', 'bella', 'mecha-kris']) {
+        it(`asks in the voice of ${gm} when he or she runs it`, async t => {
+            const { server, id } = await begun(t, { focus: 'romance' });
+            const build = await readBuild(server, id);
+            const chosen = await call(server, 'PUT', `/builds/${id}`, { revision: build.revision, setup: { ...build.setup, gm } });
+            assert.equal(chosen.status, 200, JSON.stringify(chosen.data));
+            const line = gm === 'mecha-kris' ? 'Uh, what kind of route, man? Slow, or messy as hell?' : 'What kind of route suits the lamplighter?';
+            server.model.answers.set('build-questions', JSON.stringify({ questions: [{ plain: 'What kind of route suits the lamplighter?', suggestions: ['Slow Burn'] }], characterChecks: [] }));
+            server.model.answers.set('build-ask', JSON.stringify({ greeting: gm === 'beau' ? 'Good evening, my lord.' : 'Right. Questions first. (^_^)', questions: [{ id: 'q-1', text: gm === 'bella' ? `${line} (^_^)` : line }] }));
+            const started = await run(server, await readBuild(server, id), { action: 'questions' });
+            assert.equal((await settled(server, started.data.generation.operationId)).status, 'completed');
+            const round = (await readBuild(server, id)).interview.rounds.at(-1);
+            const prompt = server.model.requests.find(request => moduleOf(request) === 'build-ask').messages.map(message => message.content).join('\n');
+            assert.ok(prompt.includes(houseVoicePolicy({ id: gm, kind: 'bundled' }).directive));
+            assert.ok(prompt.includes('before the kamige is written'));
+            assert.equal(round.askedBy.gmId, gm);
+            assert.equal(hasKaomoji(round.greeting), gm === 'beau', round.greeting);
+            if (gm !== 'beau') assert.ok(!hasAnyFaceGlyph(round.greeting + round.questions[0].voiced));
+            assert.equal(round.questions[0].voiced, line);
+        });
+    }
 });
 
 describe('A kamige run that is disturbed', () => {
