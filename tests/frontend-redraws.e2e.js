@@ -154,6 +154,10 @@ for (const phone of [false, true]) {
                 const getNeconyanLorebookFolders = () => metadata;
                 const getLorebookNames = () => names;
                 const getLorebookFolderName = (metadata, id) => metadata.folders.find(f => f.id === id)?.name || 'Unfiled';
+                const filterAndRankLorebooks = (items, query) => items.filter(item => foldSearchText(item).includes(foldSearchText(query)));
+                const translate = text => text;
+                const getCurrentLocale = () => 'en';
+                const formatInterfaceCount = (_sense, count) => count === 1 ? '1 match' : count + ' matches';
                 function element(tag, className, text = '') { const node = document.createElement(tag); node.className = className; node.textContent = text; return node; }
                 const button = (text, className) => element('button', className, text);
                 const selectLorebook = name => { window.selected = name; };

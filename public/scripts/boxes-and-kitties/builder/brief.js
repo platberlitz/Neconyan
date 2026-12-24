@@ -3,6 +3,7 @@
 // Master, cast and persona pickers are the ones Setup uses, loaded when first
 // needed; Fine-tuning holds the models, 'Check the campaign' and Versions.
 
+import { createLorebookPicker } from '../components/lore-picker.js';
 import { button, h, icon, sectionTitle } from '../ui.js';
 import { checkField, textField } from './fields.js';
 import { changeButton, fallbacks, jobLines, modelChoice, settingsLink, writerLabel } from './models.js';
@@ -40,47 +41,14 @@ function loreDrawer(state, lorebooks) {
     if (!books.length) return null;
     const max = Number(lorebooks?.maxAttached) || 6;
     return drawer('Lorebooks (optional)', 'lore', (body, badge) => {
-        const status = h('p', { class: 'bk-quiet bk-lore-status' });
-        const boxes = [];
-        const chosen = () => state.setup().lore?.books ?? [];
-        const refresh = () => {
-            const count = chosen().length;
-            for (const box of boxes) box.disabled = !box.checked && count >= max;
-            status.textContent = count
-                ? `${count} of ${max} lorebooks attached. Read-only: Roleplay World Info stays untouched.`
-                : 'Read-only attachment. Never changes your Roleplay World Info settings.';
-            badge.textContent = count ? `${count} attached` : '';
-        };
-        const rows = books.map((book, index) => {
-            const id = `bk-bld-lore-${index}`;
-            const box = h('input', {
-                type: 'checkbox',
-                id,
-                class: 'bk-accept-box',
-                checked: chosen().includes(book.name),
-                dataset: { bkLoreBook: book.name },
-                onchange: () => {
-                    const next = chosen().filter(name => name !== book.name);
-                    if (box.checked) {
-                        if (next.length >= max) {
-                            box.checked = false;
-                            return;
-                        }
-                        next.push(book.name);
-                    }
-                    state.editSetup({ lore: { ...state.setup().lore, books: next } });
-                    refresh();
-                },
-            });
-            boxes.push(box);
-            return h('label', { class: 'bk-accept bk-lore-item', for: id }, [
-                box,
-                h('span', { class: 'bk-lore-name', text: book.name, 'data-i18n-ignore': 'true' }),
-                h('span', { class: 'bk-quiet bk-lore-count', text: book.entryCount === 1 ? '1 entry' : `${book.entryCount} entries` }),
-            ]);
+        const chosen = state.setup().lore?.books ?? [];
+        const updateBadge = list => { badge.textContent = list.length ? `${list.length} attached` : ''; };
+        const picker = createLorebookPicker({
+            books, max, idPrefix: 'bk-bld-lore', selected: chosen,
+            onChange: next => { state.editSetup({ lore: { ...state.setup().lore, books: next } }); updateBadge(next); },
         });
-        body.append(h('div', { class: 'bk-field bk-lore-picker' }, [status, h('div', { class: 'bk-lore-list', role: 'group', 'aria-label': 'Attach lorebooks' }, rows)]));
-        refresh();
+        body.append(picker.element);
+        updateBadge(chosen);
     });
 }
 

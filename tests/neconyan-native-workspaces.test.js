@@ -85,7 +85,7 @@ describe('Neconyan native workspace module', () => {
             moveNeconyanLorebook: jest.fn(value => value),
         }));
         await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
-            t: strings => strings.join(''), getCurrentLocale: () => 'en', localizeMessage: text => String(text ?? ''),
+            t: strings => strings.join(''), getCurrentLocale: () => 'en', localizeMessage: text => String(text ?? ''), translate: text => text,
         }));
         await jest.unstable_mockModule('../public/scripts/neconyan-model-rotation.js', () => ({
             initModelRotation: jest.fn(),
