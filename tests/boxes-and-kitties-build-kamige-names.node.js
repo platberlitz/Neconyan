@@ -1,0 +1,81 @@
+// Renaming a person or a place in a kamige build (milestone V10).
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+import { compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
+import { kamigeReason } from '../src/boxes-and-kitties/builder/kamige-reasons.js';
+import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
+import { namesOf, renamesBetween, withRenames } from '../src/boxes-and-kitties/builder/kamige-names.js';
+import { newBuild } from '../src/boxes-and-kitties/builder/model.js';
+import { AT, ID } from './boxes-and-kitties-build-fixture.js';
+
+const STORIES = ['kneading-you', 'twelve-for-supper'];
+const buildOf = id => newBuild({ id: ID, seed: 'seed', at: AT, ...buildFromKamige(JSON.parse(fs.readFileSync(new URL(`../default/content/boxes-and-kitties/kamige/${id}.json`, import.meta.url), 'utf8'))) }).build;
+const named = names => names.map((name, index) => ({ id: `${name}-${index}`, name }));
+
+const NEW_NAMES = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Echo', 'Zeta'];
+
+describe('The names in a kamige build', () => {
+    for (const id of STORIES) {
+        it(`gives the people and places of ${id} the ids their story has`, () => {
+            const build = buildOf(id);
+            const { sealed } = compileBuild(build).world;
+            const { people, places, actions } = namesOf(build);
+            assert.deepEqual(actions.map(action => action.id), sealed.locations.flatMap(place => place.affordances.map(action => action.id)));
+            assert.deepEqual(people.map(person => person.id), sealed.cast.slice(0, people.length).map(person => person.id));
+            assert.deepEqual(places.map(place => place.id), sealed.locations.map(place => place.id));
+        });
+
+        it(`still compiles ${id} after everybody and every place has a new name`, () => {
+            const before = buildOf(id);
+            const changed = structuredClone(before);
+            // Somebody never met is known only through a fact that names them, so the facts take the new names too.
+            changed.parts.cast.value.forEach((person, index) => {
+                const words = person.name.split(/[^\p{L}]+/u).filter(word => word.length > 3);
+                person.name = `${NEW_NAMES[index]} New`;
+                for (const fact of changed.parts.facts.value.filter(entry => entry.text)) {
+                    fact.text = fact.text.replace(/\p{L}+/gu, word => (words.includes(word) ? NEW_NAMES[index] : word));
+                }
+            });
+            changed.parts.core.value.places = changed.parts.core.value.places.map((_, index) => `New Place ${'ABCDEF'[index]}`);
+            assert.equal(compileBuild(changed).ok, false, 'a new name alone breaks the story');
+            const result = compileBuild(withRenames(changed, before));
+            assert.deepEqual([result.ok, result.errors], [true, []]);
+        });
+    }
+
+    it('keeps a scene on its action when the action gets another skill or place name', () => {
+        const before = buildOf('kneading-you');
+        const checked = build => build.parts.scenes.value.scenes.flatMap(scene => scene.checked ?? []);
+        const textsOf = build => checked(build).map(id => namesOf(build).actions.find(action => action.id === id)?.name);
+        assert.ok(checked(before).length);
+        const changed = structuredClone(before);
+        const [first] = checked(before);
+        const slot = changed.parts.places.value.findIndex(place => place.actions.some(action => action.text === textsOf(before)[0]));
+        const action = changed.parts.places.value[slot].actions.find(entry => entry.text === textsOf(before)[0]);
+        action.skill = action.skill === 'lore' ? 'notice' : 'lore';
+        changed.parts.core.value.places[slot] = 'A Very Long Place Name Indeed';
+        const followed = withRenames(changed, before);
+        assert.notEqual(checked(followed)[0], first);
+        assert.deepEqual(textsOf(followed), textsOf(before));
+    });
+
+    it('follows a new name, a new order and somebody taken out', () => {
+        const old = named(['Ada', 'Bo', 'Cy']);
+        assert.deepEqual(renamesBetween(old, [{ id: 'ada-0', name: 'Ada' }, { id: 'dot', name: 'Dot' }, { id: 'cy-2', name: 'Cy' }]), { 'Ada-0': 'ada-0', 'Bo-1': 'dot', 'Cy-2': 'cy-2' });
+        assert.deepEqual(renamesBetween(old, [old[2], old[0], old[1]]), {}, 'only a new order');
+        assert.deepEqual(renamesBetween(old, [old[0], old[2]]), {}, 'the others stay who they were');
+    });
+
+    it('says what to do when a new name leaves a question without its answer', () => {
+        const before = buildOf('twelve-for-supper');
+        const changed = structuredClone(before);
+        changed.parts.cast.value.find(person => person.name === 'Rumia Rudd').name = 'Echo New';
+        const { ok, errors } = compileBuild(withRenames(changed, before));
+        assert.equal(ok, false);
+        const [reason] = errors.map(({ code }) => kamigeReason(code));
+        assert.deepEqual([reason.part, /twelfth-chair.*A person counts once the player has met them, or once a fact the player holds names them\./.test(reason.text)], ['testimonies', true]);
+        assert.match(kamigeReason('cast.person.4:banned-name(Hale)').text, /does not use the name 'Hale'/);
+    });
+});

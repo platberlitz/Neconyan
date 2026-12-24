@@ -18,6 +18,7 @@ const SHAPES = Object.freeze({
 
 // Codes of checkKamige, authoredKamige and the script check, most particular first. `$1` is what the brackets caught.
 const REASONS = [
+    [/banned-name\((.+)\)/, null, 'The game does not use the name \'$1\'. Choose another one.'],
     [/^script:too-long$/, 'script', 'The script is over 1,200,000 characters, the most one kamige can hold. Shorten some scenes.'],
     [/^script\.(.+)\.recalls:(.+):may-be-unheard$/, 'script', 'A script line in the scene \'$1\' reminds the player of the line \'$2\', but the player may not have heard it. Make an earlier scene on every path wait for that line, or take the reminder out.'],
     [/^script\.heart\.(.+?):unknown$/, 'script', 'The script has words for a heart event \'$1\' that does not exist. Add the event to Bonds, or take the words out.'],
@@ -39,6 +40,7 @@ const REASONS = [
     [/^testimony\.(.+):decisive-off$/, 'testimonies', 'Decisive hearings are off, but \'$1\' is one. Turn them on in the Brief, or take the hearing out of the last scene.'],
     [/^testimony\.(.+):results$/, 'testimonies', '\'Press hard\' in \'$1\' needs its five results, one for each way a roll can go.'],
     [/^testimony\.(.+):needs-one-scene$/, 'testimonies', '\'$1\' needs exactly one scene that opens it. Name it in that scene.'],
+    [/^(?:testimony|deduction)\.(.+?):evidence-unreachable/, 'testimonies', '\'$1\' asks for something the player may not have found by then. Let an earlier scene give the item or the fact. A person counts once the player has met them, or once a fact the player holds names them.'],
     [/^(?:testimony|deduction)\.(.+?):/, 'testimonies', '\'$1\' cannot be settled as it is written. Check its statements, its evidence and its costly way.'],
     [/^(?:finale|action)\.(.+):results$/, null, 'The action \'$1\' needs its five results, one for each way a roll can go.'],
     [/^loops:off(?::(.+))?$/, 'loops', 'Loops are off, but this build still remembers earlier tellings. Turn Loops on, or take those conditions out.'],

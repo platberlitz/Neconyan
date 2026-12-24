@@ -20,6 +20,7 @@ import { readUserScenario } from '../store/user-scenarios.js';
 import { worldgenInput } from '../worldgen/run.js';
 import { compileBuild } from './compile.js';
 import { buildFromKamige } from './kamige-compile.js';
+import { namesOf, renamedSince, withRenames } from './kamige-names.js';
 import {
     BUILD_LIMITS,
     acceptProposal,
@@ -90,6 +91,8 @@ function answerOf(root, build) {
         progress: buildProgress(build),
         readOnly: false,
         ...(!build.sealed && staleScenes(build).length ? { staleScenes: staleScenes(build) } : {}),
+        // The ids the scenes, bonds and routes name people and places by.
+        ...(!build.sealed && build.kind === 'kamige' ? { names: namesOf(build) } : {}),
         // The build keeps the id of a Chatroom style this account no longer has, and runs on In-World until another is picked.
         ...(resolveStyle(readStyles(root), build.setup.chatroom.style).missing ? { chatroomStyleMissing: true } : {}),
     };
@@ -375,7 +378,7 @@ function openPatch(saved, body, at) {
         next = setPart(next, part, change.value, { by: { kind: 'player', label: '' }, at, basis: basisFor(next, part) });
     }
     for (const part of partIds) if (changes[part]?.locked === true) next = setLock(next, part, true);
-    return markStale(withSceneBasis(next, current));
+    return markStale(withSceneBasis(current.kind === 'kamige' ? withRenames(next, saved) : next, current));
 }
 
 /**
@@ -387,12 +390,14 @@ function openPatch(saved, body, at) {
 export async function putBuild(root, id, body, { at = nowIso() } = {}) {
     if (!Number.isInteger(body?.revision)) throw new StoreError(400, 'bad_revision', 'A save needs the revision it was made against.');
     let advisories = [];
+    let renamed = null;
     const saved = await store.updateBuild(root, id, { revision: body.revision, at, saveId: body.saveId ?? null }, current => {
         const next = current.sealed ? sealedPatch(current, body) : openPatch(current, body, at);
+        renamed = current.sealed ? null : renamedSince(next, current);
         advisories = sanitiseBuild(next).advisories;
         return next;
     });
-    return { ...answerOf(root, saved), advisories };
+    return { ...answerOf(root, saved), advisories, ...(renamed ? { renamed } : {}) };
 }
 
 /** 'Duplicate': '<title> (copy)', a new id, the same seed and parts, no versions and no play history. */
