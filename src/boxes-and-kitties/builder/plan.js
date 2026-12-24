@@ -5,7 +5,7 @@
 
 import { BUILDER_JOB_IDS, normaliseBuilderSettings, withBuilderConnection } from '../model-routing.js';
 import { canonicalJson, sha256Hex } from '../rules/canonical.js';
-import { PART_IDS, isEmptyPartValue } from './model.js';
+import { PART_IDS, isEmptyPartValue, partIdsOf } from './model.js';
 
 /** The parts each part is written against. A change upstream makes it 'Needs another look'. */
 export const PART_DEPENDENCIES = Object.freeze({
@@ -26,6 +26,20 @@ export const PART_DEPENDENCIES = Object.freeze({
     opening: Object.freeze(['premise', 'core', 'cast', 'ally']),
     keepsakes: Object.freeze(['premise', 'cast', 'ally']),
 });
+
+/** The same for the parts only a kamige has. */
+const KAMIGE_DEPENDENCIES = Object.freeze({
+    ...PART_DEPENDENCIES,
+    scenes: Object.freeze(['premise', 'core', 'cast', 'places']),
+    bonds: Object.freeze(['cast']),
+    testimonies: Object.freeze(['scenes', 'facts', 'loot', 'cast']),
+    talks: Object.freeze(['scenes', 'testimonies', 'bonds']),
+    routes: Object.freeze(['bonds', 'scenes', 'endings']),
+    loops: Object.freeze(['routes', 'endings']),
+    script: Object.freeze(['scenes', 'talks', 'testimonies', 'routes']),
+});
+
+export const dependenciesOf = kind => (kind === 'kamige' ? KAMIGE_DEPENDENCIES : PART_DEPENDENCIES);
 
 /** The builder jobs a player can give their own model (plan 1.4). */
 export const BUILDER_JOBS = BUILDER_JOB_IDS;
@@ -134,25 +148,27 @@ export function jobStallTimeoutMs(groups, { thinking = false } = {}) {
     return groups.some(group => group.some(moduleId => stepThinks(moduleId, { thinking }))) ? THINKING_STALL_MS : DEFAULT_STALL_MS;
 }
 
-/** Every part downstream of the given ones, in PART_IDS order. */
-export function dependentsOf(parts) {
+/** Every part downstream of the given ones, in the kind's own order. */
+export function dependentsOf(parts, kind = 'campaign') {
+    const ids = partIdsOf(kind);
+    const needs = dependenciesOf(kind);
     const changed = new Set(parts);
     let grew = true;
     while (grew) {
         grew = false;
-        for (const part of PART_IDS) {
-            if (!changed.has(part) && PART_DEPENDENCIES[part].some(dep => changed.has(dep))) {
+        for (const part of ids) {
+            if (!changed.has(part) && needs[part].some(dep => changed.has(dep))) {
                 changed.add(part);
                 grew = true;
             }
         }
     }
-    return PART_IDS.filter(part => changed.has(part) && !parts.includes(part));
+    return ids.filter(part => changed.has(part) && !parts.includes(part));
 }
 
 /** The hash of the upstream parts one part is written against. */
 export function basisFor(build, part) {
-    const upstream = Object.fromEntries(PART_DEPENDENCIES[part].map(dep => [dep, build.parts[dep]?.value ?? null]));
+    const upstream = Object.fromEntries(dependenciesOf(build.kind)[part].map(dep => [dep, build.parts[dep]?.value ?? null]));
     return sha256Hex(canonicalJson(upstream));
 }
 
@@ -161,7 +177,7 @@ export function basisFor(build, part) {
  * recorded basis (typed before any basis existed) is never flagged.
  */
 export function staleParts(build) {
-    return PART_IDS.filter(part => {
+    return partIdsOf(build.kind).filter(part => {
         const record = build.parts[part];
         if (!record || record.status === 'empty' || !record.basis) return false;
         return record.basis !== basisFor(build, part);
@@ -174,7 +190,7 @@ export function markStale(build) {
     if (!stale.size) return build;
     return {
         ...build,
-        parts: Object.fromEntries(PART_IDS.map(part => [part, stale.has(part) ? { ...build.parts[part], status: 'stale' } : build.parts[part]])),
+        parts: Object.fromEntries(partIdsOf(build.kind).map(part => [part, stale.has(part) ? { ...build.parts[part], status: 'stale' } : build.parts[part]])),
     };
 }
 

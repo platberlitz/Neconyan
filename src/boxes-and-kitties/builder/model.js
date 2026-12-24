@@ -7,6 +7,8 @@
 import { canonicalJson, clone, sha256Hex } from '../rules/canonical.js';
 import { DISPOSITIONS, LENGTHS, TIERS } from '../rules/tables/v1.js';
 import { ID_PATTERN, StoreError, isCustomStyleId } from '../store/paths.js';
+import { KAMIGE_PART_IDS, kamigeAction, kamigeEnding, kamigeFact, kamigePartValue, kamigeSettings, sanitiseKamigeBrief } from './kamige-parts.js';
+import { kamigeReasons } from './kamige-reasons.js';
 import { NAMED_OWNER } from './notes.js';
 
 export const BUILD_SCHEMA = 'bk.build/2';
@@ -37,6 +39,9 @@ export const REQUIRED_PARTS = Object.freeze([
     'facts', 'ally', 'encounters', 'bestiary',
 ]);
 export const OPEN_TABLE_GENRE = 'open-table';
+const KAMIGE_IDS = Object.freeze([...PART_IDS, ...KAMIGE_PART_IDS]);
+/** The parts a build of this kind has. A campaign has only its own sixteen. */
+export const partIdsOf = kind => (kind === 'kamige' ? KAMIGE_IDS : PART_IDS);
 
 export const PART_STATUSES = Object.freeze(['empty', 'drafted', 'edited', 'stale']);
 export const ORIGIN_KINDS = Object.freeze(['mine', 'surprise', 'scenario', 'campaign', 'import']);
@@ -104,6 +109,8 @@ const CAPS = Object.freeze({
     keepsakeName: 60, keepsakeAbout: 200, coverage: 2000, question: 400, suggestion: 120, answer: 2000,
     greeting: 400, reason: 300, trait: 2000, displayName: 80, label: 120, castFit: 1200, error: 160,
 });
+
+const KAMIGE_FACTS_MAX = 40;
 
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g; // eslint-disable-line no-control-regex
 const SLUG = /^[a-z0-9][a-z0-9-]{0,47}$/;
@@ -376,16 +383,51 @@ const PART_SHAPES = {
     },
 };
 
+/** A list whose entries hold rules: too many are refused, never cut. */
+function whole(ctx, value, max, where) {
+    if (Array.isArray(value) && value.length > max) ctx.errors.push(`${where}:too-many`);
+    return list(ctx, value, max, where);
+}
+
+// What a kamige keeps besides the words of a campaign: an action names its skill, a fact and an ending have a name.
+const KAMIGE_VARIANTS = {
+    places(ctx, value, where) {
+        return whole(ctx, value, 6, where).map((place, i) => {
+            known(ctx, place, ['about', 'actions'], `${where}.${i}`);
+            return {
+                about: text(ctx, place?.about, CAPS.about, `${where}.${i}.about`),
+                actions: whole(ctx, place?.actions, BUILD_COUNTS.actionsPerPlace, `${where}.${i}.actions`).map((action, at) => kamigeAction(ctx, action ?? '', `${where}.${i}.actions.${at}`) ?? ''),
+            };
+        });
+    },
+    finale: (ctx, value, where) => whole(ctx, value, BUILD_COUNTS.finale, where).map((action, i) => kamigeAction(ctx, action ?? '', `${where}.${i}`) ?? ''),
+    endings(ctx, value, where) {
+        return whole(ctx, value, BUILD_COUNTS.endingsMax, where).map((ending, i) => {
+            const { title, epilogue, ...rules } = isObject(ending) ? ending : {};
+            return {
+                title: line(ctx, title, CAPS.endingTitle, `${where}.${i}.title`),
+                epilogue: text(ctx, epilogue, CAPS.epilogue, `${where}.${i}.epilogue`),
+                ...kamigeEnding(ctx, rules, `${where}.${i}`),
+            };
+        });
+    },
+    facts: (ctx, value, where) => whole(ctx, value, KAMIGE_FACTS_MAX, where).map((fact, i) => (isObject(fact) ? kamigeFact(ctx, fact, `${where}.${i}`) : text(ctx, fact, CAPS.fact, `${where}.${i}`))),
+};
+
+function shapeOf(part, kind) {
+    if (!partIdsOf(kind).includes(part)) throw new RangeError(`Unknown build part: ${part}`);
+    if (KAMIGE_PART_IDS.includes(part)) return (ctx, value, where) => kamigePartValue(ctx, part, value, where);
+    return (kind === 'kamige' && KAMIGE_VARIANTS[part]) || PART_SHAPES[part];
+}
+
 /** The value of a part nobody has written yet. */
-export function emptyPartValue(part) {
-    if (!Object.hasOwn(PART_SHAPES, part)) throw new RangeError(`Unknown build part: ${part}`);
-    return PART_SHAPES[part](context(), undefined, part);
+export function emptyPartValue(part, kind = 'campaign') {
+    return shapeOf(part, kind)(context(), undefined, part);
 }
 
 /** Cleans one part's value (as typed, capped, known fields only). */
-export function sanitisePartValue(part, value, ctx = context(), where = part) {
-    if (!Object.hasOwn(PART_SHAPES, part)) throw new RangeError(`Unknown build part: ${part}`);
-    return PART_SHAPES[part](ctx, value, where);
+export function sanitisePartValue(part, value, ctx = context(), where = part, kind = 'campaign') {
+    return shapeOf(part, kind)(ctx, value, where);
 }
 
 const EMPTY_IGNORES = { premise: ['length', 'recommendedTier', 'intensity', 'secondaryGenre'], opening: [] };
@@ -407,10 +449,10 @@ export function valueHash(value) {
     return sha256Hex(canonicalJson(value ?? null));
 }
 
-function sanitisePart(ctx, part, raw, where) {
+function sanitisePart(ctx, part, raw, where, kind) {
     known(ctx, raw, ['value', 'status', 'locked', 'by', 'at', 'basis'], where);
     const r = isObject(raw) ? raw : {};
-    const value = sanitisePartValue(part, r.value, ctx, `${where}.value`);
+    const value = sanitisePartValue(part, r.value, ctx, kind === 'kamige' ? part : `${where}.value`, kind);
     let status = oneOf(r.status, PART_STATUSES, 'empty');
     if (isEmptyPartValue(part, value)) status = 'empty';
     else if (status === 'empty') status = 'edited';
@@ -454,16 +496,18 @@ function sanitiseOrigin(ctx, raw) {
     return out;
 }
 
-function sanitiseBrief(ctx, raw) {
-    known(ctx, raw, ['text', 'genres', 'mode'], 'brief');
+function sanitiseBrief(ctx, raw, kind) {
+    known(ctx, raw, ['text', 'genres', 'mode', ...(kind === 'kamige' ? ['kamige'] : [])], 'brief');
     const r = isObject(raw) ? raw : {};
     const body = typeof r.text === 'string' ? r.text.replace(/\r\n?/g, '\n').replace(CONTROL, '') : '';
     // The brief is never trimmed: a longer one is refused so the player can shorten it.
     if (body.length > BUILD_LIMITS.brief) ctx.errors.push('brief:too_long');
+    const kamige = kind === 'kamige' && r.kamige !== undefined ? sanitiseKamigeBrief(ctx, r.kamige) : null;
     return {
         text: body,
         genres: [...new Set(list(ctx, r.genres, 16, 'brief.genres').map(slug).filter(Boolean))],
         mode: oneOf(r.mode, BRIEF_MODES, 'auto'),
+        ...(kamige ? { kamige } : {}),
     };
 }
 
@@ -527,11 +571,11 @@ function sanitiseInterview(ctx, raw) {
     return { rounds, characterChecks };
 }
 
-function sanitiseProposals(ctx, raw) {
+function sanitiseProposals(ctx, raw, kind) {
     return list(ctx, raw, BUILD_COUNTS.proposals, 'proposals').flatMap((item, i) => {
         const where = `proposals.${i}`;
         known(ctx, item, ['id', 'part', 'before', 'after', 'coverage', 'questions', 'by', 'at', 'jobId', 'stale'], where);
-        if (!PART_IDS.includes(item?.part) || !smallId(item?.id)) {
+        if (!partIdsOf(kind).includes(item?.part) || !smallId(item?.id)) {
             ctx.advisories.push(`${where}:dropped`);
             return [];
         }
@@ -539,7 +583,7 @@ function sanitiseProposals(ctx, raw) {
             id: item.id,
             part: item.part,
             before: hash(item.before),
-            after: sanitisePartValue(item.part, item.after, ctx, `${where}.after`),
+            after: sanitisePartValue(item.part, item.after, ctx, `${where}.after`, kind),
             coverage: text(ctx, item.coverage, CAPS.coverage, `${where}.coverage`),
             questions: list(ctx, item.questions, BUILD_COUNTS.questionsPerRound, `${where}.questions`).map((q, n) => line(ctx, q, CAPS.question, `${where}.questions.${n}`)).filter(Boolean),
             by: writer(ctx, item.by, `${where}.by`),
@@ -711,7 +755,7 @@ export function sanitiseBuild(raw) {
     if (!isObject(raw)) return { build: null, advisories: [], errors: ['build:type'] };
     known(ctx, raw, TOP_KEYS, 'build');
     const partsRaw = isObject(raw.parts) ? raw.parts : {};
-    known(ctx, partsRaw, PART_IDS, 'parts');
+    known(ctx, partsRaw, partIdsOf(raw.kind), 'parts');
     // A build that does not say what it makes is never guessed to be a campaign.
     if (!BUILD_KINDS.includes(raw.kind)) ctx.errors.push('kind');
     const build = {
@@ -726,10 +770,10 @@ export function sanitiseBuild(raw) {
         origin: sanitiseOrigin(ctx, raw.origin),
         sealed: raw.sealed === true,
         seed: typeof raw.seed === 'string' && /^[A-Za-z0-9|:_-]{1,64}$/.test(raw.seed) ? raw.seed : '',
-        brief: sanitiseBrief(ctx, raw.brief),
+        brief: sanitiseBrief(ctx, raw.brief, raw.kind),
         interview: sanitiseInterview(ctx, raw.interview),
-        parts: Object.fromEntries(PART_IDS.map(part => [part, sanitisePart(ctx, part, partsRaw[part], `parts.${part}`)])),
-        proposals: sanitiseProposals(ctx, raw.proposals),
+        parts: Object.fromEntries(partIdsOf(raw.kind).map(part => [part, sanitisePart(ctx, part, partsRaw[part], `parts.${part}`, raw.kind)])),
+        proposals: sanitiseProposals(ctx, raw.proposals, raw.kind),
         setup: sanitiseSetup(ctx, raw.setup),
         compiled: sanitiseCompiled(ctx, raw.compiled),
         plays: sanitisePlays(ctx, raw.plays),
@@ -750,7 +794,7 @@ export function validateBuild(build) {
     if (!Number.isInteger(build.revision) || build.revision < 1) errors.push('revision');
     if (typeof build.seed !== 'string' || !build.seed) errors.push('seed');
     if (typeof build.brief?.text !== 'string' || build.brief.text.length > BUILD_LIMITS.brief) errors.push('brief:too_long');
-    for (const part of PART_IDS) {
+    for (const part of partIdsOf(build.kind)) {
         const record = build.parts?.[part];
         if (!isObject(record) || !PART_STATUSES.includes(record.status) || typeof record.locked !== 'boolean') errors.push(`parts.${part}`);
     }
@@ -824,8 +868,10 @@ export function migrateBuild(raw) {
 
 // ---------------------------------------------------------------- status, locks, writes
 
-function requirePart(part) {
-    if (!PART_IDS.includes(part)) throw new StoreError(400, 'bad_part', 'That part of the build does not exist.');
+const refusal = (build, errors, otherwise) => new StoreError(400, 'bad_part_value', build.kind === 'kamige' ? kamigeReasons(errors) : otherwise, { errors });
+
+function requirePart(build, part) {
+    if (!partIdsOf(build.kind).includes(part)) throw new StoreError(400, 'bad_part', 'That part of the build does not exist.');
 }
 
 function lockedError() {
@@ -854,12 +900,12 @@ export function partChip(record) {
  * it was written against (builder/plan.js basisFor).
  */
 export function setPart(build, part, value, { by = { kind: 'player', label: '' }, at = null, basis = null, status } = {}) {
-    requirePart(part);
+    requirePart(build, part);
     const record = build.parts[part];
     if (record.locked) throw lockedError();
     const ctx = context();
-    const clean = sanitisePartValue(part, value, ctx);
-    if (ctx.errors.length) throw new StoreError(400, 'bad_part_value', 'That part holds something the game cannot keep.', { errors: ctx.errors });
+    const clean = sanitisePartValue(part, value, ctx, part, build.kind);
+    if (ctx.errors.length) throw refusal(build, ctx.errors, 'That part holds something the game cannot keep.');
     const empty = isEmptyPartValue(part, clean);
     const kind = by?.kind === 'player' ? 'edited' : 'drafted';
     const next = clone(build);
@@ -875,7 +921,7 @@ export function setPart(build, part, value, { by = { kind: 'player', label: '' }
 }
 
 export function setLock(build, part, locked) {
-    requirePart(part);
+    requirePart(build, part);
     const next = clone(build);
     next.parts[part].locked = locked === true;
     return next;
@@ -894,7 +940,7 @@ export function refreshProposals(build) {
  * if the player edited the part meanwhile the suggestion arrives stale.
  */
 export function makeProposal(build, { id, part, after, coverage = '', questions = [], by = null, at = null, jobId = null, before }) {
-    requirePart(part);
+    requirePart(build, part);
     if (!smallId(id)) throw new StoreError(400, 'bad_proposal', 'That suggestion id is not valid.');
     if (build.parts[part].locked) throw lockedError();
     if (build.proposals.length >= BUILD_COUNTS.proposals) {
@@ -902,13 +948,13 @@ export function makeProposal(build, { id, part, after, coverage = '', questions 
     }
     if (build.proposals.some(item => item.id === id)) throw new StoreError(409, 'duplicate_proposal', 'That suggestion is already waiting.');
     const ctx = context();
-    const clean = sanitisePartValue(part, after, ctx, 'after');
-    if (ctx.errors.length) throw new StoreError(400, 'bad_part_value', 'That suggestion holds something the game cannot keep.', { errors: ctx.errors });
+    const clean = sanitisePartValue(part, after, ctx, 'after', build.kind);
+    if (ctx.errors.length) throw refusal(build, ctx.errors, 'That suggestion holds something the game cannot keep.');
     const next = clone(build);
     next.proposals.push(...sanitiseProposals(context(), [{
         id, part, after: clean, coverage, questions, by, at, jobId,
         before: before === undefined ? valueHash(build.parts[part].value) : before,
-    }]));
+    }], build.kind));
     return refreshProposals(next);
 }
 
@@ -973,6 +1019,15 @@ export function restoredBuild(current, snapshot, { at }) {
 
 /** Parts this build needs before it can be compiled without writing anything. */
 export function requiredParts(build) {
+    if (build?.kind === 'kamige') {
+        const { focus, bonds, script } = kamigeSettings(build);
+        return [
+            'premise', 'core', 'cast', 'places', 'finale', 'endings', 'facts', 'scenes',
+            ...(focus === 'romance' ? [] : ['loot', 'testimonies']),
+            ...(bonds ? ['bonds', 'routes'] : []),
+            ...(script === 'ahead' ? ['script'] : []),
+        ];
+    }
     const ownWorld = build?.parts?.premise?.value?.genre === OPEN_TABLE_GENRE;
     return REQUIRED_PARTS.filter(part => !(ownWorld && part === 'ally'));
 }
@@ -981,7 +1036,7 @@ export function requiredParts(build) {
 export function buildProgress(build) {
     const needed = requiredParts(build);
     const done = needed.filter(part => build.parts[part].status !== 'empty').length;
-    const anything = PART_IDS.some(part => build.parts[part].status !== 'empty');
+    const anything = partIdsOf(build.kind).some(part => build.parts[part].status !== 'empty');
     const label = !anything ? 'Brief only' : done === needed.length ? 'Ready to play' : `In progress: ${done} of ${needed.length} parts`;
     return { done, total: needed.length, label };
 }
@@ -1004,5 +1059,7 @@ export function buildCard(build) {
         // 'Play' needs the premise; the rest can be written at Begin.
         playable: build.parts.premise.status !== 'empty',
         readOnly: false,
+        // Nothing writes the missing parts of a kamige yet, so it plays once it is whole.
+        ...(build.kind === 'kamige' ? { kind: 'kamige', playable: requiredParts(build).every(part => build.parts[part].status !== 'empty') } : {}),
     };
 }

@@ -8,8 +8,11 @@ import { canonicalJson, sha256Hex } from '../rules/canonical.js';
 import { OPEN_TABLE_ID } from '../rules/open-table.js';
 import { sanitiseScenario, SCENARIO_SCHEMA } from '../scenarios.js';
 import { authoredWorld } from '../worldgen/authored.js';
+import { actionsWithoutSkill, authoredKamige } from '../worldgen/kamige.js';
 import { applyCast, skeletonOf, worldgenInput } from '../worldgen/run.js';
 import { stockCast, stockContext } from '../worldgen/stock.js';
+import { kamigeWords, kamigeWritten } from './kamige-compile.js';
+import { kamigeReason } from './kamige-reasons.js';
 import { isEmptyPartValue, requiredParts } from './model.js';
 
 /** Error codes from the scenario check, the worldgen validators and checkWorld, by the part they name. */
@@ -66,7 +69,7 @@ export function compileScenario(build) {
         ...(premise.intensity ? { content: { intensity: premise.intensity } } : {}),
         premise: { setting: premise.setting, playerRole: premise.playerRole, objective: premise.objective, threat: premise.threat },
         notes: premise.notes,
-    }, { source: 'user' });
+    }, { source: 'user', kamige: build.kind === 'kamige' });
     const errors = [...checked.errors, ...checked.advisories.filter(code => code.endsWith(':prompt_like'))].map(code => `premise.${code}`);
     if (premise.genre === OPEN_TABLE_ID && premise.secondaryGenre) errors.push('premise.secondaryGenre:own_world');
     if (errors.length || !checked.scenario) return { scenario: null, errors };
@@ -159,6 +162,7 @@ export function compileBuild(build) {
         const errors = premiseErrors.map(code => ({ part: 'premise', code }));
         return { ...base, errors, invalid: ['premise'] };
     }
+    if (build.kind === 'kamige') return compileKamige(build, scenario, base);
     const input = compileInput(build, scenario);
     const words = compileWords(build);
     const built = authoredWorld(input, words, { source: 'build', madeBy: { kind: 'build' }, partial: missing.length > 0, castSeeds: layoutCast(build), keptWorld: Boolean(build.origin?.layout), stockFoes: build.origin?.layout?.foes === 'stock' });
@@ -176,6 +180,32 @@ export function compileBuild(build) {
         inputHash: input.hash,
         wordsHash: sha256Hex(canonicalJson(words)),
     };
+}
+
+/**
+ * A kamige compiles through the same door as the bundled ones. Nothing is written for it
+ * here, so it needs every part first; what is wrong with the parts it has is told then.
+ */
+function compileKamige(build, scenario, base) {
+    const failed = (codes, more = {}) => {
+        const errors = [...new Set(codes)].map(code => ({ part: kamigeReason(code).part ?? partForError(code), code }));
+        return { ...base, scenario, errors, invalid: [...new Set(errors.map(error => error.part))], ...more };
+    };
+    if (base.missing.length) return failed([]);
+    const input = compileInput(build, scenario);
+    const words = kamigeWords(compileWords(build));
+    const { written, errors } = kamigeWritten(build);
+    const more = { input, words, inputHash: input.hash, wordsHash: sha256Hex(canonicalJson({ words, written })) };
+    const refused = [...errors, ...actionsWithoutSkill(words)];
+    if (refused.length) return failed(refused, more);
+    let built;
+    try {
+        built = authoredKamige(input, words, written, { lengthId: scenario.length, source: 'build' });
+    } catch (error) {
+        // Imported rules can be wrong in ways the checks never met. That is a refusal, not a crash.
+        return failed(['kamige:unreadable'], { ...more, dropped: [String(error?.message ?? error).slice(0, 160)] });
+    }
+    return built.ok ? { ...base, ...more, ok: true, scenario, world: built.world } : failed(built.errors, more);
 }
 
 /** The build.compiled record kept beside a compile (plan 3.4). */
