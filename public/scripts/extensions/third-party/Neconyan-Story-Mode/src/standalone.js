@@ -44,7 +44,7 @@ export function utf8Bytes(text) {
     return new TextEncoder().encode(text).length;
 }
 
-async function request(action, body = {}, { account = signedIn(), fetchImpl = globalThis.fetch } = {}) {
+async function request(action, body = {}, { account = signedIn(), fetchImpl = globalThis.fetch, full = false } = {}) {
     const headers = new Headers(ctx().getRequestHeaders());
     headers.set('Content-Type', 'application/json');
     headers.set('X-Neconyan-Account', account);
@@ -65,7 +65,7 @@ async function request(action, body = {}, { account = signedIn(), fetchImpl = gl
     } catch {
         data = null;
     }
-    if (response.ok && data?.ok === true) return data.story ?? data.stories;
+    if (response.ok && data?.ok === true) return full ? data : (data.story ?? data.stories);
     throw new StoryRequestError(data?.error || 'The server could not finish that.', {
         status: response.status,
         code: data?.code || (response.status === 413 ? 'STORY_TOO_LARGE' : ''),
@@ -269,8 +269,8 @@ export async function blankStoryHasMemories(id) {
     }
 }
 
-export async function deleteBlankStory(id) {
-    const result = await request('delete', { id });
+export async function deleteBlankStory(id, extra = {}) {
+    const result = await request('delete', { id, ...extra }, { full: true });
     const open = openStory();
     if (open?.id === id) {
         open.gone = true;

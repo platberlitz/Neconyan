@@ -23,6 +23,11 @@ async function openCharacter(avatar) {
     if (index >= 0) await selectCharacterById(index);
 }
 
+async function openStory(id) {
+    if (!id) return;
+    await globalThis.NeconyanModeLifecycle?.story?.openStory?.(id);
+}
+
 /** The name is taken by another character: put only the chats back, or give the live one another name first. */
 async function resolveTakenName(row, quiet) {
     if (row.kind !== 'character' || !row.origin) {
@@ -99,7 +104,12 @@ export async function restoreRow(row, { options, quiet = false, findRow = null, 
     const message = restoredMessage(answer);
     if (lines.length) await tell(message, lines);
     else if (!quiet) {
-        litterboxToast(message, answer.kind === 'character' ? { actions: [{ label: t`Open`, run: async () => { await beforeOpen?.(); await openCharacter(answer.origin.avatar); } }] } : {});
+        const actions = answer.kind === 'character'
+            ? [{ label: t`Open`, run: async () => { await beforeOpen?.(); await openCharacter(answer.origin.avatar); } }]
+            : answer.kind === 'story' && answer.recordId
+                ? [{ label: t`Open`, run: async () => { await beforeOpen?.(); await openStory(answer.recordId); } }]
+                : null;
+        litterboxToast(message, actions ? { actions } : {});
     }
     return answer;
 }

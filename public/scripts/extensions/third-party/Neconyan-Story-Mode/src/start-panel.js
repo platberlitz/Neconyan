@@ -17,6 +17,12 @@ let ticket = 0;
 let guide = null;
 let step = -1;
 let inGroup = false;
+let blankView = null;
+
+function onStoryRestored() {
+    if (!isStartPanelShown() || !blankView || !handlers) return;
+    void fillBlankStories(ticket, blankView);
+}
 
 /** Whether the start page is on screen in place of the chat. */
 export function isStartPanelShown() {
@@ -45,6 +51,7 @@ export function showStartPanel(nextHandlers) {
         else sheld.append(panel);
     }
     document.body.classList.add(START_CLASS);
+    globalThis.addEventListener('neconyan:story-restored', onStoryRestored);
     render();
     return true;
 }
@@ -52,6 +59,8 @@ export function showStartPanel(nextHandlers) {
 export function hideStartPanel() {
     ticket += 1;
     handlers = null;
+    blankView = null;
+    globalThis.removeEventListener('neconyan:story-restored', onStoryRestored);
     document.body.classList.remove(START_CLASS);
     panel?.remove();
     panel = null;
@@ -252,7 +261,8 @@ function blankSection(current, emptyText = '') {
     const status = h('p', 'sbstory-start-note', 'Looking for your stories…', { role: 'status' });
     section.append(h('h3', 'sbstory-start-subtitle', 'Your stories', { id: 'sbstory-start-blank-title' }), status, list);
     section.hidden = !emptyText;
-    void fillBlankStories(current, { section, list, status, emptyText });
+    blankView = { section, list, status, emptyText };
+    void fillBlankStories(current, blankView);
     return section;
 }
 

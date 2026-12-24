@@ -507,10 +507,25 @@ function rowNode(item, rerender) {
 }
 
 let renderToken = 0;
+let restoredPanel = null;
+
+function onTimelineStoryRestored() {
+    if (!restoredPanel?.isConnected) {
+        restoredPanel = null;
+        globalThis.removeEventListener('neconyan:story-restored', onTimelineStoryRestored);
+        return;
+    }
+    if (api.isBlankStory()) void renderTimelines(restoredPanel, { force: true });
+}
 
 /** Fills the Timelines view of the binder. */
 export async function renderTimelines(panel, { force = false } = {}) {
     if (!panel) return;
+    if (restoredPanel !== panel) {
+        restoredPanel = panel;
+        globalThis.removeEventListener('neconyan:story-restored', onTimelineStoryRestored);
+        globalThis.addEventListener('neconyan:story-restored', onTimelineStoryRestored);
+    }
     const source = captureSource(api.ctx());
     const id = source.key;
     if (!force && panel.dataset.sbstoryKey === id) return;

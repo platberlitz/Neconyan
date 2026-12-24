@@ -1,0 +1,1 @@
+Deleting a blank story in **Meownuscript** now moves it to the **Litterbox** instead of removing it straight away, so you can undo or restore the whole story with its passages, settings, outline, cast, ideas, lorebook link and **Mewmory** memories.
