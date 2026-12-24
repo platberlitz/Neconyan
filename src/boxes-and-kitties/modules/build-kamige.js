@@ -608,10 +608,10 @@ function worldSpec(part) {
     };
 }
 
-/** What a revision may not move: who stands how to the player, and how long the story is. */
+/** What a model may not move: a length already chosen, and in a revision who stands how to the player. */
 function shapedWorld(part, raw, ctx) {
-    const now = ctx.again ? ctx.build.parts[part].value : null;
-    if (part === 'cast' && Array.isArray(raw)) return raw.map((person, at) => ({ ...person, disposition: now?.[at]?.disposition ?? ctx.skeleton?.cast?.[at]?.disposition ?? null }));
+    const now = ctx.build.parts[part].value;
+    if (part === 'cast' && Array.isArray(raw)) return raw.map((person, at) => ({ ...person, disposition: (ctx.again ? now?.[at]?.disposition : null) ?? ctx.skeleton?.cast?.[at]?.disposition ?? null }));
     return part === 'premise' && now?.length ? { ...raw, length: now.length } : raw;
 }
 

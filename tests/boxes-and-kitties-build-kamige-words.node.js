@@ -108,4 +108,17 @@ describe('The words of a kamige', () => {
         assert.deepEqual(refusal('script', { [`${scene.id}.lines`]: [{ tag: 'say', speaker: 'nobody-here', text: 'Hello.' }] }, [scene.id]), [`${scene.id}.lines.1:speaker-not-there`]);
         assert.deepEqual(refusal('script', { [`${scene.id}.lines`]: [{ tag: 'narrate', text: 'x'.repeat(601) }] }, [scene.id]), [`${scene.id}.lines.1:too-long`]);
     });
+
+    it('keep the length somebody chose before the premise was written', () => {
+        const premise = worldOnly('short', { focus: 'both' }).parts.premise.value;
+        const written = chosen => {
+            const build = worldOnly('short', { focus: 'both' });
+            build.parts.premise = { ...build.parts.premise, status: 'empty', value: { ...emptyPartValue('premise', 'kamige'), length: chosen } };
+            const read = kamigeModule('premise').validate({ value: { ...premise, length: 'standard' }, coverage: 'Words.', questions: [], characterChecks: [] }, contextOf(build));
+            assert.deepEqual(read.errors ?? [], []);
+            return read.value.value.length;
+        };
+        assert.equal(written('epic'), 'epic');
+        assert.equal(written(null), 'standard');
+    });
 });
