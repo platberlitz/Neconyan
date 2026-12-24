@@ -5,7 +5,7 @@ import { ROOT, goToChoicesPage, goToSetupStep, press } from './boxes-and-kitties
 // Steps the Kamige Maker browser tests share.
 
 /** The right answer to each bundled question, by its words: a wrong one would cost tries and still let the scene go on. */
-const ANSWERS = [[/twelfth chair/i, 'npc:rumia-rudd'], [/forget/i, 'item:well-water']];
+const ANSWERS = [[/twelfth chair/i, 'npc:rumia-rudd'], [/forget/i, 'item:well-water'], [/What proves the van never re/i, 'item:mileage-book']];
 
 /** Opens the kamige Hall and returns every heading painted on the way. */
 export async function openKamige(page) {
@@ -187,4 +187,38 @@ export async function beginStory(page, title, phone) {
     await press(page, page.locator(`${ROOT} .bk-begin`), phone);
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
     await settled(page);
+}
+
+/** Where the narrator's face is, as the top of the standing picture, and what is laid over the story now. */
+export const faceAndWords = page => page.evaluate(() => {
+    const pictures = [...document.querySelectorAll('#bk-root .bk-actor-slot img')].filter(img => img.getClientRects().length);
+    const picture = pictures.map(img => img.getBoundingClientRect()).sort((a, b) => b.height - a.height)[0];
+    const stage = document.querySelector('#bk-root .bk-stage').getBoundingClientRect();
+    // From the hair to the chin on the house pictures, across the whole stage.
+    const face = { top: picture.top + picture.height * 0.09, bottom: picture.top + picture.height * 0.176, left: stage.left, right: stage.right };
+    const over = [...document.querySelectorAll('#bk-root .bk-stagecard, #bk-root .bk-page--choices[data-bk-active="true"] > *')]
+        .filter(node => node.getClientRects().length)
+        .filter(node => {
+            const page = node.closest('.bk-page')?.getBoundingClientRect() ?? { top: 0 };
+            const box = node.getBoundingClientRect();
+            return Math.max(box.top, page.top) < face.bottom && box.bottom > face.top && box.left < face.right && box.right > face.left;
+        }).map(node => node.textContent.trim().slice(0, 60));
+    return { face, over };
+});
+
+/** Turns pages until the open one says this. */
+export async function turnTo(page, phone, text) {
+    const open = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`);
+    for (let turned = 0; turned < 40 && !(await open.innerText()).includes(text); turned++) await press(page, page.locator(`${ROOT} .bk-pager-next`), phone);
+    await expect(open).toContainText(text);
+}
+
+/** The last page of a story written ahead: its own words, one paragraph to a line, and nothing about a model. */
+export async function expectWrittenEnding(page, lines) {
+    const ending = page.locator(`${ROOT} .bk-ending`);
+    await expect(ending).toBeVisible({ timeout: 30000 });
+    await expect(ending.locator('.bk-epilogue > p')).toHaveText(lines);
+    await expect(ending.locator('.bk-storyteller-notice')).toHaveCount(0);
+    const rolled = await ending.locator('.bk-ending-ruling').evaluateAll(nodes => (nodes[0]?.innerText.match(/Rolled \d/g) ?? []).length);
+    expect(rolled, 'the roll is told once').toBeLessThanOrEqual(1);
 }

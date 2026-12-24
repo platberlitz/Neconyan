@@ -2,7 +2,7 @@
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, contrastProblems, layoutProblems, openAccount, press, screenshot, settle, useStyle } from './boxes-and-kitties-e2e-helpers.js';
-import { beginStory, closeStageCard, follow, openKamige, phase, playOne, scrollsOn } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { beginStory, closeStageCard, faceAndWords, follow, openKamige, phase, playOne, scrollsOn } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // The Bonds page (milestone V5): a bond moves in the story, says why, and the page keeps it.
 
@@ -82,6 +82,11 @@ for (const phone of [true, false]) {
         }
         const [low, tag] = await Promise.all([card.boundingBox(), page.locator('#bk-root .bk-story-pager .bk-page[data-bk-active="true"] .bk-bubble-head').first().boundingBox()]);
         expect(low.y + low.height, 'the card leaves the speaker\'s name whole').toBeLessThanOrEqual(tag.y);
+        if (!phone) {
+            const { face, over } = await faceAndWords(page);
+            info.annotations.push({ type: 'face', description: JSON.stringify([face, low]) });
+            expect(over, 'the stage card leaves the face clear').toEqual([]);
+        }
         const waiting = await page.evaluate(() => [...window.bkWaiting]);
         expect(waiting).toContain('The next page is on its way');
         expect(waiting.filter(text => /writing|setting the scene|weighing/i.test(text)), 'no model is asked in a written story').toEqual([]);
@@ -109,6 +114,16 @@ for (const phone of [true, false]) {
 
         const row = page.locator(`${BONDS} .bk-bonds-exact`);
         expect((await row.boundingBox()).height, 'the whole row can be pressed').toBeGreaterThanOrEqual(44);
+        // What a finger can really press around the drawn box, point by point.
+        const reach = await row.evaluate(node => {
+            const box = node.querySelector('input').getBoundingClientRect();
+            const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+            const mine = (px, py) => document.elementFromPoint(px, py)?.closest('.bk-bonds-exact') === node;
+            const run = (dx, dy) => { let n = 0; while (n < 400 && mine(x + dx * (n + 1), y + dy * (n + 1))) n++; return n; };
+            return { width: run(-1, 0) + run(1, 0) + 1, height: run(0, -1) + run(0, 1) + 1 };
+        });
+        info.annotations.push({ type: 'exact numbers', description: JSON.stringify(reach) });
+        expect(Math.min(reach.width, reach.height), JSON.stringify(reach)).toBeGreaterThanOrEqual(44);
         await press(page, row.locator('span'), phone);
         await expect(page.locator(`${BONDS} .bk-meter-level`).first()).toHaveText(/\d/);
         await screenshot(page, info, `bonds-exact-${size}`);
