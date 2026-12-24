@@ -529,6 +529,7 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 - It lies outside the games, in `kamige/<id>/carry.json`, and is brought up to date from the sealed games. A stop between two steps loses no ending.
 - The page gets the number of endings, never the title of one not found. Early stops stand under 'Ended early' with their own titles and are not in the count.
 - The Hall of Records has one row for each kamige: its newest ended game. The older ones open from their endings in the Album.
+- A new telling starts with no special moments of its own, and has all six places. Portraits and other pictures it needs are still copied. Copies made before this rule are told apart by their date: a picture older than the telling belongs to the one before.
 - An ending that a newer version of the story no longer has is listed as 'An ending from an earlier version' and is not counted. An Album whose kamige is gone stays under its old title.
 - 'Forget earlier tellings' empties the Album, what carries over and the reading record, and the count of tellings starts at one again. Saves and a game in progress stay, and that game goes on remembering what it began with. As it goes on, it adds what is read in it to the reading record again, which was accepted.
 

@@ -98,6 +98,7 @@ for (const phone of [true, false]) {
         await press(page, opener, phone);
         await expect(entry(BAKERY).locator('.bk-album-count')).toHaveText('1 of 8');
         await expect(entry(BAKERY).locator('.bk-album-opens')).toHaveText('Opens in your next telling');
+        await expect(entry(BAKERY).locator('img')).toHaveCount(1);
         await expect(entry(BAKERY).locator('img')).toHaveJSProperty('complete', true);
         const words = await page.locator(`${ROOT} .bk-album`).innerText();
         for (const ending of BAKERY.world.sealed.endings.filter(({ id }) => id !== 'a-very-good-reference')) expect(words).not.toContain(ending.title);
@@ -152,6 +153,7 @@ for (const phone of [true, false]) {
         await press(page, page.locator(`${ROOT} .bk-album-open`), phone);
         await expect(entry(BAKERY).locator('.bk-album-count')).toHaveText('2 of 8');
         await expect(entry(SUPPER).locator('.bk-album-count')).toHaveText('3 of 7');
+        await expect(entry(BAKERY).locator('img'), 'one moment, over two tellings').toHaveCount(1);
         await show('album-partly');
         const forget = entry(SUPPER).locator('.bk-album-forget');
         await press(page, forget, phone);

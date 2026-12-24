@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { drawnSince, momentsSince } from '../art/moments.js';
 import { readAssetManifest } from '../art/store.js';
 import { joinTellings, leavings } from '../rules/loops.js';
 import { readCampaignAsset, readCampaignMeta, readWorld } from './campaign-store.js';
@@ -30,10 +31,10 @@ function writeCarry(root, carry) {
 }
 
 /** Copies the special moments of the run in `dir` that the record lacks. True when there was one. */
-function keepPictures(root, carry, dir, family) {
+function keepPictures(root, carry, dir, family, since) {
     let kept = false;
     for (const item of Object.values(readAssetManifest(dir).items)) {
-        if (!item.moment?.key) continue;
+        if (!drawnSince(item, since)) continue;
         const name = `${family}-${item.moment.key}`;
         if (carry.pictures[name] || carry.forgotten.pictures.includes(name)) continue;
         const bytes = readCampaignAsset(dir, `${item.id}.webp`);
@@ -53,7 +54,7 @@ export function keepMoments(root, id) {
     const key = kamigeKeyOf(campaign);
     if (!key || !readWorld(dir)?.sealed?.kamige) return;
     const carry = readCarry(root, key);
-    if (keepPictures(root, carry, dir, familyIdOf(campaign))) {
+    if (keepPictures(root, carry, dir, familyIdOf(campaign), momentsSince(campaign))) {
         carry.title ??= campaign.title ?? null;
         writeCarry(root, carry);
     }
@@ -106,7 +107,7 @@ export function syncCarry(root) {
         carry.runs[id] = { family, ...leavings(state, world), endedAt: row.endedAt ?? null };
         carry.title = campaign.title ?? carry.title;
         carry.total = world.sealed.endings.length;
-        keepPictures(root, carry, dir, family);
+        keepPictures(root, carry, dir, family, momentsSince(campaign));
         writeCarry(root, carry);
     }
     return carries;

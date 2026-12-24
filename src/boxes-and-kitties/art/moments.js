@@ -68,6 +68,12 @@ export function detectMoment(turn, people = []) {
     return null;
 }
 
+/** When this telling of a kamige began, or '' for a first one. Pictures older than that belong to another telling. */
+export const momentsSince = campaign => campaign?.frozen?.restartedFrom?.restartedAt ?? '';
+
+/** Whether a saved picture is a special moment drawn since then. */
+export const drawnSince = (item, since = '') => Boolean(item?.moment?.key) && String(item.createdAt ?? '') >= since;
+
 /** How many moment pictures a game may draw: three in a campaign, six in a kamige. */
 export const momentLimit = state => (state?.kamige ? KAMIGE_TABLES.momentPictures : MOMENT_ART_MAX);
 

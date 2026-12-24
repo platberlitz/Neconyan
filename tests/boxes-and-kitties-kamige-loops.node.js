@@ -5,11 +5,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { saveCampaignAsset } from '../src/boxes-and-kitties/art/store.js';
+import { readAssetManifest, saveCampaignAsset, writeAssetManifest } from '../src/boxes-and-kitties/art/store.js';
 import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
+import { getCampaign, listCampaignArtJobs, setTable, testing } from '../src/boxes-and-kitties/service.js';
+import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { forgetTellings, keepMoments, readAlbumPicture, syncCarry } from '../src/boxes-and-kitties/store/carry.js';
 import { armCrash, disarmCrashes } from '../src/boxes-and-kitties/store/crash-points.js';
-import { carryPath, featureRoot, kamigeSlotsDir, readRecordPath } from '../src/boxes-and-kitties/store/paths.js';
+import { archiveDir, campaignDir, carryPath, featureRoot, kamigeSlotsDir, readRecordPath } from '../src/boxes-and-kitties/store/paths.js';
 import { readReading } from '../src/boxes-and-kitties/store/reading.js';
 import { sealCampaign } from '../src/boxes-and-kitties/store/seal.js';
 import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
@@ -22,6 +24,7 @@ import { finish, later, open, requestId, stop } from './boxes-and-kitties-kamige
 const BAKERY = bundledKamige().entries['kneading-you'];
 const SUPPER = bundledKamige().entries['twelve-for-supper'];
 const SECRET = 'noor-works-for-the-landlord';
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
 const again = async (server, id) => (await ok(server, 'POST', `/archive/${id}/restart`, { from: 'beginning', requestId: requestId(), confirm: true })).id;
 const album = async (server, id) => (await ok(server, 'GET', '/kamige/album')).kamige.find(entry => entry.id === id);
 const carriedBy = (root, id) => openRun({ root }, id).state.kamige.carried;
@@ -262,6 +265,121 @@ describe('The tellings of a kamige', () => {
         const back = (await ok(server, 'POST', `/campaigns/${id}/load`, { slot: '2', requestId: requestId(), confirm: true })).id;
         assert.deepEqual(carriedBy(root, back).facts, JSON.parse(before)[1].facts, 'and after loading from it');
         assert.deepEqual((await album(server, story)).endings.length, 1);
+    });
+
+    describe('the special moments of a new telling', () => {
+        const draw = (root, id, key, label, bytes = Buffer.from(label)) => {
+            saveCampaignAsset(root, id, { bytes, label, moment: { key, kind: 'embrace' } });
+            keepMoments(root, id);
+        };
+        const labels = async server => (await album(server, BAKERY.scenario.id)).pictures.map(picture => picture.label).sort();
+        const itemsOf = (root, id) => Object.values(readAssetManifest(campaignDir(root, id)).items);
+
+        /** A finished telling with a portrait and two moments, and the one begun after it. */
+        async function twoTellings(t) {
+            const { server, root } = await place(t);
+            const first = await begin(server, BAKERY);
+            saveCampaignAsset(root, first, { bytes: Buffer.from('a face'), kind: 'sprite', label: 'A portrait' });
+            draw(root, first, 't4-embrace', 'The first loaf');
+            draw(root, first, 't6-embrace', 'The tram');
+            finish(root, first, BAKERY, 'both-names-on-the-door');
+            return { server, root, first, second: await again(server, first) };
+        }
+
+        /** Puts the first telling's moments back into the second, as an older app copied them. */
+        function oldCopies(root, first, second) {
+            const from = archiveDir(root, first);
+            const to = campaignDir(root, second);
+            const manifest = readAssetManifest(to);
+            for (const item of Object.values(readAssetManifest(from).items).filter(entry => entry.moment)) {
+                fs.mkdirSync(path.join(to, 'assets'), { recursive: true });
+                fs.copyFileSync(path.join(from, 'assets', `${item.id}.webp`), path.join(to, 'assets', `${item.id}.webp`));
+                manifest.items[item.id] = item;
+            }
+            writeAssetManifest(to, manifest);
+        }
+
+        it('are its own: none at first, and the Album shows each moment once', async t => {
+            const { server, root, second } = await twoTellings(t);
+            assert.deepEqual(itemsOf(root, second).map(item => item.label), ['A portrait'], 'only what it still needs is copied');
+            keepMoments(root, second);
+            assert.deepEqual(await labels(server), ['The first loaf', 'The tram']);
+            draw(root, second, 't4-embrace', 'The second loaf');
+            assert.deepEqual(await labels(server), ['The first loaf', 'The second loaf', 'The tram']);
+            finish(root, second, BAKERY, 'a-very-good-reference');
+            assert.deepEqual(await labels(server), ['The first loaf', 'The second loaf', 'The tram']);
+        });
+
+        it('stay with it when a save is loaded', async t => {
+            const { server, root, second } = await twoTellings(t);
+            const { seq } = await settledState(server, second);
+            await ok(server, 'POST', `/campaigns/${second}/save`, { seq, slot: '1', requestId: requestId(), confirm: true });
+            draw(root, second, 't4-embrace', 'The second loaf');
+            const back = (await ok(server, 'POST', `/campaigns/${second}/load`, { slot: '1', requestId: requestId(), confirm: true })).id;
+            assert.deepEqual(itemsOf(root, back).filter(item => item.moment).map(item => item.label), ['The second loaf']);
+            keepMoments(root, back);
+            assert.deepEqual(await labels(server), ['The first loaf', 'The second loaf', 'The tram']);
+        });
+
+        it('do not come back after Forget from a telling begun before it', async t => {
+            const { server, root, second } = await twoTellings(t);
+            await ok(server, 'POST', `/kamige/${BAKERY.scenario.id}/forget`, { confirm: true });
+            keepMoments(root, second);
+            finish(root, second, BAKERY, 'a-very-good-reference');
+            assert.deepEqual(await labels(server), []);
+        });
+
+        // The last telling drew a hug in turn 2, and none in turn 7.
+        for (const [turn, older] of [[2, false], [2, true], [7, false], [7, true]]) {
+            it(`have all six places to themselves in turn ${turn}${older ? ', also beside copies an older app made' : ''}`, async t => {
+                const { server, root } = await place(t);
+                const first = await begin(server, BAKERY);
+                for (let n = 1; n <= 6; n++) draw(root, first, `t${n}-hug`, `Moment ${n}`);
+                finish(root, first, BAKERY, 'both-names-on-the-door');
+                const second = await again(server, first);
+                if (older) oldCopies(root, first, second);
+                testing.setQig({
+                    settings: { enabled: true, provider: 'gptimage', gptImageKey: 'test-key', gptImageModel: 'gpt-image-1', size: '1024x1024' },
+                    runner: async () => ({ bytes: PIXEL }),
+                });
+                t.after(() => testing.setQig(null));
+                const { seq } = await settledState(server, second);
+                await setTable(server.accountRoot, second, { seq, moments: true });
+                const loaded = loadCampaign(root, second);
+                const narration = `${loaded.campaign.frozen.gm.displayName} hugs you by the ovens.`;
+                commitEvents(root, second, loaded.state, [{ type: 'turn.narrated', turn, data: { turn, narration, source: 'template' } }], { campaign: loaded.campaign });
+                assert.equal((await getCampaign(server.accountRoot, second)).moment, null, 'the last telling\'s picture is not this one\'s');
+                const queued = await testing.queueMomentArt(server.accountRoot, second);
+                assert.deepEqual([queued.queued, queued.moment ?? queued.skipped], [true, `t${turn}-hug`]);
+                for (let tries = 0; tries < 400 && (await listCampaignArtJobs(server.accountRoot, second)).pendingCount; tries++) await new Promise(resolve => setTimeout(resolve, 10));
+                assert.equal((await getCampaign(server.accountRoot, second)).moment.status, 'ready');
+                assert.equal((await labels(server)).length, 7);
+                assert.equal((await testing.queueMomentArt(server.accountRoot, second)).skipped, 'moment_drawn');
+            });
+        }
+
+        it('are shown once even when an Album has filed the copy already', async t => {
+            const { server, root, first, second } = await twoTellings(t);
+            const file = carryPath(root, BAKERY.scenario.id);
+            const carry = JSON.parse(fs.readFileSync(file, 'utf8'));
+            for (const [name, picture] of Object.entries(carry.pictures)) carry.pictures[name.replace(first, second)] = picture;
+            assert.equal(Object.keys(carry.pictures).length, 4);
+            fs.writeFileSync(file, JSON.stringify(carry));
+            assert.deepEqual(await labels(server), ['The first loaf', 'The tram']);
+        });
+
+        it('are told apart from the copies an older app made', async t => {
+            const { server, root, first, second } = await twoTellings(t);
+            oldCopies(root, first, second);
+            keepMoments(root, second);
+            assert.deepEqual(await labels(server), ['The first loaf', 'The tram']);
+            const { seq } = await settledState(server, second);
+            await ok(server, 'POST', `/campaigns/${second}/save`, { seq, slot: '1', requestId: requestId(), confirm: true });
+            const back = (await ok(server, 'POST', `/campaigns/${second}/load`, { slot: '1', requestId: requestId(), confirm: true })).id;
+            await ok(server, 'POST', `/kamige/${BAKERY.scenario.id}/forget`, { confirm: true });
+            finish(root, back, BAKERY, 'a-very-good-reference');
+            assert.deepEqual(await labels(server), []);
+        });
     });
 
     it('answers a kamige it does not know and a picture that is gone', async t => {

@@ -9,9 +9,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { drawnSince, momentsSince } from '../art/moments.js';
 import { readAssetManifest, writeAssetManifest } from '../art/store.js';
 import { MAX_ACTIVE_CAMPAIGNS } from '../rules/constants.js';
-import { loadCampaign, readWorld, syncRegisterRow } from './campaign-store.js';
+import { loadCampaign, readCampaignMeta, readWorld, syncRegisterRow } from './campaign-store.js';
 import { buildContinuation, familyRunDirs, findLiveFamilyRun, listParkableActive, parkCampaignNow, resolveFamilyId } from './continuations.js';
 import { SimulatedCrash, crashPoint } from './crash-points.js';
 import { exists, fsyncDirectory, listDirectories, readJson, removePath, writeJsonAtomic } from './files.js';
@@ -205,12 +206,13 @@ const receiptOf = requestId => `load:${requestId}`;
 /** Brings the pictures of moments drawn in the telling's other runs into the new one. */
 function carryMoments(staging, dirs) {
     const manifest = readAssetManifest(staging);
-    const drawn = new Set(Object.values(manifest.items).map(item => item.moment?.key).filter(Boolean));
+    const since = momentsSince(readCampaignMeta(staging));
+    const drawn = new Set(Object.values(manifest.items).filter(item => drawnSince(item, since)).map(item => item.moment.key));
     const before = drawn.size;
     for (const dir of dirs) {
         const assets = path.join(dir, 'assets');
         for (const [id, item] of Object.entries(readAssetManifest(dir).items)) {
-            if (!item.moment?.key || drawn.has(item.moment.key) || !exists(assets)) continue;
+            if (!drawnSince(item, since) || drawn.has(item.moment.key) || !exists(assets)) continue;
             const files = fs.readdirSync(assets).filter(name => name === id || name.startsWith(`${id}.`));
             if (!files.length) continue;
             fs.mkdirSync(path.join(staging, 'assets'), { recursive: true });

@@ -31,6 +31,12 @@ function foundOf(root, runs, own, world) {
     return [...found.values()];
 }
 
+/** An older app filed a moment again for the telling begun after it: the same moment, drawn at the same time. */
+function isOriginal([name, { label, at }], index, all) {
+    const keyOf = id => id.slice(id.indexOf('-') + 1);
+    return !at || all.findIndex(([other, picture]) => picture.at === at && picture.label === label && keyOf(other) === keyOf(name)) === index;
+}
+
 /** Every kamige with what was found in it: the ones on offer, then those that are gone but not forgotten. */
 export function albumEntries(root, cards, worldOf) {
     const carries = syncCarry(root);
@@ -40,7 +46,7 @@ export function albumEntries(root, cards, worldOf) {
         const world = worldOf(id);
         const runs = runsOf(carry);
         const stories = new Map(runs.filter(run => run.own && run.story).map(run => [run.route, run.story]));
-        const pictures = Object.entries(carry?.pictures ?? {}).map(([name, { label }]) => ({
+        const pictures = Object.entries(carry?.pictures ?? {}).filter(isOriginal).map(([name, { label }]) => ({
             label,
             url: hasAlbumPicture(root, id, name) ? `/api/boxes-and-kitties/kamige/${id}/album/${name}` : null,
         }));

@@ -64,7 +64,7 @@ import {
     runCampaignQigProvider,
 } from './art/qig.js';
 import { createCampaignArtQueue, hasMatchedBackdrop } from './art/queue.js';
-import { MOMENT_ART_MAX, detectMoment, hearingMoment, momentLimit, momentPeople } from './art/moments.js';
+import { MOMENT_ART_MAX, detectMoment, drawnSince, hearingMoment, momentLimit, momentPeople, momentsSince } from './art/moments.js';
 import { cleanSpriteChoice, createWorkshop } from './workshop.js';
 import { draftArtDirection, draftProfileOf } from './art/draft.js';
 import { libraryKey, personaNoteOutfit, readLibrary } from './art/library.js';
@@ -531,6 +531,7 @@ async function queueMomentArt(root, id, directories, dataRoot) {
         dataRoot,
         campaignId: id,
         momentLimit: momentLimit(loaded.state),
+        momentsSince: loaded.state.kamige ? momentsSince(loaded.campaign) : '',
         payload: { kind: 'background', autoAssign: false, label: moment.caption, moment },
     });
 }
@@ -538,7 +539,8 @@ async function queueMomentArt(root, id, directories, dataRoot) {
 function momentView(id, loaded, world, cast, assetsManifest, jobs) {
     const moment = latestMoment(loaded, world, cast);
     if (!moment) return null;
-    const saved = Object.values(assetsManifest?.items ?? {}).find(item => item?.moment?.key === moment.key);
+    const since = loaded.state.kamige ? momentsSince(loaded.campaign) : '';
+    const saved = Object.values(assetsManifest?.items ?? {}).find(item => item?.moment?.key === moment.key && drawnSince(item, since));
     const drawing = (jobs ?? []).some(job => job.moment === moment.key && ['queued', 'running', 'saving'].includes(job.status));
     if (!saved && !drawing) return null;
     return {
