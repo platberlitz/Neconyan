@@ -36,7 +36,7 @@ export function emptyBuild() {
         interview: { rounds: [], characterChecks: [] },
         parts: Object.fromEntries(['premise', 'core', 'ally', 'opening', ...LIST_PARTS].map(part => [part, { value: value(part), status: 'empty', locked: false }])),
         proposals: [],
-        setup: { gm: null, gmInStory: false, persona: { id: null, noteIds: [] }, castSelection: null, castFit: {}, lore: { books: [], pathfinder: true }, tier: null, length: null, webSearch: 'off' },
+        setup: { gm: null, gmInStory: false, persona: { id: null, noteIds: [] }, castSelection: null, castFit: {}, lore: { books: [], pathfinder: true }, tier: null, length: null },
         plays: [],
     };
 }

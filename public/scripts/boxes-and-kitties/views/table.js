@@ -900,7 +900,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             const notice = view.storyteller?.notice;
             const why = notice?.reason;
             const fallbackCopy = why === 'timeout' ? 'The connection dropped part-way. Nothing was lost. Retry?' : why === 'checks_failed' ? 'The Storyteller reply did not follow the table rules. Your roll stands. Retry, or use the plain report.' : why === 'stopped' ? 'You stopped the storyteller. Your roll stands. Retry the telling?' : 'The storyteller did not answer. Your roll stands. Retry the telling?';
-            const copy = h('p', { class: 'bk-quiet bk-paused-reason', text: fallbackCopy });
+            const copy = h('p', { class: 'bk-paused-reason', text: fallbackCopy });
             if (why === 'checks_failed' && notice) {
                 import('../components/storyteller.js').then(m => {
                     if (m?.describeChecksFailure && copy.isConnected) {
@@ -1370,16 +1370,17 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const openingPending = Boolean(next.storyteller?.openingPending);
         const stateKey = [
             next.state.seq,
-            next.state.phase || '',
-            next.state.status || '',
+            next.state.phase,
+            next.state.status,
             openingPending ? 'opening' : 'ready',
             next.state.parked ? 'parked' : 'live',
             next.save?.used ? 'saved' : 'unsaved',
             next.save?.canSave ? 'cansave' : 'nosave',
             next.save?.canLoad ? 'canload' : 'noload',
-            next.state.castPriority || '',
+            next.state.castPriority,
             next.state.adventure?.writing,
             next.chatroom?.enabled,
+            next.frozen?.webSearch,
         ].join(':');
         const sameState = stateKey === renderedStateKey;
         view = next;

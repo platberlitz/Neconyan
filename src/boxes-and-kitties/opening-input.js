@@ -66,13 +66,13 @@ export function gmVoiceWithWardrobeFor(loaded, { dataRoot }) {
 /**
  * The lore and web evidence one narration step may carry, or null when the
  * campaign attached neither.
- * @param {{directories: object|null}} account
+ * @param {{directories: object|null, webSearchMode?: string}} account
  */
-export function evidenceResolverFor(loaded, world, { directories }) {
+export function evidenceResolverFor(loaded, world, { directories, webSearchMode: accountWebSearchMode } = {}) {
     // A campaign build's Bible joins lore retrieval as entries of its own (builder/notes.js).
     const bible = loaded.campaign.bible?.length ? loaded.campaign.bible : null;
     const loreConfig = normalizeLoreConfig(loaded.campaign.frozen?.lore) ?? (bible ? { books: [], pathfinder: false } : null);
-    const webSearchMode = normalizeWebSearchMode(loaded.campaign.frozen?.webSearch);
+    const webSearchMode = normalizeWebSearchMode(accountWebSearchMode ?? loaded.campaign.frozen?.webSearch);
     if (!loreConfig && webSearchMode === 'off') return null;
     if (!directories && !bible) return null;
     const persona = campaignPersona(loaded);

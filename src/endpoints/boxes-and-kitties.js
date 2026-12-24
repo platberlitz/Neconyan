@@ -202,6 +202,8 @@ const settingsPatch = closed({
     concurrency: { check: value => bk.CONCURRENCY_PROFILES.includes(value), code: 'bad_concurrency' },
     spokenLinesWakeLore: { check: value => typeof value === 'boolean' },
     webSearch: { check: value => bk.WEB_SEARCH_MODES.includes(value), code: 'bad_web_search' },
+    chatroomEnabled: { check: value => typeof value === 'boolean', code: 'bad_chatroom_enabled' },
+    chatroomStyle: { check: isStyleId, code: 'bad_chatroom_style' },
     // The Decision role: { source, presetId, endpoint, model, threshold, profileId }, closed.
     decision: { check: value => decisionSettingProblem(value) === null, code: 'bad_decision' },
     decisionFallbacks: { check: value => validateDecisionFallbacks(value).ok, code: 'bad_decision_fallbacks' },

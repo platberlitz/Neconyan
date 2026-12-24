@@ -187,7 +187,7 @@ describe('the Chatroom page', () => {
         await view.refresh();
         expect(listed()).toEqual(['Deleted style', 'Mixed', 'In-World']);
         expect(find('.bk-room-missing').hidden).toBe(false);
-        expect(find('.bk-room-missing').textContent).toBe('The style this room used was deleted, so it uses In-World until you pick another.');
+        expect(find('.bk-room-missing').textContent).toBe('The Chatroom style you picked was deleted, so new feeds use In-World until you pick another.');
         expect(find('.bk-room-feed').dataset.bkRoomStyle).toBe('reddit');
         api.answer = method => (method === 'PUT' ? room({ revision: 6, style: 'mixed', feeds }) : null);
         find('.bk-room-style').value = 'mixed';

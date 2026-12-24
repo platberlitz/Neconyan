@@ -391,6 +391,8 @@ import { listUserScenarios, readUserScenario, removeUserScenario, requireUserSce
 import { ORCHESTRATION_MODES, gmVoiceFor, narrateJobEvents } from './turn-job.js';
 import { createCampaignStreamHub } from './story-stream.js';
 import { createChatroom } from './chatroom.js';
+import { DEFAULT_ROOM_STYLE } from './modules/chatroom.js';
+import { readStyles, resolveStyle, styleChoices } from './store/chatroom-styles.js';
 import { WORLDGEN_TOTAL, runWorldgen, worldgenInput } from './worldgen/run.js';
 import { stockWorld } from './worldgen/stock.js';
 
@@ -809,7 +811,9 @@ function viewOf(root, id, stored, world = readWorld(stored.dir)) {
     );
     // A campaign build's keepsakes, shown on the character sheet as story notes (builder/notes.js).
     if (loaded.campaign?.keepsakes?.length) view.keepsakes = clone(loaded.campaign.keepsakes);
-    if (loaded.dir) Object.assign(view, chatroom.summary(loaded.dir));
+    const readOnly = loaded.state?.status !== 'active';
+    if (!readOnly && view.frozen) view.frozen.webSearch = normalizeWebSearchMode(readSettings(root).values?.webSearch);
+    if (loaded.dir) Object.assign(view, chatroom.summary(root, loaded.dir, { readOnly }));
     const liveJob = runner.liveFor(streamKey(root, id));
     const job = liveJob && needsJob(loaded.state) ? liveJob : null;
     if (job) view.state.pending = { jobId: job.id, kind: job.kind };
@@ -1591,7 +1595,10 @@ function narrationInput(root, loaded, world) {
 }
 
 function resolveEvidenceFor(root, loaded, world) {
-    return evidenceResolverFor(loaded, world, { directories: accountDirectories.get(root) ?? null });
+    return evidenceResolverFor(loaded, world, {
+        directories: accountDirectories.get(root) ?? null,
+        webSearchMode: normalizeWebSearchMode(readSettings(root).values?.webSearch),
+    });
 }
 
 // Whether an in-flight narration or opening job may still commit its finished
@@ -3856,6 +3863,69 @@ const sheetJobs = createSheetJobs({
     now,
 });
 
+function activeCampaignIds(root) {
+    return Object.entries(readRegister(root)?.campaigns ?? {})
+        .filter(([, row]) => !row.removedFromDevice && row.status === 'active')
+        .map(([id]) => id);
+}
+
+function globalChatroomSettings(root) {
+    const values = readSettings(root).values ?? {};
+    return {
+        enabled: values.chatroomEnabled === true,
+        style: typeof values.chatroomStyle === 'string' && values.chatroomStyle.trim()
+            ? values.chatroomStyle.trim()
+            : DEFAULT_ROOM_STYLE,
+    };
+}
+
+function broadcastActiveViews(root, skipId = null) {
+    for (const id of activeCampaignIds(root)) {
+        if (id === skipId) continue;
+        try {
+            const loaded = loadCampaign(root, id);
+            if (loaded?.state?.status === 'active') {
+                publish(root, id, { type: 'state', view: viewOf(root, id, loaded) });
+            }
+        } catch {
+            // Skip missing or unreadable campaign folders during a global broadcast.
+        }
+    }
+}
+
+async function updateGlobalChatroomSettings(root, patch, { skipBroadcastId = null } = {}) {
+    let change = null;
+    await withLock(accountLockKey(root), () => {
+        const settings = readSettings(root);
+        const prev = globalChatroomSettings(root);
+        if (patch.chatroomStyle !== undefined && resolveStyle(readStyles(root), patch.chatroomStyle).missing) {
+            throw new StoreError(409, 'chatroom_style_missing', 'That Chatroom style no longer exists. Pick another.');
+        }
+        const nextValues = {
+            ...SETTINGS_DEFAULTS,
+            ...settings.values,
+            ...(patch.chatroomEnabled !== undefined ? { chatroomEnabled: patch.chatroomEnabled === true } : {}),
+            ...(patch.chatroomStyle !== undefined ? { chatroomStyle: patch.chatroomStyle } : {}),
+        };
+        const next = { ...settings, schema: SETTINGS_SCHEMA, revision: settings.revision + 1, values: nextValues };
+        writeJsonAtomic(settingsPath(root), next);
+        change = {
+            enabled: nextValues.chatroomEnabled === true,
+            style: nextValues.chatroomStyle,
+            turnedOff: prev.enabled && nextValues.chatroomEnabled !== true,
+            changed: prev.enabled !== (nextValues.chatroomEnabled === true) || prev.style !== nextValues.chatroomStyle,
+        };
+    });
+    if (change?.changed) {
+        chatroom.onGlobalSettingsChange(root, {
+            enabled: change.enabled,
+            style: change.style,
+            turnedOff: change.turnedOff,
+            skipBroadcastId,
+        });
+    }
+}
+
 // The optional Chatroom (chatroom.js): one background call after a narrated turn, never part of it.
 const chatroom = createChatroom({
     runner,
@@ -3874,6 +3944,9 @@ const chatroom = createChatroom({
     stepContext,
     isFenced: isCampaignFenced,
     isSingleSlot: root => (narratorOverride?.concurrency ?? narratorSetting(root).concurrency) === 'single-slot',
+    globalSettings: globalChatroomSettings,
+    updateGlobalSettings: updateGlobalChatroomSettings,
+    listActiveIds: activeCampaignIds,
     publish,
     now,
 });
@@ -4929,7 +5002,7 @@ function campaignTerms(root, body, entry, inputs) {
             },
         } : {}),
         lore: normalizeLoreConfig(body.lore),
-        webSearch: normalizeWebSearchMode(body.webSearch ?? 'off'),
+        webSearch: normalizeWebSearchMode(readSettings(root).values?.webSearch),
         views: Object.fromEntries(TRACKER_VIEWS.map(id => [id, body.views?.[id] !== false])),
         limits: {
             rerollsPerTurn: tier.rerollsPerTurn,
@@ -6307,6 +6380,8 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     concurrency: DEFAULT_CONCURRENCY_PROFILE,
     spokenLinesWakeLore: true,
     webSearch: 'off',
+    chatroomEnabled: false,
+    chatroomStyle: DEFAULT_ROOM_STYLE,
     decision: DECISION_DEFAULTS,
     decisionFallbacks: Object.freeze([]),
     customPrompt: '',
@@ -6336,8 +6411,13 @@ function readSettings(root) {
     return saved ?? { schema: SETTINGS_SCHEMA, revision: 0, values: { ...SETTINGS_DEFAULTS } };
 }
 
-function settingsView(settings) {
+function settingsView(settings, root = null) {
     const values = { ...SETTINGS_DEFAULTS, ...settings.values };
+    const library = root ? readStyles(root) : null;
+    const rawRoomStyle = typeof values.chatroomStyle === 'string' && values.chatroomStyle.trim()
+        ? values.chatroomStyle.trim()
+        : DEFAULT_ROOM_STYLE;
+    const chosenRoomStyle = library ? resolveStyle(library, rawRoomStyle) : { id: rawRoomStyle, missing: false };
     return {
         revision: settings.revision,
         values: {
@@ -6347,6 +6427,8 @@ function settingsView(settings) {
             ...specialistRolesOf(values),
             concurrency: normaliseConcurrency(values.concurrency),
             webSearch: normalizeWebSearchMode(values.webSearch),
+            chatroomEnabled: values.chatroomEnabled === true,
+            chatroomStyle: chosenRoomStyle.id,
             decision: normaliseDecisionSetting(values.decision),
             storyLanguage: normaliseStoryLanguage(values.storyLanguage),
             globalAllowNames: Array.isArray(values.globalAllowNames) ? values.globalAllowNames.filter(n => typeof n === 'string' && n.trim()).slice(0, 90) : [],
@@ -6370,6 +6452,8 @@ function settingsView(settings) {
             builder: normaliseBuilderSettings(values.builder),
         },
         ui: safeUi(settings.ui),
+        chatroomStyleMissing: chosenRoomStyle.missing,
+        ...(library ? { chatroomStyles: styleChoices(library) } : {}),
         proseDefaults: {
             bannedNames: [...ALL_BANNED_NAMES],
             groundedInlineText: DEFAULT_GROUNDED_INLINE_TEXT,
@@ -6422,7 +6506,7 @@ async function withStoryteller(root, view) {
 
 export async function getSettings(accountRoot) {
     const root = await ready(accountRoot);
-    return withStoryteller(root, settingsView(readSettings(root)));
+    return withStoryteller(root, settingsView(readSettings(root), root));
 }
 
 /** Just the sound settings, for the Spotify routes. */
@@ -6438,12 +6522,12 @@ async function writeSettings(accountRoot, revision, change) {
         const settings = readSettings(root);
         if (revision !== settings.revision) {
             throw new StoreError(409, 'settings_conflict', 'Settings changed somewhere else. Here are the latest.', {
-                settings: settingsView(settings),
+                settings: settingsView(settings, root),
             });
         }
         const next = { ...change(settings, root), schema: SETTINGS_SCHEMA, revision: settings.revision + 1 };
         writeJsonAtomic(settingsPath(root), next);
-        return settingsView(next);
+        return settingsView(next, root);
     });
     return withStoryteller(root, view);
 }
@@ -6485,6 +6569,17 @@ export async function putSettings(accountRoot, body) {
             throw new StoreError(400, 'bad_web_search', 'That web search setting is not valid.');
         }
         patch.webSearch = normalizeWebSearchMode(patch.webSearch);
+    }
+    if (patch.chatroomEnabled !== undefined) {
+        if (typeof patch.chatroomEnabled !== 'boolean') {
+            throw new StoreError(400, 'bad_chatroom_enabled', 'That Chatroom setting is not valid.');
+        }
+    }
+    if (patch.chatroomStyle !== undefined) {
+        if (typeof patch.chatroomStyle !== 'string' || !patch.chatroomStyle.trim()) {
+            throw new StoreError(400, 'bad_chatroom_style', 'That Chatroom style is not valid.');
+        }
+        patch.chatroomStyle = patch.chatroomStyle.trim();
     }
     if (patch.customPrompt !== undefined) {
         patch.customPrompt = normaliseCustomPrompt(patch.customPrompt, CUSTOM_PROMPT_MAX_CHARS);
@@ -6554,7 +6649,14 @@ export async function putSettings(accountRoot, body) {
         if (!check.ok) throw new StoreError(400, check.code, check.message);
         patch.builder = check.value;
     }
-    return writeSettings(accountRoot, body.revision, (settings, root) => {
+    let broadcast = null;
+    const saved = await writeSettings(accountRoot, body.revision, (settings, root) => {
+        if (patch.chatroomStyle !== undefined && resolveStyle(readStyles(root), patch.chatroomStyle).missing) {
+            throw new StoreError(409, 'chatroom_style_missing', 'That Chatroom style no longer exists. Pick another.', {
+                settings: settingsView(settings, root),
+            });
+        }
+        const prevValues = { ...SETTINGS_DEFAULTS, ...settings.values };
         const nextValues = { ...SETTINGS_DEFAULTS, ...settings.values, ...patch };
         if (patch.prose !== undefined) {
             if (typeof patch.prose?.groundedInlineText === 'string' && patch.prose.groundedInlineText.length > GROUNDED_INLINE_TEXT_MAX) {
@@ -6605,11 +6707,40 @@ export async function putSettings(accountRoot, body) {
             if (!check.ok) throw new StoreError(400, check.code, check.message);
             nextValues.decisionFallbacks = check.value;
         }
+        const prevWebSearch = normalizeWebSearchMode(prevValues.webSearch);
+        const nextWebSearch = normalizeWebSearchMode(nextValues.webSearch);
+        const prevChatroomEnabled = prevValues.chatroomEnabled === true;
+        const nextChatroomEnabled = nextValues.chatroomEnabled === true;
+        const prevChatroomStyle = typeof prevValues.chatroomStyle === 'string' && prevValues.chatroomStyle.trim()
+            ? prevValues.chatroomStyle.trim()
+            : DEFAULT_ROOM_STYLE;
+        const nextChatroomStyle = typeof nextValues.chatroomStyle === 'string' && nextValues.chatroomStyle.trim()
+            ? nextValues.chatroomStyle.trim()
+            : DEFAULT_ROOM_STYLE;
+        broadcast = {
+            root,
+            webSearchChanged: prevWebSearch !== nextWebSearch,
+            chatroomChanged: prevChatroomEnabled !== nextChatroomEnabled || prevChatroomStyle !== nextChatroomStyle,
+            enabled: nextChatroomEnabled,
+            style: nextChatroomStyle,
+            turnedOff: prevChatroomEnabled && !nextChatroomEnabled,
+        };
         return {
             ...settings,
             values: nextValues,
         };
     });
+    if (broadcast?.chatroomChanged) {
+        chatroom.onGlobalSettingsChange(broadcast.root, {
+            enabled: broadcast.enabled,
+            style: broadcast.style,
+            turnedOff: broadcast.turnedOff,
+        });
+    }
+    if (broadcast?.webSearchChanged) {
+        broadcastActiveViews(broadcast.root);
+    }
+    return saved;
 }
 
 function checkedUi(value) {
@@ -6775,7 +6906,7 @@ export async function deleteUiProfile(accountRoot, id) {
     return withLock(`${root}:bk-ui-profiles`, () => {
         readUiProfile(root, id);
         fs.rmSync(uiProfilePath(root, id), { force: true });
-        return { removed: true, id, profiles: uiProfileRows(root), settings: settingsView(readSettings(root)) };
+        return { removed: true, id, profiles: uiProfileRows(root), settings: settingsView(readSettings(root), root) };
     });
 }
 
@@ -6958,7 +7089,7 @@ export async function getArchive(accountRoot, id) {
             verification: verification.status,
             problems: verification.problems,
             save,
-            ...chatroom.summary(archiveDir(root, id)),
+            ...chatroom.summary(root, archiveDir(root, id), { readOnly: true }),
             ...(verification.verified ? { restart: restartOptionsFor(save) } : {}),
         };
     });

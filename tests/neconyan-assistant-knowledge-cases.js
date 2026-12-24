@@ -1243,6 +1243,7 @@ export const refreshedKnowledgeCases = [
     ['How do I make a custom Chatroom style in Boxes & Kitties?', 'bk.chatroom', 'kept with Save style'],
     ['How do I change or reset the platform prompts for the campaign Chatroom?', 'bk.chatroom', 'Reset all nine'],
     ['Can a Boxes & Kitties build start with the Chatroom on and extra characters?', 'bk.chatroom', 'up to 12 Extra characters'],
+    ['Are Boxes & Kitties Chatroom on/off and style global across stories?', 'bk.chatroom', 'global Boxes & Kitties settings across all active and new stories'],
     ['Does an exported Boxes & Kitties build include my custom Chatroom style?', 'bk.chatroom', 'leaves out custom styles and changed prompts'],
     ['Can I add levelling to my old Boxes & Kitties campaign?', 'bk.sheet-older-campaigns', 'Turn on levelling starts at level 1 with no marks'],
     ['Add traits, perks and weaknesses to an older campaign', 'bk.sheet-older-campaigns', 'they are no stronger'],
