@@ -34,7 +34,7 @@ describe('Litterbox rows', () => {
     test('every kind the server keeps has one filter button', async () => {
         const kinds = LITTERBOX_FILTERS.flatMap(([, , list]) => list);
         expect(new Set(kinds).size).toBe(kinds.length);
-        expect(kinds.sort()).toEqual(['agent', 'agent-group', 'background', 'character', 'chat', 'conversation-dm', 'conversation-group', 'group', 'group-chat', 'lorebook', 'persona', 'preset']);
+        expect(kinds.sort()).toEqual(['agent', 'agent-group', 'background', 'character', 'chat', 'conversation-dm', 'conversation-group', 'group', 'group-chat', 'lorebook', 'persona', 'preset', 'story']);
     });
 });
 

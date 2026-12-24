@@ -25,7 +25,7 @@ export const plainFile = filename => {
 };
 export const fileOf = (item, relative) => item.manifest.files.find(file => file.path === relative);
 export const filesOf = (item, ...roles) => item.manifest.files.filter(file => roles.includes(file.role));
-const sameLocator = (left, right) => left.group === right.group && left.chat === right.chat && left.avatar === right.avatar;
+const sameLocator = (left, right) => left.group === right.group && left.chat === right.chat && left.avatar === right.avatar && Boolean(left.standalone) === Boolean(right.standalone);
 
 const isStrictChild = (parent, target) => path.dirname(path.resolve(target)) === path.resolve(parent);
 

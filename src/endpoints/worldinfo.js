@@ -19,7 +19,7 @@ import { sanitizeHealthPrefs } from '../../public/scripts/neconyan-lorebook-heal
 import { parseSavedWorldInfo } from '../world-info-file.js';
 import { relinkNotebookLorebooksLocked } from '../notebooks/lorebook-links.js';
 import { notifyNotebookChanged } from '../notebooks/events.js';
-import { LITTERBOX_KIND_HOOKS } from '../litterbox/kinds.js';
+import { LITTERBOX_KIND_HOOKS, noteLorebookDeletedForStoriesLocked, relinkLitterboxStoriesLocked } from '../litterbox/kinds.js';
 import { disposalOf, moveToLitterboxLocked, sendLitterboxError } from '../litterbox/disposal.js';
 import { noteDeletedForGoodLocked } from '../litterbox/purge.js';
 import { isValidNaturalChooserRequest, requestNaturalChoice, resolveNaturalModel, updateNaturalDecisionKey } from '../generation/world-info-natural.js';
@@ -324,6 +324,7 @@ router.post('/delete', authoringRoute((request, response, lease) => {
                     item.manifest.linked.notebooks = notebooks.report;
                 },
             });
+            noteLorebookDeletedForStoriesLocked(lease, directories, name, litterbox.id);
         }
     } catch (error) {
         if (sendLitterboxError(response, error)) return response;
@@ -468,11 +469,14 @@ router.post('/rename', authoringRoute((request, response, lease) => {
         fsyncDirectorySync(path.dirname(oldPath));
         let undoMemory;
         let notebooks;
+        let undoStories;
         try {
             undoMemory = renameWorldMemory(request.user.directories, getWorldInfoName(oldName), canonicalName);
             notebooks = relinkNotebookLorebooksLocked(lease, { fromFilename: oldFilename, toFilename: newFilename });
             renameWorldInfoHistory(oldPath, newPath, lease);
+            undoStories = relinkLitterboxStoriesLocked(lease, request.user.directories, getWorldInfoName(oldName), canonicalName);
         } catch (error) {
+            undoStories?.();
             notebooks?.undo();
             undoMemory?.();
             fs.renameSync(newPath, oldPath);

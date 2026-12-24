@@ -6,6 +6,7 @@ const DAY = 24 * 60 * 60 * 1000;
 export const LITTERBOX_FILTERS = Object.freeze([
     ['characters', 'Characters', ['character']],
     ['chats', 'Chats', ['chat', 'group-chat']],
+    ['stories', 'Stories', ['story']],
     ['groups', 'Groups', ['group']],
     ['lorebooks', 'Lorebooks', ['lorebook']],
     ['presets', 'Presets', ['preset']],
@@ -17,7 +18,7 @@ export const LITTERBOX_FILTERS = Object.freeze([
 ]);
 
 const ICONS = Object.freeze({
-    character: 'fa-address-card', chat: 'fa-comment', 'group-chat': 'fa-comments', group: 'fa-users', lorebook: 'fa-book-atlas', preset: 'fa-sliders',
+    character: 'fa-address-card', chat: 'fa-comment', 'group-chat': 'fa-comments', story: 'fa-feather-pointed', group: 'fa-users', lorebook: 'fa-book-atlas', preset: 'fa-sliders',
     persona: 'fa-face-smile', background: 'fa-panorama', 'conversation-dm': 'fa-message', 'conversation-group': 'fa-message', agent: 'fa-robot',
     'agent-group': 'fa-box-open', unreadable: 'fa-triangle-exclamation',
 });
@@ -28,6 +29,7 @@ export function kindName(kind) {
         case 'character': return t`Character`;
         case 'chat': return t`Chat`;
         case 'group-chat': return t`Group chat`;
+        case 'story': return t`Blank story`;
         case 'group': return t`Group`;
         case 'lorebook': return t`Lorebook`;
         case 'preset': return t`Preset`;
@@ -105,6 +107,8 @@ export function reportLines(answer) {
             case 'already-in-library': return t`${label} was already in your library, so nothing changed.`;
             case 'agent-copy': return answer.kind === 'agent' ? t`Another ${label} is in your library, so this copy came back switched off.` : t`Another ${label} is in your library, and it was left as it is.`;
             case 'template-copy': return t`Your library also has a newer copy made from the same template.`;
+            case 'story-lorebook-in-litterbox': return t`The lorebook ${name} is still in the Litterbox. Restore it to link this story again.`;
+            case 'story-lorebook-missing': return t`The lorebook ${name} was deleted, so this story was restored without it.`;
             default: return '';
         }
     }).filter(Boolean);
@@ -152,11 +156,15 @@ function characterLoss(many, chats) {
     return chats > 1 ? t`It removes the character, ${chats} chats and its Time Machine versions.` : t`It removes the character, 1 chat and its Time Machine versions.`;
 }
 
-function removesText(kind, many, chats) {
+function removesText(kind, many, chats, memories = null) {
     switch (kind) {
         case 'character': return characterLoss(many, chats);
         case 'group': return many ? t`It removes the groups and their chats. The characters in them are kept.` : t`It removes the group and its chats. The characters in it are kept.`;
         case 'chat': case 'group-chat': return many ? t`It removes every message in them.` : t`It removes every message in it.`;
+        case 'story':
+            if (memories === false) return t`It removes every passage, its outline, cast and ideas.`;
+            if (memories === true) return t`It removes every passage, its outline, cast, ideas and its memories.`;
+            return t`It removes every passage, its outline, cast, ideas and any memories it has.`;
         case 'lorebook': return t`It removes the lorebook, its entries and its Time Machine versions.`;
         case 'preset': return many ? t`It removes the presets and their Time Machine versions.` : t`It removes the preset and its Time Machine versions.`;
         case 'persona': return t`It removes the persona's image, description and settings.`;
@@ -170,7 +178,7 @@ function removesText(kind, many, chats) {
 }
 
 /** The words for deleting something for good: the question, what goes, where copies may remain, and what to say afterwards. */
-export function lossOf({ kind, label = '', count = 1, chats = 0, title = '', done = '' }) {
+export function lossOf({ kind, label = '', count = 1, chats = 0, memories = null, title = '', done = '' }) {
     const many = count > 1;
     const [manyTitle, manyDone] = many ? MANY[kind](count) : [];
     const name = label ? itemName({ kind, label }) : '';
@@ -180,5 +188,5 @@ export function lossOf({ kind, label = '', count = 1, chats = 0, title = '', don
     let copies = '';
     if (['group', 'chat', 'group-chat'].includes(kind) || (kind === 'character' && chats)) copies = 'chats';
     if (kind.startsWith('conversation-')) copies = 'settings';
-    return { title: title || question, removes: removesText(kind, many, chats), copies, done: done || (manyDone ?? (name ? t`${name} deleted for good.` : t`Deleted for good.`)), count };
+    return { title: title || question, removes: removesText(kind, many, chats, memories), copies, done: done || (manyDone ?? (name ? t`${name} deleted for good.` : t`Deleted for good.`)), count };
 }
