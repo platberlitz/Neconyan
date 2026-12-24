@@ -161,6 +161,13 @@ describe('Kamige setup words', () => {
         expect(rolls).toMatch(/no rerolls/);
     });
 
+    it('says once that saving is free, and once that endings go to the Album', () => {
+        const { saves, ending, notes } = createKamigeSetup([{ id: 'kneading-you', focus: 'romance' }]);
+        const said = [saves, ending, ...notes.map(textOf)].join(' ');
+        expect(said.match(/save and load freely/g)).toHaveLength(1);
+        expect(said.match(/Album/g)).toHaveLength(1);
+    });
+
     it('says what a build warns of before it begins, and whether it has bonds', () => {
         const setup = createKamigeSetup([{ id: 'kneading-you', focus: 'romance' }]);
         const said = () => setup.notes.filter(node => !node.hidden).map(textOf).join(' ');
