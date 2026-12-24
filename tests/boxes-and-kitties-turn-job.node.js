@@ -9,6 +9,7 @@ import {
     beginCampaign,
     choose,
     getCampaign,
+    reroll,
     resume,
     skipNarration,
     subscribe,
@@ -587,4 +588,172 @@ test('a two-piece story that keeps one model piece reports the failed piece and 
     const clean = await narrateJobEvents({ loaded, events: template, binding: model.binding, generate: model.generate, storyCalls: 'pieces', game, at: game.at });
     assert.equal(clean.events[0].data.verify.partial, undefined);
     assert.equal(templateNotice(clean.events), null, 'a fully model-written story carries no notice');
+});
+
+function pendingReroll(seedText = 'reroll-wiring') {
+    const { game, state } = newGame({ seedText, tier: 'alley-cat' });
+    const offered0 = state.choices.offered;
+    const spent = tm.reroll(state, game, { seq: state.seq });
+    assert.deepEqual(spent.events.map(item => item.type), ['choices.reroll-spent']);
+    const rerolling = commitGame(state, spent.events, game);
+    const template = tm.rerollJob(rerolling, game).events;
+    const loaded = {
+        campaign: { id: game.campaignId, frozen: {} },
+        world: game.world,
+        state: rerolling,
+        persona: { name: 'Kris', role: 'Harbour scout', pronouns: 'he/him', description: 'Sharp eyes and steady nerves on wet stone.' },
+    };
+    return { game, offered0, rerolling, template, loaded };
+}
+
+function freshChoiceLinesFor(burnedIntents) {
+    const burned = new Set(burnedIntents ?? []);
+    const candidates = [
+        ['tinker', 'standard', 'medium', 'time', 'progress', 'Inspect the brass sluice valve beside the harbour steps'],
+        ['lore', 'difficult', 'high', 'exposure', 'progress', 'Trace the tide-warden marks etched beneath the quay arch'],
+        ['athletics', 'standard', 'medium', 'harm', 'progress', 'Vault across the slick mooring beams toward the bellhouse'],
+        ['stealth', 'difficult', 'high', 'exposure', 'progress', 'Slip beneath the timber pilings while the lanterns swing away'],
+        ['notice', 'easy', 'low', 'time', 'info', 'Watch the harbour mist for ripples near the sunken bell'],
+        ['grit', 'standard', 'medium', 'harm', 'resource', 'Haul the waterlogged coil of rope free from the bollards'],
+        ['tinker', 'easy', 'low', 'time', 'info', 'Test the rusted latch on the harbour tally box'],
+        ['lore', 'easy', 'low', 'time', 'info', 'Compare the painted dock markers against the salt line'],
+        ['athletics', 'easy', 'low', 'time', 'resource', 'Retrieve a dry lantern wick tucked under the boat shed'],
+        ['notice', 'standard', 'medium', 'exposure', 'info', 'Track the wet bootprints leading past the winch house'],
+        ['stealth', 'easy', 'low', 'time', 'info', 'Listen from the shadow of the canvas tarpaulin by the pier'],
+    ];
+    const picked = [];
+    const usedSkills = new Set();
+    for (const row of candidates) {
+        const key = `${row[0]}|${row[4]}`;
+        if (burned.has(key) || usedSkills.has(row[0])) continue;
+        usedSkills.add(row[0]);
+        picked.push(row);
+        if (picked.length === 4) break;
+    }
+    return picked.map((row, idx) => `${idx + 1} | ${row.join(' | ')}`).join('\n');
+}
+
+test('exploration reroll job invokes the choices model with rejected options, seals model cards, and avoids spurious scene diffs', async () => {
+    const { game, offered0, rerolling, template, loaded } = pendingReroll('reroll-model-ok');
+    // Attach talks/leads/encounter on the code-made reroll offer to verify they are preserved intact.
+    const templateWithExtras = [{
+        ...template[0],
+        data: {
+            ...template[0].data,
+            talks: [{ id: 'talk-ada', npcId: 'ada', label: 'Talk to Ada Marsh' }],
+            leads: [{ id: 'lead-bell', title: 'Sunken bell' }],
+            encounter: { id: 'enc-fog', title: 'Harbour fog' },
+        },
+    }];
+    const burnedIntents = rerolling.choices.burned.flatMap(entry => entry.intents);
+    const freshLines = freshChoiceLinesFor(burnedIntents);
+    const calls = [];
+    const generate = async request => {
+        calls.push(request);
+        return { text: freshLines, model: 'mock' };
+    };
+    const binding = { kind: 'profile', profileId: 'mock', fingerprint: 'f' };
+    const out = await narrateJobEvents({ loaded, events: templateWithExtras, binding, generate, game, at: game.at });
+    assert.deepEqual(calls.map(call => call.stepNamespace), [`bk:${game.campaignId}:offer-${rerolling.turn}-1:choices`]);
+    const promptText = calls[0].messages.map(m => m.content).join('\n');
+    assert.match(promptText, /already turned these down this turn/i);
+    assert.match(promptText, /just rerolled past these options on this turn/i);
+    for (const oldChoice of offered0) {
+        assert.ok(promptText.includes(oldChoice.text), `reroll prompt includes rejected choice "${oldChoice.text}"`);
+    }
+    assert.deepEqual(out.events.map(item => item.type), ['choices.offered'], 'reroll emits no spurious scene.updated diff');
+    const offered = out.events[0].data;
+    assert.equal(offered.source, 'model');
+    assert.equal(offered.set, 1);
+    assert.ok(offered.choices.every(choice => choice.source === 'model'));
+    assert.deepEqual(offered.talks, templateWithExtras[0].data.talks, 'preserves talks');
+    assert.deepEqual(offered.leads, templateWithExtras[0].data.leads, 'preserves leads');
+    assert.deepEqual(offered.encounter, templateWithExtras[0].data.encounter, 'preserves encounter');
+    const after = commitGame(rerolling, out.events, game);
+    assert.equal(after.phase, 'awaiting-choice');
+    assert.equal(after.choices.source, 'model');
+    assert.equal(after.choices.set, 1);
+});
+
+test('reroll falls back cleanly to burned-intent-respecting template choices when offline or when model output fails', async () => {
+    const { game, template, loaded } = pendingReroll('reroll-fallback');
+    const offline = await narrateJobEvents({ loaded, events: template, game, at: game.at });
+    assert.deepEqual(offline.events, template);
+    assert.equal(offline.events[0].data.source, 'template');
+
+    const broken = wiringModel({ broken: ['choices'] });
+    const failed = await narrateJobEvents({ loaded, events: template, binding: broken.binding, generate: broken.generate, game, at: game.at });
+    assert.ok(broken.calls.some(call => call.stepNamespace.endsWith(':choices:repair')), 'tries repair once before falling back');
+    assert.deepEqual(failed.events, template, 'keeps the burned-intent-respecting fallback set byte for byte');
+    assert.equal(templateNotice(failed.events), null);
+});
+
+test('battle, dialogue and finale reroll offers stay code-made without calling the choices model', async () => {
+    const { game, template, loaded } = pendingReroll('reroll-excluded');
+    for (const patch of [
+        { finale: true },
+        { source: 'battle', battleDeck: { set: 1, situationalBurned: [] } },
+        { source: 'dialogue' },
+    ]) {
+        const events = [{ ...template[0], data: { ...template[0].data, ...patch } }];
+        const model = wiringModel();
+        const out = await narrateJobEvents({ loaded, events, binding: model.binding, generate: model.generate, game, at: game.at });
+        assert.equal(model.calls.length, 0);
+        assert.deepEqual(out.events, events);
+    }
+});
+
+test('service reroll runs the choices model end-to-end, falls back cleanly when offline, and never traps on timeout', async t => {
+    const accountRoot = account(t);
+    const id = await begin(accountRoot, 'short');
+    const initial = await getCampaign(accountRoot, id);
+    const initialOffered = initial.state.choices.offered;
+    const burnedIntents = initialOffered.map(choice => `${choice.skill}|${[...choice.reward].sort().join('+')}`);
+    const freshLines = freshChoiceLinesFor(burnedIntents);
+    const calls = [];
+    testing.setNarrator({
+        binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+        generate: async request => {
+            calls.push(request);
+            if (stepOf(request) === 'choices') return { text: freshLines, model: 'mock' };
+            return { text: reply(request), model: 'mock' };
+        },
+        orchestration: 'swift',
+    });
+    const res = await reroll(accountRoot, id, { seq: initial.state.seq });
+    assert.equal(res.status, 202);
+    await testing.idle();
+    const after = await getCampaign(accountRoot, id);
+    assert.equal(after.state.phase, 'awaiting-choice');
+    assert.equal(after.state.choices.set, 1);
+    assert.equal(after.state.choices.source, 'model');
+    assert.ok(after.state.choices.offered.some(choice => choice.source === 'model'));
+    assert.ok(calls.some(call => call.stepNamespace === `bk:${id}:offer-${initial.state.turn}-1:choices`));
+    const choicePrompt = calls.find(call => call.stepNamespace.endsWith(':choices')).messages.map(m => m.content).join('\n');
+    for (const oldChoice of initialOffered) {
+        assert.ok(choicePrompt.includes(oldChoice.text));
+    }
+
+    // Play one turn so reroll resets, then test AbortError/timeout fallback on the next reroll.
+    await choose(accountRoot, id, { seq: after.state.seq, choiceId: after.state.choices.offered[0].id });
+    await testing.idle();
+    const turn2 = await getCampaign(accountRoot, id);
+    assert.equal(turn2.state.phase, 'awaiting-choice');
+    testing.setNarrator({
+        binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+        generate: async () => {
+            const err = new Error('Timed out waiting for choices');
+            err.name = 'AbortError';
+            throw err;
+        },
+        orchestration: 'swift',
+    });
+    const timedOutRes = await reroll(accountRoot, id, { seq: turn2.state.seq });
+    assert.equal(timedOutRes.status, 202);
+    await testing.idle();
+    const recovered = await getCampaign(accountRoot, id);
+    assert.equal(recovered.state.phase, 'awaiting-choice', 'reroll timeout falls back cleanly instead of pausing in paused-error');
+    assert.equal(recovered.state.choices.set, 1);
+    assert.equal(recovered.state.choices.source, 'template');
+    assert.equal(recovered.storyteller?.notice, null, 'reroll fallback does not post a Storyteller error banner');
 });

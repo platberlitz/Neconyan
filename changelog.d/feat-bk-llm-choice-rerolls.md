@@ -1,0 +1,1 @@
+In **Boxes & Kitties**, **Reroll choices** now asks your AI model to write a fresh set of scene-specific choices that steer clear of the ones you just passed over, instead of dealing built-in template choices, while still falling back cleanly if you are offline or the model fails.

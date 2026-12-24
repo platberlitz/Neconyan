@@ -958,9 +958,9 @@ async function offerChoices(jobContext, options, state, data) {
     return { ...data, choices: diff.choices, source: diff.source };
 }
 
-// An ordinary set: not a battle deck and not the finale, which stay code-made.
+// An ordinary set: not a battle deck, dialogue offer or the finale, which stay code-made.
 function modelOffer(data) {
-    return Boolean(data) && !data.finale && data.source !== 'battle' && !data.battleDeck;
+    return Boolean(data) && !data.finale && data.source !== 'battle' && data.source !== 'dialogue' && !data.battleDeck;
 }
 
 function offersFollow(events, index) {
@@ -1243,8 +1243,9 @@ export async function narrateJobEvents(options) {
             // A code-made move decides place, title and cast; the report adds mood, time and faces.
             next = { ...item, data: { ...item.data, scene: mergeSoftIntoScene(item.data.scene ?? {}, pending.soft, state) } };
             pending.soft = null;
-        } else if (item.type === 'choices.offered' && pending) {
-            const patch = pending.soft ? softScenePatch(pending.soft, state, loaded.world) : null;
+        } else if (item.type === 'choices.offered') {
+            const hadTurn = Boolean(pending);
+            const patch = pending?.soft ? softScenePatch(pending.soft, state, loaded.world) : null;
             if (patch) {
                 const scene = event('scene.updated', item.turn, { scene: patch, source: 'model' });
                 out.push(scene);
@@ -1259,10 +1260,10 @@ export async function narrateJobEvents(options) {
             if (settings.game && modelOffer(item.data)) {
                 next = {
                     ...item,
-                    data: pending.prefetchedOffer ?? await offerChoices(jobContext, settings, state, clone(item.data)),
+                    data: pending?.prefetchedOffer ?? await offerChoices(jobContext, settings, state, clone(item.data)),
                 };
             }
-            if (settings.game && state.adventure && !next.data.finale && state.mode !== 'battle') {
+            if (hadTurn && settings.game && state.adventure && !next.data.finale && state.mode !== 'battle') {
                 const leads = leadCards(state, { ...settings.game, at }, next.data.set ?? 0);
                 // The model's scene may change who is present, so the Talk row is made again too.
                 const talks = talkCards(state, { ...settings.game, at }, next.data.set ?? 0);

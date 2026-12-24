@@ -223,6 +223,68 @@ function resolveNpc(choice, state, world) {
     return needsNpc(choice) && present.length === 1 ? present[0] : undefined;
 }
 
+const MAX_REJECTED_TEXTS = 12;
+const RECENT_BEAT_MAX_CHARS = 500;
+
+function cleanRejectedText(value) {
+    return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, CHOICE_TEXT_MAX);
+}
+
+/**
+ * Concise, deduplicated list of choice texts the player already rerolled past
+ * on the current turn, bounded so reroll prompts stay compact.
+ */
+function rejectedChoiceTexts(state, seal) {
+    const out = [];
+    const seen = new Set();
+    const push = text => {
+        const clean = cleanRejectedText(text);
+        if (!clean) return;
+        const key = clean.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        out.push(clean);
+    };
+    const burnedBySet = new Map();
+    for (const entry of state?.choices?.burned ?? []) {
+        if (Array.isArray(entry?.ids) && entry.ids.length) {
+            burnedBySet.set(entry.set, new Set(entry.ids));
+        }
+    }
+    const burnedSets = (state?.turnSets ?? []).filter(entry => entry?.burned);
+    for (const entry of burnedSets) {
+        const ids = burnedBySet.get(entry.set) ?? null;
+        for (const choice of entry.choices ?? []) {
+            if (ids ? !ids.has(choice?.id) : choice?.kind === 'lead') continue;
+            push(choice?.text);
+        }
+    }
+    if (!out.length && (state?.phase === 'rerolling' || (Number(seal?.set) > 0 && (state?.choices?.burned?.length ?? 0) > 0))) {
+        for (const choice of state?.choices?.offered ?? []) {
+            push(choice?.text);
+        }
+    }
+    return out.slice(-MAX_REJECTED_TEXTS);
+}
+
+function recentBeatLine(ctx) {
+    const recent = ctx?.history?.recent;
+    let beat = '';
+    if (Array.isArray(recent) && recent.length) {
+        const last = recent[recent.length - 1];
+        beat = typeof last === 'string' ? last : String(last?.text ?? '');
+    } else {
+        const state = ctx?.offer?.state;
+        const lastTurn = state?.turns?.[state.turns.length - 1];
+        if (lastTurn?.narration) beat = String(lastTurn.narration);
+        else if (state?.opening?.text) beat = String(state.opening.text);
+    }
+    const clean = beat.replace(/\s+/g, ' ').trim();
+    if (!clean) return '';
+    const snippet = clean.length > RECENT_BEAT_MAX_CHARS ? `${clean.slice(0, RECENT_BEAT_MAX_CHARS - 3).trimEnd()}...` : clean;
+    return `Most recent moment in the story (offer choices that follow directly from it): ${snippet}`;
+}
+
 /**
  * Turns parsed choices into proposals the Rules Core accepts: closed fields,
  * a present NPC where one is needed, never a burned intent, never a duplicate.
@@ -231,6 +293,7 @@ function resolveNpc(choice, state, world) {
 export function acceptModelChoices(parsed, offer) {
     const { state, world, seal } = offer;
     const burned = seal.burnedIntents ?? new Set();
+    const rejected = new Set(rejectedChoiceTexts(state, seal).map(text => text.toLowerCase()));
     const rules = { state, world, tierId: seal.tierId, assistAvailable: false, fateAllowed: true };
     const proposals = [];
     const errors = [];
@@ -255,11 +318,11 @@ export function acceptModelChoices(parsed, offer) {
             errors.push(...problems.map(code => `choice:${code}`));
             continue;
         }
-        if (burned.has(intentKey(proposal))) {
+        const text = proposal.text.toLowerCase();
+        if (burned.has(intentKey(proposal)) || rejected.has(text)) {
             errors.push('choice:burned');
             continue;
         }
-        const text = proposal.text.toLowerCase();
         if (shapes.has(shapeKey(proposal)) || texts.has(text)) {
             errors.push('choice:duplicate');
             continue;
@@ -343,14 +406,22 @@ function fateLine(seal) {
     return `The skill ${FATE_SKILL} is pure luck; at most ${most === 1 ? 'one choice uses' : `${most} choices use`} it.`;
 }
 
-function burnedLine(seal) {
+function burnedLine(seal, state) {
+    const lines = [];
     const intents = [...(seal.burnedIntents ?? [])];
-    if (!intents.length) return '';
-    const words = intents.map(key => {
-        const [skill, rewards] = key.split('|');
-        return `${skill} for ${String(rewards).split('+').join(' and ')}`;
-    });
-    return `The player already turned these down this turn; offer something else: ${words.join('; ')}.`;
+    if (intents.length) {
+        const words = intents.map(key => {
+            const [skill, rewards] = key.split('|');
+            return `${skill} for ${String(rewards).split('+').join(' and ')}`;
+        });
+        lines.push(`The player already turned these down this turn; offer something else: ${words.join('; ')}.`);
+    }
+    const rejected = rejectedChoiceTexts(state, seal);
+    if (rejected.length) {
+        const quoted = rejected.map(text => `"${text.replace(/"/g, '\'')}"`).join('; ');
+        lines.push(`The player just rerolled past these options on this turn; write genuinely fresh alternatives and do not repeat or paraphrase them: ${quoted}.`);
+    }
+    return lines.join('\n');
 }
 
 function specialityTask(state) {
@@ -361,7 +432,9 @@ function specialityTask(state) {
 function task(ctx) {
     const offer = ctx.offer ?? {};
     const state = offer.state ?? {};
+    const seal = offer.seal ?? {};
     const later = (state.act ?? 1) > 1;
+    const isReroll = Number(seal.set) > 0 || state.phase === 'rerolling' || (state.turnSets ?? []).some(entry => entry?.burned);
     const wording = ctx.campaign?.voice?.choiceWording === 'flavourful'
         ? 'Give each text a little colour from the world.'
         : 'Keep each text plain and clear.';
@@ -369,7 +442,7 @@ function task(ctx) {
         `Offer the player character their next ${CHOICE_SET_TARGET} choices, one per line, in exactly this shape:`,
         '1 | skill | band | risk | stakes | reward | what the character does',
         `Skills: ${Object.keys(SKILLS).join(', ')}.`,
-        fateLine(offer.seal ?? {}),
+        fateLine(seal),
         `Bands (how hard): ${Object.keys(BANDS).join(', ')}.`,
         `Risks (how bad a failure is): ${RISKS.join(', ')}.`,
         `Stakes (what a failure costs; one or two, comma separated): ${STAKES.filter(stake => stake !== 'gear').join(', ')}.`,
@@ -380,7 +453,8 @@ function task(ctx) {
         specialityTask(state),
         `Each text is one sentence of 12 to ${CHOICE_TEXT_MAX} characters saying what the character does next, with no numbers and no brackets.`,
         wording,
-        burnedLine(offer.seal ?? {}),
+        isReroll ? recentBeatLine(ctx) : '',
+        burnedLine(seal, state),
         'Write the lines and nothing else.',
     ].filter(Boolean).join('\n');
 }
@@ -434,6 +508,7 @@ const choicesModule = Object.freeze({
             list.some(code => /stakes|reward/.test(code)) ? `Stakes come from: ${STAKES.filter(stake => stake !== 'gear').join(', ')}. Rewards come from: ${REWARDS.join(', ')}.` : '',
             list.includes('choice:npc') ? 'Use relationship or ally only with someone listed as Present, and end that line with | their speaker id.' : '',
             list.includes('choice:text_length') || list.includes('line:text') ? `Each text is one plain sentence of 12 to ${CHOICE_TEXT_MAX} characters.` : '',
+            list.includes('choice:burned') ? 'Do not repeat any skill-and-reward pairing or wording the player already rerolled past this turn.' : '',
             list.includes('set-invalid') ? 'Include one progress choice, three different skills, two bands and one low or medium risk.' : '',
         ].filter(Boolean).join('\n');
     },
