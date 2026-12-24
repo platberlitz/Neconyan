@@ -418,6 +418,7 @@
 - PR #1341 (2026-12-23) `fix(shell): stop stale character drawer frame from reopening it`
 - PR #1342 (2026-12-24) `feat(meownuscript): remember blank stories with Mewmory`
 - PR #1343 (2026-12-24) `fix(boxes-and-kitties): generate choice rerolls with the model`
+- PR #1345 (2026-12-24) `docs(agents): require pr-screenshots hosting and merge commits`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
