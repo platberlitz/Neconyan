@@ -50,10 +50,9 @@ export function createReader({ host, root, logButton = null, tools = null }) {
         setPrefs({ speed: SPEEDS[(at + 1) % SPEEDS.length].id });
     } });
     const skip = button('Skip', { iconName: 'fa-forward-fast', className: 'bk-reader-btn bk-reader-skip', onclick: () => (skipping ? stopSkip() : startSkip()) });
-    skip.hidden = true;
     const speedText = h('span', { class: 'bk-reader-speed' });
     speed.replaceChildren(...[speed.querySelector('i'), speedText].filter(Boolean));
-    const element = h('div', { class: 'bk-reader', role: 'group', 'aria-label': 'Reading' }, [logButton, auto, speed, skip].filter(Boolean));
+    const element = h('div', { class: 'bk-reader', role: 'group', 'aria-label': 'Reading' }, [logButton, auto, speed].filter(Boolean));
 
     const isSpeaking = () => Boolean(root.querySelector('[data-bk-voice-state="speaking"], [data-bk-voice-state="loading"]'));
     // The app keeps closed dialogs in the page: only one that shows holds Auto.
@@ -181,7 +180,8 @@ export function createReader({ host, root, logButton = null, tools = null }) {
     function drawSkip(target) {
         const hidden = !skipping && !pageRead(target) && !sceneRead();
         if (hidden && doc.activeElement === skip) auto.focus({ preventScroll: true });
-        skip.hidden = hidden;
+        if (hidden) skip.remove();
+        else if (!skip.parentNode) element.append(skip);
         skip.setAttribute('aria-pressed', String(skipping));
     }
 

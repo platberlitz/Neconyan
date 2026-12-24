@@ -230,14 +230,15 @@ describe('Kamige reader row', () => {
             api: { call: async (...args) => { sent.push(args); return { seq: 5, state: { seq: 5, turns: [{ lines: [{ text: 'In short.' }] }] } }; } },
         };
         const reading = page({ tools });
-        return { ...reading, tools, said, sent, skip: reading.reader.element.querySelector('.bk-reader-skip') };
+        return { ...reading, tools, said, sent, get skip() { return reading.reader.element.querySelector('.bk-reader-skip'); } };
     };
 
     it('offers Skip over a line read before, and never over a new or unmarked one', () => {
         const offered = (lines, marks) => {
-            const { reader, skip } = skippable(lines, marks);
+            const reading = skippable(lines, marks);
+            const { reader } = reading;
             reader.sync();
-            return !skip.hidden;
+            return Boolean(reading.skip);
         };
         expect(offered([LINE], [true])).toBe(true);
         expect(offered([`*${LINE}* And more after it.`], [true])).toBe(true);
@@ -259,7 +260,7 @@ describe('Kamige reader row', () => {
         reading.slide.replaceChildren(h('div', { class: 'bk-bubble-text' }, ['A new line.']));
         reading.reader.sync();
         expect(reading.said).toEqual(['Stopped at a new line.']);
-        expect(reading.skip.hidden).toBe(true);
+        expect(reading.skip).toBeNull();
         expect(reading.waits()).toEqual([]);
     });
 
@@ -282,7 +283,7 @@ describe('Kamige reader row', () => {
     it('asks the server for a scene written as you play that was read before', async () => {
         const reading = skippable(['Written afresh.'], [false], true);
         reading.reader.sync();
-        expect(reading.skip.hidden).toBe(false);
+        expect(reading.skip).not.toBeNull();
         reading.skip.click();
         await Promise.resolve();
         await Promise.resolve();
@@ -291,6 +292,6 @@ describe('Kamige reader row', () => {
         expect(reading.tools.now.state.seq).toBe(5);
         expect(reading.said).toEqual(['Stopped at a choice.']);
         reading.reader.sync();
-        expect(reading.skip.hidden).toBe(true);
+        expect(reading.skip).toBeNull();
     });
 });
