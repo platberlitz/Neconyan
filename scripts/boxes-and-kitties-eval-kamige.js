@@ -145,7 +145,7 @@ async function judged(live, build, part, name) {
         asked += mine.length;
         const answer = await ask(live, kamigeCheckModule, { questions: mine }, `${name}-check-${at + 1}`);
         if (answer.ok) faults.push(...answer.value.findings);
-        else faults.push({ part, issue: `no answer: ${answer.errors}` });
+        else for (const question of mine) faults.push({ part, ...(question.at ? { at: question.at } : {}), issue: `no answer: ${answer.errors}` });
     }
     return { asked, faults };
 }
@@ -261,9 +261,10 @@ export const CASES = {
         const { build } = JSON.parse(fs.readFileSync(from, 'utf8'));
         const { faults } = await judged(live, build, 'script', 'script');
         const scenes = build.parts.scenes.value.scenes;
-        const strangers = scene => (build.parts.script.value.scenes[scene.id]?.lines ?? [])
+        const linesOf = entry => [...(entry?.lines ?? []), ...(entry?.closing ?? []), ...Object.values(entry?.after ?? {}).flat()];
+        const strangers = scene => linesOf(build.parts.script.value.scenes[scene.id])
             .filter(line => line.speaker && !scene.present.includes(line.speaker)).map(line => `${line.speaker} is not there`);
-        const about = scene => faults.filter(fault => fault.issue.startsWith(`${scene.title}: `) || fault.issue.startsWith('no answer')).map(fault => fault.issue);
+        const about = scene => faults.filter(fault => fault.at === scene.id || (!fault.at && (fault.issue.startsWith(`${scene.title}: `) || fault.issue.startsWith('no answer')))).map(fault => fault.issue);
         return scenes.map(scene => {
             const wrong = [...build.parts.script.value.scenes[scene.id]?.lines?.length ? [] : ['no script'], ...strangers(scene), ...about(scene)];
             return { name: scene.id, passed: !wrong.length, faults: wrong };

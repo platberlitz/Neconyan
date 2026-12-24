@@ -630,10 +630,39 @@ describe('Checking a kamige', () => {
         const { testimonies } = build.parts.testimonies.value;
         assert.equal(count('Can both be true?'), testimonies.flatMap(hearing => hearing.contradictions).length);
         assert.equal(count('Read only this clue and this person.'), Object.values(build.parts.bonds.value.people).flatMap(sheet => Object.values(sheet.clues ?? {}).filter(Boolean)).length);
-        assert.equal(count('Does this scene say anything the facts so far do not allow'), build.parts.scenes.value.scenes.length);
+        assert.equal(count('Check this scene part by part'), build.parts.scenes.value.scenes.length);
         const contradiction = requests.find(request => JSON.stringify(request.messages).includes('Can both be true?'));
         assert.match(JSON.stringify(contradiction.messages), /when they cannot both be true, nothing is wrong and the answer is no/);
         assert.ok(!JSON.stringify(contradiction.messages).includes(testimonies[0].statements[1].text), 'only the one statement is shown');
+    });
+
+    it('checks narration presence, witness identity, per-branch knowledge and identifies scenes by id', async t => {
+        const { server, id } = await written(t, { focus: 'both', script: 'ahead' });
+        const build = await readBuild(server, id);
+        const scenesValue = structuredClone(build.parts.scenes.value);
+        const hearingScene = scenesValue.scenes.find(scene => scene.testimony);
+        const otherScene = scenesValue.scenes.find(scene => scene.id !== hearingScene.id);
+        otherScene.title = hearingScene.title;
+        const saved = await call(server, 'PUT', `/builds/${id}`, { revision: build.revision, parts: { scenes: { value: scenesValue } } });
+        assert.equal(saved.status, 200, JSON.stringify(saved.data));
+        const { done, requests } = await check(server, id, (key, _text, request) => {
+            const raw = request.messages.map(msg => msg.content).join('\n');
+            const match = raw.match(new RegExp(`<data[^>]*key="${key}"[^>]*>([\\s\\S]*?)</data>`));
+            if (match?.[1]?.includes(`"sceneId":"${hearingScene.id}"`)) {
+                return { answer: 'yes', why: 'An absent person speaks in narration.', suggestion: 'Remove the absent person.' };
+            }
+            return no;
+        });
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+        const sceneReq = requests.find(req => req.messages.some(msg => String(msg.content).includes(`"sceneId":"${hearingScene.id}"`)));
+        assert.ok(sceneReq, 'a check request was sent for the hearing scene');
+        const raw = sceneReq.messages.map(msg => msg.content).join('\n');
+        assert.match(raw, /peopleAbsent/, 'absent cast members are listed explicitly');
+        assert.match(raw, /witness/, 'the testimony witness is named explicitly');
+        assert.match(raw, /"part":"opening"/, 'opening lines are checked as their own part');
+        const scriptFindings = done.result.findings.filter(finding => finding.part === 'script');
+        assert.equal(scriptFindings.length, 1);
+        assert.equal(scriptFindings[0].at, hearingScene.id, 'scene findings carry the scene id, not just the title');
     });
 
     it('puts a yes on its part, with a change ready to ask for', async t => {

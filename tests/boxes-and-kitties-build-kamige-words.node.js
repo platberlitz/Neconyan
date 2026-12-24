@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { draftFrame } from '../src/boxes-and-kitties/builder/kamige-draft.js';
-import { factsBy } from '../src/boxes-and-kitties/builder/kamige-facts.js';
+import { factsBy, sceneKnowledge } from '../src/boxes-and-kitties/builder/kamige-facts.js';
 import { emptyPartValue, newBuild } from '../src/boxes-and-kitties/builder/model.js';
 import { kamigeModule, kamigeSpec, kamigeSteps, mergeKamigeStep, slotsFor, wordless } from '../src/boxes-and-kitties/modules/build-kamige.js';
 import { AT, ID } from './boxes-and-kitties-build-fixture.js';
@@ -123,6 +123,43 @@ describe('The words of a kamige', () => {
         assert.equal(prompt.includes(`Still a secret in ${first.id}`), later.length > 0);
         const secrets = prompt.split('\n').filter(line => line.startsWith('Still a secret')).flatMap(line => line.split(': ').slice(1).join(': ').split(' / '));
         assert.deepEqual(secrets, later);
+    });
+
+    it('separates in-scene and conditional reveals per branch for scene checks', () => {
+        const build = drafted('short', { focus: 'both', script: 'ahead' });
+        const { scenes } = build.parts.scenes.value;
+        const facts = build.parts.facts.value;
+        const [f1, f2, f3] = facts;
+        const [s1, s2] = scenes;
+        s1.required = ['req-talk'];
+        s1.decisions = [{
+            id: 'pick-1',
+            prompt: 'Which side?',
+            options: [
+                { id: 'opt-a', label: 'A', effects: [{ type: 'fact.reveal', id: f2.id }] },
+                { id: 'opt-b', label: 'B', effects: [] },
+            ],
+        }];
+        build.parts.talks.value[s1.id] = [
+            { id: 'req-talk', npc: s1.present[0], kind: 'ask', label: 'Ask', gist: 'Tell', effects: [{ type: 'fact.reveal', id: f1.id }] },
+            { id: 'opt-talk', npc: s1.present[0], kind: 'ask', label: 'Side', gist: 'Side', effects: [{ type: 'fact.reveal', id: f3.id }] },
+        ];
+        const info = sceneKnowledge(build);
+        const one = info(s1);
+        assert.ok(one.opening.hidden.includes(f1.text), 'required talk reveal is still hidden during opening lines');
+        assert.ok(one.opening.hidden.includes(f2.text), 'decision option reveal is still hidden during opening lines');
+        assert.ok(one.branch('line:req-talk').revealedHere.includes(f1.text), 'required talk branch may reveal its own fact');
+        assert.ok(one.branch('line:req-talk').hidden.includes(f2.text), 'other branches stay hidden inside req-talk');
+        assert.ok(one.branch('pick-1:opt-a').revealedHere.includes(f2.text), 'chosen option reveals its own fact');
+        assert.ok(one.branch('pick-1:opt-b').hidden.includes(f2.text), 'sibling option keeps opt-a reveal hidden');
+        assert.ok(one.closing.known.includes(f1.text), 'unconditional required talk is known by closing');
+        assert.ok(one.closing.conditional.includes(f2.text), 'single-option reveal is conditional by closing');
+        assert.ok(one.closing.conditional.includes(f3.text), 'optional talk reveal is conditional by closing');
+
+        const two = info(s2);
+        assert.ok(two.beforeKnown.includes(f1.text), 'prior unconditional reveal is known before the next scene');
+        assert.ok(!two.beforeKnown.includes(f2.text) && two.beforeConditional.includes(f2.text), 'prior single-option reveal stays conditional in the next scene');
+        assert.ok(!two.beforeKnown.includes(f3.text) && two.beforeConditional.includes(f3.text), 'prior optional talk stays conditional in the next scene');
     });
 
     it('refuse a reply that leaves a blank, says too much or picks what is not in the list', () => {

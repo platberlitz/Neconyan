@@ -5,9 +5,9 @@
 // ahead. Nothing here writes a part: a 'yes' becomes a finding on its part.
 
 import { compileBuild } from '../builder/compile.js';
-import { factsBy, factsOf } from '../builder/kamige-facts.js';
+import { factsOf, sceneKnowledge } from '../builder/kamige-facts.js';
 import { bondsClash } from '../builder/kamige-meters.js';
-import { labelsOf } from '../builder/kamige-names.js';
+import { labelsOf, namesOf } from '../builder/kamige-names.js';
 import { kamigeSettings } from '../builder/kamige-parts.js';
 import { kamigeProblems, missingProblems } from '../builder/kamige-reasons.js';
 import { compilePrompt } from '../prompts/compiler.js';
@@ -79,25 +79,57 @@ function sceneQuestions(build, settings, names) {
     if (settings.script !== 'ahead') return [];
     const written = build.parts.script.value.scenes ?? {};
     const { scenes } = build.parts.scenes.value;
-    const at = factsBy(build);
+    const { testimonies = [] } = build.parts.testimonies.value ?? {};
+    const knowledge = sceneKnowledge(build);
+    const cast = namesOf(build).people.filter(person => person.name);
     const lineOf = line => (line.speaker ? `${names[line.speaker] ?? line.speaker}: ${line.text}` : line.text);
     const questions = scenes.filter(scene => written[scene.id]?.lines?.length).map(scene => {
         const { lines, closing = [], after = {} } = written[scene.id];
-        const { known, later, open } = at(scene);
+        const info = knowledge(scene);
+        const presentSet = new Set(scene.present ?? []);
+        const present = (scene.present ?? []).map(id => names[id] ?? id);
+        const absent = cast.filter(person => !presentSet.has(person.id)).map(person => person.name);
+        const hearing = scene.testimony ? testimonies.find(one => one.id === scene.testimony) : null;
+        const witness = hearing?.npc ? (names[hearing.npc] ?? hearing.npc) : null;
+        const parts = [
+            { part: 'opening', factsStillHidden: info.opening.hidden, lines: lines.map(lineOf) },
+            ...Object.entries(after).filter(([, list]) => list?.length).map(([key, list]) => {
+                const branch = info.branch(key);
+                return {
+                    part: key,
+                    ...(branch.revealedHere.length ? { factsRevealedHere: branch.revealedHere } : {}),
+                    factsStillHidden: branch.hidden,
+                    lines: list.map(lineOf),
+                };
+            }),
+            ...(closing.length ? [{
+                part: 'closing',
+                ...(info.closing.known.length ? { factsKnownByClosing: info.closing.known } : {}),
+                ...(info.closing.conditional.length ? { factsIfFoundEarlier: info.closing.conditional } : {}),
+                factsStillHidden: info.closing.hidden,
+                lines: closing.map(lineOf),
+            }] : []),
+        ];
         return {
-            part: 'script', where: scene.title,
-            ask: 'Does this scene say anything the facts so far do not allow: something that cannot be true beside them, or something that gives away one of factsStillHidden? A fact of factsThatMaySurface may come up at any time, but nothing may contradict it.',
+            part: 'script', at: scene.id, where: scene.title,
+            ask: [
+                'Check this scene part by part (opening, each follow-up branch and closing). Answer yes if ANY of these happen:',
+                '(1) Knowledge: a part contradicts factsKnownBeforeScene or factsThatMaySurface, treats a fact in factsIfFoundEarlier as guaranteed when it was only conditional, or reveals or assumes a fact from that part\'s own factsStillHidden (facts learned during this scene are still hidden in opening and in other branches).',
+                '(2) Cast presence: anyone in peopleAbsent appears physically, acts, speaks (including through narration) or is addressed as if present in the room (merely mentioning an absent person in passing is fine).',
+                witness ? `(3) Witness: this is a testimony scene whose assigned witness is "${witness}"; the scene treats someone else as the witness being questioned or contradicts who is testifying.` : '',
+            ].filter(Boolean).join(' '),
             show: {
-                people: (scene.present ?? []).map(id => names[id] ?? id),
-                factsSoFar: known,
-                factsStillHidden: later,
-                factsThatMaySurface: open,
-                lines: lines.map(lineOf),
-                closing: closing.map(lineOf),
-                answers: Object.values(after).map(list => list.map(lineOf)),
+                sceneId: scene.id,
+                peoplePresent: present,
+                peopleAbsent: absent,
+                ...(witness ? { witness } : {}),
+                factsKnownBeforeScene: info.beforeKnown,
+                ...(info.beforeConditional.length ? { factsIfFoundEarlier: info.beforeConditional } : {}),
+                factsThatMaySurface: info.open,
+                parts,
             },
-            issue: 'The scene says something the facts so far do not allow.',
-            suggestion: 'Take out what the player cannot know yet, or what the facts contradict.',
+            issue: 'The scene breaks cast presence, witness identity or what the player can know yet.',
+            suggestion: 'Keep absent people out of the room, match the assigned witness and hold back hidden or conditional facts.',
         };
     });
     const size = KAMIGE_TABLES.script.scenesAtOnce;
@@ -155,13 +187,13 @@ export const kamigeCheckModule = Object.freeze({
     validate(parsed, { questions }) {
         const errors = [];
         const findings = [];
-        for (const { key, part, where, issue, suggestion } of questions) {
+        for (const { key, part, at, where, issue, suggestion } of questions) {
             const reply = parsed?.answers?.[key];
             const answer = String(reply?.answer ?? '').trim().toLowerCase();
             if (answer !== 'yes' && answer !== 'no') errors.push(`${key}:yes-or-no`);
             if (answer !== 'yes') continue;
             const named = text => cleanLine([where, text].filter(said).join(': '), FINDING_MAX);
-            findings.push({ part, issue: named(cleanLine(reply.why, FINDING_MAX) || issue), suggestion: named(cleanLine(reply.suggestion, FINDING_MAX) || suggestion) });
+            findings.push({ part, ...(at ? { at } : {}), issue: named(cleanLine(reply.why, FINDING_MAX) || issue), suggestion: named(cleanLine(reply.suggestion, FINDING_MAX) || suggestion) });
         }
         return errors.length ? { ok: false, errors } : { ok: true, value: { findings }, advisories: [] };
     },
