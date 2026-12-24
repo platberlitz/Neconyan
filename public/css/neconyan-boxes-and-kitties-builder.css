@@ -14,7 +14,7 @@
 #bk-root .bk-bld-recover { display: grid; gap: 0.625rem; padding: 0.75rem 0.875rem; border: 1px solid var(--bk-accent-line); border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); }
 #bk-root .bk-bld-recover p { margin: 0; }
 #bk-root .bk-bld-readonly { margin: 0; padding: 0.75rem 0; }
-#bk-root .bk-bld-tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 0.25rem; min-width: 0; margin-inline: calc(-1 * var(--bk-bld-pad)); padding-inline: var(--bk-bld-pad); overflow-x: auto; overscroll-behavior-x: contain; touch-action: pan-x; scrollbar-width: thin; border-bottom: 1px solid var(--bk-rule); background: var(--bk-page); }
+#bk-root .bk-bld-tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 0.25rem; min-width: 0; margin-inline: calc(-1 * var(--bk-bld-pad)); padding-inline: var(--bk-bld-pad); overflow-x: auto; overscroll-behavior-x: contain; touch-action: pan-x; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--bk-ink) 35%, transparent) transparent; border-bottom: 1px solid var(--bk-rule); background: linear-gradient(to right, var(--bk-page) 30%, transparent) left center / 2.25rem 100%, linear-gradient(to left, var(--bk-page) 30%, transparent) right center / 2.25rem 100%, radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--bk-ink) 22%, transparent), transparent) left center / 0.85rem 100%, radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--bk-ink) 22%, transparent), transparent) right center / 0.85rem 100%, var(--bk-page); background-repeat: no-repeat; background-attachment: local, local, scroll, scroll, local; }
 #bk-root .bk-bld-tab { --neconyan-control-radius: 0; display: inline-flex; flex: none; align-items: center; gap: 0.375rem; min-height: 44px; margin: 0 0 -1px; padding: 0.5rem 0.875rem; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--bk-ink-quiet); font: inherit; font-weight: 700; line-height: 1.2; white-space: nowrap; cursor: pointer; }
 #bk-root .bk-bld-tab:hover { color: var(--bk-ink); }
 #bk-root .bk-bld-tab[aria-selected='true'] { border-bottom-color: var(--bk-accent-line); color: var(--bk-ink); }
@@ -85,6 +85,11 @@
 #bk-root .bk-bld-suggest:focus-visible { outline: 2px solid var(--bk-accent-line); outline-offset: 2px; }
 #bk-root :is(.bk-bld-suggest, .bk-bld-finding, .bk-bld-version-row) p { margin: 0; overflow-wrap: anywhere; }
 #bk-root .bk-bld-suggest-text { white-space: pre-line; line-height: 1.45; }
+#bk-root .bk-bld-suggest [data-bk-pair] { grid-template-columns: auto minmax(0, 1fr); }
+#bk-root .bk-bld-suggest [data-bk-pair] > .bk-button { white-space: nowrap; }
+#bk-root[data-bk-kind='kamige'] .bk-bld .bk-check,
+#bk-root .bk-models-popup[data-bk-builder-sheet] .bk-check { min-height: 44px; }
+#bk-root .bk-models-popup[data-bk-builder-sheet] { max-height: min(68dvh, 40rem); overflow-y: auto; overscroll-behavior-y: contain; padding-inline-end: 0.25rem; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--bk-ink) 35%, transparent) transparent; background: linear-gradient(var(--neco-surface) 30%, transparent) top center / 100% 2rem, linear-gradient(transparent, var(--neco-surface) 70%) bottom center / 100% 2rem, radial-gradient(farthest-side at 50% 0, color-mix(in srgb, var(--bk-ink) 20%, transparent), transparent) top center / 100% 0.75rem, radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--bk-ink) 20%, transparent), transparent) bottom center / 100% 0.75rem; background-repeat: no-repeat; background-attachment: local, local, scroll, scroll; }
 #bk-root .bk-bld-revise { padding-top: 0.75rem; border-top: 1px solid var(--bk-rule); }
 #bk-root .bk-bld-findings { display: grid; gap: 0.625rem; min-width: 0; padding: 0.75rem 0.875rem; border: 1px solid var(--bk-accent-line); border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); }
 #bk-root .bk-bld-findings[hidden] { display: none; }

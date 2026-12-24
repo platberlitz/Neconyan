@@ -114,6 +114,7 @@ export function createBuildJobs(host) {
             root,
             buildId: id,
             action: plan.action,
+            resumed: Boolean(retry),
             parts: plan.parts,
             askedParts: body.parts ?? [],
             // A revision carries what the player asked for; the chip is the one the plan settled on.

@@ -332,7 +332,7 @@ export async function executeBuildJob(job, deps) {
     const snapshot = job.snapshot ?? {};
     const thinking = normaliseBuilderSettings(snapshot.builder).thinking;
     const report = { buildId: id, action: job.action, written: [], suggested: [], failed: [], waiting: [], skipped: [], round: null, questions: 0, checks: 0, notes: [], revision: null };
-    const progress = job.progress = { action: job.action, total: 0, done: 0, running: [], parts: {}, thinking: false };
+    const progress = job.progress = { action: job.action, total: 0, done: 0, running: [], parts: {}, thinking: false, ...(job.resumed ? { resumed: true } : {}) };
     const stopIfAbandoned = () => {
         if (job.abandoned || job.signal?.aborted) throw abortError(job.abortReason ?? 'stopped');
     };

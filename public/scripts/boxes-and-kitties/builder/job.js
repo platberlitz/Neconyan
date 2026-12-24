@@ -15,9 +15,16 @@ export const PART_NAMES = Object.freeze({
 });
 const SETTLED = ['completed', 'failed', 'interrupted', 'cancelled', 'conflict'];
 const LABELS = { stop: ['Stop', 'fa-stop'], connect: ['Connect a model first', 'fa-plug'], carry: ['Carry on', 'fa-play'], questions: ['Ask me questions', 'fa-comments'], write: ['Write the campaign', 'fa-feather'], review: ['Check the campaign', 'fa-list-check'], play: ['Play', 'fa-dice-d20'] };
-const CLAUSES = { needs_premise: 'the premise has to be written first', waiting: 'a part it builds on was not written', needs_hearing: 'no scene has a hearing yet' };
+const CLAUSES = { needs_premise: 'the premise has to be written first', needs_facts: 'the facts have to be written first', waiting: 'a part it builds on was not written', needs_hearing: 'no scene has a hearing yet' };
 const FIRST_TRY = { context_too_small: 'Choose a model with a larger context for this step, or attach fewer lorebooks.', no_connection: 'Connect a model, then try again.', needs_hearing: 'Add a testimony on the Puzzles tab.' };
-const why = item => CLAUSES[item.reason] || reasonClause(item.reason, item.detail);
+const UNSAVED_RUN = 'Your last changes are not saved yet, so the model did not start. Try again in a moment.';
+const cleanDetail = detail => {
+    const t = String(detail ?? '').trim();
+    return !t || /^the reply could not be used(?::|$)/i.test(t) || /^[\w.-]+:[\w.-]+(?:,\s*[\w.-]+:[\w.-]+)*$/.test(t) ? '' : t;
+};
+const why = item => CLAUSES[item.reason] || reasonClause(item.reason, cleanDetail(item.detail));
+const joinNames = list => (list.length > 2 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list.join(' and '));
+const capFirst = t => (t ? t[0].toUpperCase() + t.slice(1) : '');
 
 /** Why a step gave nothing, with the first thing to try. */
 export const failText = (item, say) => [`${{ revise: 'No suggestion', 'sample-opening': say?.noSample || 'No sample opening' }[item.action] || 'Not written'}: ${why(item)}.`, item.hint || FIRST_TRY[item.reason]].filter(Boolean).join(' ');
@@ -31,10 +38,10 @@ export function requestLine({ requests: asked, thinking } = {}) {
 
 /** The progress line, said per step and never per token. */
 export function progressLine(job, gm, shell) {
-    const { running = [], thinking, done, total } = job?.progress ?? {};
+    const { running = [], thinking, done, total, resumed } = job?.progress ?? {};
     const known = { ...PART_NAMES, ...shell?.NAMES };
     const names = [...new Set(running)].filter(part => known[part]).map(part => known[part]);
-    const list = names.length > 2 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join(' and ');
+    const list = joinNames(names);
     if (!job?.progress) return 'Starting...';
     if (running.includes('ask')) return `${gm || 'The Game Master'} is putting the questions in their own words...`;
     if (job.action === 'questions') return thinking ? 'Thinking about what to ask...' : 'Writing the questions...';
@@ -42,6 +49,7 @@ export function progressLine(job, gm, shell) {
     if (shell) return shell.progress(job, list);
     if (job.action === 'review') return thinking ? 'Thinking about the whole campaign...' : 'Checking the campaign...';
     if (job.action === 'sample-opening') return 'Writing a sample opening...';
+    if (resumed) return `Carrying on with ${list || 'the campaign'}: ${done} of ${total} remaining parts done`;
     if (!list) return `Writing the campaign: ${done} of ${total} parts done`;
     return thinking && running.includes('core') ? `Thinking about ${list}: ${done} of ${total} parts done` : `Writing ${list}: ${done} of ${total} parts done`;
 }
@@ -61,12 +69,17 @@ export function resultLine({ result = {}, status, run } = {}, say) {
 }
 
 /** What went wrong, for the alert line. */
-export function failLine({ result, status, reason, run } = {}, say) {
+export function failLine({ result, status, reason, run } = {}, say, names = PART_NAMES) {
     const failed = result?.failed ?? [];
     if (status !== 'failed') return '';
     if (!failed.length) return `That did not finish: ${reasonClause(reason)}. Try again.`;
-    const what = { questions: 'The questions were not written', review: 'The check did not finish', revise: 'The suggestion was not written', 'sample-opening': say?.sampleFailed || 'The sample opening was not written' }[run?.action];
-    return `${what || (failed.length === 1 ? 'One part was not written' : `${failed.length} parts were not written`)}: ${why(failed[0])}.`;
+    const partNames = [...new Set(failed.map(item => names?.[item.part]).filter(Boolean))];
+    const reviseWhat = partNames.length === 1 ? `The suggestion for ${partNames[0]} was not written` : 'The suggestion was not written';
+    const what = { questions: 'The questions were not written', review: 'The check did not finish', revise: reviseWhat, 'sample-opening': say?.sampleFailed || 'The sample opening was not written' }[run?.action];
+    if (what) return `${what}: ${why(failed[0])}.`;
+    if (failed.length === 1) return `${partNames.length === 1 ? `${capFirst(partNames[0])} was not written` : 'One part was not written'}: ${why(failed[0])}.`;
+    if (partNames.length) return `${failed.length} parts were not written: ${joinNames(partNames)}; ${why(failed[0])}.`;
+    return `${failed.length} parts were not written: ${why(failed[0])}.`;
 }
 
 export function attachJobs(ctx, { root, bar }) {
@@ -208,13 +221,16 @@ export function attachJobs(ctx, { root, bar }) {
 
     function settle(done, fresh) {
         const { result = {}, run } = done ?? {};
+        const cleared = [...(result.written ?? []), ...(result.polished ?? []), ...(result.suggested ?? []), result.proposal?.part, ...(result.proposals ?? []).map(p => p?.part)].filter(Boolean);
+        for (const part of cleared) delete failures[part];
+        if (run?.action === 'sample-opening' && result.proposal) delete failures.opening;
         for (const item of [...(result.failed ?? []), ...(result.waiting ?? []).map(part => ({ part, reason: 'waiting' }))]) {
             if (fresh || !names[item.part] || (shell ? shell.toWrite(state).includes(item.part) : state.chip(item.part) === 'empty')) failures[item.part] = { ...item, action: run?.action };
         }
         if (result.findings && (fresh || result.reviewedRevision === state.build.revision)) findings = result.findings;
         carry = ['cancelled', 'interrupted'].includes(done?.status) && done.retryable ? done : null;
         if (fresh || carry) note.textContent = resultLine(done, say);
-        if (fresh) [alert.textContent, ctx.jobs.arrived] = [failLine(done, say), result.proposal?.id];
+        if (fresh) [alert.textContent, ctx.jobs.arrived] = [failLine(done, say, names), result.proposal?.id];
         changed();
     }
 
@@ -223,8 +239,10 @@ export function attachJobs(ctx, { root, bar }) {
         return start(async () => {
             await state.flush();
             if (state.conflict) return null;
+            if (state.dirty) { shout(null, UNSAVED_RUN); return null; }
             if (!state.id) throw new Error('Write a brief first, then try again.');
-            for (const key of action === 'write' ? extra.parts ?? Object.keys(failures) : [extra.parts?.[0] ?? action]) delete failures[key];
+            const clearKeys = action === 'write' ? (extra.parts ?? Object.keys(failures)) : action === 'sample-opening' ? ['sample-opening', 'opening'] : [extra.parts?.[0] ?? action];
+            for (const key of clearKeys) delete failures[key];
             if (action === 'review') findings = null;
             const body = { revision: state.build.revision, action, ...extra };
             const key = `bk.build.${Date.now().toString(36)}.${Math.round(performance.now() * 1e3).toString(36)}`;
@@ -244,14 +262,19 @@ export function attachJobs(ctx, { root, bar }) {
         if (now === 'connect') return connect();
         if (now === 'play') return play();
         if (now !== 'carry') return run(now);
-        carry = null;
-        return start(() => ticketCall(stopped, 'retry').then(answer => {
-            if (!answer?.job) note.textContent = 'Everything asked for is already written.';
-            return answer?.job ? { ...answer, generation: answer.generation ?? stopped } : answer;
-        }, error => {
-            carry = stopped;
-            throw error;
-        }));
+        return start(async () => {
+            await state.flush();
+            if (state.conflict) return null;
+            if (state.dirty) { shout(null, UNSAVED_RUN); return null; }
+            carry = null;
+            return ticketCall(stopped, 'retry').then(answer => {
+                if (!answer?.job) note.textContent = 'Everything asked for is already written.';
+                return answer?.job ? { ...answer, generation: answer.generation ?? stopped } : answer;
+            }, error => {
+                carry = stopped;
+                throw error;
+            });
+        });
     }
 
     async function play() {
@@ -280,9 +303,13 @@ export function attachJobs(ctx, { root, bar }) {
         note.textContent = '';
         try {
             await state.flush();
-            const made = state.id && !state.conflict ? await ctx.builderApi.saveVersion(state.id) : null;
-            if (made) ctx.versions?.();
-            if (!state.conflict) note.textContent = made ? `Saved a version: ${made.version?.name || 'this build'}.` : 'Write something first, then save a version.';
+            if (state.dirty && !state.conflict) {
+                shout(null, 'Your last changes are not saved yet, so no version was saved. Try again in a moment.');
+            } else {
+                const made = state.id && !state.conflict ? await ctx.builderApi.saveVersion(state.id) : null;
+                if (made) ctx.versions?.();
+                if (!state.conflict) note.textContent = made ? `Saved a version: ${made.version?.name || 'this build'}.` : 'Write something first, then save a version.';
+            }
         } catch (error) {
             note.textContent = error?.message || 'The version could not be saved. Try again.';
         }
@@ -298,6 +325,10 @@ export function attachJobs(ctx, { root, bar }) {
         async act(method, suffix, body) {
             await state.flush();
             if (state.conflict || !state.id) return false;
+            if (state.dirty) {
+                shout(null, 'Your last changes are not saved yet, so that change did not go through. Try again in a moment.');
+                return false;
+            }
             alert.textContent = note.textContent = '';
             try {
                 const answer = await own(method, suffix, typeof body === 'function' ? body(state.build.revision) : body);

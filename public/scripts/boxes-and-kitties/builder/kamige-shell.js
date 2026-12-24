@@ -33,9 +33,10 @@ export const models = state => ({
 });
 
 /** The progress line; lines and scripts take several steps each, so steps are counted. */
-export function progress({ action, progress: { running, thinking, done, total } }, list) {
+export function progress({ action, progress: { running, thinking, done, total, resumed } }, list) {
     if (action === 'review') return `Checking the kamige: ${done} of ${total} questions answered`;
     if (action === 'sample-opening') return 'Writing a sample scene...';
+    if (resumed) return `Carrying on with ${list || 'the kamige'}: ${done} of ${total} remaining steps done`;
     if (!list) return `Writing the kamige: ${done} of ${total} steps done`;
     return thinking && running.some(part => part === 'core' || part === 'scenes') ? `Thinking about ${list}: ${done} of ${total} steps done` : `Writing ${list}: ${done} of ${total} steps done`;
 }

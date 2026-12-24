@@ -6,12 +6,14 @@ import { installMiniDom } from './boxes-and-kitties-mini-dom.js';
 // 'Sample opening', with the note about the stand-in and without 'What changed'.
 
 let job;
+let kamigeShell;
 let revise;
 let dom;
 
 beforeAll(async () => {
     dom = installMiniDom();
     job = await import('../public/scripts/boxes-and-kitties/builder/job.js');
+    kamigeShell = await import('../public/scripts/boxes-and-kitties/builder/kamige-shell.js');
     revise = await import('../public/scripts/boxes-and-kitties/builder/revise.js');
 });
 
@@ -54,5 +56,118 @@ describe('the sample in the suggestion box', () => {
         const box = revise.suggestionBox({}, { id: 'facts-bkjob-1-1', part: 'facts', after: ['A darker fact.'], coverage: 'Made it darker.', stale: false }, { locked: false, after: () => {} });
         expect(box.querySelector('.bk-bld-item-title').textContent).toBe('Generated suggestion');
         expect(box.textContent).toContain('What changed: Made it darker.');
+    });
+});
+
+describe('human failure lines, resumed progress and failed-save guards', () => {
+    test('strips raw machine codes while naming failed parts and resumed progress', () => {
+        expect(job.failText({ part: 'opening', action: 'write', reason: 'checks_failed', detail: 'the reply could not be used: value:missing' }))
+            .toBe('Not written: the reply did not follow the table rules.');
+        expect(job.failLine({
+            status: 'failed',
+            run: { action: 'write' },
+            result: { failed: [{ part: 'opening', reason: 'checks_failed', detail: 'the reply could not be used: value:missing' }] },
+        })).toBe('The opening was not written: the reply did not follow the table rules.');
+        expect(job.failLine({
+            status: 'failed',
+            run: { action: 'write' },
+            result: {
+                failed: [
+                    { part: 'scenes', reason: 'needs_facts' },
+                    { part: 'script', reason: 'needs_facts' },
+                ],
+            },
+        }, {}, kamigeShell.NAMES)).toBe('2 parts were not written: the scenes and the script; the facts have to be written first.');
+        expect(job.progressLine({ action: 'write', progress: { running: ['opening'], done: 0, total: 3, resumed: true } }))
+            .toBe('Carrying on with the opening: 0 of 3 remaining parts done');
+        expect(kamigeShell.progress({ action: 'write', progress: { running: ['scenes'], done: 2, total: 21, resumed: true } }, 'the scenes'))
+            .toBe('Carrying on with the scenes: 2 of 21 remaining steps done');
+    });
+
+    test('blocks drafting, version saves and suggestion actions while ordinary edits remain unsaved', async () => {
+        let requests = 0;
+        const root = dom.document.createElement('div');
+        const bar = dom.document.createElement('div');
+        root.append(bar);
+        dom.document.body.append(root);
+        const controller = new AbortController();
+        const state = {
+            id: 'aaaaaaaaaaaaaaaaaaaa',
+            build: { id: 'aaaaaaaaaaaaaaaaaaaa', brief: {}, parts: { opening: { value: { direction: '', pinned: null }, status: 'empty', locked: false } }, proposals: [] },
+            dirty: true,
+            conflict: false,
+            flush: async () => false,
+            chip: () => 'empty',
+            value: () => ({}),
+            adopt: () => {},
+            subscribe: () => {},
+        };
+        const api = {
+            call: async (method) => {
+                if (method === 'POST') requests += 1;
+                return { job: null, plan: { requests: 0, thinking: false } };
+            },
+        };
+        const builderApi = { read: async () => ({ build: state.build }), saveVersion: async () => { requests += 1; return {}; } };
+        const ctx = { state, signal: controller.signal, api, builderApi, settings: () => ({ values: {}, storyteller: { active: { label: 'Mock' } } }), askFirst: false, render: () => {}, announce: () => {} };
+        const jobs = job.attachJobs(ctx, { root, bar });
+        await jobs.run('write');
+        expect(root.querySelector('.bk-bld-job-alert').textContent).toBe('Your last changes are not saved yet, so the model did not start. Try again in a moment.');
+        bar.querySelector('.bk-bld-version').click();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(root.querySelector('.bk-bld-job-alert').textContent).toBe('Your last changes are not saved yet, so no version was saved. Try again in a moment.');
+        await jobs.act('POST', '/proposals/p-1/accept', {});
+        expect(root.querySelector('.bk-bld-job-alert').textContent).toBe('Your last changes are not saved yet, so that change did not go through. Try again in a moment.');
+        expect(requests).toBe(0);
+        controller.abort();
+    });
+
+    test('clears a stale Opening failure when Write a sample opening starts and settles', async () => {
+        const root = dom.document.createElement('div');
+        const bar = dom.document.createElement('div');
+        root.append(bar);
+        dom.document.body.append(root);
+        const controller = new AbortController();
+        const state = {
+            id: 'bbbbbbbbbbbbbbbbbbbb',
+            build: { id: 'bbbbbbbbbbbbbbbbbbbb', brief: {}, parts: { opening: { value: { direction: 'Dusk', pinned: null }, status: 'empty', locked: false } }, proposals: [] },
+            dirty: false,
+            conflict: false,
+            flush: async () => true,
+            chip: () => 'empty',
+            value: () => ({}),
+            adopt: () => {},
+            subscribe: () => {},
+        };
+        const op1 = {
+            operationId: 'op-1',
+            status: 'failed',
+            run: { action: 'write' },
+            result: { failed: [{ part: 'opening', reason: 'checks_failed', detail: 'the reply could not be used: value:missing' }] },
+        };
+        const op2 = {
+            operationId: 'op-2',
+            status: 'completed',
+            run: { action: 'sample-opening' },
+            result: { proposal: { id: 'sample-1', part: 'opening' } },
+        };
+        const api = {
+            call: async (method, path, body) => {
+                if (method === 'GET' && path.includes('/generations/op-1')) return { generation: op1 };
+                if (method === 'GET' && path.includes('/generations/op-2')) return { generation: op2 };
+                if (method === 'GET') return { job: null, plan: { requests: 1, thinking: false } };
+                if (body?.action === 'write') return { job: { jobId: 'j-1' }, generation: op1 };
+                return { job: { jobId: 'j-2' }, generation: op2 };
+            },
+        };
+        const builderApi = { read: async () => ({ build: state.build }) };
+        const ctx = { state, signal: controller.signal, api, builderApi, settings: () => ({ values: {}, storyteller: { active: { label: 'Mock' } } }), askFirst: false, render: () => {}, announce: () => {} };
+        const jobs = job.attachJobs(ctx, { root, bar });
+        await jobs.run('write');
+        expect(jobs.failure('opening')).toBeTruthy();
+        await jobs.run('sample-opening');
+        expect(jobs.failure('opening')).toBeUndefined();
+        controller.abort();
     });
 });
