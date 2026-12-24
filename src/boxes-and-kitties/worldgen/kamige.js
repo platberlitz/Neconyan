@@ -245,7 +245,7 @@ function questionProblems(question, scene, known) {
 }
 
 /** What one scene can add to and take from each meter, at its best and at its worst. */
-function sceneOffers(kamige, scene) {
+export function sceneOffers(kamige, scene) {
     const roles = new Map(list(kamige.meters).map(meter => [meter.id, meter.role]));
     const meters = new Map();
     const people = new Map();
@@ -686,10 +686,12 @@ function comfortBeforeFinale(kamige, sealed, route, gains, whole) {
     ].map(what => `route.${route.id}:comfort-before-finale:${what}`);
 }
 
+const firstHalf = (kamige, lengthId) => list(kamige.chart?.scenes).filter(isCommon)
+    .slice(0, Math.floor(KAMIGE_TABLES.scenes[lengthId] * KAMIGE_TABLES.chapters / 2));
+
 /** Nobody may reach the last stage before the story is half told, however well it goes. */
 function earlyTopStage(kamige, lengthId) {
-    const half = KAMIGE_TABLES.scenes[lengthId] * KAMIGE_TABLES.chapters / 2;
-    const early = list(kamige.chart?.scenes).filter(isCommon).slice(0, Math.floor(half));
+    const early = firstHalf(kamige, lengthId);
     const top = KAMIGE_TABLES.stages.at(-1);
     const roles = Object.fromEntries(list(kamige.meters).filter(meter => meter.role).map(meter => [meter.role, meter.id]));
     const both = roles.closeness && roles.safety;
@@ -700,6 +702,20 @@ function earlyTopStage(kamige, lengthId) {
         const total = early.reduce((sum, scene) => sum + (sceneOffers(kamige, scene).people.get(npc) ?? 0), start('closeness') + start('safety'));
         return both ? closeness >= top.closeness && safety >= top.safety && total >= top.from : (closeness + safety) * 2 >= top.from;
     }).map(npc => `bonded.${npc}:top-stage-too-early`);
+}
+
+/** The first person the story pays more than it may, and the scenes that do it; null when nobody is. */
+export function crowdedPoints(kamige, lengthId) {
+    for (const scene of list(kamige.chart?.scenes)) {
+        const offers = sceneOffers(kamige, scene);
+        for (const [key, { up }] of offers.meters) {
+            const [npc, meter] = key.split(':');
+            if (npc && up > KAMIGE_TABLES.meters.perPersonPerScene) return { npc, meter, scenes: [scene] };
+        }
+        for (const [npc, points] of offers.people) if (points > KAMIGE_TABLES.offers.story.total) return { npc, scenes: [scene] };
+    }
+    const [early] = earlyTopStage(kamige, lengthId);
+    return early ? { npc: early.split(/[.:]/)[1], scenes: firstHalf(kamige, lengthId) } : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1439,11 +1455,24 @@ export function kamigeSkeleton({ lengthId, people, places, meters = STOCK_METERS
     const together = people.length > 2 ? Math.min(3, people.length) : people.length;
     const place = index => places[index % places.length];
     const isFree = position => Array.from({ length: free }, (_, index) => perChapter - 2 - index * 2).includes(position);
+    // Nobody may reach the last stage before the story is half told, and on a single meter one point an hour gets there.
+    // Two points stay free for what a person adds by hand.
+    const half = Math.floor(perChapter * KAMIGE_TABLES.chapters / 2);
+    const most = both ? Infinity : asks(KAMIGE_TABLES.stages.at(-1)) - 3;
+    const given = new Map();
+    const offer = (npc, gain, turn) => {
+        const effects = stockPoints(npc, gain, turn, meters);
+        if (scenes.length >= half) return effects;
+        const total = (given.get(npc) ?? 0) + effects.reduce((sum, effect) => sum + effect.amount, 0);
+        if (total > most) return [];
+        given.set(npc, total);
+        return effects;
+    };
     const spend = (id, who) => ({
         id: `${id}-spend`,
         prompt: 'Who do you spend the time with?',
         options: [
-            ...who.slice(0, KAMIGE_TABLES.decisions.maxOptions - 1).map(person => ({ id: person.id, label: `Spend it with ${person.name}`, effects: stockPoints(person.id, 1, 0, meters) })),
+            ...who.slice(0, KAMIGE_TABLES.decisions.maxOptions - 1).map(person => ({ id: person.id, label: `Spend it with ${person.name}`, effects: offer(person.id, 1, 0) })),
             { id: 'alone', label: 'Keep the time to yourself', effects: [] },
         ],
     });
@@ -1475,7 +1504,7 @@ export function kamigeSkeleton({ lengthId, people, places, meters = STOCK_METERS
         scenes.push({
             ...base, ...announces, title: `A Common Matter ${act}.${position}`, kind: 'story', goal: 'Learn what is wanted here, and by whom.', present: who.map(person => person.id),
             decisions: [{ id: `${id}-side`, prompt: 'Whose side do you take?', options: [
-                ...who.map(person => ({ id: person.id, label: `Stand with ${person.name}`, effects: stockPoints(person.id, gain, told, meters) })),
+                ...who.map(person => ({ id: person.id, label: `Stand with ${person.name}`, effects: offer(person.id, gain, told) })),
                 { id: 'nobody', label: 'Take nobody\'s side', effects: [] },
             ] }],
         });

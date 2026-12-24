@@ -176,7 +176,7 @@ export const KAMIGE_SHAPES = Object.freeze({
     testimonies: record({ testimonies: listOf(COUNTS.testimonies, hearing), deductions: listOf(COUNTS.deductions, deduction) }),
     bonds: record({ people: mapOf(COUNTS.people, person) }),
     routes: record({
-        lock: record({ scene: id, mode: oneOf(['earned', 'chosen']), stage: id, ask: data }),
+        lock: record({ scene: id, mode: oneOf(['earned', 'chosen']), stage: id, ask: data, said: data }),
         routes: listOf(COUNTS.routes, record({ id, npc: id, title: words(), when: data })),
     }),
     // What a finished telling opens and teaches. The lines that remember stay with the talks and the script.

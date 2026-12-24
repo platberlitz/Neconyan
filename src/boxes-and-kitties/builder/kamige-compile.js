@@ -24,6 +24,9 @@ export function kamigeWords(words) {
     return plain.length ? { ...rest, facts: plain } : rest;
 }
 
+/** The lock as the game reads it, without the answers the Maker only keeps for later. */
+const askedLock = ({ said: _said, ...lock }) => lock;
+
 /** The story of a kamige build as authoredKamige reads it, with what the build's own switches refuse. */
 export function kamigeWritten(build) {
     const settings = kamigeSettings(build);
@@ -61,7 +64,7 @@ export function kamigeWritten(build) {
         ...(settings.bonds ? {
             routes: {
                 schema: ROUTES_SCHEMA,
-                lock: routes.lock,
+                lock: askedLock(routes.lock),
                 routes: routes.routes.map(route => (opens[route.id]?.length ? { ...route, opensAfter: { routes: opens[route.id] } } : route)),
             },
         } : {}),

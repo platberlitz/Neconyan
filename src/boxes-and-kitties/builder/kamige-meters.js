@@ -2,6 +2,8 @@
 // a meter the points follow. Nothing is left pointing at a meter that the page cannot show.
 
 import { ROUTE_WARNING } from '../rules/routes.js';
+import { crowdedPoints, sceneOffers } from '../worldgen/kamige.js';
+import { kamigeWritten } from './kamige-compile.js';
 import { skeletonOf } from './kamige-frame.js';
 import { kamigeSettings } from './kamige-parts.js';
 
@@ -17,18 +19,18 @@ const bondsOf = meters => Object.fromEntries(meters.filter(bondOf).map(meter => 
 const shapeOf = meters => JSON.stringify(meters.map(meter => [meter.id, bondOf(meter)]));
 
 /** One person's points, given by role, laid on the bond meters there are now. */
-function laid(npc, points, had, has) {
+function laid(npc, points, had, has, answer) {
     const total = (points.closeness ?? 0) + (points.safety ?? 0);
     const roles = ROLES.filter(role => has[role]);
     let next = points;
-    // One meter counts double: two become one at half the points, and one becomes two with a point on the other as well.
+    // One meter counts double: two become one at half the points, and an answer on one becomes two with a point on the other as well.
     const worth = had.closeness && had.safety ? Math.sign(total) * Math.ceil(Math.abs(total) / 2) : total;
     if (roles.length === 1) next = { [roles[0]]: Math.max(-MOST, Math.min(MOST, worth)) };
-    else if (!had.closeness || !had.safety) next = { closeness: total, safety: total > 0 ? 1 : 0 };
+    else if (!had.closeness || !had.safety) next = { closeness: total, safety: answer && total > 0 ? 1 : 0 };
     return roles.filter(role => next[role]).map(role => ({ type: 'meter.add', meter: has[role], npc, amount: next[role] }));
 }
 
-function moveEffects(list, was, now) {
+function moveEffects(list, was, now, answer) {
     if (!list.some(isPoint)) return list;
     const [had, has] = [bondsOf(was), bondsOf(now)];
     const people = new Map();
@@ -43,27 +45,65 @@ function moveEffects(list, was, now) {
             people.set(effect.npc, { ...points, [old.role]: (points[old.role] ?? 0) + effect.amount });
         }
     }
-    return [...[...people].flatMap(([npc, points]) => laid(npc, points, had, has)), ...rest];
+    return [...[...people].flatMap(([npc, points]) => laid(npc, points, had, has, answer)), ...rest];
 }
 
-function move(value, was, now) {
-    if (Array.isArray(value)) return moveEffects(value.map(item => move(item, was, now)), was, now);
-    if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, move(item, was, now)]));
+function move(value, was, now, answer) {
+    if (Array.isArray(value)) return moveEffects(value.map(item => move(item, was, now, answer)), was, now, answer);
+    if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, move(item, was, now, answer)]));
     return value;
 }
 
-/** The first bond meter of a story whose chapters were laid out without one: its answers start to pay. */
-function pay(scenes, build, settings) {
-    const frame = skeletonOf(build, settings)?.chart.scenes ?? [];
-    return scenes.map(scene => {
-        const laidOut = frame.find(entry => entry.id === scene.id);
-        return { ...scene, decisions: (scene.decisions ?? []).map(decision => {
-            const same = laidOut?.decisions.find(entry => entry.id === decision.id);
-            return { ...decision, options: (decision.options ?? []).map((option, at) => ((option.effects ?? []).some(isPoint)
-                ? option
-                : { ...option, effects: [...(option.effects ?? []), ...(same?.options[at]?.effects ?? [])] })) };
+/** Where people start belongs to the meter of the same role, and goes when no meter has it. */
+function restart(bonds, had, has) {
+    const moved = start => Object.fromEntries(ROLES.filter(role => has[role] && start[had[role]] !== undefined).map(role => [has[role], start[had[role]]]));
+    return { ...bonds, people: Object.fromEntries(Object.entries(bonds.people ?? {}).map(([npc, person]) => [npc, person?.start ? { ...person, start: moved(person.start) } : person])) };
+}
+
+/** The costly way of a hearing must cost something, so one that lost its meter costs another. */
+function reprice(value, { meters, bonded, bonds }) {
+    const has = bondsOf(bonds ? meters : []);
+    const meter = has.safety ?? has.closeness;
+    const story = meters.find(entry => !bondOf(entry))?.id;
+    return { ...value, testimonies: value.testimonies.map(hearing => {
+        const costly = hearing.routes?.costly;
+        if (!costly?.text || (costly.effects ?? []).some(isPoint)) return hearing;
+        const npc = bonded.includes(hearing.npc) ? hearing.npc : bonded[0];
+        const price = meter && npc ? { type: 'meter.add', meter, npc, amount: -1 } : story ? { type: 'meter.add', meter: story, amount: 1 } : null;
+        return price ? { ...hearing, routes: { ...hearing.routes, costly: { ...costly, effects: [...(costly.effects ?? []), price] } } } : hearing;
+    }) };
+}
+
+/** Points moved to other meters can add up to more than a story may pay: answers give one back at a time, then lines. */
+function fit(build) {
+    const story = structuredClone(kamigeWritten(build).written);
+    const bonds = Object.values(bondsOf(story.meters));
+    const from = (crowd, choices) => crowd.scenes.flatMap(scene => choices(scene).flatMap(choice => (choice.effects ?? [])
+        .filter(effect => isPoint(effect) && effect.npc === crowd.npc && effect.amount > 0 && bonds.includes(effect.meter) && (!crowd.meter || effect.meter === crowd.meter))
+        .map(effect => ({ choice, effect, paid: sceneOffers(story, scene).people.get(crowd.npc) ?? 0 }))))
+        .sort((a, b) => b.paid - a.paid || b.effect.amount - a.effect.amount)[0];
+    for (let crowd = crowdedPoints(story, build.parts.premise.value.length); crowd; crowd = crowdedPoints(story, build.parts.premise.value.length)) {
+        const found = from(crowd, scene => (scene.decisions ?? []).flatMap(decision => decision.options ?? [])) ?? from(crowd, scene => story.talks[scene.id] ?? []);
+        if (!found) break;
+        found.effect.amount -= 1;
+        if (!found.effect.amount) found.choice.effects = found.choice.effects.filter(effect => effect !== found.effect);
+    }
+    return { scenes: story.chart.scenes, talks: story.talks };
+}
+
+/** Answers that still pay what the frame laid out for the old meters pay what it lays out for the new ones. */
+function repay(scenes, saved, build, was, now) {
+    const chart = settings => new Map((skeletonOf(build, settings)?.chart.scenes ?? []).map(scene => [scene.id, scene]));
+    const [old, next] = [chart(was), chart(now)];
+    const bonding = meters => effect => isPoint(effect) && Object.values(bondsOf(meters)).includes(effect.meter);
+    const paid = option => JSON.stringify((option?.effects ?? []).filter(bonding(was.meters)));
+    return scenes.map((scene, n) => ({ ...scene, decisions: (scene.decisions ?? []).map((decision, d) => {
+        const [before, after] = [old, next].map(frame => frame.get(scene.id)?.decisions.find(entry => entry.id === decision.id)?.options);
+        return { ...decision, options: (decision.options ?? []).map((option, at) => {
+            if (!after?.[at] || paid(saved[n].decisions[d].options[at]) !== paid(before?.[at])) return option;
+            return { ...option, effects: [...after[at].effects, ...(option.effects ?? []).filter(effect => !bonding(now.meters)(effect))] };
         }) };
-    });
+    }) }));
 }
 
 /** A good ending asks how close somebody is, or for one answer where no meter can say. */
@@ -93,7 +133,7 @@ function settleLock({ scenes, lock, routes }, mode, has) {
         const people = (question?.options ?? []).filter(option => option.id !== 'alone');
         const alone = question?.options?.find(option => option.id === 'alone');
         let next = 0;
-        const options = routes.map(route => ({ route: route.id, label: (route.npc === SOLO ? alone : people[next++])?.label ?? '' }));
+        const options = routes.map(route => ({ route: route.id, label: (route.npc === SOLO ? alone : people[next++])?.label ?? lock.said?.[route.id] ?? '' }));
         const prompt = question?.prompt?.includes(ROUTE_WARNING) ? question.prompt : `${ROUTE_WARNING}.`;
         return { scenes: swap((scene.decisions ?? []).filter(decision => decision !== question)), lock: { scene: lock.scene, mode, ask: { prompt, options } } };
     }
@@ -110,6 +150,9 @@ function settleLock({ scenes, lock, routes }, mode, has) {
             { id: 'alone', label: solo ? label(solo) : '', effects: [] },
         ];
         const { ask, ...kept } = lock;
+        // The scene's question has room for three people; what the others were asked waits here.
+        const others = routes.filter(route => route.npc !== SOLO).slice(3).filter(label);
+        if (others.length) kept.said = Object.fromEntries(others.map(route => [route.id, label(route)]));
         return { scenes: swap([{ id: own, prompt: ask.prompt ?? `${ROUTE_WARNING}.`, options }, ...(scene.decisions ?? [])]), lock: { stage: 'friendly', ...kept, mode } };
     }
     return { scenes, lock: lock.mode === mode ? lock : { ...lock, mode } };
@@ -123,16 +166,29 @@ export function withMeters(build, before) {
     const changed = shapeOf(old.meters) !== shapeOf(now.meters);
     const parts = { ...build.parts };
     const put = (part, value) => void (parts[part] = { ...parts[part], value });
-    if (changed) for (const part of PAID) put(part, move(parts[part].value, old.meters, now.meters));
+    if (changed) {
+        for (const part of PAID) put(part, move(parts[part].value, old.meters, now.meters, part === 'scenes'));
+        put('bonds', restart(parts.bonds.value, had, has));
+        put('testimonies', reprice(parts.testimonies.value, now));
+    }
     const { lock, routes } = parts.routes.value;
     if (!now.bonds || !lock?.scene) return { ...build, parts };
     const [did, does] = [Object.keys(had).length > 0, Object.keys(has).length > 0];
     let { scenes } = parts.scenes.value;
-    if (changed && !did && does) scenes = pay(scenes, build, now);
+    if (changed && does) scenes = repay(scenes, build.parts.scenes.value.scenes, build, { ...now, meters: old.meters }, now);
     if (changed && did !== does) put('endings', askEndings(parts.endings.value, scenes, routes, does));
     const mode = !does ? 'chosen' : changed && !did ? 'earned' : lock.mode ?? 'earned';
     const settled = settleLock({ scenes, lock, routes }, mode, has);
     put('scenes', { ...parts.scenes.value, scenes: settled.scenes });
     put('routes', { ...parts.routes.value, lock: settled.lock });
+    if (changed && does) {
+        try {
+            const fitted = fit({ ...build, parts });
+            put('scenes', { ...parts.scenes.value, scenes: fitted.scenes });
+            put('talks', fitted.talks);
+        } catch {
+            // Rules that are only half written cannot be counted; saving goes on, and Play says what is wrong.
+        }
+    }
     return { ...build, parts };
 }
