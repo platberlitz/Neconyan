@@ -78,6 +78,7 @@ describe('companion tracker panel', () => {
         // The real i18n.js needs more of power-user.js than this suite provides. This one records each key and returns the English text.
         await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
             getCurrentLocale: () => 'en',
+            localizeMessage: text => String(text ?? ''),
             translate,
             t: (strings, ...values) => {
                 translatedKeys.push(strings.reduce((key, part, index) => key + part + (index < values.length ? `\${${index}}` : ''), ''));

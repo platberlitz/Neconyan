@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, jest, test } from '@jest/globals';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
+import { uiText } from '../public/scripts/ui-text.js';
 
 const source = readFileSync(new URL('../public/scripts/extensions/expressions/index.js', import.meta.url), 'utf8');
 
@@ -18,7 +20,7 @@ function setup(names, extra = {}) {
         prop: () => element, on: (_, handler) => { onChange = handler; return element; },
     };
     const runtime = {
-        console: { debug() {}, log() {}, warn() {}, error() {} }, t, $: () => element, encodeURIComponent,
+        console: { debug() {}, log() {}, warn() {}, error() {} }, t, formatLocaleSlots, uiText, $: () => element, encodeURIComponent,
         toastr: { info: jest.fn(), error: jest.fn(), warning: jest.fn(), success: jest.fn(), clear: jest.fn() },
         FormData, getRequestHeaders: () => ({}), getChatGeneration: () => 1, getCurrentChatId: () => 'chat',
         spriteCache: {}, inApiCall: false, extension_settings: { expressions: { api: 99 }, expressionOverrides: [] },

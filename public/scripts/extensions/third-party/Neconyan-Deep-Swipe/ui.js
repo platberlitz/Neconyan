@@ -590,8 +590,9 @@ export function createSwipeOverlay(messageId, message, options = {}) {
         const stopButton = document.createElement('button');
         stopButton.className = 'deep-swipe-stop-button';
         stopButton.id = `deep-swipe-stop-${messageId}`;
-        stopButton.innerHTML = '<i class="fa-solid fa-stop"></i> Stop';
-        stopButton.title = 'Stop generation and revert';
+        stopButton.innerHTML = '<i class="fa-solid fa-stop"></i> ';
+        stopButton.append(hostTranslate('Stop'));
+        stopButton.title = hostTranslate('Stop generation and revert');
         stopButton.addEventListener('click', (e) => {
             e.stopPropagation();
             e.preventDefault();
@@ -683,7 +684,7 @@ export function completeSwipeOverlay(messageId, options = {}) {
     // Add completion message
     const completionMsg = document.createElement('div');
     completionMsg.className = 'deep-swipe-completion-message';
-    completionMsg.textContent = 'Next Swipe Generation Complete';
+    completionMsg.textContent = hostTranslate('Next Swipe Generation Complete');
     overlay.appendChild(completionMsg);
 
     // Call onComplete callback if provided

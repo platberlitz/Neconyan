@@ -3,6 +3,7 @@ import https from 'node:https';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import ipaddr from 'ipaddr.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 import { fail, json, LIMITS } from './protocol.js';
 
 function forbidden(address) {
@@ -90,5 +91,5 @@ export function checkResponse(response, statuses) {
     if (response.status === 401 || response.status === 403) throw fail('The sync server refused these credentials or permissions.', 502);
     if (response.status === 429 || response.status === 422) throw fail('The provider rejected this request or reached a rate/file limit. Wait, check its limits and retry manually.', 502);
     if (response.status === 409 || response.status === 412) throw fail('Another device changed the remote package. Nothing was overwritten. Sync again to reconcile it.', 409);
-    throw fail('The sync server returned an unexpected response. Nothing was published; retry manually.', 502);
+    throw fail(uiText('The sync server returned an unexpected response, so this sync may not have finished. You can safely sync again.'), 502);
 }

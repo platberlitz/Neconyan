@@ -11,7 +11,9 @@ import { purrkDepthCaption, purrkDisplayLabel } from '../public/scripts/purrks/c
 import { RULES as chess, CHESS_INTERNALS } from '../public/scripts/neconyan-conversation/games/rules/chess.js';
 import { RULES as picross } from '../public/scripts/neconyan-conversation/games/rules/picross.js';
 import { RULES as mines } from '../public/scripts/neconyan-conversation/games/rules/minesweeper.js';
-import { describeGameMove, gameResultCaption, gameStatusCaption } from '../public/scripts/neconyan-conversation/games/captions.js';
+import { RULES as connectFour } from '../public/scripts/neconyan-conversation/games/rules/connect-four.js';
+import { buildConversationGamesContext } from '../public/scripts/neconyan-conversation/games/prompt-context.js';
+import { describeGameMove, gameResultCaption, gameStatusCaption, shownGameName } from '../public/scripts/neconyan-conversation/games/captions.js';
 
 const literal = 'Recap $& <b>keep</b>';
 const fixture = data => (text, key = text, { fallbackKey } = {}) => data[key] ?? data[fallbackKey] ?? text;
@@ -112,6 +114,20 @@ test('chess move captions keep the canonical rule descriptions and enable reorde
     assert.equal(gameStatusCaption(chess, state, draw, lookup({ Draw: 'sketch' }), 'fr-fr'), 'Draw.');
     assert.equal(gameStatusCaption(chess, state, draw, lookup({ Draw: 'Berabere' }), 'tr-tr'), 'Berabere.');
     assert.equal(gameResultCaption(chess, { winner: 'pal' }, literal, translate), `${literal} beats you at Chess`);
+});
+
+test('a game shows its own name in every language, also in the saved note, while the model reads the English one', () => {
+    const games = [chess, connectFour, mines, picross];
+    assert.deepEqual(games.map(rules => shownGameName(rules, fixture({}))), games.map(rules => rules.name));
+    const translate = fixture({ Chess: 'wrong', Picross: 'wrong', 'scoped.games.name_chess': 'Königsspiel', 'scoped.games.name_connect_four': 'Vierer',
+        'scoped.games.name_minesweeper': 'Minenfeld', 'scoped.games.name_picross': 'Rasterbild' });
+    assert.deepEqual(games.map(rules => shownGameName(rules, translate)), ['Königsspiel', 'Vierer', 'Minenfeld', 'Rasterbild']);
+    // No own sentence for a lost game: the older frame is used, and the name must not get lost on that way.
+    assert.equal(gameResultCaption(chess, { winner: 'pal' }, literal, translate), `Königsspiel with ${literal}: ${literal} won.`);
+    assert.equal(gameResultCaption(connectFour, { winner: 'you' }, 'Nova', fixture({ 'scoped.games.result_you_won': '${1} loses ${0}', 'scoped.games.name_connect_four': 'Vierer' })), 'Nova loses Vierer');
+    assert.equal(gameResultCaption(picross, { winner: 'you' }, 'Nova', translate), 'Rasterbild: puzzle solved.');
+    const record = { version: 1, id: 'chess', difficulty: 'normal', options: {}, state: chess.createState(), startedAt: 1, finishedNoted: false };
+    assert.match(buildConversationGamesContext(record, { charName: 'Nova', palNames: ['Nova'], userName: 'Kris' }), /a game of Chess is being played/);
 });
 
 test('puzzle hints give instructions with reorderable coordinates and preserve rule descriptions', () => {

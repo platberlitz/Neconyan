@@ -1,3 +1,5 @@
+import { uiText } from '../../../ui-text.js';
+
 // Shared browser and server settings for the configured Gemini image provider.
 // Google documents up to 14 reference images per request for its Gemini image models.
 export const NANOBANANA_MAX_REFERENCE_IMAGES = 14;
@@ -22,7 +24,7 @@ export const NBP_DIRECTOR_PROMPTS = {
         ].join(' '),
     },
     preservation: {
-        name: 'Reference Preservation',
+        name: uiText('Reference Preservation'),
         text: [
             'This is a localized preservation edit. The source image is the primary anchor.',
             'Preserve character identity, face, hairstyle, outfit design, composition, lighting intensity, value range, and non-target regions.',
@@ -31,7 +33,7 @@ export const NBP_DIRECTOR_PROMPTS = {
         ].join(' '),
     },
     structural: {
-        name: 'Anatomy Repair',
+        name: uiText('Anatomy Repair'),
         text: [
             'Prioritize anatomical construction and continuity.',
             'Correct only visible structural errors. Ensure exactly two arms, two legs, five fingers per hand, and five toes per foot.',
@@ -39,7 +41,7 @@ export const NBP_DIRECTOR_PROMPTS = {
             'Do not idealize, redesign, change outfit details, or change the scene beyond the requested correction.',
         ].join(' '),
     },
-    custom: { name: 'Custom Director', text: '' },
+    custom: { name: uiText('Custom Director'), text: '' },
 };
 
 const NBP_NEGATIVE_GUIDANCE = 'Avoid wet-looking skin, oily shine, greasy gloss, plastic skin, blown white highlight patches, exaggerated redness, extra toes, fused toes, missing toes, malformed feet, broken ankles, extra limbs, missing limbs, stronger contrast than the source image, photorealistic face drift, flat cartoon simplification, text, watermark, and signature.';

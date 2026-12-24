@@ -84,7 +84,7 @@ let profiles;
 let store;
 let tree;
 
-await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ getCurrentLocale: () => 'en', translate: text => text }));
+await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ getCurrentLocale: () => 'en', localizeMessage: text => String(text ?? ''), translate: text => text, t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), '') }));
 await jest.unstable_mockModule('../public/script.js', () => ({
     eventSource: events,
     event_types: eventTypes,

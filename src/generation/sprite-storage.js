@@ -9,6 +9,7 @@ import { tryWriteFileSync } from '../util.js';
 import { assertNativeMediaTargetIdle } from './media-jobs.js';
 import { expressionLabelFromFilename } from '../../public/scripts/extensions/expressions/expression-labels.js';
 import { spriteFolderParts } from '../../public/scripts/extensions/expressions/sprite-folder.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export { spriteFolderParts };
 
@@ -154,7 +155,7 @@ export function exportSpriteFiles(directories, name) {
         return files.sort().map(filename => {
             const stored = readRoleplayFile(path.join(folder, filename), MAX_IMAGE_BYTES);
             bytes += stored.bytes.length;
-            if (bytes > 256 * 1024 * 1024) throw roleplayError('SPRITE_EXPORT_TOO_LARGE', 'This sprite pack is too large to export.', 413);
+            if (bytes > 256 * 1024 * 1024) throw roleplayError('SPRITE_EXPORT_TOO_LARGE', uiText('This sprite pack is too large to export.'), 413);
             return { filename, bytes: stored.bytes };
         });
     });

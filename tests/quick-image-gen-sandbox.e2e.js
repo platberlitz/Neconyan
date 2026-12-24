@@ -224,7 +224,7 @@ for (const browserType of [chromium, firefox, webkit]) {
                     if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Sandbox</p>' });
                     if (pathname.endsWith('/loader.js')) return route.fulfill({ contentType: 'text/javascript', body: loader });
                     // The app's translations bring the whole app with them, and it is already running when the Sandbox opens.
-                    if (pathname === '/scripts/i18n.js') return route.fulfill({ contentType: 'text/javascript', body: 'export const translate = text => text;' });
+                    if (pathname === '/scripts/i18n.js') return route.fulfill({ contentType: 'text/javascript', body: 'export const translate = text => text; export const getCurrentLocale = () => "en";' });
                     if (failing && pathname.endsWith(`/sandbox-${name}.js`)) return route.abort();
                     return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL(pathname.slice(1), root), 'utf8') });
                 });

@@ -10,6 +10,8 @@ import { buildNbpDirectorInstruction, getNanobananaAspectRatio, getNanobananaIma
     NANOBANANA_MAX_REFERENCE_IMAGES } from '../../public/scripts/extensions/quick-image-gen/lib/nanobanana-settings.js';
 import { MAX_IMAGE_BYTES, MAX_PROVIDER_RESPONSE_BYTES } from '../../public/scripts/extensions/quick-image-gen/lib/security.js';
 import { prepareQuickImageReference } from './quick-image-gen-reference.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const invalid = message => Object.assign(new Error(message), { status: 409, code: 'QIG_INVALID_INPUT' });
 const recovery = message => Object.assign(new Error(message), { status: 409, code: 'QIG_RESULT_RECOVERY' });
@@ -29,7 +31,7 @@ export async function prepareNanobananaPayload(context, { effectId, settings, fi
     const sources = settings.nanobananaRefImages || [];
     if (!Array.isArray(sources) || sources.length > NANOBANANA_MAX_REFERENCE_IMAGES
         || sources.some(source => typeof source !== 'string')) {
-        throw invalid(`Nanobanana accepts at most ${NANOBANANA_MAX_REFERENCE_IMAGES} saved reference images.`);
+        throw invalid(formatLocaleSlots(uiText('Nanobanana accepts at most ${0} saved reference images.'), NANOBANANA_MAX_REFERENCE_IMAGES));
     }
     const inputHash = roleplayHash({ fingerprint, prompt, negative, sources: sources.map(digest) });
     const manifestName = `input:quick-image:${effectId}:nanobanana`;
@@ -59,7 +61,7 @@ export async function prepareNanobananaPayload(context, { effectId, settings, fi
         } catch (error) { if (error.code === 'QIG_INVALID_REFERENCE') throw invalid(error.message); throw error; }
         const { bytes, format } = reference;
         total += bytes.length;
-        if (total > MAX_IMAGE_BYTES) throw invalid('Nanobanana references exceed the aggregate image size limit.');
+        if (total > MAX_IMAGE_BYTES) throw invalid(uiText('Nanobanana references exceed the aggregate image size limit.'));
         parts.push({ inlineData: { mimeType: format.mime, data: bytes.toString('base64') } });
     }
 

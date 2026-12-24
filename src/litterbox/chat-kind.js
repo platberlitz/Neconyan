@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { uiText } from '../../public/scripts/ui-text.js';
 import { roleplayError, roleplayLease, withRoleplayAccount } from '../roleplay-store.js';
 import { assertNothingMissedLocked, chatEntries, filesOf, plainFile, planChatSteps, putBackMissing, removeCopiedExtras, runChatStepLocked, savedStories } from './chat-files.js';
 import { captureItem } from './disposal.js';
@@ -51,7 +52,9 @@ export function assertOwner(item) {
         const error = roleplayError('LITTERBOX_OWNER_IN_LITTERBOX', `Restore the ${kind} first. ${kept.manifest.label} is in the Litterbox too.`, 409);
         throw Object.assign(error, { owner: kept.id });
     }
-    throw roleplayError('LITTERBOX_OWNER_GONE', `The ${kind} this chat belongs to is gone, so it cannot be restored. You can still download it.`, 409);
+    throw roleplayError('LITTERBOX_OWNER_GONE', group
+        ? uiText('The group this chat belongs to is gone, so it cannot be restored. You can still download it.')
+        : uiText('The character this chat belongs to is gone, so it cannot be restored. You can still download it.'), 409);
 }
 
 function planRestoreLocked(lease, item) {

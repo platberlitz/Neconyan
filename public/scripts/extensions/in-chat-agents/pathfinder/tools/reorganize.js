@@ -3,6 +3,7 @@ import { parseEntryUid } from '../tree-store.js';
 import { getToolArgumentError, getToolWriteOptions, getUnknownBookError, getWritableBooks, resolveTargetBook, TOOL_NAMES } from '../pathfinder-tool-bridge.js';
 import { registerToolAction, registerToolFormatter } from '../../tool-action-registry.js';
 import { logToolCallStarted, logToolCallCompleted, logToolCallError } from '../activity-feed.js';
+import { translate } from '../host-translate.js';
 
 const COMPACT_DESCRIPTION = 'Move entries between waypoints or create new waypoints to reorganize the lorebook.';
 
@@ -62,7 +63,7 @@ async function reorganizeAction(args, options = {}) {
 }
 
 async function reorganizeFormatter(args) {
-    return '🔀 Pawthfinder: Reorganizing lorebook...';
+    return translate('🔀 Pawthfinder: Reorganizing lorebook...');
 }
 
 export function getDefinition() {

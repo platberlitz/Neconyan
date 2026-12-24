@@ -27,6 +27,7 @@ import {
     parsePromptFile,
     suggestTags,
 } from '../public/scripts/extensions/quick-image-gen/lib/sandbox-prompt-tools.js';
+import { shownStyleName } from '../public/scripts/extensions/quick-image-gen/captions.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = readFileSync(path.join(repoRoot, 'public', 'scripts', 'extensions', 'quick-image-gen', 'index.js'), 'utf8');
@@ -219,6 +220,20 @@ describe('Image Sandbox queue', () => {
         expect(runJob).toHaveBeenCalledTimes(1);
         queue.clearFinished();
         expect(queue.list()).toEqual([]);
+    });
+});
+
+describe('Image Sandbox names', () => {
+    test('an art style is shown in the current language, and an unknown one is not looked up', () => {
+        const words = { 'Oil Painting': 'Ölbild', Macro: 'wrong', Landscape: 'wrong', 'scoped.qig.style_macro': 'Nahbild', 'scoped.qig.style_landscape': 'Weite' };
+        const translate = jest.fn((text, key = text) => words[key] ?? text);
+        expect(shownStyleName('oilpainting', 'Oil Painting', translate)).toBe('Ölbild');
+        expect(shownStyleName('macro', 'Macro', translate)).toBe('Nahbild');
+        expect(shownStyleName('landscape', 'Landscape', translate)).toBe('Weite');
+        expect(shownStyleName('pastel', 'Pastel', translate)).toBe('Pastel');
+        translate.mockClear();
+        expect(shownStyleName('gone', undefined, translate)).toBeUndefined();
+        expect(translate).not.toHaveBeenCalled();
     });
 });
 

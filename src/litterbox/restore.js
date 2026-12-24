@@ -2,6 +2,8 @@ import { roleplayError, roleplayLease } from '../roleplay-store.js';
 import {
     beginRestoreLocked, finishRestoreLocked, freeSpaceFor, itemInProgress, markRestoreStepLocked, pageMustConfirm, readItem, refuseRestoreLocked, restoreDone,
 } from './store.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const gone = () => roleplayError('LITTERBOX_ITEM_GONE', 'That item is no longer in the Litterbox.', 404);
 
@@ -41,10 +43,10 @@ function planItemLocked(lease, id, options, kinds, context) {
     const item = readItem(directories, id);
     if (itemInProgress(id) || !['committed', 'restoring'].includes(item.manifest.state)) throw gone();
     const kind = kinds[item.manifest.kind];
-    if (!kind?.planRestoreLocked) throw roleplayError('LITTERBOX_INVALID', 'This item cannot be restored here.', 409);
+    if (!kind?.planRestoreLocked) throw roleplayError('LITTERBOX_INVALID', uiText('This item cannot be restored here.'), 409);
     if (item.manifest.state === 'restoring') return { item, kind, plan: null };
     if (!freeSpaceFor(directories, item.manifest.bytes)) {
-        throw roleplayError('LITTERBOX_NO_ROOM', `There is no room to restore ${item.manifest.label}. It is still in the Litterbox.`, 507);
+        throw roleplayError('LITTERBOX_NO_ROOM', formatLocaleSlots(uiText('There is no room to restore ${0}. It is still in the Litterbox.'), item.manifest.label), 507);
     }
     return { item, kind, plan: kind.planRestoreLocked(lease, item, options ?? {}, context) };
 }

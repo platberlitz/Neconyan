@@ -98,7 +98,7 @@ function getLastPipelineRunMessage(settings) {
     const candidateCount = Number(metadata.candidateCount ?? 0) || 0;
     const stageFailure = (lastRun.stageResults || []).find(stage => stage && stage.success === false);
     if (stageFailure) {
-        return `Enabled (${pipelineId} pipeline). Last run failed at ${stageFailure.promptId || `stage ${Number(stageFailure.stageIndex ?? 0) + 1}`}: ${stageFailure.error || 'unknown error'}.`;
+        return `Enabled (${pipelineId} pipeline). Last run failed at ${stageFailure.promptId || formatLocaleSlots(translate('stage ${0}', 'scoped.pathfinder.stage_label'), Number(stageFailure.stageIndex ?? 0) + 1)}: ${stageFailure.error || 'unknown error'}.`;
     }
 
     if (metadata.reason === 'no-readable-lorebooks') {
@@ -176,7 +176,7 @@ export async function runDiagnostics() {
     results['Lorebooks'] = {
         ok: books.length > 0,
         message: books.length > 0
-            ? `${books.length} lorebook(s) available: ${books.join(', ')}. Manual: ${manualBooks.length}; contextual: ${contextualBooks.length}.`
+            ? formatLocaleSlots(translate('${0} lorebook(s) available: ${1}. Manual: ${2}; contextual: ${3}.'), books.length, books.join(', '), manualBooks.length, contextualBooks.length)
             : 'No lorebooks selected or attached - select one above or attach chat/character/persona lore.',
     };
 
@@ -214,8 +214,8 @@ export async function runDiagnostics() {
         message: activeBooks.length === 0
             ? 'No lorebooks enabled'
             : treesBuilt === activeBooks.length
-                ? `${treesBuilt} tree(s) built with ${totalEntries} total entries`
-                : `${treesBuilt}/${activeBooks.length} browser trees built. Server retrieval builds its own trees automatically.`,
+                ? formatLocaleSlots(translate('${0} tree(s) built with ${1} total entries'), treesBuilt, totalEntries)
+                : formatLocaleSlots(translate('${0}/${1} browser trees built. Server retrieval builds its own trees automatically.'), treesBuilt, activeBooks.length),
     };
 
     // Check tool registration
@@ -238,7 +238,7 @@ export async function runDiagnostics() {
             } else {
                 results['Tool Registration'] = {
                     ok: false,
-                    message: `${registeredTools.length} Pawthfinder tool(s) registered, but tool calling is not supported for the current API/settings. ${registrationDetail.registeredText} Enable "Function Calling" in OpenAI settings and ensure the current model supports tools.`,
+                    message: formatLocaleSlots(translate('${0} Pawthfinder tool(s) registered, but tool calling is not supported for the current API/settings. ${1} Enable "Function Calling" in OpenAI settings and ensure the current model supports tools.'), registeredTools.length, registrationDetail.registeredText),
                 };
             }
         } else if (!pathfinderAgent) {
@@ -324,14 +324,14 @@ export async function runDiagnostics() {
     // Check connection profile
     results['Connection Profile'] = {
         ok: true,
-        message: s.modelConnection === 'manual' ? `Manual retrieval model: ${s.modelOverride || 'not set'}` : s.connectionProfile
+        message: s.modelConnection === 'manual' ? `Manual retrieval model: ${s.modelOverride || translate('not set', 'scoped.pathfinder.model_not_set')}` : s.connectionProfile
             ? `Using profile: ${s.connectionProfile}`
             : 'Using main model',
     };
 
     results['Decision Model'] = {
         ok: s.modelConnection !== 'manual' || Boolean(s.modelEndpoint && s.modelOverride),
-        message: `Protocol: ${s.decisionMode || 'auto'}. Threshold: ${s.decisionThreshold ?? 'model default'}. Decision scores appear in the retrieval log.`,
+        message: `Protocol: ${!s.decisionMode || s.decisionMode === 'auto' ? translate('auto', 'scoped.pathfinder.protocol_auto') : s.decisionMode}. Threshold: ${s.decisionThreshold ?? translate('model default', 'scoped.pathfinder.threshold_default')}. Decision scores appear in the retrieval log.`,
     };
 
     return results;

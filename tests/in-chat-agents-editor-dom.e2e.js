@@ -28,6 +28,7 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 1280, height: 900 
                     removeFromArray: (array, item) => array.splice(array.indexOf(item), 1), shouldSendOnEnter: () => true,
                     power_user: {}, toastPositionClasses: [], toastr: { options: {}, success() {}, info() {}, error() {} },
                     t: (strings, ...values) => String.raw({ raw: strings }, ...values),
+                    uiText: text => text, shownError: error => String(error?.message ?? error),
                     selectedAgentIds: new Set(['agent']), captureAgentSaveGuard: () => () => true,
                     record: { id: 'agent', injection: { role: 0 }, phase: 'pre', postProcess: {} },
                     getAgentById: () => window.record, lockBundledAgentCustomization: () => {},

@@ -8,6 +8,8 @@ import { deleteWorldInfoHistory, worldInfoHistoryPath } from '../world-info-hist
 import { freeRestoreName } from './names.js';
 import { fileMatches, originalPath, payloadIntact, payloadPath, readAllItems, saveRestorePlanLocked } from './store.js';
 import { onLorebookRestoredLocked } from './story-kind.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const EXTENSION = '.json';
 
@@ -38,7 +40,7 @@ function writeOnce(lease, target, bytes) {
 
 function planRestoreLocked(lease, item) {
     if (!payloadIntact(item, recordOf(item))) {
-        throw roleplayError('LITTERBOX_PAYLOAD_DAMAGED', `The kept copy of ${item.manifest.label} is damaged and cannot be restored.`, 409);
+        throw roleplayError('LITTERBOX_PAYLOAD_DAMAGED', formatLocaleSlots(uiText('The kept copy of ${0} is damaged and cannot be restored.'), item.manifest.label), 409);
     }
     const oldName = nameOf(item);
     const name = freeRestoreName(folderOf(item), oldName);

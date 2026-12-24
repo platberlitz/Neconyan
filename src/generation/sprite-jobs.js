@@ -24,6 +24,7 @@ import { buildCharacterCardSpritePrompt, buildExpressionSpritePrompt, buildExpre
 import { admitNativeMediaJob, ensureNativeMediaDirectory, finishNativeMediaJob, mediaDirectoryEvidence, mediaFileEvidence,
     publishNativeMediaFile, removeReplacedMediaFile, withNativeMediaReceipt } from './media-jobs.js';
 import { getCharacterChatName } from '../character-names.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const IMAGE_LIMIT = 25 * 1024 * 1024;
 const fail = (message, code = 'SPRITE_INVALID') => roleplayError(code, message);
@@ -58,7 +59,7 @@ function selectedSpriteName(label, files, replace, allowMultiple, allFiles, labe
             || files.filter(file => file.name === replace).length !== 1) throw fail('The sprite selected for replacement is not unique.');
         return replace;
     }
-    if (files.length && !allowMultiple) throw fail('Enable multiple sprites before adding another version of this expression.');
+    if (files.length && !allowMultiple) throw fail(uiText('Enable multiple sprites before adding another version of this expression.'));
     return nextExpressionSpriteName(label, allFiles.map(file => file.filename), labels);
 }
 
@@ -100,7 +101,7 @@ export function captureSpriteRequest(base, account, source, { avatar, labels, fo
         if (mode === 'cleanup' && labels === undefined) labels = [...new Set(files.map(file => file.label))];
         if (!Array.isArray(labels) || labels.length > 64 || labels.some(label => !isExpressionLabel(label))
             || new Set(labels).size !== labels.length || !replacements || typeof replacements !== 'object' || Array.isArray(replacements)) throw fail('The requested sprite labels are invalid.');
-        if (!labels.length && mode !== 'cleanup') throw fail('Choose at least one expression for the sprite request.');
+        if (!labels.length && mode !== 'cleanup') throw fail(uiText('Choose at least one expression for the sprite request.'));
         const knownLabels = [...(Array.isArray(options.custom) ? options.custom : []), ...labels];
         for (const file of files) file.label = expressionLabelFromFilename(file.filename, knownLabels);
         const targets = [];
@@ -128,7 +129,7 @@ export function captureSpriteRequest(base, account, source, { avatar, labels, fo
             if (names.length < 1 || names.length > 2 || names.some(name => !safePart(name))) throw fail('The saved sprite sheet path is invalid.');
             const filename = path.join(base.directories.userImages, ...names);
             const file = readRoleplayFile(filename, IMAGE_LIMIT);
-            if (!file) throw fail('The saved sprite sheet is missing.');
+            if (!file) throw fail(uiText('The saved sprite sheet is missing.'));
             sheet = { relative: path.relative(base.directories.root, filename).split(path.sep).join('/'), before: physical(file) };
         }
         const context = applyExpressionMemberPrompt({ characterName: getCharacterChatName(card) || stem, characterCard: buildCharacterCardSpritePrompt({
@@ -201,7 +202,7 @@ export async function runSpriteJob(context, { fetchImpl = fetch, wait, afterPubl
         const assertSourceLocked = lease => {
             if (!lease) throw fail('The sprite source is not held under its account lock.');
             assertRoleplaySourceLocked(lease, context.job.intent.source);
-            if (roleplayHash(savedSettings(context.directories)) !== request.settingsHash) throw fail('The saved sprite settings changed before generation.', 'SPRITE_SOURCE_CHANGED');
+            if (roleplayHash(savedSettings(context.directories)) !== request.settingsHash) throw fail(uiText('The saved sprite settings changed before generation.'), 'SPRITE_SOURCE_CHANGED');
         };
         return generateQuickImageGenJobImage(context, { effectId: `sprite:${index}`, prompt: request.prompts[index], negative: request.negative,
             settingsFingerprint: request.qigFingerprint, characterScope: request.characterScope,

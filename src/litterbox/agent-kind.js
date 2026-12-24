@@ -7,6 +7,8 @@ import { moveToLitterboxLocked } from './disposal.js';
 import { accountSettings, ownValue } from './entity-files.js';
 import { purgeItemLocked } from './purge.js';
 import { payloadIntact, payloadPath, readAllItems, saveRestorePlanLocked } from './store.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 // The server calls a starter kit a group.
 const KINDS = Object.freeze({ agent: 'agent', group: 'agent-group' });
@@ -104,7 +106,7 @@ function copyName(records, name) {
 function planRestoreLocked(lease, item) {
     const file = recordFileOf(item);
     if (!payloadIntact(item, file)) {
-        throw roleplayError('LITTERBOX_PAYLOAD_DAMAGED', `The kept copy of ${item.manifest.label} is damaged, so it cannot be restored.`, 409);
+        throw roleplayError('LITTERBOX_PAYLOAD_DAMAGED', formatLocaleSlots(uiText('The kept copy of ${0} is damaged, so it cannot be restored.'), item.manifest.label), 409);
     }
     const collection = collectionOf(item);
     const record = keptRecord(item);
@@ -144,8 +146,8 @@ function runRestoreStepLocked(lease, item) {
     } catch (error) {
         if (error?.status !== 413) throw error;
         throw roleplayError('LITTERBOX_LIBRARY_FULL', collection === 'agent'
-            ? 'Your Agents library is full. Delete or export some Agents, then restore.'
-            : 'You have too many starter kits. Delete or export some, then restore.', 413);
+            ? uiText('Your Agents library is full. Delete or export some Agents, then restore.')
+            : uiText('You have too many starter kits. Delete or export some, then restore.'), 413);
     }
     return undefined;
 }

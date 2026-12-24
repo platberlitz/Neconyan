@@ -4241,9 +4241,7 @@ body.neconyan .ica--standalone-title { display: none; }
     color: var(--ica-muted);
     font-size: calc(var(--mainFontSize) * 0.78);
     line-height: 1.35;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
 }
 
 .ica--tpanel-agent .ica--companion-quick {
@@ -4507,13 +4505,16 @@ body.neconyan .ica--standalone-title { display: none; }
     box-shadow: 0 4px 14px color-mix(in srgb, var(--SmartThemeShadowColor, transparent) 22%, transparent);
 }
 
+/* The names go below the title when the line is full; the arrow keeps its place at the end. */
 .ica--companion-quick-links > summary {
+    position: relative;
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 4px 8px;
     min-height: 36px;
     padding: 6px 12px;
+    padding-inline-end: calc(24px + 0.76em);
     cursor: pointer;
     list-style: none;
     user-select: none;
@@ -4557,9 +4558,7 @@ body.neconyan .ica--standalone-title { display: none; }
     font-size: 0.85em;
     font-weight: 500;
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: break-word;
 }
 
 .ica--companion-quick-links[data-connected='true'] > summary small {
@@ -4572,10 +4571,10 @@ body.neconyan .ica--standalone-title { display: none; }
 .ica--companion-quick-links > summary::after {
     --neco-icon: var(--neco-svg-chevron-down);
     font-weight: 900;
+    position: absolute;
+    inset-inline-end: 12px;
     font-size: 0.76em;
     color: var(--ica-muted, var(--SmartThemeEmColor));
-    margin-left: 4px;
-    flex-shrink: 0;
 }
 
 .ica--companion-quick-links[open] > summary::after {
@@ -6245,6 +6244,11 @@ body.reduced-motion .ica--card-toggle::after {
 @media (max-width: 768px) {
     .ica--cdash-toolbar .menu_button {
         padding-inline: 10px;
+    }
+
+    .ica--cdash-toolbar .menu_button > span:not(.ica--cdash-badge) {
+        overflow: visible;
+        white-space: normal;
     }
 
     .ica--cdash-row .ica--cdash-row-main {
@@ -8042,6 +8046,13 @@ body.reduced-motion .ica--ms-editor-card-chevron {
     font-size: calc(var(--mainFontSize) * 0.94);
 }
 
+@media (max-width: 768px) {
+    /* The heading lines up with its text, which leaves room for longer words. */
+    #ica--settings :is(.ica--settings-group-heading, .ica--settings-fold-heading) h4 {
+        padding-inline: 0;
+    }
+}
+
 #ica--settings .ica--settings-fold-heading p {
     margin: 0;
     color: var(--ica-muted);
@@ -8089,9 +8100,6 @@ body.reduced-motion .ica--ms-editor-card-chevron {
     font-weight: 600;
     cursor: pointer;
     min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
     transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 

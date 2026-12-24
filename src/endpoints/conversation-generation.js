@@ -39,6 +39,7 @@ import { convertImageUrlsToBase64 } from './conversation-utils.js';
 import { getConversationThreadStore } from './conversation-threads.js';
 import { getGroupConversationSettings } from './conversation-groups.js';
 import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const GENERATION_BACKENDS = Object.freeze({
     CHAT: 'chat',
@@ -577,11 +578,11 @@ export function getSafeConversationGenerationStatus(status) {
 function generationFailureMessage(body, status) {
     const code = body?.error?.code ?? body?.status;
     if (code === 'ECONNRESET') {
-        return 'The connection to your model provider closed before a complete reply was received.';
+        return uiText('The connection to your model provider closed before a complete reply was received.');
     }
     const message = [body?.error?.message, body?.error, body?.message, body?.response]
         .find(value => typeof value === 'string' && value.trim());
-    return message ? message.trim().slice(0, 500) : `The model provider could not complete the reply (HTTP ${status}).`;
+    return message ? message.trim().slice(0, 500) : formatLocaleSlots(uiText('The model provider could not complete the reply (HTTP ${0}).'), status);
 }
 
 /** Some providers and proxies ignore stream: true and answer with one complete JSON reply. */

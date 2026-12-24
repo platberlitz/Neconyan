@@ -18,6 +18,7 @@ import { countDueWith, markLitterboxLocked } from '../litterbox/timer.js';
 import { invalidateCharacterListCache } from './characters.js';
 import { roleplayNativeHost } from './chats.js';
 import { getPresetSettingsByAPI } from './presets.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const context = Object.freeze({ host: roleplayNativeHost });
 
@@ -62,7 +63,7 @@ const route = (handler, after = null) => async (request, response) => {
         const base = roleplayAccountBase(request.user?.directories);
         const expectedOwner = request.get?.('X-Neconyan-Account');
         if (!base || base.owner !== request.user?.profile?.handle || (expectedOwner && expectedOwner !== base.owner)) {
-            throw roleplayError('LITTERBOX_ACCOUNT_CHANGED', 'The account changed. Reload the page and try again.', 409);
+            throw roleplayError('LITTERBOX_ACCOUNT_CHANGED', uiText('The account changed. Reload the page and try again.'), 409);
         }
         const stamp = roleplayAccountStamp(base);
         const answer = withRoleplayAccount(base, stamp, lease => handler(request, lease));

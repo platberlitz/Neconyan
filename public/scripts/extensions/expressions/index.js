@@ -21,8 +21,9 @@ import { slashCommandReturnHelper } from '../../slash-commands/SlashCommandRetur
 import { generateWebLlmChatPrompt, isWebLlmSupported } from '../shared.js';
 import { Popup, POPUP_RESULT } from '../../popup.js';
 import * as i18n from '../../i18n.js';
-import { formatInterfaceSlots } from '../../localization-format.js';
+import { formatInterfaceCount, formatInterfaceSlots, formatLocaleSlots } from '../../localization-format.js';
 import { shownError } from '../../shown-error.js';
+import { uiText } from '../../ui-text.js';
 import { removeReasoningFromString } from '../../reasoning.js';
 import { isExpressionLabel, isExpressionSpriteName, parseExpressionLabels, expressionLabelFromFilename, nextExpressionSpriteName } from './expression-labels.js';
 import { splitSpriteBitmap } from './sprite-pixels.js';
@@ -1180,7 +1181,7 @@ async function uploadSpriteCommand({ name, label, folder = null, spriteName = nu
 
     try {
         const response = await fetch(imageUrl);
-        if (response.ok === false) throw new Error(`Could not download the sprite (${response.status}).`);
+        if (response.ok === false) throw new Error(formatLocaleSlots(uiText('Could not download the sprite (${0}).'), response.status));
         const blob = await response.blob();
         const file = new File([blob], 'image.png', { type: 'image/png' });
 
@@ -1192,7 +1193,7 @@ async function uploadSpriteCommand({ name, label, folder = null, spriteName = nu
 
         const uploaded = await handleFileUpload('/api/sprites/upload', formData);
         if (uploaded === null) {
-            throw new Error(`Sprite upload failed for ${name} (${label})`);
+            throw new Error(formatLocaleSlots(uiText('Sprite upload failed for ${0} (${1})'), name, label));
         }
         console.debug(`[${MODULE_NAME}] Upload of ${imageUrl} completed for ${name} with label ${label}`);
     } catch (error) {
@@ -1381,7 +1382,7 @@ async function postProcessSpriteCanvas(canvas) {
 async function postProcessSpriteImage(imageUrl) {
     throwIfExpressionGenerationStopped();
     const response = await fetch(imageUrl);
-    if (!response.ok) throw new Error(`Failed to fetch expression sprite: ${response.status}`);
+    if (!response.ok) throw new Error(formatLocaleSlots(uiText('Failed to fetch expression sprite: ${0}'), response.status));
 
     const blob = await response.blob();
     const sourceUrl = URL.createObjectURL(blob);
@@ -1407,7 +1408,7 @@ async function postProcessSpriteImage(imageUrl) {
 async function splitSpriteSheetImage(imageUrl, grid, tileCount) {
     throwIfExpressionGenerationStopped();
     const response = await fetch(imageUrl);
-    if (!response.ok) throw new Error(`Failed to fetch generated sprite sheet: ${response.status}`);
+    if (!response.ok) throw new Error(formatLocaleSlots(uiText('Failed to fetch generated sprite sheet: ${0}'), response.status));
 
     const blob = await response.blob();
     const sourceUrl = URL.createObjectURL(blob);
@@ -1575,7 +1576,7 @@ async function deleteExpressionSpriteFile(name, label, spriteName) {
 
     if (!result.ok) {
         const refusal = await result.json().catch(() => null);
-        throw Object.assign(new Error(`Sprite delete failed with status ${result.status}`), { reason: refusal?.error });
+        throw Object.assign(new Error(formatLocaleSlots(uiText('Sprite delete failed with status ${0}'), result.status)), { reason: refusal?.error });
     }
 }
 
@@ -1592,7 +1593,7 @@ async function onClickExportSprites() {
             toastr.info(t`This set has no images to export.`, t`Export expressions`);
             return;
         }
-        if (!response.ok) throw new Error(`Sprite export failed (${response.status}).`);
+        if (!response.ok) throw new Error(formatLocaleSlots(uiText('Sprite export failed (${0}).'), response.status));
         download(await response.blob(), `${downloadName}-expressions.zip`, 'application/zip');
     } catch (error) {
         console.error('[Expressions] Export failed:', error);
@@ -2436,7 +2437,7 @@ async function getSpritesList(name) {
     console.debug('getting sprites list');
 
     const result = await fetch(`/api/sprites/get?name=${encodeURIComponent(name)}`);
-    if (!result.ok) throw new Error(`Sprite list failed with status ${result.status}`);
+    if (!result.ok) throw new Error(formatLocaleSlots(uiText('Sprite list failed with status ${0}'), result.status));
     /** @type {{ label: string, path: string }[]} */
     const sprites = await result.json();
 
@@ -2853,7 +2854,7 @@ async function handleFileUpload(url, formData) {
 
         if (!result.ok) {
             const refusal = await result.json().catch(() => null);
-            throw Object.assign(new Error(`Upload failed with status ${result.status}`), { reason: refusal?.error });
+            throw Object.assign(new Error(formatLocaleSlots(uiText('Upload failed with status ${0}'), result.status)), { reason: refusal?.error });
         }
 
         const data = await result.json();
@@ -3663,7 +3664,7 @@ export async function init() {
                 const spriteCount = spriteCache[spriteFolderName]?.find(x => x.label === expression)?.files.length ?? 0;
                 const isCustom = extension_settings.expressions.custom?.includes(expression);
                 const subtitle = spriteCount == 0 ? '❌ No sprites available for this expression' :
-                    spriteCount > 1 ? `${spriteCount} sprites` : null;
+                    spriteCount > 1 ? formatInterfaceCount('expression_sprites', spriteCount, i18n) : null;
                 return new SlashCommandEnumValue(expression,
                     subtitle,
                     isCustom ? enumTypes.name : enumTypes.enum,

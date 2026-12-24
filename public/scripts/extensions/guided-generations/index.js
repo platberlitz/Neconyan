@@ -1,5 +1,6 @@
 import { saveSettingsDebounced, eventSource, event_types } from '../../../script.js';
 import { extensionNames, extension_settings, renderExtensionTemplateAsync } from '../../extensions.js';
+import { t } from '../../i18n.js';
 import {
     extensionName,
     flushActiveGuides,
@@ -352,7 +353,7 @@ function createActionButton(id, title, iconClass, actionFunc, bottomBar = false)
 }
 
 function getFlushGuideButtonLabel(activeCount) {
-    return `Flush guides (${activeCount} active)`;
+    return t`Flush guides (${activeCount} active)`;
 }
 
 function updateFlushGuideButton() {

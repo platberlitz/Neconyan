@@ -9,6 +9,8 @@ let quick;
 beforeAll(async () => {
     await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
         getCurrentLocale: () => currentLocale,
+        localizeMessage: text => String(text ?? ''),
+        t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), ''),
         translate: (text, key = null) => translations[key || text] ?? text,
     }));
     await jest.unstable_mockModule('../public/scripts/utils.js', () => ({
@@ -85,6 +87,37 @@ describe('companion quick controls', () => {
         expect(quick.describeCompanionLinks(companion('a', 'Alpha', { dependencies: ['b'], contextRecipientAgentIds: ['b', 'c'] }), [beta, gamma])).toBe('Runs after Beta · Sends notes to 2');
         expect(quick.describeCompanionLinks(companion('a', 'Alpha'), [beta])).toBe('Not connected');
         expect(quick.describeCompanionLinks(companion('a', 'Alpha'), [])).toBe('No other companions yet');
+    });
+
+    test('links read in the current language, with names as typed and the connected mark still set', () => {
+        const odd = companion('b', 'Bet${0}a <b>');
+        const gamma = companion('c', 'Gamma');
+        const alpha = companion('a', 'Alpha', { dependencies: ['b'], contextRecipientAgentIds: ['b', 'c'], batchAgentIds: ['c'] });
+        agents = [alpha, odd, gamma];
+        translations = {
+            'scoped.agents.link_runs_after': 'Erst danach: ${0}',
+            'scoped.agents.link_sends_notes': '${0} liest mit',
+            'scoped.agents.link_shares_request': 'Zusammen mit ${0}',
+            'Runs after': 'wrong', 'Sends notes to': 'wrong', 'Shares one request with': 'wrong',
+            'Not connected': 'Allein', 'No other companions yet': 'Niemand da', 'Note history is off': 'Kein Verlauf',
+        };
+        try {
+            const words = 'Erst danach: Bet${0}a <b> · 2 liest mit · Zusammen mit Gamma';
+            expect(quick.describeCompanionLinks(alpha, [odd, gamma])).toBe(words);
+            expect(quick.describeCompanionLinks(gamma, [odd])).toBe('Allein');
+            expect(quick.describeCompanionLinks(gamma, [])).toBe('Niemand da');
+            // The paused line names the links, but not that there is nobody to link.
+            expect(quick.describePausedCompanionSummary(alpha, [odd, gamma])).toBe(`Kein Verlauf · ${words}`);
+            expect(quick.describePausedCompanionSummary(gamma, [odd])).toBe('Kein Verlauf · Allein');
+            expect(quick.describePausedCompanionSummary(gamma, [])).toBe('Kein Verlauf');
+
+            const running = quick.buildCompanionQuickControlsHtml(alpha, { scope: 'card', enabled: true });
+            expect(running).toContain('<small data-i18n-ignore>Erst danach: Bet${0}a &lt;b&gt; · 2 liest mit · Zusammen mit Gamma</small>');
+            expect(running).toContain('data-connected="true"');
+            expect(quick.buildCompanionQuickControlsHtml(gamma, { scope: 'card', enabled: true })).not.toContain('data-connected');
+        } finally {
+            translations = {};
+        }
     });
 
     test('drawing the controls again gives the same markup and the same help ids', () => {

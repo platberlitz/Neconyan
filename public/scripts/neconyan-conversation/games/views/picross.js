@@ -122,13 +122,17 @@ export function createPicrossView({ onMove } = {}) {
             if ((row + 1) % 5 === 0) {
                 classes.push('is-fifth-row');
             }
-            const label = value === PAINTED ? 'painted' : (value === MARKED ? 'crossed out' : 'empty');
+            const label = value === PAINTED
+                ? t`Row ${row + 1}, column ${col + 1}, painted`
+                : value === MARKED
+                    ? t`Row ${row + 1}, column ${col + 1}, crossed out`
+                    : t`Row ${row + 1}, column ${col + 1}, empty`;
             const cell = h('button', {
                 type: 'button',
                 class: classes.join(' '),
                 dataset: { cell: String(index), value: String(value) },
                 tabindex: index === cursor ? '0' : '-1',
-                'aria-label': `Row ${row + 1}, column ${col + 1}, ${label}`,
+                'aria-label': label,
                 onclick: () => {
                     cursor = index;
                     tap(index);

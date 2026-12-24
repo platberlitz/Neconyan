@@ -120,7 +120,7 @@ await jest.unstable_mockModule('../public/scripts/neconyan-conversation/schedule
 // Behaves like the real t over an empty dictionary, and like localizeMessage for a whole message that no entry knows.
 await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
     t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), ''),
-    localizeMessage: text => text, translate: text => text,
+    getCurrentLocale: () => 'en', localizeMessage: text => String(text ?? ''), translate: text => text,
 }));
 
 const { router } = await import('../src/endpoints/neconyan-conversation.js');

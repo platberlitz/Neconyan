@@ -2,6 +2,10 @@ import { promptAttachmentHash } from '../prompt-media-client.js';
 import { conversationImageOrigin, imageInputIssueDetail, isImageInputIssue } from '../prompt-media-policy.js';
 import { getRequestHeaders, is_send_press } from '../../script.js';
 import { isChatNavigationBlocked } from '../chat-navigation-flight.js';
+import { t, translate } from '../i18n.js';
+import { formatLocaleSlots } from '../localization-format.js';
+import { shownError } from '../shown-error.js';
+import { uiText } from '../ui-text.js';
 import { getCurrentUserHandle } from '../user.js';
 import { unconfirmedReplyNotice } from '../roleplay-reply-notice.js';
 import { LOST_ANSWER_DELAYS, unconfirmedSubmissionError, waitForLostAnswer } from '../submission-outcome.js';
@@ -94,7 +98,7 @@ export function getValidatedConversationPendingFiles({ notify = false } = {}) {
     const oversized = files.find(file => Number(file?.size || 0) > CONVERSATION_ATTACHMENT_MAX_BYTES);
     if (oversized) {
         if (notify) {
-            warnConversationAttachment(`${oversized.name || 'Attachment'} is over ${formatConversationFileSize(CONVERSATION_ATTACHMENT_MAX_BYTES)}.`);
+            warnConversationAttachment(t`${oversized.name || t`Attachment`} is over ${formatConversationFileSize(CONVERSATION_ATTACHMENT_MAX_BYTES)}.`);
         }
         return null;
     }
@@ -102,7 +106,7 @@ export function getValidatedConversationPendingFiles({ notify = false } = {}) {
     const blocked = files.find(file => !isConversationAttachmentAllowed(file));
     if (blocked) {
         if (notify) {
-            warnConversationAttachment(`${blocked.name || 'Attachment'} is not a supported Conversation attachment type.`);
+            warnConversationAttachment(t`${blocked.name || t`Attachment`} is not a supported Conversation attachment type.`);
         }
         return null;
     }
@@ -128,7 +132,7 @@ export function updateConversationAttachmentPreview() {
         return `<span class="sb-conversation-attachment-pill"><i class="fa-solid fa-paperclip" aria-hidden="true"></i><span>${escapeHtmlText(file.name)}</span>${size ? `<small>${escapeHtmlText(size)}</small>` : ''}</span>`;
     });
     if (files.length > 4) {
-        fileRows.push(`<span class="sb-conversation-attachment-pill">+${files.length - 4} more</span>`);
+        fileRows.push(`<span class="sb-conversation-attachment-pill">${escapeHtmlText(formatLocaleSlots(translate('+${0} more', 'scoped.conversation.files_more'), files.length - 4))}</span>`);
     }
 
     preview.innerHTML = `
@@ -589,7 +593,7 @@ async function acceptConversationSubmission(payload, meta = {}) {
             toastr.error(escapeHtmlText(unconfirmed.message), unconfirmed.title);
             return null;
         }
-        const detail = error?.body?.error || error?.message || 'The Conversation reply could not be sent.';
+        const detail = error?.body?.error || error?.message ? shownError(error) : 'The Conversation reply could not be sent.';
         toastr.error(escapeHtmlText(detail), 'Reply not sent');
         return null;
     }
@@ -608,7 +612,7 @@ async function postConversationSubmission(payload, account) {
     let body = null;
     try { body = text ? JSON.parse(text) : null; } catch { body = null; }
     if (!response.ok) {
-        const error = new Error(body?.error || `Conversation submit failed with ${response.status}.`);
+        const error = new Error(body?.error || formatLocaleSlots(uiText('Conversation submit failed with ${0}.'), response.status));
         error.status = response.status;
         error.body = body;
         throw error;

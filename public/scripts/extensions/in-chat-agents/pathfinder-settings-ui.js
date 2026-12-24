@@ -4,6 +4,8 @@
 
 import { getCurrentLocale, translate } from '../../i18n.js';
 import { formatInterfaceCount, formatLocaleSlots } from '../../localization-format.js';
+import { shownError } from '../../shown-error.js';
+import { uiText } from '../../ui-text.js';
 import { renderExtensionTemplateAsync, getContext } from '../../extensions.js';
 import { eventSource, event_types, online_status, getRequestHeaders } from '../../../script.js';
 import { JEV_DECISION_PRESETS, findDecisionPreset, defaultDecisionThreshold } from '../../mewmory/jev-presets.js';
@@ -41,6 +43,21 @@ const PATHFINDER_LOG_MODE_KEY = 'pathfinder-retrieval-log-mode';
 const PATHFINDER_QUICKSTART_DISMISSED_KEY = 'pathfinder-quickstart-dismissed';
 const PATHFINDER_COLLAPSED_SECTIONS_KEY = 'pathfinder-collapsed-sections';
 const DEFAULT_PIPELINE_MAX_TOKENS = 64000;
+// The self-test returns its results under these English names; only the shown line is translated.
+const DIAGNOSTIC_NAMES = new Set([
+    uiText('Lorebooks'),
+    uiText('Pipeline Mode'),
+    uiText('Tool Mode'),
+    uiText('Waypoint Trees'),
+    uiText('Tool Registration'),
+    uiText('Tool Calling'),
+    uiText('Tool Permissions'),
+    uiText('Lorebook Auto-Sync'),
+    uiText('World Info Dedupe'),
+    uiText('World Info Keywords'),
+    uiText('Connection Profile'),
+    uiText('Decision Model'),
+]);
 
 let settingsEl = null;
 let currentAgent = null;
@@ -673,7 +690,7 @@ function loadRetrievalModelUI() {
     select.append(new Option('Use current model', ''));
     for (const family of new Set(JEV_DECISION_PRESETS.map(preset => preset.family))) {
         const group = document.createElement('optgroup');
-        group.label = family;
+        group.label = translate(family);
         for (const preset of JEV_DECISION_PRESETS.filter(item => item.family === family)) group.append(new Option(preset.label, preset.id));
         select.append(group);
     }
@@ -1150,7 +1167,7 @@ function bindEvents() {
                 const frag = document.createDocumentFragment();
                 for (const [key, value] of entries) {
                     const label = document.createElement('span');
-                    label.textContent = key;
+                    label.textContent = DIAGNOSTIC_NAMES.has(key) ? translate(key) : key;
                     const message = document.createElement('span');
                     message.textContent = value.message;
                     frag.append(
@@ -1165,7 +1182,7 @@ function bindEvents() {
             }
         } catch (err) {
             if (settingsSession !== session) return;
-            output.text('Error running diagnostics: ' + err.message);
+            output.text(formatLocaleSlots(translate('Error running diagnostics: ${0}'), shownError(err)));
             console.warn(`${PATHFINDER_LOG_PREFIX} Pawthfinder diagnostics failed.`, err);
         }
     });
@@ -1251,7 +1268,7 @@ function updateStatusBanner() {
             } else {
                 ready = true;
                 title = 'Pawthfinder is ready';
-                message = `${readableBooks.length} lorebook(s) available`;
+                message = formatLocaleSlots(translate('${0} lorebook(s) available'), readableBooks.length);
             }
         }
     }
@@ -1286,7 +1303,7 @@ async function refreshServerRetrievalLog() {
     } catch (error) {
         if (!current()) return;
         renderRetrievalLog();
-        session.element.find('#pf--retrieval-log-output').append(document.createTextNode(`\nServer retrieval log unavailable: ${error.message}`));
+        session.element.find('#pf--retrieval-log-output').append(document.createTextNode('\n' + formatLocaleSlots(translate('Server retrieval log unavailable: ${0}'), shownError(error))));
     }
 }
 
@@ -1328,11 +1345,6 @@ function compactText(value, maxLength = 220) {
     return text.length > maxLength ? `${text.slice(0, maxLength - 1).trimEnd()}…` : text;
 }
 
-function formatCount(count, noun) {
-    const value = Number(count) || 0;
-    return `${value} ${value === 1 ? noun : `${noun}s`}`;
-}
-
 function prettyJson(value, fallback = '') {
     if (value === undefined || value === null || value === '') {
         return fallback;
@@ -1349,11 +1361,11 @@ function prettyJson(value, fallback = '') {
     }
 }
 
-function formatRetrievalMode(mode) {
+function formatRetrievalHead(mode, time) {
     switch (mode) {
-        case 'pipeline': return 'Pipeline retrieval';
-        case 'tool-retrieval': return 'Tool/legacy retrieval';
-        default: return 'Pawthfinder retrieval';
+        case 'pipeline': return formatLocaleSlots(translate('Pipeline retrieval at ${0}', 'scoped.pathfinder.log_head_pipeline'), time);
+        case 'tool-retrieval': return formatLocaleSlots(translate('Tool/legacy retrieval at ${0}', 'scoped.pathfinder.log_head_tool'), time);
+        default: return formatLocaleSlots(translate('Pawthfinder retrieval at ${0}', 'scoped.pathfinder.log_head_other'), time);
     }
 }
 
@@ -1375,9 +1387,9 @@ function formatStageLine(stage) {
     const extras = [];
 
     if (stage.reason) extras.push(stage.reason);
-    if (stage.error) extras.push(`Error: ${stage.error}`);
-    if (stage.reasoning) extras.push(`Reasoning: ${compactText(stage.reasoning, 180)}`);
-    if (stage.scores) extras.push(`Decision scores (threshold ${stage.threshold}): ${stage.scores.map(item => `${item.id}: ${item.score}`).join(', ')}`);
+    if (stage.error) extras.push(formatLocaleSlots(translate('Error: ${0}', 'scoped.pathfinder.log_error'), stage.error));
+    if (stage.reasoning) extras.push(formatLocaleSlots(translate('Reasoning: ${0}', 'scoped.pathfinder.log_reasoning'), compactText(stage.reasoning, 180)));
+    if (stage.scores) extras.push(formatLocaleSlots(translate('Decision scores (threshold ${0}): ${1}', 'scoped.pathfinder.log_scores'), stage.threshold, stage.scores.map(item => `${item.id}: ${item.score}`).join(', ')));
 
     return '  ' + [formatLocaleSlots(frame, label, count), ...extras].join(' ');
 }
@@ -1400,29 +1412,29 @@ function formatRetrievalDetail(item, { detailed = false } = {}) {
     const metadata = item.metadata || {};
     const injectedPrompt = String(item.injectedPrompt || '');
     const lines = [
-        `▸ ${formatRetrievalMode(item.mode)} at ${formatTime(item.timestamp)}`,
-        `  Lorebooks: ${(item.books || []).join(', ') || 'none'}`,
+        '▸ ' + formatRetrievalHead(item.mode, formatTime(item.timestamp)),
+        '  ' + formatLocaleSlots(translate('Lorebooks: ${0}', 'scoped.pathfinder.log_books'), (item.books || []).join(', ') || translate('none', 'scoped.pathfinder.log_none')),
         '  ' + formatSelectedEntryCount(selectedEntries.length, metadata.candidateCount),
     ];
 
     if (metadata.reason) {
-        lines.push(`  Note: ${metadata.reason.replace(/-/g, ' ')}`);
+        lines.push('  ' + formatLocaleSlots(translate('Note: ${0}', 'scoped.pathfinder.log_note'), metadata.reason.replace(/-/g, ' ')));
     }
-    if (metadata.serverJobId) lines.push(`  Server run: ${metadata.serverState || 'unknown'}`);
+    if (metadata.serverJobId) lines.push('  ' + formatLocaleSlots(translate('Server run: ${0}', 'scoped.pathfinder.log_server_run'), metadata.serverState || 'unknown'));
 
     if (metadata.skippedNaturalActivationCount > 0) {
         lines.push('  ' + formatLocaleSlots(translate('Skipped native World Info activations: ${0}', 'scoped.pathfinder.log_skipped_native'), metadata.skippedNaturalActivationCount));
     }
 
     if (stageResults.length > 0) {
-        lines.push('', detailed ? '  Retrieval stages:' : '  Stages:');
+        lines.push('', '  ' + (detailed ? translate('Retrieval stages:', 'scoped.pathfinder.log_stages_long') : translate('Stages:', 'scoped.pathfinder.log_stages')));
         lines.push(...stageResults.map(formatStageLine));
     }
 
     if (selectedEntries.length > 0) {
-        lines.push('', detailed ? '  Lorebook entries selected for injection:' : '  Selected lore:');
+        lines.push('', '  ' + (detailed ? translate('Lorebook entries selected for injection:', 'scoped.pathfinder.log_selected_long') : translate('Selected lore:', 'scoped.pathfinder.log_selected_short')));
         for (const entry of selectedEntries.slice(0, detailed ? 50 : 12)) {
-            const name = entry.name || 'Untitled entry';
+            const name = entry.name || translate('Untitled entry');
             const book = entry.bookName ? ` · ${entry.bookName}` : '';
             const uid = entry.uid !== null && entry.uid !== undefined ? ` · uid ${entry.uid}` : '';
             lines.push(`  - ${name}${book}${uid}`);
@@ -1431,24 +1443,24 @@ function formatRetrievalDetail(item, { detailed = false } = {}) {
             }
         }
         if (!detailed && selectedEntries.length > 12) {
-            lines.push(`  - …and ${selectedEntries.length - 12} more`);
+            lines.push('  - ' + formatLocaleSlots(translate('…and ${0} more', 'scoped.pathfinder.log_more'), selectedEntries.length - 12));
         }
     }
 
     if (injectedPrompt) {
-        lines.push('', `  Injected context: ${formatCount(injectedPrompt.length, 'character')}`);
+        lines.push('', '  ' + formatInterfaceCount('pathfinder_injected', injectedPrompt.length, { translate, getCurrentLocale }));
         lines.push(detailed ? injectedPrompt : `  ${compactText(injectedPrompt, 300)}`);
     } else {
-        lines.push('', '  Injected context: none');
+        lines.push('', '  ' + translate('Injected context: none', 'scoped.pathfinder.log_injected_none'));
     }
 
     if (detailed && Object.keys(metadata).length > 0) {
-        lines.push('', '  Retrieval metadata:');
+        lines.push('', '  ' + translate('Retrieval metadata:', 'scoped.pathfinder.log_metadata'));
         lines.push(prettyJson(metadata));
     }
 
     if (metadata.error) {
-        lines.push('', `  Error: ${metadata.error}`);
+        lines.push('', '  ' + formatLocaleSlots(translate('Error: ${0}', 'scoped.pathfinder.log_error'), metadata.error));
     }
 
     return lines.join('\n');
@@ -1466,11 +1478,11 @@ function formatPipelineSummary(items) {
     const startedStages = pipelineEvents.filter(item => item.type === 'pipeline_stage_start').length;
     const completedStages = pipelineEvents.filter(item => item.type === 'pipeline_stage_complete').length;
 
-    const lines = ['Recent pipeline activity:'];
-    if (latestStart) lines.push(`  Started “${latestStart.pipelineName}” at ${formatTime(latestStart.timestamp)} (${formatCount(latestStart.stageCount, 'stage')}).`);
+    const lines = [translate('Recent pipeline activity:', 'scoped.pathfinder.log_pipeline_head')];
+    if (latestStart) lines.push('  ' + formatInterfaceCount('pathfinder_started', Number(latestStart.stageCount) || 0, { translate, getCurrentLocale }, latestStart.pipelineName, formatTime(latestStart.timestamp)));
     if (latestComplete) lines.push('  ' + formatLocaleSlots(translate('Pipeline finished. Entries: ${0}. Stage results: ${1}.', 'scoped.pathfinder.log_finished'), latestComplete.totalEntries ?? 0, latestComplete.stageResults ?? 0));
-    if (latestError) lines.push(`  Last error: ${latestError.stageName || latestError.pipelineName}: ${latestError.error}`);
-    if (!latestComplete && !latestError) lines.push(`  Progress: ${completedStages}/${startedStages || '?'} stages completed.`);
+    if (latestError) lines.push('  ' + formatLocaleSlots(translate('Last error: ${0}: ${1}', 'scoped.pathfinder.log_last_error'), latestError.stageName || latestError.pipelineName, latestError.error));
+    if (!latestComplete && !latestError) lines.push('  ' + formatLocaleSlots(translate('Progress: ${0}/${1} stages completed.', 'scoped.pathfinder.log_progress'), completedStages, startedStages || '?'));
 
     return lines.join('\n');
 }
@@ -1481,15 +1493,15 @@ function formatToolActivity(items) {
         return '';
     }
 
-    const lines = ['Recent tool activity:'];
+    const lines = [translate('Recent tool activity:', 'scoped.pathfinder.log_tools_head')];
     for (const item of toolItems) {
         if (item.type === 'tool_call_started') {
-            lines.push(`  - ${formatTime(item.timestamp)} ${item.toolName}: started`);
+            lines.push(`  - ${formatTime(item.timestamp)} ` + formatLocaleSlots(translate('${0}: started', 'scoped.pathfinder.log_tool_started'), item.toolName));
         } else if (item.type === 'tool_call_completed') {
             const result = typeof item.result === 'string' ? item.result : JSON.stringify(item.result);
-            lines.push(`  - ${formatTime(item.timestamp)} ${item.toolName}: completed; ${compactText(result, 180)}`);
+            lines.push(`  - ${formatTime(item.timestamp)} ` + formatLocaleSlots(translate('${0}: completed; ${1}', 'scoped.pathfinder.log_tool_completed_with'), item.toolName, compactText(result, 180)));
         } else if (item.type === 'tool_call_error') {
-            lines.push(`  - ${formatTime(item.timestamp)} ${item.toolName}: failed; ${item.error}`);
+            lines.push(`  - ${formatTime(item.timestamp)} ` + formatLocaleSlots(translate('${0}: failed; ${1}', 'scoped.pathfinder.log_tool_failed_with'), item.toolName, item.error));
         }
     }
     return lines.join('\n');
@@ -1501,31 +1513,35 @@ function formatDetailedToolActivity(items) {
         return '';
     }
 
-    const lines = ['Tool calls and lorebook actions:'];
+    const lines = [translate('Tool calls and lorebook actions:', 'scoped.pathfinder.log_actions_head')];
     for (const item of toolItems) {
         const toolName = item.toolName || 'Tool';
         if (item.type === 'tool_call_started') {
-            lines.push(`\n- ${formatTime(item.timestamp)} ${toolName}: started${item.isSidecar ? ' (helper)' : ''}`);
+            lines.push(`\n- ${formatTime(item.timestamp)} ` + formatLocaleSlots(item.isSidecar
+                ? translate('${0}: started (helper)', 'scoped.pathfinder.log_helper_started')
+                : translate('${0}: started', 'scoped.pathfinder.log_tool_started'), toolName));
             if (item.args !== undefined) {
-                lines.push('  Arguments:');
+                lines.push('  ' + translate('Arguments:', 'scoped.pathfinder.log_arguments'));
                 lines.push(prettyJson(item.args).split('\n').map(line => `  ${line}`).join('\n'));
             }
         } else if (item.type === 'tool_call_completed') {
-            lines.push(`\n- ${formatTime(item.timestamp)} ${toolName}: completed${item.isSidecar ? ' (helper)' : ''}`);
+            lines.push(`\n- ${formatTime(item.timestamp)} ` + formatLocaleSlots(item.isSidecar
+                ? translate('${0}: completed (helper)', 'scoped.pathfinder.log_helper_completed')
+                : translate('${0}: completed', 'scoped.pathfinder.log_tool_completed'), toolName));
             if (item.result !== undefined) {
-                lines.push('  Result:');
+                lines.push('  ' + translate('Result:', 'scoped.pathfinder.log_result'));
                 lines.push(prettyJson(item.result).split('\n').map(line => `  ${line}`).join('\n'));
             }
         } else if (item.type === 'tool_call_error') {
-            lines.push(`\n- ${formatTime(item.timestamp)} ${toolName}: failed`);
-            lines.push(`  Error: ${item.error}`);
+            lines.push(`\n- ${formatTime(item.timestamp)} ` + formatLocaleSlots(translate('${0}: failed', 'scoped.pathfinder.log_tool_failed'), toolName));
+            lines.push('  ' + formatLocaleSlots(translate('Error: ${0}', 'scoped.pathfinder.log_error'), item.error));
         }
     }
     return lines.join('\n');
 }
 
 function formatRawEventTimeline(items) {
-    const lines = ['Event timeline:'];
+    const lines = [translate('Event timeline:', 'scoped.pathfinder.log_timeline_head')];
     for (const item of items.slice(0, 30).reverse()) {
         lines.push(`  - ${formatTime(item.timestamp)} ${formatRetrievalLogItem(item).replace(/^\[[^\]]+\]\s*/, '').replace(/\n/g, '\n    ')}`);
     }
@@ -1540,7 +1556,7 @@ function formatRetrievalLog(items) {
     if (latestDetail) {
         sections.push(formatRetrievalDetail(latestDetail, { detailed }));
     } else {
-        sections.push('No completed retrieval summary yet. Refresh after Pawthfinder runs, or check pipeline/tool activity below.');
+        sections.push(translate('No completed retrieval summary yet. Refresh after Pawthfinder runs, or check pipeline/tool activity below.'));
     }
 
     const pipelineSummary = formatPipelineSummary(items);

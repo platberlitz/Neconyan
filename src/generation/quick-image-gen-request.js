@@ -20,6 +20,7 @@ import { buildSavedProxyImageContext } from './quick-image-gen-proxy.js';
 import { getCharacterChatName } from '../character-names.js';
 import { QIG_FUNCTION_TOOL_NAME, readQigFunctionToolPrompt } from '../../public/scripts/extensions/quick-image-gen/lib/function-tool.js';
 import { generatedImageInputPreference } from '../../public/scripts/prompt-media-policy.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const fail = message => roleplayError('QIG_INPUT_INVALID', message, 409);
 const copyText = value => typeof value === 'string' ? value : '';
@@ -29,7 +30,7 @@ const PROMPT_OPTIONS = ['useLLMPrompt', 'twoStepPrompt', 'twoStepInstruction', '
 export function readSavedImageSettings(directories) {
     const file = readAccountSettingsFile(directories);
     let settings;
-    try { settings = JSON.parse(file.bytes.toString('utf8')); } catch { throw fail('The saved image settings are unavailable.'); }
+    try { settings = JSON.parse(file.bytes.toString('utf8')); } catch { throw fail(uiText('The saved image settings are unavailable.')); }
     return settings;
 }
 
@@ -116,7 +117,7 @@ export function captureQuickImageRequest(base, account, source, { avatar, mode, 
             if (mode !== 'scene' || typeof selectedText !== 'string' || !selectedText.trim() || !scene.includes(selectedText)) throw fail('The selected image paragraph is outside the saved scene.');
             scene = selectedText;
         } else if (mode === 'scene' && qig.enableParagraphPicker && !reviewed) throw fail('Select the saved image paragraph before accepting this request.');
-        if (!scene.trim() || Buffer.byteLength(scene) > 256 * 1024) throw fail('The saved image scene is empty or too large.');
+        if (!scene.trim() || Buffer.byteLength(scene) > 256 * 1024) throw fail(uiText('The saved image scene is empty or too large.'));
         const snapshot = { target: { groupId: source.locator.group ? source.groupId : null }, speaker: { avatar, name }, macros,
             quickImageGenCharacterScope: characterScope,
             quickImageGenSettingsFingerprint: quickImageGenSettingsFingerprint(qig), quickImageGenSDSettingsFingerprint: quickImageGenSettingsFingerprint(sd) };
@@ -171,7 +172,7 @@ export function captureQuickImageToolRequest(base, account, source, { avatar, ca
     } catch (error) {
         if (/^(ROLEPLAY|MEDIA|JOB)_/.test(error?.code ?? '')) throw error;
         return { version: 1, tool: QIG_FUNCTION_TOOL_NAME, callId, avatar,
-            failure: String(error?.message || 'Quick Image Gen is not ready.').slice(0, 300),
+            failure: String(error?.message || uiText('Quick Image Gen is not ready.')).slice(0, 300),
             account: { accountId: account.accountId, dataEpoch: account.dataEpoch } };
     }
 }

@@ -284,8 +284,8 @@ describe('dice roller companion wiring', () => {
 
     test('auto roll and auto send are options, off by default, and send without touching the message box', () => {
         const runtime = readRepoFile('public/scripts/extensions/in-chat-agents/companion/dice-roller.js');
-        expect(runtime).toContain('createCheckbox(\'autoRoll\', \'Auto roll\'');
-        expect(runtime).toContain('createCheckbox(\'autoSend\', \'Auto send\'');
+        expect(runtime).toContain('createCheckbox(\'autoRoll\', translate(\'Auto roll\')');
+        expect(runtime).toContain('createCheckbox(\'autoSend\', translate(\'Auto send\')');
         expect(runtime).toContain('autoRoll: false,');
         expect(runtime).toContain('autoSend: false,');
         expect(runtime).toContain('registerComposerSendHook(addRollAfterMessage)');

@@ -55,7 +55,9 @@ body.neconyan .nn-litterbox-footer { display: grid; gap: 8px; padding-block: 12p
 @container litterbox (max-width: 640px) {
     body.neconyan .nn-litterbox .menu_button, body.neconyan .nn-litterbox-custom > input.text_pole { min-height: 44px; }
     body.neconyan .nn-litterbox-row { grid-template-columns: 20px minmax(0, 1fr); }
-    body.neconyan .nn-litterbox-actions { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    /* Equal widths while the captions fit; a longer one gets the room it needs, and the row wraps when there is none left. */
+    body.neconyan .nn-litterbox-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; }
+    body.neconyan .nn-litterbox-actions > .menu_button { flex: 1 1 0; min-width: min-content; }
 }
 
 body.neconyan .nn-litterbox-drawer { justify-items: start; padding: 4px 0; }

@@ -33,6 +33,8 @@ describe('the pal plays the legal move returned by the connection', () => {
         const result = await requestPalMove({ rules: chess, state: chess.createState({ options: { first: 'pal' } }) });
         expect(result.source).toBe('model');
         expect(result.move).toMatchObject({ from: 52, to: 36 });
+        // The model always reads the English name, whatever name the screen shows.
+        expect(JSON.stringify(generateRawData.mock.calls)).toContain('playing Chess against');
     });
 
     test.each(['pal-profile', 'Pal profile'])('uses the saved connection %s without changing the main API', async profileName => {

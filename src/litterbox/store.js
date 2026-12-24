@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRoleplayDirectory, roleplayError, roleplayLease } from '../roleplay-store.js';
 import { fsyncDirectorySync, getConfigValue, tryWriteFileSync } from '../util.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const LITTERBOX_SCHEMA = 1;
 export const LITTERBOX_PAGE_SIZE = 50;
@@ -46,7 +48,7 @@ function invalid(message = 'The Litterbox item is invalid.') {
 }
 
 export function sourceChanged() {
-    return roleplayError('LITTERBOX_SOURCE_CHANGED', 'This changed while it was being moved. Nothing was deleted. Try again.', 409);
+    return roleplayError('LITTERBOX_SOURCE_CHANGED', uiText('This changed while it was being moved. Nothing was deleted. Try again.'), 409);
 }
 
 const exists = filename => {
@@ -375,7 +377,7 @@ export function readItem(directories, id) {
     if (!exists(directory)?.isDirectory()) throw gone();
     const saved = readManifest(directory, id);
     if (!saved) throw gone();
-    if (saved.unreadable) throw roleplayError('LITTERBOX_ITEM_UNREADABLE', 'This item is damaged and cannot be read.', 409);
+    if (saved.unreadable) throw roleplayError('LITTERBOX_ITEM_UNREADABLE', uiText('This item is damaged and cannot be read.'), 409);
     return { directories, directory, id, manifest: saved.manifest };
 }
 
@@ -516,7 +518,7 @@ const purgingDirectory = (directories, id) => path.join(itemsRoot(directories), 
 export function beginPurgeLocked(lease, id) {
     const item = readItem(leaseDirectories(lease), id);
     if (item.manifest.state !== 'purging') {
-        if (item.manifest.state === 'restoring') throw roleplayError('LITTERBOX_RESTORING', `${item.manifest.label} is being restored, so it cannot be deleted.`, 409);
+        if (item.manifest.state === 'restoring') throw roleplayError('LITTERBOX_RESTORING', formatLocaleSlots(uiText('${0} is being restored, so it cannot be deleted.'), item.manifest.label), 409);
         if (item.manifest.state !== 'committed') throw gone();
         moveState(item, 'purging');
         saveManifest(item);
@@ -609,5 +611,5 @@ export function freeSpaceFor(directories, bytes) {
 }
 
 export function noRoom(label) {
-    return roleplayError('LITTERBOX_NO_ROOM', `There is no room to keep a copy of ${label}. Nothing was deleted.`, 507);
+    return roleplayError('LITTERBOX_NO_ROOM', formatLocaleSlots(uiText('There is no room to keep a copy of ${0}. Nothing was deleted.'), label), 507);
 }

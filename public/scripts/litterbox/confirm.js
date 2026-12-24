@@ -1,10 +1,11 @@
-import { t } from '../i18n.js';
+import { getCurrentLocale, t, translate } from '../i18n.js';
 import { litterboxTimer } from '../litterbox-policy.js';
+import { formatInterfaceCount } from '../localization-format.js';
 import { h } from '../notebooks/dom.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../popup.js';
 import { confirmLoss, lossText } from './dialogs.js';
 import { loadLitterboxStyles } from './styles.js';
-import { lossOf, timerName } from './wording.js';
+import { lossOf } from './wording.js';
 
 const FOR_GOOD = 100;
 
@@ -12,7 +13,7 @@ const FOR_GOOD = 100;
 export function keptText(count = 1) {
     const days = litterboxTimer();
     if (days === null) return count === 1 ? t`It stays in the Litterbox until you delete it there.` : t`They stay in the Litterbox until you delete them there.`;
-    return count === 1 ? t`You can restore it from the Litterbox for ${timerName(days)}.` : t`You can restore them from the Litterbox for ${timerName(days)}.`;
+    return formatInterfaceCount(count === 1 ? 'litterbox_keep_one' : 'litterbox_keep_many', days, { translate, getCurrentLocale });
 }
 
 /**
@@ -29,7 +30,7 @@ export async function askToMove({ title, lines = [], count = 1, checkbox = '', e
         box ? h('label', { class: 'checkbox_label', for: 'nn-litterbox-also' }, box, h('span', { text: checkbox })) : null);
     let ticked = false;
     const popup = new Popup(content, POPUP_TYPE.CONFIRM, null, {
-        okButton: t`Move to Litterbox`, cancelButton: t`Keep`,
+        okButton: t`Move to Litterbox`, cancelButton: translate('Keep', 'scoped.litterbox.keep'),
         customButtons: gone ? [{ text: t`Delete for good`, result: FOR_GOOD, classes: ['nn-litterbox-gone'] }] : null,
         onClosing: () => { ticked = Boolean(box?.checked); return true; },
     });

@@ -1,7 +1,8 @@
 import { chat, chat_metadata } from '../../../../script.js';
 import { hideChatMessageRange } from '../../../chats.js';
-import { t, translate } from '../../../i18n.js';
+import { localizeMessage, t, translate } from '../../../i18n.js';
 import { formatLocaleSlots } from '../../../localization-format.js';
+import { shownError } from '../../../shown-error.js';
 import { captureVisibleMessageAnchor, measureVisibleMessageAnchorShift, restoreVisibleMessageAnchor } from '../../../chat-render-lifecycle/anchor.js';
 import { eventSource, event_types } from '../../../events.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../popup.js';
@@ -1051,7 +1052,7 @@ function buildCompanionEntryBody(agentId, entry, stylePrefix) {
     }
 
     if (status === 'error') {
-        return `<div class="ica--companion-error">${escapeHtml(entry.result.error || 'Companion run failed.')}</div>`;
+        return `<div class="ica--companion-error">${escapeHtml(localizeMessage(entry.result.error || 'Companion run failed.'))}</div>`;
     }
 
     return buildLastRunErrorNotice(entry.result) + buildTropeGuardRewriteNotice(entry.result) + formatCompanionContent(agentId, entry.result, entry.preview ?? chat[entry.messageIndex], stylePrefix);
@@ -1242,7 +1243,7 @@ function buildPanelAgentSection(state) {
     const historyHtml = state.history.length > 0
         ? `
             <details class="ica--tpanel-history" data-history-agent-id="${escapeHtml(agentId)}">
-                <summary>Previous states (${state.history.length})</summary>
+                <summary data-i18n-ignore>${escapeHtml(formatLocaleSlots(translate('Previous states (${0})', 'scoped.ica.previous_states'), state.history.length))}</summary>
                 ${shownHistory.map(entry => `
                     <div class="ica--tpanel-history-entry" data-message-index="${entry.messageIndex}" data-host-hidden="${Boolean(entry.hostHidden)}">
                         <div class="ica--tpanel-history-head">
@@ -3772,7 +3773,7 @@ export function initCompanionPanel() {
     $('#ica--tracker-panel').on('click', '[data-action]', event =>
         runCompanionViewAction(event.currentTarget, () => handlePanelAction(event)).catch(error => {
             console.error('[InChatAgents] Companion panel action failed:', error);
-            toastr.error(error?.message || 'That action could not finish. Try again.');
+            toastr.error(error?.message ? shownError(error) : 'That action could not finish. Try again.');
         }));
     $('#ica--tracker-panel').on('input', '[data-role="panel-search"]', event => {
         panelSearchQuery = event.currentTarget.value;

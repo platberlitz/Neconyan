@@ -1,11 +1,16 @@
 import { renameCharacter, selectCharacterById } from '../../script.js';
-import { t } from '../i18n.js';
+import { t, translate } from '../i18n.js';
+import { formatLocaleSlots } from '../localization-format.js';
 import { getOperationClient } from '../operations-client.js';
+import { shownError } from '../shown-error.js';
+import { uiText } from '../ui-text.js';
 import { downloadLitterboxItem, litterboxRequest } from './api.js';
 import { choose, tell } from './dialogs.js';
 import { applyRestoreAnswer, findCharacter } from './links.js';
 import { litterboxToast } from './toast.js';
 import { itemName, kindName, reportLines, restoredMessage } from './wording.js';
+
+const notRestored = name => formatLocaleSlots(translate('${0} was not restored', 'scoped.litterbox.not_restored'), name);
 
 /** Items with many chats come back through a saved job, which goes on when the page closes. */
 async function requestRestore(row, options) {
@@ -14,7 +19,7 @@ async function requestRestore(row, options) {
     if (!row.large) return litterboxRequest('/restore', { id: row.id, options });
     const client = await getOperationClient();
     const record = await client.run('litterbox-restore', { id: row.id, options }, { scope: `litterbox-restore:${row.id}`, releaseFinished: true });
-    if (record?.state !== 'completed') throw Object.assign(new Error(record?.error?.message || 'The restore stopped.'), { code: record?.error?.code ?? null });
+    if (record?.state !== 'completed') throw Object.assign(new Error(record?.error?.message || uiText('The restore stopped.')), { code: record?.error?.code ?? null });
     return record.result;
 }
 
@@ -31,12 +36,12 @@ async function openStory(id) {
 /** The name is taken by another character: put only the chats back, or give the live one another name first. */
 async function resolveTakenName(row, quiet) {
     if (row.kind !== 'character' || !row.origin) {
-        await tell(t`${row.label} was not restored`, [t`Something with the same name is already in place. Rename or delete that one first, then restore.`]);
+        await tell(notRestored(row.label), [t`Something with the same name is already in place. Rename or delete that one first, then restore.`]);
         return null;
     }
     const { label } = row;
     const choice = await choose({
-        title: t`You already have ${label}`,
+        title: formatLocaleSlots(translate('You already have ${0}', 'scoped.litterbox.already_have'), label),
         text: t`Nothing was changed. How should this one come back?`,
         choices: [
             ...(row.counts?.chats ? [{ value: 'chats', label: t`Put its chats back under the ${label} you have now` }] : []),
@@ -59,16 +64,17 @@ async function explainFailure(row, error, { quiet, findRow }) {
     if (error.code === 'LITTERBOX_OWNER_IN_LITTERBOX') {
         const owner = findRow?.(error.owner) ?? { id: error.owner, label: '', kind: row.kind === 'group-chat' ? 'group' : 'character' };
         const name = owner.label || kindName(owner.kind);
+        const first = formatLocaleSlots(translate('Restore ${0} first', 'scoped.litterbox.restore_first'), name);
         const choice = await choose({
-            title: t`Restore ${name} first`, text: t`${itemName(row)} belongs to ${name}, who is also in the Litterbox.`,
-            choices: [{ value: 'owner', label: t`Restore ${name} first` }],
+            title: first, text: t`${itemName(row)} belongs to ${name}, who is also in the Litterbox.`,
+            choices: [{ value: 'owner', label: first }],
         });
         if (!choice || !await restoreRow(owner, { quiet, findRow })) return null;
         return restoreRow(row, { quiet, findRow });
     }
-    if (error.code === 'LITTERBOX_OWNER_GONE' || error.code === 'LITTERBOX_PAYLOAD_DAMAGED') return offerDownload(row, error.message);
+    if (error.code === 'LITTERBOX_OWNER_GONE' || error.code === 'LITTERBOX_PAYLOAD_DAMAGED') return offerDownload(row, shownError(error));
     if (['LITTERBOX_LIBRARY_FULL', 'LITTERBOX_CONVERSATION_FULL', 'LITTERBOX_CONVERSATION_CHANGED', 'LITTERBOX_ACCOUNT_CHANGED', 'LITTERBOX_NO_ROOM'].includes(error.code)) {
-        await tell(t`${itemName(row)} was not restored`, [error.message]);
+        await tell(notRestored(itemName(row)), [shownError(error)]);
         return null;
     }
     console.error('[Litterbox] Restore failed', error);
@@ -76,7 +82,7 @@ async function explainFailure(row, error, { quiet, findRow }) {
 }
 
 async function offerDownload(row, text) {
-    const choice = await choose({ title: t`${itemName(row)} was not restored`, text, choices: [{ value: 'download', label: t`Download files` }] });
+    const choice = await choose({ title: notRestored(itemName(row)), text, choices: [{ value: 'download', label: t`Download files` }] });
     if (choice) await downloadRow(row);
     return null;
 }

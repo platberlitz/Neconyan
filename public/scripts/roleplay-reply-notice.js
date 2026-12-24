@@ -1,5 +1,6 @@
-import { localizeMessage, t } from './i18n.js';
+import { t } from './i18n.js';
 import { providerFailureText } from './provider-failure-wording.js';
+import { shownError } from './shown-error.js';
 import { SUBMISSION_UNCONFIRMED, isUnconfirmedSubmission } from './submission-outcome.js';
 
 /**
@@ -77,7 +78,7 @@ function keptReason(error) {
     }
     if (code === 'ROLEPLAY_AGENT_RECOVERY') return t`The after-reply Agent work couldn't finish.`;
     if (STORAGE_TERMS.test(raw)) return t`The reply ended while Neconyan was checking its save.`;
-    return localizeMessage(raw);
+    return raw && shownError(error);
 }
 
 /**
@@ -104,8 +105,13 @@ export function roleplayReplyNotice(error, state, { kept = false } = {}) {
     // Logged whether the toast rewords the error or shows unmapped provider text as it is, so the console always has it.
     if (raw || code) console.warn('[Roleplay] Reply ended:', { state, code: code || null, message: raw });
     // A TypeError here is the browser failing to reach Neconyan, not the AI provider.
-    if (!message && !(error instanceof TypeError)) message = providerFailureText(raw, error?.body?.error ?? error);
-    return { title: stateTitle(state), message: message || raw };
+    if (!message && !(error instanceof TypeError)) {
+        const worded = providerFailureText(raw, error?.body?.error ?? error);
+        // An error in several sentences that needs no other wording keeps them apart, so each one can be translated.
+        // A reworded text quotes the error, so its sentences are translated inside the quotation marks.
+        if (worded !== raw || !error?.messageParts) message = error?.messageParts ? worded.replace(raw, () => shownError(error)) : worded;
+    }
+    return { title: stateTitle(state), message: message || (raw && shownError(error)) };
 }
 
 /**

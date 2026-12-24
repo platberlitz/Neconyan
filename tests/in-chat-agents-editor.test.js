@@ -13,7 +13,7 @@ const code = parse(source, { ecmaVersion: 'latest', sourceType: 'module' }).body
 function runtime() {
     const request = jest.fn(async () => ({ output: 'Revised instructions' }));
     const context = vm.createContext({
-        DOMException, structuredClone, console, requestPromptTransform: request,
+        DOMException, structuredClone, console, uiText: text => text, requestPromptTransform: request,
         getAgentGenerationCancelRevision: () => 1, DEFAULT_AGENT_MAX_TOKENS: 64000,
         getGlobalSettings: () => ({ helperPrefillMessages: '' }), appendHelperPrefillMessages: messages => messages,
         buildTrackerFallbackKit: () => ({ usedFallback: true }), buildCompanionFallbackKit: () => ({ usedFallback: true }),

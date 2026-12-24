@@ -2,6 +2,8 @@ import { createEntry } from '../entry-manager.js';
 import { getToolArgumentError, getToolWriteOptions, getUnknownBookError, getWritableBooks, resolveTargetBook, TOOL_NAMES } from '../pathfinder-tool-bridge.js';
 import { registerToolAction, registerToolFormatter } from '../../tool-action-registry.js';
 import { logToolCallStarted, logToolCallCompleted, logToolCallError } from '../activity-feed.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
+import { translate } from '../host-translate.js';
 import { setSummaryMemoryCreated } from '../summary-memory-store.js';
 import { markAutoSummaryComplete } from '../auto-summary.js';
 import { escapeRegex } from '../../../../util/escape-regex.js';
@@ -158,7 +160,7 @@ async function summarizeAction(args, options = {}) {
 }
 
 async function summarizeFormatter(args) {
-    return `📝 Pawthfinder: Writing summary "${args.title || 'untitled'}"...`;
+    return formatLocaleSlots(translate('📝 Pawthfinder: Writing summary "${0}"...'), args.title || translate('untitled', 'scoped.pathfinder.untitled'));
 }
 
 export function getDefinition() {

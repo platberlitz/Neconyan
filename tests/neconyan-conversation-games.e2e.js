@@ -336,7 +336,7 @@ test('M136-B games show a checked king, scoped hint and persisted result with li
     await page.evaluate(async () => {
         const { addLocaleData, getCurrentLocale } = await import('/scripts/i18n.js');
         addLocaleData(getCurrentLocale(), {
-            Chess: 'wrong game', 'Durable Nova': 'wrong Pal', 'With ${0}': 'wrong frame',
+            Chess: 'wrong game', 'scoped.games.name_chess': 'Fixture chess', 'Durable Nova': 'wrong Pal', 'With ${0}': 'wrong frame',
             'scoped.games.with_pal': '[${0}] partner', 'scoped.games.chess_your_check': '#${0} checked',
             'scoped.games.hint': '[${0}] hint', 'scoped.games.picross_hint_paint': 'c${1} r${0}',
             'scoped.games.result_solved': '[${0}] solved fixture', 'scoped.count.games_picross_solved_other': '${0} taps fixture',
@@ -344,12 +344,12 @@ test('M136-B games show a checked king, scoped hint and persisted result with li
         });
     });
     const panel = await openPanel(page);
-    await expect(panel.locator('.neco-games-game-name')).toHaveText('Chess');
+    await expect(panel.locator('.neco-games-game-name')).toHaveText('Fixture chess');
     await expect(panel.locator('.neco-games-game-meta')).toContainText('[Durable Nova] partner');
     await expect(panel.locator('.neco-games-status')).toHaveText('#2 checked');
     await expect(panel.locator('.neco-games-chess-square.is-check')).toHaveAttribute('data-square', 'e8');
     await panel.locator('.neco-games-back').click();
-    await expect(panel.locator('[data-game="chess"] .neco-games-card-name')).toHaveText('Chess');
+    await expect(panel.locator('[data-game="chess"] .neco-games-card-name')).toHaveText('Fixture chess');
     await panel.locator('.neco-games-card[data-game="picross"]').click();
     await panel.locator('.neco-games-choice', { hasText: 'Small (5 by 5)' }).click();
     await panel.locator('.neco-games-start').click();

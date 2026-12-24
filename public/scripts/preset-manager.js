@@ -19,7 +19,8 @@ import {
     this_chid,
 } from '../script.js';
 import { groups, selected_group } from './group-chats.js';
-import { t } from './i18n.js';
+import { getCurrentLocale, t, translate } from './i18n.js';
+import { formatInterfaceCount } from './localization-format.js';
 import { confirmDelete, sendDelete } from './litterbox-policy.js';
 import { instruct_presets } from './instruct-mode.js';
 import { kai_settings } from './kai-settings.js';
@@ -1796,7 +1797,7 @@ export async function initPresetManager() {
                 t`Delete selected ${pluralNoun}?`,
                 t`This will permanently delete ${presetNames.length} selected ${pluralNoun} for this section. The built-in GUI preset is kept.`,
             ),
-            ask: { title: presetNames.length === 1 ? t`Move ${presetNames[0]} to the Litterbox?` : t`Move ${presetNames.length} selected ${pluralNoun} to the Litterbox?`, count: presetNames.length, gone: { kind: 'preset', count: presetNames.length, label: presetNames.length === 1 ? presetNames[0] : '' } },
+            ask: { title: presetNames.length === 1 ? t`Move ${presetNames[0]} to the Litterbox?` : formatInterfaceCount(presetManager.isAdvancedFormatting() ? 'litterbox_move_templates' : 'litterbox_move_presets', presetNames.length, { translate, getCurrentLocale }), count: presetNames.length, gone: { kind: 'preset', count: presetNames.length, label: presetNames.length === 1 ? presetNames[0] : '' } },
         });
 
         if (!move) {

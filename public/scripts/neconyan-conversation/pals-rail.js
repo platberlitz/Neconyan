@@ -5,6 +5,7 @@ import {
     getThumbnailUrlForViewport,
 } from '../../script.js';
 import { selected_group } from '../group-chats.js';
+import { t } from '../i18n.js';
 import { user_avatar } from '../personas.js';
 import { DEFAULT_BRANCH_ID, DEFAULT_SETTINGS } from './constants.js';
 import {
@@ -217,10 +218,10 @@ export function getConversationMessageReceipt(message, avatar = getCurrentCharAv
     const thread = getConversationThread(avatar, { groupId, personaId });
     const messageIndex = thread.findIndex(item => item.id === message.id);
     if (messageIndex >= 0 && thread.slice(messageIndex + 1).some(item => !['user', 'system'].includes(item.role))) {
-        return 'Seen';
+        return t`Seen`;
     }
 
     const seenAt = getConversationSeenAt(avatar, { groupId, personaId });
     const createdAt = parsePositiveInt(message.created_at, 0, 0);
-    return seenAt > 0 && createdAt > 0 && seenAt >= createdAt ? 'Seen' : 'Delivered';
+    return seenAt > 0 && createdAt > 0 && seenAt >= createdAt ? t`Seen` : t`Delivered`;
 }

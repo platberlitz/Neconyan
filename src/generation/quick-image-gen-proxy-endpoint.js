@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer';
 import { getOpenAICompatibleApiUrl, isOpenAIChatCompletionsEndpoint, usesImageResponsesApi } from '../../public/scripts/extensions/quick-image-gen/lib/provider-adapters.js';
 import { assertSafeConfigurableEndpoint } from '../../public/scripts/extensions/quick-image-gen/lib/network-runtime.js';
 import { MAX_PROVIDER_RESPONSE_BYTES, normalizeImageSource } from '../../public/scripts/extensions/quick-image-gen/lib/security.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 // Proxy endpoint rules without the request machinery, so capability checks
 // (such as image editing support) can load before any configured server state.
@@ -20,7 +21,7 @@ function endpointMode(settings) {
 /** A proxy URL with a query token stays in memory; no full request URL is saved in an artifact. */
 export function proxyImageEndpoint(settings) {
     const source = String(settings.proxyUrl || '').trim();
-    if (!source) throw fail('The Quick Image Gen proxy URL is missing.', 'QIG_MISSING_URL');
+    if (!source) throw fail(uiText('The Quick Image Gen proxy URL is missing.'), 'QIG_MISSING_URL');
     try {
         if (!/^https?:$/.test(new URL(source).protocol)) throw new Error('Invalid protocol');
     } catch { throw fail('The image proxy needs an explicit HTTP or HTTPS URL.', 'QIG_MISSING_URL'); }
@@ -68,7 +69,7 @@ export function assertProxyImageConfigured(settings, prompt, negative, seed) {
     if (request.mode !== 'comfy') {
         const refs = proxyRefSources(settings);
         if (request.mode === 'images_generations' && request.payloadMode === 'openai_strict' && refs.length) {
-            throw fail('OpenAI-strict proxy images do not accept reference images.', 'QIG_INVALID_REFERENCE');
+            throw fail(uiText('OpenAI-strict proxy images do not accept reference images.'), 'QIG_INVALID_REFERENCE');
         }
         if (request.refMode === 'url_only' && refs.some(value =>
             !normalizeImageSource(value, { allowHttp: false, allowRelative: false, blockPrivateHosts: true })?.startsWith('https://'))) {

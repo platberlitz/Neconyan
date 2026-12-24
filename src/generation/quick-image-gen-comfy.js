@@ -12,6 +12,8 @@ import { createHostedProviderDeadline } from '../../public/scripts/extensions/qu
 import { MAX_IMAGE_BYTES, readResponseArrayBuffer, readResponseText } from '../../public/scripts/extensions/quick-image-gen/lib/security.js';
 import { prepareQuickImageReference } from './quick-image-gen-reference.js';
 import { comfyImageBaseUrl } from './quick-image-gen-config.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const invalid = (message, code = 'QIG_COMFY_INVALID') => Object.assign(new Error(message), { status: 409, code });
 const recovery = message => invalid(message, 'QIG_RESULT_RECOVERY');
@@ -114,7 +116,7 @@ function checkPreviousStep(context, name) {
     const step = `provider:${name}`;
     if (readArtifact(context.directories, context.job.id, step) === undefined
         && getJob(context.directories, context.job.id)?.resume === step) {
-        throw recovery('The previous ComfyUI request outcome is unknown and cannot be repeated automatically.');
+        throw recovery(uiText('The previous ComfyUI request outcome is unknown and cannot be repeated automatically.'));
     }
 }
 
@@ -172,7 +174,7 @@ export async function generateComfyImageJob(context, { effectId, input, settings
                 const form = new FormData();
                 form.append('image', new Blob([reference.bytes], { type: reference.format.mime }), filename);
                 const response = await safeFetch(`${baseUrl}/upload/image`, { method: 'POST', body: form, signal: deadline.signal });
-                if (!response.ok) throw invalid(`ComfyUI reference upload failed with HTTP ${response.status}.`);
+                if (!response.ok) throw invalid(formatLocaleSlots(uiText('ComfyUI reference upload failed with HTTP ${0}.'), response.status));
                 let data;
                 try { data = JSON.parse(await readResponseText(response, 1024 * 1024)); } catch {
                     throw invalid('ComfyUI reference upload returned invalid JSON.');
@@ -199,7 +201,7 @@ export async function generateComfyImageJob(context, { effectId, input, settings
             try { checkSettings(); } catch (error) { throw providerNotDispatched(error); }
             const response = await safeFetch(`${baseUrl}/prompt`, { method: 'POST',
                 headers: { 'Content-Type': 'application/json' }, body: bodyText, signal: deadline.signal });
-            if (!response.ok) throw invalid(`ComfyUI submission failed with HTTP ${response.status}.`);
+            if (!response.ok) throw invalid(formatLocaleSlots(uiText('ComfyUI submission failed with HTTP ${0}.'), response.status));
             let data;
             try { data = JSON.parse(await readResponseText(response, 1024 * 1024)); } catch {
                 throw invalid('ComfyUI submission returned invalid JSON.');
@@ -222,16 +224,16 @@ export async function generateComfyImageJob(context, { effectId, input, settings
                 imageIndex, ...(wait ? { sleep: wait } : {}) });
         } catch (error) {
             if (context.signal.aborted) throw error;
-            throw invalid('ComfyUI history polling did not return an image.');
+            throw invalid(uiText('ComfyUI history polling did not return an image.'));
         }
         const output = result.images[0];
         if (!output?.url || !output.url.startsWith(`${baseUrl}/view?`)) throw invalid('ComfyUI returned an invalid image view.');
         let response;
         try { response = await safeFetch(output.url, { method: 'GET', signal: deadline.signal }); } catch (error) {
             if (context.signal.aborted) throw error;
-            throw invalid('ComfyUI output could not be downloaded.');
+            throw invalid(uiText('ComfyUI output could not be downloaded.'));
         }
-        if (!response.ok) throw invalid(`ComfyUI output download failed with HTTP ${response.status}.`);
+        if (!response.ok) throw invalid(formatLocaleSlots(uiText('ComfyUI output download failed with HTTP ${0}.'), response.status));
         const bytes = Buffer.from(await readResponseArrayBuffer(response, MAX_IMAGE_BYTES));
         const format = detectImageFormat(bytes);
         if (!format) throw invalid('ComfyUI returned an unsupported image.');

@@ -11,6 +11,8 @@ import { LIBRARY_FACES, mapFromLibrary, mapToLibrary, similarRows } from '../../
 import { detectImageFormat } from '../../public/scripts/extensions/quick-image-gen/lib/image-metadata.js';
 import { expressionSpriteQueue } from './expression-sprite-queue.js';
 import { listSpriteFiles, publicErrorMessage, readSpriteFile, saveSpriteFiles, spriteFileStates, spriteFolderParts } from './sprite-storage.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const DIRECTIONS = ['to-library', 'from-library'];
 const COPY_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -18,7 +20,7 @@ const MAX_ROWS = 64;
 const MAX_PIXELS = 4096 * 4096;
 
 export const LIBRARY_COPY_MEMBER = 'The Library keeps one set per card, so sets for a single character inside a shared card cannot be copied.';
-export const LIBRARY_COPY_BUSY = 'Sprites for this character are still being drawn. Wait for them to finish, or cancel the queue first.';
+export const LIBRARY_COPY_BUSY = uiText('Sprites for this character are still being drawn. Wait for them to finish, or cancel the queue first.');
 
 const refuse = (message, { status = 400, code = 'LIBRARY_COPY_INVALID' } = {}) => {
     throw Object.assign(new Error(message), { status, code });
@@ -49,10 +51,10 @@ function target(directories, { name, owner }) {
     if (owner.name !== undefined && (typeof owner.name !== 'string' || owner.name.length > 120)) refuse('The owner name must be text of at most 120 characters.');
     if (parts[0] === 'expression-sets') refuse(LIBRARY_COPY_MEMBER, { code: 'LIBRARY_COPY_MEMBER' });
     const personaFolder = `__personas/${createHash('sha256').update(avatar).digest('hex')}`;
-    if (kind === 'persona' ? folder !== personaFolder : parts[0] === '__personas') refuse('That sprite folder belongs to someone else.');
+    if (kind === 'persona' ? folder !== personaFolder : parts[0] === '__personas') refuse(uiText('That sprite folder belongs to someone else.'));
     const home = kind === 'persona' ? directories.avatars : directories.characters;
     if (!fs.statSync(path.join(home, avatar), { throwIfNoEntry: false })?.isFile()) {
-        refuse(`That ${kind} no longer exists.`, { status: 404, code: 'LIBRARY_COPY_OWNER_MISSING' });
+        refuse(formatLocaleSlots(uiText('That ${0} no longer exists.'), kind), { status: 404, code: 'LIBRARY_COPY_OWNER_MISSING' });
     }
     return { folder, kind, avatar, ownerName: owner.name ?? '' };
 }
@@ -108,14 +110,14 @@ export async function previewLibraryCopy(directories, body) {
 }
 
 function copyRows(map, direction) {
-    if (!Array.isArray(map) || !map.length || map.length > MAX_ROWS) refuse(`Choose between 1 and ${MAX_ROWS} pictures to copy.`);
+    if (!Array.isArray(map) || !map.length || map.length > MAX_ROWS) refuse(formatLocaleSlots(uiText('Choose between 1 and ${0} pictures to copy.'), MAX_ROWS));
     const slots = new Set();
     return map.map(row => {
         const { face, label } = record(row, 'copy list', ['face', 'label']);
         if (!LIBRARY_FACES.includes(face)) refuse('The copy list has a face that Boxes & Kitties does not use.');
         if (typeof label !== 'string' || !label || label.length > 80 || sanitize(`${label}.png`) !== `${label}.png`) refuse('The copy list has an invalid expression name.');
         const slot = direction === 'to-library' ? face : label;
-        if (slots.has(slot)) refuse(`Two pictures are set to go to ${slot}. Choose one.`);
+        if (slots.has(slot)) refuse(formatLocaleSlots(uiText('Two pictures are set to go to ${0}. Choose one.'), slot));
         slots.add(slot);
         return { face, label };
     });
@@ -123,7 +125,7 @@ function copyRows(map, direction) {
 
 export async function copyWithLibrary(directories, body) {
     record(body, 'request', ['name', 'owner', 'direction', 'map', 'replace', 'fillSimilar']);
-    if (!DIRECTIONS.includes(body.direction)) refuse('Choose which way to copy.');
+    if (!DIRECTIONS.includes(body.direction)) refuse(uiText('Choose which way to copy.'));
     const replace = flag(body.replace, 'replace choice');
     const fillSimilar = flag(body.fillSimilar, 'similar moods choice');
     const rows = copyRows(body.map, body.direction);

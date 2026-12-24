@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
     t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), ''),
+    getCurrentLocale: () => 'en',
+    localizeMessage: text => String(text ?? ''),
+    translate: text => text,
 }));
 const { formatSize, groupRows, LITTERBOX_FILTERS, reportLines, restoredMessage, rowDetails } = await import('../public/scripts/litterbox/wording.js');
 

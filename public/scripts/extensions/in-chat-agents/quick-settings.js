@@ -1,6 +1,8 @@
 import { Popup, POPUP_TYPE, POPUP_RESULT } from '../../popup.js';
 import { escapeHtml } from '../../utils.js';
-import { translate } from '../../i18n.js';
+import { getCurrentLocale, translate } from '../../i18n.js';
+import { formatInterfaceCount } from '../../localization-format.js';
+import { shownError } from '../../shown-error.js';
 import { foldSearchText } from '../../util/fuzzy-search.js';
 import {
     captureAgentSaveGuard,
@@ -122,7 +124,10 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
     const title = companionOutputs ? 'On Companions' : view === 'connections' ? 'Batch & connect' : 'Quick settings';
     const canOpenEditor = !companionOutputs && !bulk && typeof onOpenEditor === 'function';
     const root = $(`<div class="ica--quick-settings"><h3>${title}</h3><p data-selection></p><p class="ica--quick-summary" hidden></p><p role="alert" hidden></p></div>`);
-    root.find('[data-selection]').text(bulk ? `${agents.length} agents selected · ${companions.length} companions` : first.name);
+    root.find('[data-selection]').text(bulk ? [
+        formatInterfaceCount('ica_selected_agents', agents.length, { translate, getCurrentLocale }),
+        formatInterfaceCount('ica_selected_companions', companions.length, { translate, getCurrentLocale }),
+    ].join(' · ') : first.name);
     if (!companionOutputs && !bulk && summary) root.find('.ica--quick-summary').text(summary).attr('data-i18n-ignore', '').prop('hidden', false);
     const fields = [];
     const readFieldValue = field => field.read?.() ?? (field.checkbox ? Boolean(field.input.checked) : field.input.value);
@@ -238,7 +243,7 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
     }
     let outputTargets;
     if (companionOutputs) {
-        root.find('[data-selection]').text(bulk ? `${agents.length} after-reply agents selected` : first.name);
+        root.find('[data-selection]').text(bulk ? formatInterfaceCount('ica_selected_after_reply', agents.length, { translate, getCurrentLocale }) : first.name);
         root.append('<p class="ica--profile-help">Run these agents automatically on companion notes before they are saved. Agents must be switched on and configured to rewrite or add text, or apply Agent Regex.</p>');
         const targets = addSection('Companions to change');
         outputTargets = $('<select class="text_pole" aria-label="Companions to change"></select>');
@@ -431,7 +436,7 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
                 }
                 return true;
             } catch (error) {
-                const message = error.message || String(error);
+                const message = shownError(error);
                 root.find('[role="alert"]').text(savedAgentEdits ? `Agent changes were saved. ${message}` : message).prop('hidden', false);
                 return false;
             } finally {

@@ -1,3 +1,6 @@
+// Through the host context, so the tests and the start order keep this module free of imports.
+const translate = text => globalThis.SillyTavern?.getContext?.()?.translate?.(text) ?? text;
+
 // Exact selected assets, never labels that would reroll a historical expression.
 export function isExpressionSource(src) {
     if (src === null) return true;
@@ -54,7 +57,7 @@ export function renderMessageExpression(row, message, avatar) {
         portrait.className = 'neconyan-mobile-expression';
         portrait.setAttribute('role', 'button');
         portrait.setAttribute('aria-expanded', 'false');
-        portrait.setAttribute('aria-label', 'Mood picture. Tap to resize or move.');
+        portrait.setAttribute('aria-label', translate('Mood picture. Tap to resize or move.'));
         portrait.tabIndex = 0;
         text.before(portrait);
     }

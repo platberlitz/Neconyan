@@ -16,6 +16,8 @@ import { settleStagedLocked } from './recovery.js';
 import {
     commitItemLocked, createItem, discardItem, freeSpaceFor, itemInProgress, itemReceipt, markStaged, noRoom, payloadIntact, payloadPath, releaseItem, writeIntoItemSync,
 } from './store.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const THREADS_FILE = 'conversation/threads.json';
 
@@ -110,7 +112,7 @@ function readLiveStore(directories) {
     const settings = readUserSettingsWithStatus(request);
     const version = settings.ok ? getSettingsVersion(settings.data) : null;
     const context = settings.ok ? readConversationStoreForWrite(request, version, normalizeGroupRecord) : settings;
-    if (!context.ok) throw roleplayError('LITTERBOX_CONVERSATION_UNREADABLE', 'Conversation could not be read, so nothing was changed. Try again.', 500);
+    if (!context.ok) throw roleplayError('LITTERBOX_CONVERSATION_UNREADABLE', uiText('Conversation could not be read, so nothing was changed. Try again.'), 500);
     return { request, version, store: context.store, snapshot: context.snapshot };
 }
 
@@ -205,13 +207,13 @@ function restoreThreads(item) {
         putThreadsBack(store, kept, newIds, Date.now());
         const { label } = item.manifest;
         if (store.groups.length > MAX_ARRAY_LENGTH || store.reminders.length > MAX_ARRAY_LENGTH || !validateStoreStructure(store, { strictMessages: false }).valid) {
-            throw roleplayError('LITTERBOX_CONVERSATION_FULL', `Conversation has no room for ${label}. Delete some threads, groups or reminders, then try again.`, 409);
+            throw roleplayError('LITTERBOX_CONVERSATION_FULL', formatLocaleSlots(uiText('Conversation has no room for ${0}. Delete some threads, groups or reminders, then try again.'), label), 409);
         }
         saveConversationStore(request, store, version, { trustedConversationEffects: true, settingsSnapshot: snapshot })
             .catch(error => console.error('Litterbox: Conversation could not be saved.', error));
         // The save writes before it first waits, so the file already shows whether it worked.
         const after = readLiveStore(item.directories);
-        if (after.version === version) throw roleplayError('LITTERBOX_CONVERSATION_CHANGED', 'Conversation changed while restoring. Try again.', 409);
+        if (after.version === version) throw roleplayError('LITTERBOX_CONVERSATION_CHANGED', uiText('Conversation changed while restoring. Try again.'), 409);
         saved = after.store;
     }
     const live = new Set(saved.reminders.map(reminder => reminder?.id));

@@ -194,20 +194,20 @@ export function editConversationMessage(messageId) {
     const saveButton = document.createElement('button');
     saveButton.type = 'button';
     saveButton.className = 'menu_button sb-conversation-message-edit-control sb-conversation-message-edit-save fa-solid fa-check';
-    saveButton.title = 'Save message changes';
-    saveButton.setAttribute('aria-label', 'Save message changes');
+    saveButton.title = t`Save message changes`;
+    saveButton.setAttribute('aria-label', saveButton.title);
 
     const cancelButton = document.createElement('button');
     cancelButton.type = 'button';
     cancelButton.className = 'menu_button sb-conversation-message-edit-control sb-conversation-message-edit-cancel fa-solid fa-xmark';
-    cancelButton.title = 'Discard message changes';
-    cancelButton.setAttribute('aria-label', 'Discard message changes');
+    cancelButton.title = t`Discard message changes`;
+    cancelButton.setAttribute('aria-label', cancelButton.title);
 
     const deleteButton = document.createElement('button');
     deleteButton.type = 'button';
     deleteButton.className = 'menu_button sb-conversation-message-edit-control sb-conversation-message-edit-delete fa-solid fa-trash-can';
-    deleteButton.title = 'Delete message';
-    deleteButton.setAttribute('aria-label', 'Delete message');
+    deleteButton.title = t`Delete message`;
+    deleteButton.setAttribute('aria-label', deleteButton.title);
     deleteButton.dataset.sbConversationAction = 'delete-message';
     deleteButton.dataset.messageId = message.id;
 

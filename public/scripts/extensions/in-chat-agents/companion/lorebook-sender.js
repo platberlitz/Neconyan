@@ -1,3 +1,6 @@
+import { formatLocaleSlots } from '../../../localization-format.js';
+import { uiText } from '../../../ui-text.js';
+
 const EMPTY_RESULT = 'lorebook has nothing durable this turn.';
 const FALLBACK_BOOK_NAME = 'Lorebook Scout';
 const TITLE_PATTERN = /^\s*\*\*(?!keys\s*:?[ \t]*\*\*)(.+?)\*\*\s*$/i;
@@ -150,8 +153,12 @@ async function offerFallbackLorebookAttachment(context, requestedName, bookName,
 
     const originalBook = context.chatMetadata?.world_info;
     const labels = missingCharacters.map(character => character.name || character.avatar).join(', ');
-    const destinations = [attachToChat ? 'this chat' : '', labels ? `these characters: ${labels}` : ''].filter(Boolean);
-    const question = `Attach '${bookName}' to ${destinations.join(' and ')}?${labels ? ' Character attachments also apply in their other chats.' : ''}`;
+    const translate = text => context.translate?.(text) ?? text;
+    const question = formatLocaleSlots(!labels
+        ? translate('Attach \'${0}\' to this chat?')
+        : attachToChat
+            ? translate('Attach \'${0}\' to this chat and these characters: ${1}? Character attachments also apply in their other chats.')
+            : translate('Attach \'${0}\' to these characters: ${1}? Character attachments also apply in their other chats.'), bookName, labels);
     const confirmed = await context.callGenericPopup(
         question.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
         context.POPUP_TYPE.CONFIRM,
@@ -249,7 +256,7 @@ async function sendLorebookEntries(content, context, notifier, isCurrent) {
         // so a concurrent native edit can be merged rather than replaced by an old book.
         const bookData = loadedData;
         if (!bookData?.entries || typeof bookData.entries !== 'object') {
-            throw new Error(`Lorebook "${bookName}" could not be loaded.`);
+            throw new Error(formatLocaleSlots(uiText('Lorebook "${0}" could not be loaded.'), bookName));
         }
 
         const knownTitles = new Set(Object.values(bookData.entries)
@@ -267,7 +274,7 @@ async function sendLorebookEntries(content, context, notifier, isCurrent) {
 
             const entry = context.createWorldInfoEntry(bookName, bookData);
             if (!entry || entry.uid === undefined) {
-                throw new Error(`Could not create an entry in "${bookName}".`);
+                throw new Error(formatLocaleSlots(uiText('Could not create an entry in "${0}".'), bookName));
             }
 
             entry.comment = draft.title;
@@ -291,7 +298,7 @@ async function sendLorebookEntries(content, context, notifier, isCurrent) {
             // Immediate saves resolve to the committed name, or null when the host discarded the write.
             const savedName = await context.saveWorldInfo(bookName, bookData, true, { conditional: true });
             if (typeof savedName !== 'string' || !savedName.trim()) {
-                throw new Error(`The host discarded the save of "${bookName}".`);
+                throw new Error(formatLocaleSlots(uiText('The host discarded the save of "${0}".'), bookName));
             }
             committedName = savedName;
         }

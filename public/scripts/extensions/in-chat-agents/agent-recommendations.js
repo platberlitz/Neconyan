@@ -1,6 +1,8 @@
 // Taro's agent guide: local, deterministic recommendations. This module never
 // loads a model, reads a chat or writes an agent. The Agents page owns those.
 
+import { formatLocaleSlots } from '../../localization-format.js';
+import { uiText } from '../../ui-text.js';
 import { isDiceRollerAgent } from './companion/companion-shared.js';
 
 export const TARO_GUIDE_ANSWERS_VERSION = 1;
@@ -842,7 +844,7 @@ export function recommendAgents(answers, context = {}) {
             .map(entry => entry.name)
             .slice(0, 3);
     if (conflictNames.length) {
-        notes.push(`${conflictNames.join(', ')} could not be added because of switches already on. Taro did not switch anything off.`);
+        notes.push(formatLocaleSlots(uiText('${0} could not be added because of switches already on. Taro did not switch anything off.'), conflictNames.join(', ')));
     }
 
     return {

@@ -1,3 +1,5 @@
+import { uiText } from '../../public/scripts/ui-text.js';
+
 const MAX_DIAGNOSTIC_LENGTH = 500;
 const MAX_CANDIDATE_LENGTH = 65536;
 const NON_CONTENT_FIELDS = new Set(['model', 'role', 'type', 'reasoning_effort', 'effort', 'verbosity', 'service_tier', 'tool_choice']);
@@ -86,6 +88,6 @@ export function safeProviderErrorMessage(errorData, { status, statusText = '', s
     const numericStatus = Number(status);
     const fallback = Number.isInteger(numericStatus) && numericStatus >= 400 && numericStatus <= 599
         ? `The model provider could not complete the reply (HTTP ${numericStatus}).`
-        : 'The model provider could not complete the reply.';
+        : uiText('The model provider could not complete the reply.');
     return safe(candidate) || safe(statusText) || fallback;
 }

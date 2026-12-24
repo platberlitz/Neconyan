@@ -54,6 +54,8 @@ import {
     requireQuickImageGenKey as requireKey,
     resolveQuickImageGenSeed,
 } from './quick-image-gen-config.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 // The configuration rules live in a dependency-free module so callers that run
 // before this executor loads (Boxes & Kitties art) apply exactly the same checks.
@@ -107,21 +109,21 @@ async function readJson(response) {
     try {
         return JSON.parse(text);
     } catch {
-        throw fail('The image provider returned an unreadable response.');
+        throw fail(uiText('The image provider returned an unreadable response.'));
     }
 }
 
 async function describeError(response, label) {
     if (label === 'image download') {
-        return `The generated image could not be downloaded (error ${response.status}). Check your connection and try again.`;
+        return formatLocaleSlots(uiText('The generated image could not be downloaded (error ${0}). Check your connection and try again.'), response.status);
     }
-    return `${label} could not create the image. Try again in a moment, or check the service settings.`;
+    return formatLocaleSlots(uiText('${0} could not create the image. Try again in a moment, or check the service settings.'), label);
 }
 
 function finishImage(bytes, source) {
     const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
     const format = detectImageFormat(buffer);
-    if (!format) throw fail('The image provider returned a response that is not a supported image.', { code: 'QIG_BAD_IMAGE' });
+    if (!format) throw fail(uiText('The image provider returned a response that is not a supported image.'), { code: 'QIG_BAD_IMAGE' });
     void source;
     return { base64: buffer.toString('base64'), format: format.ext === 'jpeg' ? 'jpg' : format.ext };
 }
@@ -193,14 +195,14 @@ async function materializeImage(source, fetchImpl, signal, provider, requestUrl 
             if (response.ok || ![408, 425, 429].includes(response.status) && response.status < 500) break;
             if (delay !== IMAGE_DOWNLOAD_RETRY_DELAYS_MS.at(-1)) void response.body?.cancel?.().catch(() => {});
         }
-        if (!response) throw fail('The generated image could not be downloaded. Check your connection and try again.', { code: 'QIG_PROVIDER_ERROR' });
+        if (!response) throw fail(uiText('The generated image could not be downloaded. Check your connection and try again.'), { code: 'QIG_PROVIDER_ERROR' });
         if (!response.ok) {
             void response.body?.cancel?.().catch(() => {});
             throw fail(await describeError(response, 'image download'));
         }
         return finishImage(Buffer.from(await readResponseArrayBuffer(response)));
     }
-    throw fail('The image provider returned no usable image.', { code: 'QIG_BAD_IMAGE' });
+    throw fail(uiText('The image provider returned no usable image.'), { code: 'QIG_BAD_IMAGE' });
 }
 
 /** Replicate API output may need its key; allowlisted CDN output never receives it. */
@@ -259,7 +261,7 @@ async function openAiCompatible(provider, { label, url, apiKey, model, prompt, n
     if (!response.ok) throw fail(await describeError(response, label));
     void provider;
     const source = extractProviderImageSource(await readJson(response));
-    if (!source) throw fail(`${label} returned no image.`, { code: 'QIG_BAD_IMAGE' });
+    if (!source) throw fail(formatLocaleSlots(uiText('${0} returned no image.'), label), { code: 'QIG_BAD_IMAGE' });
     return source;
 }
 
@@ -525,12 +527,12 @@ const PROVIDER_GENERATORS = {
         try { data = JSON.parse(await readResponseText(response, MAX_PROVIDER_RESPONSE_BYTES)); } catch {
             throw fail('Nanobanana returned an unreadable response.');
         }
-        if (data.promptFeedback?.blockReason) throw fail('Gemini refused this image prompt.');
+        if (data.promptFeedback?.blockReason) throw fail(uiText('Gemini refused this image prompt.'));
         let source = extractProviderImageSource(data, { defaultMime: 'image/png', includeGeminiCandidates: false });
         let failure;
         for (const candidate of data.candidates || []) {
             const reason = getGeminiCandidateFailure(candidate);
-            if (reason) { failure = 'Nanobanana did not complete the requested image.'; continue; }
+            if (reason) { failure = uiText('Nanobanana did not complete the requested image.'); continue; }
             source ||= extractProviderImageSource({ candidates: [candidate] });
         }
         if (!source) throw fail(failure || 'Nanobanana returned no image.', { code: 'QIG_BAD_IMAGE' });
@@ -615,10 +617,10 @@ async function withProviderDeadline(provider, settings, signal, operation) {
         return await operation(deadline.signal);
     } catch (error) {
         if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : Object.assign(new Error('Aborted'), { name: 'AbortError' });
-        if (deadline.didTimeOut()) throw fail(`Quick Image Gen provider '${provider}' timed out after ${deadline.seconds} seconds.`, { code: 'QIG_PROVIDER_TIMEOUT' });
+        if (deadline.didTimeOut()) throw fail(formatLocaleSlots(uiText('Quick Image Gen provider \'${0}\' timed out after ${1} seconds.'), provider, deadline.seconds), { code: 'QIG_PROVIDER_TIMEOUT' });
         if (isTrustedQuickImageGenError(error)) throw error;
-        if (error?.name === 'AbortError') throw Object.assign(new Error('The image request was cancelled.'), { name: 'AbortError' });
-        throw fail(`Quick Image Gen provider '${provider}' failed.`, {
+        if (error?.name === 'AbortError') throw Object.assign(new Error(uiText('The image request was cancelled.')), { name: 'AbortError' });
+        throw fail(formatLocaleSlots(uiText('Quick Image Gen provider \'${0}\' failed.'), provider), {
             status: error?.status || 502, code: /^QIG_[A-Z_]+$/.test(error?.code) ? error.code : 'QIG_PROVIDER_ERROR',
         });
     } finally {

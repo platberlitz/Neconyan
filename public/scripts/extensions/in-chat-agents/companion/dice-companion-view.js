@@ -3,7 +3,8 @@
  *
  * This module has zero imports so the card and panel renderers can place a
  * host without pulling the widget runtime (or the app's script singletons)
- * into their own imports and tests. The runtime moves one live widget between
+ * into their own imports and tests. Callers hand in `translate`, because the page
+ * translates nothing inside a chat message. The runtime moves one live widget between
  * these hosts.
  */
 
@@ -68,15 +69,17 @@ export function restoreDiceCompanionWidget(root, captured) {
     return true;
 }
 
+const plain = text => text;
+
 /** Where a local roll can be finished when no widget is on screen. */
-export function getDiceRunHint(displayMode = 'panel') {
+export function getDiceRunHint(displayMode = 'panel', translate = plain) {
     if (displayMode === 'card') {
-        return 'Open the latest reply to add it to your message or send it.';
+        return translate('Open the latest reply to add it to your message or send it.');
     }
     if (displayMode === 'hidden') {
-        return 'Choose Panel or Notes under replies in the Dice Roller editor to use the result.';
+        return translate('Choose Panel or Notes under replies in the Dice Roller editor to use the result.');
     }
-    return 'Open the Companion panel to add it to your message or send it.';
+    return translate('Open the Companion panel to add it to your message or send it.');
 }
 
 function escapeAttribute(value = '') {
@@ -104,10 +107,10 @@ export function buildDiceCompanionHostHtml({ agentId, surface = 'panel', message
  * The synthetic card shown under the newest message when the user chooses
  * Notes under replies. Nothing is stored on the message.
  * @param {object} agent
- * @param {{ messageIndex?: number }} [options]
+ * @param {{ messageIndex?: number, translate?: (text: string) => string }} [options]
  * @returns {string}
  */
-export function buildDiceCompanionCardHtml(agent, { messageIndex = -1 } = {}) {
+export function buildDiceCompanionCardHtml(agent, { messageIndex = -1, translate = plain } = {}) {
     if (!agent?.id) {
         return '';
     }
@@ -118,13 +121,13 @@ export function buildDiceCompanionCardHtml(agent, { messageIndex = -1 } = {}) {
             <summary class="ica--companion-summary">
                 <span class="ica--companion-title">
                     <i class="fa-solid ${escapeAttribute(icon)}"></i>
-                    <span>${escapeAttribute(agent.name || 'Dice Roller')}</span>
+                    <span>${escapeAttribute(agent.name || translate('Dice Roller'))}</span>
                 </span>
                 <span class="ica--companion-summary-spacer"></span>
-                <span class="ica--companion-status">Ready</span>
+                <span class="ica--companion-status">${escapeAttribute(translate('Ready'))}</span>
             </summary>
             <div class="ica--companion-body">
-                ${buildDiceCompanionHostHtml({ agentId: agent.id, surface: 'card', messageIndex, hint: 'Roll here, then add the result to your message or send it to the story.' })}
+                ${buildDiceCompanionHostHtml({ agentId: agent.id, surface: 'card', messageIndex, hint: translate('Roll here, then add the result to your message or send it to the story.') })}
             </div>
         </details>
     `;

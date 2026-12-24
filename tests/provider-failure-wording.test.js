@@ -2,9 +2,13 @@ import { beforeAll, describe, expect, jest, test } from '@jest/globals';
 import { PROVIDER_UNREACHABLE_MESSAGES } from '../src/generation/provider-reach.js';
 import { isUnconfirmedSubmission, unconfirmedSubmissionError } from '../public/scripts/submission-outcome.js';
 
+let locale = 'en';
+let dictionary = {};
 jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
-    localizeMessage: text => String(text ?? ''),
+    getCurrentLocale: () => locale,
+    localizeMessage: text => dictionary[text] ?? String(text ?? ''),
     t: (strings, ...values) => String.raw({ raw: strings }, ...values),
+    translate: text => text,
 }));
 
 let wording;
@@ -60,6 +64,49 @@ describe('roleplay reply notices', () => {
         const ended = notice.roleplayReplyNotice(new TypeError('Failed to fetch'), 'interrupted');
         expect(ended.message).toBe('Failed to fetch');
         expect(notice.roleplayReplyNotice(new Error('Invalid API key.'), 'failed').message).toBe('Invalid API key.');
+    });
+
+    test('a connection failure in two sentences is reworded as a whole', () => {
+        const messageParts = ['read: connection reset by peer', 'The provider may still have processed this request, so it was not retried automatically.'];
+        const error = { message: messageParts.join(' '), messageParts, code: 'ROLEPLAY_WORKFLOW_CHILD' };
+        expect(notice.roleplayReplyNotice(error, 'interrupted').message)
+            .toBe(`The connection to the AI provider failed ('${error.message}'). Neconyan itself is still connected. Wait a moment, then try again.`);
+    });
+
+    test('the sentences quoted in a reworded connection failure are in the page language', () => {
+        const messageParts = ['read: connection reset by peer', 'The provider may still have processed this request, so it was not retried automatically.'];
+        const error = { message: messageParts.join(' '), messageParts, code: 'ROLEPLAY_WORKFLOW_CHILD' };
+        locale = 'de-de';
+        dictionary = { [messageParts[1]]: 'Der Anbieter hat die Anfrage vielleicht trotzdem verarbeitet.' };
+        try {
+            const shown = notice.roleplayReplyNotice(error, 'interrupted').message;
+            expect(shown).toContain(`('${messageParts[0]} ${dictionary[messageParts[1]]}')`);
+            expect(shown).not.toContain(messageParts[1]);
+            // Without messageParts the text stays as it came, and an error with no message shows nothing.
+            expect(notice.roleplayReplyNotice({ message: error.message, code: error.code }, 'interrupted').message).toContain(`('${error.message}')`);
+            expect(notice.roleplayReplyNotice({ code: error.code }, 'interrupted').message).toBe('');
+        } finally {
+            locale = 'en';
+            dictionary = {};
+        }
+    });
+
+    test('an error in two sentences shows each one in the page language, and in English reads as its message', () => {
+        const messageParts = ['Connection error.', 'The provider may still have processed this request, so it was not retried automatically.'];
+        const error = { message: messageParts.join(' '), messageParts, code: 'JOB_FAILED' };
+        expect(notice.roleplayReplyNotice(error, 'interrupted').message).toBe(error.message);
+        expect(notice.roleplayReplyNotice(error, 'interrupted', { kept: true }).message)
+            .toBe(`${error.message} The text written so far was saved in this chat.`);
+        locale = 'de-de';
+        dictionary = { [messageParts[0]]: 'Verbindungsfehler.', [messageParts[1]]: 'Der Anbieter hat die Anfrage vielleicht trotzdem verarbeitet.' };
+        try {
+            const german = 'Verbindungsfehler. Der Anbieter hat die Anfrage vielleicht trotzdem verarbeitet.';
+            expect(notice.roleplayReplyNotice(error, 'interrupted').message).toBe(german);
+            expect(notice.roleplayReplyNotice(error, 'interrupted', { kept: true }).message).toContain(german);
+        } finally {
+            locale = 'en';
+            dictionary = {};
+        }
     });
 
     test('an oversized settings file is named as such instead of damaged reply records', () => {

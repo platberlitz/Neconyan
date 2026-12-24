@@ -1,0 +1,1 @@
+The **Litterbox**, **Agents** and Companions, the Conversation games, **Quick Image Gen** with its Image Sandbox, **Character Expressions** and the API Format settings now appear in all 17 languages, along with the messages they show when something goes wrong.
