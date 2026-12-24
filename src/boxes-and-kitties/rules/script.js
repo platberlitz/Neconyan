@@ -1,7 +1,8 @@
 // The written-ahead script of a kamige (bk.script/1): the words of a scene,
 // shown as they were written, with no model. A scene without a script keeps
 // the usual words. `after` holds what follows an answer ('<decision>:<option>')
-// and what someone says to a line ('line:<line id>'). `hearts` holds the words
+// and what someone says to a line ('line:<line id>'), and `closing` what a
+// scene ends on, whichever way it closed. `hearts` holds the words
 // of each heart event, which follow the answer that opened it.
 
 import { EXPRESSIONS } from '../prompts/narration-format.js';
@@ -39,6 +40,12 @@ export function scripted(state, world) {
 export function openingLines(state, world) {
     const id = state.kamige?.scene?.id;
     return id ? spoken(sceneScript(world, id)?.lines, state) : [];
+}
+
+/** The lines a scene ends on, however it was brought to its end. */
+export function closingLines(state, world) {
+    const scene = state.kamige?.scene;
+    return scene?.closed ? spoken(sceneScript(world, scene.id)?.closing, state) : [];
 }
 
 /** The lines that follow an answer the player chose. */
@@ -135,8 +142,9 @@ export function scriptProblems(sealed, conditionProblems) {
             ...list(talks?.[id]).map(line => `line:${line.id}`),
         ];
         const after = script?.after ?? {};
+        if (script?.closing !== undefined) check(script.closing, `${where}.closing`, limits.followUps, present);
         for (const key of asked) check(after[key], `${where}.${key}`, limits.followUps, present);
-        for (const { recalls } of [script?.lines, ...Object.values(after)].flatMap(list)) {
+        for (const { recalls } of [script?.lines, script?.closing, ...Object.values(after)].flatMap(list)) {
             if (recalls !== undefined && !alwaysHeard(sealed.kamige, scene, recalls)) errors.push(`${where}.recalls:${recalls}:may-be-unheard`);
         }
         for (const key of Object.keys(after)) if (!asked.includes(key)) errors.push(`${where}.${key}:unknown`);

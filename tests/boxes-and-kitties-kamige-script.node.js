@@ -7,13 +7,14 @@ import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { publicCampaign } from '../src/boxes-and-kitties/store/public.js';
 import { publicKamige } from '../src/boxes-and-kitties/store/public-kamige.js';
 import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
-import { evidenceFor, held, named, newKamige, nextCard, nextChapter, press } from './boxes-and-kitties-kamige-fixture.js';
+import { evidenceFor, held, named, newKamige, nextCard, nextChapter, playKamige, press } from './boxes-and-kitties-kamige-fixture.js';
+import { player, start } from './boxes-and-kitties-kamige-reader.js';
 
 const STORIES = Object.entries(bundledKamige().entries).map(([id, entry]) => ({ id, lengthId: entry.scenario.length, world: entry.world }));
 const scriptOf = world => world.sealed.kamige.scripts.scenes;
 
 /** Every line of a script that is always shown, with the scene it belongs to. */
-const linesOf = world => Object.entries(scriptOf(world)).flatMap(([scene, script]) => [script.lines, ...Object.values(script.after ?? {})].flat()
+const linesOf = world => Object.entries(scriptOf(world)).flatMap(([scene, script]) => [script.lines, script.closing ?? [], ...Object.values(script.after ?? {})].flat()
     .filter(line => !line.when).map(line => ({ scene, text: line.text })));
 
 /** Runs a batch past a model that only notes it was asked. */
@@ -256,6 +257,37 @@ describe('Written-ahead kamige', () => {
         const unwritten = structuredClone(entry.world);
         delete unwritten.sealed.kamige.scripts.scenes['before-the-bread'];
         assert.ok(topics(unwritten).includes('ask-here'), 'a scene with no script keeps the usual small talk');
+    });
+
+    it('ends the supper table on the choice to come, by every way out of the hearing', () => {
+        const world = bundledKamige().entries['twelve-for-supper'].world;
+        const WARNING = 'Tonight you will choose where to sleep, and that decides whose story you follow.';
+        const SCENE = 'the-woman-who-lays-the-table';
+        const reader = player(world);
+        const at = () => playKamige(start('twelve-for-supper'), reader, { solve: true, until: state => state.kamige.scene.id === SCENE });
+        const solve = route => (cards, state) => cards.find(card => card.hearing?.route === route) ?? reader(cards, state);
+        const lost = play => { play.state.npcs['mrs-agnes-thistlewood'].alive = false; play.state = play.step(play.state, [tm.offerEvent(play.state, play.game, 0)]); };
+        const ways = {
+            solved: [at(), reader, { solve: true }],
+            forced: [at(), solve('costly'), {}],
+            'without her': [at(), reader, {}, lost],
+        };
+        for (const [way, [play, pick, options, before]] of Object.entries(ways)) {
+            const from = play.log.length;
+            before?.(play);
+            playKamige(play, pick, { ...options, until: state => state.kamige.scene.id !== SCENE });
+            const log = play.log.slice(from);
+            const how = log.find(entry => entry.type === 'testimony.ended')?.data.reason;
+            assert.equal(how, { solved: 'solved', forced: 'forced' }[way], way);
+            const told = log.filter(entry => entry.type === 'turn.narrated').at(-1).data;
+            assert.equal(told.source, 'script');
+            const texts = told.lines.map(line => line.text);
+            const said = texts.indexOf(WARNING);
+            assert.ok(said > 0, `${way}: after what happened`);
+            const next = world.sealed.kamige.scripts.scenes['where-do-you-sleep-tonight'].lines[0].text;
+            assert.equal(texts[said + 1], next, `${way}: before the next scene opens`);
+            assert.equal(log.flatMap(entry => entry.data?.lines ?? []).filter(line => line.text === WARNING).length, 1, `${way}: said once`);
+        }
     });
 
     it('refuses to remind the player of a line they may never have heard', () => {

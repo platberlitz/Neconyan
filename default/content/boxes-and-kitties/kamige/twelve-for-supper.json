@@ -2458,7 +2458,13 @@
               "text": "Sit down, love. You'll have questions. I don't mind questions while my hands are busy."
             }
           ],
-          "after": {}
+          "after": {},
+          "closing": [
+            {
+              "tag": "narrate",
+              "text": "Tonight you will choose where to sleep, and that decides whose story you follow."
+            }
+          ]
         },
         "where-do-you-sleep-tonight": {
           "lines": [

@@ -24,7 +24,7 @@ import { causeText, earlyEnding, evaluateEnding, writtenEnding } from './endings
 import { buildFallbackChoices, buildFinaleChoices, burnedIntents } from './fallback-choices.js';
 import { avatarEvents } from './gm-avatar.js';
 import { actJoinEvents, recruitEvents } from './recruits.js';
-import { answerLines, openingLines, plainWords, rolledWords, scripted } from './script.js';
+import { answerLines, closingLines, openingLines, plainWords, rolledWords, scripted } from './script.js';
 import { signatureFor } from './signature.js';
 import { CONSUMABLES, SKILLS, TIERS } from './tables/v1.js';
 import { EDGE_KEEP } from './tables/adventure-v1.js';
@@ -807,8 +807,9 @@ export function turnJob(state, game) {
         previewed = withLeadEvents(events, previewed, game);
         events.push(offerEvent(previewed, game, 0));
     }
-    if (told || opened.length) {
-        asWritten(events[0], [...(said.length ? said : plainLines(events[0])), ...opened]);
+    const closing = closingLines(state, game.world);
+    if (told || closing.length || opened.length) {
+        asWritten(events[0], [...(said.length ? said : plainLines(events[0])), ...closing, ...opened]);
     }
     return { events, after: applyPreview(state, events, game.at) };
 }
