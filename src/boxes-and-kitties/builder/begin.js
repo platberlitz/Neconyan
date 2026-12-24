@@ -15,7 +15,6 @@ import { stockAllies, stockContext } from '../worldgen/stock.js';
 import { cleanLine } from '../modules/json-reply.js';
 import * as store from '../store/builds.js';
 import { createCastSelection, getCastSelection } from '../store/cast.js';
-import { readStyles, resolveStyle, styleChoices } from '../store/chatroom-styles.js';
 import { StoreError } from '../store/paths.js';
 import { compileBuild, layoutCast } from './compile.js';
 import { BUILD_COUNTS } from './model.js';
@@ -121,15 +120,13 @@ export function copiedCast(root, ref) {
 }
 
 /**
- * The Chatroom a campaign from this build starts with (plan 10.9). An extra
- * character whose card is not in this account is left out and named in `left`,
- * so Play goes on; the room keeps a deleted style's id and runs on In-World.
+ * The extra Chatroom characters a build brings along (plan 10.9). Chatroom
+ * on/off and style follow the player's global settings; an extra character
+ * whose card is not in this account is left out and named in `left`.
  */
-export async function playChatroom(root, directories, { enabled, style, extraCards = [], invited = [] }) {
+export async function playChatroom(_root, directories, { extraCards = [], invited = [] } = {}) {
     const here = await Promise.all(extraCards.map(card => readCard(directories, card.key).then(() => true, () => false)));
     return {
-        enabled,
-        style,
         extraCards: extraCards.filter((_, at) => here[at]).map(card => card.key),
         left: [
             ...extraCards.filter((_, at) => !here[at]).map(card => card.name || card.key.replace(/\.png$/i, '')),
@@ -138,11 +135,9 @@ export async function playChatroom(root, directories, { enabled, style, extraCar
     };
 }
 
-/** The same choices for Setup's terms: the style by name, never its words. */
-export function chatroomTerms(root, room) {
-    const library = readStyles(root);
-    const { id, missing } = resolveStyle(library, room.style);
-    return { enabled: room.enabled, style: styleChoices(library).find(item => item.id === id).label, styleMissing: missing, left: room.left };
+/** What Setup's terms note about a build's extra Chatroom characters. */
+export function chatroomTerms(_root, room) {
+    return { extraCount: room?.extraCards?.length ?? 0, left: room?.left ?? [] };
 }
 
 /** Reads a build for 'Play'. A build made by a newer version is refused. */

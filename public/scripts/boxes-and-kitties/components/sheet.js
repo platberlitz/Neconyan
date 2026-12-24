@@ -103,13 +103,29 @@ function keepsakeList(view) {
     ]);
 }
 
-function webSearchNote(view) {
-    const mode = view?.frozen?.webSearch;
-    if (mode !== 'auto' && mode !== 'always') return null;
+const WEB_MODES = [['off', 'Off'], ['auto', 'Auto'], ['always', 'Always']];
+
+function webSearchNote(view, onWebSearchChange = null) {
+    const mode = view?.frozen?.webSearch === 'auto' || view?.frozen?.webSearch === 'always' ? view.frozen.webSearch : 'off';
+    if (view?.state?.status === 'active' && typeof onWebSearchChange === 'function') {
+        return h('div', { class: 'bk-sheet-web bk-vt-section', dataset: { bkWidget: 'web-search' } }, [
+            sectionTitle('Web Search'),
+            h('div', { class: 'bk-studio-segments', role: 'group', 'aria-label': 'Web Search mode' }, WEB_MODES.map(([id, text]) => h('button', {
+                type: 'button',
+                class: 'bk-studio-segment',
+                'aria-pressed': String(mode === id),
+                dataset: { bkWebSearch: id },
+                onclick: () => mode !== id && void onWebSearchChange(id),
+                text,
+            }))),
+            h('p', { class: 'bk-quiet bk-lore-note', text: 'Applies across all active and new stories.' }),
+        ]);
+    }
+    if (mode === 'off') return null;
     return h('p', { class: 'bk-quiet bk-sheet-web', dataset: { bkWidget: 'web-search' }, text: `Web Search: ${mode === 'always' ? 'Always on' : 'Auto'}` });
 }
 
-export function sheetPanel(view, { kittyless = false, labels = {}, previous = null, people = false, bag = null } = {}) {
+export function sheetPanel(view, { kittyless = false, labels = {}, previous = null, people = false, bag = null, onWebSearchChange = null } = {}) {
     const state = view.state;
     const sheet = state.sheet;
     const statuses = sheet.statuses?.length
@@ -151,7 +167,7 @@ export function sheetPanel(view, { kittyless = false, labels = {}, previous = nu
         h('div', { class: 'bk-sheet-carried bk-vt-section' }, [sectionTitle('Carried'), bag || inventory]),
         keepsakeList(view),
         attachedLore(view),
-        webSearchNote(view),
+        webSearchNote(view, onWebSearchChange),
         people ? peopleHere(view) : null,
     ].filter(Boolean));
     if (previous) keepLoadedImages(previous, panel);

@@ -15,6 +15,7 @@ import { createTropeGuardControls } from '../components/trope-guard-controls.js'
 import { createLookEditor } from '../components/look-editor.js';
 import { createDialogueColoursPanel } from '../components/dialogue-colours.js';
 import { renderAside, renderBubble } from '../components/bubble.js';
+import { editStylesButton, styleOptions } from '../components/room-style-controls.js';
 import { putSettingsPatch } from '../components/settings-patch.js';
 import { classifyBubbleToneDetail, isAutoComicEnabled } from '../shared/bubble-tone.js';
 import {
@@ -426,9 +427,14 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     const proseHost = h('div', { class: 'bk-studio-prose-host' });
     const tropeGuardHost = h('div', { class: 'bk-studio-trope-guard-host' });
     const personaVoiceHost = h('div', { class: 'bk-studio-persona-voice-host' });
+    const webSearchHost = h('div', { class: 'bk-studio-web-search-host' });
+    const chatroomHost = h('div', { class: 'bk-studio-chatroom-host' });
     const artPacksHost = h('div', { class: 'bk-studio-art-packs-host' });
     const soundHost = h('div', { class: 'bk-studio-sound-host', dataset: { bkStudioSound: 'true' } });
     let soundDrawn = false;
+    let chatroomStyles = [];
+    let chatroomStyleMissing = false;
+    const isSimple = () => Boolean(document.documentElement?.classList?.contains('neconyan-simple-mode'));
     const decisionHost = h('div', { class: 'bk-studio-decision-host' }, [decisionPicker.element]);
 
     const STUDIO_TABS = [
@@ -440,7 +446,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         { id: 'looks', label: 'Saved looks' },
         actions.audio ? { id: 'sound', label: 'Sound' } : null,
     ].filter(Boolean);
-    let activeTab = focus === 'storyteller' ? 'table' : (focus === 'story' ? 'notes' : (focus === 'sound' && actions.audio ? 'sound' : 'layout'));
+    let activeTab = focus === 'storyteller' || focus === 'web-search' || focus === 'chatroom' ? 'table' : (focus === 'story' ? 'notes' : (focus === 'sound' && actions.audio ? 'sound' : 'layout'));
     const studioPanels = {
         layout: h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'layout' } }, [
             h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'layout' } }, [
@@ -459,6 +465,14 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Storyteller')]),
                 narrator.element,
                 concurrency.element,
+            ]),
+            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'web-search' } }, [
+                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Web Search')]),
+                webSearchHost,
+            ]),
+            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'chatroom' } }, [
+                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Chatroom')]),
+                chatroomHost,
             ]),
             h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'persona-voice' } }, [
                 h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Persona voice')]),
@@ -789,23 +803,50 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         return savePref({ spokenLinesWakeLore: next }, next ? 'Spoken lines can wake lore entries.' : 'Spoken lines no longer wake lore entries.').then(groupSections);
     }
 
-    function setWebSearch(next) {
-        return savePref({ webSearch: next }, next === 'off' ? 'Default Web Search turned off.' : `Default Web Search set to ${next}.`).then(groupSections);
+    function syncGlobalSettingsMeta(settings) {
+        if (!settings || typeof settings !== 'object') return;
+        if (Array.isArray(settings.chatroomStyles)) chatroomStyles = settings.chatroomStyles;
+        if (typeof settings.chatroomStyleMissing === 'boolean') chatroomStyleMissing = settings.chatroomStyleMissing;
     }
 
-    function webSearchField() {
+    async function refreshChatroomSettings() {
+        const fresh = await Promise.resolve(api.settings?.()).catch(() => null);
+        if (fresh?.values) {
+            look.adopt(fresh);
+            syncGlobalSettingsMeta(fresh);
+            drawChatroom();
+        }
+    }
+
+    const WEB_SEARCH_LABELS = Object.freeze({ off: 'Off', auto: 'Auto', always: 'Always' });
+
+    function setWebSearch(next) {
+        const label = WEB_SEARCH_LABELS[next] || next;
+        return savePref({ webSearch: next }, next === 'off' ? 'Web Search turned off across Boxes & Kitties.' : `Web Search set to ${label} across Boxes & Kitties.`).then(drawWebSearch);
+    }
+
+    function setChatroomEnabled(next) {
+        return savePref({ chatroomEnabled: next }, next ? 'Chatroom turned on across Boxes & Kitties.' : 'Chatroom turned off across Boxes & Kitties.').then(drawChatroom);
+    }
+
+    function setChatroomStyle(next) {
+        const chosen = chatroomStyles.find(entry => entry.id === next)?.label || next;
+        return savePref({ chatroomStyle: next }, `Chatroom style set to ${chosen} across Boxes & Kitties.`).then(drawChatroom);
+    }
+
+    function drawWebSearch() {
         const current = ['off', 'auto', 'always'].includes(look.get().values?.webSearch) ? look.get().values.webSearch : 'off';
         const ready = Boolean(webSearchStatus?.ready);
         const provider = webSearchStatus?.provider && webSearchStatus.provider !== 'off' ? webSearchStatus.provider : '';
         const note = ready
-            ? `Neconyan Web Search is ready (${provider}). Used only when a campaign enables it; persona details are never searched.`
-            : 'Neconyan Web Search is currently off. Configure a search provider in Neconyan settings to run live web lookups.';
-        return h('div', {
+            ? `Neconyan Web Search is ready (${provider}). Applies across all active and new Boxes & Kitties campaigns; persona details are never searched.`
+            : 'Neconyan Web Search is currently off. Configure a search provider in Neconyan settings to run live web lookups across Boxes & Kitties campaigns.';
+        webSearchHost.replaceChildren(h('div', {
             class: 'bk-studio-field',
-            dataset: { bkField: 'webSearch.default', bkCapped: 'false', bkWebReady: ready ? 'true' : 'false' },
+            dataset: { bkField: 'webSearch', bkCapped: 'false', bkWebReady: ready ? 'true' : 'false' },
         }, [
-            h('span', { class: 'bk-studio-label', text: 'Default campaign Web Search' }),
-            h('div', { class: 'bk-studio-segments', role: 'group', 'aria-label': 'Default campaign Web Search' }, [
+            h('span', { class: 'bk-studio-label', text: 'Web Search mode' }),
+            h('div', { class: 'bk-studio-segments', role: 'group', 'aria-label': 'Web Search mode' }, [
                 { id: 'off', label: 'Off' },
                 { id: 'auto', label: 'Auto' },
                 { id: 'always', label: 'Always' },
@@ -818,7 +859,52 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 text: option.label,
             }))),
             h('p', { class: 'bk-quiet bk-studio-note bk-web-status', text: note }),
+        ]));
+    }
+
+    function drawChatroom() {
+        const enabled = look.get().values?.chatroomEnabled === true;
+        const currentStyle = typeof look.get().values?.chatroomStyle === 'string' && look.get().values.chatroomStyle ? look.get().values.chatroomStyle : 'in-world';
+        const toggleField = h('div', { class: 'bk-studio-field', dataset: { bkField: 'chatroom.enabled', bkCapped: 'false' } }, [
+            h('span', { class: 'bk-studio-label', text: 'Turn on the Chatroom' }),
+            h('button', {
+                type: 'button',
+                class: 'bk-studio-flag',
+                role: 'switch',
+                'aria-checked': enabled ? 'true' : 'false',
+                'aria-label': 'Turn on the Chatroom',
+                onclick: () => void setChatroomEnabled(!enabled),
+            }, [h('span', { class: 'bk-studio-flag-knob', 'aria-hidden': 'true' }), h('span', { text: enabled ? 'On' : 'Off' })]),
+            h('p', { class: 'bk-quiet bk-studio-note', text: 'Applies across all active and new campaigns. Turning it off stops live posts and keeps saved feeds.' }),
         ]);
+        const fields = [toggleField];
+        if (!isSimple()) {
+            const select = h('select', {
+                id: 'bk-studio-chatroom-style',
+                class: 'bk-select bk-studio-style-select',
+                'aria-label': 'Chatroom style',
+                onchange: () => { if (select.value) void setChatroomStyle(select.value); },
+            });
+            select.replaceChildren(...styleOptions(chatroomStyles, chatroomStyleMissing));
+            select.value = chatroomStyleMissing ? '' : currentStyle;
+            const editBtn = editStylesButton('bk-btn bk-btn-ghost bk-studio-style-edit', () => ({
+                api,
+                current: look.get().values?.chatroomStyle || 'in-world',
+                useLabel: 'Use this style',
+                onUse: style => void setChatroomStyle(style),
+                onChange: () => void refreshChatroomSettings(),
+            }), say);
+            const missingNote = chatroomStyleMissing
+                ? h('p', { class: 'bk-quiet bk-studio-note bk-studio-style-missing', text: 'The Chatroom style you picked was deleted, so new posts use In-World until you pick another.' })
+                : null;
+            fields.push(h('div', { class: 'bk-studio-field', dataset: { bkField: 'chatroom.style', bkCapped: 'false' } }, [
+                h('label', { class: 'bk-studio-label', for: 'bk-studio-chatroom-style', text: 'Chatroom style' }),
+                h('div', { class: 'bk-studio-style-row' }, [select, editBtn]),
+                missingNote,
+                h('p', { class: 'bk-quiet bk-studio-note', text: 'Sets the style for new Chatroom feeds across all campaigns. Older feeds keep their original style.' }),
+            ].filter(Boolean)));
+        }
+        chatroomHost.replaceChildren(h('div', { class: 'bk-studio-fields' }, fields));
     }
 
     function loreField() {
@@ -1064,7 +1150,6 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 h('div', { class: 'bk-studio-fields' }, [
                     ...Object.entries(UI_FIELDS[group]).map(([key, rule]) => field(group, key, rule, values[group][key], capped)),
                     group === 'plaques' ? loreField() : null,
-                    group === 'plaques' ? webSearchField() : null,
                 ].filter(Boolean)),
             ]));
         }
@@ -1420,10 +1505,14 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     async function putGlobalSetting(patch) {
         await flush();
         const saved = await putSettingsPatch(api, look.get(), patch).catch(error => {
-            if (error?.data?.settings) look.adopt(error.data.settings);
+            if (error?.data?.settings) {
+                look.adopt(error.data.settings);
+                syncGlobalSettingsMeta(error.data.settings);
+            }
             throw error;
         });
         look.adopt(saved);
+        syncGlobalSettingsMeta(saved);
         return saved;
     }
 
@@ -1766,6 +1855,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     // Fresh settings: other screens save them too.
     if (loadedSettings?.values) {
         look.adopt(loadedSettings);
+        syncGlobalSettingsMeta(loadedSettings);
         if (!campaignOwn && !deviceOwn) ui = safeUi(look.get().ui);
     }
     rulesMeta = loadedRules;
@@ -1774,6 +1864,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     decisionStatus = loadedSettings?.decisionStatus ?? null;
     activeCampaign = loadedCampaign?.campaign || loadedCampaign || null;
     activeSeq = Number(activeCampaign?.state?.seq) || 0;
+    drawWebSearch();
+    drawChatroom();
     mountPersonaVoice(loadedSettings);
     mountArtPacks(loadedSettings);
     mountStoryPanel(loadedSettings);

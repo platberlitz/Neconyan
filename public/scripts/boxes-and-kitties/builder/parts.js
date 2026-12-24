@@ -21,7 +21,6 @@ const OWNERS = opts(['player', 'Your character'], ['ally', 'Starting ally']);
 const owners = ctx => [...OWNERS, ...[...new Set((ctx.state.value('keepsakes') ?? []).map(item => item?.owner))]
     .filter(id => id && !OWNERS.some(option => option.id === id))
     .map(id => ({ id, label: id.startsWith('named:') ? id.slice(6) : ctx.invited?.find(item => item.key === id)?.name || id.replace(/\.png$/i, '') }))];
-const WEB = opts(['off', 'Off'], ['auto', 'Auto'], ['always', 'Always']);
 export const SEALED_NOTE = 'This build keeps its secrets sealed. Only the brief, the answers and the setup choices can change.';
 export const EMPTY_SUMMARY = 'Nothing written yet.';
 
@@ -222,7 +221,7 @@ function tableCard(ctx) {
         body: () => [
             gmName() ? h('p', { class: 'bk-bld-note' }, ['Game Master: ', h('strong', { 'data-i18n-ignore': 'true', text: gmName() })]) : note('Pick a Game Master on the Brief tab.'),
             checkField({ name: 'setup.gmInStory', label: 'Put your Game Master in the story', checked: state.setup().gmInStory === true, onChange: on => state.editSetup({ gmInStory: on }) }).element,
-            h('div', { class: 'bk-scn-row' }, [pick('tier', translate('Difficulty', 'scoped.dice.difficulty'), tiers(ctx)), pick('length', 'Length', lengths(ctx)), pick('webSearch', 'Web Search', WEB)]),
+            h('div', { class: 'bk-scn-row' }, [pick('tier', translate('Difficulty', 'scoped.dice.difficulty'), tiers(ctx)), pick('length', 'Length', lengths(ctx))]),
             note('These are filled in when you play, and you can still change them then.'),
         ],
     };
@@ -277,13 +276,14 @@ function levelCard({ state }) {
     };
 }
 
-// Party: the Chatroom (10.9). Its editor loads when the row is opened.
+// Party: extra characters for the Chatroom (10.9). On/off and style are global account settings.
 function roomCard({ state, api, signal }) {
     const room = () => ({ enabled: false, style: 'in-world', extraCards: [], ...state.setup().chatroom });
     const set = patch => state.editSetup({ chatroom: { ...room(), ...patch } });
     return {
         id: 'chatroom', label: 'Chatroom', parts: [],
-        sum: () => (room().enabled ? ['On', room().extraCards.length ? `${room().extraCards.length} extra` : ''].filter(Boolean).join(', ') : 'Off'),
+        none: 'Follows your global setting.',
+        sum: () => (room().extraCards.length ? `${room().extraCards.length} extra` : ''),
         body: () => {
             const host = h('div', { class: 'bk-bld-section' }, [note('Opening the Chatroom choices.')]);
             import('./room.js').then(m => m.roomEditor({ state, api, signal, room, set })).then(nodes => host.replaceChildren(...nodes))

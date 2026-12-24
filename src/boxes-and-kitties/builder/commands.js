@@ -257,8 +257,7 @@ export async function keepCampaign(root, { campaign, world, opening, ended, camp
             tier: frozen.tier ?? null,
             length: frozen.length ?? null,
             lore: frozen.lore ?? undefined,
-            webSearch: frozen.webSearch ?? 'off',
-            chatroom: room ? { enabled: room.enabled, style: room.style, extraCards: room.extraCards.map(key => ({ key })) } : undefined,
+            chatroom: room?.extraCards?.length ? { enabled: false, style: 'in-world', extraCards: room.extraCards.map(key => ({ key })) } : undefined,
         },
         parts: kept.parts,
     };
