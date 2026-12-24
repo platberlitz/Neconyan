@@ -221,11 +221,11 @@ The full run came before the later edits (the `scene` label, the fixed place and
 
 - 'Kneading You' has a genre of its own, 'Romance' (id `romance`), and stays Mild, as the owner asked. The genre allows only Mild. It is kept in `KAMIGE_GENRE_IDS`, outside the 16 campaign genres, so campaign Setup, the gallery and 'Surprise me' do not offer it and existing games do not change. (Test.) It shares Cosy Mystery's signature rule and pictures, and has its own words, complications and stock powers. No hashed rule table changed.
 - Found on the way and left alone: `rules/free-action-callout.js` looks for the id `cosy-mystery`, but the turn code passes it the signature rule's id, `gentle-stakes`. Its gentler treatment of Cosy Mystery therefore looks unreachable in exploration. (Read, not run.) A fix would change existing campaigns.
-- Titles, casts, premises, ending names and warnings are the approved ones. Goals, decisions, answers and spoken lines are new wording written to fit them, as are the endings of 'Kneading You', the places and the items.
+- Titles, casts, premises, ending names and warnings are the approved ones. Goals, decisions, answers and spoken lines were new wording written to fit them, as were the endings of 'Kneading You', the places and the items. Kris has since read and approved all of it, with the corrections listed under V6.
 - Neither outline names a difficulty. 'Kneading You' recommends Housecat, the gentlest: it is a Mild romance about choices, and a bad roll should not end an evening in the bakery. 'Twelve for Supper' recommends Alley Cat, one step up: its danger is part of the story, but the puzzle is meant to be the hard part, not the dice. Both are only recommendations and can be changed at Setup.
 - The finales list who is there. In the mystery that is Dr Peake and Mrs Thistlewood, with Bryony or Kit on their own routes. In 'Kneading You' it is Edwin, with Noor and the person followed; on your own it is Edwin alone. This follows the approved endings and Noor's secret, as the outlines give no list for the finale.
-- The oven scene offers both checked actions, so a player can try each once.
-- The mystery's testimony and deductions are ordinary decisions until V4. The approved statements, contradictions and hints are not in the file.
+- The oven scene offers both checked actions, so a player can try each once, until its first question is answered.
+- The mystery's testimony and deductions are in the file since V4, with the approved statements, contradictions and hints.
 - Noor's secret is told in the endings of Toby's and Billie's routes. V8 makes it a carried fact.
 
 **Settled in V6, so that both can be finished in play:**
@@ -432,10 +432,24 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 
 **A bonded Game Master**
 
-- The rules allow it, and the bond sheets for Beau, Bella and Mecha-Kris are in as drafted. Each route is followed to its good ending in a test story. No bundled story uses them, and nothing in the app offers them until the story builder does.
+- The rules allow it, and the bond sheets for Beau, Bella and Mecha-Kris are in as drafted, and Kris approved them so. Each route is followed to its good ending in a test story. No bundled story uses them, and nothing in the app offers them until the story builder does.
 - Talking to them is the same talk every campaign has with its Game Master. Beside it a kamige adds only the bond. A pressed line can move a meter; typed words and a model's reply cannot. A Game Master who is not bonded can be talked to as well, and moves nothing. Nobody can be taken aside while a hearing or a question is open.
 - A story that already has eight written people has no room for a bonded Game Master.
 - With romance off, the lines from Close upwards need a friendship version, which has not been drafted. Mecha-Kris's events assume cats, a couch and cooking.
+
+**How a written story ends**
+
+- Each of the 15 endings shows its approved lines, one paragraph to a line. Until this round the page showed a stock line of the genre instead, and a connected model would have been asked to write over it.
+- The last turn is written too: the answer's own follow-up when it has one, else the words of what was rolled. No model is asked for the last turn or the ending, so no notice about a connection can show there. This holds even when the last turn was the player's own typed action.
+- A restart before the last words gives the same ending. Loading a save closes the run it leaves as 'Continued from save', as in campaigns; that is not an ending.
+- A story that stops early, by Health, Resolve, Doom or giving up, has four endings of its own (`kamige.earlyEndings`) and never takes a route's. A kamige without them gets the app's stock title.
+- The oven cards, 'Press hard' and the finale's five actions have five written results each (`results`), and ask no model. A story written ahead must have these and the early endings, or the checker refuses it. The player's own typed words still go to a model when there is one.
+- A scene can end on lines of its own (`closing`), said whichever way it closes. 'Twelve for Supper' uses it to warn of the route choice at the end of scene 7, by every way out of the hearing. The warning on scene 8's question stays.
+
+**Approved by Kris**
+
+- All 15 endings, the 8 early endings and the 65 results of rolls, word for word, and the bond sheets.
+- The cause line, such as 'Broken by a hard blow in ...', stays on early endings in both stories.
 
 **Rulings on the V6 findings**
 
@@ -449,7 +463,8 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 **Choices to review**
 
 - The question at the lock in 'Kneading You' and the wording of its four answers.
-- The two action cards of the oven scene, which now stand at the tram depot.
+- The two action cards of the oven scene, which now stand at the tram depot. They go once the first question is answered.
+- On a desktop the card that says a bond has moved stands over the character sheet until 'Continue', so the story and its teller stay in sight.
 - On a phone the reason Noor's route is closed stands above the answers, so two of the four answers are under 'More below'.
 
 **Not proven**
