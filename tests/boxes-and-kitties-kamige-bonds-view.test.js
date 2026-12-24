@@ -93,6 +93,37 @@ describe('the lists of the Maker', () => {
     });
 });
 
+describe('laying out and clearing after a save that failed', () => {
+    const act = async (scenes, press) => {
+        const { createBuildState } = await import('../public/scripts/boxes-and-kitties/builder/state.js');
+        const { renderTab } = await import('../public/scripts/boxes-and-kitties/builder/kamige-parts.js');
+        const parts = { scenes: { value: { scenes, flags: [] }, status: scenes.length ? 'edited' : 'empty' }, premise: { value: {}, status: 'empty' } };
+        const state = createBuildState({
+            build: { id: 'a-build', kind: 'kamige', revision: 1, title: '', brief: { kamige: {} }, parts, proposals: [], interview: { rounds: [] } },
+            api: { save: async () => { throw new Error('offline'); } }, storage: null,
+        });
+        const call = jest.fn(async () => ({ build: { id: 'a-build', revision: 2, parts: {} } }));
+        const select = jest.fn(async () => {});
+        const host = h('div', {}, renderTab('scenes', { state, api: { call }, select, simple: () => false, signal: new AbortController().signal }).element);
+        const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise.resolve(); };
+        await settle();
+        const opener = host.querySelector('[data-bk-bld-card="layout"]').querySelector('.bk-bld-open');
+        if (opener.getAttribute('aria-expanded') !== 'true') opener.dispatch('click');
+        await settle();
+        state.editPart('premise', { title: 'Typed just now' });
+        for (let n = 0; n < press.times; n++) { host.querySelector(press.on).dispatch('click'); await settle(); }
+        state.dispose();
+        expect(call).not.toHaveBeenCalled();
+        expect(select).not.toHaveBeenCalled();
+        expect(state.value('premise').title).toBe('Typed just now');
+        expect(textOf(host)).toContain('That did not work, so nothing was changed. Try again.');
+        expect(host.querySelector(press.on).disabled).toBe(false);
+    };
+
+    test('Clear the chapters stops and changes nothing', () => act([{ id: 'c1s1', act: 1, title: 'One', kind: 'story', decisions: [] }], { on: '.bk-bld-clear', times: 2 }));
+    test('Lay out the chapters stops and changes nothing', () => act([], { on: '.bk-bld-lay', times: 1 }));
+});
+
 describe('the meters on the Brief', () => {
     const shown = (kamige, simple = false) => {
         let brief = { kamige };

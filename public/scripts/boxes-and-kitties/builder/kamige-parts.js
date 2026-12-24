@@ -100,10 +100,11 @@ function layoutCard(ctx) {
                 said.textContent = '';
                 try {
                     await state.flush();
+                    if (state.dirty) throw new Error();
                     const answer = await ctx.api.call('POST', buildPath(state.id, '/frame'), { revision: state.build.revision, clear });
                     state.adopt(answer.build);
                     if (clear) ctx.versions?.();
-                    await ctx.select('scenes');
+                    await ctx.select('scenes', clear && { card: 'layout' });
                 } catch (error) {
                     said.textContent = error?.message || 'That did not work, so nothing was changed. Try again.';
                     node.disabled = false;

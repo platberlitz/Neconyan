@@ -291,6 +291,15 @@ for (const phone of [true, false]) {
         await expect(page.locator(PANEL)).toContainText('A version is saved first');
         await clear.scrollIntoViewIfNeeded();
         await show('fix-clear-asks');
+        // While words cannot be saved nothing is cleared, and they stay.
+        const builds = '**/api/boxes-and-kitties/builds/*';
+        await page.route(builds, route => (route.request().method() === 'PUT' ? route.abort() : route.continue()));
+        await page.evaluate(() => document.querySelector('#bk-root .bk-bld').bkBuilder.state.editTitle('Supper, typed while offline'));
+        await press(page, clear, phone);
+        await expect(page.locator(PANEL)).toContainText('That did not work, so nothing was changed. Try again.');
+        expect(laidOut()).toBe(chapters);
+        await show('fix-clear-failed');
+        await page.unroute(builds);
         await press(page, clear, phone);
         await expect(page.locator(`${PANEL} .bk-bld-lay`)).toBeVisible({ timeout: 15000 });
         expect(laidOut()).toBe(0);
