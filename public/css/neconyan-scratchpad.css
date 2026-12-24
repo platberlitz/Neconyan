@@ -255,6 +255,7 @@ body.neconyan.neconyan-scratchpad-beside #sheld {
 .scratchpad-app .scratchpad-chat-tools {
     display: flex;
     flex: 0 1 28rem;
+    flex-wrap: wrap;
     gap: 6px;
     margin-inline-start: auto;
     min-width: 0;
@@ -264,14 +265,20 @@ body.neconyan.neconyan-scratchpad-beside #sheld {
     flex-basis: 38rem;
 }
 
+/* Equal shares while every word fits one; a tool with a longer word takes the next row. */
 .scratchpad-app .scratchpad-chat-tools > .scratchpad-button {
-    flex: 1 1 0;
+    flex: 1 1 calc((100% - 12px) / 3);
     align-self: stretch;
     width: auto;
-    min-width: 0;
+    min-width: min-content;
+    padding-inline: 8px;
     text-align: center;
     white-space: normal;
     overflow-wrap: break-word;
+}
+
+.scratchpad-app .scratchpad-chat-tools:has(> :nth-child(3):not([hidden])) > .scratchpad-button {
+    flex-basis: calc((100% - 18px) / 4);
 }
 
 .scratchpad-app .scratchpad-button {
@@ -3026,10 +3033,6 @@ body.reduced-motion .scratchpad-talk[data-hearing="true"] .scratchpad-talk-level
 }
 
 @container scratchpad (max-width: 520px) {
-    .scratchpad-app .scratchpad-chat-tools > .scratchpad-button {
-        padding-inline: 8px;
-    }
-
     /* Four chat tools pair up rather than squeeze four labels into a narrow panel. */
     .scratchpad-app .scratchpad-chat-tools:has(> :nth-child(3):not([hidden])) {
         display: grid;
