@@ -71,6 +71,25 @@ describe('the Bonds page of a kamige', () => {
         expect(textOf(play.folio)).not.toContain('Somebody');
     });
 
+    test('stays as it is under a finger when a new view changes nothing on it', () => {
+        const play = table();
+        play.tabs[1].click();
+        const pick = () => play.folio.querySelectorAll('.bk-bond-pick')[1];
+        const before = pick();
+        play.view.state.seq += 1;
+        play.bonds.refresh(false);
+        expect(pick()).toBe(before);
+        play.view.state.kamige.bonds[0].meters = [{ ...HEART, fifths: 3, level: 'Warm' }, TRUST];
+        play.bonds.refresh(false);
+        expect(pick()).not.toBe(before);
+        expect(textOf(play.folio)).toContain('Warm');
+        play.element.dataset.bkTab = 'story';
+        play.bonds.sync();
+        expect(play.folio.querySelectorAll('.bk-bond-pick')).toHaveLength(0);
+        play.tabs[1].click();
+        expect(play.folio.querySelectorAll('.bk-bond-pick')).toHaveLength(2);
+    });
+
     test('tells a change once, with its reason, then shows the new stage', () => {
         const play = table();
         play.view.state.kamige.changes = { turn: 3, list: [

@@ -64,6 +64,7 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
     let chip = null;
     let chipTimer = 0;
     let whyTurn = null;
+    let drawn = '';
     let told = { turn: kamige().changes?.turn ?? null, count: kamige().changes?.list.length ?? 0 };
 
     const isOpen = () => element.dataset.bkTab === 'bonds';
@@ -175,6 +176,13 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
         if (held) [...page.querySelectorAll('[data-bk-hold]')].find(node => node.dataset.bkHold === held)?.focus({ preventScroll: true });
     }
 
+    /** All the page shows. A view that changes none of it leaves the page alone, so a press on it still counts. */
+    function shown() {
+        const { bonds, meters, route } = kamige();
+        const people = bonds.map(({ npc }) => [nameOf(npc), resolveActorArt(view(), { id: npc, npcId: npc, name: nameOf(npc) })?.url]);
+        return JSON.stringify([bonds, meters, route, ring, people, view().state.table?.exactMeters, simple()]);
+    }
+
     /** The tab was opened or left, or a new view came. */
     function sync() {
         const changes = kamige().changes;
@@ -193,6 +201,9 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
             // Shell Styles repaint all but primary buttons.
             node.classList.toggle('menu_button_primary', chosen);
         });
+        const now = open ? shown() : '';
+        if (now === drawn) return;
+        drawn = now;
         if (open) draw();
         else page.replaceChildren();
     }
