@@ -148,10 +148,16 @@ export function renderBrief(ctx) {
         const check = ctx.shell?.SAY.review || 'Check the campaign';
         tuning = modelChoice({ api, link, onFallbacks: fallbacks(api, link), extra: ctx.shell?.models(state) });
         const versions = h('div', { class: 'bk-bld-section', dataset: { bkSimpleHide: 'true' } });
+        const review = button(check, { iconName: 'fa-list-check', className: 'bk-bld-review', onclick: () => void ctx.jobs?.run('review') });
+        // A press while another job still ends would be lost.
+        const wait = () => { review.disabled = Boolean(ctx.shell && ctx.jobs?.busy); };
+        const unwatch = ctx.jobs?.watch(wait);
+        signal?.addEventListener('abort', () => unwatch?.());
+        wait();
         body.append(tuning.element, h('div', { class: 'bk-bld-section' }, [
             sectionTitle(check),
             h('p', { class: 'bk-quiet bk-bld-note', text: 'Reads every written part and lists what does not fit together. It changes nothing by itself.' }),
-            button(check, { iconName: 'fa-list-check', className: 'bk-bld-review', onclick: () => void ctx.jobs?.run('review') }),
+            review,
         ]), versions);
         import('./versions.js').then(({ renderVersions }) => {
             if (!signal?.aborted) versions.replaceChildren(renderVersions(ctx));

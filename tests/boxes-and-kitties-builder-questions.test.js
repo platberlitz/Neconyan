@@ -428,6 +428,24 @@ describe('The model tools of a kamige', () => {
         expect(shell.words({ scenes: [{ id: 'c1s1', title: 'The lamp', goal: 'Find it' }] }, { scenes: [{ id: 'c1s1', title: 'A door', goal: 'Find it' }] })).toBe('The lamp');
     });
 
+    test('take no press on the check until the job before it has ended', async () => {
+        const ticket = { operationId: 'op1', status: 'running', run: { action: 'sample-opening' } };
+        let running = true;
+        const server = fakeServer(kamige(), { 'GET /job': () => (running
+            ? { job: { action: 'sample-opening', parts: ['opening'], progress: { running: ['opening'], done: 0, total: 1 } }, generations: [ticket] }
+            : { job: null, generations: [{ ...ticket, status: 'completed', result: {} }] }) });
+        const view = await open(server);
+        await waitFor(() => view.querySelector('.bk-bld-primary').textContent === 'Stop');
+        const fine = view.querySelector('[data-bk-bld-fine]');
+        fine.open = true;
+        fine.dispatchEvent(new globalThis.Event('toggle'));
+        await waitFor(() => view.querySelector('.bk-bld-review'));
+        const check = view.querySelector('.bk-bld-review');
+        expect(check.disabled).toBe(true);
+        running = false;
+        await waitFor(() => !check.disabled, 5000);
+    });
+
     test('lead from what the game found to its place, and ask for a change to the rest', async () => {
         const findings = [{ id: 'finding-1', part: 'premise', issue: 'The premise has no title.', suggestion: '', exact: true }, { id: 'finding-2', part: 'bonds', issue: 'The clue is wrong.', suggestion: 'Change it.' }];
         const server = fakeServer(kamige(), { 'GET /job': { job: null, generations: [{ operationId: 'op1', status: 'completed', run: { action: 'review' }, result: { findings, failed: [], reviewedRevision: 3 } }] } });
