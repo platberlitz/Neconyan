@@ -212,4 +212,34 @@ describe('The words of a kamige', () => {
         assert.equal(written('epic'), 'epic');
         assert.equal(written(null), 'standard');
     });
+
+    it('keep invited keepsakes only when the character card mentions them', () => {
+        const build = worldOnly('short', { focus: 'romance' });
+        const ctx = {
+            ...contextOf(build),
+            cards: [{ key: 'card-mira', name: 'Mira', text: 'Mira always carries a chipped brass compass in her coat pocket.' }],
+            allyAllowed: true,
+        };
+        const given = [
+            { owner: 'player', name: 'Pressed Flower', about: 'Kept between pages.' },
+            { owner: 'card-mira', name: 'Brass Compass', about: 'Slightly chipped.' },
+            { owner: 'card-mira', name: 'Silver Dagger', about: 'Invented by the model.' },
+        ];
+        const read = kamigeModule('keepsakes').validate({ value: given, coverage: 'Words.', questions: [], characterChecks: [] }, ctx);
+        assert.deepEqual(read.errors ?? [], []);
+        assert.deepEqual(read.value.value.map(item => item.name), ['Pressed Flower', 'Brass Compass']);
+    });
+
+    it('preserve a pinned sample scene when opening is revised', () => {
+        const build = worldOnly('short', { focus: 'romance' });
+        const pinned = { text: '@narrate: The lantern swings above the porch.' };
+        build.parts.opening = { ...build.parts.opening, status: 'edited', value: { direction: 'Start at the porch.', pinned } };
+        const read = kamigeModule('opening').validate(
+            { value: { direction: 'Start on the rain-slick porch at dusk.' }, coverage: 'Tighter.', questions: [], characterChecks: [] },
+            { ...contextOf(build), again: true },
+        );
+        assert.deepEqual(read.errors ?? [], []);
+        assert.equal(read.value.value.direction, 'Start on the rain-slick porch at dusk.');
+        assert.equal(read.value.value.pinned?.text, pinned.text);
+    });
 });

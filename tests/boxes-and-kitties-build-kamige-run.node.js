@@ -8,6 +8,7 @@ import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile
 import { KAMIGE_WORD_PARTS, kamigeSteps, mergeKamigeStep, slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
 import { kamigePolishModule } from '../src/boxes-and-kitties/modules/build-polish.js';
 import { hasAnyFaceGlyph, hasKaomoji, houseVoicePolicy } from '../src/boxes-and-kitties/prompts/house-voice.js';
+import { GM_AVATAR_ID } from '../src/boxes-and-kitties/rules/gm-avatar.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
 import { requireBuild, updateBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { selectJobs } from '../src/jobs/store.js';
@@ -591,6 +592,56 @@ describe('Asking for a change to a kamige', () => {
         const { server, id } = await begun(t, { focus: 'romance' });
         const refused = await run(server, await readBuild(server, id), { action: 'revise', parts: ['scenes'], instruction: 'Make it warmer.' });
         assert.deepEqual([refused.status, refused.data.message], [409, 'This part is empty. Write it first, then ask for a change.']);
+    });
+
+    it('uses the selected house Game Master bond sheet when gm-avatar is bonded', async t => {
+        const { server, id } = await begun(t, { focus: 'romance' });
+        await write(server, id);
+        const before = await readBuild(server, id);
+        const bonded = [GM_AVATAR_ID, before.brief.kamige.bonded[0]];
+        const updated = await call(server, 'PUT', `/builds/${id}`, {
+            revision: before.revision,
+            setup: { gm: 'beau' },
+            brief: { ...before.brief, kamige: { ...before.brief.kamige, bonded } },
+        });
+        assert.equal(updated.status, 200, JSON.stringify(updated.data));
+        let askedKeys = [];
+        server.model.answers.set('build-revise', async request => {
+            const promptText = JSON.stringify(request.messages);
+            askedKeys = [...promptText.matchAll(/- \\"([^"\\]+)\\"/g)].map(match => match[1]);
+            const current = await readBuild(server, id);
+            const slots = slotsFor('bonds', { ...contextOf(current), gm: { id: 'beau', kind: 'house' }, again: true });
+            const raw = replyTo(slots);
+            const changed = Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, typeof value === 'string' ? `${value} (revised)` : value]));
+            return { text: JSON.stringify({ value: changed, coverage: 'Wrote bonds.', questions: [], characterChecks: [] }), model: 'mock' };
+        });
+        const started = await run(server, await readBuild(server, id), { action: 'revise', parts: ['bonds'], chip: 'write-again' });
+        assert.equal(started.status, 202, JSON.stringify(started.data));
+        const done = await settled(server, started.data.generation.operationId);
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+        assert.ok(!askedKeys.some(key => key.startsWith(`${GM_AVATAR_ID}.`)), `gm-avatar uses Beau house sheet instead of model slots: ${askedKeys.join(', ')}`);
+        const built = await readBuild(server, id);
+        const gmBond = built.proposals[0]?.after?.people?.[GM_AVATAR_ID];
+        assert.ok(gmBond, 'gm-avatar bond sheet present in proposal');
+        assert.equal(gmBond.routeType, 'Secret Admirer', 'Beau hand-written house bond sheet is used');
+        assert.match(gmBond.words.want, /coat and the tray/);
+    });
+
+    it('preserves a pinned sample scene across an opening revision', async t => {
+        const { server, id } = await begun(t, { focus: 'romance' });
+        await write(server, id);
+        const pinned = { text: '@narrate: Rain rattles the conservatory glass.' };
+        const seeded = await call(server, 'PUT', `/builds/${id}`, {
+            revision: (await readBuild(server, id)).revision,
+            parts: { opening: { value: { direction: 'Begin in the conservatory.', pinned } } },
+        });
+        assert.equal(seeded.status, 200, JSON.stringify(seeded.data));
+        const { done, build } = await revise(server, id, 'opening', () => ({ direction: 'Begin at midnight in the conservatory.' }));
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+        assert.equal(build.proposals[0].after.pinned?.text, pinned.text, 'proposal preserves pinned sample');
+        const used = await accept(server, build);
+        assert.equal(used.parts.opening.value.direction, 'Begin at midnight in the conservatory.');
+        assert.equal(used.parts.opening.value.pinned?.text, pinned.text, 'accepted opening revision keeps pinned sample');
     });
 });
 

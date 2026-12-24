@@ -196,6 +196,9 @@ function shaped(ctx, raw) {
             return typeof item?.name === 'string' && item.name.trim() && card.text.toLowerCase().includes(item.name.trim().toLowerCase());
         });
     }
+    if (ctx.part === 'opening' && raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        return { ...raw, pinned: ctx.build?.parts?.opening?.value?.pinned ?? null };
+    }
     return raw;
 }
 

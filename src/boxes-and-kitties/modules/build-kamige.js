@@ -673,10 +673,20 @@ function worldSpec(part) {
     };
 }
 
-/** What a model may not move: a length already chosen, and in a revision who stands how to the player. */
+/** What a model may not move: a length already chosen, a pinned sample, uninvited keepsakes, and in a revision who stands how to the player. */
 function shapedWorld(part, raw, ctx) {
     const now = ctx.build.parts[part].value;
     if (part === 'cast' && Array.isArray(raw)) return raw.map((person, at) => ({ ...person, disposition: (ctx.again ? now?.[at]?.disposition : null) ?? ctx.skeleton?.cast?.[at]?.disposition ?? null }));
+    if (part === 'keepsakes' && Array.isArray(raw)) {
+        return raw.filter(item => {
+            const card = (ctx.cards ?? []).find(entry => entry.key === item?.owner);
+            if (!card) return item?.owner === 'player' || (item?.owner === 'ally' && ctx.allyAllowed);
+            return typeof item?.name === 'string' && item.name.trim() && card.text.toLowerCase().includes(item.name.trim().toLowerCase());
+        });
+    }
+    if (part === 'opening' && raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        return { ...raw, pinned: now?.pinned ?? null };
+    }
     return part === 'premise' && now?.length ? { ...raw, length: now.length } : raw;
 }
 

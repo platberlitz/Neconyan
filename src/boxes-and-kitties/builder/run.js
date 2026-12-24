@@ -372,6 +372,7 @@ export async function executeBuildJob(job, deps) {
         return {
             build,
             skeleton,
+            gm: resolveAsker(root, build)?.gm ?? null,
             material: data,
             cards: data.cards,
             people: build.parts.cast.value.map(person => person.name).filter(Boolean),
