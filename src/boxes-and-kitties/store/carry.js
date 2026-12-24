@@ -17,6 +17,14 @@ import { familyIdOf } from './saves.js';
 import { CARRY_SCHEMA } from './schemas.js';
 import { loadState } from './state.js';
 
+const ALBUM_DAMAGED = 'Couldn\'t open the Album. Nothing in it has been lost. Try again.';
+
+const isPlain = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const isWhole = ({ runs, pictures, forgotten }) => isPlain(runs) && isPlain(pictures)
+    && Object.values(runs).every(run => isPlain(run) && typeof run.family === 'string' && typeof run.ending === 'string' && Array.isArray(run.facts))
+    && Object.values(pictures).every(isPlain)
+    && Array.isArray(forgotten?.runs) && Array.isArray(forgotten.pictures);
+
 const PICTURE_FILE = /^[A-Za-z0-9_-]{1,120}\.webp$/;
 
 /** What one game says, or null when it cannot be read: it may not take the others with it. */
@@ -29,11 +37,20 @@ export function attempt(work) {
 }
 
 function readCarry(root, key) {
-    const saved = readJson(carryPath(root, key), CARRY_SCHEMA, { optional: true });
-    return saved ?? { schema: CARRY_SCHEMA, key, title: null, total: 0, runs: {}, pictures: {}, forgotten: { runs: [], pictures: [] } };
+    const blank = { schema: CARRY_SCHEMA, key, title: null, total: 0, runs: {}, pictures: {}, forgotten: { runs: [], pictures: [] } };
+    try {
+        const saved = readJson(carryPath(root, key), CARRY_SCHEMA, { optional: true });
+        if (!saved) return blank;
+        if (isWhole(saved)) return saved;
+    } catch {
+        // Told apart below: a file that cannot be read is not an empty one.
+    }
+    return { ...blank, damaged: true };
 }
 
+/** A damaged record is left as it lies: nothing found since is written over it. */
 function writeCarry(root, carry) {
+    if (carry.damaged) return;
     const file = carryPath(root, carry.key);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     writeJsonAtomic(file, carry);
@@ -63,6 +80,7 @@ export function keepMoments(root, id) {
     const key = kamigeKeyOf(campaign);
     if (!key || !readWorld(dir)?.sealed?.kamige) return;
     const carry = readCarry(root, key);
+    if (carry.damaged) return;
     if (keepPictures(root, carry, dir, familyIdOf(campaign), momentsSince(campaign))) {
         carry.title ??= campaign.title ?? null;
         writeCarry(root, carry);
@@ -100,7 +118,7 @@ export function syncCarry(root) {
         }
         return carries.get(key);
     };
-    for (const key of listDirectories(kamigeRecordsDir(root))) if (exists(carryPath(root, key))) open(key);
+    for (const key of listDirectories(kamigeRecordsDir(root))) if (attempt(() => exists(carryPath(root, key)))) open(key);
     const known = new Set([...carries.values()].flatMap(carry => [...Object.keys(carry.runs), ...carry.forgotten.runs]));
     for (const [id, row] of endedRuns(root)) {
         if (known.has(id)) continue;
@@ -109,6 +127,10 @@ export function syncCarry(root) {
         const key = kamigeKeyOf(campaign);
         if (!key) continue;
         const carry = open(key);
+        if (carry.damaged) {
+            carry.title = campaign.title ?? carry.title;
+            continue;
+        }
         const world = attempt(() => readWorld(dir));
         const state = attempt(() => loadState(dir, id, { repair: false }).state);
         if (!state?.ending || !world?.sealed?.kamige) continue;
@@ -143,14 +165,16 @@ export function markTold(root, key) {
 }
 
 /** Whether there is anything to forget: an ending, a picture or a line read. */
-export const canForget = (root, key, carry) => Boolean(carry && (Object.keys(carry.runs).length || Object.keys(carry.pictures).length)) || exists(readRecordPath(root, key));
+export const canForget = (root, key, carry) => !carry?.damaged
+    && (Boolean(carry && (Object.keys(carry.runs).length || Object.keys(carry.pictures).length)) || exists(readRecordPath(root, key)));
 
 /** Empties the Album, what carries over and the reading record. Games and saves stay. */
 export function forgetTellings(root, key) {
     const ending = Object.entries(readRegister(root)?.campaigns ?? {})
-        .some(([id, row]) => row.kind === 'kamige' && row.status === 'ending' && kamigeKeyOf(readCampaignMeta(campaignDir(root, id))) === key);
+        .some(([id, row]) => row.kind === 'kamige' && row.status === 'ending' && kamigeKeyOf(attempt(() => readCampaignMeta(campaignDir(root, id)))) === key);
     if (ending) throw new StoreError(409, 'still_ending', 'This kamige is still writing its ending. Wait for it to finish, then try again.');
     const carry = syncCarry(root).get(key) ?? readCarry(root, key);
+    if (carry.damaged) throw new StoreError(409, 'album_damaged', ALBUM_DAMAGED);
     if (!canForget(root, key, carry)) {
         throw new StoreError(409, 'nothing_to_forget', 'There\'s nothing left to forget. Reload the Album to see it as it is now.');
     }

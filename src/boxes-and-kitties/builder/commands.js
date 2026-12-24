@@ -440,7 +440,7 @@ export async function deleteBuild(root, id, { album = null } = {}) {
         throw new StoreError(409, 'album_choice', 'Forget its Album too? If you keep it, the endings you found stay in your Album. If you forget it, they go with the kamige.');
     }
     // Forgetting comes first: it can refuse, and then nothing has changed.
-    if (holds && album === 'forget') forgetTellings(root, id);
+    if (album === 'forget' && (holds || carry?.damaged)) forgetTellings(root, id);
     return store.removeBuild(root, id);
 }
 

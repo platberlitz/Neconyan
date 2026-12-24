@@ -60,8 +60,9 @@ export function albumEntries(root, cards, worldOf) {
             pictures,
             loops: world?.sealed.kamige.systems?.loops !== false,
             canForget: canForget(root, id, carry),
+            ...(carry?.damaged ? { damaged: true } : {}),
         };
-        return isGone && !runs.length && !pictures.length ? null : entry;
+        return isGone && !runs.length && !pictures.length && !entry.damaged ? null : entry;
     }).filter(Boolean);
 }
 

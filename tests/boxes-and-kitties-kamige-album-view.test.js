@@ -41,6 +41,22 @@ describe('The Album', () => {
         expect(page.text()).toContain('Request Stop');
     });
 
+    it('says it in the place of the one kamige that cannot be read, and shows the others', async () => {
+        const other = entry({ id: 'twelve-for-supper', title: 'Twelve for Supper', endings: [ending({ title: 'Two Tickets Out' })] });
+        const page = draw([entry({ damaged: true }), other], async () => ({ kamige: [entry({ endings: [ending()] }), other] }));
+        const [damaged, whole] = page.element.querySelectorAll('.bk-album-kamige');
+        expect(textOf(damaged)).toContain('Kneading You');
+        expect(textOf(damaged)).toContain('Couldn\'t open the Album. Nothing in it has been lost. Try again.');
+        expect(textOf(damaged)).not.toContain('No endings yet');
+        expect(damaged.querySelector('.bk-album-forget')).toBeNull();
+        expect(textOf(whole)).toContain('Two Tickets Out');
+        expect(textOf(page.status)).toBe('');
+        damaged.querySelector('button').click();
+        await settle();
+        expect(page.text()).toContain('Request Stop');
+        expect(draw([entry({ damaged: true })]).text()).not.toContain('Nothing here yet');
+    });
+
     it('lists an ending of an older version without counting it', () => {
         const page = draw([entry({ endings: [ending({ title: null }), ending({ archiveId: 'run-1' })] })]);
         expect(page.text()).toContain('An ending from an earlier version');

@@ -401,6 +401,50 @@ describe('The tellings of a kamige', () => {
         });
     }
 
+    for (const [what, spoil] of [
+        ['cut short', text => text.slice(0, text.length / 2)],
+        ['of the wrong shape', () => JSON.stringify({ schema: 'bk.carry/1', runs: [] })],
+    ]) {
+        it(`keeps a damaged Album to its own kamige when its file is ${what}`, async t => {
+            const { server, root } = await place(t);
+            const id = BAKERY.scenario.id;
+            const first = await begin(server, BAKERY);
+            finish(root, first, BAKERY, 'both-names-on-the-door');
+            const other = await begin(server, SUPPER);
+            stop(root, other, 'health');
+            await album(server, id);
+            const file = carryPath(root, id);
+            const whole = fs.readFileSync(file, 'utf8');
+            const text = spoil(whole);
+            fs.writeFileSync(file, text);
+
+            assert.equal((await ok(server, 'GET', '/overview?kind=kamige')).scenarios.length, 2);
+            const rows = (await ok(server, 'GET', '/archive?kind=kamige')).items;
+            assert.deepEqual(rows.map(row => [row.id, row.found.length]).sort(), [[first, 0], [other, 0]].sort());
+            const lost = await album(server, id);
+            assert.deepEqual([lost.damaged, lost.title, lost.endings, lost.canForget], [true, BAKERY.scenario.title, [], false]);
+            const kept = await album(server, SUPPER.scenario.id);
+            assert.deepEqual(['damaged' in kept, kept.early.length], [false, 1]);
+            assert.equal(carriedBy(root, await begin(server, SUPPER)).telling, 2, 'the others play as usual');
+
+            const second = await begin(server, BAKERY);
+            assert.equal(carriedBy(root, second), null, 'it remembers nothing');
+            saveCampaignAsset(root, second, { bytes: PIXEL, label: 'The tram', moment: { key: 't4-embrace', kind: 'embrace' } });
+            keepMoments(root, second);
+            finish(root, second, BAKERY, 'see-you-at-the-terminus');
+            assert.equal((await ok(server, 'GET', `/archive/${second}`)).album, null);
+            const refused = await call(server, 'POST', `/kamige/${id}/forget`, { confirm: true });
+            assert.equal(refused.status, 409);
+            assert.match(JSON.stringify(refused.data), /Couldn't open the Album\. Nothing in it has been lost\. Try again\./);
+            assert.equal(fs.readFileSync(file, 'utf8'), text, 'nothing is written over it');
+
+            fs.writeFileSync(file, whole);
+            const back = await album(server, id);
+            assert.deepEqual([back.endings.length, back.pictures.length, 'damaged' in back], [2, 1, false], 'once it can be read, nothing is missing');
+            assert.equal(carriedBy(root, await begin(server, BAKERY)).telling, 3);
+        });
+    }
+
     it('answers a kamige it does not know and a picture that is gone', async t => {
         const { server } = await place(t);
         const unknown = await call(server, 'POST', '/kamige/no-such-story/forget', { confirm: true });

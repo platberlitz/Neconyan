@@ -5,11 +5,12 @@ import { button, h, heading } from '../ui.js';
 import { storyName } from './ending.js';
 
 const OWN = Object.freeze({ 'data-i18n-ignore': 'true' });
-const REFUSED = Object.freeze(['still_ending', 'nothing_to_forget']);
+const REFUSED = Object.freeze(['still_ending', 'nothing_to_forget', 'album_damaged']);
+const UNREADABLE = 'Couldn\'t open the Album. Nothing in it has been lost. Try again.';
 
 const said = text => h('p', { class: 'bk-quiet', text });
 const part = words => h('div', { class: 'bk-album-part', role: 'heading', 'aria-level': '3' }, typeof words === 'string' ? [h('span', { text: words })] : words);
-const foundIn = entry => entry.endings.length + entry.early.length + entry.pictures.length > 0;
+const foundIn = entry => entry.damaged || entry.endings.length + entry.early.length + entry.pictures.length > 0;
 
 function endingRow({ title, opens, archiveId }, openChronicle) {
     const name = title ? { ...OWN, text: title } : { text: 'An ending from an earlier version' };
@@ -39,7 +40,16 @@ function forgetButton(entry, forget) {
     }) : null;
 }
 
-function kamigeEntry(entry, { openChronicle, forget }) {
+const retry = onclick => button('Try again', { iconName: 'fa-rotate-right', onclick });
+
+function kamigeEntry(entry, { openChronicle, forget, reload }) {
+    if (entry.damaged) {
+        return h('section', { class: 'bk-album-kamige', dataset: { kamigeId: entry.id } }, [
+            h('h2', { class: 'bk-heading', ...OWN, tabindex: '-1', text: entry.title || '' }),
+            said(UNREADABLE),
+            retry(() => reload(entry.id)),
+        ]);
+    }
     const { endings, early, stories, pictures } = entry;
     const known = endings.filter(ending => ending.title).length;
     const found = foundIn(entry);
@@ -92,21 +102,25 @@ export function renderAlbum({ album, api, focus = '', actions }) {
             status.textContent = REFUSED.includes(error?.code) ? error.message : 'Couldn\'t forget these tellings, so nothing has changed. Try again.';
             return;
         }
-        draw(await api.call('GET', '/kamige/album').catch(() => null));
+        await reload();
         status.textContent = `Forgotten. '${entry.title}' will start as if you'd never met.`;
         back.focus({ preventScroll: true });
+    }
+
+    const titleOf = id => [...list.querySelectorAll('.bk-album-kamige')].find(place => place.dataset.kamigeId === id)?.querySelector('h2');
+
+    async function reload(id = '') {
+        draw(await api.call('GET', '/kamige/album').catch(() => null));
+        if (id) (titleOf(id) ?? back).focus({ preventScroll: true });
     }
 
     function draw(found) {
         status.textContent = '';
         if (!found) {
-            status.textContent = 'Couldn\'t open the Album. Nothing in it has been lost. Try again.';
-            return void list.replaceChildren(button('Try again', {
-                iconName: 'fa-rotate-right',
-                onclick: async () => draw(await api.call('GET', '/kamige/album').catch(() => null)),
-            }));
+            status.textContent = UNREADABLE;
+            return void list.replaceChildren(retry(() => reload()));
         }
-        const shared = { openChronicle: actions.openChronicle, forget };
+        const shared = { openChronicle: actions.openChronicle, forget, reload };
         if (found.kamige.some(foundIn)) return void list.replaceChildren(...found.kamige.map(entry => kamigeEntry(entry, shared)));
         list.replaceChildren(
             said('Nothing here yet. Finish a kamige, and its ending will be waiting for you.'),
@@ -126,7 +140,7 @@ export function renderAlbum({ album, api, focus = '', actions }) {
         status,
         list,
     ]);
-    const start = focus && list.querySelector(`[data-kamige-id="${CSS.escape(focus)}"] h2`);
+    const start = focus && titleOf(focus);
     return {
         element,
         begin() {
