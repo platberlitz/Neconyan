@@ -125,6 +125,24 @@ const sceneLine = (story, scene) => [
     scene.route && scene.route !== 'common' && `only on the route of ${story.routeName(scene.route)}`,
 ].filter(Boolean).join(', ');
 
+/** When an ending comes, as far as its own condition says it. */
+function reachedBy(ctx, story, leaves, ending) {
+    if (leaves.some(leaf => leaf?.stage)) return ', reached when the two have grown close enough';
+    const chose = leaves.find(leaf => typeof leaf?.chose === 'string')?.chose;
+    if (chose) {
+        const decisions = [...scenesIn(ctx.build), ...(story.stock?.chart.scenes ?? [])].flatMap(scene => scene.decisions ?? []);
+        const at = chose.lastIndexOf(':');
+        const label = decisions.filter(entry => entry.id === chose.slice(0, at)).flatMap(entry => entry.options).find(option => option.id === chose.slice(at + 1) && option.label)?.label;
+        return label ? `, reached when the player answered '${label}'` : '';
+    }
+    const route = leaves.map(leaf => leaf?.route).find(Boolean);
+    const others = ctx.build.parts.endings.value.filter(other => other !== ending && other.id !== ending.id).map(other => other.when?.all ?? [other.when]);
+    if (!route) return ', reached when nothing better was';
+    const rival = others.find(list => list.some(leaf => leaf?.route === route));
+    if (rival?.some(leaf => leaf?.stage)) return ', reached when they have not';
+    return rival ? ', reached when the better ending was missed' : '';
+}
+
 const KINDS = {
     story: 'something happens that moves the story on',
     testimony: 'somebody gives a testimony that does not hold, and the player questions them',
@@ -191,7 +209,7 @@ const WORDS = {
                     blanks.ask(decision, 'prompt', `${decision.id}.ask`, `a question to the player that means: ${same?.prompt || decision.prompt || 'what do you do?'}`, 160);
                     for (const option of decision.options) {
                         const meaning = same?.options.find(entry => entry.id === option.id)?.label;
-                        blanks.ask(option, 'label', `${decision.id}.${option.id}`, `an answer that means: ${meaning || option.label || 'one clear choice'}`, 140, 12);
+                        blanks.ask(option, 'label', `${decision.id}.${option.id}`, `an answer ${scene.kind === 'route-lock' && decision.prompt ? `to '${decision.prompt}' ` : ''}that means: ${meaning || option.label || 'one clear choice'}`, 140, 12);
                     }
                 }
             }
@@ -207,7 +225,7 @@ const WORDS = {
             for (const [at, ending] of blanks.value.entries()) {
                 const leaves = ending.when?.all ?? [ending.when];
                 const route = leaves.map(leaf => leaf?.route).find(Boolean);
-                const what = `${CLASS_WORDS[ending.class] ?? 'an ending'}${route ? ` on the route of ${story.routeName(route)}` : ''}`;
+                const what = `${CLASS_WORDS[ending.class] ?? 'an ending'}${route ? ` on the route of ${story.routeName(route)}` : ''}${reachedBy(ctx, story, leaves, ending)}`;
                 const key = ending.id || `ending-${at + 1}`;
                 blanks.ask(ending, 'title', `${key}.title`, `title of ${what}`, 60);
                 blanks.ask(ending, 'epilogue', `${key}.epilogue`, `the last words of ${what}`, 200);
@@ -363,7 +381,12 @@ const WORDS = {
                     speakers, [1, KAMIGE_TABLES.script.linesPerScene], lines => { written.lines = lines; }, written.lines);
                 if (written.closing?.length) blanks.lines(`${scene.id}.closing`, `the last lines of '${scene.title}'`, speakers, [1, KAMIGE_TABLES.script.followUps], lines => { written.closing = lines; }, written.closing);
                 for (const decision of decisionsOf(kamige, scene)) {
-                    for (const option of decision.options) after(`${decision.id}:${option.id}`, `what follows when the player answers '${option.label}' to '${decision.prompt}'`);
+                    for (const option of decision.options) {
+                        // An hour spent with somebody names them only by the points it pays.
+                        const who = option.npc ?? option.effects?.find(effect => effect.npc)?.npc;
+                        const shown = who && !speakers.includes(who) ? `; ${story.nameOf(who)} may be shown in the narration, but has no line of their own` : '';
+                        after(`${decision.id}:${option.id}`, `what follows when the player answers '${option.label}' to '${decision.prompt}'${shown}`);
+                    }
                 }
                 for (const line of talks[scene.id] ?? []) after(`line:${line.id}`, `what follows when the player asks ${story.nameOf(line.npc)} '${line.label}'; the answer is: ${line.gist}`);
             }
@@ -563,14 +586,26 @@ const PREMISE_MORE = [
     '- "description": what players read before they begin (two to four sentences, under 600 characters, no secrets). Its last sentence says what the story holds that somebody may not want to meet, such as violence or loss.',
 ].join('\n');
 
+/** The people the frame will bond with: the ones chosen, else the first of the list. */
+function closeOnes(build) {
+    const { bonded } = kamigeSettings(build);
+    const who = bonded.length ? 'The people named above as those the player can grow close to' : `The first ${KAMIGE_TABLES.bonded.min} people are those the player can grow close to. They`;
+    return `${who} are all adults, each worth knowing for a reason of their own.`;
+}
+
 function worldSpec(part) {
     const base = PART_SPECS[part];
-    const spec = part !== 'premise' ? base : {
+    return {
+        ...base,
         job: base.job.replace('campaign', 'kamige'),
-        slots: ctx => [base.slots(ctx), PREMISE_MORE].join('\n'),
-        example: base.example.replace(/ }$/, ', "description": "" }'),
+        example: part === 'premise' ? base.example.replace(/ }$/, ', "description": "" }') : base.example,
+        slots: ctx => [
+            storyLines(ctx.build),
+            base.slots(ctx).replace('to fit this campaign)', 'to fit this kamige)'),
+            part === 'premise' ? PREMISE_MORE : '',
+            part === 'cast' && kamigeSettings(ctx.build).bonds ? closeOnes(ctx.build) : '',
+        ].filter(Boolean).join('\n'),
     };
-    return { ...spec, slots: ctx => [storyLines(ctx.build), spec.slots(ctx)].join('\n') };
 }
 
 /** What a revision may not move: who stands how to the player, and how long the story is. */

@@ -7,7 +7,7 @@ import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/co
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { draftFrame } from '../src/boxes-and-kitties/builder/kamige-draft.js';
 import { emptyPartValue, newBuild } from '../src/boxes-and-kitties/builder/model.js';
-import { kamigeModule, kamigeSteps, mergeKamigeStep, slotsFor, wordless } from '../src/boxes-and-kitties/modules/build-kamige.js';
+import { kamigeModule, kamigeSpec, kamigeSteps, mergeKamigeStep, slotsFor, wordless } from '../src/boxes-and-kitties/modules/build-kamige.js';
 import { AT, ID } from './boxes-and-kitties-build-fixture.js';
 
 const STORY = ['scenes', 'talks', 'script', 'testimonies', 'bonds', 'routes', 'endings', 'loops'];
@@ -77,6 +77,22 @@ describe('The words of a kamige', () => {
         const before = bare(build.parts.scenes.value.scenes).map(scene => JSON.stringify(scene).replace(/"(words|asked|said)":false/g, '"$1":true'));
         assert.deepEqual(bare(read.value.value.scenes).map(scene => JSON.stringify(scene)), before);
         assert.deepEqual(read.advisories, ['ignored:effects', 'ignored:c1s1.kind']);
+    });
+
+    it('tell the model what each blank means, in a kamige\'s own words', () => {
+        const build = drafted('short', { focus: 'both', script: 'ahead' });
+        const ctx = { ...contextOf(build), genres: ['gothic-horror'], secondaryGenres: [], again: true, chip: 'write-again' };
+        const told = (part, step) => [kamigeSpec(part, step).job, kamigeSpec(part, step).slots(ctx)].join('\n');
+        for (const part of ['premise', 'core', 'cast', 'facts', 'bible', 'puzzles']) assert.doesNotMatch(told(part), /campaign/i, part);
+        assert.match(told('cast'), /grow close to[^\n]*adult/);
+        const endings = told('endings');
+        assert.match(endings, /a victory on the route of [^\n]*, reached when the two have grown close enough/);
+        assert.match(endings, /a defeat on the route of [^\n]*, reached when they have not/);
+        assert.match(told('scenes'), /an answer to 'This choice decides whose story you follow[^\n]*that means/);
+        const free = build.parts.scenes.value.scenes.find(scene => scene.kind === 'free-time');
+        assert.match(told('script', [free.id]), /may be shown in the narration/);
+        const alone = drafted('short', { focus: 'mystery' });
+        assert.doesNotMatch(kamigeSpec('cast').slots(contextOf(alone)), /grow close to/);
     });
 
     it('refuse a reply that leaves a blank, says too much or picks what is not in the list', () => {
