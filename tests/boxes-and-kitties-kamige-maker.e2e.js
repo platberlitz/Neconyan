@@ -72,7 +72,7 @@ test('a short kamige is made by hand on a phone, with no model, and played to an
     await tab('scenes');
     const layout = await card('layout');
     await press(page, layout.locator('.bk-bld-lay'), phone);
-    const cards = page.locator(`${PANEL} [data-bk-bld-card]:not([data-bk-bld-card="layout"])`);
+    const cards = page.locator(`${PANEL} [data-bk-bld-card]:not([data-bk-bld-card="layout"], [data-bk-bld-card="talks"], [data-bk-bld-card="script"])`);
     await expect(cards).toHaveCount(16, { timeout: 20000 });
     await show('scenes');
     for (const [at, id] of (await cards.evaluateAll(nodes => nodes.map(node => node.dataset.bkBldCard))).entries()) {
@@ -185,7 +185,7 @@ test('a short mystery without bonds, every word written ahead, is made by hand a
 
     await tab('scenes');
     await press(page, (await card('layout')).locator('.bk-bld-lay'), phone);
-    const cards = page.locator(`${PANEL} [data-bk-bld-card]:not([data-bk-bld-card="layout"])`);
+    const cards = page.locator(`${PANEL} [data-bk-bld-card]:not([data-bk-bld-card="layout"], [data-bk-bld-card="talks"], [data-bk-bld-card="script"])`);
     await expect(cards).toHaveCount(12, { timeout: 20000 });
     const ids = await cards.evaluateAll(nodes => nodes.map(node => node.dataset.bkBldCard));
     const blanks = at => {

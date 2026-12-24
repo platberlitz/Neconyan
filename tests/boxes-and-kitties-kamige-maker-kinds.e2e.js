@@ -98,7 +98,7 @@ for (const [kind, simple] of WALKS) {
 
         await tab('scenes');
         await press(page, (await card('layout')).locator('.bk-bld-lay'), phone);
-        const cards = page.locator(`${PANEL} [data-bk-bld-card]:not([data-bk-bld-card="layout"])`);
+        const cards = page.locator(`${PANEL} [data-bk-bld-card]:not([data-bk-bld-card="layout"], [data-bk-bld-card="talks"], [data-bk-bld-card="script"])`);
         await expect(cards).toHaveCount(bonds ? 16 : 12, { timeout: 20000 });
         const ids = await cards.evaluateAll(nodes => nodes.map(node => node.dataset.bkBldCard));
         for (const [at, id] of ids.entries()) {

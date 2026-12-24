@@ -16,7 +16,9 @@ import { openKamige } from './boxes-and-kitties-kamige-e2e-helpers.js';
 const BUILDER = `${ROOT} .bk-bld`;
 const PANEL = `${BUILDER} .bk-bld-panel`;
 const GALLERY = `${ROOT} .bk-scn-gallery`;
-const TABS = ['brief', 'premise', 'world', 'cast', 'scenes', 'puzzles', 'routes', 'story', 'opening', 'party'];
+const TABS = ['brief', 'questions', 'premise', 'world', 'cast', 'scenes', 'puzzles', 'routes', 'story', 'opening', 'party'];
+// The Scenes tab begins with the chapters, the lines and the script as a whole.
+const SCENES = `${PANEL} [data-bk-bld-card]:not([data-bk-bld-card="layout"], [data-bk-bld-card="talks"], [data-bk-bld-card="script"])`;
 const WARNING = 'Murder, blood and gore, including your own death. Being buried alive.';
 const ACCENTS = [['mint-glass', 'Neconyan Calico', 'rgba(110,231,183,1)'], ['plum-wine', 'Neconyan Calico Dark', 'rgba(126,34,206,1)']];
 
@@ -82,9 +84,11 @@ for (const phone of [true, false]) {
             await tab(id);
             const box = await page.locator(`${BUILDER} .bk-bld-tab[data-bk-bld-tab="${id}"]`).boundingBox();
             expect(box.x >= 0 && box.x + box.width <= page.viewportSize().width + 1, `${id} is in sight`).toBe(true);
+            await expect(page.locator(`${BUILDER} button`).filter({ hasText: /campaign/i })).toHaveCount(0);
             await show(`maker-tab-${id}`);
         }
-        await expect(page.locator(`${BUILDER} button`).filter({ hasText: /Write this part|Ask for a change|Write the campaign|Ask me questions|Check the campaign/ })).toHaveCount(0);
+        // With no model connected a kamige is made by hand, so the bar keeps offering Play.
+        await expect(page.locator(`${BUILDER} .bk-bld-primary`)).toHaveText('Play');
 
         // Secrets stay shut until asked for.
         await tab('puzzles');
@@ -100,7 +104,7 @@ for (const phone of [true, false]) {
         await show('maker-hearing-open');
 
         await tab('scenes');
-        const scene = await page.locator(`${PANEL} [data-bk-bld-card]`).nth(1).getAttribute('data-bk-bld-card');
+        const scene = await page.locator(SCENES).first().getAttribute('data-bk-bld-card');
         const written = await card(scene);
         const script = written.locator('.bk-bld-drawer').filter({ hasText: 'Script' }).last();
         await press(page, script.locator('summary').first(), phone);
@@ -246,14 +250,14 @@ for (const phone of [true, false]) {
         await show('fix-route-shut');
         await press(page, opens.locator('summary').first(), phone);
         await expect(field('routes.lock.stage')).toBeVisible();
-        // A choice stands a second time only where its dropdown cuts it.
+        // A choice stands a second time only where its dropdown cuts it: a phone loses the last letter of this one.
         const mode = field('routes.lock.mode');
         const whole = page.locator('#bk-bld-edit-routes .bk-bld-chosen', { hasText: 'Whoever is closest, if close enough' });
-        await expect(whole).toBeHidden();
+        await expect(whole).toBeVisible({ visible: phone });
         await mode.evaluate(node => { node.style.width = '9rem'; });
         await expect(whole).toBeVisible();
         await mode.evaluate(node => { node.style.width = ''; });
-        await expect(whole).toBeHidden();
+        await expect(whole).toBeVisible({ visible: phone });
         await show('fix-route-open');
         await field('routes.lock.mode').selectOption('chosen');
         await expect(field('routes.lock.ask.prompt')).toHaveValue(asked, { timeout: 15000 });
@@ -281,7 +285,7 @@ for (const phone of [true, false]) {
 
         // The box for a line is as tall as its words.
         await tab('scenes');
-        const lined = await card(await page.locator(`${PANEL} [data-bk-bld-card]`).nth(1).getAttribute('data-bk-bld-card'));
+        const lined = await card(await page.locator(SCENES).first().getAttribute('data-bk-bld-card'));
         const drawer = lined.locator('.bk-bld-drawer').filter({ hasText: 'Script' }).last();
         await press(page, drawer.locator('summary').first(), phone);
         const words = drawer.locator('textarea').first();
