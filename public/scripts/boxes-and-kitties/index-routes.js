@@ -132,7 +132,7 @@ export function warmSetup() {
     return import('./views/setup.js');
 }
 
-export function renderSetupRoute(ctx, state, overview) {
+export function renderSetupRoute(ctx, state, overview, make = false) {
     const forgetSetup = () => {
         state.setupUseArtPacks = null;
         state.setupMatchGmOutfit = null;
@@ -163,7 +163,7 @@ export function renderSetupRoute(ctx, state, overview) {
         ]);
         if (!isCurrent()) return;
         const kamige = kamigeSetup?.createKamigeSetup(scenarios.bundled) ?? null;
-        ctx.show(state, 'setup', renderSetup({
+        const setup = renderSetup({
             overview,
             rules,
             scenarios,
@@ -193,8 +193,10 @@ export function renderSetupRoute(ctx, state, overview) {
                 beginDraft: beginWith(async (scenarioId, body, onProgress) => waitAndBegin(state, await state.api.createDraft({ scenarioId }), body, onProgress)),
                 beginSurprise: beginWith(async (draftId, body, onProgress) => waitAndBegin(state, await state.api.draft(draftId), body, onProgress)),
             },
-        }));
+        });
+        ctx.show(state, 'setup', setup);
         kamigeSetup?.followSetup(state.root);
+        if (make) await setup.bkMake();
     });
 }
 

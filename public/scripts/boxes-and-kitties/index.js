@@ -466,6 +466,7 @@ function showHall(state) {
             words: labels?.KAMIGE_HALL_WORDS,
             actions: {
                 newGame: () => void showSetup(state, overview),
+                make: labels ? () => void showSetup(state, overview, true) : null,
                 album: labels ? id => void viaRoutes('renderAlbumRoute', [state, id]) : null,
                 close: () => leaveMode(),
                 openCampaign: id => void openCampaign(state, id),
@@ -482,8 +483,8 @@ function showHall(state) {
     });
 }
 
-function showSetup(state, overview) {
-    return load(state, () => viaRoutes('renderSetupRoute', [state, overview]));
+function showSetup(state, overview, make = false) {
+    return load(state, () => viaRoutes('renderSetupRoute', [state, overview, make]));
 }
 
 async function showTable(state, view, gen = state.generation) {

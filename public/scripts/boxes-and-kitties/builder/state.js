@@ -93,7 +93,10 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
     let again = false;
     const listeners = new Set();
     const view = () => merge(sending, pending);
-    const newer = answer => (answer?.build?.revision >= server.revision ? answer.build : server);
+    const newer = answer => {
+        if (answer?.build) [state.answer, state.names] = [answer, answer.names ?? state.names];
+        return answer?.build?.revision >= server.revision ? answer.build : server;
+    };
     // Answers ride over the newest rounds (questions.js sets rebase), so a round a job added survives.
     const answers = change => (change?.interview && state.rebase ? { ...change, interview: state.rebase(server.interview, change.interview) } : change);
     const own = (change, key) => Boolean(change) && Object.hasOwn(change, key);
@@ -110,8 +113,8 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
         const { saveId, ...all } = view();
         void saveId;
         store(() => (hasAny(all)
-            ? storage?.setItem(copyKey(server.id), JSON.stringify({ v: 1, id: server.id, revision: server.revision, at: now(), pending: all }))
-            : storage?.removeItem(copyKey(server.id))));
+            ? storage?.setItem(copyKey(server.id || server.draft), JSON.stringify({ v: 1, id: server.id, revision: server.revision, at: now(), pending: all }))
+            : storage?.removeItem(copyKey(server.id || server.draft))));
     }
 
     function schedule(delay = null) {
@@ -123,7 +126,7 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
     }
 
     function createBody(change) {
-        const body = { origin };
+        const body = { origin, kind: server.kind };
         for (const key of ['title', 'brief', 'setup']) if (change[key] !== undefined) body[key] = change[key];
         return body;
     }
@@ -169,10 +172,14 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
             try {
                 if (server.id) {
                     const { saveId, ...body } = sent;
-                    server = newer(await api.save(server.id, { revision: server.revision, saveId, ...wire(answers(body)) }));
+                    const answer = await api.save(server.id, { revision: server.revision, saveId, ...wire(answers(body)) });
+                    server = newer(answer);
+                    // A new name changes ids that waiting words may use.
+                    if (answer.renamed) pending = state.follow?.(pending, answer.renamed) ?? pending;
                 } else {
+                    const { draft } = server;
                     server = newer(await api.create(createBody(sent)));
-                    store(() => storage?.removeItem(copyKey(null)));
+                    store(() => storage?.removeItem(copyKey(draft)));
                     // A new build takes its parts and answers in the save that follows.
                     pending = merge({ ...(sent.parts && { parts: sent.parts }), ...(sent.interview && { interview: sent.interview }) }, pending);
                 }
@@ -261,7 +268,7 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
             notify();
         },
         restore: copy => copy?.pending && edit(copy.pending),
-        discardCopy: () => store(() => storage?.removeItem(copyKey(server.id))),
+        discardCopy: () => store(() => storage?.removeItem(copyKey(server.id || server.draft))),
         subscribe(listener) {
             listeners.add(listener);
             return () => listeners.delete(listener);

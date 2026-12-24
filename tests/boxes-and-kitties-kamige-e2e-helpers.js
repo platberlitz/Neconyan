@@ -5,7 +5,7 @@ import { ROOT, goToChoicesPage, goToSetupStep, press } from './boxes-and-kitties
 // Steps the Kamige Maker browser tests share.
 
 /** The right answer to each bundled question, by its words: a wrong one would cost tries and still let the scene go on. */
-const ANSWERS = [[/twelfth chair/i, 'npc:rumia-rudd'], [/forget/i, 'item:well-water'], [/What proves the van never re/i, 'item:mileage-book']];
+const ANSWERS = [[/twelfth chair/i, 'npc:rumia-rudd'], [/forget/i, 'item:well-water'], [/What proves the van never re/i, 'item:mileage-book'], [/lamp go out|engineer explains/i, 'fact:fact-1']];
 
 /** Opens the kamige Hall and returns every heading painted on the way. */
 export async function openKamige(page) {
@@ -60,7 +60,7 @@ export async function playOne(page, phone, turn) {
     if (await present.count()) {
         const asked = await open('.bk-hearing-head').innerText();
         await showEvidence(page, phone, ANSWERS.filter(([question]) => question.test(asked)).map(([, answer]) => answer));
-        return expect(open('.bk-hearing-head')).toContainText(/you worked it out/i);
+        return expect(open('.bk-hearing-head')).toContainText(/you worked it out|their account is broken/i);
     }
     const hearing = open('.bk-plaque-plain[data-bk-kind="hearing"]:not([disabled])');
     if (await hearing.count()) return press(page, hearing.first(), phone);

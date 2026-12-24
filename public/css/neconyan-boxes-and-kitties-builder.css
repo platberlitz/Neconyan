@@ -49,6 +49,9 @@
 #bk-root .bk-bld-item-title { font-weight: 700; overflow-wrap: anywhere; }
 #bk-root .bk-bld-list { display: grid; gap: 0.625rem; min-width: 0; }
 #bk-root .bk-bld-list-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+#bk-root .bk-bld-drawer { min-width: 0; margin: 0; }
+#bk-root .bk-bld-shutter { border-style: dashed; }
+#bk-root :is(.bk-bld-lay, .bk-bld-clear, .bk-bld-lead) { justify-self: start; }
 #bk-root .bk-bld-count { font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 #bk-root .bk-bld-invited { display: grid; gap: 0.625rem; min-width: 0; }
 #bk-root .bk-bld-invited p { margin: 0; }

@@ -60,12 +60,20 @@
             "seconds": 150,
             "tests": 2
         },
+        "boxes-and-kitties-kamige-maker-tabs.e2e.js": {
+            "seconds": 150,
+            "tests": 2
+        },
+        "boxes-and-kitties-kamige-maker.e2e.js": {
+            "seconds": 345,
+            "tests": 2
+        },
         "boxes-and-kitties-kamige-mode.e2e.js": {
             "seconds": 240,
             "tests": 6
         },
         "boxes-and-kitties-kamige-older-tellings.e2e.js": {
-            "seconds": 130,
+            "seconds": 170,
             "tests": 2
         },
         "boxes-and-kitties-kamige-routes.e2e.js": {

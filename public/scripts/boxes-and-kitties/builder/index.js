@@ -18,27 +18,9 @@ const TAB_PARTS = {
     opening: ['opening'],
     party: ['keepsakes'],
 };
-const LIST_PARTS = ['cast', 'places', 'loot', 'calamities', 'finale', 'endings', 'facts', 'encounters', 'bestiary', 'puzzles', 'bible', 'keepsakes'];
 
 export function isSimpleMode(doc = globalThis.document) {
     return Boolean(doc?.documentElement?.classList?.contains(SIMPLE_MODE_CLASS));
-}
-
-/** A build nobody has saved yet: 'Build a campaign' writes it to the account on the first key. */
-export function emptyBuild() {
-    const value = part => (LIST_PARTS.includes(part) ? [] : part === 'core' ? { digest: '', places: [], acts: [] } : part === 'opening' ? { direction: '', pinned: null } : {});
-    return {
-        id: null,
-        revision: 0,
-        title: '',
-        sealed: false,
-        brief: { text: '', genres: [], mode: 'auto' },
-        interview: { rounds: [], characterChecks: [] },
-        parts: Object.fromEntries(['premise', 'core', 'ally', 'opening', ...LIST_PARTS].map(part => [part, { value: value(part), status: 'empty', locked: false }])),
-        proposals: [],
-        setup: { gm: null, gmInStory: false, persona: { id: null, noteIds: [] }, castSelection: null, castFit: {}, lore: { books: [], pathfinder: true }, tier: null, length: null },
-        plays: [],
-    };
 }
 
 /** Questions still waiting for an answer or a skip. */
@@ -54,9 +36,8 @@ export function loadBuilderStyles() {
     return loading.catch(() => null);
 }
 
-function titleOf(state) {
-    return state.title() || state.value('premise')?.title || NEW_TITLE;
-}
+/** A build this version cannot edit shows its title over blank parts. */
+const legible = async answer => (answer.readOnly ? (await import('./blank.js')).overBlank(answer) : answer);
 
 /** A saved build, 'Build out' from a scenario, or a new build. */
 export async function openBuilder(options) {
@@ -66,22 +47,27 @@ export async function openBuilder(options) {
     let answer;
     if (target.id) answer = await builderApi.read(target.id);
     else if (target.scenarioId) answer = await builderApi.create({ scenarioId: target.scenarioId, sealed: target.sealed });
-    else answer = { build: emptyBuild(), readOnly: false };
+    else answer = { build: (await import('./blank.js')).emptyBuild() };
+    const shell = (target.kind || answer.build?.kind) === 'kamige' ? await import('./kamige-shell.js') : null;
+    if (target.kind) answer.build = shell.emptyKamige(answer.build);
     const [jobs, { translate }] = await ready;
-    return renderBuilder({ translate, ...options, builderApi, answer, jobs });
+    return renderBuilder({ translate, ...options, builderApi, answer: await legible(answer), jobs, shell });
 }
 
 export function renderBuilder(options) {
-    const { answer, builderApi, onClose, storage, timers, signal = null, translate = text => text } = options;
-    const TABS = ['Brief', 'Questions', 'Premise', 'World', 'cast', 'Story', 'Opening', 'Party'].map(label => ({
+    const { answer, builderApi, onClose, storage, timers, signal = null, translate = text => text, shell } = options;
+    const maker = shell?.MAKER || 'Campaign Builder';
+    const tabParts = { ...TAB_PARTS, ...shell?.TAB_PARTS };
+    const TABS = (shell?.TABS || ['Brief', 'Questions', 'Premise', 'World', 'cast', 'Story', 'Opening', 'Party']).map(label => ({
         id: label.toLowerCase(), label: label === 'cast' ? translate('Cast', 'scoped.cast.title') : label,
     }));
     const life = new AbortController();
     signal?.addEventListener('abort', () => close(false), { once: true, signal: life.signal });
     const readOnly = Boolean(answer?.readOnly);
-    const build = readOnly ? { ...emptyBuild(), title: answer?.build?.title || '', id: answer?.build?.id ?? null } : answer.build;
+    const { build } = answer;
     const state = createBuildState({ build, api: builderApi, storage, timers, readOnly });
-    const ctx = { ...options, translate, state, builderApi, signal: life.signal, simple: isSimpleMode, tabParts: TAB_PARTS, select, reopen };
+    [state.answer, state.names, state.follow] = [answer, answer?.names, shell?.follow];
+    const ctx = { ...options, translate, state, builderApi, signal: life.signal, simple: isSimpleMode, tabParts, select, reopen };
 
     const title = h('h2', { class: 'bk-heading bk-bld-title', 'data-i18n-ignore': 'true' });
     const saveLine = h('p', { class: 'bk-quiet bk-bld-save', role: 'status', 'aria-live': 'polite' });
@@ -91,7 +77,7 @@ export function renderBuilder(options) {
     const back = button('Back', { iconName: 'fa-arrow-left', className: 'bk-back bk-bld-back', onclick: () => close(true) });
 
     const recover = h('div', { class: 'bk-bld-recover', hidden: true });
-    const copy = readOnly ? null : readCopy(storage === undefined ? globalThis.localStorage : storage, build.id);
+    const copy = readOnly ? null : readCopy(storage === undefined ? globalThis.localStorage : storage, build.id || build.draft);
     if (copy && copyDiffers(copy, build)) {
         recover.hidden = false;
         recover.append(
@@ -120,17 +106,17 @@ export function renderBuilder(options) {
         onclick: () => void select(tab.id),
         onkeydown: event => moveFocus(event, tab.id),
     }, [h('span', { class: 'bk-bld-tab-label', text: tab.label }), h('span', { class: 'bk-bld-dot', 'aria-hidden': 'true', hidden: true })]));
-    const tabRow = h('div', { class: 'bk-bld-tabs', role: 'tablist', 'aria-label': 'Campaign build parts' }, tabButtons);
+    const tabRow = h('div', { class: 'bk-bld-tabs', role: 'tablist', 'aria-label': shell?.TABS_LABEL || 'Campaign build parts' }, tabButtons);
     const panel = h('div', { class: 'bk-bld-panel', id: 'bk-bld-panel', role: 'tabpanel', tabindex: '-1' });
 
     // job.js fills the bar: 'Save a version', the primary button and the progress line.
     const barButtons = h('div', { class: 'bk-bld-bar-buttons' });
     const bar = h('div', { class: 'bk-bld-bar' }, [barButtons]);
 
-    const root = h('section', { class: 'bk-bld', 'aria-label': 'Campaign Builder', dataset: { bkBuildId: build.id || '', bkSealed: String(Boolean(build.sealed)) } }, [
+    const root = h('section', { class: 'bk-bld', 'aria-label': maker, dataset: { bkBuildId: build.id || '', bkSealed: String(Boolean(build.sealed)) } }, [
         h('header', { class: 'bk-bld-head' }, [
             back,
-            h('div', { class: 'bk-bld-titles' }, [h('p', { class: 'bk-bld-kicker', text: 'Campaign Builder' }), title, build.sealed ? h('span', { class: 'bk-scn-badges' }, [h('span', { class: 'bk-badge', text: 'Sealed' })]) : null, saveLine]),
+            h('div', { class: 'bk-bld-titles' }, [h('p', { class: 'bk-bld-kicker', text: maker }), title, build.sealed ? h('span', { class: 'bk-scn-badges' }, [h('span', { class: 'bk-badge', text: 'Sealed' })]) : null, saveLine]),
         ]),
         recover,
         alertRow,
@@ -141,19 +127,20 @@ export function renderBuilder(options) {
     ].flat());
 
     function moveFocus(event, id) {
-        const at = TABS.findIndex(tab => tab.id === id);
+        const shown = tabButtons.filter(tab => !tab.hidden);
+        const at = shown.findIndex(tab => tab.dataset.bkBldTab === id);
         const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
         let next = at;
-        if (step) next = (at + step + TABS.length) % TABS.length;
+        if (step) next = (at + step + shown.length) % shown.length;
         else if (event.key === 'Home') next = 0;
-        else if (event.key === 'End') next = TABS.length - 1;
+        else if (event.key === 'End') next = shown.length - 1;
         else return;
         event.preventDefault();
-        void select(TABS[next].id);
-        tabButtons[next].focus();
+        void select(shown[next].dataset.bkBldTab);
+        shown[next].focus();
     }
 
-    async function select(id) {
+    async function select(id, open) {
         current = id;
         for (const tab of tabButtons) {
             const on = tab.dataset.bkBldTab === id;
@@ -167,11 +154,12 @@ export function renderBuilder(options) {
         cleanup();
         cleanup = () => {};
         try {
-            const mod = id === 'brief' ? await import('./brief.js') : id === 'questions' ? await import('./questions.js') : await import('./parts.js');
+            const mod = id === 'brief' ? await import('./brief.js') : id === 'questions' ? await import('./questions.js') : await (shell?.load(id) || import('./parts.js'));
             if (token !== renderToken || life.signal.aborted) return;
             const view = mod.renderTab(id, ctx);
             panel.replaceChildren(view.element);
             cleanup = view.dispose || (() => {});
+            if (open) view.open?.(open.card, open.item);
         } catch (error) {
             if (token !== renderToken) return;
             panel.replaceChildren(h('p', { class: 'bk-error', role: 'alert', text: 'This part of the builder did not load. Check your connection, then open the tab again.' }));
@@ -183,7 +171,8 @@ export function renderBuilder(options) {
         const build = state.build;
         for (const tab of tabButtons) {
             const id = tab.dataset.bkBldTab;
-            const parts = TAB_PARTS[id] || [];
+            const parts = tabParts[id] || [];
+            if (shell) tab.hidden = shell.hides(id, state);
             const count = id === 'questions'
                 ? waitingQuestions(state.interview())
                 : (build.proposals ?? []).filter(item => parts.includes(item.part)).length;
@@ -202,7 +191,7 @@ export function renderBuilder(options) {
     }
 
     function drawChrome() {
-        title.textContent = titleOf(state);
+        title.textContent = state.title() || state.value('premise')?.title || shell?.TITLE || NEW_TITLE;
         saveLine.textContent = state.statusText();
         saveLine.dataset.bkSave = state.status;
         alertLine.textContent = state.message;
@@ -215,7 +204,7 @@ export function renderBuilder(options) {
     async function reopen() {
         if (!state.id) return;
         try {
-            const fresh = await builderApi.read(state.id);
+            const fresh = await legible(await builderApi.read(state.id));
             const next = renderBuilder({ ...options, answer: fresh });
             dispose();
             root.replaceWith(next);

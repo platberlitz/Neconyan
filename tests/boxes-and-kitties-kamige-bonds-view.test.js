@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { installFakeDom, textOf } from './boxes-and-kitties-fake-dom.js';
 
@@ -5,7 +6,8 @@ jest.unstable_mockModule('../public/scripts/boxes-and-kitties/components/actor.j
 jest.unstable_mockModule('../public/scripts/loaded-images.js', () => ({ setImageSource: (img, url) => { img.src = url; } }));
 jest.unstable_mockModule('../public/scripts/boxes-and-kitties/shared/actor-art.js', () => ({ resolveActorArt: (_view, { name }) => ({ url: null, monogram: name.slice(0, 2) }) }));
 
-const { meterTrack } = await import('../public/scripts/boxes-and-kitties/components/meter-track.js');
+const { meterIcon, meterTrack } = await import('../public/scripts/boxes-and-kitties/components/meter-track.js');
+const { ICONS } = await import('../public/scripts/boxes-and-kitties/builder/kamige-brief.js');
 const { mountBonds } = await import('../public/scripts/boxes-and-kitties/views/kamige-bonds.js');
 const { h } = await import('../public/scripts/boxes-and-kitties/ui.js');
 
@@ -18,6 +20,14 @@ const change = data => ({ npc: null, meter: null, amount: null, like: null, disl
 let dom;
 beforeEach(() => { dom = installFakeDom(); });
 afterEach(() => { jest.useRealTimers(); dom?.restore?.(); });
+
+test('every icon the Maker offers for a meter has a drawing of its own', () => {
+    const drawn = ICONS.map(({ id }) => meterIcon({ icon: id }).className.match(/fa-(?!solid\b)[a-z-]+/)[0]);
+    expect(drawn).toHaveLength(12);
+    expect(new Set(drawn).size).toBe(12);
+    const sheets = ['neconyan-icons.css', 'neconyan-icons-map.css'].map(name => fs.readFileSync(new URL(`../public/css/${name}`, import.meta.url), 'utf8')).join('\n');
+    expect(drawn.filter(name => !new RegExp(`${name}(?![\\w-])`).test(sheets))).toEqual([]);
+});
 
 function table({ changes = null } = {}) {
     const bond = npc => ({ npc, stage: STRANGER, routeType: 'Slow Burn', drift: 'holding', complicated: false, condition: null, last: null, clue: null, meters: [HEART, TRUST], likes: [], dislikes: [] });

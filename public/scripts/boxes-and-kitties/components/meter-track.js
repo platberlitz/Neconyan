@@ -1,6 +1,9 @@
 import { h, icon } from '../ui.js';
 
-const ICONS = { heart: 'fa-heart', shield: 'fa-shield-cat', eye: 'fa-eye' };
+const ICONS = {
+    heart: 'fa-heart', shield: 'fa-shield-cat', eye: 'fa-eye', star: 'fa-star', flame: 'fa-fire', moon: 'fa-moon',
+    leaf: 'fa-seedling', key: 'fa-key', bell: 'fa-bell', crown: 'fa-crown', drop: 'fa-droplet', paw: 'fa-paw',
+};
 const SEGMENTS = 5;
 
 export const meterIcon = meter => icon(ICONS[meter?.icon] || 'fa-star');

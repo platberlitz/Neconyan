@@ -132,6 +132,21 @@ describe('Kamige setup words', () => {
         expect(Object.values(tiers).join(' ')).not.toMatch(/reroll/i);
         expect(rolls).toMatch(/no rerolls/);
     });
+
+    it('says what a build warns of before it begins, and whether it has bonds', () => {
+        const setup = createKamigeSetup([{ id: 'kneading-you', focus: 'romance' }]);
+        const said = () => setup.notes.filter(node => !node.hidden).map(textOf).join(' ');
+        const description = 'A short stay. Content level: Grim. Being buried alive.';
+        setup.show({ source: 'build', focus: 'mystery', bonds: false, description });
+        expect(said()).toContain(description);
+        expect(textOf(setup.element)).toContain('Focus: Mystery');
+        expect(textOf(setup.element)).toContain('Bonds and routes: off.');
+        setup.show({ source: 'build', focus: 'romance', bonds: true });
+        expect(said()).not.toContain('Grim');
+        expect(textOf(setup.element)).toContain('Bonds and routes: on.');
+        setup.show({ source: 'bundled', description });
+        expect(said()).not.toContain('Grim');
+    });
 });
 
 describe('Kamige strip', () => {

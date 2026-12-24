@@ -69,7 +69,7 @@ function field(state, [kind, part, rawPath, label, max, extra = {}], row) {
     return textField({ name, label, value: value ?? '', max, area: kind === 'a', rows, hint, onInput: next => io.set(path, next) }).element;
 }
 
-function group(label, nodes, extra = null) {
+export function group(label, nodes, extra = null) {
     return h('div', { class: 'bk-bld-item', role: 'group', 'aria-label': label }, [
         h('div', { class: 'bk-bld-item-head' }, [h('span', { class: 'bk-bld-item-title', text: label }), extra]),
         ...nodes,
@@ -111,7 +111,7 @@ function fixed(state, n, label, fields) {
     return Array.from({ length: n }, (_, row) => group(`${label} ${row + 1}`, fields.map(spec => field(state, spec, row))));
 }
 
-const note = text => h('p', { class: 'bk-quiet bk-bld-note', text });
+export const note = text => h('p', { class: 'bk-quiet bk-bld-note', text });
 
 // ---------------------------------------------------------------- cards
 
@@ -152,6 +152,7 @@ function premiseBody(ctx) {
     return [
         title.element,
         f(['a', 'premise', ['pitch'], 'Pitch', 300, { hint: 'One or two sentences on the card in Mine.' }]),
+        ...(ctx.shell ? [f(['a', 'premise', ['description'], 'What players read first', 2000, { rows: 5, hint: 'On the card in Mine and before the story begins. Say here what it holds that somebody may not want to meet, such as violence or loss.' }])] : []),
         h('div', { class: 'bk-scn-row' }, [genre.element, second.element]),
         h('div', { class: 'bk-scn-row' }, [
             f(['s', 'premise', ['length'], 'Length', 0, { options: lengths(ctx) }]),
@@ -314,9 +315,9 @@ const TABS = {
     cast: ctx => [
         {
             id: 'people', label: 'People', parts: ['cast'], sum: v => titles('name')(v.cast),
-            body: () => [note('Six to eight people the party can meet.'), listEditor(ctx.state, {
-                part: 'cast', label: 'Person', add: 'Add a person', max: 8, blank: () => ({ name: '', role: '', secret: '', disposition: 'neutral' }),
-                fields: [['t', 'cast', ['#', 'name'], 'Name', 48], ['t', 'cast', ['#', 'role'], 'Role', 60], ['a', 'cast', ['#', 'secret'], 'Secret', 200], ['s', 'cast', ['#', 'disposition'], 'Attitude', 0, { options: ATTITUDES }]],
+            body: () => [note(ctx.shell ? 'Six people the player can meet.' : 'Six to eight people the party can meet.'), listEditor(ctx.state, {
+                part: 'cast', label: 'Person', add: 'Add a person', max: ctx.shell ? 6 : 8, blank: () => ({ name: '', role: '', secret: '', disposition: 'neutral' }),
+                fields: [['t', 'cast', ['#', 'name'], 'Name', 48], ['t', 'cast', ['#', 'role'], 'Role', 60], ['a', 'cast', ['#', 'secret'], 'Secret', 200], ...(ctx.shell ? [] : [['s', 'cast', ['#', 'disposition'], 'Attitude', 0, { options: ATTITUDES }]])],
             })],
         },
         invitedCard(ctx),
@@ -398,6 +399,7 @@ const TABS = {
 // ---------------------------------------------------------------- the tab
 
 export function chipOf(state, card, values) {
+    if (card.chip) return card.chip(values);
     if (!card.parts.length) return null;
     const chips = card.parts.map(part => state.chip(part));
     if (chips.includes('locked')) return 'locked';
@@ -409,10 +411,13 @@ export function chipOf(state, card, values) {
 // Changed by a job's draft, a used suggestion or a lock; the player's own typing leaves it as it is.
 const writtenKey = (state, parts) => JSON.stringify(parts.map(part => state.build.parts?.[part]).map(record => [record?.locked, record?.by?.kind === 'player' || record?.at]));
 
-export function renderTab(id, ctx) {
+/** `change` lets a kamige put its own cards on a tab. */
+export function renderTab(id, ctx, change = specs => specs) {
     const { state } = ctx;
     const sealed = state.build.sealed === true;
-    const specs = (TABS[id] ?? (() => []))(ctx);
+    const specs = change((TABS[id] ?? (() => []))(ctx));
+    // A scene's card has no part of its own: the lock of the parts it uses counts.
+    const partsOf = spec => spec.uses ?? spec.parts;
     const detail = h('div', { class: 'bk-bld-detail' });
     const split = h('div', { class: 'bk-bld-split', dataset: { bkBldTab: id } }, [h('div', { class: 'bk-bld-cards' }), detail]);
     let openId = '', editor = null, editorKey = '';
@@ -427,18 +432,19 @@ export function renderTab(id, ctx) {
         item.open = sealed ? null : button('Open', { className: 'bk-bld-open', 'aria-expanded': 'false', 'aria-controls': `bk-bld-edit-${spec.id}`, dataset: { bkBldOpen: spec.id }, onclick: () => void toggle(spec.id) });
         if (!sealed && spec.parts.length) {
             const write = () => run('write', { parts: spec.parts });
-            item.write = tool('Write this part', 'fa-feather', 'bk-bld-write', write);
-            item.update = tool('Update this part', 'fa-rotate', 'bk-bld-update', () => {
+            // No model writes the parts of a kamige yet.
+            if (!ctx.shell) item.write = tool('Write this part', 'fa-feather', 'bk-bld-write', write);
+            if (!ctx.shell) item.update = tool('Update this part', 'fa-rotate', 'bk-bld-update', () => {
                 asked = spec.id;
                 run('revise', { parts: [spec.parts[0]], chip: 'update' });
             });
-            item.change = tool('Ask for a change', 'fa-pen', 'bk-bld-change-open', () => toggleForm(item), { 'aria-expanded': 'false' });
+            if (!ctx.shell) item.change = tool('Ask for a change', 'fa-pen', 'bk-bld-change-open', () => toggleForm(item), { 'aria-expanded': 'false' });
             // The padlock is a toggle: it locks or unlocks every part on the card.
             item.lock = tool('', 'fa-lock-open', 'bk-bld-lock', () => void ctx.jobs?.act('PUT', '', revision => ({ revision, parts: Object.fromEntries(spec.parts.map(part => [part, { locked: item.lock.getAttribute('aria-pressed') !== 'true' }])) })), { 'aria-pressed': 'false', 'aria-label': `Lock ${spec.label}`, title: 'Lock' });
             item.state = h('p', { hidden: true });
             item.retry = tool('Try again', 'fa-rotate-right', 'bk-bld-retry', write, { hidden: true });
             // How the first scene of a campaign from this build reads, as a suggestion on the card.
-            if (spec.sample) item.sample = tool('Write a sample opening', 'fa-book-open', 'bk-bld-sample', () => {
+            if (spec.sample && !ctx.shell) item.sample = tool('Write a sample opening', 'fa-book-open', 'bk-bld-sample', () => {
                 asked = spec.id;
                 run('sample-opening');
             });
@@ -479,7 +485,7 @@ export function renderTab(id, ctx) {
         const failure = item.spec.parts.map(part => jobs?.failure(part)).find(Boolean);
         const waiting = (state.build.proposals ?? []).filter(proposal => item.spec.parts.includes(proposal.part));
         const key = JSON.stringify([waiting.map(proposal => [proposal.id, proposal.stale]), locked]);
-        [item.write.hidden, item.change.hidden, item.update.hidden] = [locked || chip !== 'empty', locked || chip === 'empty', locked || chip !== 'stale'];
+        if (item.write) [item.write.hidden, item.change.hidden, item.update.hidden] = [locked || chip !== 'empty', locked || chip === 'empty', locked || chip !== 'stale'];
         for (const node of [item.write, item.update, item.change, item.retry, item.sample]) if (node) node.disabled = Boolean(jobs?.busy);
         if (item.sample) item.sample.hidden = locked;
         item.lock.setAttribute('aria-pressed', String(locked));
@@ -507,12 +513,12 @@ export function renderTab(id, ctx) {
             const record = part ? state.build.parts[part] : null;
             item.by.hidden = !record || sealed;
             if (record) item.byText.textContent = `Written by ${[record.by.label || 'a model', record.at && new Date(record.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })].filter(Boolean).join(', ')}`;
-            item.summary.textContent = sealed ? 'Sealed until the campaign ends.' : (text.length > 120 ? `${text.slice(0, 117)}...` : text) || item.spec.none || EMPTY_SUMMARY;
+            item.summary.textContent = sealed ? ctx.shell?.SEALED || 'Sealed until the campaign ends.' : (text.length > 120 ? `${text.slice(0, 117)}...` : text) || item.spec.none || EMPTY_SUMMARY;
             if (item.lock) drawTools(item, chip);
         }
         // A job's draft or a used suggestion reaches an open editor once the player is not typing in it.
         const open = cards.find(card => card.spec.id === openId);
-        if (open && editor && editorKey !== writtenKey(state, open.spec.parts) && !editor.contains(globalThis.document?.activeElement)) void toggle(openId, false, true);
+        if (open && editor && editorKey !== writtenKey(state, partsOf(open.spec)) && !editor.contains(globalThis.document?.activeElement)) void toggle(openId, false, true);
     }
 
     function label(item, on) {
@@ -543,10 +549,11 @@ export function renderTab(id, ctx) {
         openId = '';
         if (closing) return;
         const item = cards.find(card => card.spec.id === cardId);
+        if (!item) return;
         await item.spec.prepare?.();
         openId = cardId;
-        editorKey = writtenKey(state, item.spec.parts);
-        const locked = item.spec.parts.some(part => state.build.parts?.[part]?.locked);
+        editorKey = writtenKey(state, partsOf(item.spec));
+        const locked = partsOf(item.spec).some(part => state.build.parts?.[part]?.locked);
         editor = h('div', { class: 'bk-bld-editor', id: `bk-bld-edit-${cardId}`, role: 'group', 'aria-label': item.spec.label }, [locked ? note('Unlock this part to change it.') : null, ...item.spec.body()].filter(Boolean));
         if (locked) for (const control of editor.querySelectorAll('input, textarea, select, button')) control.disabled = true;
         place();

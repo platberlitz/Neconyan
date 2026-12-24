@@ -202,16 +202,16 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const gallery = createScenarioGallery({
         scenarios: listed,
         genres,
-        // Making and copying a kamige comes with its Maker, so its gallery only offers the bundled ones.
-        api: kamige ? null : api,
+        api,
+        kamige: Boolean(kamige),
         useArtPacks: draft.useArtPacks,
         onPick: (picked, meta) => {
             kamige?.show(picked);
             pickScenario(picked, meta);
         },
         onEdit: scenario => void openEditor(scenario),
-        onBuild: api && !kamige ? target => openBuilder(target) : null,
-        onPlay: api && !kamige ? id => playBuild(id) : null,
+        onBuild: api ? target => openBuilder(kamige && !target.id ? { ...target, kind: 'kamige' } : target) : null,
+        onPlay: api ? id => playBuild(id) : null,
         srp: {
             slot: srpSlot,
             signal,
@@ -1229,7 +1229,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         draft.startLevel = lv.startLevel || 1;
         draft.castSelection = made.build?.cast || null;
         castPickerBadge.textContent = draft.castSelection ? `${draft.castSelection.count} selected` : '';
-        pickScenario({ ...scenario, id, source: 'build', draftId: made.id, build: made.build, art: made.art, locks: {} });
+        const { focus, bonds } = read?.build?.brief?.kamige ?? {};
+        pickScenario({ ...scenario, id, source: 'build', draftId: made.id, build: made.build, art: made.art, locks: {}, focus, bonds: focus !== 'mystery' || bonds === true });
+        kamige?.show(card);
         wizardPager.go(1);
     }
 
@@ -1244,6 +1246,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         setupBody,
         editorHost,
     ]);
+    section.bkMake = () => openBuilder({ kind: 'kamige' });
     section.bkRefreshArt = () => Promise.all([api?.overview(), gallery.refresh(undefined, true)]).then(([fresh]) => {
         picker.setGms(fresh?.gms);
         card = gallery.current() || card;

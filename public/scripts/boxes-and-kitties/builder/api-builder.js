@@ -32,15 +32,15 @@ export function isBuildFile(raw) {
     return BUILD_FILE_PATTERN.test(String(raw?.schema ?? ''));
 }
 
-export function createBuilderApi(api) {
+export function createBuilderApi(api, kind = '') {
     let csrf = '';
     if (typeof fetch === 'function') void token().then(value => { csrf = value; });
     return Object.freeze({
-        list: () => api.call('GET', '/builds'),
+        list: () => api.call('GET', `/builds${kind && `?kind=${kind}`}`),
         create: body => api.call('POST', '/builds', body),
         read: id => api.call('GET', buildPath(id)),
         save: (id, body) => api.call('PUT', buildPath(id), body),
-        remove: id => api.call('DELETE', buildPath(id)),
+        remove: (id, album) => api.call('DELETE', buildPath(id), album ? { album } : undefined),
         duplicate: id => api.call('POST', buildPath(id, '/copy'), {}),
         importFile: raw => api.call('POST', '/builds/import', raw),
         exportUrl: id => `${BASE}${buildPath(id, '/export')}`,

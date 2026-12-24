@@ -147,19 +147,24 @@ export function renderBrief(ctx) {
     const fine = drawer('Fine-tuning', '', body => {
         tuning = modelChoice({ api, link, onFallbacks: fallbacks(api, link) });
         const versions = h('div', { class: 'bk-bld-section', dataset: { bkSimpleHide: 'true' } });
-        body.append(tuning.element, h('div', { class: 'bk-bld-section' }, [
+        body.append(...(ctx.shell ? [] : [tuning.element, h('div', { class: 'bk-bld-section' }, [
             sectionTitle('Check the campaign'),
             h('p', { class: 'bk-quiet bk-bld-note', text: 'Reads every written part and lists what does not fit together. It changes nothing by itself.' }),
             button('Check the campaign', { iconName: 'fa-list-check', className: 'bk-bld-review', onclick: () => void ctx.jobs?.run('review') }),
-        ]), versions);
+        ])]), versions);
         import('./versions.js').then(({ renderVersions }) => {
             if (!signal?.aborted) versions.replaceChildren(renderVersions(ctx));
         }).catch(() => failed(versions));
     }, { bkBldFine: '' });
     const askFirst = checkField({ name: 'askFirst', label: 'Ask me questions first', checked: ctx.askFirst !== false, onChange: on => ctx.jobs?.setAskFirst(on) });
 
+    // A kamige has choices of its own here, and nothing on this tab asks a model yet.
+    const own = h('div');
+    if (ctx.shell) import('./kamige-brief.js').then(m => signal?.aborted || own.replaceChildren(m.kamigeBrief(ctx))).catch(() => failed(own));
+
     const element = h('div', { class: 'bk-bld-brief' }, [
         h('div', { class: 'bk-bld-section' }, [brief.element, limit]),
+        ctx.shell ? own : null,
         h('div', { class: 'bk-bld-section' }, [
             sectionTitle('Who runs the table?'),
             h('p', { class: 'bk-quiet bk-bld-note', text: 'Optional. Your pick is filled in when you play, and you can still change it then.' }),
@@ -171,8 +176,8 @@ export function renderBrief(ctx) {
             cast,
             persona,
         ]),
-        writer,
-        h('div', { class: 'bk-bld-section' }, [askFirst.element]),
+        ctx.shell ? null : writer,
+        ctx.shell ? null : h('div', { class: 'bk-bld-section' }, [askFirst.element]),
         h('div', { class: 'bk-bld-section' }, [fine]),
     ]);
     drawWriter();

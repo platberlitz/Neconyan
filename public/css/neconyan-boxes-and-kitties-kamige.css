@@ -249,3 +249,8 @@
 #bk-root .bk-album-kamige .bk-album-moments { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }
 #bk-root .bk-album-moments img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--bk-radius-plaque); }
 #bk-root .bk-album-forget { justify-self: start; min-height: 44px; margin-top: 0.5rem; }
+
+/* Mine asks about the Album inside the card of the build being deleted. */
+#bk-root .bk-scn-album { display: grid; gap: 0.5rem; min-width: 0; padding: 0.75rem; border-top: 1px solid var(--bk-rule); }
+#bk-root .bk-scn-album p { margin: 0; }
+#bk-root .bk-scn-album .bk-scn-actions { gap: 0.5rem; padding: 0; border: 0; }

@@ -22,6 +22,34 @@ const TABS = Object.freeze([
     { id: 'surprise', label: 'Surprise Me' },
 ]);
 
+// What the gallery says of a build, in a campaign and in a kamige.
+const WORDS = Object.freeze({
+    campaign: {
+        badge: 'Campaign build',
+        untitled: 'Untitled campaign build',
+        gone: 'The campaign build',
+        limit: count => `You have ${count} campaign builds, the most the game keeps. Delete one you no longer need, then try again.`,
+        noMaker: 'The Campaign Builder could not open. Try again.',
+        noOpen: 'That campaign build could not be opened. Try again.',
+        noPlay: 'That campaign build could not be played. Try again.',
+        noDelete: 'That campaign build could not be deleted. Try again.',
+        nothing: 'Nothing here yet. Customise a bundled scenario or import a file to start your collection.',
+        elsewhere: title => `${title} was imported. It is a kamige, so it is in Kamige Maker.`,
+    },
+    kamige: {
+        badge: 'Kamige build',
+        untitled: 'Untitled kamige',
+        gone: 'The kamige',
+        limit: count => `You have ${count} builds, campaigns and kamige together, the most the game keeps. Delete one you no longer need, then try again.`,
+        noMaker: 'The Kamige Maker could not open. Try again.',
+        noOpen: 'That kamige could not be opened. Try again.',
+        noPlay: 'That kamige could not be played. Try again.',
+        noDelete: 'That kamige could not be deleted. Try again.',
+        nothing: 'Nothing here yet. Make a kamige or import a file to start your collection.',
+        elsewhere: title => `${title} was imported. It is a campaign, so it is in Boxes & Kitties.`,
+    },
+});
+
 function artFor(genreId) {
     return ART[genreId] ? `/img/boxes-and-kitties/core/${ART[genreId]}.webp` : '';
 }
@@ -34,7 +62,8 @@ const simpleMode = () => Boolean(globalThis.document?.documentElement?.classList
 
 // Bundled scenarios are read-only (Customise copies them); nothing is written until Begin.
 // onBuild opens the builder: { id }, { scenarioId } ('Build out') or {} (new). onPlay plays a build.
-export function createScenarioGallery({ scenarios, genres = [], api = null, onPick, onEdit, onBuild = null, onPlay = null, useArtPacks = true, srp = {} }) {
+export function createScenarioGallery({ scenarios, genres = [], api = null, onPick, onEdit, onBuild = null, onPlay = null, useArtPacks = true, srp = {}, kamige = false }) {
+    const words = WORDS[kamige ? 'kamige' : 'campaign'];
     let bundled = Array.isArray(scenarios?.bundled) ? scenarios.bundled : [];
     let mine = Array.isArray(scenarios?.mine) ? scenarios.mine : [];
     let artPacksEnabled = useArtPacks !== false;
@@ -45,10 +74,10 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
     let confirming = '';
     let busy = false;
     let surpriseCard = null;
-    const builder = api && onBuild ? createBuilderApi(api) : null;
+    const builder = api && onBuild ? createBuilderApi(api, kamige ? 'kamige' : '') : null;
     let builds = [];
     let buildLimit = 40;
-    const tabs = TABS.filter(item => api || item.id !== 'surprise');
+    const tabs = TABS.filter(item => (api && !kamige) || item.id !== 'surprise');
 
     const list = h('div', { class: 'bk-scn-list', role: 'radiogroup', 'aria-label': 'Scenario' });
     const status = h('p', { class: 'bk-quiet bk-scn-status', role: 'status', 'aria-live': 'polite' });
@@ -70,9 +99,9 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         onchange: event => void importFile(event.target.files?.[0]),
     });
     const toolbar = api ? h('div', { class: 'bk-scn-toolbar' }, [
-        button('Make your own', { iconName: 'fa-pen-nib', className: 'bk-scn-make', onclick: () => onEdit?.(null) }),
+        kamige ? null : button('Make your own', { iconName: 'fa-pen-nib', className: 'bk-scn-make', onclick: () => onEdit?.(null) }),
         button('Import a file', { iconName: 'fa-file-import', className: 'bk-scn-import', onclick: () => fileInput.click() }),
-        builder ? button('Build a campaign', { iconName: 'fa-cubes-stacked', className: 'bk-scn-build', hidden: true, onclick: () => startBuild() }) : null,
+        builder ? button(kamige ? 'Make a kamige' : 'Build a campaign', { iconName: 'fa-cubes-stacked', className: 'bk-scn-build', hidden: true, onclick: () => startBuild() }) : null,
     ]) : null;
     // Mine only.
     const buildButton = toolbar?.querySelector('.bk-scn-build') ?? null;
@@ -116,8 +145,8 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
     }
 
     // Sealed builds kept from Surprise Me, listed again under its card (plan 2.2).
-    const kept = builder ? h('section', { class: 'bk-srp-set bk-srp-result bk-srp-kept', 'aria-label': 'Kept surprises', hidden: true }) : null;
-    const surprise = api ? createSurprisePanel({
+    const kept = builder && !kamige ? h('section', { class: 'bk-srp-set bk-srp-result bk-srp-kept', 'aria-label': 'Kept surprises', hidden: true }) : null;
+    const surprise = api && !kamige ? createSurprisePanel({
         genres,
         api,
         setStatus,
@@ -185,6 +214,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
     async function refresh(keepId = selected, quiet = false) {
         if (!api) return;
         void loadBuilds();
+        if (kamige) return;
         const fresh = await api.scenarios();
         bundled = Array.isArray(fresh?.bundled) ? fresh.bundled : bundled;
         mine = Array.isArray(fresh?.mine) ? fresh.mine : [];
@@ -248,10 +278,10 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
 
     function startBuild() {
         if (builds.length >= buildLimit) {
-            setStatus(`You have ${buildLimit} campaign builds, the most the game keeps. Delete one you no longer need, then try again.`);
+            setStatus(words.limit(buildLimit));
             return;
         }
-        void buildWork(() => onBuild({}), 'The Campaign Builder could not open. Try again.');
+        void buildWork(() => onBuild({}), words.noMaker);
     }
 
     function toggleOut(id) {
@@ -261,23 +291,59 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
 
     function buildOut(scenarioId, sealed) {
         confirming = '';
-        void buildWork(() => onBuild({ scenarioId, sealed }), 'The Campaign Builder could not open. Try again.');
+        void buildWork(() => onBuild({ scenarioId, sealed }), words.noMaker);
     }
 
-    function removeBuild(entry) {
+    function removeBuild(entry, album = null) {
         const key = `build:${entry.id}`;
-        if (confirming !== key) {
+        if (!album && confirming !== key) {
             confirming = key;
             render();
             list.querySelector(`[data-bk-build-delete="${entry.id}"]`)?.focus();
             return;
         }
         void buildWork(async () => {
-            await builder.remove(entry.id);
+            try {
+                await builder.remove(entry.id, album);
+            } catch (error) {
+                if (error?.code !== 'album_choice') throw error;
+                confirming = `album:${entry.id}`;
+                render();
+                list.querySelector('.bk-scn-album button')?.focus();
+                return;
+            }
             confirming = '';
             await loadBuilds();
-            setStatus(`${entry.title || 'The campaign build'} was deleted.`);
-        }, 'That campaign build could not be deleted. Try again.');
+            setStatus(`${entry.title || words.gone} was deleted.`);
+        }, words.noDelete);
+    }
+
+    // The Album outlives the kamige unless it is forgotten with it.
+    function albumQuestion(entry) {
+        const cancel = () => {
+            confirming = '';
+            render();
+        };
+        return h('div', { class: 'bk-scn-album', role: 'group', 'aria-label': 'Forget its Album too?' }, [
+            h('strong', { text: 'Forget its Album too?' }),
+            h('p', { text: 'If you keep it, the endings you found stay in your Album. If you forget it, they go with the kamige.' }),
+            actionRow([
+                button('Keep it', { className: 'bk-scn-action', onclick: () => removeBuild(entry, 'keep') }),
+                button('Forget it', { className: 'bk-scn-action', onclick: () => removeBuild(entry, 'forget') }),
+                button('Cancel', { className: 'bk-scn-action', onclick: cancel }),
+            ]),
+        ]);
+    }
+
+    // A kamige that is not ready opens in its Maker, with what it still needs.
+    async function play(entry) {
+        try {
+            await onPlay(entry.id);
+        } catch (error) {
+            const problems = error?.body?.problems;
+            if (!kamige || !problems?.length) throw error;
+            await onBuild({ id: entry.id, problems });
+        }
     }
 
     function duplicateBuild(entry) {
@@ -293,8 +359,9 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         const made = await builder.importFile(raw);
         showTab('mine');
         await loadBuilds();
+        if ((made?.build?.kind === 'kamige') !== kamige) return setStatus(words.elsewhere(made?.build?.title || words.untitled));
         const notes = [made?.notices, made?.missingBooks?.length ? [`Lorebooks you do not have: ${made.missingBooks.join(', ')}.`] : []].flat().filter(Boolean);
-        setStatus([`${made?.build?.title || 'The campaign build'} was imported.`, ...notes.map(note => (/[.!?]$/.test(note) ? note : `${note}.`))].join(' '));
+        setStatus([`${made?.build?.title || words.gone} was imported.`, ...notes.map(note => (/[.!?]$/.test(note) ? note : `${note}.`))].join(' '));
     }
 
     function importFile(file) {
@@ -316,6 +383,10 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
                 await importBuild(raw);
                 return;
             }
+            if (kamige) {
+                setStatus('That file is not a kamige.');
+                return;
+            }
             if (limits.importBytes && file.size > limits.importBytes) {
                 setStatus('That file is too large to be a scenario.');
                 return;
@@ -332,18 +403,18 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
 
     function buildCard(entry) {
         const confirmingThis = confirming === `build:${entry.id}`;
-        const title = entry.title || 'Untitled campaign build';
+        const title = entry.title || words.untitled;
         const meta = entry.genre || entry.length ? genreText(entry) : '';
-        const open = () => void buildWork(() => onBuild({ id: entry.id }), 'That campaign build could not be opened. Try again.');
+        const open = () => void buildWork(() => onBuild({ id: entry.id }), words.noOpen);
         const actions = [
             onPlay ? button('Play', {
                 variant: 'primary',
                 iconName: 'fa-dice-d20',
                 className: 'bk-scn-action',
                 'data-bk-build-play': entry.id,
-                disabled: !entry.playable,
-                title: entry.playable ? null : 'Write the premise first',
-                onclick: () => void buildWork(() => onPlay(entry.id), 'That campaign build could not be played. Try again.'),
+                disabled: kamige ? entry.readOnly : !entry.playable,
+                title: kamige || entry.playable ? null : 'Write the premise first',
+                onclick: () => void buildWork(() => play(entry), words.noPlay),
             }) : null,
             button('Edit', { iconName: 'fa-pen', className: 'bk-scn-action', 'data-bk-build-edit': entry.id, disabled: entry.readOnly, onclick: open }),
             button('Duplicate', { iconName: 'fa-clone', className: 'bk-scn-action', 'data-bk-build-copy': entry.id, disabled: entry.readOnly, onclick: () => duplicateBuild(entry) }),
@@ -375,15 +446,15 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
                     h('strong', { class: 'bk-scn-title', 'data-i18n-ignore': 'true', text: title }),
                     meta ? h('span', { class: 'bk-scn-meta', text: meta }) : null,
                     h('span', { class: 'bk-scn-badges' }, [
-                        h('span', { class: 'bk-badge', text: 'Campaign build' }),
+                        h('span', { class: 'bk-badge', text: words.badge }),
                         entry.sealed ? ' ' : null,
                         entry.sealed ? h('span', { class: 'bk-badge', text: 'Sealed' }) : null,
                     ]),
-                    entry.pitch ? h('span', { class: 'bk-scn-pitch', 'data-i18n-ignore': 'true', text: entry.pitch }) : null,
+                    entry.pitch || entry.description ? h('span', { class: 'bk-scn-pitch', 'data-i18n-ignore': 'true', text: entry.description || entry.pitch }) : null,
                     h('span', { class: 'bk-scn-note', dataset: { bkBuildProgress: entry.id }, text: entry.readOnly ? entry.notice || '' : [entry.progress?.label || 'Brief only', entry.plays ? `Played ${entry.plays === 1 ? 'once' : `${entry.plays} times`}` : ''].filter(Boolean).join('. ') }),
                 ]),
             ]),
-            actionRow(actions),
+            confirming === `album:${entry.id}` ? albumQuestion(entry) : actionRow(actions),
         ]);
     }
 
@@ -398,7 +469,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         const note = mineCard
             ? (entry.prebuilt ? 'World ready' : 'The world is written when you begin')
             : '';
-        const actions = api ? (mineCard
+        const actions = api && !kamige ? (mineCard
             ? [
                 button('Edit', { iconName: 'fa-pen', className: 'bk-scn-action', 'data-bk-scn-edit': entry.id, onclick: () => void edit(entry) }),
                 builder ? button('Build out', {
@@ -478,7 +549,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         const previous = [...list.childNodes];
         const nextNodes = items.length
             ? items.map(card)
-            : [h('p', { class: 'bk-quiet bk-scn-empty', text: 'Nothing here yet. Customise a bundled scenario or import a file to start your collection.' })];
+            : [h('p', { class: 'bk-quiet bk-scn-empty', text: words.nothing })];
         keepLoadedImages(previous, nextNodes);
         list.replaceChildren(...nextNodes);
     }

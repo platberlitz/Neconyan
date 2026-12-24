@@ -157,6 +157,7 @@ export function renderHall({ overview, archive, kittyless = false, words = CAMPA
             ]),
             h('div', { class: 'bk-hall-actions' }, [
                 newGame,
+                actions.make ? button('Make a kamige', { iconName: 'fa-pen', className: 'bk-make-kamige', onclick: () => actions.make() }) : null,
                 actions.album ? button('Album', { iconName: 'fa-images', className: 'bk-album-open', onclick: () => actions.album() }) : null,
                 actions.workshop ? button('Workshop', { iconName: 'fa-wand-magic-sparkles', className: 'bk-workshop-open', onclick: () => actions.workshop() }) : null,
                 actions.studio ? button('Table Studio', { iconName: 'fa-palette', className: 'bk-studio-open', onclick: () => actions.studio() }) : null,
