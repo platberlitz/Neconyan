@@ -452,6 +452,8 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 - The cause line, such as 'Broken by a hard blow in ...', stays on early endings in both stories.
 - Shown to Kris and staying as built unless he objects: Billie's scene 6 summary, Toby's knock in scene 12, 'Talk to Beau (GM)', the changelog line and the two oven card labels.
 - Kris chose to keep the desktop card that says a bond has moved over the character sheet. It stands at the head of the sheet until 'Continue', and the sheet starts below it, so no row is cut and the story and its teller stay in sight.
+- The save list, Skip, refusal and changelog wording of V7, as built, and 'A roll already made stays the same.' after 'Load this save? The ending you reached is kept.'
+- Four titles that a kamige now has of its own: 'Play this kamige again?', 'Start a new telling', 'Rolls keep their result' and 'When your story ends'. Campaigns keep theirs.
 
 **Rulings on the V6 findings**
 

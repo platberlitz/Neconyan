@@ -83,12 +83,14 @@ export const HARD_RULES_SUMMARY = Object.freeze([
     Object.freeze({
         id: 'permanent-fumbles',
         title: 'Permanent critical failures',
+        kamigeTitle: 'Rolls keep their result',
         detail: 'Critical failures and their scars are recorded on the server and cannot be undone, erased or rerolled.',
         kamige: 'A roll keeps its result, even after you load a save. Loading only lets you make a different choice.',
     }),
     Object.freeze({
         id: 'permadeath-and-archive',
         title: 'Permadeath and broken archive lock',
+        kamigeTitle: 'When your story ends',
         detail: 'When a character falls (or fails a Cosy Mystery), the campaign seals permanently into the chronicle archive with no revival.',
         kamige: 'When your story ends, that telling is closed. You can still load a save from before it.',
     }),

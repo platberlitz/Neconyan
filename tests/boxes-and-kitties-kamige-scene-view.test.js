@@ -9,6 +9,7 @@ const { h } = await import('../public/scripts/boxes-and-kitties/ui.js');
 const { plaque } = await import('../public/scripts/boxes-and-kitties/components/plaque.js');
 const { createHearing, nameChapter, pointTo, sceneChoices } = await import('../public/scripts/boxes-and-kitties/views/kamige-scene.js');
 const { renderEnding } = await import('../public/scripts/boxes-and-kitties/views/ending.js');
+const { createPromptPanel } = await import('../public/scripts/boxes-and-kitties/components/prompt-panel.js');
 const { createKamigeSetup } = await import('../public/scripts/boxes-and-kitties/views/kamige-setup.js');
 const { monogramOf } = await import('../public/scripts/boxes-and-kitties/shared/actor-art.js');
 
@@ -68,6 +69,18 @@ describe('Kamige Choices page', () => {
         expect(textOf(reason)).toMatch(/^Noor's own story is closed this time\. .* Toby\.$/);
         expect(answers.getAttribute('aria-label')).toBe('Your answer');
         expect(page('story')).toHaveLength(2);
+    });
+
+    it('names two rules in its own words, and leaves a campaign its names', () => {
+        const hardRules = [
+            { id: 'permanent-fumbles', title: 'Permanent critical failures', kamigeTitle: 'Rolls keep their result', detail: 'Campaign.', kamige: 'Kamige.' },
+            { id: 'reroll-cap', title: 'Tier-scaled reroll cap', detail: 'Both.' },
+        ];
+        const titles = options => [...createPromptPanel(options).element.querySelectorAll('.bk-hard-rules-list strong')].map(textOf);
+        expect(titles({ hardRules, kamige: true })).toEqual(['Rolls keep their result', 'Tier-scaled reroll cap']);
+        expect(titles({ hardRules })).toEqual(['Permanent critical failures', 'Tier-scaled reroll cap']);
+        expect(titles({ kamige: true })).toEqual(expect.arrayContaining(['Rolls keep their result', 'When your story ends']));
+        expect(titles({})).toEqual(expect.arrayContaining(['Permanent critical failures', 'Permadeath and archive lock']));
     });
 
     it('says on the ending whose story it was, and nothing for a campaign', () => {

@@ -149,6 +149,31 @@ for (const phone of [true, false]) {
         await screenshot(page, info, `give-up-${size}`);
         await answer(page, phone, 'Give up');
         await expect(page.locator(`${ROOT} .bk-finished`)).toHaveText('This story is finished. You can read it, load a save or start a new telling.', { timeout: 30000 });
+        // Play again starts a new telling, also when the Hall is full and a game has to wait.
+        const again = page.locator('dialog.popup[open]').last();
+        const overview = '**/api/boxes-and-kitties/overview*';
+        for (const full of [false, true]) {
+            if (full) {
+                await page.route(overview, async route => {
+                    const response = await route.fetch();
+                    const body = await response.json();
+                    await route.fulfill({ response, json: { ...body, othersActive: 0, limits: { ...body.limits, maxActiveCampaigns: 1 }, active: [{ id: 'waitinggame000000000', title: 'Twelve for Supper', turn: 3, status: 'active' }] } });
+                });
+            }
+            await press(page, page.locator(`${ROOT} .bk-restart-btn`), phone);
+            await expect(again).toContainText('Play this kamige again?');
+            const start = again.getByRole('button', { name: full ? 'Park & start a new telling' : 'Start a new telling', exact: true });
+            await expect(start).toBeVisible();
+            expect(await start.evaluate(node => {
+                const words = document.createRange();
+                words.selectNodeContents(node);
+                const [text, box] = [words.getBoundingClientRect(), node.getBoundingClientRect()];
+                return { fits: text.left >= box.left && text.right <= box.right && text.top >= box.top && text.bottom <= box.bottom, inWindow: box.left >= 0 && box.right <= window.innerWidth, tall: box.height >= 44 };
+            })).toEqual({ fits: true, inWindow: true, tall: true });
+            await screenshot(page, info, `play-again-${full ? 'full-' : ''}${size}`);
+            await answer(page, phone, 'Cancel');
+        }
+        await page.unroute(overview);
         await press(page, page.locator(`${ROOT} .bk-load-save-btn`), phone);
         await press(page, slot(page, '1'), phone);
         await expect(asked(page)).toHaveText('Load this save?The ending you reached is kept. A roll already made stays the same.');

@@ -188,6 +188,7 @@ export async function confirmLoadSave({
 
 export async function confirmRestart({ api, campaignId, title = '', restart = null, activeCampaigns = [], maxActive = 12, trigger = null }) {
     let point = 'beginning';
+    const kamige = inKamige();
     const parkList = activeList(activeCampaigns);
     const requestId = makeRequestId('restart');
     const outcome = await withParking({
@@ -196,13 +197,13 @@ export async function confirmRestart({ api, campaignId, title = '', restart = nu
         trigger,
         build: (park, needsPark) => ({
             wrap: h('div', { id: 'bk-restart-confirm', class: 'bk-restart-confirm' }, [
-                h('h3', { class: 'bk-load-confirm-title', text: 'Play this adventure again?' }),
+                h('h3', { class: 'bk-load-confirm-title', text: kamige ? 'Play this kamige again?' : 'Play this adventure again?' }),
                 h('p', {
                     class: 'bk-load-confirm-lead',
-                    text: inKamige() ? 'Starts a new telling from the beginning, with its own saves. The one you finished stays in the Hall of Records.' : 'Starts a separate copy with fresh dice and its own one-time save. This record stays sealed in the Hall of Records, and its ending and save do not change.',
+                    text: kamige ? 'Starts a new telling from the beginning, with its own saves. The one you finished stays in the Hall of Records.' : 'Starts a separate copy with fresh dice and its own one-time save. This record stays sealed in the Hall of Records, and its ending and save do not change.',
                 }),
                 titleRef(title),
-                inKamige() ? null : radioGroup({
+                kamige ? null : radioGroup({
                     className: 'bk-park-chooser bk-restart-points',
                     legend: 'Start from',
                     name: 'bk-restart-point',
@@ -222,7 +223,9 @@ export async function confirmRestart({ api, campaignId, title = '', restart = nu
                 }),
                 park,
             ]),
-            okButton: needsPark ? 'Park & start copy' : 'Start copy',
+            okButton: kamige
+                ? (needsPark ? 'Park & start a new telling' : 'Start a new telling')
+                : (needsPark ? 'Park & start copy' : 'Start copy'),
         }),
         send: park => api.restartArchivedCampaign(campaignId, { from: point, requestId, confirm: true, ...park }),
     });
