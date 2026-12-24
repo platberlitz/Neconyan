@@ -3,7 +3,7 @@
 
 import { h, sectionTitle } from '../ui.js';
 import { checkField, textField } from './fields.js';
-import { choice, drawer, fresh, pairs, people, rows, setBrief, settings } from './kamige-form.js';
+import { choice, drawer, fresh, pairs, people, read, rows, setBrief, settings } from './kamige-form.js';
 import { note } from './parts.js';
 
 const FOCUS = pairs(['mystery', 'Mystery'], ['romance', 'Romance'], ['both', 'Mystery and romance']);
@@ -83,7 +83,7 @@ export function kamigeBrief(ctx) {
             simple ? null : check('kamige.loops', 'A new telling remembers the ones before', now.loops, loops => setBrief(state, { loops })),
             simple ? null : drawer('More rules', () => [
                 check('kamige.exactNumbers', 'Show exact numbers', now.exactNumbers, exactNumbers => setBrief(state, { exactNumbers })),
-                check('kamige.decisive', 'The last hearing can end the story', now.decisive, decisive => setBrief(state, { decisive })),
+                read(state, 'testimonies').testimonies.some(hearing => hearing.decisive) ? check('kamige.decisive', 'The last hearing can end the story', now.decisive, decisive => setBrief(state, { decisive })) : null,
                 ...SYSTEMS.map(({ id, label }) => check(`kamige.systems.${id}`, label, now.systems[id] === true, on => setBrief(state, { systems: { ...settings(state).systems, [id]: on } }))),
             ]),
         ].filter(Boolean));

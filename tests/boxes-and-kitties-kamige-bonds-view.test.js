@@ -7,7 +7,7 @@ jest.unstable_mockModule('../public/scripts/loaded-images.js', () => ({ setImage
 jest.unstable_mockModule('../public/scripts/boxes-and-kitties/shared/actor-art.js', () => ({ resolveActorArt: (_view, { name }) => ({ url: null, monogram: name.slice(0, 2) }) }));
 
 const { meterIcon, meterTrack } = await import('../public/scripts/boxes-and-kitties/components/meter-track.js');
-const { ICONS } = await import('../public/scripts/boxes-and-kitties/builder/kamige-brief.js');
+const { ICONS, kamigeBrief } = await import('../public/scripts/boxes-and-kitties/builder/kamige-brief.js');
 const { mountBonds } = await import('../public/scripts/boxes-and-kitties/views/kamige-bonds.js');
 const { h } = await import('../public/scripts/boxes-and-kitties/ui.js');
 
@@ -27,6 +27,22 @@ test('every icon the Maker offers for a meter has a drawing of its own', () => {
     expect(new Set(drawn).size).toBe(12);
     const sheets = ['neconyan-icons.css', 'neconyan-icons-map.css'].map(name => fs.readFileSync(new URL(`../public/css/${name}`, import.meta.url), 'utf8')).join('\n');
     expect(drawn.filter(name => !new RegExp(`${name}(?![\\w-])`).test(sheets))).toEqual([]);
+});
+
+test('the Brief offers the switch for the last hearing only when there is one, and it starts off', async () => {
+    const { emptyKamige } = await import('../public/scripts/boxes-and-kitties/builder/kamige-shell.js');
+    const { brief } = emptyKamige({ brief: { text: '' }, parts: {} });
+    const shown = testimonies => {
+        const state = { brief: () => brief, value: part => (part === 'testimonies' ? { testimonies } : undefined), names: null, flush: async () => {} };
+        const drawer = kamigeBrief({ state }).querySelector('details');
+        drawer.setAttribute('open', '');
+        drawer.dispatch('toggle');
+        expect(drawer.querySelector('[data-bk-bld-field="kamige.exactNumbers"]')).not.toBeNull();
+        return drawer.querySelector('[data-bk-bld-field="kamige.decisive"]');
+    };
+    expect(shown([])).toBeNull();
+    expect(shown([{ id: 'hearing-1' }])).toBeNull();
+    expect(shown([{ id: 'hearing-1', decisive: true }]).checked).toBe(false);
 });
 
 function table({ changes = null } = {}) {

@@ -116,7 +116,7 @@ export function buildFromKamige({ scenario, card, words, kamige }) {
     return {
         kind: 'kamige',
         title: scenario.title,
-        brief: { text: '', genres: [], mode: 'auto', kamige: { focus, script, meters, bonded, bonds: Boolean(routes), systems } },
+        brief: { text: '', genres: [], mode: 'auto', kamige: { focus, script, meters, bonded, bonds: Boolean(routes), decisive: (kamige.testimonies ?? []).some(hearing => hearing.decisive === true), systems } },
         origin: { kind: 'scenario', scenarioId: scenario.id, layout: { seed: `bundled|${scenario.id}`, cover: scenario.cover ?? null } },
         parts: Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined).map(([part, value]) => [part, { value, status: 'drafted', by }])),
     };

@@ -199,7 +199,10 @@ async function createKamige(root, body, at) {
         for (const part of Object.values(init.parts)) part.at = at;
         init.sealed = body.sealed !== false;
     }
-    const made = { ...init, title: body.title || init.title || '', brief: body.brief ? { ...init.brief, ...body.brief } : init.brief, setup: { ...body.setup } };
+    const brief = { ...init.brief, ...body.brief };
+    // Off until somebody asks for it. A build saved without a choice still counts as on.
+    brief.kamige = { decisive: false, ...brief.kamige };
+    const made = { ...init, title: body.title || init.title || '', brief, setup: { ...body.setup } };
     return { status: 201, body: answerOf(root, await store.createBuild(root, made, { at })) };
 }
 

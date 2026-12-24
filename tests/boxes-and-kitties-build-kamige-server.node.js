@@ -5,6 +5,7 @@ import fs from 'node:fs';
 
 import { compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
+import { kamigeSettings } from '../src/boxes-and-kitties/builder/kamige-parts.js';
 import { newBuild } from '../src/boxes-and-kitties/builder/model.js';
 import { readBuildFile } from '../src/boxes-and-kitties/builder/transfer.js';
 import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
@@ -302,6 +303,31 @@ describe('An imported kamige file', () => {
                 assert.deepEqual([response.status, (await response.json()).message], [400, 'That file is nested too deeply to be a build. Export the build again, then import the new file.'], `${head} ${depth}`);
             }
         }
+    });
+});
+
+describe('The switch that lets the last hearing end the story', () => {
+    const switchOf = build => build.brief.kamige?.decisive;
+
+    it('starts off in a new kamige, follows a bundled story, and stays as a saved build has it', async t => {
+        const server = await startServer(t);
+        const fresh = (await ok(server, 'POST', '/builds', { kind: 'kamige', title: 'Mine' })).build;
+        assert.equal(switchOf(fresh), false);
+        const sent = (await ok(server, 'POST', '/builds', { kind: 'kamige', brief: { kamige: { focus: 'mystery' } } })).build;
+        assert.deepEqual([switchOf(sent), sent.brief.kamige.focus], [false, 'mystery']);
+        const chosen = (await ok(server, 'POST', '/builds', { kind: 'kamige', brief: { kamige: { decisive: true } } })).build;
+        assert.equal(switchOf(chosen), true);
+        assert.equal(switchOf(await make(server, 'twelve-for-supper')), false, 'this story has no last hearing');
+
+        const story = fileOf('twelve-for-supper');
+        story.kamige.testimonies[0].decisive = true;
+        assert.equal(switchOf(buildFromKamige(story)), true);
+
+        const older = { ...fresh.brief.kamige };
+        delete older.decisive;
+        const saved = (await ok(server, 'PUT', `/builds/${fresh.id}`, { revision: fresh.revision, brief: { ...fresh.brief, kamige: older } })).build;
+        assert.equal(switchOf(saved), undefined);
+        assert.equal(kamigeSettings(saved).decisive, true, 'a build saved without a choice keeps what it had');
     });
 });
 

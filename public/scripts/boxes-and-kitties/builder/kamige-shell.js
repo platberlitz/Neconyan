@@ -17,7 +17,7 @@ export const TAB_PARTS = {
 /** A blank build made a kamige. Its copy on this device never mixes with a new campaign's. */
 export function emptyKamige(build) {
     const parts = Object.values(TAB_PARTS).flat().map(part => [part, { value: {}, status: 'empty', locked: false }]);
-    return { ...build, kind: 'kamige', draft: 'new-kamige', parts: { ...build.parts, ...Object.fromEntries(parts) } };
+    return { ...build, kind: 'kamige', draft: 'new-kamige', brief: { ...build.brief, kamige: { decisive: false } }, parts: { ...build.parts, ...Object.fromEntries(parts) } };
 }
 
 /** The editors of a tab: every tab with fields of a kamige's own. */
