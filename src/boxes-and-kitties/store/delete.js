@@ -18,6 +18,7 @@ import {
     familyRecordPath,
     isCampaignId,
     loadIntentPath,
+    kamigeLoadDir,
     saveIntentPath,
 } from './paths.js';
 import { emptyRegister, readFamilyReceipt, readRegister, syncFamilyReceipt, tombstone, writeRegister } from './register.js';
@@ -219,6 +220,7 @@ export function executeDeleteRollForward(root, id, { at, shadowDir, intent = nul
     }
     fs.rmSync(saveIntentPath(root, familyId), { force: true });
     fs.rmSync(loadIntentPath(root, familyId), { force: true });
+    fs.rmSync(kamigeLoadDir(root, familyId), { recursive: true, force: true });
 
     // 4. Clear intent LAST so any crash before this line replays cleanly.
     fs.rmSync(deletionIntentPath(root, id), { force: true });

@@ -84,6 +84,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'DELETE /audio/packs/:chapter',
         'DELETE /campaigns/:id',
         'DELETE /campaigns/:id/assets/:assetId',
+        'DELETE /campaigns/:id/saves/:slot',
         'DELETE /cast-selections/:id',
         'DELETE /chatroom-styles/:styleId',
         'DELETE /drafts/:id',
@@ -123,6 +124,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /campaigns/:id/look',
         'GET /campaigns/:id/portrait',
         'GET /campaigns/:id/save',
+        'GET /campaigns/:id/saves',
         'GET /campaigns/:id/stream',
         'GET /campaigns/:id/turns',
         'GET /campaigns/:id/voices',
@@ -205,6 +207,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /campaigns/:id/retry-opening',
         'POST /campaigns/:id/save',
         'POST /campaigns/:id/say-check',
+        'POST /campaigns/:id/skip',
         'POST /campaigns/:id/skip-narration',
         'POST /campaigns/:id/story-summary',
         'POST /campaigns/:id/story-summary/draft',
@@ -278,7 +281,7 @@ test('the router exposes exactly the reviewed route table', () => {
     const mutatingCampaignRoutes = routeTableFromRouter()
         .filter(route => /^(POST|PUT|PATCH|DELETE) \/campaigns\/:id/.test(route))
         .map(route => route.split('/').pop());
-    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', 'activate', 'advance', 'adventure', 'assign', 'audio', 'cancel', 'chatroom', 'choose', 'colours', 'cutout', 'draft', 'forfeit', 'generate', 'hint', 'item', 'load', 'look', 'opt-in', 'party', 'power-upgrade', 'present', 'priority', 'remove', 'reply', 'reroll', 'resume', 'retry', 'retry-narration', 'retry-opening', 'save', 'say-check', 'skip-narration', 'story-summary', 'table', 'trade', 'trading', 'upload', 'voices']);
+    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', ':slot', 'activate', 'advance', 'adventure', 'assign', 'audio', 'cancel', 'chatroom', 'choose', 'colours', 'cutout', 'draft', 'forfeit', 'generate', 'hint', 'item', 'load', 'look', 'opt-in', 'party', 'power-upgrade', 'present', 'priority', 'remove', 'reply', 'reroll', 'resume', 'retry', 'retry-narration', 'retry-opening', 'save', 'say-check', 'skip', 'skip-narration', 'story-summary', 'table', 'trade', 'trading', 'upload', 'voices']);
 });
 
 test('play schemas are closed and carry no free-text or rewrite fields', () => {

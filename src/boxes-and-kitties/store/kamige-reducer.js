@@ -140,6 +140,10 @@ export const KAMIGE_HANDLERS = Object.freeze({
         state.kamige.scene = { id: data.scene, index: data.index, kind: data.kind, done: [] };
         return state;
     },
+    'scene.skipped'(state, data) {
+        noteSceneDone(state, data.lines, false);
+        return state;
+    },
     'scene.closed'(state, data) {
         const { scene, past } = state.kamige;
         scene.closed = true;

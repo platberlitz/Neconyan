@@ -81,6 +81,17 @@ function requiredLines(state, world, scene) {
 
 const unheardLines = (state, world, scene) => requiredLines(state, world, scene).filter(line => !isHeard(state, line));
 
+/** What Skip may pass over in a scene written as you play: the lines it needs, in order, up to the first that is rolled for. */
+export function skippableLines(state, world) {
+    const scene = currentScene(state, world);
+    if (state.kamige?.script !== 'live' || scene?.kind !== 'story') return [];
+    if (state.status !== 'active' || state.phase !== 'awaiting-choice') return [];
+    if (state.battle || state.adventure?.talk || state.kamige.testimony) return [];
+    const lines = unheardLines(state, world, scene);
+    const rolled = lines.findIndex(line => line.check);
+    return rolled < 0 ? lines : lines.slice(0, rolled);
+}
+
 function pendingDecision(state, world, scene) {
     for (const decision of decisionsOf(kamigeOf(world), scene)) {
         if (Object.hasOwn(state.kamige.chose, decision.id)) continue;

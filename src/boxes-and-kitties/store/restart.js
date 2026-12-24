@@ -21,6 +21,8 @@ import {
     newId,
     restartReceiptPath,
     restartReceiptsDir,
+    kamigeBeginningDir,
+    kamigeHeldDir,
 } from './paths.js';
 import { reduce } from './reducer.js';
 import { countActive, readRegister } from './register.js';
@@ -111,9 +113,11 @@ function readBundle(dir) {
 function beginningOf(root, familyId, seen = new Set()) {
     if (!isCampaignId(familyId) || seen.has(familyId) || seen.size >= 32) return null;
     seen.add(familyId);
-    const dir = archiveDir(root, familyId);
-    if (!exists(dir)) return null;
-    assertVerified(root, familyId);
+    const sealed = archiveDir(root, familyId);
+    // A kamige's first run is no longer a game of its own once a save was loaded; its beginning is kept apart.
+    const dir = [sealed, kamigeBeginningDir(root, familyId), path.join(kamigeHeldDir(root, familyId), familyId)].find(exists);
+    if (!dir) return null;
+    if (dir === sealed) assertVerified(root, familyId);
     const bundle = readBundle(dir);
     const { events } = readLog(eventsPath(dir), familyId);
     const begun = events[0]?.data ?? {};

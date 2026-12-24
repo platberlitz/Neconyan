@@ -327,3 +327,35 @@ export function sharedCacheDir(dataRoot = globalThis.DATA_ROOT) {
     }
     return path.join(path.resolve(dataRoot), '_cache', FEATURE_FOLDER);
 }
+
+/** The save slots of a kamige: an index and a folder for each save. */
+export function kamigeSlotsDir(root, familyId) {
+    return inside(root, 'saves', assertCampaignId(familyId), 'slots');
+}
+
+/** Runs set aside by a load, hidden from the Hall until what was read in them is kept. */
+export function kamigeHeldDir(root, familyId) {
+    return inside(root, 'saves', assertCampaignId(familyId), 'held');
+}
+
+/** The first run of a telling, kept after a load so that Play again can start from its beginning. */
+export function kamigeBeginningDir(root, familyId) {
+    return inside(root, 'saves', assertCampaignId(familyId), 'beginning');
+}
+
+export function kamigeLoadsDir(root) {
+    return inside(root, 'runtime', 'kamige-loads');
+}
+
+/** One load under way: what was asked, and its own copy of the save. */
+export function kamigeLoadDir(root, familyId) {
+    return inside(root, 'runtime', 'kamige-loads', assertCampaignId(familyId));
+}
+
+/** What one account has read of one kamige, over all its tellings. */
+export function readRecordPath(root, kamigeId) {
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(String(kamigeId)) || ['__proto__', 'constructor', 'prototype'].includes(kamigeId)) {
+        throw new StoreError(400, 'bad_id', 'That kamige is not known.');
+    }
+    return inside(root, 'kamige', String(kamigeId), 'read.json');
+}

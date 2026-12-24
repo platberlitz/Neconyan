@@ -46,7 +46,7 @@ import {
 } from './battle-flow.js';
 import { applyPreview, event } from './preview.js';
 import { neglectEffects } from './bonds.js';
-import { currentScene, heartEvents, openChapter, openNextScene, sceneCardEffects, sceneNarration, sceneOffer, settleScene, systemOn } from './kamige.js';
+import { currentScene, heartEvents, openChapter, openNextScene, sceneCardEffects, sceneNarration, sceneOffer, sceneTopics, settleScene, skippableLines, systemOn } from './kamige.js';
 import { hearingTurnEvents, presentEvidence, pressStatement, readTyped, runningHearing, startHearing, unsettledIn, yielded } from './testimony.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { publicFreeAction } from '../store/public.js';
@@ -729,6 +729,43 @@ function betweenTurns(state, game, events) {
 export function present(state, game, input) {
     const { events, outcome } = presentEvidence(state, game, currentScene(state, game.world), input);
     return { ...betweenTurns(state, game, events), outcome };
+}
+
+/**
+ * Passes over what an open scene told in an earlier reading: its lines count as
+ * heard, in their own order, and one paragraph says what they held. It never
+ * rolls, answers or closes the scene.
+ */
+export function skip(state, game, input) {
+    requireActive(state);
+    requireSeq(state, input);
+    const { id: scene } = state.kamige.scene;
+    const events = [];
+    const gists = [];
+    let after = state;
+    const add = batch => {
+        events.push(...batch);
+        after = applyPreview(after, batch, game.at);
+    };
+    for (let [line] = skippableLines(after, game.world); line; [line] = skippableLines(after, game.world)) {
+        const { effects } = sceneTopics(after, game.world, line.npc).find(topic => topic.id.endsWith(`-${line.id}`));
+        add([event('scene.skipped', state.turn, { scene, lines: [line.id] })]);
+        const resolved = resolveEffects(after, effects, {
+            seed: game.seed, campaignId: game.campaignId, turn: state.turn, world: game.world, tierId: game.tierId,
+            noSecondWind: true, signature: signatureFor(game.signatureId ?? 'none'),
+        });
+        add([
+            ...(resolved.effects.length ? [event('effects.applied', state.turn, { stage: 'dialogue', effects: resolved.effects })] : []),
+            ...resolved.events.map(entry => event(entry.type, state.turn, entry.data)),
+        ]);
+        gists.push(line.gist);
+    }
+    if (!gists.length) throw new PlayError(409, 'nothing_to_skip', 'There is nothing here that you have read before. Read on.');
+    add([event('turn.narrated', state.turn, {
+        turn: state.turn, narration: gists.filter(Boolean).join(' '), source: 'summary', nextTurn: state.turn + 1, nextPhase: 'awaiting-choice',
+    })]);
+    add([offerEvent(after, game, 0)]);
+    return { duplicate: false, events, ruling: null, after };
 }
 
 export function templateNarration(state, world = null) {

@@ -78,6 +78,7 @@ export const EVENT_TYPES = Object.freeze([
     'kamige.enabled',
     'scene.opened',
     'scene.closed',
+    'scene.skipped',
     'decision.made',
     'bond.stage',
     'route.locked',

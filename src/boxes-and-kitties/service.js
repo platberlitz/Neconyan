@@ -125,7 +125,8 @@ import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CH
 import { guardFreeActionDeterministic } from './rules/free-action-guard.js';
 import { adjudicateFreeActionDeterministic, combineGuardAndAdjudication } from './rules/free-action-adjudicator.js';
 import { actOnItem, resealOffered, settleEvents } from './rules/items.js';
-import { currentScene, kamigeBeginEvents, kamigeOf, publicKamigeEffects } from './rules/kamige.js';
+import { currentScene, kamigeBeginEvents, kamigeOf, publicKamigeEffects, skippableLines } from './rules/kamige.js';
+import { readMarks, sceneRead } from './rules/reading.js';
 import { tradeAct, tradeSetup } from './rules/trade.js';
 import { hintLead, puzzleAuthorEvents } from './rules/puzzles.js';
 import { hintHearing, openHints, reactionContext, reactionLands } from './rules/testimony.js';
@@ -152,16 +153,17 @@ import { powerUpgradeEvent } from './rules/power-upgrades.js';
 import { optInEvent, optInRefusal } from './rules/opt-ins.js';
 import {
     campaignInMemory,
-    commitEvents,
+    commitEvents as commitToLog,
     createCampaign,
     loadCampaign,
     readCampaignAsset,
+    readCampaignMeta,
     readPersona,
     readWorld,
     saveVolatileState,
     writePersona,
 } from './store/campaign-store.js';
-import { crashPoint } from './store/crash-points.js';
+import { SimulatedCrash, crashPoint } from './store/crash-points.js';
 import {
     DRAFT_IDLE_MS,
     MAX_DRAFTS,
@@ -199,6 +201,7 @@ import {
     campaignDir,
     featureRoot,
     isCampaignId,
+    kamigeLoadDir,
     loadIntentPath,
     newId,
     settingsPath,
@@ -219,6 +222,10 @@ import {
     loadFromOneTimeSave,
     resolveFamilyId,
 } from './store/continuations.js';
+import {
+    canSaveKamige, deleteSlot, keepAutomaticSave, loadFromSlot, publicSlots, saveToSlot, slotDirOf, summarizeSlots, tellingOf,
+} from './store/save-slots.js';
+import { addReading, kamigeKeyOf, readReading } from './store/reading.js';
 import { readBeginning, restartArchivedCampaign as restartFromArchive } from './store/restart.js';
 import {
     listCastLibrary,
@@ -847,12 +854,13 @@ function viewOf(root, id, stored, world = readWorld(stored.dir)) {
         autoRemaining: jobsSnap.autoRemaining,
     };
     view.moment = momentView(id, loaded, world, cast, assetsManifest, jobsSnap.jobs);
-    view.save = summarizeSave(root, {
+    view.save = saveSummary(root, {
         campaignId: id,
         campaign: loaded.campaign,
         state: loaded.state,
         busy: Boolean(job || openingPending),
     });
+    if (loaded.state?.kamige) view.reading = readingView(root, loaded, world, view.state);
     if (cast?.members?.length) {
         const paged = pageCampaignCast(id, cast, loaded.state, { limit: 48 });
         view.invitedCast = {
@@ -869,6 +877,26 @@ function viewOf(root, id, stored, world = readWorld(stored.dir)) {
         view.invitedCast = { count: 0, starters: 0, guests: 0, priorityId: null, members: [], next: null };
     }
     return view;
+}
+
+/** Whether the reader has met the lines on the page, and the open scene, before. The record itself stays here. */
+function readingView(root, { state, campaign }, world, shown) {
+    const none = { lines: [], scene: false };
+    if (state.status !== 'active') return none;
+    let known;
+    try {
+        known = readReading(root, kamigeKeyOf(campaign));
+    } catch (error) {
+        console.warn('Boxes & Kitties: a reading record could not be read.', error?.message || error);
+        return none;
+    }
+    const open = state.kamige.scene?.id;
+    const { lines = [] } = state.turns?.at(-1) ?? state.opening ?? {};
+    const pages = (shown.turns?.at(-1) ?? shown.opening)?.lines ?? [];
+    return {
+        lines: lines?.length && lines.length === pages.length ? readMarks(known, world, [open, ...state.kamige.past.slice(-2)].filter(Boolean), lines) : [],
+        scene: Boolean(open) && skippableLines(state, world).length > 0 && sceneRead(known, state, world, open),
+    };
 }
 
 function registerRow(root, id) {
@@ -1548,6 +1576,38 @@ function stepFailure(step, narratorReason = null, narratorDetail = '') {
         ...(detail && reason !== 'offline_mode' ? { detail } : {}),
         ...(route ? { route } : {}),
     };
+}
+
+// Commits events, and in a kamige keeps the automatic saves and what was read.
+function commitEvents(root, id, state, events, options = {}) {
+    const next = commitToLog(root, id, state, events, options);
+    if (next?.kamige && events.length) {
+        try {
+            keepKamige(root, id, state, next, options);
+        } catch (error) {
+            // The turn itself is safe: neither may stop the story.
+            if (error instanceof SimulatedCrash) throw error;
+            console.warn('[Boxes & Kitties] An automatic save or the reading record could not be written.', error.message);
+        }
+    }
+    return next;
+}
+
+function keepKamige(root, id, before, state, { at = now(), campaign } = {}) {
+    const dir = campaignDir(root, id);
+    const { scene } = state.kamige;
+    if (state.status === 'active' && scene && !scene.closed && !scene.done?.length) {
+        keepAutomaticSave(root, { dir, campaign: campaign ?? readCampaignMeta(dir), world: readWorld(dir), state }, { at });
+    }
+    const left = before?.kamige?.past?.length !== state.kamige.past?.length;
+    if (left || (state.status !== 'active' && before?.status === 'active')) addReading(root, id, dir);
+}
+
+/** The save as the browser sees it: a campaign's one save, or a kamige's slots. */
+function saveSummary(root, args) {
+    const save = summarizeSave(root, args);
+    const kamige = args.state ? args.state.kamige : args.registerRow?.kind === 'kamige';
+    return kamige ? summarizeSlots(root, save, args.state ?? null, args) : save;
 }
 
 function finishJob(root, id, loaded, world, events, at) {
@@ -3505,6 +3565,23 @@ export async function presentEvidence(accountRoot, id, body) {
         status: 200,
         body: { seq: view.state.seq, result: result.outcome ?? null, duplicate: Boolean(result.duplicate), state: view.state },
     };
+}
+
+/** Skip, for a scene written as you play that was read before: no model is asked. */
+export async function skipScene(accountRoot, id, body) {
+    const command = (state, game, input, loaded, root) => {
+        if (!state.kamige) throw new PlayError(409, 'not_a_kamige', 'Only a kamige can skip. Open one from Kamige Maker.');
+        if (runner.liveFor(streamKey(root, id)) || isOpeningPending(root, id, state)) {
+            throw new PlayError(409, 'not_settled', 'Wait for the table to settle first.');
+        }
+        const known = readReading(root, kamigeKeyOf(loaded.campaign));
+        if (input.seq === state.seq && !sceneRead(known, state, game.world, state.kamige.scene?.id)) {
+            throw new PlayError(409, 'nothing_to_skip', 'There is nothing here that you have read before. Read on.');
+        }
+        return tm.skip(state, game, input);
+    };
+    const { view } = await play(accountRoot, id, command, body);
+    return { status: 200, body: { seq: view.state.seq, state: view.state } };
 }
 
 export async function getBattle(accountRoot, id) {
@@ -6083,7 +6160,7 @@ export async function overview(accountRoot, { kind = null } = {}) {
     const rows = Object.entries(register.campaigns).map(([id, row]) => ({ id, ...row }));
     const visible = ofKind(rows, kind).filter(row => !row.removedFromDevice);
     const enrichRow = row => {
-        const save = summarizeSave(root, { campaignId: row.id, registerRow: row });
+        const save = saveSummary(root, { campaignId: row.id, registerRow: row });
         const tierDisplayLabel = row.tier === 'ironcat' && row.continuedFromSave
             ? 'Ironcat · Continued from save'
             : null;
@@ -7162,7 +7239,7 @@ export async function putCampaignColours(accountRoot, id, body) {
 
 // What an archived adventure can be restarted from. The archive itself is never changed.
 function restartOptionsFor(save) {
-    const fromSave = save?.available === true;
+    const fromSave = save?.available === true && !save.slots;
     return {
         fromBeginning: true,
         fromSave,
@@ -7183,7 +7260,7 @@ export async function listArchive(accountRoot, { cursor = 0, limit = 20, kind = 
     const root = await ready(accountRoot);
     const rows = ofKind(archivedRows(root), kind);
     const page = rows.slice(cursor, cursor + limit).map(row => {
-        const save = summarizeSave(root, { campaignId: row.id, registerRow: row });
+        const save = saveSummary(root, { campaignId: row.id, registerRow: row });
         const tierDisplayLabel = row.tier === 'ironcat' && row.continuedFromSave
             ? 'Ironcat · Continued from save'
             : null;
@@ -7230,7 +7307,7 @@ export async function getArchive(accountRoot, id) {
             useArtPacks: chronicle?.useArtPacks !== false,
         });
         const row = registerRow(root, id);
-        const save = summarizeSave(root, { campaignId: id, registerRow: row });
+        const save = saveSummary(root, { campaignId: id, registerRow: row });
         return {
             chronicle,
             art,
@@ -7928,7 +8005,7 @@ export async function getCampaignSave(accountRoot, id) {
     if (fs.existsSync(campaignDir(root, id))) {
         return withLock(campaignLockKey(root, id), () => {
             const loaded = openLive(root, id);
-            return summarizeSave(root, {
+            return saveSummary(root, {
                 campaignId: id,
                 campaign: loaded.campaign,
                 state: loaded.state,
@@ -7937,14 +8014,77 @@ export async function getCampaignSave(accountRoot, id) {
         });
     }
     if (fs.existsSync(archiveDir(root, id))) {
-        return summarizeSave(root, { campaignId: id, registerRow: row });
+        return saveSummary(root, { campaignId: id, registerRow: row });
     }
     throw new StoreError(404, 'not_found', 'No campaign has that id.');
+}
+
+/** Whether an id is a run of a kamige, also one that a load has set aside. */
+function isKamigeRun(root, id) {
+    return registerRow(root, id)?.kind === 'kamige' || tellingOf(root, id) !== resolveFamilyId(root, id);
+}
+
+function pictureOf(root, id, dir) {
+    try {
+        const campaign = readCampaignMeta(dir);
+        const saved = readJson(path.join(dir, 'state.json'), null);
+        const state = { ...saved, assets: rebaseAssetSlots(saved.assets, id) };
+        const assetsManifest = readAssetManifest(dir);
+        const art = campaignArt(campaign, state, { dataRoot: resolveArtDataRoot(root), useArtPacks: state.table?.useArtPacks !== false, world: readWorld(dir), assetsManifest });
+        return applyCampaignAssetOverrides({ state, art, gmSprites: {}, gmAppearance: art?.gmAppearance ?? null, gm: campaign.frozen?.gm ?? null, assetsManifest }).art?.sceneBg ?? null;
+    } catch {
+        // A save without its picture still loads.
+        return null;
+    }
+}
+
+export async function listKamigeSaves(accountRoot, id) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    if (!isKamigeRun(root, id)) throw new StoreError(409, 'not_a_kamige', 'This game is not a kamige, so it has no save slots.');
+    const familyId = tellingOf(root, id);
+    const { liveId } = familyScope(readRegister(root), familyId);
+    const live = liveId ? openLive(root, liveId) : null;
+    const slots = publicSlots(root, familyId).map(({ saved, ...slot }) => {
+        const shown = { ...saved };
+        delete shown.place;
+        return { ...slot, saved: saved ? { ...shown, picture: pictureOf(root, liveId ?? id, slotDirOf(root, familyId, slot.slot)) } : null };
+    });
+    return {
+        slots,
+        liveId,
+        liveSeq: live?.state.seq ?? null,
+        // A finished story keeps no 'Before your last load'.
+        ended: !live || live.state.status !== 'active',
+        canSave: Boolean(live) && canSaveKamige(live.state, { busy: isCampaignBusy(root, liveId) }).ok,
+    };
+}
+
+export async function removeKamigeSave(accountRoot, id, slot) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    if (!isKamigeRun(root, id)) throw new StoreError(409, 'not_a_kamige', 'This game is not a kamige, so it has no save slots.');
+    await deleteSlot(root, tellingOf(root, id), slot);
+    return listKamigeSaves(accountRoot, id);
+}
+
+async function saveKamige(accountRoot, root, id, body) {
+    if (body.confirm !== true || !body.slot) throw new StoreError(400, 'confirm_required', 'Choose a slot, then save.');
+    return withLock(campaignLockKey(root, id), async () => {
+        const loaded = openLive(root, id, { write: true });
+        if (Number.isInteger(body.seq) && body.seq !== loaded.state.seq) {
+            throw new StoreError(409, 'stale_state', 'The story moved on before saving. Open the save list again.');
+        }
+        await saveToSlot(root, loaded, body.slot, { busy: isCampaignBusy(root, id), replace: body.replace === true, at: now() });
+        publish(root, id, { type: 'state', view: viewOf(root, id, openLive(root, id)) });
+        return { status: 201, body: await listKamigeSaves(accountRoot, id) };
+    });
 }
 
 export async function saveCampaignOnce(accountRoot, id, body = {}) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
+    if (isKamigeRun(root, id)) return saveKamige(accountRoot, root, id, body ?? {});
     if (body?.confirm !== true) {
         throw new StoreError(400, 'confirm_required', 'Confirm before spending your one-time save.');
     }
@@ -7998,16 +8138,31 @@ function confirmedField(body, name) {
 export async function loadCampaignFromSave(accountRoot, id, body = {}) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
-    if (body?.confirm !== true) {
-        throw new StoreError(400, 'confirm_required', 'Confirm before loading from your one-time save.');
+    const kamige = isKamigeRun(root, id);
+    if (body?.confirm !== true || (kamige && !body.slot)) {
+        throw new StoreError(400, 'confirm_required', kamige ? 'Choose a save, then load it.' : 'Confirm before loading from your one-time save.');
     }
     const parkId = body.park ?? body.parkId ?? null;
-    const liveId = familyScope(readRegister(root), resolveFamilyId(root, id)).liveId;
+    const familyId = kamige ? tellingOf(root, id) : resolveFamilyId(root, id);
+    const liveId = familyScope(readRegister(root), familyId).liveId;
     const held = [id, liveId, parkId].filter(isCampaignId);
     let result;
     try {
         result = await withCampaignLocks(root, held, () => {
             assertNotFenced(root, held);
+            if (kamige) {
+                return loadFromSlot(root, {
+                    campaignId: id,
+                    slot: body.slot,
+                    expectedCurrentId: confirmedField(body, 'currentId') ?? null,
+                    expectedCurrentSeq: confirmedField(body, 'currentSeq') ?? null,
+                    requestId: body.requestId ?? null,
+                    parkId,
+                    heldIds: held,
+                    isJobActive: cid => isCampaignBusy(root, cid),
+                    at: now(),
+                });
+            }
             return loadFromOneTimeSave(root, {
                 campaignId: id,
                 expectedRevision: body.revision ?? null,
@@ -8022,11 +8177,14 @@ export async function loadCampaignFromSave(accountRoot, id, body = {}) {
         });
     } catch (error) {
         // A load cut short after its folder moved finishes on the next recovery.
-        if (fs.existsSync(loadIntentPath(root, resolveFamilyId(root, id)))) resetRecoveryMemo(root);
+        if (fs.existsSync(kamige ? kamigeLoadDir(root, familyId) : loadIntentPath(root, familyId))) resetRecoveryMemo(root);
         throw error;
     }
     if (result.predecessorId) {
-        publishTerminal(root, result.predecessorId, { type: 'sealed', id: result.predecessorId });
+        // A kamige's run without an ending is gone, not sealed.
+        const type = kamige && !fs.existsSync(archiveDir(root, result.predecessorId)) ? 'removed' : 'sealed';
+        if (type === 'removed') void artQueue.cancelCampaignJobs(root, result.predecessorId, { waitMs: 500 });
+        publishTerminal(root, result.predecessorId, { type, id: result.predecessorId });
     }
     const loaded = openLive(root, result.id);
     const view = viewOf(root, result.id, loaded);

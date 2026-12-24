@@ -1,0 +1,122 @@
+// Saving, loading and ending a kamige through the real server (milestone V7).
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
+import { endedTellings, readReading } from '../src/boxes-and-kitties/store/reading.js';
+import { readFamilyDraws } from '../src/boxes-and-kitties/store/saves.js';
+import { campaignDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { campaignSeed } from '../src/boxes-and-kitties/store/secret.js';
+import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
+import { begin, next, ok, settledState } from './boxes-and-kitties-kamige-server.js';
+
+const STORY = bundledKamige().entries['kneading-you'];
+let asked = 0;
+const requestId = () => `request-${++asked}`;
+const press = async (server, id, state, card) => {
+    await ok(server, 'POST', `/campaigns/${id}/choose`, { seq: state.seq, choiceId: card.id });
+    return settledState(server, id);
+};
+const save = (server, id, state, slot, more = {}) => call(server, 'POST', `/campaigns/${id}/save`, { seq: state.seq, slot, requestId: requestId(), confirm: true, ...more });
+const load = async (server, id, slot) => (await ok(server, 'POST', `/campaigns/${id}/load`, { slot, requestId: requestId(), confirm: true })).id;
+const giveUp = async (server, id) => {
+    const { seq } = await settledState(server, id);
+    await ok(server, 'POST', `/campaigns/${id}/forfeit`, { seq, confirm: 'forfeit' });
+    for (let tries = 0; tries < 100; tries++) {
+        if ((await call(server, 'GET', `/archive/${id}`)).status === 200) return;
+        await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    throw new Error('never sealed');
+};
+
+describe('Saving and loading a kamige through the server', () => {
+    it('keeps a roll through every load, and rolls afresh in a new telling', async t => {
+        const server = await startServer(t);
+        const root = featureRoot(server.accountRoot);
+        let id = await begin(server, STORY);
+        const family = id;
+        let state = await settledState(server, id);
+        const rolled = () => state.choices.offered.find(card => card.skill && !card.decision && Number.isInteger(card.target));
+        for (let steps = 0; !rolled(); steps++) {
+            assert.ok(steps < 200, 'a rolled action is offered');
+            state = state.phase === 'awaiting-advance'
+                ? await ok(server, 'POST', `/campaigns/${id}/advance`, { seq: state.seq, advanceId: 'hardy', rest: 0 }).then(() => settledState(server, id))
+                : await press(server, id, state, next(state));
+        }
+        const card = rolled();
+        assert.equal((await save(server, id, state, '1')).status, 201);
+        assert.equal((await save(server, id, state, '1')).data.code ?? 'slot_taken', 'slot_taken');
+        const rolls = new Set();
+        for (let n = 0; n < 4; n++) {
+            state = await settledState(server, id);
+            const again = state.choices.offered.find(entry => entry.text === card.text);
+            assert.ok(again, 'the same card is offered');
+            state = await press(server, id, state, again);
+            rolls.add(state.turns.at(-1).ruling?.roll ?? state.turns.at(-1).roll);
+            id = await load(server, id, '1');
+        }
+        assert.equal(rolls.size, 1);
+        assert.ok(Number.isInteger([...rolls][0]));
+        assert.ok(Object.keys(readFamilyDraws(root, family)).length > 0);
+
+        await giveUp(server, id);
+        const seed = campaignSeed(campaignDir(root, id).replace('campaigns', 'archive'));
+        const fresh = await ok(server, 'POST', `/archive/${id}/restart`, { from: 'beginning', requestId: requestId(), confirm: true });
+        const { data: list } = await call(server, 'GET', `/campaigns/${fresh.id}/saves`);
+        assert.equal(list.slots.filter(entry => entry.saved && !entry.auto).length, 0, 'saves of its own');
+        assert.equal(Object.keys(readFamilyDraws(root, fresh.id) ?? {}).length, 0);
+        assert.notDeepEqual(campaignSeed(campaignDir(root, fresh.id)), seed);
+    });
+
+    it('counts every telling that ends once, and only those', async t => {
+        const server = await startServer(t);
+        const root = featureRoot(server.accountRoot);
+        const key = STORY.scenario.id;
+        const first = await begin(server, STORY);
+        let state = await settledState(server, first);
+        assert.equal((await save(server, first, state, '1')).status, 201);
+        state = await press(server, first, state, next(state));
+        const second = await load(server, first, '1');
+        assert.deepEqual(endedTellings(root, key), [], 'a run a load set aside is not an ending');
+        assert.equal((await call(server, 'GET', `/archive/${first}`)).status !== 200, true);
+
+        await giveUp(server, second);
+        assert.deepEqual(endedTellings(root, key), [first], 'giving up counts');
+        let saves = await ok(server, 'GET', `/campaigns/${second}/saves`);
+        assert.equal(saves.ended, true);
+        const third = await load(server, second, '1');
+        saves = await ok(server, 'GET', `/campaigns/${third}/saves`);
+        const { art } = await ok(server, 'GET', `/campaigns/${third}`);
+        assert.equal(saves.slots.find(entry => entry.slot === '1').saved.picture, art?.sceneBg ?? null, 'a save shows the stage it was made on');
+        assert.equal((await call(server, 'GET', `/archive/${second}`)).status, 200, 'the ending is kept');
+        await giveUp(server, third);
+        assert.deepEqual(endedTellings(root, key), [first], 'ending again after a load is the same telling');
+
+        const other = await begin(server, STORY);
+        assert.deepEqual(endedTellings(root, key), [first], 'an unfinished telling does not count');
+        await giveUp(server, other);
+        assert.deepEqual(endedTellings(root, key).sort(), [first, other].sort());
+        const { title } = (await ok(server, 'GET', `/archive/${other}`)).chronicle;
+        await ok(server, 'POST', `/archive/${other}/remove`, { confirm: title });
+        assert.deepEqual(endedTellings(root, key), [first], 'a deleted one does not count');
+        assert.ok(Object.keys(readReading(root, key)).length > 0, 'what was read stays');
+    });
+
+    it('says what to do when a request names no slot, and removes a save', async t => {
+        const server = await startServer(t);
+        const id = await begin(server, STORY);
+        const state = await settledState(server, id);
+        const none = await call(server, 'POST', `/campaigns/${id}/save`, { seq: state.seq, requestId: requestId(), confirm: true });
+        assert.equal(none.status, 400);
+        assert.match(JSON.stringify(none.data), /Choose a slot, then save\./);
+        const unknown = await call(server, 'POST', `/campaigns/${id}/load`, { requestId: requestId(), confirm: true });
+        assert.match(JSON.stringify(unknown.data), /Choose a save, then load it\./);
+        assert.equal((await save(server, id, state, '20')).status, 201);
+        const view = await ok(server, 'GET', `/campaigns/${id}`);
+        assert.equal(view.save.slots, true);
+        assert.equal(view.save.canSave, true, 'saving again is allowed');
+        const list = await ok(server, 'DELETE', `/campaigns/${id}/saves/20`);
+        assert.equal(list.slots.find(entry => entry.slot === '20').saved, null);
+        assert.equal((await call(server, 'DELETE', `/campaigns/${id}/saves/21`)).status, 400);
+    });
+});

@@ -72,7 +72,7 @@ export function resolveFamilyId(root, campaignId) {
     return campaignId;
 }
 
-function findLiveFamilyRun(root, familyId) {
+export function findLiveFamilyRun(root, familyId) {
     for (const id of listLiveCampaignIds(root)) {
         try {
             const loaded = loadCampaign(root, id);
@@ -207,7 +207,8 @@ export function buildContinuation(staging, { id, slotDir, manifest, digest, fami
     initialState.continuedTo = null;
     initialState.assets = rebaseAssetSlots(initialState.assets, id);
     // Levelling carries on (plan 9.9): the level and the sheet stay, the marks start again.
-    if (initialState.levels) {
+    // A kamige comes back exactly as it was saved.
+    if (initialState.levels && !initialState.kamige) {
         initialState.levels.marks = 0;
         initialState.levels.reasons = [];
         refreshLevelCap(initialState);
@@ -467,7 +468,7 @@ export async function activateParkedCampaign(root, {
     });
 }
 
-function familyRunDirs(root, runIds) {
+export function familyRunDirs(root, runIds) {
     const out = [];
     for (const id of new Set(runIds)) {
         if (!isCampaignId(id)) continue;

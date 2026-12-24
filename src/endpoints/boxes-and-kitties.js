@@ -55,6 +55,7 @@ import { ID_PATTERN } from '../boxes-and-kitties/store/paths.js';
 import { ROOM_LIMITS, isRoomStyle } from '../boxes-and-kitties/modules/chatroom.js';
 import { isRoomCard } from '../boxes-and-kitties/store/chatroom.js';
 import { isStyleId } from '../boxes-and-kitties/store/chatroom-styles.js';
+import { isSlot } from '../boxes-and-kitties/store/save-slots.js';
 
 export const router = express.Router();
 
@@ -608,6 +609,7 @@ export const SCHEMAS = Object.freeze({
         requestId: { required: true, check: isString(120), code: 'bad_request_id' },
         puzzleId: { required: true, check: isString(48), code: 'no_lead' },
     }),
+    skip: closed({ seq: SEQ }),
     present: closed({
         seq: SEQ,
         requestId: { required: true, check: isString(120), code: 'bad_request_id' },
@@ -800,8 +802,11 @@ export const SCHEMAS = Object.freeze({
         revision: { check: isSeq, code: 'bad_revision' },
         requestId: { required: true, check: isString(120), code: 'bad_request_id' },
         confirm: { required: true, check: value => value === true, code: 'confirm_required' },
+        slot: { check: isSlot, code: 'slot_unknown' },
+        replace: { check: value => typeof value === 'boolean', code: 'bad_request' },
     }),
     load: closed({
+        slot: { check: isSlot, code: 'slot_unknown' },
         revision: { check: isSeq, code: 'bad_revision' },
         currentId: { check: value => value === null || isString(40)(value), code: 'bad_id' },
         currentSeq: { check: value => value === null || isSeq(value), code: 'bad_seq' },
@@ -1900,6 +1905,7 @@ router.post('/campaigns/:id/adventure', playRoute(SCHEMAS.adventure, bk.enableAd
 router.post('/campaigns/:id/item', playRoute(SCHEMAS.item, bk.useItem));
 router.post('/campaigns/:id/hint', playRoute(SCHEMAS.hint, bk.buyHint));
 router.post('/campaigns/:id/present', playRoute(SCHEMAS.present, bk.presentEvidence));
+router.post('/campaigns/:id/skip', playRoute(SCHEMAS.skip, bk.skipScene));
 router.post('/campaigns/:id/trading', playRoute(SCHEMAS.adventure, bk.enableTrade));
 router.post('/campaigns/:id/trade', playRoute(SCHEMAS.trade, bk.tradeItem));
 router.post('/campaigns/:id/power-upgrade', playRoute(SCHEMAS.powerUpgrade, bk.upgradePower));
@@ -2121,6 +2127,15 @@ router.get('/campaigns/:id/save', route(QUERIES.none, async (request, response) 
     response.json(await bk.getCampaignSave(accountRoot(request), request.params.id));
 }));
 
+// A kamige's twenty slots and its automatic saves.
+router.get('/campaigns/:id/saves', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listKamigeSaves(accountRoot(request), request.params.id));
+}));
+router.delete('/campaigns/:id/saves/:slot', route(QUERIES.none, async (request, response) => {
+    if (!isSlot(request.params.slot)) throw new RequestError(400, 'slot_unknown', 'That save slot does not exist. Open the save list again.');
+    response.json(await bk.removeKamigeSave(accountRoot(request), request.params.id, request.params.slot));
+}));
+
 router.post('/campaigns/:id/save', playRoute(SCHEMAS.save, bk.saveCampaignOnce));
 router.post('/campaigns/:id/load', playRoute(SCHEMAS.load, bk.loadCampaignFromSave));
 router.post('/campaigns/:id/activate', playRoute(SCHEMAS.activate, bk.activateCampaign));
@@ -2335,6 +2350,7 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /campaigns/:id/item',
     'POST /campaigns/:id/hint',
     'POST /campaigns/:id/present',
+    'POST /campaigns/:id/skip',
     'POST /campaigns/:id/say-check',
     'POST /campaigns/:id/reroll',
     'POST /campaigns/:id/advance',
@@ -2375,6 +2391,8 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /archive/:id/export',
     'POST /archive/:id/remove',
     'POST /archive/:id/restart',
+    'GET /campaigns/:id/saves',
+    'DELETE /campaigns/:id/saves/:slot',
     'GET /campaigns/:id/save',
     'POST /campaigns/:id/save',
     'POST /campaigns/:id/load',
