@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import express from 'express';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -162,6 +163,7 @@ async function prepared(t, { owner = 'litterbox-stories', enabled = true } = {})
 
         if (withMemories) {
             await mutateState(directories, standaloneLocator(id), state => {
+                state.enabled = true;
                 state.records.push({
                     id: 'mem-1',
                     kind: 'event',
@@ -544,14 +546,15 @@ test('errors in sidecar or memory restore steps keep the Litterbox item and a se
     const sidecarFail = await p.createRichStory({ title: 'Sidecar Fault Story' });
     const sidecarDel = await p.post('story-studio/manuscripts/delete', { id: sidecarFail.id });
     const sidecarItemId = sidecarDel.json.litterbox.id;
-    const origRename = fs.renameSync;
+    const origOpen = fs.openSync;
     let trippedSidecar = false;
-    const mockSidecar = t.mock.method(fs, 'renameSync', (src, dest, ...rest) => {
-        if (!trippedSidecar && String(dest).endsWith('.story-studio.json')) {
+    const mockSidecar = t.mock.method(fs, 'openSync', (target, ...rest) => {
+        const text = String(target);
+        if (!trippedSidecar && !text.includes(`${path.sep}litterbox${path.sep}`) && text.includes('.story-studio.json')) {
             trippedSidecar = true;
             throw Object.assign(new Error('Simulated sidecar write error'), { code: 'EIO' });
         }
-        return origRename.call(fs, src, dest, ...rest);
+        return origOpen.call(fs, target, ...rest);
     });
     const failed1 = await p.post('litterbox/restore', { id: sidecarItemId });
     mockSidecar.mock.restore();
@@ -572,12 +575,13 @@ test('errors in sidecar or memory restore steps keep the Litterbox item and a se
     const memDel = await p.post('story-studio/manuscripts/delete', { id: memFail.id });
     const memItemId = memDel.json.litterbox.id;
     let trippedMem = false;
-    const mockMem = t.mock.method(fs, 'renameSync', (src, dest, ...rest) => {
-        if (!trippedMem && String(dest).endsWith(STANDALONE_ARCHIVE)) {
+    const mockMem = t.mock.method(fs, 'openSync', (target, ...rest) => {
+        const text = String(target);
+        if (!trippedMem && !text.includes(`${path.sep}litterbox${path.sep}`) && text.includes(STANDALONE_ARCHIVE)) {
             trippedMem = true;
             throw Object.assign(new Error('Simulated memory write error'), { code: 'EIO' });
         }
-        return origRename.call(fs, src, dest, ...rest);
+        return origOpen.call(fs, target, ...rest);
     });
     const failed2 = await p.post('litterbox/restore', { id: memItemId });
     mockMem.mock.restore();
@@ -860,4 +864,486 @@ test('account backup, full import and selective import keep working with a delet
     assert.equal(readOperation(selDst.base, 'sel-import-story').state, 'completed');
     assert.deepEqual(listManuscripts(selDst.directories).map(s => s.title), ['Live Story']);
     assert.deepEqual(await selDst.items(), []);
+});
+
+test('review 1: damaged sidecar or memory file does not block story restore (same id and fresh id)', async t => {
+    const p = await prepared(t);
+
+    const corruptPayload = (itemId, relPath) => {
+        const target = path.join(p.directories.root, 'litterbox', 'items', itemId, 'payload', relPath);
+        fs.writeFileSync(target, 'corrupted-side-file-bytes');
+    };
+    const occupy = id => {
+        const dir = manuscriptDirectory(p.directories, id);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, MANUSCRIPT_STORY_FILE), [
+            JSON.stringify({ chat_metadata: {}, user_name: 'Writer', character_name: 'Story', create_date: '2026-01-01', manuscript: { id, title: `Occupant ${id}`, revision: 'rev-occ' } }),
+            JSON.stringify({ is_user: false, is_system: false, name: 'Story', mes: 'Occupant.' }),
+        ].join('\n') + '\n');
+        fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ title: `Occupant ${id}`, created: 1, updated: 1, words: 1, passages: 1 }));
+    };
+
+    // 1a. Same id, damaged sidecar: story still restores and reports file-damaged for story-sidecar.
+    await t.test('same id with damaged sidecar', async () => {
+        const story = await p.createRichStory({ title: 'Damaged Sidecar Same' });
+        const del = await p.post('story-studio/manuscripts/delete', { id: story.id });
+        const item = readItem(p.directories, del.json.litterbox.id);
+        const sidecarEntry = item.manifest.files.find(f => f.role === 'story-sidecar');
+        corruptPayload(item.id, sidecarEntry.path);
+        const res = await p.post('litterbox/restore', { id: item.id });
+        assert.equal(res.status, 200);
+        assert.equal(res.json.recordId, story.id);
+        assert.equal(readManuscript(p.directories, story.id).title, 'Damaged Sidecar Same');
+        assert.ok(res.json.report.some(r => r.code === 'file-damaged' && r.role === 'story-sidecar'));
+        assert.equal(standaloneHasMemories(p.directories, story.id), true);
+        await p.post('story-studio/manuscripts/delete', { id: story.id, disposal: 'for-good' });
+    });
+
+    // 1b. Same id, damaged memory archive WITH intact guard: guard rescues memories into working archive.
+    await t.test('same id with damaged archive and intact guard rescues memories', async () => {
+        const story = await p.createRichStory({ title: 'Guard Rescue Same' });
+        const del = await p.post('story-studio/manuscripts/delete', { id: story.id });
+        const item = readItem(p.directories, del.json.litterbox.id);
+        const archiveEntry = item.manifest.files.find(f => f.role === 'memory-archive');
+        corruptPayload(item.id, archiveEntry.path);
+        const res = await p.post('litterbox/restore', { id: item.id });
+        assert.equal(res.status, 200);
+        assert.equal(res.json.recordId, story.id);
+        const restoredState = readState(p.directories, standaloneLocator(story.id));
+        assert.equal(restoredState.enabled, true, 'intact guard rescues Mewmory into a working state');
+        assert.ok(res.json.report.some(r => r.code === 'file-damaged' && r.role === 'memory'), 'damaged archive is never skipped silently');
+        await p.post('story-studio/manuscripts/delete', { id: story.id, disposal: 'for-good' });
+    });
+
+    // 1c. Same id, damaged memory archive AND damaged guard: story restores and reports file-damaged (never silent).
+    await t.test('same id with both memory files damaged reports file-damaged', async () => {
+        const story = await p.createRichStory({ title: 'Both Memories Damaged Same' });
+        const del = await p.post('story-studio/manuscripts/delete', { id: story.id });
+        const item = readItem(p.directories, del.json.litterbox.id);
+        for (const f of item.manifest.files.filter(f => f.role === 'memory-archive' || f.role === 'memory-guard')) {
+            corruptPayload(item.id, f.path);
+        }
+        const res = await p.post('litterbox/restore', { id: item.id });
+        assert.equal(res.status, 200);
+        assert.equal(res.json.recordId, story.id);
+        assert.ok(res.json.report.some(r => r.code === 'file-damaged' && r.role === 'memory'));
+        await p.post('story-studio/manuscripts/delete', { id: story.id, disposal: 'for-good' });
+    });
+
+    // 1d. Fresh id, damaged sidecar AND damaged archive WITH intact guard: story restores under fresh id, sidecar reported, guard rescues memories.
+    await t.test('fresh id with damaged sidecar and archive rescued by intact guard', async () => {
+        const story = await p.createRichStory({ title: 'Guard Rescue Fresh' });
+        const del = await p.post('story-studio/manuscripts/delete', { id: story.id });
+        const item = readItem(p.directories, del.json.litterbox.id);
+        corruptPayload(item.id, item.manifest.files.find(f => f.role === 'story-sidecar').path);
+        corruptPayload(item.id, item.manifest.files.find(f => f.role === 'memory-archive').path);
+        occupy(story.id);
+        const res = await p.post('litterbox/restore', { id: item.id });
+        assert.equal(res.status, 200);
+        assert.notEqual(res.json.recordId, story.id);
+        assert.ok(res.json.report.some(r => r.code === 'file-damaged' && r.role === 'story-sidecar'));
+        assert.ok(res.json.report.some(r => r.code === 'file-damaged' && r.role === 'memory'));
+        const restoredState = readState(p.directories, standaloneLocator(res.json.recordId));
+        assert.equal(restoredState.enabled, true);
+        assert.equal(restoredState.locator.chat, res.json.recordId);
+        await p.post('story-studio/manuscripts/delete', { id: res.json.recordId, disposal: 'for-good' });
+        await p.post('story-studio/manuscripts/delete', { id: story.id, disposal: 'for-good' });
+    });
+
+    // 1e. Fresh id, damaged memory archive AND damaged guard: story restores under fresh id and reports file-damaged.
+    await t.test('fresh id with both memory files damaged reports file-damaged', async () => {
+        const story = await p.createRichStory({ title: 'Both Memories Damaged Fresh' });
+        const del = await p.post('story-studio/manuscripts/delete', { id: story.id });
+        const item = readItem(p.directories, del.json.litterbox.id);
+        for (const f of item.manifest.files.filter(f => f.role === 'memory-archive' || f.role === 'memory-guard')) {
+            corruptPayload(item.id, f.path);
+        }
+        occupy(story.id);
+        const res = await p.post('litterbox/restore', { id: item.id });
+        assert.equal(res.status, 200);
+        assert.notEqual(res.json.recordId, story.id);
+        assert.ok(res.json.report.some(r => r.code === 'file-damaged' && r.role === 'memory'));
+        await p.post('story-studio/manuscripts/delete', { id: res.json.recordId, disposal: 'for-good' });
+        await p.post('story-studio/manuscripts/delete', { id: story.id, disposal: 'for-good' });
+    });
+});
+
+test('review 2: unreadable manuscript.jsonl, meta.json or sidecar falls back to previous file and restores without JSON.parse error', async t => {
+    const p = await prepared(t);
+    fs.writeFileSync(path.join(p.directories.worlds, 'Harbour Lore.json'), JSON.stringify({ entries: {} }));
+    const story = await p.createRichStory({ title: 'Recovered From Previous', lorebook: 'Harbour Lore', withMemories: false });
+    const folder = manuscriptDirectory(p.directories, story.id);
+    const sidecarPath = storyStudioSidecarPath(p.directories, { scope: 'standalone', chatId: story.id });
+
+    // Save a second time so manuscript.previous.jsonl carries the full valid header + lorebook.
+    const validPrevious = fs.readFileSync(path.join(folder, MANUSCRIPT_STORY_FILE), 'utf8');
+    fs.writeFileSync(path.join(folder, MANUSCRIPT_PREVIOUS_FILE), validPrevious);
+    // Corrupt manuscript.jsonl, meta.json, and sidecar before deleting.
+    fs.writeFileSync(path.join(folder, MANUSCRIPT_STORY_FILE), '{not-valid-json\n');
+    fs.writeFileSync(path.join(folder, 'meta.json'), '{broken-meta');
+    fs.writeFileSync(sidecarPath, '{broken-sidecar');
+
+    const del = await p.post('story-studio/manuscripts/delete', { id: story.id });
+    assert.equal(del.status, 200);
+    const item = readItem(p.directories, del.json.litterbox.id);
+    assert.equal(item.manifest.label, 'Recovered From Previous', 'label falls back to manuscript.previous.jsonl');
+    assert.equal(item.manifest.linked?.storyLorebook?.current, 'Harbour Lore', 'lorebook link falls back to manuscript.previous.jsonl');
+
+    // Force BOTH id clash and title clash so restore must rewrite jsonl, meta.json, and sidecar.
+    const blocker = await p.createRichStory({ title: 'Recovered From Previous', withMemories: false });
+    const occDir = manuscriptDirectory(p.directories, story.id);
+    fs.mkdirSync(occDir, { recursive: true });
+    fs.writeFileSync(path.join(occDir, MANUSCRIPT_STORY_FILE), [
+        JSON.stringify({ chat_metadata: {}, user_name: 'Writer', character_name: 'Story', create_date: '2026-01-01', manuscript: { id: story.id, title: 'ID Blocker', revision: 'rev-occ' } }),
+        JSON.stringify({ is_user: false, is_system: false, name: 'Story', mes: 'Occ.' }),
+    ].join('\n') + '\n');
+    fs.writeFileSync(path.join(occDir, 'meta.json'), JSON.stringify({ title: 'ID Blocker', created: 1, updated: 1, words: 1, passages: 1 }));
+
+    const res = await p.post('litterbox/restore', { id: item.id });
+    assert.equal(res.status, 200);
+    assert.notEqual(res.json.recordId, story.id);
+    assert.equal(res.json.name, 'Recovered From Previous (restored)');
+    const restoredFolder = manuscriptDirectory(p.directories, res.json.recordId);
+    assert.equal(fs.readFileSync(path.join(restoredFolder, MANUSCRIPT_STORY_FILE), 'utf8'), '{not-valid-json\n');
+    assert.equal(fs.readFileSync(path.join(restoredFolder, 'meta.json'), 'utf8'), '{broken-meta');
+    assert.equal(fs.readFileSync(storyStudioSidecarPath(p.directories, { scope: 'standalone', chatId: res.json.recordId }), 'utf8'), '{broken-sidecar');
+    const prevHeader = JSON.parse(fs.readFileSync(path.join(restoredFolder, MANUSCRIPT_PREVIOUS_FILE), 'utf8').split('\n')[0]);
+    assert.equal(prevHeader.manuscript.id, res.json.recordId);
+    assert.equal(prevHeader.manuscript.title, 'Recovered From Previous (restored)');
+    assert.equal(prevHeader.chat_metadata.world_info, 'Harbour Lore');
+    assert.ok(blocker.id);
+});
+
+test('review 3: error after rename (lorebook note or fsync failure) cleans up so next restore makes one story and one lorebook', async t => {
+    const p = await prepared(t);
+
+    // 3a. Lorebook still in Litterbox: fail once when writing the lorebook's manifest note after story folder rename.
+    await t.test('lorebook note failure after rename cleans up folder so next restore makes one story', async () => {
+        const bookName = 'Note Failure Book';
+        fs.writeFileSync(path.join(p.directories.worlds, `${bookName}.json`), JSON.stringify({ entries: {} }));
+        const story = await p.createRichStory({ title: 'Note Failure Story', lorebook: bookName, withMemories: false });
+        const bookDel = await p.post('worldinfo/delete', { name: bookName });
+        assert.equal(bookDel.status, 200);
+        const bookItemId = bookDel.json.litterbox.id;
+        await p.post('litterbox/annotate', { id: bookItemId, linked: { lorebookLinks: { stories: [{ id: story.id, title: story.title }] } } });
+        await p.post('story-studio/manuscripts/lorebook', { id: story.id, from: bookName, to: '' });
+
+        const storyDel = await p.post('story-studio/manuscripts/delete', { id: story.id });
+        assert.equal(storyDel.status, 200);
+        const storyItemId = storyDel.json.litterbox.id;
+
+        const bookManifestPath = path.join(p.directories.root, 'litterbox', 'items', bookItemId, 'manifest.json');
+        const realRename = fs.renameSync;
+        let failedOnce = false;
+        const mockRename = t.mock.method(fs, 'renameSync', (from, to) => {
+            if (!failedOnce && path.resolve(String(to)) === path.resolve(bookManifestPath)) {
+                failedOnce = true;
+                throw Object.assign(new Error('Simulated lorebook note write failure'), { code: 'EIO' });
+            }
+            return realRename.call(fs, from, to);
+        });
+        const firstTry = await p.post('litterbox/restore', { id: storyItemId });
+        mockRename.mock.restore();
+        assert.equal(failedOnce, true);
+        assert.notEqual(firstTry.status, 200);
+        assert.equal(listManuscripts(p.directories).length, 0, 'failed attempt must not leave story folder behind');
+
+        const secondTry = await p.post('litterbox/restore', { id: storyItemId });
+        assert.equal(secondTry.status, 200);
+        assert.equal(secondTry.json.recordId, story.id);
+        assert.equal(listManuscripts(p.directories).length, 1, 'exactly one story after retry');
+        const bookAfter = readItem(p.directories, bookItemId);
+        assert.deepEqual(bookAfter.manifest.linked.lorebookLinks.stories, [{ id: story.id, title: 'Note Failure Story' }]);
+        await p.post('story-studio/manuscripts/delete', { id: story.id, disposal: 'for-good' });
+        await p.post('litterbox/delete', { id: bookItemId });
+    });
+
+    // 3b. Fresh id + own lorebook: fsyncDirectorySync throws once right after rename -> cleans up BOTH folder AND copied own lorebook.
+    await t.test('fsync error after rename cleans up folder and copied own lorebook', async () => {
+        const story = await p.createRichStory({ title: 'Fsync Failure Own Book', withMemories: false });
+        const ownBook = `Chat Book ${story.id}`;
+        fs.writeFileSync(path.join(p.directories.worlds, `${ownBook}.json`), JSON.stringify({ entries: { '0': { uid: 0, key: ['k'], content: 'v' } } }));
+        await p.post('story-studio/manuscripts/lorebook', { id: story.id, from: '', to: ownBook });
+        const del = await p.post('story-studio/manuscripts/delete', { id: story.id });
+        const itemId = del.json.litterbox.id;
+
+        const occDir = manuscriptDirectory(p.directories, story.id);
+        fs.mkdirSync(occDir, { recursive: true });
+        fs.writeFileSync(path.join(occDir, MANUSCRIPT_STORY_FILE), [
+            JSON.stringify({ chat_metadata: {}, user_name: 'Writer', character_name: 'Story', create_date: '2026-01-01', manuscript: { id: story.id, title: 'Occupant', revision: 'rev-o' } }),
+            JSON.stringify({ is_user: false, is_system: false, name: 'Story', mes: 'Occ.' }),
+        ].join('\n') + '\n');
+        fs.writeFileSync(path.join(occDir, 'meta.json'), JSON.stringify({ title: 'Occupant', created: 1, updated: 1, words: 1, passages: 1 }));
+
+        const manuscriptsDir = path.resolve(p.directories.root, 'story-studio', 'manuscripts');
+        const worldsBefore = fs.readdirSync(p.directories.worlds).sort();
+        const realOpen = fs.openSync;
+        let failedFsync = false;
+        const mockOpen = t.mock.method(fs, 'openSync', (target, ...args) => {
+            if (!failedFsync && path.resolve(String(target)) === manuscriptsDir && listManuscripts(p.directories).length > 1) {
+                failedFsync = true;
+                throw Object.assign(new Error('Simulated fsync failure after rename'), { code: 'EIO' });
+            }
+            return realOpen.call(fs, target, ...args);
+        });
+        const firstTry = await p.post('litterbox/restore', { id: itemId });
+        mockOpen.mock.restore();
+        assert.equal(failedFsync, true);
+        assert.notEqual(firstTry.status, 200);
+        assert.equal(listManuscripts(p.directories).length, 1, 'only occupant remains after failed rename post-step');
+        assert.deepEqual(fs.readdirSync(p.directories.worlds).sort(), worldsBefore, 'copied own lorebook cleaned up on post-rename error');
+
+        const secondTry = await p.post('litterbox/restore', { id: itemId });
+        assert.equal(secondTry.status, 200);
+        assert.equal(listManuscripts(p.directories).length, 2, 'occupant plus exactly one restored story');
+        const extraBooks = fs.readdirSync(p.directories.worlds).filter(name => !worldsBefore.includes(name));
+        assert.deepEqual(extraBooks, [`Chat Book ${secondTry.json.recordId}.json`], 'exactly one copied own lorebook');
+    });
+});
+
+test('review 4: copied own lorebook never leaks on crash before save, title clash, or error after reuse', async t => {
+    const p = await prepared(t);
+    const { beginRestoreLocked, readItem: readLBItem, releaseItem } = await import('../src/litterbox/store.js');
+    const { withRoleplayAccount } = await import('../src/roleplay-store.js');
+
+    const occupy = (id, title = 'Occupant') => {
+        const dir = manuscriptDirectory(p.directories, id);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, MANUSCRIPT_STORY_FILE), [
+            JSON.stringify({ chat_metadata: {}, user_name: 'Writer', character_name: 'Story', create_date: '2026-01-01', manuscript: { id, title, revision: 'rev-occ' } }),
+            JSON.stringify({ is_user: false, is_system: false, name: 'Story', mes: 'Occ.' }),
+        ].join('\n') + '\n');
+        fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ title, created: 1, updated: 1, words: 1, passages: 1 }));
+    };
+    const planOnServer = itemId => withRoleplayAccount(p.base, null, lease => {
+        const item = readLBItem(p.directories, itemId);
+        try {
+            const plan = LITTERBOX_KIND_HOOKS.story.planRestoreLocked(lease, item, {});
+            beginRestoreLocked(lease, itemId, plan.steps, plan);
+            return plan;
+        } finally { releaseItem(item); }
+    });
+    const stepOnServer = (itemId, n) => withRoleplayAccount(p.base, null, lease => {
+        const item = readLBItem(p.directories, itemId);
+        try {
+            return LITTERBOX_KIND_HOOKS.story.runRestoreStepLocked(lease, item, item.manifest.restore.steps[n - 1]);
+        } finally { releaseItem(item); }
+    });
+
+    // 4a. Crash between copyStoryLorebook and saveRestorePlanLocked: existing identical Chat Book <recordId>.json is reused, not duplicated.
+    await t.test('reuses identical own lorebook left by crash before saveRestorePlanLocked', async () => {
+        const story = await p.createRichStory({ title: 'Pre-Save Crash Book', withMemories: false });
+        const ownBook = `Chat Book ${story.id}`;
+        const bookContent = JSON.stringify({ entries: { '0': { uid: 0, key: ['anchor'], content: 'Unique own book.' } } });
+        fs.writeFileSync(path.join(p.directories.worlds, `${ownBook}.json`), bookContent);
+        await p.post('story-studio/manuscripts/lorebook', { id: story.id, from: '', to: ownBook });
+        const del = await p.post('story-studio/manuscripts/delete', { id: story.id });
+        const itemId = del.json.litterbox.id;
+        occupy(story.id);
+
+        const plan = planOnServer(itemId);
+        const expectedCopy = `Chat Book ${plan.recordId}.json`;
+        // Simulate copyStoryLorebook having completed right before a crash prior to saveRestorePlanLocked.
+        fs.writeFileSync(path.join(p.directories.worlds, expectedCopy), bookContent);
+        const worldsBefore = fs.readdirSync(p.directories.worlds).sort();
+
+        recoverLitterbox({ owner: p.owner, directories: p.directories });
+        assert.deepEqual(await p.items(), []);
+        assert.deepEqual(fs.readdirSync(p.directories.worlds).sort(), worldsBefore, 'no second Chat Book <id> 2.json created');
+        assert.equal(readManuscript(p.directories, plan.recordId).chat[0].chat_metadata.world_info, `Chat Book ${plan.recordId}`);
+        await p.post('story-studio/manuscripts/delete', { id: plan.recordId, disposal: 'for-good' });
+        await p.post('story-studio/manuscripts/delete', { id: story.id, disposal: 'for-good' });
+        fs.rmSync(path.join(p.directories.worlds, expectedCopy), { force: true });
+        fs.rmSync(path.join(p.directories.worlds, `${ownBook}.json`), { force: true });
+    });
+
+    // 4b. Title clash after storyPlan already copied own lorebook: keeps and reuses that single copy, never orphans a second copy.
+    await t.test('title clash on repeat keeps copied own lorebook instead of making a second one', async () => {
+        const story = await p.createRichStory({ title: 'Title Clash Own Book', withMemories: false });
+        const ownBook = `Chat Book ${story.id}`;
+        const bookContent = JSON.stringify({ entries: { '0': { uid: 0, key: ['bell'], content: 'Bell tower.' } } });
+        fs.writeFileSync(path.join(p.directories.worlds, `${ownBook}.json`), bookContent);
+        await p.post('story-studio/manuscripts/lorebook', { id: story.id, from: '', to: ownBook });
+        const del = await p.post('story-studio/manuscripts/delete', { id: story.id });
+        const itemId = del.json.litterbox.id;
+        occupy(story.id, 'Occupant A');
+
+        const plan = planOnServer(itemId);
+        stepOnServer(itemId, 1);
+        // Simulate crash before rename took effect, while storyPlan (with copiedLorebook) was already saved, and another story took the title meanwhile.
+        fs.rmSync(manuscriptDirectory(p.directories, plan.recordId), { recursive: true, force: true });
+        const rival = await p.createRichStory({ title: 'Title Clash Own Book', withMemories: false });
+        const worldsBefore = fs.readdirSync(p.directories.worlds).sort();
+
+        recoverLitterbox({ owner: p.owner, directories: p.directories });
+        assert.deepEqual(await p.items(), []);
+        assert.deepEqual(fs.readdirSync(p.directories.worlds).sort(), worldsBefore, 'no second copied own lorebook after title clash');
+        const restored = readManuscript(p.directories, plan.recordId);
+        assert.equal(restored.title, 'Title Clash Own Book (restored)');
+        assert.equal(restored.chat[0].chat_metadata.world_info, `Chat Book ${plan.recordId}`);
+        await p.post('story-studio/manuscripts/delete', { id: plan.recordId, disposal: 'for-good' });
+        await p.post('story-studio/manuscripts/delete', { id: rival.id, disposal: 'for-good' });
+        await p.post('story-studio/manuscripts/delete', { id: story.id, disposal: 'for-good' });
+        fs.rmSync(path.join(p.directories.worlds, `Chat Book ${plan.recordId}.json`), { force: true });
+        fs.rmSync(path.join(p.directories.worlds, `${ownBook}.json`), { force: true });
+    });
+
+    // 4c. Error after reusing an earlier copied own lorebook cleans up that reused copy too.
+    await t.test('error after reusing an earlier copied own lorebook removes that copy', async () => {
+        const story = await p.createRichStory({ title: 'Reuse Error Own Book', withMemories: false });
+        const ownBook = `Chat Book ${story.id}`;
+        const bookContent = JSON.stringify({ entries: { '0': { uid: 0, key: ['oak'], content: 'Oak tree.' } } });
+        fs.writeFileSync(path.join(p.directories.worlds, `${ownBook}.json`), bookContent);
+        await p.post('story-studio/manuscripts/lorebook', { id: story.id, from: '', to: ownBook });
+        const del = await p.post('story-studio/manuscripts/delete', { id: story.id });
+        const itemId = del.json.litterbox.id;
+        occupy(story.id, 'Occupant B');
+
+        const plan = planOnServer(itemId);
+        stepOnServer(itemId, 1);
+        const copiedPath = path.join(p.directories.worlds, `Chat Book ${plan.recordId}.json`);
+        assert.equal(fs.existsSync(copiedPath), true);
+        // Remove the placed folder so step 1 reuses the saved copiedLorebook, then make folder rename fail.
+        fs.rmSync(manuscriptDirectory(p.directories, plan.recordId), { recursive: true, force: true });
+        const finalFolder = path.resolve(manuscriptDirectory(p.directories, plan.recordId));
+        const realRename = fs.renameSync;
+        const mockRename = t.mock.method(fs, 'renameSync', (from, to) => {
+            if (path.resolve(String(to)) === finalFolder) {
+                throw Object.assign(new Error('Simulated rename failure after reusing lorebook'), { code: 'EIO' });
+            }
+            return realRename.call(fs, from, to);
+        });
+        const failRes = await p.post('litterbox/restore', { id: itemId });
+        mockRename.mock.restore();
+        assert.notEqual(failRes.status, 200);
+        assert.equal(fs.existsSync(copiedPath), false, 'reused copied own lorebook must be cleaned up on error');
+    });
+});
+
+test('review 5: guard with no archive restored under a fresh id refiles into a working archive', async t => {
+    const p = await prepared(t);
+    const story = await p.createRichStory({ title: 'Guard Only Fresh' });
+    const folder = manuscriptDirectory(p.directories, story.id);
+    // Remove mewmory.json leaving only mewmory.recovery.json before deleting to Litterbox.
+    assert.equal(fs.existsSync(path.join(folder, STANDALONE_RECOVERY)), true);
+    fs.rmSync(path.join(folder, STANDALONE_ARCHIVE), { force: true });
+
+    const del = await p.post('story-studio/manuscripts/delete', { id: story.id });
+    assert.equal(del.status, 200);
+
+    // Occupy original id so restore chooses a fresh id.
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, MANUSCRIPT_STORY_FILE), [
+        JSON.stringify({ chat_metadata: {}, user_name: 'Writer', character_name: 'Story', create_date: '2026-01-01', manuscript: { id: story.id, title: 'Occupant', revision: 'rev-occ' } }),
+        JSON.stringify({ is_user: false, is_system: false, name: 'Story', mes: 'Occ.' }),
+    ].join('\n') + '\n');
+    fs.writeFileSync(path.join(folder, 'meta.json'), JSON.stringify({ title: 'Occupant', created: 1, updated: 1, words: 1, passages: 1 }));
+
+    const res = await p.post('litterbox/restore', { id: del.json.litterbox.id });
+    assert.equal(res.status, 200);
+    const newId = res.json.recordId;
+    assert.notEqual(newId, story.id);
+    const restoredFolder = manuscriptDirectory(p.directories, newId);
+    assert.equal(fs.existsSync(path.join(restoredFolder, STANDALONE_ARCHIVE)), true, 'working mewmory.json archive created');
+    assert.equal(fs.existsSync(path.join(restoredFolder, STANDALONE_RECOVERY)), true, 'mewmory.recovery.json guard created');
+    const state = readState(p.directories, standaloneLocator(newId));
+    assert.equal(state.enabled, true);
+    assert.equal(state.locator.chat, newId);
+    await mutateState(p.directories, standaloneLocator(newId), draft => {
+        draft.records.push({
+            id: 'after-guard-restore', kind: 'event', summary: 'Mewmory works after guard-only fresh-id restore.', importance: 7, keywords: ['guard'], createdAt: Date.now(), updatedAt: Date.now(),
+        });
+    });
+    assert.equal(readState(p.directories, standaloneLocator(newId)).records.length, 1);
+});
+
+test('review 6: freeStoryId avoids existing sidecars, roleplayError keeps code/status order, and freeStoryTitle preserves emoji', async t => {
+    const p = await prepared(t);
+
+    // 6a. Pre-existing sidecar at origId (with no story folder) forces fresh id and stays untouched.
+    await t.test('freeStoryId avoids an id whose sidecar file already exists', async () => {
+        const story = await p.createRichStory({ title: 'Sidecar Clash Story', withMemories: false });
+        const del = await p.post('story-studio/manuscripts/delete', { id: story.id });
+        const sidecarPath = storyStudioSidecarPath(p.directories, { scope: 'standalone', chatId: story.id });
+        fs.mkdirSync(path.dirname(sidecarPath), { recursive: true });
+        fs.writeFileSync(sidecarPath, '{"foreign":"sidecar"}');
+
+        const res = await p.post('litterbox/restore', { id: del.json.litterbox.id });
+        assert.equal(res.status, 200);
+        assert.notEqual(res.json.recordId, story.id, 'must not reuse id whose sidecar already exists');
+        assert.equal(fs.readFileSync(sidecarPath, 'utf8'), '{"foreign":"sidecar"}', 'existing sidecar must stay untouched');
+    });
+
+    // 6b. freeStoryTitle cuts by codepoint (Array.from) so emoji are never split into lone surrogates.
+    await t.test('freeStoryTitle never splits an emoji across UTF-16 boundary', async () => {
+        // 188 ASCII + 12 emoji = 200 codepoints (212 UTF-16 code units). Subtracting ' (restored)' (11) lands on 189th char (inside emoji).
+        const emojiTitle = `${'a'.repeat(188)}${'🐱'.repeat(12)}`;
+        const story = await p.createRichStory({ title: emojiTitle, withMemories: false });
+        const del = await p.post('story-studio/manuscripts/delete', { id: story.id });
+        const live = await p.createRichStory({ title: emojiTitle, withMemories: false });
+
+        const res = await p.post('litterbox/restore', { id: del.json.litterbox.id });
+        assert.equal(res.status, 200);
+        assert.equal(res.json.name.isWellFormed(), true, 'restored title must not contain split UTF-16 surrogate');
+        assert.ok(Array.from(res.json.name).length <= 200);
+        assert.ok(live.id);
+    });
+
+    // 6c. roleplayError argument order (code string, message string, numeric status).
+    await t.test('roleplayError uses (code, message, status) order when freeStoryId runs out of ids', async () => {
+        const story = await p.createRichStory({ title: 'Exhausted Id Story', withMemories: false });
+        const del = await p.post('story-studio/manuscripts/delete', { id: story.id });
+        const itemId = del.json.litterbox.id;
+        const occDir = manuscriptDirectory(p.directories, story.id);
+        fs.mkdirSync(occDir, { recursive: true });
+        fs.writeFileSync(path.join(occDir, MANUSCRIPT_STORY_FILE), [
+            JSON.stringify({ chat_metadata: {}, user_name: 'W', character_name: 'S', create_date: '2026-01-01', manuscript: { id: story.id, title: 'Occupant', revision: 'r1' } }),
+            JSON.stringify({ is_user: false, is_system: false, name: 'S', mes: 'hi' }),
+        ].join('\n') + '\n');
+        fs.writeFileSync(path.join(occDir, 'meta.json'), JSON.stringify({ title: 'Occupant', created: 1, updated: 1, words: 1, passages: 1 }));
+
+        const fixedBytes = Buffer.from(story.id.slice(3), 'hex');
+        const mockRand = t.mock.method(crypto, 'randomBytes', () => fixedBytes);
+        try {
+            const res = await p.post('litterbox/restore', { id: itemId });
+            assert.equal(res.status, 409);
+            assert.equal(res.json.code, 'LITTERBOX_INVALID');
+        } finally {
+            mockRand.mock.restore();
+        }
+    });
+});
+
+test('review 7: temporary folder writes flush story files durably before rename', async t => {
+    const p = await prepared(t);
+    const story = await p.createRichStory({ title: 'Durable Write Story', withMemories: false });
+    const del = await p.post('story-studio/manuscripts/delete', { id: story.id });
+    const itemId = del.json.litterbox.id;
+    const tempPrefix = path.resolve(p.directories.root, 'story-studio', 'manuscripts', `.restoring-${itemId}`) + path.sep;
+
+    const realOpen = fs.openSync;
+    const realClose = fs.closeSync;
+    const realFsync = fs.fsyncSync;
+    const trackedFds = new Map();
+    const syncedTempPaths = [];
+    const mockOpen = t.mock.method(fs, 'openSync', (target, ...args) => {
+        const fd = realOpen.call(fs, target, ...args);
+        const resolved = path.resolve(String(target));
+        if (resolved.startsWith(tempPrefix)) trackedFds.set(fd, resolved);
+        return fd;
+    });
+    const mockClose = t.mock.method(fs, 'closeSync', fd => {
+        trackedFds.delete(fd);
+        return realClose.call(fs, fd);
+    });
+    const mockFsync = t.mock.method(fs, 'fsyncSync', fd => {
+        if (trackedFds.has(fd)) syncedTempPaths.push(trackedFds.get(fd));
+        return realFsync.call(fs, fd);
+    });
+    const res = await p.post('litterbox/restore', { id: itemId });
+    mockOpen.mock.restore();
+    mockClose.mock.restore();
+    mockFsync.mock.restore();
+    assert.equal(res.status, 200);
+    assert.ok(syncedTempPaths.length >= 3, `expected durable fsync on each story file inside temp folder, got ${syncedTempPaths.length}`);
 });

@@ -1006,15 +1006,37 @@ export function removeChatMemoryFiles(directories, locator) {
     });
 }
 
-/** Files a saved memory under another chat name, as a rename does. */
+/** Files a saved memory (or recovery guard) under another chat name, as a rename does. */
 export function refileChatMemory(directories, state, newLocator) {
     return withChatFileLocks([stateLockPath(directories, newLocator)], () => {
-        state.locator = normalizeLocator(newLocator);
-        for (const job of state.jobs.filter(job => job.status === 'processing')) {
+        const locator = normalizeLocator(newLocator);
+        const isGuard = !Array.isArray(state.records) || !Array.isArray(state.jobs);
+        const next = isGuard
+            ? {
+                ...newState(locator),
+                ...structuredClone(state),
+                locator,
+                // Recovery guards omit source revision bodies and records; reset derived maps so reconciliation rebuilds cleanly.
+                sources: {},
+                timeline: [],
+                inheritedTimeline: [],
+                contextSources: [],
+                records: [],
+                overrides: [],
+                coverage: {},
+                checkpoints: {},
+                jobs: [],
+                audit: [],
+                recalls: [],
+                index: { version: '', vectors: {}, pending: true },
+            }
+            : state;
+        next.locator = locator;
+        for (const job of next.jobs.filter(job => job.status === 'processing')) {
             Object.assign(job, { status: 'failed', error: 'The chat was renamed while this was running. Open the renamed chat and try again.', finishedAt: Date.now() });
         }
-        state.revision++;
-        writeState(directories, state);
+        next.revision = (next.revision ?? 0) + 1;
+        writeState(directories, next);
     });
 }
 
