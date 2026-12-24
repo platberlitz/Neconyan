@@ -148,6 +148,8 @@ export const buildReviseModule = Object.freeze({
 });
 
 /** One step of a revision of a kamige's part: the same words as its drafting step asks for, and nothing else. */
+export { messages as reviseMessages };
+
 export function kamigeReviseModule(part, step) {
     const drafted = kamigeModule(part, step);
     return Object.freeze({

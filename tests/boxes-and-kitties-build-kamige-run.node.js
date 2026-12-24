@@ -5,7 +5,8 @@ import fs from 'node:fs';
 
 import { buildSkeleton } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
-import { KAMIGE_WORD_PARTS, slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
+import { KAMIGE_WORD_PARTS, kamigeSteps, mergeKamigeStep, slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
+import { kamigePolishModule } from '../src/boxes-and-kitties/modules/build-polish.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
 import { PART_VALUES, call, moduleOf, readBuild, run, settled, startServer, ticket } from './boxes-and-kitties-build-run-fixture.js';
 
@@ -458,5 +459,88 @@ describe('A sample scene of a kamige', () => {
         assert.ok(scripts.length > 0);
         for (const request of scripts) assert.ok(JSON.stringify(request.messages).includes(LINE), request.stepNamespace);
         assert.equal(await opensWith(server, id), null);
+    });
+});
+
+describe('The polish pass of a kamige', () => {
+    const polishing = request => /:polish-([a-z]+)-([^:]+):(proofread|humanise)/.exec(request.stepNamespace);
+
+    /** Both editors answer from the draft they were given. `mend` may spoil the answer. */
+    async function polished(t, kamige, mend = value => value) {
+        const { server, id } = await begun(t, kamige);
+        server.model.answers.set(null, async request => {
+            const [, part, label, pass] = polishing(request);
+            const build = await readBuild(server, id);
+            const step = label === 'all' ? undefined : label === 'early' ? label : kamigeSteps(part, build, true).find(entry => Array.isArray(entry) && entry.join('-') === label);
+            const value = {};
+            for (const slot of slotsFor(part, { ...contextOf(build), again: true }, step)) {
+                if (slot.speakers) value[slot.key] = slot.now.map(line => ({ ...line, text: `Mended by ${pass}, ${line.tag}.` }));
+                else if (pass === 'proofread' && /title$/.test(slot.key)) value[slot.key] = 'A mended title';
+            }
+            return { text: JSON.stringify({ value: mend(value, { part, pass }) }), model: 'mock' };
+        });
+        const done = await write(server, id);
+        return { server, id, done, build: await readBuild(server, id), asked: server.model.requests.map(polishing).filter(Boolean) };
+    }
+
+    it('lands as one suggestion per part and leaves the draft alone', async t => {
+        const { server, id, done, build, asked } = await polished(t, { focus: 'both', script: 'ahead', polish: true });
+        assert.equal(done.status, 'completed');
+        assert.deepEqual(new Set(asked.map(([, part, , pass]) => `${part} ${pass}`)), new Set(['scenes proofread', 'testimonies proofread', 'testimonies humanise', 'script proofread', 'script humanise']));
+        assert.ok(!JSON.stringify(build.parts).includes('ended by'));
+        assert.deepEqual(build.proposals.map(item => item.part).sort(), ['scenes', 'script', 'testimonies']);
+        const script = build.proposals.find(item => item.part === 'script').after;
+        const drafted = build.parts.script.value;
+        for (const [scene, { lines }] of Object.entries(script.scenes)) {
+            assert.deepEqual(lines.map(({ text, ...rest }) => (void text, rest)), drafted.scenes[scene].lines.map(({ text, ...rest }) => (void text, rest)));
+            for (const line of lines) assert.equal(line.text, line.tag === 'say' ? 'Mended by humanise, say.' : `Mended by proofread, ${line.tag}.`);
+        }
+        for (const { id: proposal } of build.proposals) {
+            const { revision } = await readBuild(server, id);
+            assert.equal((await call(server, 'POST', `/builds/${id}/proposals/${proposal}/accept`, { revision })).status, 200);
+        }
+        assert.equal((await call(server, 'POST', '/drafts', { buildId: id })).status, 201);
+    });
+
+    it('keeps the draft where an editor moves a line or gives nonsense, and still completes', async t => {
+        const { done, build } = await polished(t, { focus: 'mystery', bonds: false, script: 'ahead', polish: true }, (value, { part }) => (part === 'script'
+            ? Object.fromEntries(Object.entries(value).map(([key, lines]) => [key, Array.isArray(lines) ? lines.slice(1) : lines]))
+            : part === 'scenes' ? Object.fromEntries(Object.keys(value).map(key => [key, 'x'.repeat(2000)])) : value));
+        assert.equal(done.status, 'completed');
+        assert.ok(!build.proposals.some(item => item.part === 'scenes'));
+        // The titles of the early endings were mended properly; not one line was.
+        const script = build.proposals.find(item => item.part === 'script').after;
+        const drafted = build.parts.script.value;
+        const linesOf = endings => Object.values(endings).map(ending => ending.lines);
+        assert.deepEqual(script.scenes, drafted.scenes);
+        assert.deepEqual(linesOf(script.earlyEndings), linesOf(drafted.earlyEndings));
+    });
+
+    it('lets the Dialogue Humaniser touch only what is said aloud', async t => {
+        const { build } = await polished(t, { focus: 'mystery', bonds: false, script: 'ahead' });
+        const { scenes } = build.parts.script.value;
+        const [scene] = Object.keys(scenes);
+        // A line with a condition has its list worded line by line.
+        scenes[scene].lines[0].when = { route: 'own-way' };
+        const mended = (part, step) => {
+            const ctx = contextOf(build);
+            const value = Object.fromEntries(slotsFor(part, { ...ctx, again: true }, step).filter(slot => !slot.speakers && !slot.from).map(slot => [slot.key, 'Quite other words than before.']));
+            const checked = kamigePolishModule('humanise', part, step).validate({ value }, ctx);
+            assert.equal(checked.ok, true, JSON.stringify(checked.errors));
+            return checked.value.value;
+        };
+        const share = mended('script', kamigeSteps('script', build, true).find(entry => entry.includes(scene)));
+        const lines = mergeKamigeStep('script', build.parts.script.value, share).scenes[scene].lines;
+        lines.forEach((line, at) => assert.equal(line.text !== scenes[scene].lines[at].text, line.tag === 'say', `line ${at + 1}`));
+        const [after, before] = [mended('testimonies').testimonies[0], build.parts.testimonies.value.testimonies[0]];
+        assert.equal(after.title, before.title);
+        assert.deepEqual(after.contradictions, before.contradictions);
+        assert.ok(after.statements.every(statement => statement.text === 'Quite other words than before.'));
+    });
+
+    it('stays away until it is switched on', async t => {
+        const { done, build, asked } = await polished(t, { focus: 'romance', script: 'live' });
+        assert.equal(done.status, 'completed');
+        assert.deepEqual([asked.length, build.proposals.length], [0, 0]);
     });
 });

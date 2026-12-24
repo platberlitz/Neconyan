@@ -81,6 +81,12 @@ function blanksIn({ again = false }, value) {
         ask(holder, field, key, about, max, min = 1) {
             if (again || isBlank(holder[field])) slots.push({ key, about, max, min, ...known(holder[field]), put: text => { holder[field] = text; } });
         },
+        /** Words somebody says aloud: the only ones the Dialogue Humaniser may touch. */
+        said(...rest) {
+            const before = slots.length;
+            this.ask(...rest);
+            if (slots.length > before) slots.at(-1).spoken = true;
+        },
         /** One entry of a list that holds plain sentences or records with a text. */
         entry(list, at, ...rest) {
             if (typeof list[at] === 'string') this.ask(list, at, ...rest);
@@ -95,7 +101,7 @@ function blanksIn({ again = false }, value) {
         lines(key, about, speakers, [least, most], put, now) {
             // Lines that play only sometimes are worded one by one, so that their conditions stay.
             if (again && now?.some(line => line.when || line.recalls)) {
-                now.forEach((line, at) => this.ask(line, 'text', `${key}-${at + 1}`, `line ${at + 1}, ${line.speaker ? `said by ${line.speaker}` : 'narration'}, of: ${about}`, KAMIGE_TABLES.script.line));
+                now.forEach((line, at) => this[line.tag === 'say' ? 'said' : 'ask'](line, 'text', `${key}-${at + 1}`, `line ${at + 1}, ${line.speaker ? `said by ${line.speaker}` : 'narration'}, of: ${about}`, KAMIGE_TABLES.script.line));
                 put(now);
             } else {
                 slots.push({ key, about, speakers, least, most, ...known(now), put });
@@ -224,7 +230,7 @@ const WORDS = {
                     const about = lie
                         ? `THE FALSE ONE, said by ${who}: ${PATTERN_WORDS[hearing.pattern] ?? PATTERN_WORDS.lie}. It cannot be true beside this${lie.evidence?.fact ? ` fact: ${story.factOf(lie.evidence.fact)}` : ` item: ${String(lie.evidence?.item ?? '').replace(/-/g, ' ')}`}`
                         : `a true statement by ${who}, which no fact contradicts`;
-                    blanks.ask(statement, 'text', `${id}.${statement.id}`, about, 200);
+                    blanks.said(statement, 'text', `${id}.${statement.id}`, about, 200);
                     statement.press ??= { gist: '' };
                     blanks.ask(statement.press, 'gist', `${id}.${statement.id}.pressed`, `what ${who} adds when pressed on statement ${at + 1}, and only what they can know`, 280);
                 });
@@ -239,7 +245,7 @@ const WORDS = {
                 }
                 if (costly) {
                     blanks.ask(costly, 'text', `${id}.costly`, 'how the player gets the truth in a way that costs them something', 140, 12);
-                    blanks.ask(costly, 'says', `${id}.costly.says`, `what ${who} says then`, 280);
+                    blanks.said(costly, 'says', `${id}.costly.says`, `what ${who} says then`, 280);
                 }
             }
             for (const asked of blanks.value.deductions) {

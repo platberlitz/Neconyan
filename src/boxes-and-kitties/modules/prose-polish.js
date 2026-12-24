@@ -212,6 +212,11 @@ const DIALOGUE_HUMANISER_SYSTEM_PROMPT = [
     'Confirm every @narrate:, @aside:, and @epitaph: line is unchanged, every @say line has its exact tag, and no ruling fact shifted. Output ONLY the revised tagged lines.',
 ].join('\n');
 
+/** The two editors' house rules without the tagged format around them, for wording that is not a turn. */
+const rulesOf = (prompt, from) => prompt.slice(prompt.indexOf(from), prompt.indexOf('# Final check')).trim();
+export const PROOFREADER_RULES = rulesOf(PROOFREADER_SYSTEM_PROMPT, '# Rules (32)');
+export const HUMANISER_RULES = rulesOf(DIALOGUE_HUMANISER_SYSTEM_PROMPT, '# 20 Dialogue tests');
+
 function rulingContextBlock(ctx) {
     if (!ctx) return '';
     if (ctx.ruling) {

@@ -9,6 +9,7 @@
 import { runParallelSteps } from '../concurrency.js';
 import { kamigeModule, kamigeSteps, mergeKamigeStep, SCRIPT_SCENES_PER_STEP, wordless } from '../modules/build-kamige.js';
 import { checkQuestions, exactFindings, kamigeCheckModule } from '../modules/build-kamige-check.js';
+import { kamigePolishModule, POLISH_PASSES } from '../modules/build-polish.js';
 import { kamigeReviseModule } from '../modules/build-revise.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { StoreError } from '../store/paths.js';
@@ -118,12 +119,28 @@ function groupsOf(stage, build, laidOut) {
     return Array.from({ length: Math.ceil(steps.length / STEPS_AT_ONCE) }, (_, at) => steps.slice(at * STEPS_AT_ONCE, (at + 1) * STEPS_AT_ONCE));
 }
 
+/** The polish pass over what a run writes: per part and editor, groups of steps side by side. */
+function polishGroups(parts, build, stepsFor) {
+    if (!kamigeSettings(build).polish) return [];
+    return Object.keys(POLISH_PASSES).filter(part => parts.includes(part)).flatMap(part => POLISH_PASSES[part].flatMap(pass => {
+        const steps = stepsFor(part).map(step => ({ part, pass, step }));
+        return Array.from({ length: Math.ceil(steps.length / SIDE_BY_SIDE) }, (_, at) => steps.slice(at * SIDE_BY_SIDE, (at + 1) * SIDE_BY_SIDE));
+    }));
+}
+
 /** The parts a run would write and its model steps, as groups of module ids. Pure. */
 export function planKamigeWrite(build, asked = null) {
     const laidOut = !needsLayout(build);
     const parts = usedParts(build).filter(part => (!asked || asked.includes(part)) && writable(build, part));
     const groups = stagesOf(parts).flatMap(stage => groupsOf(stage, build, laidOut));
-    return { parts: parts.filter(part => groups.some(group => group.some(step => step.part === part))), groups: groups.map(group => group.map(({ part }) => `build-${part}`)) };
+    const written = parts.filter(part => groups.some(group => group.some(step => step.part === part)));
+    return {
+        parts: written,
+        groups: [
+            ...groups.map(group => group.map(({ part }) => `build-${part}`)),
+            ...polishGroups(written, build, part => stepsOf(part, build, laidOut)).map(group => group.map(({ pass }) => pass)),
+        ],
+    };
 }
 
 const labelOf = step => (Array.isArray(step) ? step.join('-') : String(step ?? 'all'));
@@ -132,7 +149,8 @@ const labelOf = step => (Array.isArray(step) ? step.join('-') : String(step ?? '
  * Writes the parts. `run` hands over the job's own helpers from run.js.
  * @param {object} run
  */
-export async function writeKamige({ root, id, job, parts, read, report, progress, raised, runStep, partCtx, checkpoint, failureOf, stopIfAbandoned, touch, now, concurrency }) {
+export async function writeKamige(run) {
+    const { root, id, job, parts, read, report, progress, raised, runStep, partCtx, checkpoint, failureOf, stopIfAbandoned, touch, now, concurrency } = run;
     const blocked = new Set();
     const written = new Set();
     /** What this run last saw or wrote of a part, and the suggestion it has going for one. */
@@ -230,7 +248,8 @@ export async function writeKamige({ root, id, job, parts, read, report, progress
         const left = Object.fromEntries(parted.map(part => [part, groups.flat().filter(step => step.part === part).length]));
         for (const part of parted) if (!left[part]) progress.parts[part] = 'done';
         const later = stages.slice(n + 1).flatMap(next => groupsOf(next.filter(part => !blocked.has(part)), start, !needsLayout(start))).flat().length;
-        progress.total = progress.done + groups.flat().length + later;
+        const polish = polishGroups(parts.filter(part => !blocked.has(part)), start, part => stepsOf(part, start, !needsLayout(start))).flat().length;
+        progress.total = progress.done + groups.flat().length + later + polish;
 
         for (const group of groups) {
             stopIfAbandoned();
@@ -286,6 +305,77 @@ export async function writeKamige({ root, id, job, parts, read, report, progress
         }
     }
     report.written.push(...parts.filter(part => written.has(part)));
+    await polishKamige(run, Object.fromEntries([...written].map(part => [part, latest[part].hash])));
+}
+
+/**
+ * 'Polish the script after writing': both editors go once over what this run
+ * wrote. Their wording lands as one suggestion per part. A step that fails
+ * leaves the draft as it is and never fails the run.
+ */
+async function polishKamige(run, wrote) {
+    const { root, id, job, read, report, progress, runStep, partCtx, checkpoint, stopIfAbandoned, touch, now, concurrency } = run;
+    const build = read();
+    const parts = Object.keys(wrote).filter(part => !build.parts[part].locked && valueHash(build.parts[part].value) === wrote[part]);
+    const groups = polishGroups(parts, build, part => kamigeSteps(part, build, true));
+    const skeleton = buildSkeleton(build);
+    const after = Object.fromEntries(parts.map(part => [part, build.parts[part].value]));
+    const by = {};
+    progress.total = progress.done + groups.flat().length;
+    for (const group of groups) {
+        stopIfAbandoned();
+        const { part, pass } = group[0];
+        const seen = { ...build, parts: { ...build.parts, [part]: { ...build.parts[part], value: after[part] } } };
+        progress.running = [part];
+        const batch = await runParallelSteps({ concurrency, signal: job.signal }, group.map(({ step }) => {
+            const label = `polish-${part}-${labelOf(step)}`;
+            return {
+                key: `${pass}:${label}`,
+                stepNamespace: `bk-build:${id}:${job.id}:${label}:${pass}`,
+                run: stepCtx => runStep(pass, part, kamigePolishModule(pass, part, step), (data, limits) => ({
+                    ...partCtx(seen, skeleton, data, limits), part, again: true, instruction: '', chip: null,
+                }), stepCtx.signal, { withLore: false, label }),
+            };
+        }), { scope: 'worldgen' });
+        stopIfAbandoned();
+        for (const item of batch.results) {
+            progress.done += 1;
+            const model = item.ok ? item.value.result : null;
+            if (model?.value && model.source !== 'fallback') {
+                after[part] = mergeKamigeStep(part, after[part], model.value.value);
+                by[part] = { kind: 'model', label: String(model.route?.label ?? '').slice(0, 120) };
+            } else if (!report.notes.includes(`polish_failed:${part}`)) {
+                report.notes.push(`polish_failed:${part}`);
+            }
+            touch();
+        }
+    }
+    progress.running = [];
+    report.polished = [];
+    for (const part of parts.filter(name => by[name] && valueHash(after[name]) !== wrote[name])) {
+        const proposalId = `polish-${part}-${job.id}`.toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 40);
+        const editors = POLISH_PASSES[part].length > 1 ? 'The Proofreader and the Dialogue Humaniser' : 'The Proofreader';
+        try {
+            const saved = await checkpoint(root, id, current => {
+                const others = current.proposals.filter(item => item.id !== proposalId);
+                if (others.length >= BUILD_COUNTS.proposals) return null;
+                return makeProposal({ ...current, proposals: others }, {
+                    id: proposalId, part, after: after[part], coverage: `${editors} went over the wording. Ids, points and outcomes are untouched.`, questions: [],
+                    by: by[part], at: now(), jobId: job.id, late: true, before: current.parts[part].locked ? valueHash(null) : wrote[part],
+                });
+            }, now());
+            if (saved) {
+                report.revision = saved.revision;
+                report.polished.push(part);
+            } else {
+                report.notes.push(`polish_failed:${part}`);
+            }
+        } catch (error) {
+            if (error?.status === 404) throw error;
+            report.notes.push(`polish_failed:${part}`);
+        }
+        touch();
+    }
 }
 
 /** The steps of a revision, as many side by side as a draft runs. None when the part holds no word yet. */
