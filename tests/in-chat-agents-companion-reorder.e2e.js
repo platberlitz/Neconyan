@@ -4,6 +4,10 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'acorn';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+const companionPath = '../public/scripts/extensions/in-chat-agents/companion/';
+// A blob: module cannot resolve relative imports, so each one becomes the real companion file as a data: URL.
+const readCompanionModule = name => read(`${companionPath}${name}`).replace(/^(import .* from ')\.\/([^']+)(';)$/gm, (_, start, file, end) =>
+    `${start}data:text/javascript;base64,${Buffer.from(readCompanionModule(file)).toString('base64')}${end}`);
 const panelSource = read('../public/scripts/extensions/in-chat-agents/companion/companion-panel.js');
 const panelBody = parse(panelSource, { ecmaVersion: 'latest', sourceType: 'module' }).body
     .map(node => node.declaration ?? node)
@@ -87,7 +91,7 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 1280, height: 900 
                         <button class="ica--cdash-action ica--tpanel-drag-handle" aria-label="Move ${id}">Move ${id}</button>
                         <div class="test-content">${window.resultText ?? 'Saved result'}</div>
                     </section>`).join('')}</div>`;
-            }, read('../public/scripts/extensions/in-chat-agents/companion/view-state.js'));
+            }, readCompanionModule('view-state.js'));
             await page.addScriptTag({ content: `${panelDeclarations}\npanelOpen = true; renderPanel();` });
             expect(errors, 'Companion panel fixture renders without script errors').toEqual([]);
         });
