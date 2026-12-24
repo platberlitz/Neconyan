@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, chooseBest, contrastProblems, goToChoicesPage, layoutProblems, openAccount, press, screenshot, tableState, takeAdvance } from './boxes-and-kitties-e2e-helpers.js';
-import { beginStory, closeStageCard, expectWrittenEnding, faceAndWords, follow, openKamige, phase, playOne, settled, turnTo } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { beginStory, closeStageCard, expectWrittenEnding, faceAndWords, follow, lastRoll, openKamige, phase, playOne, settled, turnTo } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // Routes (milestone V6): free time, the choice that decides whose story is followed, and the ending of that story.
 
@@ -102,10 +102,7 @@ for (const phone of [true, false]) {
                 await goToChoicesPage(page, phone);
             }
             if (scene.kind === 'finale') {
-                const line = page.locator(`${ROOT} .bk-topbar-meta`).first();
-                const before = await line.textContent();
-                await chooseBest(page, phone);
-                await expect.poll(async () => (await tableState(page)).view !== 'table' || await line.textContent() !== before, { timeout: 30000 }).toBe(true);
+                await lastRoll(page, () => chooseBest(page, phone));
             } else if (asked && await page.locator(OVEN).count() && once('roll')) {
                 await follow(page, () => press(page, page.locator(OVEN), phone));
                 await settled(page);

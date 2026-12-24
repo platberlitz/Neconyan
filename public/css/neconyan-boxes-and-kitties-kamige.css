@@ -204,3 +204,5 @@
 }
 #bk-root[data-bk-perf='lite'] .bk-bond-chip, body.reduced-motion #bk-root .bk-bond-chip { animation: none; }
 @media (prefers-reduced-motion: reduce) { #bk-root .bk-bond-chip { animation: none; } }
+/* The dice card on a kamige's last page already says what was rolled. */
+#bk-root[data-bk-kind='kamige'] .bk-ending .bk-roll-card ~ .bk-ruling-roll { display: none; }

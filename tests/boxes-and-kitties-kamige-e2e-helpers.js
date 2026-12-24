@@ -222,3 +222,11 @@ export async function expectWrittenEnding(page, lines) {
     const rolled = await ending.locator('.bk-ending-ruling').evaluateAll(nodes => (nodes[0]?.innerText.match(/Rolled \d/g) ?? []).length);
     expect(rolled, 'the roll is told once').toBeLessThanOrEqual(1);
 }
+
+/** Presses a last roll and waits until its turn, or the ending, is on the page. */
+export async function lastRoll(page, roll) {
+    const turn = () => page.evaluate(() => (document.querySelector('#bk-root .bk-table-view') ? document.querySelector('#bk-root .bk-topbar-meta')?.textContent : 'ended'));
+    const before = await turn();
+    await roll();
+    await expect.poll(turn, { timeout: 30000 }).not.toBe(before);
+}

@@ -5,7 +5,7 @@ import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campa
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, chooseBest, goToChoicesPage, layoutProblems, openAccount, press, screenshot, tableState, takeAdvance } from './boxes-and-kitties-e2e-helpers.js';
-import { beginStory, closeStageCard, expectWrittenEnding, faceAndWords, follow, openKamige, phase, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { beginStory, closeStageCard, expectWrittenEnding, faceAndWords, follow, lastRoll, openKamige, phase, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // How the two written stories end on the page (milestone V6): one to its last scene, both cut short.
 
@@ -56,10 +56,7 @@ for (const phone of [true, false]) {
                 await follow(page, () => playOne(page, phone, turn));
                 continue;
             }
-            const line = page.locator(`${ROOT} .bk-topbar-meta`).first();
-            const before = await line.textContent();
-            await chooseBest(page, phone);
-            await expect.poll(async () => (await tableState(page)).view !== 'table' || await line.textContent() !== before, { timeout: 30000 }).toBe(true);
+            await lastRoll(page, () => chooseBest(page, phone));
         }
         expect(chosen).toBe(true);
         const title = await page.locator(`${ROOT} .bk-ending-title`).textContent({ timeout: 30000 });
