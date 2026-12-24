@@ -81,7 +81,7 @@ export function renderActBreak(view, { onAdvance, onParty, partyPicker }) {
     const picker = typeof onParty === 'function' && typeof partyPicker === 'function'
         ? partyPicker(state.party, { onParty })
         : null;
-    return h('section', { class: 'bk-act-break', 'aria-label': `End of Act ${act}` }, [
+    return h('section', { class: 'bk-folio bk-act-break', 'aria-label': `End of Act ${act}` }, [
         h('div', { class: 'bk-act-banner' }, [
             h('span', { class: 'bk-ornament', 'aria-hidden': 'true' }),
             heading(`End of Act ${act}`, 2, 'bk-heading bk-act-title'),

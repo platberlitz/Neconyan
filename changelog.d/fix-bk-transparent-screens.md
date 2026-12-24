@@ -1,0 +1,1 @@
+In **Boxes & Kitties**, **End of Act** screens, **Thinking** notices during character talks, paused error notices, fallback narration, choice prompts, dice roll strips and page counters now sit on solid or high-contrast backing panels so they stay readable over stage art in every layout and theme.

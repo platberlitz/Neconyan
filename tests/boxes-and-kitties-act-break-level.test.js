@@ -44,6 +44,8 @@ describe('act break level header', () => {
 
     test('is absent when the act end gave no level', () => {
         const node = actBreak.renderActBreak(view(null), { onAdvance: () => {} });
+        expect(node.classList.contains('bk-folio')).toBe(true);
+        expect(node.classList.contains('bk-act-break')).toBe(true);
         expect(node.querySelector('.bk-act-level')).toBe(null);
         expect(node.querySelector('.bk-act-title').textContent).toBe('End of Act 1');
     });
