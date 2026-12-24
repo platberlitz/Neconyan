@@ -59,6 +59,22 @@ for (const phone of [true, false]) {
         expect(await smallTargets(page)).toEqual([]);
         await press(page, slot(page, '1'), phone);
         await expect(page.locator(`${SAVES} .bk-saves-status`)).toHaveText('Saved. You can load it any time, even after the story ends.');
+        // What the list says stands clear of the slots, and the slots fade where they go on.
+        const slots = page.locator(`${SAVES} .bk-saves-list`);
+        const clear = () => page.evaluate(saves => {
+            const box = selector => document.querySelector(selector).getBoundingClientRect();
+            const list = box(`${saves} .bk-saves-list`);
+            return box(`${saves} .bk-saves-status`).bottom <= list.top && list.bottom <= box('dialog.popup:has(#bk-saves) .popup-button-ok').top;
+        }, SAVES);
+        await expect(slots).toHaveAttribute('data-bk-more', 'below');
+        expect(await clear()).toBe(true);
+        await screenshot(page, info, `saves-saved-${size}`);
+        await slots.evaluate(node => { node.scrollTop = node.scrollHeight; });
+        await expect(slots).toHaveAttribute('data-bk-more', 'above');
+        expect(await clear()).toBe(true);
+        await expect(slot(page, '20')).toBeInViewport({ ratio: 1 });
+        await screenshot(page, info, `saves-last-slot-${size}`);
+        await slots.evaluate(node => { node.scrollTop = 0; });
         await expect(slot(page, '1')).toContainText('Chapter 1');
         for (let next = 2; next <= 20; next++) {
             await slot(page, String(next)).click();

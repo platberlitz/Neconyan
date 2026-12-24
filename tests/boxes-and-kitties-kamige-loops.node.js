@@ -9,7 +9,7 @@ import { saveCampaignAsset } from '../src/boxes-and-kitties/art/store.js';
 import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { forgetTellings, keepMoments, readAlbumPicture, syncCarry } from '../src/boxes-and-kitties/store/carry.js';
 import { armCrash, disarmCrashes } from '../src/boxes-and-kitties/store/crash-points.js';
-import { carryPath, featureRoot, readRecordPath } from '../src/boxes-and-kitties/store/paths.js';
+import { carryPath, featureRoot, kamigeSlotsDir, readRecordPath } from '../src/boxes-and-kitties/store/paths.js';
 import { readReading } from '../src/boxes-and-kitties/store/reading.js';
 import { sealCampaign } from '../src/boxes-and-kitties/store/seal.js';
 import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
@@ -217,6 +217,29 @@ describe('The tellings of a kamige', () => {
         await ok(server, 'POST', `/archive/${id}/remove`, { confirm: title });
         assert.deepEqual((await album(server, BAKERY.scenario.id)).pictures, [picture], 'once, and still there');
         assert.equal((await call(server, 'GET', `/kamige/${BAKERY.scenario.id}/album/${name}`)).status, 200);
+    });
+
+    it('loses nothing of earlier tellings when a damaged save list starts anew', async t => {
+        const { server, root } = await place(t);
+        const story = BAKERY.scenario.id;
+        const first = await begin(server, BAKERY);
+        finish(root, first, BAKERY, 'both-names-on-the-door');
+        const id = await again(server, first);
+        const save = async slot => {
+            const { seq } = await settledState(server, id);
+            await ok(server, 'POST', `/campaigns/${id}/save`, { seq, slot, requestId: requestId(), confirm: true });
+        };
+        await save('1');
+        const kept = async () => JSON.stringify([await album(server, story), carriedBy(root, id), readReading(root, story)]);
+        const before = await kept();
+        assert.ok(carriedBy(root, id).facts.includes(SECRET));
+        fs.writeFileSync(path.join(kamigeSlotsDir(root, id), 'index.json'), '{"schema":"bk.slots/1","slo');
+        assert.equal(await kept(), before, 'while the list cannot be read');
+        await save('2');
+        assert.equal(await kept(), before, 'once a new list has begun');
+        const back = (await ok(server, 'POST', `/campaigns/${id}/load`, { slot: '2', requestId: requestId(), confirm: true })).id;
+        assert.deepEqual(carriedBy(root, back).facts, JSON.parse(before)[1].facts, 'and after loading from it');
+        assert.deepEqual((await album(server, story)).endings.length, 1);
     });
 
     it('answers a kamige it does not know and a picture that is gone', async t => {

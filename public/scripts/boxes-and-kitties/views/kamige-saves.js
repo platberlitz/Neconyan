@@ -1,6 +1,7 @@
 // The save list of a kamige: twenty places of the player's own and four the game keeps.
 import { Popup, POPUP_TYPE } from '../../popup.js';
 import { activeList, ask, makeRequestId, withParking } from '../components/save-load-dialog.js';
+import { mountMore } from '../components/kamige-more.js';
 import { button, h, icon } from '../ui.js';
 
 const AUTO_NAMES = Object.freeze({
@@ -117,12 +118,16 @@ export async function openSaves({ api, view = null, id = view.id, activeCampaign
 
     draw();
     status.textContent = shelf.notice ?? '';
-    const popup = new Popup(h('div', { id: 'bk-saves', class: 'bk-saves' }, [
+    const page = h('div', { id: 'bk-saves', class: 'bk-saves' }, [
         h('h3', { text: view ? 'Save' : 'Load save' }),
         status,
         list,
-    ]), POPUP_TYPE.TEXT, '', { okButton: 'Close', allowVerticalScrolling: true });
-    await popup.show();
+    ]);
+    const popup = new Popup(page, POPUP_TYPE.TEXT, '', { okButton: 'Close', allowVerticalScrolling: true });
+    const shown = popup.show();
+    const more = mountMore(page, document.getElementById('bk-root'), list);
+    await shown;
+    more.destroy();
     if (!outcome.loaded && trigger?.isConnected) trigger.focus?.();
     return outcome;
 }
