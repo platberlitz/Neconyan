@@ -76,6 +76,22 @@ test('a passage kept off the record stays in the prompt, because nothing stands 
     assert.ok(!body.excludedIndices.includes(2), 'one it may not read is still sent');
 });
 
+test('Retry recalls nothing drawn from the passage it rewrites, and still searches with the text it keeps', async t => {
+    const passages = [PASSAGES.gift, 'The rain begins.', 'Her bag is heavy. Mara has silver eyes.'].map(text => passage(text));
+    const { stories, id } = await toldStory(t, { passages, configure: config => { config.retrieval.queryMessages = 1; } });
+    const kept = passages.map((item, index) => index === 2 ? { ...item, mes: 'Her bag is heavy.' } : item);
+    const sent = async extra => {
+        const { status, body } = await stories.prepare(id, kept, extra);
+        assert.equal(status, 200);
+        return body.npcText + '\n' + body.memoryText;
+    };
+    const continued = await sent({});
+    assert.match(continued, /Mara\nMara/);
+    const retried = await sent({ rewritesLast: true });
+    assert.doesNotMatch(retried, /Mara\nMara/, 'who she is was read in the passage being rewritten');
+    assert.match(retried, /placed it in her bag/, 'an earlier passage is remembered through the words that stay');
+});
+
 test('an unread passage is never left out of the prompt', async t => {
     const passages = [passage('The lamps go out.'), passage('The rain begins.')];
     const { stories, id } = await toldStory(t, { passages, checkpoint: true, configure: config => Object.assign(config, { historyWindow: 1024 }) });

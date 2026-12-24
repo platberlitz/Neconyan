@@ -50,7 +50,10 @@ export async function prepareMewmoryPrompt(directories, body, signal, {
         const content = text(item.text, 'History text', 2000000, true);
         return { index: item.index, text: content, tokens: counter.count(content) + 4 };
     });
-    const asOf = history.length ? history.at(-1).index + offset : offset - 1;
+    // Retry keeps the start of the last passage and rewrites the rest. The kept text is in the prompt and still guides
+    // the search, but nothing remembered from that passage goes along: it may come from the words being replaced.
+    const rewritten = body.rewritesLast === true ? history.at(-1) : null;
+    const asOf = (history.length ? history.at(-1).index + offset : offset - 1) - (rewritten ? 1 : 0);
     const startForWindow = target => {
         let tokens = 0;
         let index = history.length;
@@ -165,7 +168,7 @@ export async function prepareMewmoryPrompt(directories, body, signal, {
     // and skip recall's pre-commit source sync because the final check below reads the chat again.
     const context = await recall(directories, locator, {
         asOf, tokenizer: body.tokenizer || {}, signal, local: true, retained, marker,
-        state, precommitSync: false, previewHistory: historyUsage, previewId, viewer: view,
+        state, precommitSync: false, previewHistory: historyUsage, previewId, viewer: view, unfinished: rewritten?.text,
     }, { loadState, mutate, scheduleBackground, readConfiguration });
     if (!context.enabled) fail(uiText('Mewmory was turned off while this reply was being prepared. Retry this reply.'), 409);
     if (!context.suppression) fail(uiText('Mewmory could not finish preparing its memory context. Retry this reply.'), 409);

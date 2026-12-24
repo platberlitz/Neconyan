@@ -11211,7 +11211,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         if (!dryRun && !isAuxiliaryGeneration && type !== 'impersonate') {
             const waitingChat = JSON.stringify(chat);
             try {
-                mewmoryContext = await prepareMewmoryGeneration(coreChat, { signal, mewmoryCatchUpOverride });
+                mewmoryContext = await prepareMewmoryGeneration(coreChat, { signal, mewmoryCatchUpOverride, rewritesLast: Boolean(storyRetryPrefix) });
             } catch (error) {
                 const stoppedHere = signal?.aborted && error.code === 'MEWMORY_WAIT_ABORTED'
                     && getCurrentChatId() === originChatId && chatGeneration === originChatGeneration

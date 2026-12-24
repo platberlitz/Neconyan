@@ -1105,7 +1105,7 @@ export function updatePreparedMewmoryPresentation(context) {
     if (context?.locator?.chat && getMewmoryScope() === context.scope) setPreparedMewmoryContext(context.locator.chat, context);
 }
 
-export async function prepareMewmoryGeneration(messages, { signal, mewmoryCatchUpOverride } = {}) {
+export async function prepareMewmoryGeneration(messages, { signal, mewmoryCatchUpOverride, rewritesLast = false } = {}) {
     const locator = getMewmoryLocator();
     lastRecall = null;
     setPreparedMewmoryContext(null, null);
@@ -1133,6 +1133,7 @@ export async function prepareMewmoryGeneration(messages, { signal, mewmoryCatchU
         const input = {
             locator, tokenizer, integrity: chat_metadata.integrity,
             ...(mewmoryCatchUpOverride ? { mewmoryCatchUpOverride } : {}),
+            ...(rewritesLast ? { rewritesLast: true } : {}),
             ...(viewers ? { viewers } : {}),
             ...(omittedHistory ? { historyOmitted: true } : { history }),
         };
