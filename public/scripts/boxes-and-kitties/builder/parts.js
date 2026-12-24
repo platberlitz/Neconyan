@@ -77,7 +77,8 @@ export function group(label, nodes, extra = null) {
 }
 
 /** An id that was never given out: what still names something taken out must not find the next one. */
-export const fresh = prefix => `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
+let made = Date.now();
+export const fresh = prefix => `${prefix}-${(++made).toString(36)}`;
 
 /** Rows of one shape. `change` hands over the list itself; `fixed` rows cannot come or go. */
 export function rows({ label, add, max, min = 0, list, change, blank, body, fixed = false, title = () => '', dataset = {} }) {

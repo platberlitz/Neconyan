@@ -376,13 +376,13 @@ describe('Somebody taken out of a kamige', () => {
         const places = structuredClone(build.parts.places.value);
         const place = places.find(entry => entry.actions.some(action => action.text === name));
         const at = place.actions.findIndex(action => action.text === name);
-        place.actions[at] = { ...place.actions[at], text: 'Read the ledger twice, slowly', skill: 'survival' };
+        place.actions[at] = { ...place.actions[at], text: 'Read the guest book twice, slowly', skill: 'survival' };
         const other = place.actions.findIndex((_, row) => row !== at);
         place.actions.splice(other, 1);
         place.actions.push({ key: 'action-new001', skill: 'athletics', text: 'Carry the flour up' });
         const { data } = await put(server, build, { places });
         const now = data.build.parts.scenes.value.scenes.flatMap(scene => scene.checked ?? [])[0];
-        assert.equal(data.names.actions.find(action => action.id === now)?.name, 'Read the ledger twice, slowly');
+        assert.equal(data.names.actions.find(action => action.id === now)?.name, 'Read the guest book twice, slowly');
     });
 
     it('calls nothing stale because the names got their keys', async t => {
