@@ -11,6 +11,7 @@ import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
 import { ROUTE_WARNING, decisionsOf } from '../rules/routes.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { withFactIds } from '../builder/kamige-draft.js';
+import { factsBy, factsOf } from '../builder/kamige-facts.js';
 import { skeletonOf } from '../builder/kamige-frame.js';
 import { namesOf } from '../builder/kamige-names.js';
 import { kamigeSettings } from '../builder/kamige-parts.js';
@@ -482,6 +483,25 @@ function styleGuide(part, build) {
     return sample ? `The player chose this sample as the style guide. Match its voice, its pace and the way people speak. Take no events from it:\n${dataBlock('sample', sample)}` : '';
 }
 
+/** The facts that bind these parts; the ones that speak scene by scene also hear what is still a secret there. */
+const BOUND = new Set(['scenes', 'endings', 'bonds', 'talks', 'script']);
+
+function factLines(part, step, build) {
+    const facts = factsOf(build);
+    if (!BOUND.has(part) || !facts.length) return '';
+    const lines = ['These facts are true all through the story. Nothing you write may contradict them:', ...facts.map(fact => `- ${fact.text}`)];
+    const mine = part === 'script' && Array.isArray(step) ? scenesIn(build).filter(scene => step.includes(scene.id))
+        : part === 'talks' ? scenesIn(build).filter(scene => scene.act === step && build.parts.talks.value[scene.id]?.length) : [];
+    if (mine.length) {
+        const at = factsBy(build);
+        for (const scene of mine) {
+            const { later } = at(scene);
+            if (later.length) lines.push(`Still a secret in ${scene.id}, so it neither says nor hints at it: ${later.join(' / ')}`);
+        }
+    }
+    return lines.join('\n');
+}
+
 function slotSpec(part, step) {
     return {
         job: WORDS[part].job,
@@ -490,6 +510,7 @@ function slotSpec(part, step) {
             const lists = [...new Set(slots.filter(slot => slot.from && slot.from === KAMIGE_TABLES.tags).map(() => `The list of ways to act: ${KAMIGE_TABLES.tags.join(', ')}.`))];
             return [
                 storyLines(ctx.build),
+                factLines(part, step, ctx.build),
                 styleGuide(part, ctx.build),
                 keeps(ctx)
                     ? '"value" is one object. These are its keys. Give only the ones whose words change, and no other key; every one you leave out stays exactly as it is:'

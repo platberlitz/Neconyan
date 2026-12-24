@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { draftFrame } from '../src/boxes-and-kitties/builder/kamige-draft.js';
+import { factsBy } from '../src/boxes-and-kitties/builder/kamige-facts.js';
 import { emptyPartValue, newBuild } from '../src/boxes-and-kitties/builder/model.js';
 import { kamigeModule, kamigeSpec, kamigeSteps, mergeKamigeStep, slotsFor, wordless } from '../src/boxes-and-kitties/modules/build-kamige.js';
 import { AT, ID } from './boxes-and-kitties-build-fixture.js';
@@ -95,6 +96,32 @@ describe('The words of a kamige', () => {
         assert.match(told('testimonies'), /THE FALSE ONE[^\n]*Deny outright something it says/);
         const alone = drafted('short', { focus: 'mystery' });
         assert.doesNotMatch(kamigeSpec('cast').slots(contextOf(alone)), /grow close to/);
+    });
+
+    it('know the facts, and what is still a secret in each scene', () => {
+        const build = drafted('short', { focus: 'both', script: 'ahead' });
+        const ctx = { ...contextOf(build), again: true, chip: 'write-again' };
+        const { scenes } = build.parts.scenes.value;
+        const facts = build.parts.facts.value;
+        const [opener] = Object.entries(build.parts.talks.value).filter(([, lines]) => lines.some(line => line.effects?.some(effect => effect.type === 'fact.reveal')));
+        const told = opener[1].flatMap(line => line.effects ?? []).find(effect => effect.type === 'fact.reveal').id;
+        const at = factsBy(build);
+        const scene = scenes.find(one => one.id === opener[0]);
+        const text = facts.find(fact => fact.id === told).text;
+        assert.ok(at(scene).known.includes(text));
+        const before = scenes.slice(0, scenes.indexOf(scene));
+        for (const one of before) assert.ok(at(one).later.includes(text), one.id);
+        // A fact no scene brings out is nobody's secret, and stays true.
+        const never = facts.filter(fact => scenes.every(one => at(one).open.includes(fact.text)));
+        assert.ok(never.length > 0);
+        for (const part of ['scenes', 'endings', 'bonds']) assert.ok(kamigeSpec(part).slots(ctx).includes(`- ${text}`), part);
+        const first = scenes[0];
+        const prompt = kamigeSpec('script', [first.id]).slots(ctx);
+        for (const fact of facts) assert.ok(prompt.includes(`- ${fact.text}`));
+        const { later } = at(first);
+        assert.equal(prompt.includes(`Still a secret in ${first.id}`), later.length > 0);
+        const secrets = prompt.split('\n').filter(line => line.startsWith('Still a secret')).flatMap(line => line.split(': ').slice(1).join(': ').split(' / '));
+        assert.deepEqual(secrets, later);
     });
 
     it('refuse a reply that leaves a blank, says too much or picks what is not in the list', () => {

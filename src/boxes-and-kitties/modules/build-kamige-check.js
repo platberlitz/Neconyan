@@ -5,6 +5,7 @@
 // ahead. Nothing here writes a part: a 'yes' becomes a finding on its part.
 
 import { compileBuild } from '../builder/compile.js';
+import { factsBy, factsOf } from '../builder/kamige-facts.js';
 import { bondsClash } from '../builder/kamige-meters.js';
 import { labelsOf } from '../builder/kamige-names.js';
 import { kamigeSettings } from '../builder/kamige-parts.js';
@@ -74,33 +75,23 @@ function clueQuestions(build, settings, names) {
     }).filter(step => step.length);
 }
 
-function sceneQuestions(build, settings, names, facts) {
+function sceneQuestions(build, settings, names) {
     if (settings.script !== 'ahead') return [];
     const written = build.parts.script.value.scenes ?? {};
-    const { testimonies, deductions } = build.parts.testimonies.value;
     const { scenes } = build.parts.scenes.value;
-    const reveals = scene => {
-        const found = new Set();
-        const holds = [scene, build.parts.talks.value[scene.id], testimonies.find(one => one.id === scene.testimony), deductions.find(one => one.id === scene.deduction)];
-        for (const entry of within(holds)) {
-            if (entry.type === 'fact.reveal') found.add(entry.id);
-            if (typeof entry.reveals === 'string') found.add(entry.reveals);
-        }
-        return found;
-    };
-    const shared = route => !route || route === 'common';
-    const known = scene => new Set(scenes.slice(0, scenes.indexOf(scene) + 1).filter(one => shared(one.route) || one.route === scene.route).flatMap(one => [...reveals(one)]));
+    const at = factsBy(build);
     const lineOf = line => (line.speaker ? `${names[line.speaker] ?? line.speaker}: ${line.text}` : line.text);
     const questions = scenes.filter(scene => written[scene.id]?.lines?.length).map(scene => {
         const { lines, closing = [], after = {} } = written[scene.id];
-        const heard = known(scene);
+        const { known, later, open } = at(scene);
         return {
             part: 'script', where: scene.title,
-            ask: 'Does this scene say anything the facts so far do not allow: something that cannot be true beside them, or something that gives away a fact still hidden?',
+            ask: 'Does this scene say anything the facts so far do not allow: something that cannot be true beside them, or something that gives away one of factsStillHidden? A fact of factsThatMaySurface may come up at any time, but nothing may contradict it.',
             show: {
                 people: (scene.present ?? []).map(id => names[id] ?? id),
-                factsSoFar: facts.filter(fact => heard.has(fact.id)).map(fact => fact.text),
-                factsStillHidden: facts.filter(fact => fact.id && !heard.has(fact.id)).map(fact => fact.text),
+                factsSoFar: known,
+                factsStillHidden: later,
+                factsThatMaySurface: open,
                 lines: lines.map(lineOf),
                 closing: closing.map(lineOf),
                 answers: Object.values(after).map(list => list.map(lineOf)),
@@ -117,12 +108,12 @@ function sceneQuestions(build, settings, names, facts) {
 export function checkQuestions(build) {
     const settings = kamigeSettings(build);
     const names = labelsOf(build);
-    const facts = build.parts.facts.value.map(fact => (typeof fact === 'string' ? { text: fact } : fact)).filter(fact => said(fact?.text));
+    const facts = factsOf(build);
     const factText = id => facts.find(fact => id && fact.id === id)?.text ?? '';
     return [
         ...(settings.focus === 'romance' ? [] : contradictionQuestions(build, factText)),
         ...clueQuestions(build, settings, names),
-        ...sceneQuestions(build, settings, names, facts),
+        ...sceneQuestions(build, settings, names),
     ].map(step => step.map((question, at) => ({ key: `q${at + 1}`, ...question })));
 }
 
