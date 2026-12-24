@@ -55,6 +55,11 @@ export function createHearing({ api, view, intent, update, cue, say }) {
     let notice = '';
     let noticeTurn = null;
     let flourish = false;
+    const hush = () => {
+        notice = '';
+        flourish = false;
+    };
+    const told = () => (notice ? h('p', { class: 'bk-hearing-notice', text: notice }) : null);
     let subject = '';
     let drawn = '';
 
@@ -63,8 +68,7 @@ export function createHearing({ api, view, intent, update, cue, say }) {
 
     function send(run, after) {
         busy = true;
-        notice = '';
-        flourish = false;
+        hush();
         return intent(async () => {
             const { state } = view();
             try {
@@ -154,8 +158,7 @@ export function createHearing({ api, view, intent, update, cue, say }) {
         disabled: busy || done,
         onclick: () => {
             picking = true;
-            notice = '';
-            flourish = false;
+            hush();
             refresh(true);
             node.querySelector('.bk-present-option')?.focus();
         },
@@ -182,13 +185,12 @@ export function createHearing({ api, view, intent, update, cue, say }) {
                 onclick: () => {
                     at = entry.id;
                     picking = false;
-                    notice = '';
-                    flourish = false;
+                    hush();
                     refresh(true);
                     node.querySelector('.bk-hearing-number[aria-current]')?.focus();
                 },
             }, [h('span', { text: String(entry.number) }), entry.broken ? icon('fa-check') : null].filter(Boolean)))),
-            notice ? h('p', { class: 'bk-hearing-notice', text: notice }) : null,
+            told(),
             h('blockquote', { class: 'bk-hearing-statement', dataset: { bkBroken: String(Boolean(current.broken)) } }, [
                 words('bk-hearing-text', current.text),
                 current.marked && !current.broken ? h('p', { class: 'bk-hearing-marked', text: 'Weak point. Something you hold does not fit this.' }) : null,
@@ -210,7 +212,7 @@ export function createHearing({ api, view, intent, update, cue, say }) {
     function question({ question: asked, left, max, people, hints }) {
         return [
             h('div', { class: 'bk-hearing-head' }, [sectionTitle(asked), pips('Tries', left, max)]),
-            notice ? h('p', { class: 'bk-hearing-notice', text: notice }) : null,
+            told(),
             ...(picking ? [picker(asked, 'Give this answer', people)] : [h('div', { class: 'bk-hearing-actions' }, [showButton('Answer')]), hintBox(hints)]),
         ];
     }
@@ -230,15 +232,13 @@ export function createHearing({ api, view, intent, update, cue, say }) {
         if (!force && now === drawn) return;
         // An outcome is news for its own turn only, never for the scene after it.
         if (notice && noticeTurn !== null && noticeTurn !== view().state.turn) {
-            notice = '';
-            flourish = false;
+            hush();
         }
         const about = open() ? testimony.title : deduction?.question || '';
         if (about !== subject) {
             // The last word on one hearing does not stand over the next.
             if (about) {
-                notice = '';
-                flourish = false;
+                hush();
             }
             subject = about;
             at = '';
@@ -249,7 +249,7 @@ export function createHearing({ api, view, intent, update, cue, say }) {
         const asked = view().state.phase === 'awaiting-choice';
         const content = open() ? hearing(testimony) : asked && deduction ? question(deduction) : over ? verdict(over)
             : [
-                notice ? h('p', { class: 'bk-hearing-notice', text: notice }) : null,
+                told(),
                 testimony?.warning ? h('p', { class: 'bk-hearing-warning', text: testimony.warning }) : null,
             ];
         node.replaceChildren(...content.filter(Boolean));
