@@ -34,6 +34,7 @@ import { captureContentAnchor, captureVisibleMessageAnchor } from '../chat-rende
 import { withAbortSignal } from '../abort.js';
 import { imageInputIssueDetail, isImageInputIssue, markImageRefusalShown, roleplayImageOrigin } from '../prompt-media-policy.js';
 import { callGenericPopup, POPUP_RESULT, POPUP_TYPE } from '../popup.js';
+import { mewmoryReason } from '../mewmory/shown-reason.js';
 import { needsTransferredDataRepair, roleplayKeptReplyNotice, roleplayReplyNotice } from '../roleplay-reply-notice.js';
 import { roleplayFocusFromLocator, showRoleplayRecoveryToast } from '../roleplay-recovery-route.js';
 import { LOST_ANSWER_DELAYS, isUnconfirmedSubmission, unconfirmedSubmissionError, waitForLostAnswer } from '../submission-outcome.js';
@@ -1773,7 +1774,7 @@ export async function runNativeRoleplayGeneration(type, { committed = false, pag
             const integrity = chat_metadata.integrity;
             const message = document.createElement('p');
             const [reason, advice] = [document.createElement('span'), document.createElement('span')];
-            reason.textContent = shownError(receipt.error);
+            reason.textContent = mewmoryReason(receipt.error);
             advice.textContent = t`Your message is saved. Retry this reply when memory is ready, or reply now with extra original messages.`;
             message.append(reason, ' ', advice);
             const choice = await callGenericPopup(message, POPUP_TYPE.CONFIRM, null, { okButton: 'Retry reply', cancelButton: 'Cancel',

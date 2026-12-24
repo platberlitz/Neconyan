@@ -1,6 +1,15 @@
+import { translate } from '../i18n.js';
 import { POPUP_TYPE, callGenericPopup } from '../popup.js';
 import { newOperationId, notesDownload } from './api.js';
 import { button, clear, field, formatTime, h } from './dom.js';
+
+// Codes from src/notebooks/obsidian-history.js.
+const EVENT_KINDS = {
+    created: () => translate('created', 'scoped.notebooks.sync_created'),
+    changed: () => translate('changed', 'scoped.notebooks.sync_changed'),
+    deleted: () => translate('deleted', 'scoped.notebooks.sync_deleted'),
+};
+const eventKind = code => Object.hasOwn(EVENT_KINDS, code) ? EVENT_KINDS[code]() : code;
 
 export function obsidianDialogCurrent(app, snapshot) {
     return app.state.open && app.state.account === snapshot.account && app.state.notebookId === snapshot.notebookId
@@ -54,7 +63,7 @@ export async function openObsidianSync(app, snapshot) {
         for (const event of (result.history ?? []).slice(0, 30)) {
             if (!/^oh_[a-f\d]{16}$/.test(event.id ?? '') || typeof event.path !== 'string') continue;
             const row = h('div', { class: 'notes-obsidian-history-row' },
-                h('div', {}, h('strong', { text: event.path, 'data-i18n-ignore': '' }), h('p', { class: 'notes-hint', text: `${event.kind}: ${formatTime(event.at)}` })));
+                h('div', {}, h('strong', { text: event.path, 'data-i18n-ignore': '' }), h('p', { class: 'notes-hint', text: `${eventKind(event.kind)}: ${formatTime(event.at)}` })));
             row.append(button('Download snapshot', async () => {
                 if (!current() || busy || ticket !== requestVersion) return;
                 busy = true;

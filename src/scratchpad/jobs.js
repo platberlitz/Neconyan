@@ -58,6 +58,8 @@ import { WEB_PAGES_PLACEHOLDER, buildWebPagesPrompt, planWebPages, readWebPages,
 import { MAX_WEB_SEARCH_QUERIES, MAX_WEB_SEARCH_RESULTS, WEB_SEARCH_PLACEHOLDER, buildWebSearchPrompt, performWebSearch, planWebSearch, readWebSearchLocked, webSearchAcknowledgement, webSearchFailure, webSearchHistoryLine, webSearchMetadata } from './web-search.js';
 import { MAX_RESEARCH_ROUNDS, RESEARCH_PLAN_MAX_TOKENS, mergeResearchResults, nextResearchQueries, parseResearchPlan, researchPlannerMessages } from './web-research.js';
 import { MAX_SOURCE_LOOKUP_ROUNDS, SOURCE_LOOKUP_PLACEHOLDER, SOURCE_PLAN_MAX_TOKENS, applySourceRequests, buildSourceLookupPrompt, finishSourceLookup, nextSourceRequests, parseSourcePlan, planSourceLookup, sourceLookupAcknowledgement, sourceLookupHistoryLine, sourceLookupMetadata, sourcePlannerMessages, startSourceLookup } from './source-research.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 export const SCRATCHPAD_JOB_TYPE = 'scratchpad.reply';
 const MAX_CONTEXT_BYTES = 1536 * 1024;
@@ -89,13 +91,13 @@ function boundedLabel(value) {
     return typeof value === 'string' ? value.trim().slice(0, 120) : '';
 }
 
-function boundedText(value, max, label, { required = false } = {}) {
+function boundedText(value, max, label, tooLong, { required = false } = {}) {
     if (value === undefined || value === null || value === '') {
         if (required) throw fail('SCRATCHPAD_TEXT_REQUIRED', `${label} is empty.`);
         return '';
     }
     if (typeof value !== 'string') throw fail('SCRATCHPAD_REQUEST_INVALID', `${label} is not text.`);
-    if (bytes(value) > max) throw fail('SCRATCHPAD_TEXT_TOO_LARGE', `${label} is too long.`, 413);
+    if (bytes(value) > max) throw fail('SCRATCHPAD_TEXT_TOO_LARGE', tooLong, 413);
     return value;
 }
 
@@ -160,7 +162,7 @@ export function normaliseReplyRequest(body = {}) {
     const regenerate = body.regenerate ? requireId(body.regenerate, 'reply') : null;
     const replyTo = body.replyTo ? requireId(body.replyTo, 'message') : null;
     const attachments = regenerate ? [] : normaliseAttachments(body.attachments);
-    const typed = regenerate ? '' : boundedText(body.text, MAX_INPUT_BYTES, 'The message');
+    const typed = regenerate ? '' : boundedText(body.text, MAX_INPUT_BYTES, 'The message', uiText('The message is too long.'));
     if (replyTo && (regenerate || body.discuss === true || body.rehearsal === true || typed.trim() || attachments.length)) {
         throw fail('SCRATCHPAD_REPLY_TO_INVALID', 'Send an empty message to answer the last unanswered message.');
     }
@@ -170,9 +172,9 @@ export function normaliseReplyRequest(body = {}) {
     const rehearsalLabel = rehearsal ? normaliseRehearsalLabel(body.rehearsalLabel) : '';
     // Story Studio is an opt-in manuscript context for one message; it cannot share a message with a rehearsal.
     const studio = normaliseStoryStudioRequest(body, fail);
-    if (studio.studioSpeaker && (source.kind !== 'roleplay' || body.discuss || regenerate || replyTo)) throw fail('SCRATCHPAD_STORY_STUDIO_INVALID', 'Open a story and send a Workshop message.');
-    if (studio.storyStudio && rehearsal) throw fail('SCRATCHPAD_STORY_STUDIO_INVALID', 'Meownuscript and rehearsal cannot be used in the same message.');
-    if (!regenerate && !replyTo && !text.trim() && !attachments.length) throw fail('SCRATCHPAD_TEXT_REQUIRED', 'Write a message or attach a file first.');
+    if (studio.studioSpeaker && (source.kind !== 'roleplay' || body.discuss || regenerate || replyTo)) throw fail('SCRATCHPAD_STORY_STUDIO_INVALID', uiText('Open a story and send a Workshop message.'));
+    if (studio.storyStudio && rehearsal) throw fail('SCRATCHPAD_STORY_STUDIO_INVALID', uiText('Meownuscript and rehearsal cannot be used in the same message.'));
+    if (!regenerate && !replyTo && !text.trim() && !attachments.length) throw fail('SCRATCHPAD_TEXT_REQUIRED', uiText('Write a message or attach a file first.'));
     return {
         submissionKey,
         source,
@@ -185,12 +187,12 @@ export function normaliseReplyRequest(body = {}) {
         ...(studio.storyStudio ? studio : {}),
         text,
         attachments,
-        context: boundedText(body.context, MAX_CONTEXT_BYTES, 'The shared context'),
-        help: boundedText(body.help, MAX_HELP_BYTES, 'The help reference'),
+        context: boundedText(body.context, MAX_CONTEXT_BYTES, 'The shared context', 'The shared context is too long.'),
+        help: boundedText(body.help, MAX_HELP_BYTES, 'The help reference', 'The help reference is too long.'),
         capabilities: normaliseCapabilities(body.capabilities, source.kind, source),
         names: normaliseNames(body.names),
         ...(body.targets !== undefined ? { targets: normaliseImageTargets(body.targets) } : {}),
-        chatProfileId: source.kind === 'conversation' ? boundedText(body.chatProfileId, 256, 'The chat connection profile').trim() : '',
+        chatProfileId: source.kind === 'conversation' ? boundedText(body.chatProfileId, 256, 'The chat connection profile', 'The chat connection profile is too long.').trim() : '',
         genders: Object.fromEntries(ASSISTANT_IDS.filter(id => Object.hasOwn(body.genders ?? {}, id)).map(id => [id, normaliseGender(body.genders[id])])),
     };
 }
@@ -227,21 +229,21 @@ function historyFrom(messages) {
 
 /** Work out what the model sees for a new message or a regenerated reply. */
 export function planReply(session, request, chooseIndex = randomInt) {
-    if (hasPending(session)) throw fail('SCRATCHPAD_REPLY_PENDING', 'This session is still replying. Wait for it or press Stop.', 409);
+    if (hasPending(session)) throw fail('SCRATCHPAD_REPLY_PENDING', uiText('This session is still replying. Wait for it or press Stop.'), 409);
     const messages = session.messages;
     if (!request.regenerate) {
         const unanswered = request.replyTo ? messages.at(-1) : null;
         if (request.replyTo && (unanswered?.id !== request.replyTo || unanswered?.role !== 'user')) {
-            throw fail('SCRATCHPAD_REPLY_TO_INVALID', 'Only the last unanswered message can receive a reply.', 409);
+            throw fail('SCRATCHPAD_REPLY_TO_INVALID', uiText('Only the last unanswered message can receive a reply.'), 409);
         }
         if (unanswered && (request.source?.scope || request.source?.kind === 'general') && !sameSourceContext(request.source, unanswered.contextSource)) {
             throw fail('SCRATCHPAD_REPLY_TO_INVALID', request.source.kind === 'general'
                 ? 'Return to the original Scratchpad context before answering this message.' : 'Open the original chat before answering this message.', 409);
         }
-        if (unanswered?.rehearsal && !canRehearse(request.source)) throw fail('SCRATCHPAD_REHEARSAL_INVALID', 'Open the original story chat to rehearse this reply again.');
+        if (unanswered?.rehearsal && !canRehearse(request.source)) throw fail('SCRATCHPAD_REHEARSAL_INVALID', uiText('Open the original story chat to rehearse this reply again.'));
         const participants = sessionAssistants(session);
         if (request.discuss && !roundToDiscuss(session).length) {
-            throw fail('SCRATCHPAD_DISCUSS_INVALID', 'A discussion needs a round table and finished answers from at least two assistants to your latest message.', 409);
+            throw fail('SCRATCHPAD_DISCUSS_INVALID', uiText('A discussion needs a round table and finished answers from at least two assistants to your latest message.'), 409);
         }
         const rehearsal = unanswered ? unanswered.rehearsal === true : request.rehearsal === true;
         // The manuscript itself is never stored: only the message flag is, and each request carries the text again.
@@ -255,7 +257,7 @@ export function planReply(session, request, chooseIndex = randomInt) {
             effectiveConnection(compareConnection, request.chatProfileId))) {
             throw fail('SCRATCHPAD_COMPARE_SAME_CONNECTION', 'Choose two different connections to compare.');
         }
-        if (messages.length + (unanswered ? 0 : 1) + (compareConnection ? 2 : assistants.length) > MAX_MESSAGES) throw fail('SCRATCHPAD_SESSION_FULL', 'This session is full. Start a new session to keep talking.', 409);
+        if (messages.length + (unanswered ? 0 : 1) + (compareConnection ? 2 : assistants.length) > MAX_MESSAGES) throw fail('SCRATCHPAD_SESSION_FULL', uiText('This session is full. Start a new session to keep talking.'), 409);
         const compact = planSummary(session, unanswered ? messages.slice(0, -1) : messages);
         const label = !rehearsal ? '' : normaliseRehearsalLabel(unanswered ? unanswered.rehearsalLabel : request.rehearsalLabel);
         return { userMessageId: unanswered?.id ?? newScratchpadId(), prompt: unanswered?.text ?? request.text, rehearsal, ...(label ? { rehearsalLabel: label } : {}), ...(storyStudio ? { storyStudio: true } : {}),
@@ -266,15 +268,15 @@ export function planReply(session, request, chooseIndex = randomInt) {
     // The message this reply answered, which need not be the latest one. Later messages stay as they are.
     const userIndex = messages.slice(0, Math.max(replyIndex, 0)).findLastIndex(message => message.role === 'user');
     if (userIndex < 0) {
-        throw fail('SCRATCHPAD_REGENERATE_INVALID', 'Only a reply to one of your messages can be tried again.', 409);
+        throw fail('SCRATCHPAD_REGENERATE_INVALID', uiText('Only a reply to one of your messages can be tried again.'), 409);
     }
     const reply = messages[replyIndex];
     const rehearsal = reply.rehearsal === true;
     const storyStudio = reply.storyStudio === true;
     const label = rehearsal ? normaliseRehearsalLabel(reply.rehearsalLabel) : '';
-    if (rehearsal && !canRehearse(request.source)) throw fail('SCRATCHPAD_REHEARSAL_INVALID', 'Open the original story chat to rehearse this reply again.');
-    if (replySwipes(reply).length >= MAX_REPLY_SWIPES) throw fail('SCRATCHPAD_SWIPE_LIMIT', `This reply has ${MAX_REPLY_SWIPES} versions. Send a new message to keep talking.`, 409);
-    if (hasPendingImages(reply)) throw fail('SCRATCHPAD_REGENERATE_INVALID', 'Wait for the image on this reply to finish before trying it again.', 409);
+    if (rehearsal && !canRehearse(request.source)) throw fail('SCRATCHPAD_REHEARSAL_INVALID', uiText('Open the original story chat to rehearse this reply again.'));
+    if (replySwipes(reply).length >= MAX_REPLY_SWIPES) throw fail('SCRATCHPAD_SWIPE_LIMIT', formatLocaleSlots(uiText('This reply has ${0} versions. Send a new message to keep talking.'), MAX_REPLY_SWIPES), 409);
+    if (hasPendingImages(reply)) throw fail('SCRATCHPAD_REGENERATE_INVALID', uiText('Wait for the image on this reply to finish before trying it again.'), 409);
     if ((request.source?.scope || request.source?.kind === 'general') && !sameSourceContext(request.source, reply.contextSource)) {
         throw fail('SCRATCHPAD_REGENERATE_INVALID', request.source.kind === 'general'
             ? 'Return to the original Scratchpad context before trying this reply again.' : 'Open the original chat before trying this reply again.', 409);
@@ -396,7 +398,7 @@ export async function acceptScratchpadReply(request, body = {}) {
         if (override?.temperature != null && binding.kind === 'active') rawOptions.temperature = override.temperature;
         const preparedMessages = !binding.backend || binding.backend === 'chat';
         if (!preparedMessages && messages.some(message => Array.isArray(message.content))) {
-            throw fail('SCRATCHPAD_IMAGE_CONNECTION', 'Images need a Chat Completion connection with an image-capable model. Choose one in Context before sending.');
+            throw fail('SCRATCHPAD_IMAGE_CONNECTION', uiText('Images need a Chat Completion connection with an image-capable model. Choose one in Context before sending.'));
         }
         const names = { user: input.names.user, char: system.persona.name };
         const environment = scratchpadMacroEnvironment(names, messages);
@@ -418,7 +420,7 @@ export async function acceptScratchpadReply(request, body = {}) {
     }));
     const savedRequest = { source: input.source, sessionId: input.sessionId, summary: planned.summary, ...(replies.length === 1 ? replies[0] : { replies }) };
     if (bytes(JSON.stringify(savedRequest)) > 15 * 1024 * 1024) {
-        throw fail('SCRATCHPAD_ATTACHMENTS_TOO_LARGE', 'This reply has too much attached content. Send fewer files, share less context or start a new session.', 413);
+        throw fail('SCRATCHPAD_ATTACHMENTS_TOO_LARGE', uiText('This reply has too much attached content. Send fewer files, share less context or start a new session.'), 413);
     }
     const { job, created } = acceptJob(directories, {
         owner,
@@ -445,19 +447,19 @@ export async function acceptScratchpadReply(request, body = {}) {
             const current = readBucketLocked(lease, input.source);
             const session = findSession(current, input.sessionId);
             if (hasPending(session) || hash(canonical(session)) !== planned.revision) {
-                throw fail('SCRATCHPAD_CHANGED', 'This session changed while the message was being sent. Try again.', 409);
+                throw fail('SCRATCHPAD_CHANGED', uiText('This session changed while the message was being sent. Try again.'), 409);
             }
             if (readInstructionsLocked(lease).revision !== planned.instructionsRevision) {
-                throw fail('SCRATCHPAD_INSTRUCTIONS_CHANGED', 'User instructions changed while the message was being sent. Try again.', 409);
+                throw fail('SCRATCHPAD_INSTRUCTIONS_CHANGED', uiText('User instructions changed while the message was being sent. Try again.'), 409);
             }
             if (readAssistantsLocked(lease).revision !== planned.assistantsRevision) {
-                throw fail('SCRATCHPAD_ASSISTANTS_CHANGED', 'An assistant changed while the message was being sent. Try again.', 409);
+                throw fail('SCRATCHPAD_ASSISTANTS_CHANGED', uiText('An assistant changed while the message was being sent. Try again.'), 409);
             }
             if (notebookContextLocked(lease, session.settings).fingerprint !== planned.notebook.fingerprint) {
-                throw fail('SCRATCHPAD_NOTES_CHANGED', 'The shared notes or their permissions changed while sending. Check the preview and try again.', 409);
+                throw fail('SCRATCHPAD_NOTES_CHANGED', uiText('The shared notes or their permissions changed while sending. Check the preview and try again.'), 409);
             }
             if (mewmoryContextLocked(lease, input.source, session.settings, input.context).fingerprint !== planned.mewmory.fingerprint) {
-                throw fail('SCRATCHPAD_MEWMORY_CHANGED', 'The shared memories or their sources changed while sending. Check the preview and try again.', 409);
+                throw fail('SCRATCHPAD_MEWMORY_CHANGED', uiText('The shared memories or their sources changed while sending. Check the preview and try again.'), 409);
             }
             const created = new Date().toISOString();
             const contextSource = Object.fromEntries(Object.entries(input.source).filter(([key]) => key !== 'scope'));
@@ -484,7 +486,7 @@ export async function acceptScratchpadReply(request, body = {}) {
         requestCancellation(directories, job.id, { reason: 'scratchpad-preparation-failed' });
         updateJob(directories, job.id, current => ['cancelled', 'completed', 'failed'].includes(current.state) ? current : {
             ...current, state: 'failed', stage: null, finishedAt: Date.now(),
-            error: { message: error.message || 'The reply could not be prepared.', code: error.code || 'SCRATCHPAD_PREPARE_FAILED' }, recoverability: 'needs-retry',
+            error: { message: error.message || uiText('The reply could not be prepared.'), code: error.code || 'SCRATCHPAD_PREPARE_FAILED' }, recoverability: 'needs-retry',
         });
         throw error;
     }
@@ -549,7 +551,7 @@ async function planResearchRound(context, request, generate, plan, state) {
     const speaker = request.replies?.[0] ?? request;
     let planned;
     try {
-        if (typeof generate !== 'function') throw fail('SCRATCHPAD_WEB_SEARCH_PLAN', 'No model is available to plan the search.', 409);
+        if (typeof generate !== 'function') throw fail('SCRATCHPAD_WEB_SEARCH_PLAN', uiText('No model is available to plan the search.'), 409);
         const messages = researchPlannerMessages(plan, state);
         const environment = scratchpadMacroEnvironment({ user: speaker.userName, char: speaker.characterName }, messages);
         const rawOptions = speaker.binding.kind === 'active' ? { trimNames: false } : {};
@@ -583,12 +585,12 @@ async function resolveWebSearch(context, request, { searchFetch, generate } = {}
     if (saved !== undefined) return saved;
     const running = () => {
         context.signal?.throwIfAborted();
-        if (getJob(directories, job.id)?.cancellation?.requested) throw fail('SCRATCHPAD_STOPPED', 'Stopped before it finished.', 409);
+        if (getJob(directories, job.id)?.cancellation?.requested) throw fail('SCRATCHPAD_STOPPED', uiText('Stopped before it finished.'), 409);
     };
     // A crash during an earlier call leaves its outcome unknown; refuse before
     // the planner spends another model call on a job that cannot finish.
     if (unresolvedProviderStep(directories, job.id, { scope: context.providerScope })) {
-        throw Object.assign(new Error('The earlier request to the AI service has an unknown result, so Neconyan will not send it again automatically.'),
+        throw Object.assign(new Error(uiText('The earlier request to the AI service has an unknown result, so Neconyan will not send it again automatically.')),
             { code: 'PROVIDER_OUTCOME_UNKNOWN', status: 503 });
     }
     publishSearchStage(context, request);
@@ -615,7 +617,7 @@ async function resolveWebSearch(context, request, { searchFetch, generate } = {}
                 return { ok: false, provider: plan.provider, query, error: webSearchFailure(error) };
             }
         })));
-        for (const outcome of outcomes) if (!outcome?.ok) failures.push(outcome?.error || 'The web search could not be completed.');
+        for (const outcome of outcomes) if (!outcome?.ok) failures.push(outcome?.error || uiText('The web search could not be completed.'));
         results = mergeResearchResults(results, outcomes.map(outcome => outcome?.ok ? outcome.results : []), limit);
         // Rewording will not fix a provider that refused or failed every search.
         if (outcomes.every(outcome => !outcome?.ok)) break;
@@ -689,10 +691,10 @@ async function resolveSourceLookup(context, request, { generate, sourceOptions =
     if (saved !== undefined) return saved;
     const running = () => {
         context.signal?.throwIfAborted();
-        if (getJob(directories, job.id)?.cancellation?.requested) throw fail('SCRATCHPAD_STOPPED', 'Stopped before it finished.', 409);
+        if (getJob(directories, job.id)?.cancellation?.requested) throw fail('SCRATCHPAD_STOPPED', uiText('Stopped before it finished.'), 409);
     };
     if (unresolvedProviderStep(directories, job.id, { scope: context.providerScope })) {
-        throw Object.assign(new Error('The earlier request to the AI service has an unknown result, so Neconyan will not send it again automatically.'),
+        throw Object.assign(new Error(uiText('The earlier request to the AI service has an unknown result, so Neconyan will not send it again automatically.')),
             { code: 'PROVIDER_OUTCOME_UNKNOWN', status: 503 });
     }
     const update = { stage: 'inspecting-source', text: '', reasoning: '' };
@@ -727,7 +729,7 @@ async function resolveSummary(context, request, generate) {
     const { directories, job, signal } = context;
     const running = () => {
         signal?.throwIfAborted();
-        if (getJob(directories, job.id)?.cancellation?.requested) throw fail('SCRATCHPAD_STOPPED', 'Stopped before it finished.', 409);
+        if (getJob(directories, job.id)?.cancellation?.requested) throw fail('SCRATCHPAD_STOPPED', uiText('Stopped before it finished.'), 409);
     };
     let text = plan.text;
     const speaker = request.replies?.[0] ?? request;
@@ -750,7 +752,7 @@ async function resolveSummary(context, request, generate) {
                 stepNamespace: `scratchpad-summary:${index}`, context, jobContext: context });
             running();
             const result = characterToolReply(response, []).text;
-            if (!result?.trim() || bytes(summaryContext(result)) > MAX_SUMMARY_BYTES) throw fail('SCRATCHPAD_SUMMARY_FAILED', 'The summary was empty or too long. Try again or turn off Automatic summary in Context.', 502);
+            if (!result?.trim() || bytes(summaryContext(result)) > MAX_SUMMARY_BYTES) throw fail('SCRATCHPAD_SUMMARY_FAILED', uiText('The summary was empty or too long. Try again or turn off Automatic summary in Context.'), 502);
             saved = { text: result.trim() };
             writeArtifact(directories, job.id, artifact, saved);
         }
@@ -764,7 +766,7 @@ async function resolveSummary(context, request, generate) {
         const bucket = readBucketLocked(lease, request.source);
         const session = findSession(bucket, request.sessionId);
         if (!session.settings.autoSummary || summaryFingerprint(session.messages.slice(0, summary.count)) !== summary.fingerprint) {
-            throw fail('SCRATCHPAD_SUMMARY_CHANGED', 'The earlier discussion changed while it was being summarised. Try again.', 409);
+            throw fail('SCRATCHPAD_SUMMARY_CHANGED', uiText('The earlier discussion changed while it was being summarised. Try again.'), 409);
         }
         // An older-reply retry must not replace a newer valid summary.
         if (!session.summary || session.summary.count <= summary.count
@@ -787,7 +789,7 @@ async function runScratchpadReply(context, { generate, searchFetch, pageFetch, p
         const summary = await resolveSummary(scoped, request, generate);
         if (summary) {
             for (const reply of request.replies ?? [request]) {
-                if (!Number.isInteger(reply.summaryIndex) || reply.summaryIndex < 0) throw fail('SCRATCHPAD_REQUEST_MISSING', 'The saved summary position is missing. Try again.', 409);
+                if (!Number.isInteger(reply.summaryIndex) || reply.summaryIndex < 0) throw fail('SCRATCHPAD_REQUEST_MISSING', uiText('The saved summary position is missing. Try again.'), 409);
                 reply.messages = reply.messages.map((message, index) => index === reply.summaryIndex ? { ...message, content: summary } : message);
             }
         }
@@ -809,7 +811,7 @@ async function runScratchpadReply(context, { generate, searchFetch, pageFetch, p
         // Preparation failures (including summary calls) must settle every reserved reply too.
         for (const reply of request.replies ?? [request]) {
             await settleReply(context, { source: request.source, sessionId: request.sessionId, ...reply },
-                { state: 'failed', error: error?.message || 'The reply could not be prepared.' }).catch(() => {});
+                { state: 'failed', error: error?.message || uiText('The reply could not be prepared.') }).catch(() => {});
         }
         throw error;
     } finally {
@@ -838,7 +840,7 @@ async function runParticipant(context, request, { generate, grouped = false, web
     let prefillSkipped = false;
     const stopped = () => signal?.aborted || getJob(directories, job.id)?.cancellation?.requested;
     const requireRunning = () => {
-        if (stopped()) throw fail('SCRATCHPAD_STOPPED', 'Stopped before it finished.', 409);
+        if (stopped()) throw fail('SCRATCHPAD_STOPPED', uiText('Stopped before it finished.'), 409);
     };
     const withWebResults = base => request.webSearch || request.webPages || request.sourceLookup ? (() => {
         const value = [...base];
@@ -851,12 +853,12 @@ async function runParticipant(context, request, { generate, grouped = false, web
             { role: 'user', content: buildWebPagesPrompt(request.webPages, webPagesResult) },
             { role: 'assistant', content: webPagesAcknowledgement(webPagesResult) });
         if (request.webSearch) value.splice(request.searchIndex, 1,
-            { role: 'user', content: buildWebSearchPrompt(request.webSearch, webSearchResult ?? { ok: false, error: 'No web results are available.' }) },
+            { role: 'user', content: buildWebSearchPrompt(request.webSearch, webSearchResult ?? { ok: false, error: uiText('No web results are available.') }) },
             { role: 'assistant', content: webSearchAcknowledgement(webSearchResult) });
         return value;
     })() : base;
     const messages = withWebResults(request.messages);
-    const webMetadata = request.webSearch ? webSearchMetadata(request.webSearch, webSearchResult ?? { ok: false, error: 'No web results are available.' }) : null;
+    const webMetadata = request.webSearch ? webSearchMetadata(request.webSearch, webSearchResult ?? { ok: false, error: uiText('No web results are available.') }) : null;
     const pagesMetadata = request.webPages ? webPagesMetadata(request.webPages, webPagesResult) : null;
     const sourceMetadata = request.sourceLookup ? sourceLookupMetadata(sourceLookupResult) : null;
     try {
@@ -907,8 +909,8 @@ async function runParticipant(context, request, { generate, grouped = false, web
             }
             requireRunning();
             const { text, hasTools } = characterToolReply(response, functionTools);
-            if (!text) throw fail('SCRATCHPAD_EMPTY_REPLY', 'The model returned no text. Try again or pick another connection.', 502);
-            if (hasTools && bytes(text) > MAX_MESSAGE_BYTES) throw fail('SCRATCHPAD_TEXT_TOO_LARGE', 'The character drafts are too long. Ask for fewer or shorter cards.', 413);
+            if (!text) throw fail('SCRATCHPAD_EMPTY_REPLY', uiText('The model returned no text. Try again or pick another connection.'), 502);
+            if (hasTools && bytes(text) > MAX_MESSAGE_BYTES) throw fail('SCRATCHPAD_TEXT_TOO_LARGE', uiText('The character drafts are too long. Ask for fewer or shorter cards.'), 413);
             prefillSkipped ||= assistantPrefillWasSkipped(response.response);
             reply = { text: clipBytes(prefillSkipped ? text : joinScratchpadPrefill(text, request.prefillReply), MAX_MESSAGE_BYTES), reasoning: reasoningFrom(response, streamedReasoning) };
             writeArtifact(directories, job.id, artifact, reply);
@@ -922,7 +924,7 @@ async function runParticipant(context, request, { generate, grouped = false, web
         publish({ stage: 'done', text: reply.text, reasoning: reply.reasoning, ...counts });
     } catch (error) {
         const cancelled = stopped();
-        const message = cancelled ? 'Stopped before it finished.' : (error?.message || 'The reply failed.');
+        const message = cancelled ? uiText('Stopped before it finished.') : (error?.message || 'The reply failed.');
         try {
             await settleReply(context, request, { state: 'failed', error: message, ...(webMetadata ? { webSearch: webMetadata } : {}), ...(pagesMetadata ? { webPages: pagesMetadata } : {}), ...(sourceMetadata ? { sourceLookup: sourceMetadata } : {}) });
             writeArtifact(directories, job.id, outcome, { error: message });
@@ -947,7 +949,7 @@ export function finalizeScratchpadSubmission(context) {
     if (Date.now() - Number(job.createdAt || 0) < PREPARE_TIMEOUT_MS) return false;
     updateJob(directories, job.id, current => current.state !== 'waiting' ? current : {
         ...current, state: 'failed', stage: null, finishedAt: Date.now(),
-        error: { message: 'The reply could not be prepared. Send it again.', code: 'SCRATCHPAD_PREPARE_FAILED' }, recoverability: 'needs-retry',
+        error: { message: uiText('The reply could not be prepared. Send it again.'), code: 'SCRATCHPAD_PREPARE_FAILED' }, recoverability: 'needs-retry',
     });
     return true;
 }

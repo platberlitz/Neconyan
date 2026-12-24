@@ -4,8 +4,10 @@ import {
     retryMewmoryVisibilityRestore, reviewCountLabel, setMewmoryOffRecord, stopMewmoryBackfill,
 } from './index.js';
 import { chat, getRequestHeaders } from '../../script.js';
-import { localizeMessage, t, translate } from '../i18n.js';
-import { formatLocaleSlots } from '../localization-format.js';
+import { getCurrentLocale, localizeMessage, t, translate } from '../i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
+import { uiText } from '../ui-text.js';
+import { labRecordCaption } from '../labs-client.js';
 import { currentUser } from '../user.js';
 import { getFriendlyTokenizerName } from '../tokenizers.js';
 import { uuidv4 } from '../utils.js';
@@ -20,6 +22,9 @@ import {
 import { SETTINGS_FOLDS, matchesTerms, otherRoleMatches, readOpenFolds, searchTerms } from './settings-search.js';
 import { styleUrl } from '../style-url.js';
 import { getStandaloneChat } from '../standalone-chat-source.js';
+import { mewmoryReason } from './shown-reason.js';
+
+const countCaption = (sense, count, ...values) => formatInterfaceCount(sense, count, { translate, getCurrentLocale }, ...values);
 
 // A blank story in Meownuscript has no card, no persona, no hidden messages and nothing shared, so those parts are left out.
 const inBlankStory = () => Boolean(getMewmoryLocator()?.standalone);
@@ -27,15 +32,15 @@ const inBlankStory = () => Boolean(getMewmoryLocator()?.standalone);
 const chatName = locator => (locator?.standalone && getStandaloneChat()?.title) || locator?.chat || '';
 
 function displayedSkipReason(reason) {
-    if (reason === 'Entity ID is empty or too long.') return 'A character or object reference is missing or invalid.';
+    if (reason === 'Entity ID is empty or too long.') return t`A character or object reference is missing or invalid.`;
     if (reason === 'Pawspective and \'what a character knows\' memories must belong to a character played by the AI, not to you.') {
-        return 'This entry could not be linked to a recognised AI-controlled character. Character knowledge and Pawspective entries require one.';
+        return t`This entry could not be linked to a recognised AI-controlled character. Character knowledge and Pawspective entries require one.`;
     }
-    return reason;
+    return mewmoryReason(reason);
 }
 
 const tabs = [['now', 'Now'], ['story', 'Story'], ['pawspective', 'Pawspective'], ['archive', 'Archive'], ['recall', 'Recall'], ['settings', 'Settings']];
-const kinds = { entity: 'Character or entity reference', state: 'Current state', event: 'Event', relationship: 'Relationship fact',
+const kinds = { entity: 'Character or entity reference', state: 'Current state', get event() { return translate('Event', 'scoped.mewmory.badge_event'); }, relationship: 'Relationship fact',
     knowledge: 'Character knowledge', commitment: 'Promise or unresolved matter', interview: 'Pawspective interview', overview: 'Current subject view' };
 const kindBadges = {
     entity: () => translate('NPC', 'scoped.mewmory.badge_npc'),
@@ -60,7 +65,7 @@ const roleDescriptions = {
     extractor: 'Records what happened, character details, current states, knowledge and promises. It also decides when a Pawspective interview is warranted.',
     pawspective: 'Uses what a character knows to explore a meaningful change in their perspective. Interviews are imaginary and did not happen in the story.',
     embedding: 'Builds numerical search representations of saved text. Optional; keyword search works without this role.',
-    selector: 'Chooses from existing search matches for the current scene. It does not write or rewrite memories.',
+    selector: uiText('Chooses from existing search matches for the current scene. It does not write or rewrite memories.'),
     fallback: 'Tries to choose memories when the first selector fails or cannot finish its selection. It still chooses only existing material.',
 };
 const MAX_FALLBACK_PROFILES = 10;
@@ -189,9 +194,9 @@ function badge(text, tone = '', localized = false) {
 function stats(entries, label) {
     const list = node('dl', 'mewmory-stats');
     if (label) list.setAttribute('aria-label', label);
-    for (const { name, value, detail, bar } of entries) {
+    for (const { name, localized, value, detail, bar } of entries) {
         const item = node('div', 'mewmory-stat');
-        item.append(node('dt', '', name), node('dd', '', value));
+        item.append(localized ? localizedNode('dt', '', name) : node('dt', '', name), node('dd', '', value));
         if (bar) item.append(bar);
         if (detail) item.append(node('dd', 'mewmory-caption', detail));
         list.append(item);
@@ -332,8 +337,9 @@ function renderSource(root) {
     block.id = 'mewmory-source-panel';
     block.tabIndex = -1;
     block.classList.add('mewmory-source');
-    block.append(node('p', 'mewmory-caption', source.speaker + ' · revision ' + source.revision
-        + (source.eligible ? ' · current' : ' · historical or excluded')),
+    block.append(localizedNode('p', 'mewmory-caption', formatLocaleSlots(source.eligible
+        ? translate('${0} · revision ${1} · current', 'scoped.mewmory.source_revision_current')
+        : translate('${0} · revision ${1} · historical or excluded', 'scoped.mewmory.source_revision_old'), source.speaker, source.revision)),
     node('pre', 'mewmory-source-text', source.text));
     const actions = node('div', 'mewmory-actions');
     const excluded = mewmory.view?.sources.find(item => item.id === source.id)?.excluded;
@@ -370,9 +376,39 @@ export function wordChanges(before, after) {
     return parts;
 }
 
-const versionActions = { generated: 'Mewmory rewrote it', corrected: 'You changed it', undo: 'A change was undone' };
-const versionFields = [['status', 'Status'], ['significance', 'Importance'], ['pinned', 'Pinned'], ['excluded', 'Left out of replies'],
-    ['evidenceStatus', 'How certain'], ['method', 'Learned through']];
+const versionActions = { generated: () => t`Mewmory rewrote it`, corrected: () => t`You changed it`, undo: () => t`A change was undone` };
+const versionFields = [['status', () => t`Status`], ['significance', () => t`Importance`], ['pinned', () => t`Pinned`], ['excluded', () => t`Left out of replies`],
+    ['evidenceStatus', () => t`How certain`], ['method', () => t`Learned through`]];
+
+// The saved values stay English; only their labels are translated.
+const valueLabels = {
+    yes: () => translate('yes', 'scoped.mewmory.value_yes'),
+    no: () => translate('no', 'scoped.mewmory.value_no'),
+    'not set': () => translate('not set', 'scoped.mewmory.value_not_set'),
+    active: () => translate('active', 'scoped.mewmory.value_active'),
+    background: () => translate('background', 'scoped.mewmory.value_background'),
+    resolved: () => translate('resolved', 'scoped.mewmory.value_resolved'),
+    invalidated: () => translate('invalidated', 'scoped.mewmory.value_invalidated'),
+    low: () => translate('low', 'scoped.mewmory.value_low'),
+    medium: () => translate('medium', 'scoped.mewmory.value_medium'),
+    high: () => translate('high', 'scoped.mewmory.value_high'),
+    established: () => translate('established', 'scoped.mewmory.certain_established'),
+    reported: () => translate('reported', 'scoped.mewmory.certain_reported'),
+    disputed: () => translate('disputed', 'scoped.mewmory.certain_disputed'),
+    uncertain: () => translate('uncertain', 'scoped.mewmory.certain_uncertain'),
+    witnessed: () => translate('witnessed', 'scoped.mewmory.method_witnessed'),
+    told: () => translate('told', 'scoped.mewmory.method_told'),
+    read: () => translate('read', 'scoped.mewmory.method_read'),
+    inferred: () => translate('inferred', 'scoped.mewmory.method_inferred'),
+    author: () => translate('author', 'scoped.mewmory.method_author'),
+};
+
+function valueLabel(value) {
+    return Object.hasOwn(valueLabels, value) ? valueLabels[value]() : value;
+}
+
+/** Select options for saved values, each shown under its translated label. */
+const valueOptions = (...values) => values.map(value => [value, valueLabel(value), true]);
 
 function shown(value) {
     return typeof value === 'boolean' ? value ? 'yes' : 'no' : String(value ?? 'not set') || 'not set';
@@ -388,7 +424,8 @@ function renderHistory(article) {
     for (const version of history.versions) {
         const older = version.record;
         const entry = node('div', 'mewmory-version');
-        entry.append(node('p', 'mewmory-caption', new Date(version.at).toLocaleString() + ' · ' + (versionActions[version.action] || 'Changed')));
+        entry.append(localizedNode('p', 'mewmory-caption', new Date(version.at).toLocaleString() + ' · '
+            + (versionActions[version.action]?.() || translate('Changed', 'scoped.mewmory.version_changed'))));
         const text = node('p', 'mewmory-prose');
         for (const [type, words] of wordChanges(older.text, newer.text)) {
             const part = node(type === 'added' ? 'ins' : type === 'removed' ? 'del' : 'span', '', words);
@@ -396,8 +433,9 @@ function renderHistory(article) {
         }
         if (text.childElementCount) entry.append(text);
         const changed = versionFields.filter(([key]) => shown(older[key]) !== shown(newer[key]))
-            .map(([key, label]) => label + ': ' + shown(older[key]) + ' → ' + shown(newer[key]));
-        if (changed.length) entry.append(node('p', 'mewmory-caption', changed.join(' · ')));
+            .map(([key, label]) => formatLocaleSlots(translate('${0}: ${1} → ${2}', 'scoped.mewmory.version_change'),
+                label(), valueLabel(shown(older[key])), valueLabel(shown(newer[key]))));
+        if (changed.length) entry.append(localizedNode('p', 'mewmory-caption', changed.join(' · ')));
         if (older.text === newer.text && !changed.length) entry.append(node('p', 'mewmory-caption', 'The wording stayed the same; only its sources or links changed.'));
         block.append(entry);
         newer = older;
@@ -423,8 +461,12 @@ function renderRecord(record, root, { editable = true, selectable = false, onTic
     if (record.pinned) badges.append(badge('Pinned', 'accent'));
     if (unused) badges.append(badge('Not used in replies', 'muted'));
     if (record.status && record.status !== 'active') {
+        const ownStatus = {
+            background: () => translate('Background', 'scoped.mewmory.status_background'),
+            invalidated: () => translate('Invalidated', 'scoped.mewmory.status_invalidated'),
+        };
         const status = record.status === 'uncertain' ? translate('Uncertain', 'scoped.mewmory.badge_uncertain', { fallbackKey: 'Uncertain' })
-            : translate(record.status[0].toUpperCase() + record.status.slice(1));
+            : ownStatus[record.status]?.() ?? translate(record.status[0].toUpperCase() + record.status.slice(1));
         badges.append(badge(status, 'muted', true));
     }
     if (['high', 'medium'].includes(record.significance)) badges.append(badge(record.significance === 'high' ? 'High importance' : 'Medium importance',
@@ -444,22 +486,24 @@ function renderRecord(record, root, { editable = true, selectable = false, onTic
     heading.append(node('h4', '', title));
     if (badges.childElementCount) heading.append(badges);
     article.append(heading);
-    const meta = [record.asOf >= 0 ? 'From message ' + (record.asOf + 1) : '',
-        record.provenance?.model && !record.authorOverride ? 'Generated by ' + record.provenance.model
-            + (record.provenance.modelRevision ? ' · ' + record.provenance.modelRevision : '') + ' · version ' + record.version : ''].filter(Boolean);
-    if (meta.length) article.append(node('p', 'mewmory-caption mewmory-record-meta', meta.join(' · ')));
+    const { model, modelRevision } = record.provenance || {};
+    const meta = [record.asOf >= 0 ? formatLocaleSlots(translate('From message ${0}', 'scoped.mewmory.from_message'), record.asOf + 1) : '',
+        !model || record.authorOverride ? ''
+            : modelRevision ? formatLocaleSlots(translate('Generated by ${0} · ${1} · version ${2}', 'scoped.mewmory.generated_by_revision'), model, modelRevision, record.version)
+                : formatLocaleSlots(translate('Generated by ${0} · version ${1}', 'scoped.mewmory.generated_by'), model, record.version)].filter(Boolean);
+    if (meta.length) article.append(localizedNode('p', 'mewmory-caption mewmory-record-meta', meta.join(' · ')));
     if (record.eligible === false) article.append(node('p', 'mewmory-caption', 'Not used in replies: a message or memory it is based on changed, or it was switched off.'));
     if (record.kind === 'interview') {
         const interview = node('div', 'mewmory-interview');
         for (const turn of record.interview) interview.append(node('strong', '', turn.question), node('p', 'mewmory-prose', turn.answer));
         article.append(interview, node('p', 'mewmory-caption', 'Imaginary interview. Its actions are not events in the story.'));
-        if (record.changeExplanation) article.append(node('p', 'mewmory-prose', 'Their explanation of the change: ' + record.changeExplanation));
+        if (record.changeExplanation) article.append(localizedNode('p', 'mewmory-prose', t`Their explanation of the change: ${record.changeExplanation}`));
     } else {
         if (record.text && record.text !== record.name) article.append(node('p', 'mewmory-prose', record.text));
-        if (record.appearance) article.append(node('p', 'mewmory-prose', 'Appearance: ' + record.appearance));
-        if (record.speech) article.append(node('p', 'mewmory-prose', 'Speech: ' + record.speech));
-        if (record.evidenceStatus) article.append(node('p', 'mewmory-caption', 'How certain: ' + record.evidenceStatus));
-        if (record.method) article.append(localizedNode('p', 'mewmory-caption', formatLocaleSlots(translate('Learned through: ${0}', 'scoped.mewmory.learned_through'), record.method)));
+        if (record.appearance) article.append(localizedNode('p', 'mewmory-prose', formatLocaleSlots(translate('Appearance: ${0}', 'scoped.mewmory.appearance'), record.appearance)));
+        if (record.speech) article.append(localizedNode('p', 'mewmory-prose', formatLocaleSlots(translate('Speech: ${0}', 'scoped.mewmory.speech'), record.speech)));
+        if (record.evidenceStatus) article.append(localizedNode('p', 'mewmory-caption', formatLocaleSlots(translate('How certain: ${0}', 'scoped.mewmory.how_certain'), valueLabel(record.evidenceStatus))));
+        if (record.method) article.append(localizedNode('p', 'mewmory-caption', formatLocaleSlots(translate('Learned through: ${0}', 'scoped.mewmory.learned_through'), valueLabel(record.method))));
     }
     if (record.refs?.length) {
         const sources = node('div', 'mewmory-record-sources');
@@ -576,6 +620,10 @@ function applyWindowPresetToDraft(draft, presetId) {
     if (preset.extractionFocus) draft.extractionFocus = preset.extractionFocus;
 }
 
+function decisionModelHint(preset, threshold) {
+    return formatLocaleSlots(translate('${0} · ${1} (threshold ${2}).', 'scoped.mewmory.decision_model'), preset.family, preset.model, threshold);
+}
+
 function renderQuickSetup(root) {
     syncSettingsDraft();
     const draft = ui.draft;
@@ -612,8 +660,9 @@ function renderQuickSetup(root) {
                 ...JEV_DECISION_PRESETS.map(item => [item.id, item.label]),
                 ['custom', 'Custom Jev / System One model…'],
             ],
+            localizedHint: Boolean(matchedDecision),
             hint: matchedDecision
-                ? matchedDecision.family + ' · ' + matchedDecision.model + ' (threshold ' + (selectorRole?.decisionThreshold ?? matchedDecision.threshold) + ').'
+                ? decisionModelHint(matchedDecision, selectorRole?.decisionThreshold ?? matchedDecision.threshold)
                 : 'Pick Jev, another System One model, or a custom decision endpoint to score recalled memories in one pass.',
         }),
     );
@@ -797,7 +846,7 @@ function renderPreview(root, { actions = null } = {}) {
         item.append(node('dt', '', label), node('dd', '', Number(value).toLocaleString()));
         counts.append(item);
     }
-    block.append(counts, node('pre', 'mewmory-prompt', [preview.npcText, preview.memoryText].filter(Boolean).join('\n\n') || 'No older memories were picked.'));
+    block.append(counts, node('pre', 'mewmory-prompt', [preview.npcText, preview.memoryText].filter(Boolean).join('\n\n') || translate('No older memories were picked.')));
     if (preview.history?.waitingForPreservation) block.append(node('p', 'mewmory-caption', 'Waiting for an older group to finish recording; keeping its original messages for now.'));
     root.append(block);
 }
@@ -808,7 +857,8 @@ function pagination(root) {
     const actions = node('div', 'mewmory-actions');
     const move = delta => act(async () => { ui.offset += delta; await refreshMewmory(filters()); }, { refresh: false });
     actions.append(button('Previous', () => move(-80), { disabled: ui.offset === 0 }),
-        node('span', 'mewmory-caption', (ui.offset + 1) + '–' + Math.min(ui.offset + 80, view.total) + ' of ' + view.total),
+        localizedNode('span', 'mewmory-caption', formatLocaleSlots(translate('${0}–${1} of ${2}', 'scoped.mewmory.page_range'),
+            ui.offset + 1, Math.min(ui.offset + 80, view.total), view.total)),
         button('Next', () => move(80), { disabled: ui.offset + 80 >= view.total }));
     root.append(actions);
 }
@@ -832,8 +882,8 @@ function renderPawspective(root) {
     const extraFilters = node('details');
     extraFilters.append(node('summary', '', 'Filter interview history'));
     extraFilters.append(
-        field('Importance', ui.significance, value => { ui.significance = value; change(); }, { options: [['', 'Any importance'], 'low', 'medium', 'high'] }),
-        field('Status', ui.status, value => { ui.status = value; change(); }, { options: [['', 'Any status'], 'active', 'background', 'resolved', 'uncertain'] }),
+        field('Importance', ui.significance, value => { ui.significance = value; change(); }, { options: [['', 'Any importance'], ...valueOptions('low', 'medium', 'high')] }),
+        field('Status', ui.status, value => { ui.status = value; change(); }, { options: [['', 'Any status'], ...valueOptions('active', 'background', 'resolved', 'uncertain')] }),
     );
     extraFilters.open = Boolean(ui.significance || ui.status);
     root.append(extraFilters);
@@ -907,8 +957,8 @@ function renderBrief(item, root, extra = []) {
 }
 
 function loading(root, entry, what) {
-    if (entry.error) root.append(node('p', 'mewmory-error', entry.error));
-    else if (entry.loading && !entry.data) root.append(node('p', 'mewmory-caption', 'Loading ' + what + '…'));
+    if (entry.error) root.append(localizedNode('p', 'mewmory-error', mewmoryReason(entry.error)));
+    else if (entry.loading && !entry.data) root.append(localizedNode('p', 'mewmory-caption', what));
 }
 
 function renderStorySnippet(root) {
@@ -917,8 +967,7 @@ function renderStorySnippet(root) {
     if (!data || (!data.recap.events.length && !data.promises.total)) return;
     const block = section('Previously on', button('Open Story', () => void switchTab('story')));
     for (const item of data.recap.events.slice(-3)) renderBrief(item, block);
-    if (data.promises.total) block.append(node('p', 'mewmory-caption', data.promises.total === 1
-        ? '1 promise is still open.' : data.promises.total + ' promises are still open.'));
+    if (data.promises.total) block.append(node('p', 'mewmory-caption', countCaption('mewmory_promises_open', data.promises.total)));
     root.append(block);
 }
 
@@ -976,7 +1025,7 @@ function renderMap(root, map) {
     const list = node('ul', 'mewmory-map-list');
     for (const link of map.links) {
         const row = node('li');
-        row.append(node('strong', '', names.get(link.a) + ' and ' + names.get(link.b)));
+        row.append(localizedNode('strong', '', formatLocaleSlots(translate('${0} and ${1}', 'scoped.mewmory.pair'), names.get(link.a), names.get(link.b))));
         for (const record of link.records.slice(0, 3)) row.append(node('p', 'mewmory-caption', record.text));
         if (link.records.length > 3) row.append(localizedNode('p', 'mewmory-caption', formatLocaleSlots(translate('And ${0} more.', 'scoped.mewmory.map_more'), link.records.length - 3)));
         list.append(row);
@@ -984,7 +1033,7 @@ function renderMap(root, map) {
     const details = node('details', 'mewmory-more-filters');
     details.append(node('summary', '', 'List every connection'), list);
     block.append(details);
-    if (map.hidden) block.append(node('p', 'mewmory-caption', map.hidden + ' more not shown, to keep the map readable.'));
+    if (map.hidden) block.append(node('p', 'mewmory-caption', countCaption('mewmory_map_hidden', map.hidden)));
     root.append(block);
 }
 
@@ -1006,13 +1055,13 @@ function renderPerson(root) {
     block.querySelector('h4').setAttribute('data-i18n-ignore', '');
     block.id = 'mewmory-person';
     block.classList.add('mewmory-person');
-    loading(block, entry, 'this character');
+    loading(block, entry, t`Loading this character…`);
     if (page) {
         if (page.sheet) {
             block.append(node('p', 'mewmory-prose', page.sheet.text));
             if (page.sheet.aliases?.length) block.append(localizedNode('p', 'mewmory-caption', formatLocaleSlots(translate('Also called ${0}', 'scoped.mewmory.character_aliases'), page.sheet.aliases.join(', '))));
-            if (page.sheet.appearance) block.append(node('p', 'mewmory-caption', 'Appearance: ' + page.sheet.appearance));
-            if (page.sheet.speech) block.append(node('p', 'mewmory-caption', 'Speech: ' + page.sheet.speech));
+            if (page.sheet.appearance) block.append(localizedNode('p', 'mewmory-caption', formatLocaleSlots(translate('Appearance: ${0}', 'scoped.mewmory.appearance'), page.sheet.appearance)));
+            if (page.sheet.speech) block.append(localizedNode('p', 'mewmory-caption', formatLocaleSlots(translate('Speech: ${0}', 'scoped.mewmory.speech'), page.sheet.speech)));
         }
         for (const [key, title] of PERSON_GROUPS) {
             if (!page[key]?.length) continue;
@@ -1025,7 +1074,7 @@ function renderPerson(root) {
 }
 
 function inlineError(root, message) {
-    const note = node('p', 'mewmory-error', message);
+    const note = localizedNode('p', 'mewmory-error', message);
     note.setAttribute('role', 'alert');
     root.append(note);
 }
@@ -1036,7 +1085,7 @@ function renderAsk(root) {
     block.append(node('p', 'mewmory-caption', 'Ask about this story, such as who promised what or who knows a secret. The answer comes only from saved memories and uses one request to the Facts and events model.'));
     const form = node('form', 'mewmory-ask-form');
     const question = field('Your question', ui.question, value => { ui.question = value; }, { key: 'ask-question', placeholder: 'What happened with…' });
-    const ask = button('Ask', null, { primary: true, disabled: mewmory.busy });
+    const ask = button(translate('Ask', 'scoped.mewmory.ask_button'), null, { primary: true, disabled: mewmory.busy, localized: true });
     ask.type = 'submit';
     form.append(question, ask);
     form.addEventListener('submit', event => {
@@ -1056,7 +1105,7 @@ function renderAsk(root) {
         }, { refresh: false });
     });
     block.append(form);
-    if (ui.askError) inlineError(block, ui.askError);
+    if (ui.askError) inlineError(block, mewmoryReason(ui.askError));
     const answer = ui.answer;
     if (answer) {
         const result = node('div', 'mewmory-answer');
@@ -1065,7 +1114,7 @@ function renderAsk(root) {
         result.append(node('p', 'mewmory-prose', answer.answer));
         if (answer.unsure) result.append(node('p', 'mewmory-caption', 'Mewmory is not sure: the saved memories do not settle this.'));
         if (answer.citations.length) {
-            result.append(node('h5', 'mewmory-subheading', answer.citations.length === 1 ? 'Based on 1 memory' : 'Based on ' + answer.citations.length + ' memories'));
+            result.append(node('h5', 'mewmory-subheading', countCaption('mewmory_based_on', answer.citations.length)));
             for (const item of answer.citations) renderBrief(item, result);
         }
         const actions = node('div', 'mewmory-actions');
@@ -1090,7 +1139,7 @@ function renderConflicts(root) {
     }, { refresh: false }), { disabled: mewmory.busy }));
     block.id = 'mewmory-conflicts';
     block.append(node('p', 'mewmory-caption', 'Mewmory compares up to 60 recent memories and lists pairs that cannot both be true. It uses one request to the Facts and events model and changes nothing until you choose.'));
-    if (ui.conflictError) inlineError(block, ui.conflictError);
+    if (ui.conflictError) inlineError(block, mewmoryReason(ui.conflictError));
     const result = ui.conflicts;
     if (result) {
         if (!result.conflicts.length) block.append(localizedNode('p', 'mewmory-caption', result.checked < 2 ? translate('There are not enough memories to compare yet.') : formatLocaleSlots(translate('No contradictions found in ${0} memories.', 'scoped.mewmory.no_contradictions'), result.checked)));
@@ -1120,7 +1169,7 @@ function renderShared(root) {
     block.id = 'mewmory-shared';
     block.append(node('p', 'mewmory-caption', 'Memories you shared from other chats with the same character. Nothing comes across on its own: bring one in and it becomes your own note in this chat. Share memories from the Archive by ticking them.'));
     if (ui.shareNote) block.append(localizedNode('p', 'mewmory-caption', ui.shareNote));
-    loading(block, entry, 'shared memories');
+    loading(block, entry, t`Loading shared memories…`);
     const data = entry.data;
     if (data) {
         const refresh = () => { delete loads.shared; render(); };
@@ -1140,7 +1189,7 @@ function renderShared(root) {
         }
         if (data.mine.length) {
             const mine = node('details', 'mewmory-more-filters');
-            mine.append(node('summary', '', data.mine.length === 1 ? '1 memory shared from this chat' : data.mine.length + ' memories shared from this chat'));
+            mine.append(node('summary', '', countCaption('mewmory_shared_from', data.mine.length)));
             for (const item of data.mine) {
                 const article = node('article', 'mewmory-record mewmory-brief');
                 const actions = node('div', 'mewmory-actions');
@@ -1168,7 +1217,7 @@ function renderStory(root) {
     renderAsk(root);
     const recap = section('Previously on');
     recap.id = 'mewmory-story-recap';
-    loading(recap, entry, 'the recap');
+    loading(recap, entry, t`Loading the recap…`);
     const data = entry.data;
     if (data) {
         recap.append(node('p', 'mewmory-caption', 'The most important recent events, oldest first. Built from saved memories, so it needs no model call.'));
@@ -1191,7 +1240,8 @@ function renderStory(root) {
     }
     if (!data.promises.total) promises.append(node('p', 'mewmory-caption', 'No open promises.'));
     else if (data.promises.total > data.promises.promises.length) {
-        promises.append(node('p', 'mewmory-caption', 'Showing ' + data.promises.promises.length + ' of ' + data.promises.total + '.'));
+        promises.append(localizedNode('p', 'mewmory-caption', formatLocaleSlots(translate('Showing ${0} of ${1}.', 'scoped.mewmory.promises_shown'),
+            data.promises.promises.length, data.promises.total)));
     }
     if (data.promises.total) promises.append(button('Review all open promises', () => {
         clearArchiveFilters(); ui.query = ''; ui.matches = null; ui.searchReport = null;
@@ -1207,10 +1257,9 @@ function renderReview(root, reload) {
     const review = mewmory.view.review;
     if (!review || (!review.fresh && !review.uncertain)) return;
     const strip = node('div', 'mewmory-review');
-    const parts = [review.fresh ? review.fresh + (review.fresh === 1 ? ' new memory' : ' new memories')
-        + (review.reviewedAt ? ' since you last looked' : ' you have not looked at yet') : '',
-    review.uncertain ? review.uncertain + ' marked uncertain' : ''].filter(Boolean);
-    strip.append(node('p', '', parts.join(' · ')));
+    const parts = [review.fresh ? countCaption(review.reviewedAt ? 'mewmory_new_since' : 'mewmory_new_unseen', review.fresh) : '',
+        review.uncertain ? formatLocaleSlots(translate('${0} marked uncertain', 'scoped.mewmory.marked_uncertain'), review.uncertain) : ''].filter(Boolean);
+    strip.append(localizedNode('p', '', parts.join(' · ')));
     const actions = node('div', 'mewmory-actions');
     const show = changes => { Object.assign(ui, { flag: '', state: '' }, changes); reload(); };
     if (review.fresh) actions.append(button('Show new', () => show({ flag: 'new' }), { disabled: ui.flag === 'new' }));
@@ -1228,7 +1277,7 @@ function renderDuplicates(root) {
     const block = node('div', 'mewmory-duplicates');
     block.id = 'mewmory-duplicates';
     const heading = node('div', 'mewmory-actions');
-    heading.append(node('strong', '', ui.duplicates.length ? ui.duplicates.length === 1 ? '1 set of near-duplicates' : ui.duplicates.length + ' sets of near-duplicates'
+    heading.append(node('strong', '', ui.duplicates.length ? countCaption('mewmory_duplicate_sets', ui.duplicates.length)
         : 'No near-duplicates found'), button('Close', () => { ui.duplicates = null; render(); }));
     block.append(heading, node('p', 'mewmory-caption', ui.duplicates.length
         ? 'These say almost the same thing about the same characters. Keeping one gives it the sources of the others and retires the rest; \'Undo last change\' on any of them reverses it.'
@@ -1320,7 +1369,7 @@ function renderMessage(root) {
     }
     if (offRecord) block.append(node('p', 'mewmory-caption', 'Off the record: Mewmory does not read this message or make memories from it.'));
     else if (target.data?.excluded) block.append(node('p', 'mewmory-caption', 'Forgotten: this message stays in the chat, but Mewmory no longer uses it or any memory based on it.'));
-    if (target.error) block.append(node('p', 'mewmory-caption', target.error));
+    if (target.error) block.append(localizedNode('p', 'mewmory-caption', mewmoryReason(target.error)));
     else if (!target.data) block.append(node('p', 'mewmory-caption', 'Loading what Mewmory knows about this message…'));
     else {
         const recall = message?.extra?.mewmoryRecall;
@@ -1365,6 +1414,12 @@ function renderTimeline(records, visible, tick) {
     records.append(timeline);
 }
 
+function rankCaption({ score, similarity }) {
+    return similarity === null
+        ? formatLocaleSlots(translate('Rank score: ${0}', 'scoped.mewmory.rank_score'), score.toFixed(4))
+        : formatLocaleSlots(translate('Rank score: ${0} · Meaning similarity: ${1}', 'scoped.mewmory.rank_and_meaning'), score.toFixed(4), similarity.toFixed(3));
+}
+
 function renderArchive(root) {
     const view = mewmory.view;
     renderMessage(root);
@@ -1396,9 +1451,12 @@ function renderArchive(root) {
     field('Search method', ui.searchMode, value => { ui.searchMode = value; }, { options: [['hybrid', 'Keywords and meaning'], ['keyword', 'Keywords'], ['semantic', 'Meaning']] }));
     form.append(bar, options);
     root.append(form);
-    if (ui.searchReport) root.append(node('p', 'mewmory-caption', 'Search used ' + ui.searchReport.usedMode + ' matching across '
-        + ui.searchReport.documents + ' passages.' + (ui.searchReport.keywordFallback ? ' Meaning search is unavailable; keyword matches are shown.' : '')
-        + (ui.searchReport.error ? ' ' + ui.searchReport.error : '')));
+    if (ui.searchReport) root.append(localizedNode('p', 'mewmory-caption', [
+        countCaption(ui.searchReport.usedMode === 'hybrid' ? 'mewmory_search_hybrid'
+            : ui.searchReport.usedMode === 'semantic' ? 'mewmory_search_semantic' : 'mewmory_search_keyword', ui.searchReport.documents),
+        ui.searchReport.keywordFallback ? t`Meaning search is unavailable; keyword matches are shown.` : '',
+        ui.searchReport.error ? mewmoryReason(ui.searchReport.error) : '',
+    ].filter(Boolean).join(' ')));
     const sources = ui.matches
         ? section('Ranked archive matches', button('Clear search', () => {
             ui.query = '';
@@ -1410,13 +1468,12 @@ function renderArchive(root) {
         : section('Recent messages, lore and files');
     if (ui.matches) {
         const passages = ui.matches;
-        sources.append(node('p', 'mewmory-caption', passages.length === 1 ? '1 match, best first.' : passages.length + ' matches, best first.'));
+        sources.append(node('p', 'mewmory-caption', countCaption('mewmory_matches', passages.length)));
         for (const passage of passages) {
             const row = node('article', 'mewmory-record mewmory-match');
             row.append(node('strong', '', passage.sourceName || kinds[passage.kind] || passage.dataType),
                 node('p', 'mewmory-prose', passage.text), sourceButtons(passage.refs));
-            if (passage.retrieval) row.append(node('p', 'mewmory-caption', 'Rank score: ' + passage.retrieval.score.toFixed(4)
-                + (passage.retrieval.similarity === null ? '' : ' · Meaning similarity: ' + passage.retrieval.similarity.toFixed(3))));
+            if (passage.retrieval) row.append(localizedNode('p', 'mewmory-caption', rankCaption(passage.retrieval)));
             sources.append(row);
         }
         if (!passages.length) sources.append(node('p', 'mewmory-caption', 'No eligible memory or passage matches this search.'));
@@ -1424,8 +1481,9 @@ function renderArchive(root) {
     } else {
         for (const source of view.sources) {
             const row = node('article', 'mewmory-record mewmory-match');
-            row.append(node('strong', '', source.speaker + (source.eligible ? '' : ' · not used')),
-                node('p', 'mewmory-caption', source.text), sourceButtons([source]));
+            row.append(source.eligible ? localizedNode('strong', '', source.speaker)
+                : localizedNode('strong', '', formatLocaleSlots(translate('${0} · not used', 'scoped.mewmory.source_not_used'), source.speaker)),
+            node('p', 'mewmory-caption', source.text), sourceButtons([source]));
             sources.append(row);
         }
     }
@@ -1453,9 +1511,13 @@ function renderArchive(root) {
         field('Show', ui.flag, value => { ui.flag = value; reload(); }, { key: 'archive-flag', options: [['', 'All memories'], ['new', 'New since you last looked'],
             ['pinned', 'Pinned'], ['edited', 'Edited by you'], ['excluded', 'Left out of replies by you'], ['unused', 'Not used in replies']] }),
         field('Importance', ui.importance, value => { ui.importance = value; reload(); }, { key: 'archive-importance',
-            options: [['', 'Any importance'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']] }),
-        field('Status', ui.state, value => { ui.state = value; reload(); }, { key: 'archive-status', options: [['', 'Any status'], ['open', 'Open'], ['active', 'Active'],
-            ['background', 'Background'], ['resolved', 'Resolved'], ['uncertain', translate('Uncertain', 'scoped.mewmory.badge_uncertain', { fallbackKey: 'Uncertain' }), true],
+            options: [['', 'Any importance'],
+                ['high', translate('High', 'scoped.mewmory.importance_high'), true],
+                ['medium', translate('Medium', 'scoped.mewmory.importance_medium'), true],
+                ['low', translate('Low', 'scoped.mewmory.importance_low'), true]] }),
+        field('Status', ui.state, value => { ui.state = value; reload(); }, { key: 'archive-status', options: [['', 'Any status'],
+            ['open', translate('Open', 'scoped.mewmory.status_open'), true], ['active', 'Active'],
+            ['background', translate('Background', 'scoped.mewmory.status_background'), true], ['resolved', 'Resolved'], ['uncertain', translate('Uncertain', 'scoped.mewmory.badge_uncertain', { fallbackKey: 'Uncertain' }), true],
             ['invalidated', translate('Retired', 'scoped.mewmory.filter_retired', { fallbackKey: 'Retired' }), true]] }),
         range('From message', 'from', 'archive-from'), range('To message', 'to', 'archive-to'));
     for (const input of moreFields.querySelectorAll('input[type="number"]')) {
@@ -1507,7 +1569,7 @@ function renderArchive(root) {
         ...(inBlankStory() ? [] : [['share', 'Share with other chats']])] });
     function syncBulk() {
         const ticked = ui.selected.size;
-        count.textContent = ticked ? ticked + (ticked === 1 ? ' memory ticked' : ' memories ticked') : 'Tick memories to change several at once.';
+        count.textContent = ticked ? countCaption('mewmory_ticked', ticked) : 'Tick memories to change several at once.';
         all.querySelector('input').checked = Boolean(visible.length) && ticked === visible.length;
         change.querySelector('select').disabled = !ticked || Boolean(ui.running);
     }
@@ -1532,6 +1594,11 @@ function recallPassage(candidate) {
             : 'This older recall did not save the passage text. Preview memories again to see the current selection.');
 }
 
+function relevanceLabel(type) {
+    return type === 'direct' ? translate('direct', 'scoped.mewmory.relevance_direct')
+        : type === 'associative' ? translate('associative', 'scoped.mewmory.relevance_associative') : (type || '').replaceAll('_', ' ');
+}
+
 function renderRecall(root) {
     root.append(button('Preview which memories would be picked', () => act(() => requestMewmory('recall', { tokenizer: getFriendlyTokenizerName() })),
         { primary: true, disabled: !mewmory.view?.enabled }));
@@ -1546,21 +1613,28 @@ function renderRecall(root) {
         : run.fallbackUsed ? t`Picked by Recall fallback` : t`Picked by Recall selector`;
     root.append(node('p', 'mewmory-caption', [caption, method, new Date(run.at).toLocaleString()].filter(Boolean).join(' · ')));
     root.append(stats([
-        { name: 'Picked', value: String(run.selections?.length ?? 0) },
-        { name: 'Left out', value: String(run.rejections?.length ?? 0) },
-        ...(run.retrieval ? [{ name: 'Sent with the reply', value: String(run.retrieval.selected?.length ?? 0) },
-            { name: 'Passages searched', value: Number(run.retrieval.documents ?? 0).toLocaleString() }] : []),
+        { name: translate('Picked', 'scoped.mewmory.picked'), localized: true, value: String(run.selections?.length ?? 0) },
+        { name: uiText('Left out'), value: String(run.rejections?.length ?? 0) },
+        ...(run.retrieval ? [{ name: uiText('Sent with the reply'), value: String(run.retrieval.selected?.length ?? 0) },
+            { name: uiText('Passages searched'), value: Number(run.retrieval.documents ?? 0).toLocaleString() }] : []),
     ], 'Latest recall in numbers'));
-    if (run.error || run.indexError) root.append(node('p', 'mewmory-caption', run.error || run.indexError));
+    if (run.error || run.indexError) root.append(localizedNode('p', 'mewmory-caption', mewmoryReason(run.error || run.indexError)));
     if (run.retrieval) {
         const report = run.retrieval;
-        root.append(node('p', 'mewmory-caption', 'Search: ' + report.usedMode + ' · ' + report.documents + ' searchable passages · '
-            + report.indexed + ' saved embeddings · ' + report.selected.length + ' included.'
-            + (report.keywordFallback ? ' Keyword recovery was used while meaning search was unavailable for this recall.' : '')
-            + (report.limited.length ? ' ' + report.limited.length + ' candidates were outside the result limit.' : '')));
+        const summary = report.usedMode === 'hybrid'
+            ? translate('Search: hybrid · ${0} searchable passages · ${1} saved embeddings · ${2} included.', 'scoped.mewmory.recall_report_hybrid')
+            : report.usedMode === 'semantic'
+                ? translate('Search: semantic · ${0} searchable passages · ${1} saved embeddings · ${2} included.', 'scoped.mewmory.recall_report_semantic')
+                : translate('Search: keyword · ${0} searchable passages · ${1} saved embeddings · ${2} included.', 'scoped.mewmory.recall_report_keyword');
+        root.append(localizedNode('p', 'mewmory-caption', [
+            formatLocaleSlots(summary, report.documents, report.indexed, report.selected.length),
+            report.keywordFallback ? t`Keyword recovery was used while meaning search was unavailable for this recall.` : '',
+            report.limited.length ? countCaption('mewmory_outside_limit', report.limited.length) : '',
+        ].filter(Boolean).join(' ')));
     }
     for (const [title, entries] of [['Picked', run.selections], ['Considered but left out', run.rejections]]) {
-        const block = section(title);
+        const block = section(title === 'Picked' ? translate('Picked', 'scoped.mewmory.picked') : title);
+        if (title === 'Picked') block.querySelector('h4').setAttribute('data-i18n-ignore', '');
         if (!entries.length) block.append(node('p', 'mewmory-caption', title === 'Picked'
             ? 'No older memories were picked. That is fine; not every reply needs one.' : 'None reported.'));
         for (const entry of entries) {
@@ -1568,7 +1642,7 @@ function renderRecall(root) {
             const candidate = run.candidates.find(candidate => candidate.id === entry.recordId);
             item.append(node('strong', '', candidate?.sourceName || kinds[candidate?.kind] || 'Memory or passage'),
                 recallPassage(candidate),
-                node('p', 'mewmory-caption', [(entry.relevanceType || '').replaceAll('_', ' '), entry.justification].filter(Boolean).join(' · ')));
+                localizedNode('p', 'mewmory-caption', [relevanceLabel(entry.relevanceType), entry.justification ? localizeMessage(entry.justification) : ''].filter(Boolean).join(' · ')));
             if (title === 'Picked' && run.retrieval) item.append(node('p', 'mewmory-caption', run.retrieval.selected.includes(entry.recordId)
                 ? 'Included in the prompt.' : run.retrieval.limited.includes(entry.recordId) ? 'Outside the result limit.'
                     : run.omitted.includes(entry.recordId) ? 'Did not fit the memory budget.' : 'Already covered or no longer eligible.'));
@@ -1577,8 +1651,8 @@ function renderRecall(root) {
         }
         root.append(block);
     }
-    if (run.forcedIds?.length) root.append(node('p', 'mewmory-caption', run.forcedIds.length + ' pinned memories or promises that this scene brings up were included automatically.'));
-    if (run.omitted?.length) root.append(node('p', 'mewmory-caption', run.omitted.length + ' memories did not fit in Space for recalled memories, tokens.'));
+    if (run.forcedIds?.length) root.append(node('p', 'mewmory-caption', countCaption('mewmory_forced', run.forcedIds.length)));
+    if (run.omitted?.length) root.append(node('p', 'mewmory-caption', countCaption('mewmory_did_not_fit', run.omitted.length)));
     if (Number.isInteger(run.retrieval?.alreadyPresentSkipped)) root.append(localizedNode('p', 'mewmory-caption', formatLocaleSlots(translate('Original chat passages already in the model’s input: ${0} skipped.', 'scoped.mewmory.recall_already_present'), run.retrieval.alreadyPresentSkipped)));
     else if (Number.isInteger(run.retrieval?.proposedPassagesSkipped)) root.append(localizedNode('p', 'mewmory-caption', formatLocaleSlots(translate('Original chat passages this selection would skip because they’re already in the model’s input: ${0}. If the chat text changes before sending, Recall may use a backup memory block.', 'scoped.mewmory.recall_proposes_skipping'), run.retrieval.proposedPassagesSkipped)));
     if (run.retrieval?.selected.length) {
@@ -1588,8 +1662,7 @@ function renderRecall(root) {
             const row = node('article', 'mewmory-record');
             row.append(node('strong', '', candidate?.sourceName || kinds[candidate?.kind] || 'Neighbouring passage'),
                 recallPassage(candidate), node('p', 'mewmory-caption', id));
-            if (candidate?.score !== undefined) row.append(node('p', 'mewmory-caption', 'Rank score: ' + candidate.score.toFixed(4)
-                + (candidate.similarity === null ? '' : ' · Meaning similarity: ' + candidate.similarity.toFixed(3))));
+            if (candidate?.score !== undefined) row.append(localizedNode('p', 'mewmory-caption', rankCaption(candidate)));
             if (candidate) row.append(sourceButtons(candidate.refs));
             included.append(row);
         }
@@ -1664,11 +1737,11 @@ function renderEditor(root) {
     if (record.kind !== 'interview') editor.append(field('Memory text', record.text, value => { record.text = value; }, { multiline: true, key: 'record-text' }));
     if (['event', 'relationship'].includes(record.kind)) {
         editor.append(field('How certain', record.evidenceStatus || 'uncertain', value => { record.evidenceStatus = value; },
-            { options: ['established', 'reported', 'disputed', 'uncertain'] }));
+            { options: valueOptions('established', 'reported', 'disputed', 'uncertain') }));
     }
     if (record.kind === 'knowledge') {
         editor.append(field('How they learned it', record.method || '', value => { record.method = value; },
-            { options: [['', 'Choose a method'], 'witnessed', 'told', 'read', 'inferred', 'author'] }),
+            { options: [['', 'Choose a method'], ...valueOptions('witnessed', 'told', 'read', 'inferred', 'author')] }),
         field('Exact quote from a message showing how they learned it', record.evidenceText || '', value => { record.evidenceText = value; }, { multiline: true }));
     }
     if (record.kind === 'commitment') editor.append(field('Situation cues, separated by commas', (record.triggerTerms || []).join(', '),
@@ -1676,16 +1749,16 @@ function renderEditor(root) {
     if (record.kind === 'interview') {
         record.interview ??= [{ question: '', answer: '' }];
         record.interview.forEach((turn, index) => {
-            editor.append(field('Question ' + (index + 1), turn.question, value => { turn.question = value; }, { multiline: true, key: 'question-' + index }),
-                field('Answer ' + (index + 1), turn.answer, value => { turn.answer = value; }, { multiline: true, key: 'answer-' + index }));
+            editor.append(field(formatLocaleSlots(translate('Question ${0}', 'scoped.mewmory.question_number'), index + 1), turn.question, value => { turn.question = value; }, { multiline: true, key: 'question-' + index }),
+                field(formatLocaleSlots(translate('Answer ${0}', 'scoped.mewmory.answer_number'), index + 1), turn.answer, value => { turn.answer = value; }, { multiline: true, key: 'answer-' + index }));
         });
         editor.append(button('Add question', () => { record.interview.push({ question: '', answer: '' }); render(); }, { disabled: record.interview.length >= 8 }),
             field('Cautious search description', record.searchDescription || '', value => { record.searchDescription = value; }, { multiline: true }),
             field('Character’s explanation of the change', record.changeExplanation || '', value => { record.changeExplanation = value; }, { multiline: true }));
     }
     const stateFields = node('div', 'mewmory-fields');
-    stateFields.append(field('Current status', record.status, value => { record.status = value; }, { options: ['active', 'background', 'resolved', 'uncertain', 'invalidated'] }),
-        field('Importance', record.significance, value => { record.significance = value; }, { options: ['low', 'medium', 'high'],
+    stateFields.append(field('Current status', record.status, value => { record.status = value; }, { options: valueOptions('active', 'background', 'resolved', 'uncertain', 'invalidated') }),
+        field('Importance', record.significance, value => { record.significance = value; }, { options: valueOptions('low', 'medium', 'high'),
             hint: 'Medium or high needs a ticked chat message below that shows why it matters.' }));
     editor.append(stateFields);
     const evidence = node('details');
@@ -1693,7 +1766,7 @@ function renderEditor(root) {
     evidence.append(localizedNode('summary', '', evidenceLabel(record.refs.length)));
     evidence.append(node('p', 'mewmory-caption', 'Every memory needs an eligible source. Medium and high importance also need a supporting chat message.'));
     if (ui.editorError) {
-        const error = node('p', 'mewmory-notice', ui.editorError);
+        const error = localizedNode('p', 'mewmory-notice', mewmoryReason(ui.editorError));
         error.setAttribute('role', 'alert');
         evidence.append(error);
     }
@@ -1777,7 +1850,7 @@ function saveMewmoryConfig(config, { account = currentUser?.handle || null, sign
         if (!response.ok) {
             throw Object.assign(new Error(configErrorMessage(result.error)), { status: response.status, code: result.code });
         }
-        if (!result.config) throw new Error('Mewmory did not return the saved configuration. Try again.');
+        if (!result.config) throw new Error(uiText('Mewmory did not return the saved configuration. Try again.'));
         if (account && result.config.account && result.config.account !== account) throw accountMismatchError();
         confirmSavedSwitches(result.config, config);
         return result.config;
@@ -1795,7 +1868,7 @@ function loadMewmoryConfig({ account = currentUser?.handle || null, signal } = {
         if (!response.ok) {
             throw Object.assign(new Error(configErrorMessage(result.error)), { status: response.status, code: result.code });
         }
-        if (!result.config) throw new Error('Mewmory did not return its configuration. Try again.');
+        if (!result.config) throw new Error(uiText('Mewmory did not return its configuration. Try again.'));
         if (account && result.config.account && result.config.account !== account) throw accountMismatchError();
         return result.config;
     });
@@ -1804,7 +1877,7 @@ function loadMewmoryConfig({ account = currentUser?.handle || null, signal } = {
 function incompleteConfigDraft(draft) {
     const missing = [];
     const add = (label, value) => {
-        if (typeof value !== 'number' || !Number.isFinite(value)) missing.push(label);
+        if (typeof value !== 'number' || !Number.isFinite(value)) missing.push(translate(label));
     };
     add('Recent chat allowance, tokens', draft.historyWindow);
     add('Hide older messages at this chat size, tokens', draft.autoHideTokens);
@@ -1820,28 +1893,32 @@ function incompleteConfigDraft(draft) {
         ['Maximum passages from one source', 'maxPerSource'], ['Nearby passages to include on each side', 'neighbourChunks'],
         ['Passages per meaning-index request', 'batchSize']]) add(label, draft.retrieval?.[key]);
     for (const [name, role] of Object.entries(draft.roles || {})) {
-        const label = roles[name] || name;
-        add(label + ': Model context size, tokens', role.contextTokens);
-        add(label + ': Maximum response length, tokens', role.maxOutputTokens);
-        add(label + ': Request timeout, seconds', role.timeoutMs);
+        const label = translate(roles[name] || name);
+        const addRole = (text, value) => {
+            if (typeof value !== 'number' || !Number.isFinite(value)) missing.push(text);
+        };
+        addRole(t`${label}: Model context size, tokens`, role.contextTokens);
+        addRole(t`${label}: Maximum response length, tokens`, role.maxOutputTokens);
+        addRole(t`${label}: Request timeout, seconds`, role.timeoutMs);
         if (DECISION_ROLES.includes(name) && role.decisionThreshold !== undefined) {
-            add(label + ': Minimum decision score', role.decisionThreshold);
+            addRole(t`${label}: Decision score threshold`, role.decisionThreshold);
         }
     }
     if (!missing.length) {
-        if (!Number.isSafeInteger(draft.recentMessages) || draft.recentMessages < 1 || draft.recentMessages > 100000) return 'Keep at least this many recent messages must be between 1 and 100000.';
-        if (!Number.isSafeInteger(draft.historyBatchMessages) || draft.historyBatchMessages < 1 || draft.historyBatchMessages > 10000) return 'Remove older chat in groups of must be between 1 and 10000.';
+        if (!Number.isSafeInteger(draft.recentMessages) || draft.recentMessages < 1 || draft.recentMessages > 100000) return t`Keep at least this many recent messages must be between 1 and 100000.`;
+        if (!Number.isSafeInteger(draft.historyBatchMessages) || draft.historyBatchMessages < 1 || draft.historyBatchMessages > 10000) return t`Remove older chat in groups of must be between 1 and 10000.`;
         for (const name of DECISION_ROLES) {
             const role = draft.roles?.[name];
             if (role && typeof role.decisionThreshold === 'number' && (role.decisionThreshold < 0 || role.decisionThreshold > 1)) {
-                return (roles[name] || name) + ': Minimum decision score must be between 0 and 1.';
+                return t`${translate(roles[name] || name)}: Decision score threshold must be between 0 and 1.`;
             }
         }
         return '';
     }
     const shown = missing.slice(0, 3).join('; ');
     const rest = missing.length - 3;
-    return 'finish ' + shown + (rest > 0 ? ' and ' + rest + ' more number field' + (rest === 1 ? '' : 's') : '') + ' before this can save.';
+    return rest > 0 ? countCaption('mewmory_finish_more', rest, shown)
+        : formatLocaleSlots(translate('finish ${0} before this can save.', 'scoped.mewmory.finish_fields'), shown);
 }
 
 function replaceDraftContents(target, source) {
@@ -1884,7 +1961,7 @@ function updateSettingsStatus() {
     if (!status || !ui.draft) return;
     const state = mewmoryConfigAutosave.state();
     const error = state.error || state.invalid;
-    const message = error ? formatLocaleSlots(translate('Not saved: ${0}', 'scoped.mewmory.settings_not_saved'), error)
+    const message = error ? formatLocaleSlots(translate('Not saved: ${0}', 'scoped.mewmory.settings_not_saved'), mewmoryReason(error))
         : state.saving ? translate('Saving…')
             : state.pending ? translate('Unsaved changes. Saving automatically…')
                 : state.revision ? translate('Configuration saved.') : translate('No model configuration saved yet.');
@@ -1918,7 +1995,8 @@ function handleConfigState() {
     else if (error && error !== previous && mewmory.error === error) {
         const heading = document.querySelector('#mewmory-workspace .mewmory-heading .mewmory-status');
         if (heading) {
-            heading.textContent = error;
+            heading.setAttribute('data-i18n-ignore', '');
+            heading.textContent = mewmoryReason(error);
             heading.dataset.error = 'true';
         }
     }
@@ -2002,7 +2080,7 @@ function confirmSavedSwitches(saved, expected) {
         || ['historyMode', 'recentMessages', 'historyBatchMessages', 'historyCatchUp', 'extractionFocus', 'extractionInstructions'].some(key => expected[key] !== undefined && saved?.[key] !== expected[key])
         || (Array.isArray(expected.fallbackProfileIds) && !Array.isArray(saved?.fallbackProfileIds))
         || (expected.sharedProfileId && saved?.sharedProfileId !== expected.sharedProfileId)) {
-        throw new Error('Neconyan was updated but is still running the old version. Restart Neconyan, then try again.');
+        throw new Error(uiText('Neconyan was updated but is still running the old version. Restart Neconyan, then try again.'));
     }
 }
 
@@ -2012,8 +2090,9 @@ function renderFallbackConnections(draft) {
     const fallbacks = draft.fallbackProfileIds ||= [];
     const profiles = new Map((mewmory.config.profiles || []).map(profile => [profile.id, profile.name]));
     const heading = node('div', 'mewmory-fallback-heading');
-    heading.append(node('span', '', 'Backup connections'), node('small', 'mewmory-fallback-count', fallbacks.length + ' of ' + MAX_FALLBACK_PROFILES));
-    list.append(heading, node('p', 'mewmory-caption', 'When a role’s own connection fails, times out or sends back something unusable, Mewmory tries these saved profiles in order, each with its own model. Embeddings never fall back, because a different model would not match the saved search index. Each role’s remote and reading permissions still apply.'));
+    heading.append(node('span', '', 'Backup connections'), node('small', 'mewmory-fallback-count',
+        formatLocaleSlots(translate('${0} of ${1}', 'scoped.mewmory.used_of_limit'), fallbacks.length, MAX_FALLBACK_PROFILES)));
+    list.append(heading, node('p', 'mewmory-caption', t`When a role’s own connection fails, times out or sends back something unusable, Mewmory tries these saved profiles in order, each with its own model. Embeddings never fall back, because a different model would not match the saved search index. Each role’s remote and reading permissions still apply.`));
     const update = (change, focus) => {
         change(fallbacks);
         scheduleConfigSave({ immediate: true });
@@ -2041,7 +2120,9 @@ function renderFallbackConnections(draft) {
             control.classList.add('menu_button_icon', 'mewmory-fallback-action');
             control.id = 'mewmory-fallback-' + kind + '-' + profileId;
             control.title = label;
-            control.setAttribute('aria-label', label + ': ' + name.textContent);
+            control.setAttribute('aria-label', formatLocaleSlots(kind === 'earlier' ? translate('Try earlier: ${0}', 'scoped.mewmory.fallback_earlier')
+                : kind === 'later' ? translate('Try later: ${0}', 'scoped.mewmory.fallback_later')
+                    : translate('Remove: ${0}', 'scoped.mewmory.fallback_remove'), name.textContent));
             control.append(node('i', 'fa-solid ' + icon));
             control.firstChild.setAttribute('aria-hidden', 'true');
             return control;
@@ -2353,7 +2434,7 @@ function renderSettings(root) {
             const x = draft.recentMessages;
             const y = draft.historyBatchMessages;
             example.textContent = Number.isSafeInteger(x) && x > 0 && Number.isSafeInteger(y) && y > 0
-                ? 'Keep ' + x + '–' + (x + y - 1) + ' messages. At ' + (x + y) + ', leave out the oldest ' + y + ' once remembered, leaving ' + x + '. More may remain while memory updates catch up.' : '';
+                ? t`Keep ${x}–${x + y - 1} messages. At ${x + y}, leave out the oldest ${y} once remembered, leaving ${x}. More may remain while memory updates catch up.` : '';
             updateWindowPresetSelect();
         };
         budgets.append(configField('Keep at least this many recent messages', draft.recentMessages, value => { draft.recentMessages = value; updateExample(); }, {
@@ -2405,14 +2486,14 @@ function renderSettings(root) {
     const retrieval = section('Finding relevant memories');
     retrieval.id = 'mewmory-settings-search';
     const rag = draft.retrieval;
-    retrieval.append(node('p', 'mewmory-caption', 'Search recent scene cues against saved memories and original text. Complete passages already present in a reply are skipped when their presence can be confirmed. Replies use local search and completed AI selections while new AI searches run in the background.'));
+    retrieval.append(node('p', 'mewmory-caption', t`Search recent scene cues against saved memories and original text. Complete passages already present in a reply are skipped when their presence can be confirmed. Replies use local search and completed AI selections while new AI searches run in the background.`));
     const ragFields = node('div', 'mewmory-fields');
     ragFields.append(configField('Search method', rag.mode, value => { rag.mode = value; }, { key: 'retrieval-mode', options: [['hybrid', 'Keywords and meaning'], ['keyword', 'Keywords'], ['semantic', 'Meaning, with keyword recovery']], hint: 'Meaning search needs Embeddings. Keyword search works without them.' }));
     for (const [key, label, hint] of [
         ['chunkSize', 'Maximum passage length, characters', 'Split original sources into passages for search. Splitting prefers paragraphs and words.'],
         ['chunkOverlap', 'Text repeated between passages, characters', 'Helps preserve context at passage boundaries. Must be less than half the passage length. Overlapping retrieved text is included once.'],
         ['queryMessages', 'Recent messages used to find matches', 'Use the last 1–12 accepted messages as search cues. This does not change how many messages stay in the reply.'],
-        ['semanticWeight', 'Preference for meaning matches', '0 favours keywords; 1 favours meaning. Applies to combined search.'],
+        ['semanticWeight', 'Preference for meaning matches', uiText('0 favours keywords; 1 favours meaning. Applies to combined search.')],
         ['minSimilarity', 'Minimum meaning match score', 'Raise this to require closer meaning matches. This is not a confidence percentage.'],
         ['resultLimit', 'Maximum recalled results', 'Maximum results before adding nearby passages. Results must also fit the memory allowance.'],
         ['maxPerSource', 'Maximum passages from one source', 'Stops one long source from filling the search results.'],
@@ -2445,8 +2526,8 @@ function renderSettings(root) {
     if (draft.sharedProfileId) shared.append(configField(sharedProfile?.model ? 'Model override for all roles, optional' : 'Model for all roles', draft.sharedModelOverride || '', value => {
         draft.sharedModelOverride = value;
         render();
-    }, { key: 'shared-model-override', hint: sharedProfile?.model
-        ? 'Leave blank to use the profile’s model: ' + sharedProfile.model
+    }, { key: 'shared-model-override', localizedHint: Boolean(sharedProfile?.model), hint: sharedProfile?.model
+        ? t`Leave blank to use the profile’s model: ${sharedProfile.model}`
         : 'This profile has no saved model. Enter the model name provided by your service.' }));
     model.append(shared);
     const own = textRoles.filter(role => !role.useShared).length;
@@ -2458,7 +2539,7 @@ function renderSettings(root) {
         });
         useEverywhere.id = 'mewmory-shared-profile-everywhere';
         const row = node('div', 'mewmory-actions');
-        row.append(node('p', 'mewmory-caption', own + (own === 1 ? ' role still uses its own connection.' : ' roles still use their own connection.')), useEverywhere);
+        row.append(node('p', 'mewmory-caption', countCaption('mewmory_own_connection', own)), useEverywhere);
         model.append(row);
     }
     const picker = node('div', 'mewmory-role-picker');
@@ -2482,9 +2563,9 @@ function renderSettings(root) {
         role.provider = value; render();
     }, { key: 'embedding-provider', options: [['custom', 'Mewmory connection'], ['native', 'Use native Vectorization']],
         hint: 'Native mode follows Vectorization’s saved provider, model, credentials and prefixes. Its server providers work even when Vectorization chat retrieval is off.' }));
-    if (native) roleForm.append(node('p', 'mewmory-caption', role.native
-        ? 'Saved Vectorization connection: ' + role.native.source + ' · ' + (role.native.model || 'server default')
-        : 'Mewmory resolves the current Vectorization connection after these settings save. Configure its provider and prefixes in Extensions > Built-in > Vectorization.'));
+    if (native) roleForm.append(localizedNode('p', 'mewmory-caption', role.native
+        ? t`Saved Vectorization connection: ${role.native.source} · ${role.native.model || translate('server default', 'scoped.mewmory.server_default')}`
+        : t`Mewmory resolves the current Vectorization connection after these settings save. Configure its provider and prefixes in Extensions > Built-in > Vectorization.`));
     const profiles = allProfiles.filter(profile => ui.role !== 'embedding' || profile.embeddings);
     const usesShared = ui.role !== 'embedding' && role.useShared === true;
     const ownProfile = profiles.find(profile => profile.id === role.profileId);
@@ -2548,8 +2629,9 @@ function renderSettings(root) {
                     ...JEV_DECISION_PRESETS.map(preset => [preset.id, preset.label]),
                     ['custom', 'Custom Jev / System One model…'],
                 ],
+                localizedHint: Boolean(matchedPreset),
                 hint: matchedPreset
-                    ? matchedPreset.family + ' · ' + matchedPreset.model + ' (threshold ' + matchedPreset.threshold + ').'
+                    ? decisionModelHint(matchedPreset, matchedPreset.threshold)
                     : 'Quick-fill Jev, another System One model, or a custom decision endpoint for fast memory selection.',
             }),
             configField('Decision protocol', role.decisionMode || 'auto', value => {
@@ -2578,7 +2660,7 @@ function renderSettings(root) {
     const savedRole = mewmory.config.roles[ui.role];
     const savedShared = savedRole.useShared === true;
     if (savedRole.error && savedShared === usesShared && (usesShared ? draft.sharedProfileId === mewmory.config.sharedProfileId : role.profileId === savedRole.profileId)
-        && (draft.sharedProfileId || !usesShared)) roleForm.append(node('p', 'mewmory-error', savedRole.error));
+        && (draft.sharedProfileId || !usesShared)) roleForm.append(localizedNode('p', 'mewmory-error', mewmoryReason(savedRole.error)));
     const autoTokenizer = usedProfileId && !usedOverride ? selectedProfile?.autoTokenizer
         : modelName === savedRole.model ? savedRole.autoTokenizer : '';
     fields.append(
@@ -2595,12 +2677,12 @@ function renderSettings(root) {
         }),
     );
     if (ui.role !== 'embedding') {
-        const decisionNote = DECISION_ROLES.includes(ui.role) ? ' Not used by the Jev / System One decision API.' : '';
+        const decisionNote = DECISION_ROLES.includes(ui.role) ? t`Not used by the Jev / System One decision API.` : '';
         fields.append(
-            configField('Prefill, optional', role.prefill || '', value => { role.prefill = value; }, { multiline: true, key: 'prefill-' + ui.role,
-                hint: 'Start this role’s replies with this text, for example { so the model goes straight to its answer. Mewmory puts it back in front of the reply before reading it. Fallback connections use it too. Your provider must support assistant prefills.' + decisionNote }),
-            configField('Partial prefill for Kimi K3, optional', role.partialPrefill || '', value => { role.partialPrefill = value; }, { multiline: true, key: 'partial-prefill-' + ui.role,
-                hint: 'Used instead of Prefill when this role or a fallback connection runs Kimi K3 or K3.1 Pro. Sends partial: true. Leave blank to use Prefill. A <think> block starts the model’s reasoning.' + decisionNote }),
+            configField('Prefill, optional', role.prefill || '', value => { role.prefill = value; }, { multiline: true, key: 'prefill-' + ui.role, localizedHint: true,
+                hint: [t`Start this role’s replies with this text, for example { so the model goes straight to its answer. Mewmory puts it back in front of the reply before reading it. Fallback connections use it too. Your provider must support assistant prefills.`, decisionNote].filter(Boolean).join(' ') }),
+            configField('Partial prefill for Kimi K3, optional', role.partialPrefill || '', value => { role.partialPrefill = value; }, { multiline: true, key: 'partial-prefill-' + ui.role, localizedHint: true,
+                hint: [t`Used instead of Prefill when this role or a fallback connection runs Kimi K3 or K3.1 Pro. Sends partial: true. Leave blank to use Prefill. A <think> block starts the model’s reasoning.`, decisionNote].filter(Boolean).join(' ') }),
         );
     }
     if (ui.role === 'embedding') {
@@ -2657,6 +2739,49 @@ export function manualHideDisabled(view) {
     return !view?.enabled;
 }
 
+// Keyed by the saved name of the job (src/mewmory/operations.js), which stays English.
+const jobActions = {
+    [uiText('Rebuild memory search index')]: {
+        retry: () => translate('Retry rebuild memory search index', 'scoped.mewmory.retry_rebuild'),
+        dismiss: () => translate('Dismiss rebuild memory search index', 'scoped.mewmory.dismiss_rebuild'),
+    },
+    [uiText('Recall memory')]: {
+        retry: () => translate('Retry recall memory', 'scoped.mewmory.retry_recall'),
+        dismiss: () => translate('Dismiss recall memory', 'scoped.mewmory.dismiss_recall'),
+    },
+};
+
+const reviewOutcomeCaptions = {
+    saved: () => translate('Review: saved', 'scoped.mewmory.review_saved'),
+    dismissed: () => translate('Review: dismissed', 'scoped.mewmory.review_dismissed'),
+    source_changed: () => translate('Review: source changed', 'scoped.mewmory.review_changed'),
+};
+
+const updateCaptions = {
+    processing: () => translate('Memory update, messages ${0} to ${1}: running', 'scoped.mewmory.update_running'),
+    complete: () => translate('Memory update, messages ${0} to ${1}: done', 'scoped.mewmory.update_done'),
+    failed: () => translate('Memory update, messages ${0} to ${1}: didn’t finish', 'scoped.mewmory.update_failed'),
+    superseded: () => translate('Memory update, messages ${0} to ${1}: restarted with the newer message text', 'scoped.mewmory.update_restarted'),
+};
+
+const missedDetailCaptions = {
+    processing: () => translate('Review for missed details, messages ${0} to ${1}: running', 'scoped.mewmory.missed_running'),
+    complete: () => translate('Review for missed details, messages ${0} to ${1}: done', 'scoped.mewmory.missed_done'),
+    failed: () => translate('Review for missed details, messages ${0} to ${1}: didn’t finish', 'scoped.mewmory.missed_failed'),
+    superseded: () => translate('Review for missed details, messages ${0} to ${1}: restarted with the newer message text', 'scoped.mewmory.missed_restarted'),
+};
+
+/** One line for a memory update: what it was, how it ended, and what was skipped. */
+function updateLine(job) {
+    const captions = job.checkpoint ? missedDetailCaptions : updateCaptions;
+    const example = job.skippedReasons?.length ? displayedSkipReason(job.skippedReasons[0]) : '';
+    return [
+        captions[job.status] ? formatLocaleSlots(captions[job.status](), job.from + 1, job.through + 1) : job.status,
+        job.error ? mewmoryReason(job.error) : '',
+        !job.skipped ? '' : example ? countCaption('mewmory_skipped_because', job.skipped, example) : countCaption('mewmory_skipped', job.skipped),
+    ].filter(Boolean).join('. ');
+}
+
 function renderHealth(root) {
     const view = mewmory.view;
     if (!view) return;
@@ -2674,9 +2799,12 @@ function renderHealth(root) {
             : translate('No messages are fully recorded yet.'),
         !mewmory.config.roles.extractor.enabled && view.health.pending ? translate('Enable Facts and events to record them.') : '',
     ].filter(Boolean).join(' ')),
-    node('p', 'mewmory-caption', 'Search: ' + (view.health.indexStatus === 'lexical' ? 'keyword search only'
-        : view.health.indexStatus === 'ready' ? 'meaning search (embeddings) and keyword search ready' : 'building meaning search (embeddings); keyword search works meanwhile')
-        + (view.health.indexVersion ? ' · index ' + view.health.indexVersion.slice(0, 12) : '')),
+    localizedNode('p', 'mewmory-caption', [
+        view.health.indexStatus === 'lexical' ? t`Search: keyword search only`
+            : view.health.indexStatus === 'ready' ? t`Search: meaning search (embeddings) and keyword search ready`
+                : t`Search: building meaning search (embeddings); keyword search works meanwhile`,
+        view.health.indexVersion ? formatLocaleSlots(translate('index ${0}', 'scoped.mewmory.index_version'), view.health.indexVersion.slice(0, 12)) : '',
+    ].filter(Boolean).join(' · ')),
     node('p', 'mewmory-caption', 'Older messages stay saved and searchable. If the memories plus recent chat cannot fit the writing model, the reply stops with an error instead of dropping them.'),
     node('p', 'mewmory-caption', inBlankStory() ? 'Nothing is ever hidden in a blank story. Every passage stays on the page.' : mewmory.config.historyMode === 'messages'
         ? 'The recent-message window controls which remembered messages can leave the reply. Optional hiding applies the same window to the saved chat.'
@@ -2701,24 +2829,25 @@ function renderHealth(root) {
     health.append(actions);
     renderEstimate(health);
     renderSpend(health);
-    if (view.operationsError) health.append(node('p', 'mewmory-caption', view.operationsError));
+    if (view.operationsError) health.append(localizedNode('p', 'mewmory-caption', mewmoryReason(view.operationsError)));
     for (const job of view.operations || []) {
         const jobMessage = job.error?.message || job.warning || '';
-        const jobLine = node('p', 'mewmory-caption', job.label + ' · ' + job.state);
-        if (jobMessage) jobLine.append(': ', node('span', '', jobMessage));
+        const actions = jobActions[job.label];
+        const jobLine = localizedNode('p', 'mewmory-caption', (actions ? translate(job.label) : job.label) + ' · ' + labRecordCaption(job, translate).state);
+        if (jobMessage) jobLine.append(': ', node('span', '', mewmoryReason(jobMessage)));
         health.append(jobLine);
-        if (['failed', 'interrupted'].includes(job.state)) health.append(button('Retry ' + job.label.toLocaleLowerCase(), () => act(() => retryJob(job.id))));
-        if (['failed', 'interrupted', 'completed', 'cancelled'].includes(job.state)) health.append(button('Dismiss ' + job.label.toLocaleLowerCase(), () => act(() => dismissJob(job.id))));
+        if (['failed', 'interrupted'].includes(job.state)) health.append(button(actions?.retry() ?? 'Retry', () => act(() => retryJob(job.id))));
+        if (['failed', 'interrupted', 'completed', 'cancelled'].includes(job.state)) health.append(button(actions?.dismiss() ?? 'Dismiss', () => act(() => dismissJob(job.id))));
     }
     if (view.health.jobs.length) health.append(node('h4', '', 'Recent updates'));
     for (const item of view.health.pendingReviews || []) {
         const row = node('div', 'mewmory-record');
-        row.append(node('p', '', 'Memory needs review: ' + (item.reason || 'Some details need another look.')
-            + (item.status === 'running' ? ' Retrying…' : '')));
+        const reason = item.reason ? mewmoryReason(item.reason) : t`Some details need another look.`;
+        row.append(localizedNode('p', '', [t`Memory needs review: ${reason}`, item.status === 'running' ? t`Retrying…` : ''].filter(Boolean).join(' ')));
         const controls = node('div', 'mewmory-actions');
         controls.append(button('Retry', () => act(() => changeMewmory('review/retry', { id: item.id })), { disabled: item.status === 'running' }),
             button('Review sources', () => { ui.reviewSources = ui.reviewSources === item.id ? '' : item.id; render(); }),
-            button('Dismiss', () => { ui.dismissReview = item.id; render(); }));
+            button(translate('Dismiss', 'scoped.mewmory.dismiss_review'), () => { ui.dismissReview = item.id; render(); }, { localized: true }));
         row.append(controls);
         if (ui.reviewSources === item.id) row.append(sourceButtons(item.sourceRefs || []));
         if (ui.dismissReview === item.id) {
@@ -2735,34 +2864,24 @@ function renderHealth(root) {
     }
     for (const item of view.health.legacyReviews || []) {
         const row = node('div', 'mewmory-record');
-        row.append(node('p', '', 'Earlier update worth reviewing: ' + item.skipped + ' skipped entries, messages '
-            + item.fromMessage + ' to ' + item.toMessage + '. These are the current versions; the original proposal and cited revisions are unavailable.'),
-        sourceButtons(item.sourceRefs || []), button('Review this range', () => act(() => changeMewmory('review/retry', { id: item.id, sourceRefs: item.sourceRefs }))));
+        row.append(node('p', '', countCaption('mewmory_legacy_review', item.skipped, item.fromMessage, item.toMessage)),
+            sourceButtons(item.sourceRefs || []), button('Review this range', () => act(() => changeMewmory('review/retry', { id: item.id, sourceRefs: item.sourceRefs }))));
         health.append(row);
     }
     for (const outcome of view.health.reviewOutcomes || []) {
         const row = node('div', 'mewmory-record');
-        row.append(node('p', 'mewmory-caption', 'Review: ' + ({ saved: 'saved', dismissed: 'dismissed', source_changed: 'source changed' }[outcome.status] || outcome.status)
-            + (outcome.count ? ' · ' + outcome.count : '')));
+        row.append(localizedNode('p', 'mewmory-caption', [reviewOutcomeCaptions[outcome.status]?.() ?? outcome.status, outcome.count].filter(Boolean).join(' · ')));
         for (const id of outcome.recordIds || []) row.append(button('View saved memory in Archive', () => openSavedArchive(id)));
         health.append(row);
     }
     for (const job of view.health.jobs.slice(-5).reverse()) {
-        health.append(node('p', 'mewmory-caption', (job.checkpoint ? 'Review for missed details' : 'Memory update') + ', messages '
-            + (job.from + 1) + ' to ' + (job.through + 1) + ': '
-            + ({ processing: 'running', complete: 'done', failed: 'didn’t finish', superseded: 'restarted with the newer message text' }[job.status] || job.status)
-            + (job.error ? '. ' + job.error : '')
-            + (job.skipped ? '. ' + job.skipped + (job.skipped === 1
-                ? ' proposed entry was skipped because Mewmory could not save it'
-                : ' proposed entries were skipped because Mewmory could not save them')
-                + (job.skippedReasons?.length ? ', for example: ' + displayedSkipReason(job.skippedReasons[0]) : '.') : '')));
+        health.append(localizedNode('p', 'mewmory-caption', updateLine(job)));
     }
     const usage = node('dl', 'mewmory-usage');
     if (Object.keys(view.health.usage || {}).length) health.append(node('h4', '', 'Model calls for this chat'));
     for (const [role, total] of Object.entries(view.health.usage || {})) {
-        usage.append(node('dt', '', roles[role]), node('dd', '', total.requests + ' calls · '
-            + total.input.toLocaleString() + ' in / ' + total.output.toLocaleString() + ' out · '
-            + (total.milliseconds / 1000).toFixed(1) + ' s'));
+        usage.append(node('dt', '', roles[role]), node('dd', '', countCaption('mewmory_calls', total.requests,
+            total.input.toLocaleString(), total.output.toLocaleString(), (total.milliseconds / 1000).toFixed(1))));
     }
     health.append(usage);
     root.append(health);
@@ -2775,7 +2894,7 @@ function renderHealth(root) {
         association.append(field('Earlier chat', ui.parent || '', value => { ui.parent = value; }, {
             options: [['', 'Choose an earlier chat'], ...choices.map(story => [JSON.stringify(story.locator), story.locator.chat])],
         }), button('Link this continuation', () => act(async () => {
-            if (!ui.parent) throw new Error('Choose an earlier chat first.');
+            if (!ui.parent) throw new Error(uiText('Choose an earlier chat first.'));
             await changeMewmory('associate', { parent: JSON.parse(ui.parent) });
             ui.parent = '';
         })));
@@ -2824,7 +2943,7 @@ function renderEstimate(root) {
     box.id = 'mewmory-estimate';
     box.setAttribute('role', 'status');
     box.append(node('h4', '', reread ? 'Before re-reading older messages' : checkpoint ? 'Before reviewing for missed details' : 'Before updating the whole chat'));
-    if (error) box.append(node('p', 'mewmory-caption', error));
+    if (error) box.append(localizedNode('p', 'mewmory-caption', mewmoryReason(error)));
     else if (!data) box.append(node('p', 'mewmory-caption', 'Working out how much this update reads…'));
     else for (const line of estimateText(data)) box.append(localizedNode('p', 'mewmory-caption', line));
     const actions = node('div', 'mewmory-actions');
@@ -2874,13 +2993,13 @@ export function pickRestoreBackup(file, view) {
     if (file?.format !== 'mewmory-export-all-1') return file;
     const match = (file.chats || []).find(entry => entry?.state?.storyId === view?.storyId && entry?.state?.branchId === view?.branchId)
         || (file.chats || []).find(entry => JSON.stringify(entry?.locator) === JSON.stringify(view?.locator));
-    if (!match) throw new Error('This file has no memories for this chat.');
+    if (!match) throw new Error(uiText('This file has no memories for this chat.'));
     return { format: 'mewmory-export-1', exportedAt: match.exportedAt || file.exportedAt, state: match.state };
 }
 
 async function exportEveryChat(scope) {
     const stories = mewmory.stories || [];
-    if (!stories.length) throw new Error('No chat has any memories to export yet.');
+    if (!stories.length) throw new Error(uiText('No chat has any memories to export yet.'));
     const parts = ['{"format":"mewmory-export-all-1","exportedAt":' + Date.now() + ',"chats":['];
     let first = true;
     for (const story of stories) {
@@ -2941,7 +3060,7 @@ function renderTransfers(root, recover = false) {
         const selected = file.files?.[0];
         if (!selected) return;
         void act(async scope => {
-            if (selected.size > 256 * 1024 * 1024) throw new Error('This export is larger than the 256 MiB restore limit.');
+            if (selected.size > 256 * 1024 * 1024) throw new Error(uiText('This export is larger than the 256 MiB restore limit.'));
             const locator = getMewmoryLocator();
             const revision = mewmory.view?.revision;
             const backup = pickRestoreBackup(JSON.parse(await selected.text()), mewmory.view);
@@ -2955,16 +3074,15 @@ function renderTransfers(root, recover = false) {
     if (ui.transferNote && !recover) archive.append(localizedNode('p', 'mewmory-caption', ui.transferNote));
     if (ui.restore) {
         const { backup, review, recover } = ui.restore;
-        archive.append(node('p', '', review.restored.length + ' memories can be restored as your own corrections. '
-            + review.skipped.length + ' cannot, because the messages they rely on have changed.'));
-        for (const skipped of review.skipped.slice(0, 5)) archive.append(node('p', 'mewmory-caption', skipped.reason));
-        archive.append(button('Restore ' + review.restored.length + ' memories', () => act(async () => {
+        archive.append(node('p', '', [countCaption('mewmory_can_restore', review.restored.length), countCaption('mewmory_cannot_restore', review.skipped.length)].join(' ')));
+        for (const skipped of review.skipped.slice(0, 5)) archive.append(localizedNode('p', 'mewmory-caption', mewmoryReason(skipped.reason)));
+        archive.append(button(countCaption('mewmory_restore', review.restored.length), () => act(async () => {
             await requestMewmory('restore', { backup, revision: review.revision, recover, recoveryToken: review.recoveryToken, apply: true });
             ui.restore = null;
         }), { disabled: !recover && !review.restored.length }), button('Cancel restore', () => { ui.restore = null; render(); }));
     }
-    archive.append(node('p', 'mewmory-caption', 'Deleting a message also removes the memories based on it. Chat backups and downloaded exports are not affected. '
-        + 'Markdown is for reading; only the JSON exports can be restored. A file with every chat restores the memories that belong to this chat.'));
+    archive.append(node('p', 'mewmory-caption',
+        t`Deleting a message also removes the memories based on it. Chat backups and downloaded exports are not affected. Markdown is for reading; only the JSON exports can be restored. A file with every chat restores the memories that belong to this chat.`));
     root.append(archive);
     if (!recover) renderLorebook(root);
 }
@@ -3031,13 +3149,13 @@ function renderOverview(root) {
         bar.max = total;
         bar.value = done;
         bar.setAttribute('aria-label', 'Messages remembered');
-        entries.push({ name: 'Remembered', value: done.toLocaleString() + ' of ' + total.toLocaleString() + ' messages', bar });
+        entries.push({ name: uiText('Remembered'), value: countCaption('mewmory_remembered', total, done.toLocaleString()), bar });
     }
-    entries.push({ name: 'Waiting', value: pending === 1 ? '1 message' : pending.toLocaleString() + ' messages',
+    entries.push({ name: translate('Waiting', 'scoped.mewmory.waiting_messages'), value: countCaption('mewmory_messages', pending),
         detail: mewmory.busy ? 'Updating now' : pending && !mewmory.config?.autoUpdate ? 'Press Update now on the Now tab' : '' });
     entries.push({ name: 'Memories', value: Number(view.recordCount ?? view.records?.length ?? 0).toLocaleString() });
-    if (health.indexStatus) entries.push({ name: 'Search', value: health.indexStatus === 'lexical' ? 'Keywords only'
-        : health.indexStatus === 'ready' ? 'Keywords and meaning' : 'Building meaning search',
+    if (health.indexStatus) entries.push({ name: 'Search', value: health.indexStatus === 'lexical' ? t`Keywords only`
+        : health.indexStatus === 'ready' ? t`Keywords and meaning` : t`Building meaning search`,
     detail: health.indexStatus === 'ready' || health.indexStatus === 'lexical' ? '' : 'Keyword search works meanwhile' });
     overview.append(stats(entries));
     root.append(overview);
@@ -3227,12 +3345,12 @@ function render() {
     const restoreMessage = restoration?.status === 'pending' ? 'Turning off Mewmory and showing its hidden messages…'
         : restoration?.status === 'failed' ? 'Mewmory is off, but some messages could not be shown. Retry restoration.'
             : restoration?.status === 'complete' && !mewmory.view?.enabled ? restoration.restored
-                ? 'Mewmory is off. Restored ' + restoration.restored + ' hidden messages.' : 'Mewmory is off. No messages needed restoring.' : '';
+                ? countCaption('mewmory_off_restored', restoration.restored) : 'Mewmory is off. No messages needed restoring.' : '';
     const reading = !extractorOn ? t`Facts and events is switched off. Original passages remain searchable.`
         : waiting ? t`Messages are waiting for a memory update.` : pendingReview ? t`Messages read.` : t`Up to date`;
     const readyStatus = pendingReview ? [reading, reviewCountLabel(pendingReview)].join(' ') : reading;
     const headerStatus = panelStatus({
-        error: mewmory.error,
+        error: mewmory.error ? mewmoryReason(mewmory.error) : '',
         restoreMessage,
         restorationStatus: restoration?.status,
         loading: mewmory.loading,
@@ -3249,6 +3367,7 @@ function render() {
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
     status.dataset.error = String(Boolean(mewmory.error));
+    if (mewmory.error) status.setAttribute('data-i18n-ignore', '');
     status.dataset.state = headerStatus.state;
     heading.append(where, status, button('Refresh', () => {
         retryFailedViews();

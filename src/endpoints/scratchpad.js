@@ -47,6 +47,7 @@ import { updateWebSearchLocked, webSearchState, webSearchStateLocked } from '../
 import { removeScratchpadGalleryImagesLocked, scratchpadGalleryLocked } from '../scratchpad/image-gallery.js';
 import { portableSettings } from '../../public/scripts/scratchpad/portable-settings.js';
 import { countMessageTokens } from '../generation/message-token-counts.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const router = express.Router();
 
@@ -84,7 +85,7 @@ function sendError(response, error) {
     response.status(status).json({
         status,
         code: error?.code || 'SCRATCHPAD_FAILED',
-        message: status >= 500 && status !== 503 && !error?.code?.startsWith?.('SCRATCHPAD_') ? 'Scratchpad could not finish that request.' : (error?.message || 'Scratchpad could not finish that request.'),
+        message: status >= 500 && status !== 503 && !error?.code?.startsWith?.('SCRATCHPAD_') ? uiText('Scratchpad could not finish that request.') : (error?.message || uiText('Scratchpad could not finish that request.')),
     });
 }
 

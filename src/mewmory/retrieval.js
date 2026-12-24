@@ -13,6 +13,7 @@ import { mutateState, statePath } from './store.js';
 import { beginServerWork } from '../android-wake.js';
 import { getCounter } from './tokens.js';
 import { listJobs } from '../jobs/store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const running = new Map();
 const controllers = new Map();
@@ -60,22 +61,22 @@ function onlyKeys(value, keys, label) {
 
 export function validateSelection(output, candidates, scene) {
     onlyKeys(output, ['status', 'selections', 'rejections', 'needsEvidence'], 'selector output');
-    if (!['complete', 'needs_evidence', 'uncertain'].includes(output.status)) fail('The Recall selector sent back a status Mewmory does not recognise.');
+    if (!['complete', 'needs_evidence', 'uncertain'].includes(output.status)) fail(uiText('The Recall selector sent back a status Mewmory does not recognise.'));
     const allowed = new Map(candidates.map(candidate => [candidate.recordId, candidate]));
     const cueIds = new Set(scene.map(cue => cue.id));
     const selected = new Set();
     const selections = list(output.selections, 'Selections', candidates.length).map(selection => {
         onlyKeys(selection, ['recordId', 'relevanceType', 'currentCueRefs', 'memoryEvidenceRefs', 'justification'], 'selection');
         const candidate = allowed.get(selection.recordId);
-        if (!candidate || selected.has(selection.recordId)) fail('The Recall selector picked a memory that was not on offer, or the same one twice (invalid or duplicate ID).');
+        if (!candidate || selected.has(selection.recordId)) fail(uiText('The Recall selector picked a memory that was not on offer, or the same one twice (invalid or duplicate ID).'));
         selected.add(selection.recordId);
-        if (!['direct', 'associative'].includes(selection.relevanceType)) fail('The Recall selector marked a memory with a relevance type Mewmory does not recognise.');
+        if (!['direct', 'associative'].includes(selection.relevanceType)) fail(uiText('The Recall selector marked a memory with a relevance type Mewmory does not recognise.'));
         const currentCueRefs = list(selection.currentCueRefs, 'Current cues', 12);
         const memoryEvidenceRefs = list(selection.memoryEvidenceRefs, 'Memory evidence', 24);
         const evidence = new Set([...candidate.sourceRefs, ...candidate.linkedRecordIds, candidate.recordId]);
         if (!currentCueRefs.length || currentCueRefs.some(cue => !cueIds.has(cue))
             || !memoryEvidenceRefs.length || memoryEvidenceRefs.some(ref => !evidence.has(ref))) {
-            fail('The Recall selector backed a pick with messages it was not shown (unsupported evidence reference).');
+            fail(uiText('The Recall selector backed a pick with messages it was not shown (unsupported evidence reference).'));
         }
         return {
             recordId: candidate.recordId, relevanceType: selection.relevanceType,
@@ -85,12 +86,12 @@ export function validateSelection(output, candidates, scene) {
     const rejected = new Set();
     const rejections = list(output.rejections, 'Rejections', candidates.length).map(rejection => {
         onlyKeys(rejection, ['recordId', 'justification'], 'rejection');
-        if (!allowed.has(rejection.recordId) || selected.has(rejection.recordId) || rejected.has(rejection.recordId)) fail('The Recall selector turned down a memory that was not on offer, or listed it twice.');
+        if (!allowed.has(rejection.recordId) || selected.has(rejection.recordId) || rejected.has(rejection.recordId)) fail(uiText('The Recall selector turned down a memory that was not on offer, or listed it twice.'));
         rejected.add(rejection.recordId);
         return { recordId: rejection.recordId, justification: text(rejection.justification, 'Rejection', 1600) };
     });
     const needsEvidence = list(output.needsEvidence, 'Evidence requests', 6);
-    if (needsEvidence.some(key => !allowed.has(key)) || (output.status === 'complete' && needsEvidence.length)) fail('The Recall selector asked for more detail on a memory that was not on offer.');
+    if (needsEvidence.some(key => !allowed.has(key)) || (output.status === 'complete' && needsEvidence.length)) fail(uiText('The Recall selector asked for more detail on a memory that was not on offer.'));
     return { status: output.status, selections, rejections, needsEvidence };
 }
 
@@ -327,14 +328,14 @@ export async function recall(directories, locator, {
     let vector = null;
     const dimension = !local && retrieval.mode !== 'keyword' && query.trim() && searchableVectorDimension(allowedDocuments, state.index, config);
     if (dimension && !config.roles.embedding.allowedData.includes('chat')) {
-        indexError = 'Embeddings cannot read chat messages. Recall used keywords instead.';
+        indexError = uiText('Embeddings cannot read chat messages. Recall used keywords instead.');
     } else if (dimension) {
         try {
             signal?.throwIfAborted();
             const result = await embedFn(directories, config, [query], { query: true, signal, dataTypes: ['chat'] });
             usage.push(result.usage);
             if (result.vectors[0]?.length !== dimension) {
-                fail('The query vector has a different size from the index. Set a new model revision and rebuild the index.', 502);
+                fail(uiText('The query vector has a different size from the index. Set a new model revision and rebuild the index.'), 502);
             }
             vector = result.vectors[0];
         } catch (error) {
@@ -363,7 +364,7 @@ export async function recall(directories, locator, {
     } : !config.roles.selector.enabled ? {
         status: { status: 'complete', selections: candidates.slice(0, retrieval.resultLimit).map(document => ({ recordId: document.id,
             relevanceType: 'direct', currentCueRefs: scene.map(cue => cue.id), memoryEvidenceRefs: document.refs.map(refKey),
-            justification: 'Selected by ranked retrieval; AI selection is switched off.' })), rejections: [], needsEvidence: [] },
+            justification: uiText('Selected by ranked retrieval; AI selection is switched off.') })), rejections: [], needsEvidence: [] },
         documents: candidates, usage: [], fallbackUsed: false, error: '',
     } : await selectMemories(view, directories, config, candidates, scene, allowedDocuments, asOf, signal, call, sourceDocuments);
     usage.push(...selection.usage);
@@ -426,7 +427,7 @@ export async function recall(directories, locator, {
         signal?.throwIfAborted();
         const currentConfig = readConfiguration(directories);
         if ((background ? recallFingerprint(current, currentConfig, sourceCount) : generationFingerprint(current, currentConfig)) !== validationFingerprint) {
-            fail('The chat, Mewmory settings, or a memory you edited changed while memories were being picked. Send or regenerate again.', 409);
+            fail(uiText('The chat, Mewmory settings, or a memory you edited changed while memories were being picked. Send or regenerate again.'), 409);
         }
         const indexState = background ? { ...current, timeline: current.timeline.slice(0, timelineLength) } : current;
         if (!local && assemblyFingerprint(indexState, config) === fingerprint && isDeepStrictEqual(current.index, indexSnapshot)) {

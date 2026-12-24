@@ -48,6 +48,7 @@ jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
     t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
     translate: text => text,
     localizeMessage: text => text,
+    getCurrentLocale: () => 'en',
 }));
 jest.unstable_mockModule('../public/scripts/neconyan-conversation/state.js', () => ({
     conversationState: { conversationWorkspaceOpen: false },

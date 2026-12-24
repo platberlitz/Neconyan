@@ -408,7 +408,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 393, height: 852 
         await canvasView(page).getByRole('button', { name: 'Canvas history', exact: true }).click();
         const history = page.locator('dialog.popup:visible');
         await expect(history.getByRole('heading', { name: 'Canvas history', exact: true })).toBeVisible();
-        await history.getByRole('button', { name: /\(canvas-create\)/ }).click();
+        await history.getByRole('button', { name: /\(canvas created\)/ }).click();
         await expect(history.locator('pre')).toContainText('"nodes": []');
         await history.getByRole('button', { name: 'Use version', exact: true }).click();
         await expect(history).not.toBeVisible();

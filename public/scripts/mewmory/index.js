@@ -15,12 +15,16 @@ import { cancelJob } from '../jobs.js';
 import { escapeHtml, uuidv4 } from '../utils.js';
 import { getPreparedMewmoryContext, setPreparedMewmoryContext } from '../extensions/in-chat-agents/agent-context-macros.js';
 import { isAgentWorkPending, waitForAgentWorkIdle } from '../extensions/in-chat-agents/agent-work-state.js';
-import { t, translate } from '../i18n.js';
-import { formatLocaleSlots } from '../localization-format.js';
+import { getCurrentLocale, t, translate } from '../i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
+import { uiText } from '../ui-text.js';
 import { getGroupPromptViewers, hasRestrictedGroupHistory } from '../group-chat-visibility.js';
 import { MEWMORY_CATCH_UP_TIMEOUT_MS, observeMewmoryCatchUp } from './catch-up.js';
 import { decorateMessages, MEWMORY_OFF_RECORD_KEY, putBackOnRecord, recallSummary, stampMessage } from './in-chat.js';
 import { getStandaloneChat } from '../standalone-chat-source.js';
+import { mewmoryReason } from './shown-reason.js';
+
+const countCaption = (sense, count, ...values) => formatInterfaceCount(sense, count, { translate, getCurrentLocale }, ...values);
 
 export const mewmory = {
     config: null, view: null, stories: [], spend: null, error: '', loading: false, busy: false, backfilling: false, preparing: false,
@@ -90,15 +94,17 @@ function mewmoryDisplaySignature() {
 }
 
 export function reviewCountLabel(count) {
-    return count === 1 ? t`1 detail needs review.` : t`${count} details need review.`;
+    return countCaption('mewmory_details_review', count);
 }
 
 export function notifyMewmory() {
     window.dispatchEvent(new CustomEvent('mewmory:updated'));
-    const state = mewmory.error ? 'Needs attention' : mewmory.loading ? 'Loading' : mewmory.busy || mewmory.preparing ? 'Updating memories'
-        : mewmory.view?.enabled ? mewmory.view?.health?.pendingReview ? reviewCountLabel(mewmory.view.health.pendingReview)
-            : mewmory.view?.health?.pending ? 'Messages waiting for a memory update' : 'Up to date' : 'Off';
-    const label = t`Mewmory: ${translate(state)}`;
+    const review = !mewmory.error && !mewmory.loading && !mewmory.busy && !mewmory.preparing && mewmory.view?.enabled && mewmory.view.health?.pendingReview
+        ? reviewCountLabel(mewmory.view.health.pendingReview) : '';
+    const state = review || (mewmory.error ? 'Needs attention' : mewmory.loading ? 'Loading' : mewmory.busy || mewmory.preparing ? 'Updating memories'
+        : mewmory.view?.enabled ? mewmory.view?.health?.pending ? 'Messages waiting for a memory update' : 'Up to date' : 'Off');
+    // The review count is a finished caption already.
+    const label = t`Mewmory: ${review || translate(state)}`;
     for (const button of document.querySelectorAll('[data-neconyan-route="mewmory"], [data-sb-tab="mewmory"]')) {
         button.dataset.mewmoryStatus = state;
         button.title = label;
@@ -135,15 +141,15 @@ function invalidateMewmoryRefresh() {
 export async function requestMewmory(route, data = {}, { signal, scope = getMewmoryScope() } = {}) {
     const invalidates = !READ_ONLY_MEWMORY_ROUTES.has(route);
     try {
-        if (scope !== getMewmoryScope()) throw new Error('The active chat changed.');
+        if (scope !== getMewmoryScope()) throw new Error(uiText('The active chat changed.'));
         if (route === 'recall' || route === 'index') data = { background: true, submissionKey: uuidv4(), ...data };
         const response = await fetch('/api/mewmory/' + route, {
             method: 'POST', headers: getRequestHeaders(), signal,
             body: JSON.stringify({ locator: getMewmoryLocator(), ...data }),
         });
         const result = await response.json().catch(() => ({}));
-        if (scope !== getMewmoryScope()) throw new Error('The active chat changed.');
-        if (!response.ok) throw Object.assign(new Error(result.error || 'Mewmory could not reach the server. Check your connection and try again.'), { status: response.status });
+        if (scope !== getMewmoryScope()) throw new Error(uiText('The active chat changed.'));
+        if (!response.ok) throw Object.assign(new Error(result.error || uiText('Mewmory could not reach the server. Check your connection and try again.')), { status: response.status });
         if (result.job || (result.health?.pendingReviews || []).some(item => item.status === 'running')) scheduleUpdate();
         return result;
     } finally {
@@ -247,13 +253,13 @@ export async function changeMewmory(route, data = {}, { scope = getMewmoryScope(
     const disabling = route === 'enabled' && data.enabled === false && !locator?.standalone;
     let request = { locator, revision: mewmory.view?.revision, ...data };
     if (disabling) {
-        if (!await flushPendingChatSaves({ silent: true })) throw new Error('This chat has unsaved changes. Save it before turning off Mewmory.');
-        if (scope !== getMewmoryScope()) throw new Error('The active chat changed.');
+        if (!await flushPendingChatSaves({ silent: true })) throw new Error(uiText('This chat has unsaved changes. Save it before turning off Mewmory.'));
+        if (scope !== getMewmoryScope()) throw new Error(uiText('The active chat changed.'));
         if (!pendingDisable || pendingDisable.scope !== scope) pendingDisable = {
             scope, operationKey: uuidv4(), branchId: mewmory.view?.branchId, account: roleplayAccountStamp().account,
             sourceInstanceId: getRoleplaySourceId(locator),
         };
-        if (!pendingDisable.sourceInstanceId) throw new Error('Reload this chat before turning off Mewmory.');
+        if (!pendingDisable.sourceInstanceId) throw new Error(uiText('Reload this chat before turning off Mewmory.'));
         request = { ...request, ...pendingDisable };
         delete request.scope;
         restoringVisibility = true;
@@ -303,19 +309,19 @@ async function refreshRestoredChat(locator, instanceId = '') {
     const loaded = locator.group
         ? await getGroupChat(group, true, { ...options, readOnlyRoute: true })
         : await getChat({ ...options, exactChat: locator.chat });
-    if (loaded === false || !current()) throw new Error('Messages were restored, but this chat could not be refreshed. Reload it to see them.');
+    if (loaded === false || !current()) throw new Error(uiText('Messages were restored, but this chat could not be refreshed. Reload it to see them.'));
     await refreshMewmory(undefined, { force: true });
 }
 
 export async function retryMewmoryVisibilityRestore() {
     const scope = getMewmoryScope();
     const locator = getMewmoryLocator();
-    if (!locator) throw new Error('Open the chat whose messages need restoring.');
-    if (!await flushPendingChatSaves({ silent: true })) throw new Error('This chat has unsaved changes. Save it before retrying.');
+    if (!locator) throw new Error(uiText('Open the chat whose messages need restoring.'));
+    if (!await flushPendingChatSaves({ silent: true })) throw new Error(uiText('This chat has unsaved changes. Save it before retrying.'));
     restoringVisibility = true;
     try {
         const result = await requestMewmory('visibility/restore', { locator }, { scope });
-        if (result.visibilityRestore?.status !== 'complete') throw new Error('Mewmory could not finish restoring messages. Try again.');
+        if (result.visibilityRestore?.status !== 'complete') throw new Error(uiText('Mewmory could not finish restoring messages. Try again.'));
         pendingDisable = null;
         await refreshRestoredChat(locator, result.visibilityRestore?.instanceId);
         return true;
@@ -399,7 +405,7 @@ async function showHeldForReview(scope = getMewmoryScope(), { beforeReply = fals
             }
         }
         const { write, shown, hidden } = await requestMewmory('review/show', { locator }, { scope, signal });
-        if (stopped()) throw new Error('The chat changed before held messages could be shown.');
+        if (stopped()) throw new Error(uiText('The chat changed before held messages could be shown.'));
         // Only the messages this page still hides are carried: a browser reply refuses a write that touches its last
         // message, and the answer names every held message the file shows. Without a write (a repeated message id)
         // the page reads the chat instead.
@@ -490,7 +496,7 @@ async function countMessages(texts, scope) {
     const result = await requestMewmory('tokens', { texts, tokenizer: getFriendlyTokenizerName() }, { scope });
     if (!Array.isArray(result?.counts) || result.counts.length !== texts.length
         || result.counts.some(count => !Number.isFinite(count) || count < 0)) {
-        throw new Error('Mewmory could not count this chat with your writer tokenizer. Check Token counter for replies in Mewmory settings, then try again.');
+        throw new Error(uiText('Mewmory could not count this chat with your writer tokenizer. Check Token counter for replies in Mewmory settings, then try again.'));
     }
     return result.counts;
 }
@@ -590,6 +596,10 @@ async function hideMessageWindow(scope, automatic = false, lastDisableId = mewmo
     }, 0);
 }
 
+function hiddenNotice(hidden, waiting) {
+    return [countCaption('mewmory_hid', hidden), waiting > 0 ? countCaption('mewmory_still_visible', waiting) : ''].filter(Boolean).join(' ');
+}
+
 export async function hideOverflowMessages({ limit } = {}) {
     const scope = getMewmoryScope();
     const locator = getMewmoryLocator();
@@ -601,7 +611,7 @@ export async function hideOverflowMessages({ limit } = {}) {
         view = viewForCurrentChat(locator);
     }
     if (!view) {
-        toastr.error(mewmory.error || 'Mewmory could not read this chat. Try again.');
+        toastr.error(mewmory.error ? mewmoryReason(mewmory.error) : 'Mewmory could not read this chat. Try again.');
         return 0;
     }
     if (!view.enabled) {
@@ -612,14 +622,14 @@ export async function hideOverflowMessages({ limit } = {}) {
     if (scope !== getMewmoryScope()) return 0;
     if (!flushed.ok) {
         toastr.error(formatLocaleSlots(translate('Mewmory settings could not be saved before hiding old messages: ${0}', 'scoped.mewmory.manual_hide_settings_error'),
-            flushed.error || translate('the settings in the Mewmory panel are incomplete.')));
+            flushed.error ? mewmoryReason(flushed.error) : translate('the settings in the Mewmory panel are incomplete.')));
         return 0;
     }
     if (!mewmory.config) {
         await refreshMewmory(undefined, { force: true });
         if (scope !== getMewmoryScope()) return 0;
         if (!mewmory.config) {
-            toastr.error(mewmory.error || 'Mewmory settings could not be read. Try again.');
+            toastr.error(mewmory.error ? mewmoryReason(mewmory.error) : 'Mewmory settings could not be read. Try again.');
             return 0;
         }
     }
@@ -638,9 +648,7 @@ export async function hideOverflowMessages({ limit } = {}) {
         if (chatKey !== key(getMewmoryLocator())) return 0;
         const waiting = plan.excluded.length - hidden;
         if (hidden) {
-            toastr.success('Hid ' + hidden + ' older ' + (hidden === 1 ? 'message' : 'messages') + ' from the prompt.'
-                + (waiting > 0 ? ' ' + waiting + ' more ' + (waiting === 1 ? 'stays' : 'stay') + ' visible until Mewmory has read '
-                    + (waiting === 1 ? 'it' : 'them') + '.' : ''));
+            toastr.success(hiddenNotice(hidden, waiting));
         } else {
             toastr.info('Nothing was hidden yet: Mewmory has not finished reading the older messages. They stay visible until it has.');
         }
@@ -659,8 +667,7 @@ export async function hideOverflowMessages({ limit } = {}) {
     if (!plan.indices.length) {
         toastr.info(plan.totalTokens >= value
             ? 'This chat reached the hiding trigger, but no older messages can be hidden safely. The latest reply and messages after it stay visible.'
-            : 'The visible history of this chat has not reached your Mewmory hiding trigger of '
-                + value.toLocaleString() + ' tokens yet, so nothing needs hiding.');
+            : t`The visible history of this chat has not reached your Mewmory hiding trigger of ${value.toLocaleString()} tokens yet, so nothing needs hiding.`);
         return 0;
     }
     const confirmation = [
@@ -685,9 +692,7 @@ export async function hideOverflowMessages({ limit } = {}) {
     const hidden = await hideMessages(again.indices, again.snapshot, scope);
     const waiting = again.indices.length - hidden;
     if (hidden) {
-        toastr.success('Hid ' + hidden + ' older ' + (hidden === 1 ? 'message' : 'messages') + ' from the prompt.'
-            + (waiting > 0 ? ' ' + waiting + ' more ' + (waiting === 1 ? 'stays' : 'stay') + ' visible until Mewmory has read '
-                + (waiting === 1 ? 'it' : 'them') + '.' : ''));
+        toastr.success(hiddenNotice(hidden, waiting));
     } else if (chatKey === key(getMewmoryLocator())) {
         // Reloading the saved chat starts a new chat generation, so compare the chat itself.
         toastr.info('Nothing was hidden yet: Mewmory has not finished reading the older messages. They stay visible until it has.');
@@ -731,7 +736,7 @@ export async function hideOverflowAutomatically({ limit } = {}) {
             await refreshMewmory();
             if (scope !== getMewmoryScope()) return 0;
             if (!mewmory.view && mewmory.error) {
-                reportFailure(formatLocaleSlots(translate('Could not hide older messages automatically: ${0}', 'scoped.mewmory.auto_hide_error'), mewmory.error));
+                reportFailure(formatLocaleSlots(translate('Could not hide older messages automatically: ${0}', 'scoped.mewmory.auto_hide_error'), mewmoryReason(mewmory.error)));
                 return 0;
             }
         }
@@ -739,7 +744,7 @@ export async function hideOverflowAutomatically({ limit } = {}) {
         if (scope !== getMewmoryScope()) return 0;
         if (!flushed.ok) {
             reportFailure(formatLocaleSlots(translate('Could not hide older messages automatically because Mewmory settings were not saved: ${0}', 'scoped.mewmory.auto_hide_settings_error'),
-                flushed.error || translate('the settings in the Mewmory panel are incomplete.')));
+                flushed.error ? mewmoryReason(flushed.error) : translate('the settings in the Mewmory panel are incomplete.')));
             return 0;
         }
         if (!mewmory.config?.autoHide) return 0;
@@ -769,12 +774,11 @@ export async function hideOverflowAutomatically({ limit } = {}) {
         if (plan.changed || !plan.indices.length) return 0;
         const hidden = await hideMessages(plan.indices, plan.snapshot, scope, true);
         if (hidden) {
-            toastr.info('Hid ' + hidden + ' older ' + (hidden === 1 ? 'message' : 'messages') + ' after reaching '
-                + value.toLocaleString() + ' tokens. Mewmory still remembers them.');
+            toastr.info(countCaption('mewmory_hid_at', hidden, value.toLocaleString()));
         }
         return hidden;
     } catch (error) {
-        if (scope === getMewmoryScope()) reportFailure(formatLocaleSlots(translate('Could not hide older messages automatically: ${0}', 'scoped.mewmory.auto_hide_error'), error.message));
+        if (scope === getMewmoryScope()) reportFailure(formatLocaleSlots(translate('Could not hide older messages automatically: ${0}', 'scoped.mewmory.auto_hide_error'), mewmoryReason(error.message)));
         return 0;
     } finally {
         autoHiding = false;
@@ -876,7 +880,7 @@ export async function processMewmory({ all = false, checkpoint = false, unreadOn
     mewmory.backfilling = all;
     notifyMewmory();
     try {
-        if (!await flushPendingChatSaves({ silent: true })) throw new Error('This chat has unsaved changes. Save it, then update Mewmory.');
+        if (!await flushPendingChatSaves({ silent: true })) throw new Error(uiText('This chat has unsaved changes. Save it, then update Mewmory.'));
         if (getMewmoryScope() !== currentKey) return;
         const view = await requestMewmory('process', { locator, checkpoint, all, unreadOnly, background: true });
         if (getMewmoryScope() === currentKey) {
@@ -1149,8 +1153,8 @@ export async function prepareMewmoryGeneration(messages, { signal, mewmoryCatchU
     notifyMewmory();
     try {
         if (pendingEnable?.scope === currentKey && !pendingEnable.timedOut) await awaitPendingEnable(currentKey, signal);
-        if (!await flushPendingChatSaves({ silent: true })) throw new Error('This chat has unsaved changes. Save it, then send again so Mewmory can add memories.');
-        if (getChatGeneration() !== generation || getMewmoryScope() !== currentKey) throw new Error('The active chat changed.');
+        if (!await flushPendingChatSaves({ silent: true })) throw new Error(uiText('This chat has unsaved changes. Save it, then send again so Mewmory can add memories.'));
+        if (getChatGeneration() !== generation || getMewmoryScope() !== currentKey) throw new Error(uiText('The active chat changed.'));
         invalidateMewmoryRefresh();
         const tokenizer = getFriendlyTokenizerName();
         const history = messages.filter(message => Number.isInteger(message.mewmorySourceIndex)).map(message => ({
@@ -1176,10 +1180,10 @@ export async function prepareMewmoryGeneration(messages, { signal, mewmoryCatchU
         }
         if (result.waiting) {
             if (!result.extractorEnabled || mewmory.config?.roles?.extractor?.error) {
-                throw Object.assign(new Error('Enable and configure Facts and events to record older messages, or reply now with the extra original messages.'), { code: 'MEWMORY_WAIT_FAILED' });
+                throw Object.assign(new Error(uiText('Enable and configure Facts and events to record older messages, or reply now with the extra original messages.')), { code: 'MEWMORY_WAIT_FAILED' });
             }
             const snapshot = result.waitSnapshot;
-            const toast = toastr.info('Waiting for memory before replying…', 'Mewmory', { timeOut: 0, extendedTimeOut: 0 });
+            const toast = toastr.info(t`Waiting for memory before replying…`, 'Mewmory', { timeOut: 0, extendedTimeOut: 0 });
             try {
                 await observeMewmoryCatchUp({ snapshot, deadline: Date.now() + MEWMORY_CATCH_UP_TIMEOUT_MS, signal,
                     check: async (captured, { signal: requestSignal }) => {
@@ -1189,7 +1193,7 @@ export async function prepareMewmoryGeneration(messages, { signal, mewmoryCatchU
                     start: async (_captured, { signal: requestSignal }) => requestMewmory('process',
                         { locator, all: true, checkpoint: true, unreadOnly: true, background: true }, { signal: requestSignal }),
                     onProgress: status => {
-                        if (Number.isSafeInteger(status.pending)) toast?.find('.toast-message').text('Waiting for memory before replying… ' + status.pending + ' older messages still need recording.');
+                        if (Number.isSafeInteger(status.pending)) toast?.find('.toast-message').text(countCaption('mewmory_waiting', status.pending));
                     },
                 });
             } catch (error) {
@@ -1200,7 +1204,7 @@ export async function prepareMewmoryGeneration(messages, { signal, mewmoryCatchU
                 if (toast) toastr.clear(toast);
             }
         }
-        if (getChatGeneration() !== generation || getMewmoryScope() !== currentKey) throw new Error('The active chat changed while memories were being picked. Send again.');
+        if (getChatGeneration() !== generation || getMewmoryScope() !== currentKey) throw new Error(uiText('The active chat changed while memories were being picked. Send again.'));
         if (!result.enabled) {
             lastRecall = { scope: currentKey, summary: null };
             return { enabled: false, chat: messages };
@@ -1231,12 +1235,12 @@ export async function validateMewmoryGeneration(context, prompt, { signal } = {}
         const plainText = typeof prompt === 'string' ? prompt : prompt.map(message => typeof message.content === 'string'
             ? message.content : JSON.stringify(message.content)).join('\n');
         for (const block of [context.npcText, context.memoryText].filter(Boolean)) {
-            if (!plainText.replace(/\r/g, '').includes(block.replace(/\r/g, ''))) throw new Error('Your prompt settings removed the memories Mewmory added, so nothing was sent. Check that your prompt template keeps the Mewmory block.');
+            if (!plainText.replace(/\r/g, '').includes(block.replace(/\r/g, ''))) throw new Error(uiText('Your prompt settings removed the memories Mewmory added, so nothing was sent. Check that your prompt template keeps the Mewmory block.'));
         }
         await requestMewmory('validate', { locator: context.locator, fingerprint: context.validationFingerprint }, { signal });
         lastRecall = { scope: context.scope, summary: recallSummary(context.inspection) };
     } catch (error) {
-        if (!signal?.aborted) toastr.error(error.message, 'Mewmory');
+        if (!signal?.aborted) toastr.error(mewmoryReason(error.message), 'Mewmory');
         throw error;
     }
 }

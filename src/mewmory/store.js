@@ -18,6 +18,7 @@ import {
 } from '../story-studio/manuscripts.js';
 import { standaloneLocator, standaloneSource } from './standalone-source.js';
 import { readGroupSceneRules, readGroupSceneStart } from '../../public/scripts/group-chat-visibility.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
 /** A blank story keeps its memory beside its own file, so the two are copied, backed up and deleted together. */
@@ -104,10 +105,10 @@ export function buildMemoryRecoveryGuard(state) {
 /** `serialized` is the finished text of `state` (normalised locator included) when the caller already built it. */
 function writeState(directories, state, serialized) {
     state.locator = normalizeLocator(state.locator);
-    if (state.locator.standalone && !manuscriptIsSaved(directories, state.locator.chat)) fail('This story was deleted, so its memories were not saved.', 409);
+    if (state.locator.standalone && !manuscriptIsSaved(directories, state.locator.chat)) fail(uiText('This story was deleted, so its memories were not saved.'), 409);
     // Archives reach several megabytes; serialise once for both the size check and the write.
     serialized ??= JSON.stringify(state);
-    if (Buffer.byteLength(serialized) > MAX_ARCHIVE_BYTES) fail('This chat’s memory file has reached the 256 MiB size limit.', 413);
+    if (Buffer.byteLength(serialized) > MAX_ARCHIVE_BYTES) fail(uiText('This chat’s memory file has reached the 256 MiB size limit.'), 413);
     const guard = buildMemoryRecoveryGuard(state);
     // Persist rejection counters before prose. A failed archive write can only make recovery stricter.
     const filename = recoveryPath(directories, state.locator);
@@ -185,7 +186,7 @@ function serializedArchive(filename, identity, shared) {
 export function recoveryState(directories, locator, backup) {
     const guard = readJson(recoveryPath(directories, locator), null);
     if (!guard || guard.format !== 1 || hash(guard.locator) !== hash(normalizeLocator(locator))) {
-        fail('Mewmory cannot confirm this export belongs to this chat. Keep the export file and restore the original memory file from a server backup.', 409);
+        fail(uiText('Mewmory cannot confirm this export belongs to this chat. Keep the export file and restore the original memory file from a server backup.'), 409);
     }
     if (backup?.format !== 1 || backup.storyId !== guard.storyId || backup.branchId !== guard.branchId) {
         fail('This export belongs to another story or chat branch, so it cannot be restored here.', 409);
@@ -202,7 +203,7 @@ export function recoveryState(directories, locator, backup) {
         delete state.sources[source.id].hash;
     }
     if (state.inheritedTimeline.some(ref => !sourceAt(state, ref))) {
-        fail('This export is missing the earlier chat this one continues from. Choose a newer export.', 409);
+        fail(uiText('This export is missing the earlier chat this one continues from. Choose a newer export.'), 409);
     }
     state.timeline = state.timeline.filter(ref => sourceAt(state, ref));
     state.contextSources = state.contextSources.filter(ref => sourceAt(state, ref));
@@ -216,7 +217,7 @@ export function commitRecovery(directories, locator, backup, state, token, sourc
         try {
             const source = readChat(directories, locator);
             if (hash([source.metadata, source.messages]) !== sourceFingerprint
-                || recoveryState(directories, locator, backup).token !== token) fail('Saved memories changed after you reviewed the restore. Review the export again.', 409);
+                || recoveryState(directories, locator, backup).token !== token) fail(uiText('Saved memories changed after you reviewed the restore. Review the export again.'), 409);
             state.revision++;
             state.updatedAt = Date.now();
             writeState(directories, state);
@@ -232,12 +233,12 @@ export function commitRecovery(directories, locator, backup, state, token, sourc
 export function readJson(filename, fallback) {
     try {
         const stat = fs.statSync(filename);
-        if (!stat.isFile() || stat.size > MAX_ARCHIVE_BYTES) fail('The memory file for this chat is too large or damaged. Restore a valid export.', 409);
+        if (!stat.isFile() || stat.size > MAX_ARCHIVE_BYTES) fail(uiText('The memory file for this chat is too large or damaged. Restore a valid export.'), 409);
         return JSON.parse(fs.readFileSync(filename, 'utf8'));
     } catch (error) {
         if (error.code === 'ENOENT') return fallback;
         if (error.status) throw error;
-        fail('Mewmory could not read the saved memories for this chat. Restore a valid export before making changes.', 409);
+        fail(uiText('Mewmory could not read the saved memories for this chat. Restore a valid export before making changes.'), 409);
     }
 }
 
@@ -286,11 +287,11 @@ export function readJsonShared(filename, fallback) {
         removeCachedJson(key);
         if (error.code === 'ENOENT') return fallback;
         if (error.status) throw error;
-        fail('Mewmory could not read the saved memories for this chat. Restore a valid export before making changes.', 409);
+        fail(uiText('Mewmory could not read the saved memories for this chat. Restore a valid export before making changes.'), 409);
     }
     if (!stat.isFile() || stat.size > MAX_ARCHIVE_BYTES) {
         removeCachedJson(key);
-        fail('The memory file for this chat is too large or damaged. Restore a valid export.', 409);
+        fail(uiText('The memory file for this chat is too large or damaged. Restore a valid export.'), 409);
     }
     const cached = sharedJsonCache.get(key);
     if (cached && sameCachedFileStat(cached, stat)) {
@@ -306,7 +307,7 @@ export function readJsonShared(filename, fallback) {
     } catch (error) {
         removeCachedJson(key);
         if (error.code === 'ENOENT') return fallback;
-        fail('Mewmory could not read the saved memories for this chat. Restore a valid export before making changes.', 409);
+        fail(uiText('Mewmory could not read the saved memories for this chat. Restore a valid export before making changes.'), 409);
     }
     const folder = path.dirname(key);
     if (data?.format === 1 && Array.isArray(data.records)
@@ -342,7 +343,7 @@ function removeCachedChat(key) {
 }
 
 function chatSourceFromResult(result, filename, locator) {
-    if (result.status !== 'ok') fail('Mewmory cannot find the saved file for this chat. Save or reload the chat, then try again.', 409);
+    if (result.status !== 'ok') fail(uiText('Mewmory cannot find the saved file for this chat. Save or reload the chat, then try again.'), 409);
     const source = { metadata: result.records[0].chat_metadata || {}, messages: result.records.slice(1), filename };
     return normalizeLocator(locator).standalone ? standaloneSource(source) : source;
 }
@@ -475,7 +476,7 @@ export function writeJson(filename, value) {
 }
 
 function writeSerializedJson(filename, serialized) {
-    if (Buffer.byteLength(serialized) > MAX_ARCHIVE_BYTES) fail('This chat’s memory file has reached the 256 MiB size limit. Export it and start a new chat before adding more memories.', 413);
+    if (Buffer.byteLength(serialized) > MAX_ARCHIVE_BYTES) fail(uiText('This chat’s memory file has reached the 256 MiB size limit. Export it and start a new chat before adding more memories.'), 413);
     fs.mkdirSync(path.dirname(filename), { recursive: true });
     writeFileAtomicSync(filename, serialized, { encoding: 'utf8', mode: 0o600 });
 }
@@ -487,7 +488,7 @@ export function readChat(directories, locator) {
 
 function validateState(locator, state, expectedHash = hash(locator)) {
     if (state.format !== 1 || hash(normalizeLocator(state.locator)) !== expectedHash || hash(locator) !== expectedHash || !Array.isArray(state.records)) {
-        fail('This memory file is from an unsupported version or belongs to a different chat.', 409);
+        fail(uiText('This memory file is from an unsupported version or belongs to a different chat.'), 409);
     }
     const restore = state.visibilityRestore;
     if (restore && (!['pending', 'failed', 'complete'].includes(restore.status)
@@ -504,7 +505,7 @@ export function checkStandaloneMemory(id, name, value) {
     const locator = standaloneLocator(id);
     if (name === STANDALONE_ARCHIVE) return void validateState(locator, object(value));
     if (value?.format !== 1 || hash(normalizeLocator(value.locator)) !== hash(locator)) {
-        fail('This memory file is from an unsupported version or belongs to a different story.', 409);
+        fail(uiText('This memory file is from an unsupported version or belongs to a different story.'), 409);
     }
 }
 
@@ -516,7 +517,7 @@ export function readStateShared(directories, locator) {
     locator = normalizeLocator(locator);
     const state = readJsonShared(statePath(directories, locator), null);
     if (!state) {
-        if (fs.existsSync(recoveryPath(directories, locator))) fail('The Mewmory archive is missing for this chat. Restore it from an export before making changes.', 409);
+        if (fs.existsSync(recoveryPath(directories, locator))) fail(uiText('The Mewmory archive is missing for this chat. Restore it from an export before making changes.'), 409);
         return newState(locator);
     }
     return validateState(locator, state);
@@ -615,7 +616,7 @@ export function mutateState(directories, locator, mutate, expectedRevision, { ex
         const shared = readStateShared(directories, locator);
         const state = cloneState(shared);
         if (expectedRevision !== undefined && state.revision !== expectedRevision) {
-            fail('Mewmory changed while this was running. Reload Mewmory and try again.', 409);
+            fail(uiText('Mewmory changed while this was running. Reload Mewmory and try again.'), 409);
         }
         // Compare serialised text directly; hashing both copies of a large archive cost more than the comparison.
         let before = identity ? serializedArchive(filename, identity, shared) : null;
@@ -658,7 +659,7 @@ export function updateProcessing(directories, locator, guards, { set = {}, remov
         if (guards.existingOnly && !fs.existsSync(filename)) return { state: null, changed: false };
         const shared = readStateShared(directories, locator);
         if (guards.expectedRevision !== undefined && shared.revision !== guards.expectedRevision) {
-            fail('Mewmory changed while this was running. Reload Mewmory and try again.', 409);
+            fail(uiText('Mewmory changed while this was running. Reload Mewmory and try again.'), 409);
         }
         const state = { ...shared };
         let processing = structuredClone(shared.processing);
@@ -1033,7 +1034,7 @@ export function refileChatMemory(directories, state, newLocator) {
             : state;
         next.locator = locator;
         for (const job of next.jobs.filter(job => job.status === 'processing')) {
-            Object.assign(job, { status: 'failed', error: 'The chat was renamed while this was running. Open the renamed chat and try again.', finishedAt: Date.now() });
+            Object.assign(job, { status: 'failed', error: uiText('The chat was renamed while this was running. Open the renamed chat and try again.'), finishedAt: Date.now() });
         }
         next.revision = (next.revision ?? 0) + 1;
         writeState(directories, next);
@@ -1060,11 +1061,11 @@ export function renameChatMemory(directories, oldLocator, newLocator, { resume =
             }
         }
         if (resume && !fs.existsSync(after) && fs.existsSync(before)) fs.rmSync(recoveryPath(directories, newLocator), { force: true });
-        if (fs.existsSync(after) || fs.existsSync(recoveryPath(directories, newLocator))) fail('Memories already exist for a chat with that name. Choose a different name.', 409);
+        if (fs.existsSync(after) || fs.existsSync(recoveryPath(directories, newLocator))) fail(uiText('Memories already exist for a chat with that name. Choose a different name.'), 409);
         const state = readState(directories, oldLocator);
         state.locator = normalizeLocator(newLocator);
         for (const job of state.jobs.filter(job => job.status === 'processing')) {
-            Object.assign(job, { status: 'failed', error: 'The chat was renamed while this was running. Open the renamed chat and try again.', finishedAt: Date.now() });
+            Object.assign(job, { status: 'failed', error: uiText('The chat was renamed while this was running. Open the renamed chat and try again.'), finishedAt: Date.now() });
         }
         state.revision++;
         writeState(directories, state);

@@ -3,6 +3,7 @@ import { ASK_CONTRACT, CONFLICT_CONTRACT } from './contracts.js';
 import { callJsonRole } from './models.js';
 import { lexicalSearch, searchDocuments } from './search.js';
 import { brief, namer, usable } from './story.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const ASK_LIMIT = 24;
 export const CITATION_LIMIT = 8;
@@ -44,14 +45,14 @@ export function askCandidates(state, question, config = {}, limit = ASK_LIMIT) {
 /** Answer a question about the story from saved memories, citing the memories used. Changes nothing. */
 export async function askMemories(directories, state, config, question, { call = callJsonRole, signal } = {}) {
     question = String(question || '').trim().slice(0, 500);
-    if (!question) fail('Type a question first.', 400);
+    if (!question) fail(uiText('Type a question first.'), 400);
     const candidates = askCandidates(state, question, config);
-    if (!candidates.length) return { question, answer: 'Mewmory has no memories for this chat yet, so it cannot answer.', citations: [], unsure: true, checked: 0 };
+    if (!candidates.length) return { question, answer: uiText('Mewmory has no memories for this chat yet, so it cannot answer.'), citations: [], unsure: true, checked: 0 };
     const nameOf = namer(state);
     const input = { question, memories: candidates.map(({ record, text }) => modelMemory(state, record, nameOf, text)) };
     const { value } = await call(directories, config, 'extractor', ASK_CONTRACT, input, { dataTypes: ['memory'], signal });
     const answer = typeof value?.answer === 'string' ? value.answer.trim().slice(0, 2000) : '';
-    if (!answer) fail('The model sent back an empty answer. Try asking again.', 502);
+    if (!answer) fail(uiText('The model sent back an empty answer. Try asking again.'), 502);
     const known = new Map(candidates.map(({ record }) => [record.id, record]));
     const cited = [...new Set(Array.isArray(value.citations) ? value.citations.filter(id => typeof id === 'string') : [])]
         .filter(id => known.has(id)).slice(0, CITATION_LIMIT);

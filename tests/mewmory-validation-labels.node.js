@@ -51,7 +51,7 @@ test('decision and memory focus validation names the UI labels', () => {
     assert.equal(messageFor(config => { config.extractionFocus = 'invalid'; }),
         'Choose a Memory detail focus from the list.');
     assert.equal(messageFor(config => { config.extractionInstructions = 'x'.repeat(2001); }),
-        'Custom memory focus instructions, optional is empty or too long.');
+        'Extra memory instructions (optional) is empty or too long.');
     assert.equal(messageFor(config => { config.roles.selector.decisionMode = 'invalid'; }),
         'Recall selector: Choose a Decision protocol from the list.');
     assert.equal(messageFor(config => { config.roles.selector.decisionThreshold = 1.5; }),

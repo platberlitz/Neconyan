@@ -17,6 +17,7 @@ import { fileCollections } from '../operations/vector-sources.js';
 import { selectSavedRoleplayPersona } from '../generation/world-info.js';
 import { registerMemoryReclaimer } from '../memory-pressure.js';
 import { getCharacterChatName } from '../character-names.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const cardTextCache = new Map();
 const CARD_TEXT_CACHE_MAX_ENTRIES = 128;
@@ -158,7 +159,7 @@ export function readContextSourcesSync(directories, locator, state, source = rea
     if (persona.evidence) stampReadFile(inputs, path.join(directories.avatars ?? path.join(directories.root, 'User Avatars'), persona.evidence.avatar), persona.evidence.physical);
     if (persona.lorebook) worlds.add(persona.lorebook);
     for (const avatar of avatars) {
-        if (!safeFilename(avatar)) fail('Mewmory could not identify that character card.');
+        if (!safeFilename(avatar)) fail(uiText('Mewmory could not identify that character card.'));
         const filename = path.join(directories.characters, avatar);
         stampFile(inputs, filename);
         if (!fs.existsSync(filename)) continue;
@@ -167,7 +168,7 @@ export function readContextSourcesSync(directories, locator, state, source = rea
             const parsed = JSON.parse(readCharacterCardTextSync(filename));
             card = parsed.data || parsed;
         } catch {
-            fail('A character card could not be read. Reload the character, then try again.', 409);
+            fail(uiText('A character card could not be read. Reload the character, then try again.'), 409);
         }
         const canonicalAvatar = aliases[avatar] || avatar;
         const entityId = 'npc:' + hash(canonicalAvatar).slice(0, 20);

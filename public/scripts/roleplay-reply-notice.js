@@ -1,5 +1,6 @@
 import { t } from './i18n.js';
 import { providerFailureText } from './provider-failure-wording.js';
+import { mewmoryReason } from './mewmory/shown-reason.js';
 import { shownError } from './shown-error.js';
 import { SUBMISSION_UNCONFIRMED, isUnconfirmedSubmission } from './submission-outcome.js';
 
@@ -109,7 +110,8 @@ export function roleplayReplyNotice(error, state, { kept = false } = {}) {
         const worded = providerFailureText(raw, error?.body?.error ?? error);
         // An error in several sentences that needs no other wording keeps them apart, so each one can be translated.
         // A reworded text quotes the error, so its sentences are translated inside the quotation marks.
-        if (worded !== raw || !error?.messageParts) message = error?.messageParts ? worded.replace(raw, () => shownError(error)) : worded;
+        if (worded !== raw || !error?.messageParts) message = error?.messageParts ? worded.replace(raw, () => shownError(error))
+            : worded === raw && code.startsWith('MEWMORY_WAIT_') ? mewmoryReason(raw) : worded;
     }
     return { title: stateTitle(state), message: message || (raw && shownError(error)) };
 }
