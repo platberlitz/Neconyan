@@ -20,6 +20,7 @@ const ALLOWED_HOST_MODULES = new Set([
     'extensions/in-chat-agents/companion/companion-shared.js',
     'extensions/expressions/library-copy-ui.js',
     'popup.js',
+    'util/lorebook-fuzzy-search.js',
 ]);
 
 function walk(directory) {
