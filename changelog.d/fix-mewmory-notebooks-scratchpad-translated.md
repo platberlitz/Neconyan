@@ -1,1 +1,0 @@
-**Mewmory**, **Scratchpad** and **Notebooks** now appear in all 17 languages, along with the messages they show when something goes wrong; in every language, renaming a note now tells you how many links in other notes were updated, and note and canvas history names each change in words instead of codes.
