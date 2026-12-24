@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { expect, jest, test } from '@jest/globals';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
 
 const dialogs = fs.readFileSync(new URL('../public/scripts/notebooks/notes-dialogs.js', import.meta.url), 'utf8');
 const dom = fs.readFileSync(new URL('../public/scripts/notebooks/dom.js', import.meta.url), 'utf8');
@@ -35,7 +36,7 @@ function fixture() {
     const request = jest.fn(async () => ({ status: 'success', proposals: [{ id: 'proposal-1', summary: { label: 'Add to note' }, createdAt: 1 }] }));
     const app = { state: { notebookId: 'first' }, request, failed: () => false };
     const context = vm.createContext({ app, Popup, h: element, reviewProposal, formatTime: value => String(value),
-        proposalLabel: summary => summary.label, document: { body: element('body') },
+        translate: text => text, formatLocaleSlots, proposalLabel: summary => summary.label, document: { body: element('body') },
         callGenericPopup: (content, type, value, options) => new Popup(content, type, value, options).show() });
     vm.runInContext(`${popupTypes}\n${extract(dom, 'button')}\n${extract(dialogs, 'listPopup')}\n${extract(dialogs, 'proposals')}\n${extract(dialogs, 'chooseNote')}`, context);
     const control = (popup, label) => all(popup.content).find(node => node.tagName === 'BUTTON' && text(node).includes(label));

@@ -1,3 +1,5 @@
+import { uiText } from '../ui-text.js';
+
 /** Default lorebook name for a chat's memories. */
 export function defaultLorebookName(chat) {
     return ('Mewmory - ' + String(chat || 'chat')).slice(0, 120);
@@ -29,7 +31,7 @@ export function mergeLoreEntries(data, entries, createEntry) {
             result.updated += 1;
         } else {
             entry = createEntry(data);
-            if (!entry) throw new Error('The lorebook could not take another entry.');
+            if (!entry) throw new Error(uiText('The lorebook could not take another entry.'));
             entry.mewmoryRecordId = item.id;
             result.added += 1;
         }
@@ -45,21 +47,21 @@ export function mergeLoreEntries(data, entries, createEntry) {
 /** Sends entries to a lorebook, creating it when missing. Returns the saved name and the counts from mergeLoreEntries. */
 export async function sendToLorebook(name, entries) {
     const requested = String(name || '').trim();
-    if (!requested) throw new Error('Name the lorebook first.');
-    if (!entries.length) throw new Error('There are no memories to send yet.');
+    if (!requested) throw new Error(uiText('Name the lorebook first.'));
+    if (!entries.length) throw new Error(uiText('There are no memories to send yet.'));
     const worldInfo = await import('../world-info.js');
     const find = () => worldInfo.world_names.find(world => world.toLocaleLowerCase() === requested.toLocaleLowerCase());
     let saved = find();
     if (!saved) {
-        if (!await worldInfo.createNewWorldInfo(requested, { interactive: false })) throw new Error('That lorebook name cannot be used. Try another.');
+        if (!await worldInfo.createNewWorldInfo(requested, { interactive: false })) throw new Error(uiText('That lorebook name cannot be used. Try another.'));
         saved = find() || requested;
     }
     const data = await worldInfo.loadWorldInfo(saved);
-    if (!data || typeof data !== 'object') throw new Error('The lorebook could not be opened.');
+    if (!data || typeof data !== 'object') throw new Error(uiText('The lorebook could not be opened.'));
     data.entries ??= {};
     const result = mergeLoreEntries(data, entries, book => worldInfo.createWorldInfoEntry(saved, book));
     if (result.added || result.updated) {
-        if (await worldInfo.saveWorldInfo(saved, data, true) === null) throw new Error('The lorebook could not be saved.');
+        if (await worldInfo.saveWorldInfo(saved, data, true) === null) throw new Error(uiText('The lorebook could not be saved.'));
     }
     return { name: saved, ...result };
 }

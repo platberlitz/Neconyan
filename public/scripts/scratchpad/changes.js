@@ -20,6 +20,8 @@ import { hideChatMessageRange } from '../chats.js';
 import { characterMatchesName, getCharacterChatName } from '../character-names.js';
 import { event_types, eventSource } from '../events.js';
 import { t, translate } from '../i18n.js';
+import { formatLocaleSlots } from '../localization-format.js';
+import { uiText } from '../ui-text.js';
 import { saveCharacterDraft } from '../neconyan-character-create.js';
 import { normaliseCharacterDraft } from '../neconyan-character-draft.js';
 import { user_avatar } from '../personas.js';
@@ -510,7 +512,7 @@ function messageSnapshot(index) {
 
 function requireMessage(index) {
     const message = chat[index];
-    if (!message) fail(`Message #${index} is no longer in this chat.`);
+    if (!message) fail(formatLocaleSlots(uiText('Message #${0} is no longer in this chat.'), index));
     return message;
 }
 

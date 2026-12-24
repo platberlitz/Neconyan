@@ -4,6 +4,7 @@ import path from 'node:path';
 import { AUTHORING_FILE_LIMIT, readAuthoringFileLocked } from '../authoring-store.js';
 import { roleplayLease } from '../roleplay-store.js';
 import { ScratchpadError, SOURCE_KINDS } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const MIN_SEARCH_LENGTH = 2;
 export const MAX_SEARCH_LENGTH = 200;
@@ -79,10 +80,10 @@ function matchOf(session, needle) {
 export function normaliseSearchQuery(value) {
     const query = typeof value === 'string' ? value.trim() : '';
     if (query.length < MIN_SEARCH_LENGTH) {
-        throw new ScratchpadError('SCRATCHPAD_SEARCH_INVALID', 'Type at least 2 characters to search every list.');
+        throw new ScratchpadError('SCRATCHPAD_SEARCH_INVALID', uiText('Type at least 2 characters to search every list.'));
     }
     if (query.length > MAX_SEARCH_LENGTH) {
-        throw new ScratchpadError('SCRATCHPAD_SEARCH_INVALID', 'That search is too long. Use 200 characters or fewer.');
+        throw new ScratchpadError('SCRATCHPAD_SEARCH_INVALID', uiText('That search is too long. Use 200 characters or fewer.'));
     }
     return query;
 }
@@ -118,7 +119,7 @@ export function searchSessionsLocked(lease, input) {
 
 /** Read one found session so it can be copied into another list through the import rules. */
 export function readFoundSessionLocked(lease, listId, sessionId) {
-    const missing = () => new ScratchpadError('SCRATCHPAD_SEARCH_MISSING', 'That session is no longer there. Search again.', 404);
+    const missing = () => new ScratchpadError('SCRATCHPAD_SEARCH_MISSING', uiText('That session is no longer there. Search again.'), 404);
     if (typeof listId !== 'string' || !LIST_ID.test(listId)) throw missing();
     const list = readList(lease, directoryOf(lease), `${listId}.json`);
     const session = list?.sessions.find(item => item?.id === sessionId && item.temporary !== true);

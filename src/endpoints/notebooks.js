@@ -23,6 +23,7 @@ import * as obsidian from '../notebooks/obsidian.js';
 import { projectCanvas } from '../notebooks/canvas-projection.js';
 import { validateCanvasDocument } from '../../public/scripts/notebooks/canvas-format.js';
 import { applyPolicyPatch, publicPolicy } from '../notebooks/permissions.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const router = express.Router();
 
@@ -31,7 +32,7 @@ const MAX_LIST = 500;
 const ROUTE_RESULT = Symbol('notebookRouteResult');
 const MAX_CAPTURE_CHARS = 200_000;
 
-function accountError(message = 'The signed-in account changed. Reload Neconyan and try again.') {
+function accountError(message = uiText('The signed-in account changed. Reload Neconyan and try again.')) {
     return new NotebookError('ACCOUNT_CHANGED', message, 409);
 }
 
@@ -42,7 +43,7 @@ function accountError(message = 'The signed-in account changed. Reload Neconyan 
 function accountBase(request) {
     const handle = request.user?.profile?.handle;
     const base = roleplayAccountBase(request.user?.directories);
-    if (!base) throw new NotebookError('NOTEBOOKS_UNAVAILABLE', 'Notes are not ready for this account yet.', 503);
+    if (!base) throw new NotebookError('NOTEBOOKS_UNAVAILABLE', uiText('Notes are not ready for this account yet.'), 503);
     if (!handle || base.owner !== handle) throw accountError();
     const expected = request.get?.('X-Neconyan-Account');
     if (expected !== undefined && expected !== base.owner) throw accountError();
@@ -70,7 +71,7 @@ function sendError(response, error) {
     response.status(status).json({
         status: STATUS_BY_HTTP[status] ?? 'failure',
         code: error?.code ?? 'NOTEBOOK_FAILED',
-        message: status >= 500 && status !== 503 ? 'Notes could not finish that request.' : String(error?.message ?? 'Notes could not finish that request.'),
+        message: status >= 500 && status !== 503 ? uiText('Notes could not finish that request.') : String(error?.message ?? uiText('Notes could not finish that request.')),
         ...extra,
     });
 }
@@ -132,11 +133,11 @@ function intOf(value, fallback, max) {
 
 function uploadedFile(request, limit) {
     const file = request.file;
-    if (!file) throw new NotebookError('UPLOAD_MISSING', 'Choose a file first.', 400);
+    if (!file) throw new NotebookError('UPLOAD_MISSING', uiText('Choose a file first.'), 400);
     const full = path.join(file.destination, file.filename);
     if (file.size > limit) {
         fs.rmSync(full, { force: true });
-        throw new NotebookError('UPLOAD_TOO_LARGE', 'That file is too large.', 413);
+        throw new NotebookError('UPLOAD_TOO_LARGE', uiText('That file is too large.'), 413);
     }
     try {
         return { name: String(file.originalname ?? 'file'), bytes: fs.readFileSync(full) };
@@ -342,8 +343,8 @@ function captureSource(body, text) {
  */
 router.post('/notes/capture', route(({ lease, body, actor }) => {
     const text = typeof body.text === 'string' ? body.text : '';
-    if (!text.trim()) throw new NotebookError('CAPTURE_EMPTY', 'Select some text to save first.', 400);
-    if (text.length > MAX_CAPTURE_CHARS) throw new NotebookError('CAPTURE_TOO_LARGE', 'That selection is too long to save in one go.', 413);
+    if (!text.trim()) throw new NotebookError('CAPTURE_EMPTY', uiText('Select some text to save first.'), 400);
+    if (text.length > MAX_CAPTURE_CHARS) throw new NotebookError('CAPTURE_TOO_LARGE', uiText('That selection is too long to save in one go.'), 413);
     const source = captureSource(body, text);
     const speaker = source.speaker ? `${source.speaker}, ` : '';
     const attribution = `*Saved from ${source.kind === 'scratchpad' ? 'Scratchpad' : 'chat'} (${speaker}${new Date().toISOString().slice(0, 10)})*`;
@@ -410,7 +411,7 @@ router.post('/notes/history/read', route(({ lease, body }) => {
     const notebookId = requireNotebookId(body.notebookId);
     const history = store.readHistoryLocked(lease, notebookId, body.noteId);
     const item = history.entries.find(entry => entry.id === body.historyId);
-    if (!item) throw new NotebookError('HISTORY_NOT_FOUND', 'That saved version could not be found.', 404);
+    if (!item) throw new NotebookError('HISTORY_NOT_FOUND', uiText('That saved version could not be found.'), 404);
     const text = store.readBlobLocked(lease, notebookId, body.noteId, item.revision).toString('utf8');
     const state = store.loadNotebookLocked(lease, notebookId);
     const current = state.byId.get(body.noteId);
@@ -522,7 +523,7 @@ router.post('/embeds', route(({ lease, body }) => {
         throw new NotebookError('NOTE_TEXT_INVALID', 'The preview text must be Markdown.', 400);
     }
     if (body.text !== undefined && Buffer.byteLength(body.text, 'utf8') > store.MAX_NOTE_BYTES) {
-        throw new NotebookError('NOTE_TOO_LARGE', 'This note is too large to preview.', 413);
+        throw new NotebookError('NOTE_TOO_LARGE', uiText('This note is too large to preview.'), 413);
     }
     // This route is the authenticated owner's view, not an assistant or roleplay context route.
     return buildNoteEmbeds(state.entries, { sourceId: entry.id, text: body.text, canRead: () => true });
@@ -606,7 +607,7 @@ router.post('/policies/update', route(({ lease, body }) => {
     const state = store.loadNotebookLocked(lease, notebookId);
     const current = store.readPoliciesLocked(lease, notebookId);
     if (body.expectedRevision && body.expectedRevision !== current.revision) {
-        throw new NotebookError('POLICY_CONFLICT', 'These settings changed elsewhere. Reload them and try again.', 409);
+        throw new NotebookError('POLICY_CONFLICT', uiText('These settings changed elsewhere. Reload them and try again.'), 409);
     }
     const next = applyPolicyPatch(current, body.patch, { noteExists: id => state.byId.has(id) });
     store.writePoliciesLocked(lease, notebookId, next);

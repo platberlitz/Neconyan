@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const NOTEBOOK_ID = /^nb_[a-f0-9]{16}$/;
 export const NOTE_ID = /^n_[a-f0-9]{16}$/;
@@ -35,16 +36,21 @@ export function validSegment(segment, { allowHidden = false } = {}) {
     return Buffer.byteLength(segment, 'utf8') <= MAX_SEGMENT_BYTES;
 }
 
+const PATH_ERRORS = {
+    path: { invalid: uiText('The path is invalid.'), name: uiText('The path contains a name that cannot be saved.') },
+    folder: { invalid: uiText('The folder is invalid.'), name: uiText('The folder contains a name that cannot be saved.') },
+};
+
 /** Normalises a notebook-relative path and rejects anything that could escape or clash. */
 export function normaliseRelativePath(value, { allowHidden = false, label = 'path' } = {}) {
-    if (typeof value !== 'string') throw notebookError('NOTEBOOK_PATH_INVALID', `The ${label} is invalid.`);
+    if (typeof value !== 'string') throw notebookError('NOTEBOOK_PATH_INVALID', PATH_ERRORS[label].invalid);
     const text = value.normalize('NFC').replace(/^\/+/, '');
     if (!text || text.includes('\0') || /^[a-z]:/i.test(text) || text.startsWith('\\\\') || text.startsWith('//')) {
-        throw notebookError('NOTEBOOK_PATH_INVALID', `The ${label} is invalid.`);
+        throw notebookError('NOTEBOOK_PATH_INVALID', PATH_ERRORS[label].invalid);
     }
     const segments = text.split('/');
     if (segments.length > MAX_DEPTH || Buffer.byteLength(text, 'utf8') > MAX_PATH_BYTES || !segments.every(segment => validSegment(segment, { allowHidden }))) {
-        throw notebookError('NOTEBOOK_PATH_INVALID', `The ${label} contains a name that cannot be saved.`);
+        throw notebookError('NOTEBOOK_PATH_INVALID', PATH_ERRORS[label].name);
     }
     return segments.join('/');
 }
@@ -81,15 +87,15 @@ export function uniquePath(folder, stem, extension, taken) {
         const candidate = joinPath(folder, name);
         if (!occupied.has(foldKey(candidate))) return candidate;
     }
-    throw notebookError('NOTEBOOK_PATH_TAKEN', 'Too many notes share this name.', 409);
+    throw notebookError('NOTEBOOK_PATH_TAKEN', uiText('Too many notes share this name.'), 409);
 }
 
 export function requireNotebookId(value) {
-    if (typeof value !== 'string' || !NOTEBOOK_ID.test(value)) throw notebookError('NOTEBOOK_NOT_FOUND', 'The notebook was not found.', 404);
+    if (typeof value !== 'string' || !NOTEBOOK_ID.test(value)) throw notebookError('NOTEBOOK_NOT_FOUND', uiText('The notebook was not found.'), 404);
     return value;
 }
 
 export function requireNoteId(value) {
-    if (typeof value !== 'string' || !NOTE_ID.test(value)) throw notebookError('NOTE_NOT_FOUND', 'The note was not found.', 404);
+    if (typeof value !== 'string' || !NOTE_ID.test(value)) throw notebookError('NOTE_NOT_FOUND', uiText('The note was not found.'), 404);
     return value;
 }

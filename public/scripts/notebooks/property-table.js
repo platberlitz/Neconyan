@@ -139,7 +139,7 @@ export function createPropertyTableView(app, container) {
         const sizes = segmented('Rows per page', 'notes-table-sizes');
         sizeButtons.clear();
         for (const size of [25, 50, 100]) {
-            const control = choice(String(size), `${size} rows per page`, () => { limit = size; });
+            const control = choice(String(size), t`${size} rows per page`, () => { limit = size; });
             sizeButtons.set(size, control);
             sizes.append(control);
         }

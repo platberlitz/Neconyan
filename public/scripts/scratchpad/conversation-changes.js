@@ -1,4 +1,6 @@
 import { t } from '../i18n.js';
+import { formatLocaleSlots } from '../localization-format.js';
+import { uiText } from '../ui-text.js';
 import { capText, fail } from './proposals.js';
 import { sourceCharacters, sourceUserName } from './context.js';
 import { refuseUndo } from './undo-errors.js';
@@ -109,7 +111,7 @@ export async function conversationChatPlan(change, source, { conflict, isCurrent
     if (change.action === 'insert') {
         const after = change.after;
         const anchor = after >= 0 ? branch.messages[after] : null;
-        if (after >= 0 && !anchor) fail(`Message #${after} is no longer in this Conversation.`);
+        if (after >= 0 && !anchor) fail(formatLocaleSlots(uiText('Message #${0} is no longer in this Conversation.'), after));
         const expected = anchor ? snapshot(anchor) : null;
         const speaker = change.speaker === 'user' ? 'user' : 'character';
         const members = speaker === 'character' ? sourceCharacters(source) : [];

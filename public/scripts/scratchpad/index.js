@@ -2448,7 +2448,7 @@ function renderMessage(session, message, { latest, retry }) {
         article.append(
             h('p', { class: 'scratchpad-stage', text: stageLabel(preview) }),
             h('details', thinking,
-                h('summary', { text: t`Thinking` }),
+                h('summary', { text: translate('Thinking', 'scoped.scratchpad.thinking'), 'data-i18n-ignore': '' }),
                 h('p', { class: 'scratchpad-plain', text: preview?.reasoning ?? '', 'data-i18n-ignore': '' })),
             h('p', { class: 'scratchpad-plain scratchpad-stream', text: preview?.text ?? '', 'data-i18n-ignore': '' }),
             iconButton((session.settings.roundTable && !randomReplyEnabled()) || comparingPending(session.messages) ? t`Stop all` : t`Stop`, () => void stopReply(), { icon: 'fa-stop', className: 'scratchpad-stop' }));
@@ -2457,7 +2457,7 @@ function renderMessage(session, message, { latest, retry }) {
     } else {
         if (message.reasoning) {
             article.append(h('details', { class: 'scratchpad-reasoning' },
-                h('summary', { text: t`Thinking` }),
+                h('summary', { text: translate('Thinking', 'scoped.scratchpad.thinking'), 'data-i18n-ignore': '' }),
                 h('p', { class: 'scratchpad-plain', text: message.reasoning, 'data-i18n-ignore': '' })));
         }
         if (message.text) article.append(renderReply(session, message));
@@ -3114,8 +3114,11 @@ async function reviewMewmoryCreation(source, session, message, part, key) {
     const sourceList = h('div', { class: 'scratchpad-review-sources' });
     const errorText = h('p', { class: 'scratchpad-error', role: 'alert', hidden: true });
     const change = review.proposal;
-    const details = [change.name ? `Name: ${change.name}` : '', change.aliases?.length ? `Aliases: ${change.aliases.join(', ')}` : '',
-        change.appearance ? `Appearance: ${change.appearance}` : '', change.speech ? `Speech: ${change.speech}` : '', `Memory text: ${change.text}`].filter(Boolean).join('\n');
+    const details = [change.name ? formatLocaleSlots(translate('Name: ${0}', 'scoped.scratchpad.memory_name'), change.name) : '',
+        change.aliases?.length ? formatLocaleSlots(translate('Aliases: ${0}', 'scoped.scratchpad.memory_aliases'), change.aliases.join(', ')) : '',
+        change.appearance ? formatLocaleSlots(translate('Appearance: ${0}', 'scoped.scratchpad.memory_appearance'), change.appearance) : '',
+        change.speech ? formatLocaleSlots(translate('Speech: ${0}', 'scoped.scratchpad.memory_speech'), change.speech) : '',
+        formatLocaleSlots(translate('Memory text: ${0}', 'scoped.scratchpad.memory_text'), change.text)].filter(Boolean).join('\n');
     const distinct = h('input', { type: 'checkbox', id: 'scratchpad-memory-distinct' });
     const duplicates = h('div');
     const matchingLabel = h('p', { text: t`Possible matching memories:` });
@@ -5384,7 +5387,7 @@ function renderSessions() {
                 h('small', { text: [assistant.name, t`${session.messages.length} messages`, formatDate(session.updated), session.temporary ? t`Temporary` : '', session.pinned ? t`Pinned` : ''].filter(Boolean).join(' · ') })),
             h('div', { class: 'scratchpad-session-actions' },
                 active
-                    ? h('span', { class: 'scratchpad-badge', text: t`Open` })
+                    ? h('span', { class: 'scratchpad-badge', text: translate('Open', 'scoped.scratchpad.session_open'), 'data-i18n-ignore': '' })
                     : labelAction(iconButton('', async () => {
                         await change(source => api.activateSession(source, session.id), t`Scratchpad could not open that session.`);
                         selectTab('chat');

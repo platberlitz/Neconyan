@@ -30,6 +30,12 @@ function savedImageCaption(image, applied, avatarTarget, count) {
     return t`Image saved to your user images.`;
 }
 
+/** The server joins two sentences when only a part of a batch was saved. Each is in the dictionary by itself. */
+function shownImageError(error) {
+    const [, reason, count] = String(error ?? '').match(/^(.*) (\d+ of \d+ images were saved\.)$/s) ?? [];
+    return count ? `${i18n.localizeMessage(reason)} ${i18n.localizeMessage(count)}` : i18n.localizeMessage(error);
+}
+
 export async function imageAvailability() {
     const server = await api.readImageAvailability();
     if (!server.image) return server;
@@ -107,7 +113,7 @@ export function renderImageCard({ session, message, part, button, availability, 
         if (approval) actions.append(button(t`Review image prompt`, onPromptReview, { primary: true }));
         else if (!reviewing) actions.append(button(t`Stop image`, () => void cancelJob(image.jobId).catch(onError), { icon: 'fa-stop' }));
     } else if (image?.jobId) {
-        card.append(h('p', { class: 'scratchpad-error', role: 'status', text: image.error || t`This image did not finish.` }));
+        card.append(h('p', { class: 'scratchpad-error', role: 'status', text: shownImageError(image.error) || t`This image did not finish.` }));
         if (image.state === 'failed') actions.append(button(t`Retry saved job`, () => void retryJob(image.jobId).then(() => onRetried?.()).catch(onError)));
         else if (image.state === 'cancelled' && !dismissed) actions.append(button(generateLabel, onGenerate, { primary: true, disabled: editUnavailable }));
     } else if (!dismissed) {

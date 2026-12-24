@@ -3,6 +3,7 @@ import vm from 'node:vm';
 import { describe, expect, jest, test } from '@jest/globals';
 
 jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    localizeMessage: text => String(text ?? ''),
     t: (parts, ...values) => parts.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
 }));
 const h = (tag, attributes = {}, ...children) => {

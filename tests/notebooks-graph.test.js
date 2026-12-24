@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, jest, test } from '@jest/globals';
+import { formatInterfaceCount } from '../public/scripts/localization-format.js';
 import { setButtonPressed } from '../public/scripts/notebooks/dom.js';
 
 const source = fs.readFileSync(new URL('../public/scripts/notebooks/graph.js', import.meta.url), 'utf8');
@@ -58,7 +59,7 @@ function fixture(request = jest.fn(async () => response([node(1)]))) {
         clear: target => { target.childNodes = []; }, graphDiagram: () => element('svg'),
         field: (label, control) => element('label', { text: label }, control),
         button: (label, click, options = {}) => element('button', { text: label, onclick: click, 'aria-pressed': options.pressed }),
-        matchMedia: () => ({ matches: false }) });
+        matchMedia: () => ({ matches: false }), formatInterfaceCount, translate: text => text, getCurrentLocale: () => 'en' });
     vm.runInContext(functionSource(source, 'graphScopeCurrent') + '\n' + functionSource(source, 'createGraphView'), context);
     const view = vm.runInContext('createGraphView(app, container)', context);
     return { app, view, container, field: name => find(container, item => item.attributes?.['aria-label'] === name),

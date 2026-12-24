@@ -1,3 +1,5 @@
+import { getCurrentLocale, translate } from '../i18n.js';
+import { formatInterfaceCount } from '../localization-format.js';
 import { button, clear, field, h, setButtonPressed } from './dom.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -177,7 +179,7 @@ export function createGraphView(app, container) {
                 onclick: () => { if (listCurrent()) void app.openNote(listScope.notebookId, node.id, { pushBack: true }); },
                 onfocus: () => focusNode(node.id) }, h('span', { class: 'notes-note-title', text: node.title || 'Untitled', 'data-i18n-ignore': node.title ? '' : null }),
             // The path is the user's; the rest of the line stays with the run-time localiser, as before.
-            h('span', { class: 'notes-note-meta' }, h('span', { text: node.path, 'data-i18n-ignore': '' }), ` · ${connections} connection${connections === 1 ? '' : 's'}`));
+            h('span', { class: 'notes-note-meta' }, h('span', { text: node.path, 'data-i18n-ignore': '' }), ` · ${formatInterfaceCount('notebooks_connections', connections, { translate, getCurrentLocale })}`));
             list.append(h('li', { class: 'notes-list-item' }, control));
         }
         output.append(diagram, h('h3', { class: 'notes-nav-heading', text: 'Notes in this graph' }), list);

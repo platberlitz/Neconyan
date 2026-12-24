@@ -427,7 +427,7 @@ export function renderNoteInto(container, text, options) {
 
 /** Only real, top-level Markdown headings receive folding controls. */
 export function decorateHeadingFolds(container, text, { foldedKeys = [], onFold, register = control => control, translate: translateText = caption => caption,
-    t: label = (strings, ...values) => strings.reduce((caption, part, index) => caption + part + (index < values.length ? values[index] : ''), '') }) {
+    t = (strings, ...values) => strings.reduce((caption, part, index) => caption + part + (index < values.length ? values[index] : ''), '') }) {
     const headings = headingSections(text);
     const rendered = [...container.children].filter(node => /^H[1-6]$/.test(node.tagName));
     if (rendered.length !== headings.length || rendered.some((node, index) => Number(node.tagName[1]) !== headings[index].level)) return;
@@ -462,11 +462,11 @@ export function decorateHeadingFolds(container, text, { foldedKeys = [], onFold,
                     // The label holds the user's heading, and an attribute cannot be split. So the control's wording is translated
                     // here, the heading goes in as written, and the control is marked so the run-time localiser leaves both alone.
                     control.textContent = translateText(caption);
-                    control.setAttribute('aria-label', body.hidden ? label`Show ${heading.text}` : label`Fold ${heading.text}`);
+                    control.setAttribute('aria-label', body.hidden ? t`Show ${heading.text}` : t`Fold ${heading.text}`);
                     control.setAttribute('data-i18n-ignore', '');
                 } else {
                     control.textContent = caption;
-                    control.setAttribute('aria-label', [body.hidden ? 'Show' : 'Fold', 'Untitled heading'].join(' '));
+                    control.setAttribute('aria-label', body.hidden ? t`Show Untitled heading` : t`Fold Untitled heading`);
                 }
                 control.setAttribute('aria-expanded', String(!body.hidden));
             };

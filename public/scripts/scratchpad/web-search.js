@@ -1,4 +1,4 @@
-import { t } from '../i18n.js';
+import { localizeMessage, t } from '../i18n.js';
 import { h } from '../notebooks/dom.js';
 import { WEB_SEARCH_PROVIDERS as PROVIDERS } from './web-search-providers.js';
 
@@ -190,7 +190,7 @@ export function renderWebSearchSources(message) {
     if (metadata.imported === true) body.append(h('p', { class: 'scratchpad-muted scratchpad-web-imported', text: t`These sources came with an imported file. Scratchpad did not run this search here.` }));
     if (queries.length > 1) body.append(h('p', { class: 'scratchpad-web-query', text: t`Search queries: ${queries.join('; ')}` }));
     else if (queries[0] || query) body.append(h('p', { class: 'scratchpad-web-query', text: t`Search query: ${queries[0] || query}` }));
-    if (error) body.append(h('p', { class: 'scratchpad-web-error', role: 'status', text: t`Web search failed: ${error}` }));
+    if (error) body.append(h('p', { class: 'scratchpad-web-error', role: 'status', text: t`Web search failed: ${localizeMessage(error)}` }));
     if (sources.length) {
         const list = h('ol', { class: 'scratchpad-web-source-list scratchpad-source-list' });
         for (const source of sources) {
@@ -232,7 +232,7 @@ export function renderWebPages(message) {
         list.append(h('li', {},
             h('a', { href: page.url, target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer', 'data-i18n-ignore': '', text: page.title || page.url }),
             h('small', { class: 'scratchpad-web-url', 'data-i18n-ignore': '', text: page.url.length > 160 ? `${page.url.slice(0, 157)}...` : page.url }),
-            page.error ? h('p', { class: 'scratchpad-web-error', role: 'status', text: t`Not read: ${page.error}` }) : ''));
+            page.error ? h('p', { class: 'scratchpad-web-error', role: 'status', text: t`Not read: ${localizeMessage(page.error)}` }) : ''));
     }
     details.append(h('div', { class: 'scratchpad-web-source-body' }, list));
     return details;

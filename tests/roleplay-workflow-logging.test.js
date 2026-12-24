@@ -21,6 +21,7 @@ jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
     getCurrentLocale: () => 'en',
     localizeMessage: text => String(text ?? ''),
     t: strings => strings.join(''),
+    translate: text => text,
 }));
 
 const callGenericPopup = jest.fn(async () => null);

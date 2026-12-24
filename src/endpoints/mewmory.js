@@ -25,6 +25,8 @@ import { listJobs } from '../jobs/store.js';
 import { disableMewmory, heldReviewWrite, restorePendingReviewVisibility, resumeVisibilityRestore, stopStandaloneMemory } from '../mewmory/visibility.js';
 import { manuscriptTitle } from '../story-studio/manuscripts.js';
 import { readGroupSceneStart } from '../../public/scripts/group-chat-visibility.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const router = express.Router();
 
@@ -60,7 +62,7 @@ const STANDALONE_ROUTES = new Set([
 
 function refuseStandalone(url, body) {
     if (STANDALONE_ROUTES.has(url)) return;
-    if (body.locator?.standalone || body.parent?.standalone) fail('This part of Mewmory does not work in a blank story.');
+    if (body.locator?.standalone || body.parent?.standalone) fail(uiText('This part of Mewmory does not work in a blank story.'));
 }
 
 function route(url, handler, { accountScoped = false } = {}) {
@@ -73,17 +75,17 @@ function route(url, handler, { accountScoped = false } = {}) {
             const expected = request.get('X-Neconyan-Account');
             if (accountScoped && expected && expected !== owner) {
                 return response.status(403).json({
-                    error: 'Mewmory settings belong to a different signed-in account. Reload the page before continuing.',
+                    error: uiText('Mewmory settings belong to a different signed-in account. Reload the page before continuing.'),
                     code: 'MEWMORY_ACCOUNT_CHANGED',
                 });
             }
-            if (requestBodyExceeds(request, MAX_ARCHIVE_BYTES + 1024 * 1024)) fail('This request to Mewmory is too large to accept.', 413);
+            if (requestBodyExceeds(request, MAX_ARCHIVE_BYTES + 1024 * 1024)) fail(uiText('This request to Mewmory is too large to accept.'), 413);
             refuseStandalone(url, request.body || {});
             const result = await handler(request.user.directories, request.body || {}, controller.signal, owner);
             if (!response.destroyed) response.json(result);
         } catch (error) {
             if (!response.destroyed) response.status(error.status || 500).json({
-                error: error.status ? error.message : 'Mewmory hit an unexpected problem and did not finish. Nothing was lost; your memories are as they were before. Try again.',
+                error: error.status ? error.message : uiText('Mewmory hit an unexpected problem and did not finish. Nothing was lost; your memories are as they were before. Try again.'),
             });
             if (!error.status) console.error('[Mewmory]', error);
         } finally {
@@ -98,7 +100,7 @@ function accountConfig(config, owner) {
 
 function expectedRevision(body, state) {
     if (!Number.isSafeInteger(body.revision) || body.revision !== state.revision) {
-        fail('Mewmory changed somewhere else, for example in another tab, while you were making this change. Reload Mewmory and try again.', 409);
+        fail(uiText('Mewmory changed somewhere else, for example in another tab, while you were making this change. Reload Mewmory and try again.'), 409);
     }
 }
 
@@ -150,11 +152,11 @@ function mergedRefs(records, key) {
 /** Keeps one memory with the sources of all of them, and retires the rest. Each change can be undone on its own memory. */
 export function mergeRecords(state, keepId, otherIds) {
     const records = [keepId, ...otherIds].map(id => state.records.find(record => record.id === id));
-    if (records.some(record => !record)) fail('One of those memories no longer exists. Reload Mewmory.', 404);
+    if (records.some(record => !record)) fail(uiText('One of those memories no longer exists. Reload Mewmory.'), 404);
     const [keep, ...others] = records;
-    if (others.some(record => record.kind !== keep.kind)) fail('Only memories of the same type can be combined.');
+    if (others.some(record => record.kind !== keep.kind)) fail(uiText('Only memories of the same type can be combined.'));
     if (records.some(record => !recordEligible(state, record, { includeExcluded: true }))) {
-        fail('One of those memories is no longer used in replies, so it cannot be combined. Reload Mewmory and choose again.', 409);
+        fail(uiText('One of those memories is no longer used in replies, so it cannot be combined. Reload Mewmory and choose again.'), 409);
     }
     const subjectIds = [...new Set(records.flatMap(record => record.subjectIds))].slice(0, 32);
     const merged = {
@@ -273,14 +275,14 @@ route('/inspect', async (directories, body, signal, owner) => {
             .filter(job => job.type.startsWith('mewmory.') && job.intent?.locator && hash(job.intent.locator) === hash(locator))
             .slice(0, 5).map(job => ({ id: job.id, label: job.label, state: job.state, error: job.error, warning: job.result?.warning, progress: job.progress }));
     } catch {
-        inspection.operationsError = 'Saved job history is unavailable. You can still read memory, but a server owner needs to repair the saved job list before more memory tasks can run.';
+        inspection.operationsError = uiText('Saved job history is unavailable. You can still read memory, but a server owner needs to repair the saved job list before more memory tasks can run.');
     }
     return inspection;
 });
 
 route('/enabled', async (directories, body, signal, owner) => {
     const locator = normalizeLocator(body.locator);
-    if (typeof body.enabled !== 'boolean') fail('Choose whether Mewmory is on or off.');
+    if (typeof body.enabled !== 'boolean') fail(uiText('Choose whether Mewmory is on or off.'));
     if (body.enabled !== true && locator.standalone) {
         return inspectState(stopStandaloneMemory({ owner, directories }, locator, body.revision), readConfig(directories));
     }
@@ -294,7 +296,7 @@ route('/enabled', async (directories, body, signal, owner) => {
     const current = await loadCurrentState(directories, locator);
     expectedRevision(body, current);
     if (current.visibilityRestore && current.visibilityRestore.status !== 'complete') {
-        fail('Finish restoring hidden messages before turning Mewmory on.', 409);
+        fail(uiText('Finish restoring hidden messages before turning Mewmory on.'), 409);
     }
     const state = mutateState(directories, locator, state => {
         state.enabled = true;
@@ -305,7 +307,7 @@ route('/enabled', async (directories, body, signal, owner) => {
 
 route('/visibility/restore', async (directories, body, signal, owner) => {
     const locator = normalizeLocator(body.locator);
-    if (!owner) fail('Reload this chat before restoring messages.', 409);
+    if (!owner) fail(uiText('Reload this chat before restoring messages.'), 409);
     const state = resumeVisibilityRestore({ owner, directories }, locator);
     return inspectState(state, readConfig(directories));
 });
@@ -316,7 +318,7 @@ route('/scene', async (directories, body) => {
     expectedRevision(body, current);
     const active = body.activeNpcIds === null ? null : strings(body.activeNpcIds);
     if (active?.some(entityId => !current.records.some(record => record.kind === 'entity' && record.isCharacter
-        && record.entityId === entityId && recordEligible(current, record)))) fail('Choose characters played by the AI in this chat.');
+        && record.entityId === entityId && recordEligible(current, record)))) fail(uiText('Choose characters played by the AI in this chat.'));
     const state = mutateState(directories, locator, state => { state.activeNpcIds = active; }, current.revision);
     return inspectState(state, readConfig(directories));
 });
@@ -336,7 +338,7 @@ const RECORD_ACTION_LIMIT = 80;
 
 function applyRecordAction(state, id, action) {
     const record = state.records.find(item => item.id === id);
-    if (!record) fail('That memory no longer exists. Reload Mewmory.', 404);
+    if (!record) fail(uiText('That memory no longer exists. Reload Mewmory.'), 404);
     if (action === 'undo') return void undoRecord(state, record.id);
     const changes = {
         suspicion: { status: 'uncertain', ...(['event', 'relationship'].includes(record.kind) ? { evidenceStatus: 'reported' } : {}) },
@@ -355,8 +357,8 @@ route('/record/action', async (directories, body) => {
     const state = await loadCurrentState(directories, locator);
     expectedRevision(body, state);
     const ids = body.ids === undefined ? [body.id] : [...new Set(strings(body.ids))];
-    if (!ids.length) fail('Tick at least one memory first.');
-    if (ids.length > RECORD_ACTION_LIMIT) fail('Change at most ' + RECORD_ACTION_LIMIT + ' memories at a time.');
+    if (!ids.length) fail(uiText('Tick at least one memory first.'));
+    if (ids.length > RECORD_ACTION_LIMIT) fail(formatLocaleSlots(uiText('Change at most ${0} memories at a time.'), RECORD_ACTION_LIMIT));
     // One protected write: either every ticked memory changes, or none does.
     const saved = mutateState(directories, locator, state => {
         for (const id of ids) applyRecordAction(state, id, body.action);
@@ -367,7 +369,7 @@ route('/record/action', async (directories, body) => {
 route('/record/history', async (directories, body) => {
     const state = await loadCurrentState(directories, normalizeLocator(body.locator));
     const current = state.records.find(record => record.id === body.id);
-    if (!current) fail('That memory no longer exists. Reload Mewmory.', 404);
+    if (!current) fail(uiText('That memory no longer exists. Reload Mewmory.'), 404);
     return {
         id: current.id, current,
         versions: state.audit.filter(entry => entry.recordId === current.id && entry.before)
@@ -415,8 +417,8 @@ route('/record/merge', async (directories, body) => {
     const current = await loadCurrentState(directories, locator);
     expectedRevision(body, current);
     const others = [...new Set(strings(body.ids))].filter(id => id !== body.keep);
-    if (!others.length) fail('Choose at least two memories to combine.');
-    if (others.length >= RECORD_ACTION_LIMIT) fail('Combine at most ' + RECORD_ACTION_LIMIT + ' memories at a time.');
+    if (!others.length) fail(uiText('Choose at least two memories to combine.'));
+    if (others.length >= RECORD_ACTION_LIMIT) fail(formatLocaleSlots(uiText('Combine at most ${0} memories at a time.'), RECORD_ACTION_LIMIT));
     const state = mutateState(directories, locator, state => mergeRecords(state, body.keep, others), current.revision);
     return inspectState(state, readConfig(directories), body.filters);
 });
@@ -425,7 +427,7 @@ route('/source/get', async (directories, body) => {
     const state = await loadCurrentState(directories, normalizeLocator(body.locator));
     object(body.ref, 'Source reference');
     const source = sourceAt(state, body.ref);
-    if (!source) fail('That version of the message is no longer available. It may have been edited or deleted.', 404);
+    if (!source) fail(uiText('That version of the message is no longer available. It may have been edited or deleted.'), 404);
     return { ...source, id: body.ref.id, type: state.sources[body.ref.id].type, eligible: sourceEligible(state, body.ref) };
 });
 
@@ -437,7 +439,7 @@ export function messageMemories(state, { messageId = '', index = -1, used = [] }
     if (position < offset && Number.isSafeInteger(index) && index >= 0) position = offset + index;
     const ref = position >= offset ? state.timeline[position] : null;
     if (!ref || (messageId && state.sources[ref.id]?.messageId && state.sources[ref.id].messageId !== messageId)) {
-        fail('Mewmory has not read this message yet. Save the chat and try again in a moment.', 404);
+        fail(uiText('Mewmory has not read this message yet. Save the chat and try again in a moment.'), 404);
     }
     const decorate = record => ({
         ...record, eligible: recordEligible(state, record),
@@ -468,7 +470,7 @@ route('/source/exclude', async (directories, body) => {
     const locator = normalizeLocator(body.locator);
     const current = await loadCurrentState(directories, locator);
     expectedRevision(body, current);
-    if (typeof body.id !== 'string' || !Object.hasOwn(current.sources, body.id)) fail('That message or lore entry no longer exists. Reload Mewmory.', 404);
+    if (typeof body.id !== 'string' || !Object.hasOwn(current.sources, body.id)) fail(uiText('That message or lore entry no longer exists. Reload Mewmory.'), 404);
     const state = mutateState(directories, locator, state => {
         if (state.excludedSources.includes(body.id) === (body.exclude === true)) return;
         state.excludedSources = state.excludedSources.filter(id => id !== body.id);
@@ -547,12 +549,12 @@ route('/search', async (directories, body, signal) => {
             // This is only the author's typed query, not a copy of any saved source.
             const result = await embed(directories, config, [query], { query: true, dataTypes: [], signal });
             usage.push(result.usage);
-            if (result.vectors[0]?.length !== dimension) fail('Embedding dimensions changed. Rebuild the search index.', 502);
+            if (result.vectors[0]?.length !== dimension) fail(uiText('Embedding dimensions changed. Rebuild the search index.'), 502);
             vector = result.vectors[0];
         } catch (failure) { error = failure.message; }
     }
     const current = await loadCurrentState(directories, locator);
-    if (assemblyFingerprint(current, readConfig(directories)) !== fingerprint) fail('The archive or retrieval settings changed during this search. Search again.', 409);
+    if (assemblyFingerprint(current, readConfig(directories)) !== fingerprint) fail(uiText('The archive or retrieval settings changed during this search. Search again.'), 409);
     if (usage.length) mutateState(directories, locator, state => { addUsage(state, usage); }, current.revision);
     return { matches: hybridCandidates(documents, query, vector, state.index.vectors, 40, { ...config.retrieval, mode }),
         retrieval: { requestedMode: mode, usedMode: vector ? mode : 'keyword', keywordFallback: mode !== 'keyword' && !vector,
@@ -566,7 +568,7 @@ route('/recall', (directories, body, signal, owner) => body.background === true
 route('/validate', async (directories, body) => {
     const state = await loadCurrentState(directories, normalizeLocator(body.locator));
     if (body.fingerprint !== generationFingerprint(state, readConfig(directories))) {
-        fail('The chat or its memories changed while the reply was being prepared. Send or regenerate again.', 409);
+        fail(uiText('The chat or its memories changed while the reply was being prepared. Send or regenerate again.'), 409);
     }
     return { ok: true };
 });
@@ -582,7 +584,7 @@ route('/index', async (directories, body, signal, owner) => {
     if (body.background === true) return startOperation(directories, owner, 'index', body);
     const locator = normalizeLocator(body.locator);
     const state = await loadCurrentState(directories, locator);
-    if (!state.enabled) fail('Turn on Mewmory for this chat first.', 409);
+    if (!state.enabled) fail(uiText('Turn on Mewmory for this chat first.'), 409);
     const config = readConfig(directories);
     if (body.reset === true) state.index = { version: '', vectors: {}, pending: true };
     const result = await updateIndex(state, directories, config, { signal });
@@ -592,7 +594,7 @@ route('/index', async (directories, body, signal, owner) => {
         const latest = readConfig(directories);
         if (current.branchId !== state.branchId || !current.enabled || latest.revision !== config.revision
             || roleVersion(latest, 'embedding') !== result.version) {
-            fail('The chat or Mewmory settings changed during indexing. Rebuild the index again.', 409);
+            fail(uiText('The chat or Mewmory settings changed during indexing. Rebuild the index again.'), 409);
         }
         current.index = state.index;
         addUsage(current, result.usage);
@@ -624,7 +626,7 @@ route('/story', async (directories, body) => {
 route('/character', async (directories, body) => {
     const state = await loadCurrentState(directories, normalizeLocator(body.locator));
     const entityId = typeof body.entityId === 'string' ? body.entityId : '';
-    if (!entityId) fail('Choose a character first.', 400);
+    if (!entityId) fail(uiText('Choose a character first.'), 400);
     return characterPage(state, entityId);
 });
 
@@ -665,10 +667,10 @@ route('/shared/bring', async (directories, body) => {
 route('/associate', async (directories, body) => {
     const locator = normalizeLocator(body.locator);
     const parentLocator = normalizeLocator(body.parent);
-    if (hash(locator) === hash(parentLocator)) fail('A chat cannot continue from itself. Choose a different chat.');
+    if (hash(locator) === hash(parentLocator)) fail(uiText('A chat cannot continue from itself. Choose a different chat.'));
     const current = await loadCurrentState(directories, locator);
     expectedRevision(body, current);
-    if (current.records.length || current.parent) fail('This chat already has memories, so it cannot be linked as a continuation. Start from a chat with no memories yet.');
+    if (current.records.length || current.parent) fail(uiText('This chat already has memories, so it cannot be linked as a continuation. Start from a chat with no memories yet.'));
     const parent = await loadCurrentState(directories, parentLocator);
     const state = mutateState(directories, locator, () => continueState(parent, locator, readChat(directories, locator).messages), current.revision);
     return inspectState(state, readConfig(directories));
@@ -678,11 +680,11 @@ route('/prepare', prepareMewmoryPrompt);
 
 export function restoreRecords(state, backup) {
     if (backup?.format !== 'mewmory-export-1' || backup.state?.storyId !== state.storyId || backup.state?.branchId !== state.branchId) {
-        fail('This export belongs to another story or chat branch, so it cannot be restored here.');
+        fail(uiText('This export belongs to another story or chat branch, so it cannot be restored here.'));
     }
     const current = list(backup.state.records, 'Export records', 100000);
-    if (!Array.isArray(backup.state.audit) || current.some(record => !Number.isSafeInteger(record.version) || record.version < 1)) fail('This export file is damaged: some memory versions are not valid.');
-    if (new Set(current.map(record => record.id)).size !== current.length) fail('This export file is damaged: the same memory appears more than once.');
+    if (!Array.isArray(backup.state.audit) || current.some(record => !Number.isSafeInteger(record.version) || record.version < 1)) fail(uiText('This export file is damaged: some memory versions are not valid.'));
+    if (new Set(current.map(record => record.id)).size !== current.length) fail(uiText('This export file is damaged: the same memory appears more than once.'));
     const versionKey = record => record.id + '@' + record.version;
     const revisions = new Map(current.map(record => [versionKey(record), record]));
     for (const record of revisions.values()) {
@@ -692,7 +694,7 @@ export function restoreRecords(state, backup) {
             const historical = recordRevision(backup.state, dependency.id, dependency.version);
             if (historical) revisions.set(key, historical);
         }
-        if (revisions.size > 100000) fail('This export has too many saved memory versions to restore.');
+        if (revisions.size > 100000) fail(uiText('This export has too many saved memory versions to restore.'));
     }
     const targets = new Map([...revisions].map(([key, record]) => [key, current.some(item => item.id === record.id && item.version === record.version)
         ? record.id : 'restored:' + hash(key).slice(0, 32)]));
@@ -715,11 +717,11 @@ export function restoreRecords(state, backup) {
             try {
                 if (!Number.isInteger(item.asOf) || item.asOf < -1 || item.asOf >= state.timeline.length
                     || (item.inputRefs || []).some(ref => !sourceEligible(state, ref))) {
-                    fail('A memory in this export is based on messages that no longer exist in this chat.');
+                    fail(uiText('A memory in this export is based on messages that no longer exist in this chat.'));
                 }
                 const dependencies = (item.dependencies || []).map(dependency => {
                     const restored = imported.get(versionKey(dependency));
-                    if (!restored) fail('An older memory that others depend on could not be restored from this export.');
+                    if (!restored) fail(uiText('An older memory that others depend on could not be restored from this export.'));
                     return { id: restored.id, version: restored.version };
                 });
                 const target = targets.get(versionKey(item));
@@ -740,7 +742,7 @@ export function restoreRecords(state, backup) {
             }
         }
     }
-    skipped.push(...pending.map(item => ({ id: item.id, reason: 'A required linked memory could not be restored.' })));
+    skipped.push(...pending.map(item => ({ id: item.id, reason: uiText('A required linked memory could not be restored.') })));
     retireCoverage(state);
     state.preview = null;
     return { restored: [...imported.values()].map(record => record.id), skipped };
@@ -757,7 +759,7 @@ route('/restore', async (directories, body) => {
         const recoveryToken = hash([token, source.metadata, source.messages, context]);
         const result = restoreRecords(state, body.backup);
         if (body.apply === true) {
-            if (body.recoveryToken !== recoveryToken) fail('The chat or its memories changed after you reviewed the restore. Review it again before restoring.', 409);
+            if (body.recoveryToken !== recoveryToken) fail(uiText('The chat or its memories changed after you reviewed the restore. Review it again before restoring.'), 409);
             commitRecovery(directories, locator, body.backup.state, state, token, hash([source.metadata, source.messages]));
         }
         return { ...result, recoveryToken, revision: state.revision, applied: body.apply === true };

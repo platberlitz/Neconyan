@@ -4,8 +4,9 @@ import { detectImageFormat } from '../../public/scripts/extensions/quick-image-g
 import { readRoleplayFile, roleplayHash } from '../roleplay-store.js';
 import { generatedImageReceipts } from './image-history.js';
 import { ScratchpadError } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
-const invalid = () => new ScratchpadError('SCRATCHPAD_IMAGE_SOURCE_CHANGED', 'The source image is missing or changed. Ask for a new image edit using an attachment or a saved image from this session.', 409);
+const invalid = () => new ScratchpadError('SCRATCHPAD_IMAGE_SOURCE_CHANGED', uiText('The source image is missing or changed. Ask for a new image edit using an attachment or a saved image from this session.'), 409);
 
 /** Source selectors name earlier messages in this session, never model-supplied paths. */
 export function resolveScratchpadImageSource(directories, session, reply, source) {

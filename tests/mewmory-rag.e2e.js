@@ -87,7 +87,7 @@ for (const phone of [false, true]) {
         await workspace.getByLabel('Search source', { exact: true }).selectOption('file');
         await workspace.getByLabel('Search method', { exact: true }).selectOption('semantic');
         await workspace.getByRole('button', { name: 'Search archive', exact: true }).click();
-        await expect(workspace.getByText('Search used semantic matching across 1 passages.', { exact: true })).toBeVisible();
+        await expect(workspace.getByText('Search used semantic matching across 1 passage.', { exact: true })).toBeVisible();
         await expect(workspace.getByText(/Meaning similarity: 1.000/)).toBeVisible();
         await expect(workspace.getByText(/The key is kept beneath the blue flowerpot/)).toBeVisible();
         expect(app.provider.calls.at(-1).input).toEqual(['query: garden']);

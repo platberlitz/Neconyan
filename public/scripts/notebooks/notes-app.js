@@ -1,6 +1,7 @@
 import { characters, getCurrentChatId, this_chid } from '../../script.js';
 import { selected_group } from '../group-chats.js';
-import { t, translate } from '../i18n.js';
+import { getCurrentLocale, t, translate } from '../i18n.js';
+import { formatInterfaceCount } from '../localization-format.js';
 import { getCurrentUserHandle } from '../user.js';
 import { accountStorage } from '../util/AccountStorage.js';
 import { loadStylesheetAsync } from '../dynamic-styles.js';
@@ -202,6 +203,8 @@ function buildRoot() {
     app.sourceEditor = app.editorModule.createNotesEditor(elements.source, {
         onChange: onEditorInput, onKeyDown: onEditorKeydown, onScroll: debounce(rememberPosition, 400),
         onSelect: rememberPosition, onBlur: hideSuggest, onFolds: rememberFolds, isSuggesting: () => !app.elements.suggest.hidden,
+        captions: { text: translate('Note text (Markdown)'), section: translate('Show section'),
+            show: title => title ? t`Show ${title}` : translate('Show section') },
         onComposition: composing => {
             renderFoldControls();
             if (!composing && app.state.dirty && !app.state.saveConflict) scheduleSave();
@@ -322,7 +325,7 @@ function applyLayout() {
     elements.layoutButton.hidden = phone;
     const label = elements.layoutButton.querySelector('span');
     if (label) label.textContent = state.layout === 'beside' ? 'Full width' : 'Beside chat';
-    elements.layoutButton.setAttribute('aria-label', state.layout === 'beside' ? 'Show notes at full width' : 'Show notes beside the chat');
+    elements.layoutButton.setAttribute('aria-label', state.layout === 'beside' ? translate('Show notes at full width') : translate('Show notes beside the chat'));
     elements.resizer.hidden = !beside;
     elements.paneTabs.hidden = !(phone || beside);
     elements.back.hidden = state.back.length === 0;
@@ -339,10 +342,10 @@ function setWritingFullscreen(enabled) {
     if (state.writingFullscreen) state.pane = 'note';
     applyLayout();
     if (elements.fullscreen) {
-        const label = state.writingFullscreen ? 'Exit full screen' : 'Full screen';
+        const label = state.writingFullscreen ? translate('Exit full screen') : translate('Full screen');
         elements.fullscreen.querySelector('span').textContent = label;
         elements.fullscreen.querySelector('i').className = `fa-solid ${state.writingFullscreen ? 'fa-compress' : 'fa-expand'}`;
-        elements.fullscreen.title = state.writingFullscreen ? 'Exit full screen (Escape)' : 'Open the note in full screen';
+        elements.fullscreen.title = state.writingFullscreen ? t`Exit full screen (Escape)` : t`Open the note in full screen`;
         elements.fullscreen.setAttribute('aria-label', label);
         elements.fullscreen.setAttribute('aria-expanded', String(state.writingFullscreen));
     }
@@ -438,7 +441,7 @@ async function discussInScratchpad() {
         const content = h('div', { class: 'notes-dialog' }, h('h3', { class: 'notes-heading', text: 'Ask Scratchpad' }), sharing,
             h('label', { class: 'notes-check' }, allowEdits, h('span', { text: 'Allow proposed edits to the shared text' })),
             h('p', { class: 'notes-notice', text: 'Read only unless you allow proposed edits. Every change still needs your review. Linked notes, attachments and the open chat are not shared.' }), excerpt,
-            h('p', { class: 'notes-hint', text: 'Unsaved text is saved first. Your permanent AI access stays unchanged. Stop sharing under Scratchpad > Context; text already sent to a model cannot be withdrawn.' }));
+            h('p', { class: 'notes-hint', text: t`Unsaved text is saved first. Your permanent AI access stays unchanged. Stop sharing under Scratchpad > Context; text already sent to a model cannot be withdrawn.` }));
         const result = await callGenericPopup(content, POPUP_TYPE.CONFIRM, '', { wide: true, large: true, okButton: 'Open Scratchpad', cancelButton: 'Not now' });
         if (result !== POPUP_RESULT.AFFIRMATIVE || !isCurrent()) return;
         if (!await flushSave() || !isCurrent() || state.dirty) {
@@ -808,7 +811,7 @@ function renderNav() {
         state.importStages.length ? tool('Unfinished imports', () => void app.dialogs.unfinishedImports(app), 'fa-arrow-rotate-right', 'notes-quiet') : null))));
     if (phone) browse.append(...shortcuts);
     if (tree?.skipped?.length) {
-        nav.append(h('p', { class: 'notes-notice', text: `${tree.skipped.length} file(s) in this notebook folder were left alone because Notes cannot read them safely.` }));
+        nav.append(h('p', { class: 'notes-notice', text: t`${tree.skipped.length} file(s) in this notebook folder were left alone because Notes cannot read them safely.` }));
     }
 }
 
@@ -1417,7 +1420,7 @@ function reportLoreUpdates(updates) {
             ? `Lore kept up to date (${updated} entry).`
             : `Lore kept up to date (${updated} entries).`);
     }
-    if (review) toast('info', 'Linked lore needs a review before it changes. See Details > Lore.');
+    if (review) toast('info', t`Linked lore needs a review before it changes. See Details > Lore.`);
 }
 
 function setStatus(status) {
@@ -1451,7 +1454,7 @@ async function compareTexts(title, before, after) {
     const body = h('div', { class: 'notes-dialog' },
         h('h3', { text: title }),
         h('p', { class: 'notes-hint', text: 'Lines starting with - are only in the first version; lines starting with + are only in the second.' }),
-        h('pre', { class: 'notes-diff', text: formatDiff(lf(before), lf(after)) || '(no differences)' }));
+        h('pre', { class: 'notes-diff', text: formatDiff(lf(before), lf(after)) || t`(no differences)` }));
     await callGenericPopup(body, POPUP_TYPE.TEXT, '', { wide: true, large: true, okButton: 'Close' });
 }
 
@@ -1900,12 +1903,11 @@ async function moveNote({ title, folder }) {
         app.elements.title.value = note.path.replace(/^.*\//, '').replace(/\.md$/i, '');
         return null;
     }
-    if (result.updatedLinks) {
-        toast('success', result.updatedLinks === 1
-            ? `Updated ${result.updatedLinks} link in other notes.`
-            : `Updated ${result.updatedLinks} links in other notes.`);
+    const updatedLinks = (result.updatedLinks ?? []).reduce((sum, item) => sum + item.links, 0);
+    if (updatedLinks) {
+        toast('success', formatInterfaceCount('notebooks_links_updated', updatedLinks, { translate, getCurrentLocale }));
     }
-    if (result.unresolved?.length) toast('info', `${result.unresolved.length} link(s) could not be updated safely and were left as they were.`);
+    if (result.unresolved?.length) toast('info', t`${result.unresolved.length} link(s) could not be updated safely and were left as they were.`);
     await reloadNote();
     await refreshTree();
     return result;

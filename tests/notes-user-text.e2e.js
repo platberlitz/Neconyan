@@ -393,7 +393,7 @@ test('Whole note translates only for a whole-note selection; a heading the user 
     const result = await page.evaluate(async source => {
         const { h, button, localizeControls, userPhrase, regionLabel, proposalLabel } = window.notesModules;
         const { formatTime } = await import('/public/scripts/notebooks/dom.js');
-        const { translate } = await import('/public/scripts/i18n.js');
+        const { t, translate } = await import('/public/scripts/i18n.js');
         const { formatLocaleSlots } = source.includes('formatLocaleSlots(')
             ? await import('/public/scripts/localization-format.js')
             : {};
@@ -405,9 +405,9 @@ test('Whole note translates only for a whole-note selection; a heading the user 
         const shown = [];
         const show = content => { shown.push(content); main.append(content); return new Promise(() => {}); };
         const { publishFlow, bindingRow, contextPreview } = new Function('h', 'button', 'formatTime', 'userPhrase', 'regionLabel', 'proposalLabel', 'dialog',
-            'callGenericPopup', 'POPUP_TYPE', 'LORE_STATUS', 'newOperationId', 'refreshWorldInfo', 'renderDetails', 'translate', 'formatLocaleSlots', source)(
+            'callGenericPopup', 'POPUP_TYPE', 'LORE_STATUS', 'newOperationId', 'refreshWorldInfo', 'renderDetails', 't', 'translate', 'formatLocaleSlots', source)(
             h, button, formatTime, userPhrase, regionLabel, proposalLabel, show, show, { TEXT: 1 }, {}, () => 'operation', async () => {}, () => {},
-            translate, formatLocaleSlots);
+            t, translate, formatLocaleSlots);
         // As src/notebooks/lore.js sends them: the same label for a whole-note selection and for a heading named 'Whole note'.
         const whole = { kind: 'note' };
         const heading = { kind: 'heading', path: ['Whole note'] };

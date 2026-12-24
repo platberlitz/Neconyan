@@ -1,3 +1,5 @@
+import { uiText } from '../ui-text.js';
+
 /** Put a unique, inert boundary around the one memory block that can be replaced. */
 export function wrapMewmoryContext(text, marker) {
     return marker.open + '\n' + (text || '') + '\n' + marker.close;
@@ -45,7 +47,7 @@ export function finaliseMewmoryContext(prompt, context, { phase = 'terminal' } =
     if (matching.length !== 1 || matching[0].indexOf(marker.open) !== matching[0].lastIndexOf(marker.open)
         || matching[0].indexOf(marker.close) !== matching[0].lastIndexOf(marker.close)
         || matching[0].indexOf(marker.open) < 0 || matching[0].indexOf(marker.close) < matching[0].indexOf(marker.open)) {
-        throw new Error('Your prompt settings removed or changed the memories Mewmory added. Check that your prompt template keeps the Mewmory block.');
+        throw new Error(uiText('Your prompt settings removed or changed the memories Mewmory added. Check that your prompt template keeps the Mewmory block.'));
     }
     const slot = matching[0];
     const start = slot.indexOf(marker.open), end = slot.indexOf(marker.close) + marker.close.length;

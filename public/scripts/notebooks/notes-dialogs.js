@@ -6,8 +6,9 @@ import { formatDiff } from './line-diff.js';
 import { NOTE_TEMPLATES, templateById } from './templates.js';
 import { readSavedTemplates } from './template-settings.js';
 import { parsePropertyValue, propertyInput } from './property-values.js';
-import { proposalLabel, userPhrase } from './user-text.js';
-import { t } from '../i18n.js';
+import { leftOutReason, proposalLabel, userPhrase } from './user-text.js';
+import { getCurrentLocale, localizeMessage, t, translate } from '../i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
 import { getCurrentUserHandle } from '../user.js';
 
 /* Small dialogs used by the Notes workspace. User text is always placed with textContent. */
@@ -60,7 +61,7 @@ export async function editPropertyCell(app, row, key, cell, { isCurrent = () => 
             kinds.append(choice);
         }
         value.hidden = kind === 'remove';
-        hint.textContent = kind === 'list' ? 'Use a list such as ["one", 2, true]. An empty list removes this property.'
+        hint.textContent = kind === 'list' ? t`Use a list such as ["one", 2, true]. An empty list removes this property.`
             : kind === 'remove' ? 'This removes the property, not the note.'
                 : 'Changing the type changes the saved property type. Text stays text, even when it looks like a number.';
     }
@@ -343,7 +344,7 @@ export async function linkPicker(app) {
         if (response.status !== 'success') return;
         found = response.notes ?? [];
         clear(results);
-        if (!found.length) results.append(h('li', { class: 'notes-hint', text: search.value ? 'No note has that name. Type [[Name]] in the note to link to a note you will create later.' : 'No notes yet.' }));
+        if (!found.length) results.append(h('li', { class: 'notes-hint', text: search.value ? t`No note has that name. Type [[Name]] in the note to link to a note you will create later.` : 'No notes yet.' }));
         for (const note of found) {
             results.append(h('li', { class: 'notes-list-item' }, h('button', { type: 'button', class: 'menu_button notes-note-link', onclick: () => insert(note) },
                 h('span', { class: 'notes-note-title', text: note.title, 'data-i18n-ignore': '' }), h('span', { class: 'notes-note-meta', text: note.path, 'data-i18n-ignore': '' }))));
@@ -409,7 +410,9 @@ export async function trash(app) {
         const row = h('li', { class: 'notes-list-item notes-trash-item' },
             h('span', { class: 'notes-note-title', text: item.title ?? item.path, 'data-i18n-ignore': '' }),
             h('span', { class: 'notes-note-meta' }, h('span', { text: item.path, 'data-i18n-ignore': '' }),
-                ` - deleted ${formatTime(item.deletedAt)}${item.origin === 'external' ? ' outside Neconyan' : ''}`),
+                ` - ${formatLocaleSlots(item.origin === 'external'
+                    ? translate('deleted ${0} outside Neconyan', 'scoped.notebooks.deleted_outside')
+                    : translate('deleted ${0}', 'scoped.notebooks.deleted_at'), formatTime(item.deletedAt))}`),
             h('div', { class: 'notes-wrap' },
                 button('Restore', async () => {
                     const restored = await app.request('/trash/restore', { operationId: newOperationId('restore'), notebookId: app.state.notebookId, trashId: item.id });
@@ -434,11 +437,30 @@ export async function trash(app) {
 
 /* ---------- assistant proposals ---------- */
 
+// The saved states stay English; an unknown one is shown as it is.
+const PROPOSAL_STATES = {
+    waiting: () => translate('waiting', 'scoped.notebooks.state_waiting'),
+    applied: () => translate('applied', 'scoped.notebooks.state_applied'),
+    failed: () => translate('failed', 'scoped.notebooks.state_failed'),
+    denied: () => translate('denied', 'scoped.notebooks.state_denied'),
+    expired: () => translate('expired', 'scoped.notebooks.state_expired'),
+};
+const proposalState = state => Object.hasOwn(PROPOSAL_STATES, state) ? PROPOSAL_STATES[state]() : state;
+
+/** What a saved change did. The server's own message stays English, because the model reads it too. */
+function savedChange(decided) {
+    if (!decided.committed || !decided.title) return decided.message ? localizeMessage(decided.message) : t`Saved.`;
+    const sentence = decided.operation === 'create' ? translate('Created: ${0}', 'scoped.notebooks.saved_created')
+        : decided.operation === 'publish' ? translate('Published: ${0}', 'scoped.notebooks.saved_published')
+            : translate('Updated: ${0}', 'scoped.notebooks.saved_updated');
+    return formatLocaleSlots(sentence, decided.title);
+}
+
 export async function reviewProposal(app, proposalId) {
     const detail = await app.request('/assistant/proposal', { proposalId, full: true });
     if (app.failed(detail)) return null;
     if (detail.state !== 'waiting') {
-        app.toast('info', `That change is already ${detail.state}.`);
+        app.toast('info', t`That change is already ${proposalState(detail.state)}.`);
         return detail;
     }
     const review = buildNoteProposalReview({ summary: detail.summary, diff: formatDiff(detail.before ?? '', detail.after ?? '') });
@@ -447,7 +469,8 @@ export async function reviewProposal(app, proposalId) {
     if (!decision) return detail;
     const decided = await app.request('/assistant/decide', { proposalId, proposalHash: detail.proposalHash, decision });
     if (app.failed(decided, 'The change could not be saved. It may be out of date; ask the assistant to try again.')) return null;
-    app.toast(decision === 'allow' ? 'success' : 'info', decision === 'allow' ? (decided.message ?? 'Saved.') : 'Declined. Nothing was saved.');
+    if (decision === 'allow') app.userToast('success', savedChange(decided));
+    else app.toast('info', 'Declined. Nothing was saved.');
     await app.refreshTree();
     if (decision === 'allow' && decided.noteId && decided.noteId === app.state.note?.id) await app.reloadNote();
     return decided;
@@ -463,7 +486,9 @@ export async function proposals(app) {
     for (const item of items) {
         list.append(h('li', { class: 'notes-list-item' },
             h('span', { class: 'notes-note-title' }, item.summary?.label ? proposalLabel(item.summary) : item.summary?.label ?? 'Assistant change'),
-            h('span', { class: 'notes-note-meta', text: `Not saved yet - asked ${formatTime(item.createdAt)}${item.summary?.affectsLiveLore ? ' - changes live lore' : ''}` }),
+            h('span', { class: 'notes-note-meta', text: formatLocaleSlots(item.summary?.affectsLiveLore
+                ? translate('Not saved yet - asked ${0} - changes live lore', 'scoped.notebooks.asked_live')
+                : translate('Not saved yet - asked ${0}', 'scoped.notebooks.asked'), formatTime(item.createdAt)) }),
             button('Review', async () => { popup?.completeCancelled(); await reviewProposal(app, item.id); }, { icon: 'fa-eye' })));
     }
     const content = h('div', { class: 'notes-dialog' }, h('h3', { text: 'Assistant changes' }),
@@ -477,15 +502,15 @@ export async function proposals(app) {
 
 function stageSummary(stage) {
     const rows = [
-        h('p', { text: `${stage.notes?.length ?? 0} note(s) and ${stage.attachments?.length ?? 0} file(s) are ready to import.` }),
+        h('p', { text: t`${stage.notes?.length ?? 0} note(s) and ${stage.attachments?.length ?? 0} file(s) are ready to import.` }),
         h('p', { class: 'notes-hint', text: 'Imported notes start private: assistants cannot read them and they are not used in chats until you allow it.' }),
     ];
     if (stage.renamed?.length) rows.push(h('p', {}, userPhrase`Renamed to avoid clashes: ${stage.renamed.map(item => `${item.from} -> ${item.to}`).join(', ')}`));
     if (stage.excluded?.length) {
-        // The path is the user's; the reason after it stays with the run-time localiser, as before.
+        // The path is the user's; the reason after it is a code from the server, worded here.
         rows.push(h('p', { text: 'Left out:' }), h('ul', { class: 'notes-plain-list' },
-            ...stage.excluded.slice(0, 50).map(item => h('li', {}, h('span', { text: item.path, 'data-i18n-ignore': '' }), ` (${item.reason.replaceAll('-', ' ')})`))));
-        if (stage.excluded.length > 50) rows.push(h('p', { text: `...and ${stage.excluded.length - 50} more.` }));
+            ...stage.excluded.slice(0, 50).map(item => h('li', {}, h('span', { text: item.path, 'data-i18n-ignore': '' }), ` (${leftOutReason(item.reason, item.reason.replaceAll('-', ' '))})`))));
+        if (stage.excluded.length > 50) rows.push(h('p', { text: formatLocaleSlots(translate('...and ${0} more.', 'scoped.notebooks.and_more'), stage.excluded.length - 50) }));
     }
     return rows;
 }
@@ -514,9 +539,9 @@ export async function unfinishedImports(app) {
     const list = h('ul', { class: 'notes-list' });
     for (const stage of stages) {
         list.append(h('li', { class: 'notes-list-item' }, h('span', { class: 'notes-note-title', text: stage.name, 'data-i18n-ignore': '' }),
-            h('span', { class: 'notes-note-meta', text: `${stage.totals.notes} notes - ${stage.recovery ? 'partly imported' : 'preview ready'}` }),
+            h('span', { class: 'notes-note-meta', text: formatInterfaceCount(stage.recovery ? 'notebooks_stage_partly' : 'notebooks_stage_ready', stage.totals.notes, { translate, getCurrentLocale }) }),
             h('div', { class: 'notes-nav-actions notes-list-item-actions' },
-                button('Continue', async () => { popup?.completeCancelled(); await previewImport(app, stage); }, { icon: 'fa-arrow-rotate-right' }),
+                button(translate('Continue', 'scoped.notebooks.import_continue'), async () => { popup?.completeCancelled(); await previewImport(app, stage); }, { icon: 'fa-arrow-rotate-right', userText: true }),
                 stage.recovery ? null : button('Remove preview', async () => { await app.request('/import/cancel', { stageId: stage.stageId }); popup?.completeCancelled(); await refreshImportStages(app); }, { icon: 'fa-trash' }))));
     }
     if (!stages.length) list.append(h('li', { class: 'notes-hint', text: 'No unfinished imports.' }));
@@ -570,7 +595,8 @@ async function compareImport(app, stage) {
         const box = h('input', { type: 'checkbox', disabled: state === 'same' });
         box.addEventListener('change', () => (box.checked ? chosen.add(note.path) : chosen.delete(note.path)));
         list.append(h('li', {}, h('label', { class: 'notes-check' }, box,
-            h('span', {}, h('span', { text: note.path, 'data-i18n-ignore': '' }), ` - ${state === 'same' ? 'already the same' : state === 'changed' ? 'differs from your copy' : 'new'}`))));
+            h('span', {}, h('span', { text: note.path, 'data-i18n-ignore': '' }), ` - ${state === 'same' ? translate('already the same', 'scoped.notebooks.same')
+                : state === 'changed' ? translate('differs from your copy', 'scoped.notebooks.differs') : translate('new', 'scoped.notebooks.new_note')}`))));
     }
     const content = h('div', { class: 'notes-dialog' }, h('h3', { text: 'Update from import' }),
         h('p', { class: 'notes-hint', text: 'Tick the notes to take from the file. Your current version is kept in each note\'s history.' }), list);
@@ -583,7 +609,7 @@ async function compareImport(app, stage) {
     const updated = await app.request('/import/update', { operationId: newOperationId('import-update'), stageId: stage.stageId, notebookId: app.state.notebookId, paths: [...chosen] });
     if (app.failed(updated)) { await refreshImportStages(app); return; }
     const conflicts = (updated.results ?? []).filter(item => item.status === 'conflict').length;
-    app.toast(conflicts ? 'warning' : 'success', conflicts ? `${conflicts} note(s) changed since the comparison and were left alone.` : 'Notes updated.');
+    app.toast(conflicts ? 'warning' : 'success', conflicts ? t`${conflicts} note(s) changed since the comparison and were left alone.` : 'Notes updated.');
     await app.refreshTree();
     await refreshImportStages(app);
     if (app.state.note) await app.reloadNote();
@@ -695,8 +721,8 @@ export async function diagnostics(app) {
             h('li', { text: `Skipped files: ${result.skipped?.length ?? 0}` }),
             h('li', { text: `Lore links needing attention: ${result.unresolvedBindings?.length ?? 0}` }),
             h('li', { text: `Assistant changes waiting: ${result.waitingProposals ?? 0}` }),
-            h('li', { text: `Assistant changes that failed: ${result.failedProposals ?? 0}` })),
-        ...(result.skipped?.length ? [h('ul', { class: 'notes-plain-list' }, ...result.skipped.slice(0, 30).map(item => h('li', {}, h('span', { text: item.path, 'data-i18n-ignore': '' }), `: ${item.reason}`)))] : []),
+            h('li', { text: `Assistant changes that failed: ${result.failedProposals?.length ?? 0}` })),
+        ...(result.skipped?.length ? [h('ul', { class: 'notes-plain-list' }, ...result.skipped.slice(0, 30).map(item => h('li', {}, h('span', { text: item.path, 'data-i18n-ignore': '' }), `: ${leftOutReason(item.reason)}`)))] : []),
         h('p', { class: 'notes-hint', text: 'Rebuilding the index rereads every note from disk. It never deletes notes, history or settings.' }));
     const { ok } = await dialog(content, { okButton: 'Rebuild index', cancelButton: 'Close' });
     if (!ok) return;
@@ -760,7 +786,7 @@ export async function captureFromChat(app, capture) {
     }
     const result = await app.request('/notes/capture', body);
     if (app.failed(result, 'The passage could not be saved.')) return;
-    app.userToast('success', t`Saved to '${result.title ?? target?.title ?? 'note'}'.`);
+    app.userToast('success', t`Saved to '${result.title ?? target?.title ?? translate('note', 'scoped.notebooks.fallback_note')}'.`);
     await app.refreshTree();
     if (result.noteId) await app.openNote(app.state.notebookId, result.noteId);
 }

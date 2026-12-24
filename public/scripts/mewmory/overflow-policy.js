@@ -7,6 +7,7 @@
  * reads message shape; token counting is supplied by the caller so it can use
  * the Mewmory writer tokenizer on either side.
  */
+import { uiText } from '../ui-text.js';
 
 /** Messages that contribute to the prompt, in chat order. Hidden/system rows never count. */
 export function visibleMessageIndices(messages) {
@@ -25,7 +26,7 @@ export function overflowPlan(messages, limit, counts) {
     const result = { limit, indices: [] };
     const visible = visibleMessageIndices(messages);
     if (!(limit > 0) || latest < 1 || !Array.isArray(counts)) return result;
-    if (counts.length !== visible.length) throw new Error('Mewmory received an incomplete token count for this chat.');
+    if (counts.length !== visible.length) throw new Error(uiText('Mewmory received an incomplete token count for this chat.'));
     const used = counts.reduce((total, count) => total + (Number(count) || 0), 0);
     // Reaching the limit triggers a clear of the accumulated eligible history.
     if (used < limit) return result;

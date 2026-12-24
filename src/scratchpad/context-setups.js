@@ -2,6 +2,8 @@ import path from 'node:path';
 import { readAuthoringFileLocked, writeAuthoringFileLocked } from '../authoring-store.js';
 import { roleplayLease } from '../roleplay-store.js';
 import { ScratchpadError, normaliseSettings } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 export const MAX_CONTEXT_SETUPS = 24;
 export const MAX_CONTEXT_SETUP_NAME = 40;
@@ -28,23 +30,23 @@ export function contextSetupSettings(input) {
 }
 
 function normaliseContextSetups(input) {
-    const invalid = () => new ScratchpadError('SCRATCHPAD_CONTEXT_SETUPS_INVALID', 'Each saved setup needs a name and its Context choices.');
+    const invalid = () => new ScratchpadError('SCRATCHPAD_CONTEXT_SETUPS_INVALID', uiText('Each saved setup needs a name and its Context choices.'));
     if (!Array.isArray(input) || input.some(item => !item || typeof item.name !== 'string' || !item.settings || typeof item.settings !== 'object' || Array.isArray(item.settings))) {
         throw invalid();
     }
     if (input.length > MAX_CONTEXT_SETUPS) {
-        throw new ScratchpadError('SCRATCHPAD_CONTEXT_SETUPS_FULL', `You can save up to ${MAX_CONTEXT_SETUPS} setups.`);
+        throw new ScratchpadError('SCRATCHPAD_CONTEXT_SETUPS_FULL', formatLocaleSlots(uiText('You can save up to ${0} setups.'), MAX_CONTEXT_SETUPS));
     }
     const names = new Set();
     return input.map(item => {
         const name = item.name.replace(/\s+/g, ' ').trim();
         if (!name) throw invalid();
         if ([...name].length > MAX_CONTEXT_SETUP_NAME) {
-            throw new ScratchpadError('SCRATCHPAD_CONTEXT_SETUPS_INVALID', `Setup names must be no longer than ${MAX_CONTEXT_SETUP_NAME} characters.`);
+            throw new ScratchpadError('SCRATCHPAD_CONTEXT_SETUPS_INVALID', formatLocaleSlots(uiText('Setup names must be no longer than ${0} characters.'), MAX_CONTEXT_SETUP_NAME));
         }
         const key = name.toLowerCase();
         if (names.has(key)) {
-            throw new ScratchpadError('SCRATCHPAD_CONTEXT_SETUPS_INVALID', 'Two saved setups cannot share a name.');
+            throw new ScratchpadError('SCRATCHPAD_CONTEXT_SETUPS_INVALID', uiText('Two saved setups cannot share a name.'));
         }
         names.add(key);
         return { name, settings: contextSetupSettings(item.settings) };
@@ -60,14 +62,14 @@ export function readContextSetupsLocked(lease) {
         if (input?.version !== 1 || !Number.isSafeInteger(input.revision) || input.revision < 0) throw new Error('Invalid setups.');
         return { version: 1, revision: input.revision, setups: normaliseContextSetups(input.setups) };
     } catch {
-        throw new ScratchpadError('SCRATCHPAD_CONTEXT_SETUPS_DAMAGED', 'The saved setups could not be read.', 500);
+        throw new ScratchpadError('SCRATCHPAD_CONTEXT_SETUPS_DAMAGED', uiText('The saved setups could not be read.'), 500);
     }
 }
 
 export function updateContextSetupsLocked(lease, input, expectedRevision) {
     const previous = readContextSetupsLocked(lease);
     if (expectedRevision !== previous.revision) {
-        throw new ScratchpadError('SCRATCHPAD_CONTEXT_SETUPS_CHANGED', 'Your saved setups changed elsewhere. Reopen Scratchpad to load the saved list, then try again.', 409);
+        throw new ScratchpadError('SCRATCHPAD_CONTEXT_SETUPS_CHANGED', uiText('Your saved setups changed elsewhere. Reopen Scratchpad to load the saved list, then try again.'), 409);
     }
     const contextSetups = { version: 1, revision: previous.revision + 1, setups: normaliseContextSetups(input) };
     writeAuthoringFileLocked(lease, contextSetupsFile(lease), JSON.stringify(contextSetups), { limit: FILE_LIMIT });

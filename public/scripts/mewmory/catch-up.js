@@ -1,3 +1,5 @@
+import { uiText } from '../ui-text.js';
+
 /** Wait for a captured set of older messages without owning the shared memory worker. */
 export const MEWMORY_CATCH_UP_TIMEOUT_MS = 5 * 60_000;
 export const MEWMORY_CATCH_UP_POLL_MS = 1_500;
@@ -79,7 +81,7 @@ export async function observeMewmoryCatchUp({
             continue;
         }
         if (status.processing && ['failed', 'cancelled', 'complete'].includes(status.processing.status)) {
-            throw waitError('MEWMORY_WAIT_FAILED', status.processing.error || 'Memory stopped before the older messages were recorded. Retry this reply or reply now.');
+            throw waitError('MEWMORY_WAIT_FAILED', status.processing.error || uiText('Memory stopped before the older messages were recorded. Retry this reply or reply now.'));
         }
         await sleep(Math.min(pollMs, deadline - now()), signal);
     }

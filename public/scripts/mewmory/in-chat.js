@@ -126,8 +126,8 @@ export function decorateMessage(element, message, translate = text => text) {
         row.append(chip);
     }
     if (chips.offRecord) {
-        const chip = chipButton('Off the record', 'fa-eye-slash', 'off-record');
-        chip.title = 'Mewmory does not read this message';
+        const chip = chipButton(translate('Off the record'), 'fa-eye-slash', 'off-record');
+        chip.title = translate('Mewmory does not read this message');
         row.append(chip);
     }
 }

@@ -8,6 +8,7 @@ import { readWorldInfoFile } from '../endpoints/worldinfo.js';
 import { readIdentitiesLocked, ScratchpadError } from './store.js';
 import { splitReply } from '../../public/scripts/scratchpad/proposals.js';
 import { sameSourceContext } from '../../public/scripts/scratchpad/source.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const MAX_SCRATCHPAD_MEMORIES = 128;
 export const MAX_SCRATCHPAD_MEMORY_BYTES = 96 * 1024;
@@ -21,7 +22,7 @@ const FIELDS = ['id', 'kind', 'text', 'status', 'pinned', 'asOf', 'ownerId', 'en
     'triggerTerms', 'interview', 'searchDescription', 'changeExplanation', 'isInWorldEvent'];
 
 function unavailable() {
-    throw new ScratchpadError('SCRATCHPAD_MEWMORY_SOURCE', 'Mewmory could not find this saved Roleplay chat. Reopen the chat and try again.', 409);
+    throw new ScratchpadError('SCRATCHPAD_MEWMORY_SOURCE', uiText('Mewmory could not find this saved Roleplay chat. Reopen the chat and try again.'), 409);
 }
 
 /** Resolve the exact chat, including renamed chats; a stale permanent identity never falls back to its old filename. */
@@ -127,14 +128,14 @@ export function mewmoryContextLocked(lease, source, settings, sharedStoryText = 
 
 function creationContext(lease, source, session, body) {
     const memories = sharedMemoriesLocked(lease, source, session.settings);
-    if (!memories || memories.locator.group) throw correctionError('SCRATCHPAD_MEWMORY_CREATE_SCOPE', 'Enable and share Mewmory in this single-character Roleplay chat to add a memory.', 403);
+    if (!memories || memories.locator.group) throw correctionError('SCRATCHPAD_MEWMORY_CREATE_SCOPE', uiText('Enable and share Mewmory in this single-character Roleplay chat to add a memory.'), 403);
     const message = session.messages.find(item => item.id === body.messageId && item.role === 'assistant' && item.state === 'done' && !item.rehearsal);
     if (!message?.contextSource || !sameSourceContext(source, message.contextSource)) throw correctionError('SCRATCHPAD_MEWMORY_SOURCE', 'Open the original story chat to review this memory.');
     if (message.edited || message.memorySourceScope?.branchId !== memories.archive.branchId) {
-        throw correctionError('SCRATCHPAD_MEWMORY_CREATE_SCOPE', 'Ask for a new suggestion with Mewmory shared in this chat.', 403);
+        throw correctionError('SCRATCHPAD_MEWMORY_CREATE_SCOPE', uiText('Ask for a new suggestion with Mewmory shared in this chat.'), 403);
     }
     const part = message && Number.isSafeInteger(body.index) && splitReply(message.text).find(item => item.type === 'change' && item.index === body.index);
-    if (part?.change?.type !== 'mewmory' || part.change.action !== 'create') throw correctionError('SCRATCHPAD_MEWMORY_PROPOSAL', 'That suggestion has changed. Open the current reply to review it.');
+    if (part?.change?.type !== 'mewmory' || part.change.action !== 'create') throw correctionError('SCRATCHPAD_MEWMORY_PROPOSAL', uiText('That suggestion has changed. Open the current reply to review it.'));
     const scope = [memories.archive.storyId, memories.archive.branchId, session.id, message.id, part.index];
     const id = 'memory:' + hash(scope);
     const token = hash([...scope, part.change]);
@@ -181,33 +182,33 @@ export function reviewMemoryCreation(lease, source, session, body) {
 /** Check the original suggestion and its branch for every write, including a retry after a lost response. */
 export function commitMemoryCreation(lease, source, session, body, { undo = false } = {}) {
     const context = creationContext(lease, source, session, body);
-    if (body.token !== context.token) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', 'The suggestion or its chat changed. Open a fresh review.');
+    if (body.token !== context.token) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', uiText('The suggestion or its chat changed. Open a fresh review.'));
     const { directories, locator, id, draft } = context;
     const current = loadCurrentStateSync(directories, locator);
-    if (current.branchId !== context.archive.branchId) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', 'The chat changed. Open a fresh review.');
+    if (current.branchId !== context.archive.branchId) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', uiText('The chat changed. Open a fresh review.'));
     let result;
     mutateState(directories, locator, state => {
-        if (!state.enabled || state.branchId !== current.branchId || state.visibilityRestore?.status === 'pending') throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', 'The chat changed. Open a fresh review.');
+        if (!state.enabled || state.branchId !== current.branchId || state.visibilityRestore?.status === 'pending') throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', uiText('The chat changed. Open a fresh review.'));
         const existing = state.records.find(record => record.id === id);
         if (undo) {
-            if (!existing || existing.creationReview !== context.token || body.version !== 1) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', 'This memory has changed since it was created.');
+            if (!existing || existing.creationReview !== context.token || body.version !== 1) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', uiText('This memory has changed since it was created.'));
             if (existing.status === 'invalidated' && state.audit.some(entry => entry.recordId === id && entry.action === 'undo' && entry.afterVersion === existing.version && existing.version === 2)) { result = { id, version: existing.version }; return; }
-            if (existing.version !== body.version) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', 'This memory has changed since it was created.');
+            if (existing.version !== body.version) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', uiText('This memory has changed since it was created.'));
             undoRecord(state, id);
             result = { id, version: state.records.find(record => record.id === id).version };
             return;
         }
         if (existing) {
-            if (existing.version !== 1 || existing.creationReview !== context.token || !recordEligible(state, existing)) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', 'This suggestion was already saved and the memory has since changed.');
+            if (existing.version !== 1 || existing.creationReview !== context.token || !recordEligible(state, existing)) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', uiText('This suggestion was already saved and the memory has since changed.'));
             result = { id, kind: existing.kind, version: existing.version };
             return;
         }
-        if (state.scratchpadCreations?.[context.token]) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', 'This suggestion was already saved. Ask for a new suggestion to create another memory.');
+        if (state.scratchpadCreations?.[context.token]) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', uiText('This suggestion was already saved. Ask for a new suggestion to create another memory.'));
         const projected = readableArchive(directories, locator, state);
         const refs = validateRefs(projected, body.refs, { allowedRefs: new Set(projected.timeline.map(refKey)) });
         const duplicates = matchingMemories(projected, draft, refs);
         if (duplicates.length && (draft.kind !== 'entity' || body.distinct !== true || body.duplicates !== hash(duplicates.map(item => [item.id, item.version])))) {
-            throw correctionError('SCRATCHPAD_MEWMORY_DUPLICATE', 'A similar memory already exists. Review it before creating a separate reference.');
+            throw correctionError('SCRATCHPAD_MEWMORY_DUPLICATE', uiText('A similar memory already exists. Review it before creating a separate reference.'));
         }
         const entityId = 'npc:' + id.slice('memory:'.length);
         const record = validateRecord(state, { ...draft, id, refs, ...(draft.kind === 'entity' ? { entityId, isCharacter: true, subjectIds: [entityId] } : {}) });
@@ -231,13 +232,13 @@ function recordView(record, archive) {
 /** Read one shared, correctable record exactly as it stands now. */
 export function mewmoryRecordLocked(lease, source, settings, recordId) {
     const memories = sharedMemoriesLocked(lease, source, settings);
-    if (!memories) throw correctionError('SCRATCHPAD_MEWMORY_NOT_SHARED', 'Share Mewmory under Context in this Roleplay chat before saving a memory correction.', 403);
+    if (!memories) throw correctionError('SCRATCHPAD_MEWMORY_NOT_SHARED', uiText('Share Mewmory under Context in this Roleplay chat before saving a memory correction.'), 403);
     const record = memories.shared.find(item => item.id === recordId);
     if (!record) {
-        throw correctionError('SCRATCHPAD_MEWMORY_RECORD', 'That memory is no longer shared with Scratchpad. It may have been edited, excluded, hidden or left out to fit. Show the preview and ask again.', 404);
+        throw correctionError('SCRATCHPAD_MEWMORY_RECORD', uiText('That memory is no longer shared with Scratchpad. It may have been edited, excluded, hidden or left out to fit. Show the preview and ask again.'), 404);
     }
     if (!CORRECTABLE_KINDS.includes(record.kind)) {
-        throw correctionError('SCRATCHPAD_MEWMORY_KIND', 'Pawspective interviews and overviews cannot be corrected from Scratchpad. Edit them in Mewmory instead.', 400);
+        throw correctionError('SCRATCHPAD_MEWMORY_KIND', uiText('Pawspective interviews and overviews cannot be corrected from Scratchpad. Edit them in Mewmory instead.'), 400);
     }
     return { ...recordView(record, memories.archive), memories };
 }
@@ -247,7 +248,7 @@ export function normaliseCorrection(input) {
     if (!['text', 'status'].includes(field)) throw correctionError('SCRATCHPAD_MEWMORY_FIELD', 'Scratchpad can only correct a memory\'s text or status.', 400);
     const value = typeof input.value === 'string' ? input.value.trim() : '';
     if (field === 'status' && !CORRECTION_STATUSES.includes(value)) throw correctionError('SCRATCHPAD_MEWMORY_FIELD', 'Choose active, background, resolved, uncertain or invalidated as the memory status.', 400);
-    if (field === 'text' && (!value || value.length > MAX_CORRECTION_CHARS)) throw correctionError('SCRATCHPAD_MEWMORY_FIELD', 'A corrected memory needs text, up to 32,000 characters.', 400);
+    if (field === 'text' && (!value || value.length > MAX_CORRECTION_CHARS)) throw correctionError('SCRATCHPAD_MEWMORY_FIELD', uiText('A corrected memory needs text, up to 32,000 characters.'), 400);
     if (typeof input.expected !== 'string' || !Number.isSafeInteger(input.version)) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', 'Review this memory correction again before saving it.');
     return { field, value, expected: input.expected, version: input.version };
 }
@@ -258,7 +259,7 @@ export function normaliseCorrection(input) {
  */
 export function saveMewmoryCorrection(withLease, source, sessionSettings, recordId, input) {
     const correction = normaliseCorrection(input);
-    const changed = () => correctionError('SCRATCHPAD_MEWMORY_CHANGED', 'This memory changed after you reviewed it. Review the correction again before saving.');
+    const changed = () => correctionError('SCRATCHPAD_MEWMORY_CHANGED', uiText('This memory changed after you reviewed it. Review the correction again before saving.'));
     const checked = withLease(lease => {
         const current = mewmoryRecordLocked(lease, source, sessionSettings(lease), recordId);
         if (current.version !== correction.version || current[correction.field] !== correction.expected) throw changed();

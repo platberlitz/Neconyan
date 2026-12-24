@@ -8,6 +8,7 @@ import { notifyNotebookChanged } from '../notebooks/events.js';
 import { splitReply } from '../../public/scripts/scratchpad/proposals.js';
 import { NOTE_TOOL_NOTICE } from '../../public/scripts/notebooks/assistant-note-tools.js';
 import { findMessage, findSession, readBucketLocked, ScratchpadError, withScratchpad, writeBucketLocked } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const MAX_CONTEXT_BYTES = 320 * 1024;
 
@@ -47,7 +48,7 @@ export function notebookContextLocked(lease, settings) {
     // The Context tab keeps the full reference; the model gets only the ids of notes it can no longer read.
     const sent = { ...payload, notes: notes.map(note => note.unavailable ? { ...note, reference: { notebookId: note.reference.notebookId, noteId: note.reference.noteId } } : note) };
     const text = destinations.length || notes.length ? JSON.stringify(sent, null, 2) : '';
-    if (Buffer.byteLength(text) > MAX_CONTEXT_BYTES) throw new ScratchpadError('SCRATCHPAD_NOTES_TOO_LARGE', 'Share fewer notes or choose a section before sending.', 413);
+    if (Buffer.byteLength(text) > MAX_CONTEXT_BYTES) throw new ScratchpadError('SCRATCHPAD_NOTES_TOO_LARGE', uiText('Share fewer notes or choose a section before sending.'), 413);
     return { ...payload, text, fingerprint: hash(canonical(payload)) };
 }
 
@@ -105,7 +106,7 @@ export function decideNotebookProposalLocked(lease, source, body, actor) {
     const bucket = readBucketLocked(lease, source);
     const { message, part, changeHash } = noteChange(bucket, body);
     const ref = message.notebookProposals?.[part.index];
-    if (!ref || ref.changeHash !== changeHash) throw new ScratchpadError('SCRATCHPAD_PROPOSAL_INVALID', 'Review this change again before saving it.', 409);
+    if (!ref || ref.changeHash !== changeHash) throw new ScratchpadError('SCRATCHPAD_PROPOSAL_INVALID', uiText('Review this change again before saving it.'), 409);
     const item = assistant.readProposalLocked(lease, ref.id);
     const result = { notebookId: item.proposal.notebookId, ...assistant.decideProposalLocked(lease, { proposalId: ref.id, proposalHash: body.proposalHash, decision: body.decision, actor }) };
     message.proposals = { ...message.proposals, [part.index]: result.committed ? 'applied' : 'rejected' };

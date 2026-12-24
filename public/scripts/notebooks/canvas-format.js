@@ -1,3 +1,6 @@
+import { formatLocaleSlots } from '../localization-format.js';
+import { uiText } from '../ui-text.js';
+
 // JSON Canvas 1.0, checked against https://jsoncanvas.org/spec/1.0/.
 export const CANVAS_LIMITS = Object.freeze({ bytes: 2 * 1024 * 1024, nodes: 500, edges: 2000, depth: 64, values: 100000 });
 const SIDES = new Set(['top', 'right', 'bottom', 'left']);
@@ -21,8 +24,19 @@ function object(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+// Whole sentences for what a person writes, so that no English name stands inside a translated one.
+const TEXT_ERRORS = {
+    'card text': uiText('The canvas card text must be text up to ${0} characters.'),
+    'file path': uiText('The canvas file path must be text up to ${0} characters.'),
+    'heading or block': uiText('The canvas heading or block must be text up to ${0} characters.'),
+    link: uiText('The canvas link must be text up to ${0} characters.'),
+    'connection label': uiText('The canvas connection label must be text up to ${0} characters.'),
+};
+
 function string(value, label, max = 1024) {
-    if (typeof value !== 'string' || value.length > max || value.includes('\0')) fail(`The canvas ${label} must be text up to ${max} characters.`);
+    if (typeof value === 'string' && value.length <= max && !value.includes('\0')) return;
+    if (Object.hasOwn(TEXT_ERRORS, label)) fail(formatLocaleSlots(TEXT_ERRORS[label], max));
+    fail(`The canvas ${label} must be text up to ${max} characters.`);
 }
 
 function colour(value) {
@@ -78,7 +92,7 @@ export function validateCanvasDocument(document) {
             string(node.file, 'file path');
             if (node.subpath !== undefined) {
                 string(node.subpath, 'heading or block');
-                if (!node.subpath.startsWith('#')) fail('A canvas heading or block must start with #.');
+                if (!node.subpath.startsWith('#')) fail(uiText('A canvas heading or block must start with #.'));
             }
         }
         if (node.type === 'link') string(node.url, 'link', 4096);

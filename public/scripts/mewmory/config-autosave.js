@@ -6,6 +6,7 @@
  * so a slow reply never rolls the draft back. Configuration is global, so this module deliberately
  * knows nothing about the active chat or about the Mewmory panel.
  */
+import { uiText } from '../ui-text.js';
 
 const DEFAULT_DEBOUNCE_MS = 650;
 const UNSAFE_SETTINGS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -86,7 +87,7 @@ export function acknowledgeSecretActions(saved, sent, current) {
 }
 
 function errorMessage(error) {
-    return String(error?.message || 'Mewmory settings could not be saved. Check your connection and try again.');
+    return String(error?.message || uiText('Mewmory settings could not be saved. Check your connection and try again.'));
 }
 
 export class MewmoryConfigAutosave {

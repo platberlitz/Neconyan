@@ -76,6 +76,8 @@ jest.unstable_mockModule('../public/scripts/utils.js', () => ({ escapeHtml: text
 jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
     t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
     translate: text => text === 'Needs attention' ? 'Bitte überprüfen' : text,
+    localizeMessage: text => String(text ?? ''),
+    getCurrentLocale: () => 'en',
 }));
 jest.unstable_mockModule('../public/scripts/neconyan-conversation/state.js', () => ({ conversationState }));
 jest.unstable_mockModule('../public/scripts/events.js', () => ({
