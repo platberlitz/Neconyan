@@ -105,6 +105,7 @@ export function attachJobs(ctx, { root, bar }) {
         alert.textContent = '';
         box.replaceChildren(...problems);
         box.hidden = false;
+        box.setAttribute('aria-label', ctx.shell.NEEDS);
         box.querySelector('button')?.focus();
     }
 
@@ -143,6 +144,7 @@ export function attachJobs(ctx, { root, bar }) {
     function changed() {
         draw();
         box.hidden = !findings;
+        if (ctx.shell) box.setAttribute('aria-label', 'What the check found');
         if (findings) box.replaceChildren(h('div', { class: 'bk-bld-findings-head' }, [
             h('h3', { class: 'bk-bld-card-title', text: 'What the check found' }),
             button('Close', { iconName: 'fa-xmark', className: 'bk-bld-findings-close', onclick: () => { findings = null; changed(); } }),
