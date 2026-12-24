@@ -299,26 +299,61 @@
       "actions": [
         {
           "skill": "persuade",
-          "text": "Stand up before the first course and say her name"
+          "text": "Stand up before the first course and say her name",
+          "results": {
+            "criticalSuccess": "You say her name once, clearly, and every face at the table turns to you. Nobody can pretend that they did not hear it.",
+            "success": "You stand up and say it: Rumia Rudd. The smiles go out along the table, one after another.",
+            "partial": "You say her name. Your voice cracks in the middle of it, but it reaches the far end of the table.",
+            "failure": "You stand up and say her name. Somebody laughs, kindly, and somebody else asks you to pass the salt.",
+            "criticalFailure": "You stand up, and for one moment her name is not there. When you find it again they are all smiling at you, and you cannot make them stop."
+          }
         },
         {
           "skill": "persuade",
-          "text": "Keep Dr Peake talking until the whole table is listening"
+          "text": "Keep Dr Peake talking until the whole table is listening",
+          "results": {
+            "criticalSuccess": "You ask him one small question, and then another. He enjoys being listened to, and before long the whole table is listening.",
+            "success": "You let him explain things to you. One face after another turns towards him, until he is talking to the whole table.",
+            "partial": "He talks, and they all listen. He looks only at you the whole time, and it is hard to go on looking back.",
+            "failure": "He answers you in four words and goes back to his carving. Nobody else looks up.",
+            "criticalFailure": "He asks you, very gently, how you have been sleeping. Now the whole table is listening, and you are the one they are looking at."
+          }
         },
         {
           "skill": "lore",
-          "text": "Lay what you have found on the cloth, one thing at a time"
+          "text": "Lay what you have found on the cloth, one thing at a time",
+          "results": {
+            "criticalSuccess": "You put it down in the right order, and it tells the story without you. Nobody has to ask what comes next.",
+            "success": "You put the things down one at a time, and you say what each one is. Nobody wants to touch them.",
+            "partial": "You lay it all out. You have to explain some of it twice, and the candles are a good deal shorter when you finish.",
+            "failure": "You lay the first thing down, and somebody moves it to make room for a dish. You have to start again.",
+            "criticalFailure": "You lay it out in the wrong order, and a dish of gravy goes over the top. By the time you have wiped it clean, they are talking about the weather."
+          }
         },
         {
           "skill": "defence",
-          "text": "Get between the carving knife and the person beside you"
+          "text": "Get between the carving knife and the person beside you",
+          "results": {
+            "criticalSuccess": "You are there before the knife is. It stops a hand's width from your chest, and then it goes back to the meat.",
+            "success": "You step in between. The knife waits for a moment, and then it goes back to the meat.",
+            "partial": "You get between them, and the knife opens the back of your hand. You put your hand under the table, where it can drip.",
+            "failure": "You are too late to stop the knife and too close to miss it. It opens your arm, and the blood runs down to your fingers.",
+            "criticalFailure": "The knife goes deep into your shoulder. There is blood on the tablecloth, and somebody moves the bread out of its way."
+          }
         },
         {
           "skill": "intimidate",
           "text": "Knock on the table twelve times and wait",
           "stakes": [
             "nerve"
-          ]
+          ],
+          "results": {
+            "criticalSuccess": "You knock twelve times, and then you wait. Nobody breathes. More than one of them looks down at the floor.",
+            "success": "You knock twelve times. By the ninth nobody is smiling, and by the twelfth they look afraid.",
+            "partial": "You knock twelve times, and the whole table hears it. So do you, and you wish that you had not.",
+            "failure": "You knock twelve times. They think that it is a toast, and they all lift their glasses.",
+            "criticalFailure": "You lose count. That was eleven, or it was twelve, and you do not dare to knock again."
+          }
         }
       ]
     }
@@ -3474,7 +3509,14 @@
             "risk": "low",
             "stakes": [
               "nerve"
-            ]
+            ],
+            "results": {
+              "criticalSuccess": "She answers a little too quickly, and her hands stop. One thing she has told you is weaker than the rest, and now you can see which.",
+              "success": "You ask her again, and then again. She goes on smiling, but there is one answer that she does not like giving.",
+              "partial": "You see which answer she does not like giving. You also see her face while she gives it, and you are not proud of yourself.",
+              "failure": "She gives you the same answers in the same kind voice. You learn nothing, and you feel worse for asking.",
+              "criticalFailure": "'Are you quite well, love?' She stops what she is doing to look at you, and she is really worried. For a moment you are not sure of the answer."
+            }
           },
           "costly": {
             "text": "Put Rumia's invitation into her hands and wait",
@@ -3495,6 +3537,37 @@
           }
         ]
       }
-    ]
+    ],
+    "earlyEndings": {
+      "health": {
+        "title": "The Last Page",
+        "lines": [
+          "You go down, and you do not get up. The last thing you feel is how cold it is, and how wet your clothes are.",
+          "They scrub the place where you fell.",
+          "By morning they are folding your coat, and saying very kindly that there was nobody of that name."
+        ]
+      },
+      "resolve": {
+        "title": "Nothing Left to Give",
+        "lines": [
+          "You stop asking, and it is a relief. You stay on in Nether Wick, which makes twelve of you.",
+          "One day you find an old invitation with Rumia Rudd's name on it. You wonder who she was."
+        ]
+      },
+      "doom": {
+        "title": "The Dark Wins",
+        "lines": [
+          "The third night has come, and you are not ready for it. There is a place laid for you, and you find that you have sat down in it.",
+          "Somebody picks up the carving knife. The whole table goes on smiling."
+        ]
+      },
+      "forfeit": {
+        "title": "Walked Away",
+        "lines": [
+          "You take the next bus out of the valley. You do not tell anybody that you are going.",
+          "By the second bend you cannot remember who it was that you were looking for."
+        ]
+      }
+    }
   }
 }

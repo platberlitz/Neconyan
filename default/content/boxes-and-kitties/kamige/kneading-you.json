@@ -165,11 +165,25 @@
           "actions": [
             {
               "skill": "tinker",
-              "text": "Keep the old canteen oven hot enough to bake the last nine dozen in time"
+              "text": "Keep the old canteen oven hot enough to bake the last nine dozen in time",
+              "results": {
+                "criticalSuccess": "The old oven finds its temper and keeps it. The heat is even from corner to corner, and you are ahead of the clock.",
+                "success": "You learn which corner burns and which corner sulks, and you move the trays to suit. The heat holds.",
+                "partial": "The heat holds, but only while you stand there with your shoulder against the door. It costs you time that you do not have.",
+                "failure": "The oven goes lukewarm with a tray inside it. You coax it back, but the minutes are gone.",
+                "criticalFailure": "The oven coughs and goes cold. It takes a long while to get it hot again, and the tray inside has to be started from the beginning."
+              }
             },
             {
               "skill": "persuade",
-              "text": "Talk the foreman into sending the first tram straight to the Market office"
+              "text": "Talk the foreman into sending the first tram straight to the Market office",
+              "results": {
+                "criticalSuccess": "The foreman says yes before you have finished asking, and only wants to know if there will be a roll to spare.",
+                "success": "The foreman thinks about it, looks at the flour on your sleeves, and nods. The first tram will go straight to the Market office.",
+                "partial": "The foreman says yes in the end. First you have to hear about every rule it breaks, and you come away feeling about six years old.",
+                "failure": "The foreman says that a tram stops at its stops. The rolls can go on the first one, with everybody else.",
+                "criticalFailure": "You get the foreman's name wrong twice, and then you knock over the tea. The first tram will stop at every stop, and you will be hearing about the tea."
+              }
             },
             {
               "skill": "notice",
@@ -287,23 +301,58 @@
           "text": "Let the steward taste the loaf and say nothing at all until he has finished",
           "stakes": [
             "nerve"
-          ]
+          ],
+          "results": {
+            "criticalSuccess": "He eats all of it, crust included, and you do not say one word. Then he looks round for another slice.",
+            "success": "He chews for a long time. You look at the loaf and say nothing, and he finishes the slice.",
+            "partial": "You say nothing until he has finished. He is a very slow chewer, and you feel every bite.",
+            "failure": "You last for three bites. Then you hear yourself telling him about the salt, and you cannot find a way to stop.",
+            "criticalFailure": "You ask him if it is all right before he has swallowed. Then you ask him again, louder, and the whole hall hears it."
+          }
         },
         {
           "skill": "lore",
-          "text": "Lay out the shop accounts and show him where the bread went that was never paid for"
+          "text": "Lay out the shop accounts and show him where the bread went that was never paid for",
+          "results": {
+            "criticalSuccess": "He finds the right page before you do, and he reads it twice. The numbers put it better than you could have, and in half the time.",
+            "success": "You turn the pages and show him where the bread went. He follows it down with one finger, line by line.",
+            "partial": "He sees where the bread went. Then he wants to see every other page as well, and the time for that has to come from somewhere.",
+            "failure": "You open the accounts at the wrong week, and then at the wrong week again. He waits for as long as he can.",
+            "criticalFailure": "The pages are out of order, and two of them are stuck together with jam. You put them right in the end, but it takes far too long."
+          }
         },
         {
           "skill": "persuade",
-          "text": "Ask the people in the queue to say what the shop has been to them"
+          "text": "Ask the people in the queue to say what the shop has been to them",
+          "results": {
+            "criticalSuccess": "One person starts, and then they are all talking at once. Somebody has to ask them to take turns.",
+            "success": "They look at their shoes first. Then one of them says that your light was on when nobody else's was, and the others nod.",
+            "partial": "It takes them so long to start that your mouth goes dry. Then one of them speaks, and another one after that.",
+            "failure": "You ask them. They look at one another, and then at their shoes, and nobody wants to be first.",
+            "criticalFailure": "You ask so quietly that nobody hears. You ask again, much too loudly, and a small child begins to cry."
+          }
         },
         {
           "skill": "athletics",
-          "text": "Carry the last hot trays through the crowd before they lose their heat"
+          "text": "Carry the last hot trays through the crowd before they lose their heat",
+          "results": {
+            "criticalSuccess": "The crowd opens for you as if you had rung a bell. Every tray arrives hot, and you are not even out of breath.",
+            "success": "You go through sideways, with the trays held up over your head. They are still hot when you put them down.",
+            "partial": "The trays arrive hot. One of them is hotter than you thought, and it leaves a red line across your palm.",
+            "failure": "You get round one elbow and walk straight into the next. The trays tip, the rolls go, and you catch a hot edge with your wrist.",
+            "criticalFailure": "You trip. The trays go up, you go down on both knees, and the rolls come down on everybody else. It hurts too much to be funny yet."
+          }
         },
         {
           "skill": "persuade",
-          "text": "Stand up and tell the whole Market what you mean the shop to be"
+          "text": "Stand up and tell the whole Market what you mean the shop to be",
+          "results": {
+            "criticalSuccess": "You tell them, and your voice does not shake at all. By the end the hall has gone quiet so that it can hear you.",
+            "success": "You say it plainly, from start to finish. It takes less time than you expected, and people listen.",
+            "partial": "You say all of it, in the right order. Nobody can see your knees behind the stall, which is just as well.",
+            "failure": "You start well. Then you see how many faces there are, and the rest of the sentence leaves without you.",
+            "criticalFailure": "You stand up, and every word you had ready is gone. You thank everybody for coming, twice, and you sit down again."
+          }
         }
       ]
     }
@@ -6189,6 +6238,38 @@
             "expression": "flustered",
             "text": "It will be butter. But ask me."
           }
+        ]
+      }
+    },
+    "earlyEndings": {
+      "health": {
+        "title": "Sent Home to Bed",
+        "lines": [
+          "You have tried to carry more than one person can. Your legs give up before you do, and you have to go to bed.",
+          "The cat sits on your feet and will not be moved.",
+          "By the time you are up again, the lease has been settled without you."
+        ]
+      },
+      "resolve": {
+        "title": "Nothing Left to Give",
+        "lines": [
+          "You sit down to think, and you find that you have stopped thinking.",
+          "That night you turn off the shop's sign yourself. It takes you two tries to find the switch.",
+          "Somebody else will have to tell the steward what the shop is for."
+        ]
+      },
+      "doom": {
+        "title": "Closing Time",
+        "lines": [
+          "There are no nights left. The steward settles the lease before the shop has finished speaking for itself.",
+          "You carry the last tray in and turn off the sign. The kitchen stays warm for a while, because nobody has told it."
+        ]
+      },
+      "forfeit": {
+        "title": "Walked Away",
+        "lines": [
+          "You leave your key on the counter and take the next tram.",
+          "The sign is still lit when you look back. You look back twice."
         ]
       }
     }

@@ -7,6 +7,7 @@
 import { EXPRESSIONS } from '../prompts/narration-format.js';
 import { evaluateCondition } from './endings.js';
 import { heartAt } from './hearts.js';
+import { outcomeKey } from './outcome.js';
 import { decisionsOf } from './routes.js';
 import { KAMIGE_TABLES } from './tables/kamige-v1.js';
 
@@ -61,6 +62,16 @@ export function scriptedReply(state, world, topicId) {
     const mixed = lines.some(line => line.tag !== 'say');
     const text = plainWords(lines.map(line => (mixed && line.tag === 'say' ? { ...line, text: `'${line.text}'` } : line)));
     return { text, source: 'script', ...(voice?.expression ? { expression: voice.expression } : {}) };
+}
+
+/** What a written story says about the roll of one of its own actions, or null: typed actions have no words here. */
+export function rolledWords(state, world, choice, outcome) {
+    if (!outcome || !choice || choice.origin === 'free-action' || !scripted(state, world)) return null;
+    const { sealed } = world;
+    const entry = choice.hearing
+        ? list(sealed.kamige.testimonies).find(hearing => hearing.id === choice.hearing.id)?.routes[choice.hearing.route]
+        : [...list(sealed.finale), ...list(sealed.locations).flatMap(place => list(place.affordances))].find(action => action.id === choice.affordance);
+    return entry?.results?.[outcomeKey(outcome)] ?? null;
 }
 
 /** Lines as one piece of text, for the record and for search. */

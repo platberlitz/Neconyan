@@ -24,7 +24,7 @@ import { causeText, earlyEnding, evaluateEnding, writtenEnding } from './endings
 import { buildFallbackChoices, buildFinaleChoices, burnedIntents } from './fallback-choices.js';
 import { avatarEvents } from './gm-avatar.js';
 import { actJoinEvents, recruitEvents } from './recruits.js';
-import { answerLines, openingLines, plainWords, scripted } from './script.js';
+import { answerLines, openingLines, plainWords, rolledWords, scripted } from './script.js';
 import { signatureFor } from './signature.js';
 import { CONSUMABLES, SKILLS, TIERS } from './tables/v1.js';
 import { EDGE_KEEP } from './tables/adventure-v1.js';
@@ -234,7 +234,7 @@ function startingAlliesLine(state, world, pitch) {
     return `${list} travel at your side.`;
 }
 
-// Turns a written-ahead scene tells itself; a checked action is still told by the Game Master.
+// Turns a written-ahead scene tells itself, beside the rolled actions that have written results.
 const TOLD_BY_SCRIPT = new Set(['talk', 'decision', 'scene-on']);
 
 /** A turn's plain sentence, as a line of the story. */
@@ -253,7 +253,7 @@ function choiceWords(state, game) {
     return {
         written,
         said: given.length ? given : answerLines(state, game.world, chosen?.decision),
-        told: written && (given.length > 0 || TOLD_BY_SCRIPT.has(chosen.kind)),
+        told: written && (given.length > 0 || TOLD_BY_SCRIPT.has(chosen.kind) || rolledWords(state, game.world, chosen, state.current?.outcome) !== null),
     };
 }
 
@@ -731,7 +731,7 @@ export function present(state, game, input) {
     return { ...betweenTurns(state, game, events), outcome };
 }
 
-export function templateNarration(state) {
+export function templateNarration(state, world = null) {
     const current = state.current;
     const choice = lockedChoice(state);
     if (current?.battle) {
@@ -754,7 +754,9 @@ export function templateNarration(state) {
         return `${choice.text}. The moment passes without opposition.`;
     }
     const parts = [`${choice.text}.`];
-    switch (current.outcome) {
+    const own = state.kamige && world ? rolledWords(state, world, choice, current.outcome) : null;
+    if (own) parts.push(own);
+    else switch (current.outcome) {
         case OUTCOMES.CRITICAL_SUCCESS: parts.push('It goes better than you dared hope.'); break;
         case OUTCOMES.SUCCESS: parts.push('It works.'); break;
         case OUTCOMES.PARTIAL_SUCCESS: parts.push('It works, at a cost.'); break;
@@ -783,7 +785,7 @@ export function turnJob(state, game) {
     const nextPhase = state.advance ? 'awaiting-advance' : 'awaiting-choice';
     const events = [event('turn.narrated', state.turn, {
         turn: state.turn,
-        narration: templateNarration(state),
+        narration: templateNarration(state, game.world),
         source: 'template',
         writeForPlayer: Boolean(state.table?.writeForPlayer),
         personaMode: personaModeOf(state.table),
@@ -1036,7 +1038,7 @@ export function epilogueJob(state, game) {
     if (state.current && state.current.turn === state.turn && state.current.choiceId) {
         events.push(event('turn.narrated', state.turn, {
             turn: state.turn,
-            narration: templateNarration(state),
+            narration: templateNarration(state, game.world),
             source: 'template',
             writeForPlayer: Boolean(state.table?.writeForPlayer),
             personaMode: personaModeOf(state.table),

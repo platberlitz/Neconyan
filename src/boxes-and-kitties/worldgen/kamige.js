@@ -587,6 +587,32 @@ function routeProblems(kamige, sealed, lengthId, known) {
 }
 
 /** Every ending's conditions, and the one route each belongs to. */
+const RESULTS = Object.freeze(['criticalSuccess', 'success', 'partial', 'failure', 'criticalFailure']);
+const EARLY_STOPS = Object.freeze(['health', 'resolve', 'doom', 'forfeit']);
+const sameKeys = (value, keys) => value && typeof value === 'object' && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+
+/**
+ * The words of what is rolled and of an early stop. A story may leave them out,
+ * unless it is written ahead: then nobody else is there to say them.
+ */
+function outcomeProblems(kamige, sealed) {
+    const ahead = kamige.script === 'ahead';
+    const { earlyEndings: early } = kamige;
+    const used = new Set(list(kamige.chart.scenes).flatMap(scene => list(scene.checked)));
+    const rolled = [
+        ...list(sealed.finale).map(action => [`finale.${action.id}`, action, true]),
+        ...list(sealed.locations).flatMap(place => list(place.affordances)).map(action => [`action.${action.id}`, action, used.has(action.id)]),
+        ...list(kamige.testimonies).filter(hearing => hearing?.routes?.skill).map(hearing => [`testimony.${hearing.id}`, hearing.routes.skill, true]),
+    ];
+    return [
+        ...rolled.filter(([, { results }, needed]) => (results === undefined ? ahead && needed : !sameKeys(results, RESULTS) || !RESULTS.every(key => isText(results[key], REVEAL_MAX))))
+            .map(([where]) => `${where}:results`),
+        ...(early === undefined ? (ahead ? ['early-endings:missing'] : []) : !sameKeys(early, EARLY_STOPS) ? ['early-endings:keys'] : EARLY_STOPS
+            .filter(how => !isText(early[how].title, 60) || !list(early[how].lines).length || !early[how].lines.every(line => isText(line, 200)))
+            .map(how => `early-endings.${how}:words`)),
+    ];
+}
+
 function endingProblems(kamige, sealed, known) {
     return list(sealed.endings).flatMap(ending => {
         const named = leaves(ending.when).filter(leaf => typeof leaf.route === 'string');
@@ -1352,6 +1378,7 @@ export function checkKamige(world, { lengthId } = {}) {
         ...scenes.flatMap(scene => sceneProblems(kamige, sealed, scene, known)),
         ...routeProblems(kamige, sealed, lengthId, known),
         ...endingProblems(kamige, sealed, known),
+        ...outcomeProblems(kamige, sealed),
         ...scriptProblems(sealed, when => conditionProblems(when, known)),
     ];
     // Too many routes is a sum gone wrong, not a broken part, so the comfort rule still has its say.
@@ -1530,7 +1557,7 @@ function nameSkills(sealed, words) {
     const used = new Set();
     const terms = action => {
         const [stake, reward] = ACTION_TERMS[action.skill];
-        return { skill: action.skill, stakes: action.stakes ?? [stake], reward: action.reward ?? [reward] };
+        return { skill: action.skill, stakes: action.stakes ?? [stake], reward: action.reward ?? [reward], ...(action.results ? { results: action.results } : {}) };
     };
     const rename = (id, skill) => {
         const base = `${id.slice(0, 12).replace(/-+$/, '')}-${skill}`;
@@ -1617,6 +1644,7 @@ export function authoredKamige(input, words, written, { lengthId, source = 'bund
         ...(story.scripts ? { scripts: story.scripts } : {}),
         ...(story.testimonies ? { testimonies: story.testimonies } : {}),
         ...(story.deductions ? { deductions: story.deductions } : {}),
+        ...(story.earlyEndings ? { earlyEndings: story.earlyEndings } : {}),
     };
     sealed.facts = [...list(sealed.facts), ...list(given.facts)];
     sealed.flags = [...list(sealed.flags), ...list(given.flags)];

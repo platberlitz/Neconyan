@@ -158,7 +158,10 @@ export function chartEnding(sealed, state) {
 /** The ending of a story written ahead, one paragraph to a line, or null when it has no words of its own. */
 export function writtenEnding(state, world) {
     if (state?.kamige?.script !== 'ahead') return null;
-    const lines = (world?.sealed?.endings ?? []).find(ending => ending.id === state.ending?.id)?.epilogueFacts;
+    const { id = '' } = state.ending ?? {};
+    const lines = String(id).startsWith('early-')
+        ? world?.sealed?.kamige?.earlyEndings?.[id.slice(6)]?.lines
+        : (world?.sealed?.endings ?? []).find(ending => ending.id === id)?.epilogueFacts;
     return lines?.length ? lines.join('\n\n') : null;
 }
 
@@ -169,7 +172,8 @@ export function writtenEnding(state, world) {
  */
 export function earlyEnding(world, endingClass, how, state) {
     if (!state.kamige) return pickEnding(world, endingClass, state);
-    return { class: endingClass, id: endingClass, title: GENERIC_ENDINGS[endingClass] };
+    const own = world?.sealed?.kamige?.earlyEndings?.[how];
+    return { class: endingClass, id: own ? `early-${how}` : endingClass, title: own?.title ?? GENERIC_ENDINGS[endingClass] };
 }
 
 function keyAllyDead(state, world) {

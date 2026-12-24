@@ -127,7 +127,9 @@ export function sceneOffer(state, game, ctx) {
     const goOn = (text, extra) => plainCard(id('go'), 'scene-on', text, extra);
     const scene = currentScene(state, game.world);
     if (!scene) return { choices: [goOn('Move on')] };
-    const checks = sceneCheckCards(scene, state, game.world, ctx, list(state.kamige.scene.done));
+    // A scene's actions belong to its first question, and go once it is answered.
+    const answered = decisionsOf(kamigeOf(game.world), scene).some(decision => Object.hasOwn(state.kamige.chose, decision.id));
+    const checks = answered ? [] : sceneCheckCards(scene, state, game.world, ctx, list(state.kamige.scene.done));
     const unheard = unheardLines(state, game.world, scene);
     if (unheard.length) {
         if (unheard.some(line => ctx.canTalk(line.npc))) return { choices: checks };

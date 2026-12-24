@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { evaluateEnding } from '../src/boxes-and-kitties/rules/endings.js';
+import { OUTCOMES } from '../src/boxes-and-kitties/rules/outcome.js';
 import { resolveEffects } from '../src/boxes-and-kitties/rules/effects.js';
 import { earnedRoute, routeOpen, ROUTE_WARNING, routeStory, settledRoute } from '../src/boxes-and-kitties/rules/routes.js';
 import { publicKamige } from '../src/boxes-and-kitties/store/public-kamige.js';
@@ -121,11 +122,11 @@ describe('Kamige routes', () => {
         const world = worldOf('kneading-you');
         const { state } = start('kneading-you');
         Object.assign(state.kamige, { route: 'own', chose: { 'own-purpose': 'open' } });
-        for (const outcome of ['critical-success', 'success', 'partial', 'failure', 'critical-failure']) {
+        for (const outcome of Object.values(OUTCOMES)) {
             assert.equal(evaluateEnding(state, world, { finale: { outcome } }).id, 'the-light-in-the-window', outcome);
         }
         state.kamige.chose['own-purpose'] = 'quiet';
-        const ending = evaluateEnding(state, world, { finale: { outcome: 'critical-success' } });
+        const ending = evaluateEnding(state, world, { finale: { outcome: OUTCOMES.CRITICAL_SUCCESS } });
         assert.equal(ending.id, 'lease-expired-cat-retained');
         assert.match(ending.cause, /^Ended the story in /);
     });
