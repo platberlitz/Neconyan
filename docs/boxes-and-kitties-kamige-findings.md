@@ -441,7 +441,7 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 
 - Each of the 15 endings shows its approved lines, one paragraph to a line. Until this round the page showed a stock line of the genre instead, and a connected model would have been asked to write over it.
 - The last turn is written too: the answer's own follow-up when it has one, else the words of what was rolled. No model is asked for the last turn or the ending, so no notice about a connection can show there. This holds even when the last turn was the player's own typed action.
-- A restart before the last words gives the same ending. Loading a save closes the run it leaves as 'Continued from save', as in campaigns; that is not an ending.
+- A restart before the last words gives the same ending. Loading a save never counts as an ending; V7 says what happens to the run it leaves.
 - A story that stops early, by Health, Resolve, Doom or giving up, has four endings of its own (`kamige.earlyEndings`) and never takes a route's. A kamige without them gets the app's stock title.
 - The oven cards, 'Press hard' and the finale's five actions have five written results each (`results`), and ask no model. A story written ahead must have these and the early endings, or the checker refuses it. The player's own typed words still go to a model when there is one.
 - A scene can end on lines of its own (`closing`), said whichever way it closes. 'Twelve for Supper' uses it to warn of the route choice at the end of scene 7, by every way out of the hearing. The warning on scene 8's question stays.
@@ -451,6 +451,7 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 - All 15 endings, the 8 early endings and the 65 results of rolls, word for word, and the bond sheets.
 - The cause line, such as 'Broken by a hard blow in ...', stays on early endings in both stories.
 - Shown to Kris and staying as built unless he objects: Billie's scene 6 summary, Toby's knock in scene 12, 'Talk to Beau (GM)', the changelog line and the two oven card labels.
+- Kris chose to keep the desktop card that says a bond has moved over the character sheet. It stands at the head of the sheet until 'Continue', and the sheet starts below it, so no row is cut and the story and its teller stay in sight.
 
 **Rulings on the V6 findings**
 
@@ -465,13 +466,47 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 
 - The question at the lock in 'Kneading You' and the wording of its four answers.
 - The two action cards of the oven scene, which now stand at the tram depot. They go once the first question is answered.
-- On a desktop the card that says a bond has moved stands at the head of the character sheet until 'Continue', and the sheet starts below it, so no row is cut and the story and its teller stay in sight.
 - On a phone the reason Noor's route is closed stands above the answers, so two of the four answers are under 'More below'.
 
 **Not proven**
 
 - No real model has told either story; the tests use the written script or a stand-in.
 - iPhone behaviour is inferred from Chromium at phone size.
+
+## V7: saves, the reading record and Skip
+
+**Saves**
+
+- A kamige has twenty slots and four automatic saves: the start of the chapter, just before the route choice, just before the finale, and 'Before your last load'. A campaign keeps its single save and its code path.
+- A slot can be saved, loaded or deleted in a scene, in a conversation or in a hearing, once the last reply has landed.
+- A load first makes its own copy of the save, then keeps the current place, then records what was read, and only then builds the new run. If it stops before the new run is in place, the next start puts everything back. After that, the next start finishes it. (Tested at nine stopping points, for an ordinary slot and for 'Before your last load' itself.)
+- After fifty loads the account holds one live run and one 'Before your last load'. (Test.)
+- A run that is left without an ending is removed. If its reading could not be recorded, it is kept out of sight until that works. The first run is kept as the beginning, so that Play again has something to start from.
+- An ended run stays sealed, and loading after it keeps no 'Before your last load'.
+
+**Tellings and dice**
+
+- Every telling that ends counts once, giving up included. Loading and ending again is the same telling. An unfinished or deleted one, and a run closed as 'Continued from save', do not count.
+- A roll already made keeps its result in every load of a telling. A new telling has fresh dice and saves of its own.
+- A load can bring back a hearing's patience, and a hint can be kept by loading back. The plan accepts both; only dice are protected.
+
+**Reading and Skip**
+
+- The server works out what was read from the run's own record, never from the browser. The newest page counts only once the player has gone on.
+- A story written ahead is matched line by line. A scene whose script has changed is unread again.
+- A scene written as you play is known by the answers, meters and facts its conditions look at. Skip then gives its short summary, asks no model, and stops at the decision.
+- Skip never presses a choice. It stops at the first new line or at the choices.
+- Replies inside a conversation are not in the reading record, so Skip does not pass over them.
+- An ending named `early-...` is refused by the checker, because the game keeps that name for early stops.
+
+**Left for V8**
+
+- One row per kamige in the Hall of Records, the Album page, and what is carried into a later telling.
+
+**Not proven**
+
+- No real model has written a scene that was then skipped; the tests use a stand-in.
+- A full disk and a real power cut were not tried. The tests stop the code between steps instead.
 
 ## Repeating the shell measurement
 
