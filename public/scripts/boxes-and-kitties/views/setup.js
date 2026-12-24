@@ -14,6 +14,7 @@ import { createTropeGuardControls, normaliseTropeGuardUi } from '../components/t
 import { createPager } from '../components/pager.js';
 import { createSetupAdvance } from '../components/setup-advance.js';
 import { createWorkingCard } from '../components/working.js';
+import { editStylesButton, styleOptions } from '../components/room-style-controls.js';
 import { putSettingsPatch } from '../components/settings-patch.js';
 
 const TIER_ORDER = ['housecat', 'alley-cat', 'feral', 'ironcat'];
@@ -96,6 +97,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const maxLorebooks = Number(lorebooks?.maxAttached) || 6;
     const webStatus = overview?.webSearch || null;
     const savedWebMode = settings?.webSearch === 'auto' || settings?.webSearch === 'always' ? settings.webSearch : 'off';
+    const savedChatroomEnabled = settings?.chatroomEnabled === true;
+    const savedChatroomStyle = typeof settings?.chatroomStyle === 'string' && settings.chatroomStyle ? settings.chatroomStyle : 'in-world';
     const initialArtPacks = typeof initialUseArtPacks === 'boolean'
         ? initialUseArtPacks
         : (settings?.useArtPacks !== false);
@@ -112,7 +115,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         accepted: false,
         gmInStory: false,
         levels: 'standard',
-        chatroom: false,
+        chatroom: savedChatroomEnabled,
+        chatroomStyle: savedChatroomStyle,
         personaMode: personaModeOf(settings),
         useArtPacks: initialArtPacks,
         matchGmOutfitToGenre: initialMatchOutfit,
@@ -398,13 +402,56 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         rulesHost.replaceChildren(tierGroup, lengthGroup, intensityGroup);
     }
 
-    // The Chatroom as this campaign starts with it, and what a build asked for that is gone.
+    let globalSave = Promise.resolve();
+    let pendingGlobalSaves = 0;
+    const currentRoomStyles = () => (Array.isArray(savedSettings?.chatroomStyles) ? savedSettings.chatroomStyles : []);
+    const isRoomStyleMissing = () => savedSettings?.chatroomStyleMissing === true;
+    const roomStyleName = () => currentRoomStyles().find(entry => entry.id === draft.chatroomStyle)?.label || 'In-World';
+    let syncGlobalControls = () => {};
+
+    function saveGlobalPref(patch, statusNode = null) {
+        if (!api?.putSettings) return Promise.resolve();
+        pendingGlobalSaves += 1;
+        const run = async () => {
+            try {
+                if (!savedSettings && api.settings) savedSettings = await api.settings().catch(() => null);
+                if (!savedSettings) return;
+                savedSettings = await putSettingsPatch(api, savedSettings, patch);
+                if (pendingGlobalSaves === 1 && savedSettings?.values) {
+                    draft.webSearch = savedSettings.values.webSearch === 'auto' || savedSettings.values.webSearch === 'always' ? savedSettings.values.webSearch : 'off';
+                    draft.chatroom = savedSettings.values.chatroomEnabled === true;
+                    draft.chatroomStyle = typeof savedSettings.values.chatroomStyle === 'string' && savedSettings.values.chatroomStyle ? savedSettings.values.chatroomStyle : 'in-world';
+                    syncGlobalControls();
+                    refreshTerms();
+                }
+                if (statusNode) statusNode.textContent = '';
+            } catch (failure) {
+                if (failure?.data?.settings) {
+                    savedSettings = failure.data.settings;
+                    if (pendingGlobalSaves === 1 && savedSettings?.values) {
+                        draft.webSearch = savedSettings.values.webSearch === 'auto' || savedSettings.values.webSearch === 'always' ? savedSettings.values.webSearch : 'off';
+                        draft.chatroom = savedSettings.values.chatroomEnabled === true;
+                        draft.chatroomStyle = typeof savedSettings.values.chatroomStyle === 'string' && savedSettings.values.chatroomStyle ? savedSettings.values.chatroomStyle : 'in-world';
+                        syncGlobalControls();
+                        refreshTerms();
+                    }
+                }
+                if (statusNode) statusNode.textContent = failure?.message || 'That setting could not be saved.';
+            } finally {
+                pendingGlobalSaves = Math.max(0, pendingGlobalSaves - 1);
+            }
+        };
+        globalSave = globalSave.then(run, run);
+        return globalSave;
+    }
+
+    // The global Chatroom setting, and any extra build characters not in this library.
     function roomTerms() {
         const room = card?.build?.chatroom;
-        if (!(simple() ? room?.enabled : draft.chatroom)) return [];
+        if (!draft.chatroom) return [];
         return [
-            `Chatroom: on, ${room?.style || 'In-World'}. One more model call a turn.`,
-            room?.styleMissing ? 'The Chatroom style this build used was deleted, so it uses In-World.' : '',
+            `Chatroom: on, ${roomStyleName()}. One more model call a turn.`,
+            isRoomStyleMissing() ? 'The Chatroom style you picked was deleted, so new posts use In-World until you pick another.' : '',
             room?.left?.length ? `Not in your library, so not in the Chatroom: ${room.left.join(', ')}.` : '',
         ].filter(Boolean);
     }
@@ -588,17 +635,20 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     if (loreField) refreshLoreStatus();
 
     const webControl = {};
+    const webSaveStatus = h('p', { class: 'bk-quiet', role: 'status', 'aria-live': 'polite' });
     const webSearchNote = webStatus?.ready
-        ? `Neconyan Web Search is ready (${webStatus.provider}). Persona details and private notes are never searched.`
-        : 'Neconyan Web Search is currently off. Turn on a search provider in Neconyan settings to run live web lookups.';
+        ? `Neconyan Web Search is ready (${webStatus.provider}). Applies across all Boxes & Kitties campaigns; persona details and private notes are never searched.`
+        : 'Neconyan Web Search is currently off. Turn on a search provider in Neconyan settings to run live web lookups across Boxes & Kitties campaigns.';
     const webSearchField = h('div', {
         class: 'bk-field bk-web-search-picker',
         dataset: { bkWebSearchPicker: 'true', bkWebReady: webStatus?.ready ? 'true' : 'false' },
     }, [
-        choiceGroup('webSearch', 'Web Search (optional)', WEB_SEARCH_MODES, draft.webSearch, id => {
+        choiceGroup('webSearch', 'Web Search (optional)', WEB_SEARCH_MODES, draft.webSearch, (id, meta) => {
             draft.webSearch = id;
             refreshTerms();
+            if (meta?.origin === 'activate') void saveGlobalPref({ webSearch: id }, webSaveStatus);
         }, webControl, h('p', { class: 'bk-quiet bk-web-status', text: webSearchNote })),
+        webSaveStatus,
     ]);
 
     const levelControl = {};
@@ -607,18 +657,78 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         h('p', { class: 'bk-quiet', text: 'You grow from milestones: each act you finish, a hard fight won, a mystery solved. The rules decide; the story shows it.' }),
     ]);
 
-    // The optional Chatroom (plan 10.9): off by default, because it costs a model call every turn.
+    // Global Chatroom setting across Boxes & Kitties campaigns.
+    const roomSaveStatus = h('p', { class: 'bk-quiet', role: 'status', 'aria-live': 'polite' });
     const roomBox = h('input', {
         type: 'checkbox', id: 'bk-setup-chatroom', class: 'bk-accept-box',
+        checked: draft.chatroom,
         onchange: () => {
             draft.chatroom = roomBox.checked;
             refreshTerms();
+            void saveGlobalPref({ chatroomEnabled: draft.chatroom }, roomSaveStatus);
         },
     });
+    const roomStyleSelect = h('select', {
+        id: 'bk-setup-chatroom-style',
+        class: 'bk-select bk-studio-style-select',
+        'aria-label': 'Chatroom style',
+        onchange: () => {
+            if (!roomStyleSelect.value) return;
+            draft.chatroomStyle = roomStyleSelect.value;
+            refreshTerms();
+            void saveGlobalPref({ chatroomStyle: draft.chatroomStyle }, roomSaveStatus);
+        },
+    });
+    const roomStyleMissingNote = h('p', {
+        class: 'bk-quiet',
+        text: 'The Chatroom style you picked was deleted, so new posts use In-World until you pick another.',
+        hidden: true,
+    });
+    const roomEditStyles = api ? editStylesButton('bk-btn bk-btn-ghost', () => ({
+        api,
+        current: draft.chatroomStyle,
+        useLabel: 'Use this style',
+        onUse: style => {
+            draft.chatroomStyle = style;
+            refreshTerms();
+            void saveGlobalPref({ chatroomStyle: style }, roomSaveStatus);
+        },
+        onChange: async () => {
+            const fresh = await Promise.resolve(api.settings?.()).catch(() => null);
+            if (fresh?.values) {
+                savedSettings = fresh;
+                draft.chatroomStyle = typeof fresh.values.chatroomStyle === 'string' && fresh.values.chatroomStyle ? fresh.values.chatroomStyle : 'in-world';
+                syncGlobalControls();
+                refreshTerms();
+            }
+        },
+    }), text => { roomSaveStatus.textContent = text; }) : null;
+    const roomStyleRow = currentRoomStyles().length || api
+        ? h('div', { class: 'bk-field' }, [
+            h('label', { class: 'bk-field-label', for: 'bk-setup-chatroom-style', text: 'Chatroom style' }),
+            h('div', { class: 'bk-studio-style-row' }, [roomStyleSelect, roomEditStyles].filter(Boolean)),
+            roomStyleMissingNote,
+        ])
+        : null;
+    syncGlobalControls = () => {
+        webControl.select?.(draft.webSearch);
+        roomBox.checked = draft.chatroom;
+        if (roomStyleRow) {
+            const list = currentRoomStyles();
+            const missing = isRoomStyleMissing();
+            roomStyleSelect.replaceChildren(...styleOptions(list, missing));
+            roomStyleSelect.value = missing ? '' : draft.chatroomStyle;
+            roomStyleSelect.disabled = !list.length;
+            roomStyleMissingNote.hidden = !missing;
+        }
+    };
+    syncGlobalControls();
     const roomField = h('div', { class: 'bk-field' }, [
         h('label', { class: 'bk-accept', for: 'bk-setup-chatroom' }, [roomBox, h('span', { text: 'Turn on the Chatroom' })]),
-        h('p', { class: 'bk-quiet', text: 'The people of your story react to each turn on a page of their own. One more model call a turn, and nothing they say changes the story. You can turn it on or off later in the table menu.' }),
-    ]);
+        h('p', { class: 'bk-quiet', text: 'The people of your story react to each turn on a page of their own. One more model call a turn, and nothing they say changes the story. This setting applies across all Boxes & Kitties campaigns and can be changed anytime in the table menu or Table Studio.' }),
+        roomStyleRow,
+        roomSaveStatus,
+    ].filter(Boolean));
 
     const viewsField = h('div', { class: 'bk-field bk-view-toggles' }, [
         sectionTitle('What the table shows'),
@@ -703,6 +813,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             views: { ...draft.views },
         };
         try {
+            await globalSave;
             if (api?.putSettings && savedSettings) {
                 // Only the notes edited here; a failed save keeps Setup open with them.
                 const cur = savedSettings.values || {};
@@ -1127,8 +1238,19 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     // step 2 opens with its Party and Table choices, all still editable.
     let playing = false;
     async function playBuild(id, done = null) {
-        const [view, read] = await Promise.all([api.createDraft({ buildId: id }), api.call('GET', `/builds/${id}`)]);
+        const [view, read, freshSettings] = await Promise.all([
+            api.createDraft({ buildId: id }),
+            api.call('GET', `/builds/${id}`),
+            api.settings ? api.settings().catch(() => null) : Promise.resolve(null),
+        ]);
         done?.();
+        if (freshSettings?.values) {
+            savedSettings = freshSettings;
+            draft.webSearch = freshSettings.values.webSearch === 'auto' || freshSettings.values.webSearch === 'always' ? freshSettings.values.webSearch : 'off';
+            draft.chatroom = freshSettings.values.chatroomEnabled === true;
+            draft.chatroomStyle = typeof freshSettings.values.chatroomStyle === 'string' && freshSettings.values.chatroomStyle ? freshSettings.values.chatroomStyle : 'in-world';
+            syncGlobalControls();
+        }
         const made = view.draft;
         const setup = read?.build?.setup || {};
         const scenario = made.scenario || {};
@@ -1143,11 +1265,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         draft.lorePathfinder = lorePathfinderBox.checked = setup.lore?.pathfinder !== false;
         for (const box of loreInputs) box.checked = draft.loreBooks.includes(box.dataset.bkLoreBook);
         if (loreField) refreshLoreStatus();
-        webControl.select?.(setup.webSearch || 'off');
         const lv = setup.levels || {};
         levelControl.select?.(lv.enabled === false ? 'off' : lv.pace || 'standard');
         draft.startLevel = lv.startLevel || 1;
-        roomBox.checked = draft.chatroom = made.build?.chatroom?.enabled === true;
         draft.castSelection = made.build?.cast || null;
         castPickerBadge.textContent = draft.castSelection ? `${draft.castSelection.count} selected` : '';
         pickScenario({ ...scenario, id, source: 'build', draftId: made.id, build: made.build, art: made.art, locks: {} });

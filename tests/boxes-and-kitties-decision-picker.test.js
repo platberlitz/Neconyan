@@ -411,5 +411,21 @@ describe('Boxes & Kitties Wave 3B: Setup powers and preference saves', () => {
 
         const offline = { putSettings: async () => { throw new Error('offline'); } };
         await expect(putSettingsPatch(offline, { revision: 4, values: {} }, { customPrompt: 'new' })).rejects.toThrow('offline');
+
+        // Global chatroomEnabled and chatroomStyle also retry over unrelated settings changes and refuse same-field clobbering.
+        const chatCalls = [];
+        const chatApi = {
+            putSettings: async (revision, patch) => {
+                chatCalls.push(revision);
+                if (chatCalls.length === 1) throw conflict({ chatroomEnabled: false, chatroomStyle: 'in-world', webSearch: 'always' });
+                return { revision: revision + 1, values: { chatroomEnabled: false, chatroomStyle: 'in-world', webSearch: 'always', ...patch } };
+            },
+        };
+        const savedChat = await putSettingsPatch(chatApi, { revision: 5, values: { chatroomEnabled: false, chatroomStyle: 'in-world', webSearch: 'off' } }, { chatroomEnabled: true, chatroomStyle: 'reddit' });
+        expect(savedChat.values).toMatchObject({ chatroomEnabled: true, chatroomStyle: 'reddit' });
+        expect(chatCalls).toEqual([5, 9]);
+
+        const chatClash = { putSettings: async () => { throw conflict({ chatroomEnabled: true, chatroomStyle: 'newsroom' }); } };
+        await expect(putSettingsPatch(chatClash, { revision: 5, values: { chatroomEnabled: false, chatroomStyle: 'in-world' } }, { chatroomStyle: 'reddit' })).rejects.toMatchObject({ data: { settings: { revision: 9 } } });
     });
 });

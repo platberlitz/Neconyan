@@ -1132,6 +1132,11 @@
     font-size: 0.86rem;
 }
 
+#bk-root .bk-studio-style-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+#bk-root .bk-studio-style-select { flex: 1 1 12rem; width: auto; min-height: 44px; }
+#bk-root .bk-studio-style-edit { min-height: 44px; flex: 0 0 auto; }
+#bk-root .bk-studio-style-missing { color: var(--bk-accent-ink); }
+
 #bk-root .bk-check {
     display: flex;
     align-items: center;

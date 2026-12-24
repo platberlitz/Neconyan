@@ -87,8 +87,9 @@ function rules(nodes, visit, media = '') {
 describe('Boxes & Kitties budgets', () => {
     test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 42.5 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 38.5 KiB, chatroom <= 22 KiB)', () => {
         expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
-        // Raised 28 -> 33 -> 34.5 KiB (34,867 B measured) for lazy prose controls UI and Workshop Global extra art cues card.
-        expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(34.5 * KIB);
+        // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
+        // and the shared global Chatroom style row in Table Studio and Setup.
+        expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(35 * KIB);
         // Raised 42 -> 42.5 KiB (43,194 B measured) for BK21 short-phone scrollable .bk-menu.
         expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(42.5 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
@@ -238,6 +239,8 @@ describe('Boxes & Kitties budgets', () => {
         // Campaign Builder, character sheets and Chatroom. Startup, the table and the builder's opening graph are unchanged.
         // Raised 1586.5 -> 1587.5 KiB (1,625,237 B measured) for main-character and GM Talk support across table, bag,
         // ending, actor-art and beats. Startup and all lazy caps are unchanged.
+        // Raised 1587.5 -> 1600 KiB for global Web Search, Chatroom on/off and Chatroom style controls
+        // in Table Studio, Setup and the active Sheet. Startup and the table's own cap are unchanged.
         // Raised 1586.5 -> 1605 KiB (1,643,145 B measured) for Kamige Maker (V3): the lazy views/kamige-scene.js and views/kamige-setup.js,
         // components/kamige-reader.js and components/kamige-prefs.js, its Hall words, and their hooks. The Hall left the startup graph.
         // Raised 1605 -> 1605.5 KiB (1,644,029 B measured) for the V3 review: Auto's dialog check, 'Talk to' cards and the kamige sheet's skills.
@@ -305,8 +308,8 @@ describe('Boxes & Kitties budgets', () => {
             expect({ entry, eager: graphFiles(entry).has(editor) }).toEqual({ entry, eager: false });
         }
         const asking = walk(modeRoot).filter(file => file.endsWith('.js') && /room-styles\.js/.test(fs.readFileSync(file, 'utf8')));
-        expect(asking.map(file => path.relative(modeRoot, file))).toEqual([path.join('components', 'room-feed.js')]);
-        expect(fs.readFileSync(path.join(modeRoot, 'components', 'room-feed.js'), 'utf8')).toMatch(/onclick: async \(\) => \{[^}]*const \{ openRoomStyles \} = await import\('\.\.\/views\/room-styles\.js'\)/);
+        expect(asking.map(file => path.relative(modeRoot, file))).toEqual([path.join('components', 'room-style-controls.js')]);
+        expect(fs.readFileSync(path.join(modeRoot, 'components', 'room-style-controls.js'), 'utf8')).toMatch(/onclick: async \(\) => \{[^}]*const \{ openRoomStyles \} = await import\('\.\.\/views\/room-styles\.js'\)/);
     });
 
     test('keeps the Leads list lazy and small (leads <= 5 KiB, lead labels <= 2 KiB)', () => {

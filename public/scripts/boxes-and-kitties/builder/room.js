@@ -1,11 +1,9 @@
-// The Party tab's 'Chatroom' row (plan 10.9), loaded when it is opened: on or
-// off, the style with its editor, and up to 12 extra library characters picked
-// with the cast picker. The build keeps ids and card names only.
+// The Party tab's 'Chatroom' row (plan 10.9), loaded when it is opened: up to
+// 12 extra library characters picked with the cast picker. Turning the Chatroom
+// on or off and choosing its style are global Boxes & Kitties settings.
 
 import { button, h } from '../ui.js';
 import { createCastPicker } from '../components/cast-picker.js';
-import { editStylesButton, styleOptions } from '../components/room-feed.js';
-import { checkField, selectField } from './fields.js';
 
 export const MAX_EXTRAS = 12;
 const note = text => h('p', { class: 'bk-quiet bk-bld-note', text });
@@ -39,24 +37,6 @@ export function localSelection(api, { read, write }) {
 }
 
 export async function roomEditor({ state, api, signal, room, set }) {
-    let { styles } = await api.call('GET', '/chatroom-styles');
-    const rest = h('div', { class: 'bk-bld-section' });
-    const missing = note('This build\'s style was deleted, so it uses In-World until you pick another.');
-    const style = selectField({ name: 'setup.chatroom.style', label: 'Style', options: [], onChange: value => { set({ style: value }); drawStyles(); } });
-    function drawStyles() {
-        const current = room().style;
-        const gone = !styles.some(item => item.id === current);
-        style.control.replaceChildren(...styleOptions(styles, gone));
-        style.control.value = gone ? '' : current;
-        missing.hidden = !gone;
-    }
-    const failed = note('');
-    failed.hidden = true;
-    const edit = editStylesButton('bk-bld-room-edit', () => ({
-        api, current: room().style, useLabel: 'Use in this build',
-        onUse: id => { set({ style: id }); drawStyles(); },
-        onChange: () => api.call('GET', '/chatroom-styles').then(next => { styles = next.styles; drawStyles(); }, () => {}),
-    }), text => { failed.textContent = text; failed.hidden = !text; });
     const picker = createCastPicker({
         api: localSelection(api, { read: () => room().extraCards, write: extraCards => set({ extraCards }) }),
         signal,
@@ -71,9 +51,10 @@ export async function roomEditor({ state, api, signal, room, set }) {
             unmatched.hidden = true;
         } }),
     ] : []);
-    rest.append(style.element, missing, edit, failed, h('div', { class: 'bk-section-title', role: 'heading', 'aria-level': '4', text: 'Extra characters' }), unmatched, picker.element);
-    const on = checkField({ name: 'setup.chatroom.enabled', label: 'Chatroom on', checked: room().enabled, onChange: enabled => { set({ enabled }); rest.hidden = !enabled; } });
-    rest.hidden = !room().enabled;
-    drawStyles();
-    return [on.element, note('A page beside the story where its people react to each turn. One more model call a turn, and nothing said there changes the story.'), rest];
+    return [
+        note('Turning the Chatroom on or off and choosing its style are global Boxes & Kitties settings in Table Studio or Setup. Extra characters picked here join whenever the Chatroom is on.'),
+        h('div', { class: 'bk-section-title', role: 'heading', 'aria-level': '4', text: 'Extra characters' }),
+        unmatched,
+        picker.element,
+    ];
 }

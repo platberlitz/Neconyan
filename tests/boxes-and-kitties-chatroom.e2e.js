@@ -1,7 +1,7 @@
 /* global document, getComputedStyle, requestAnimationFrame */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, contrastProblems, currentTurnNumber, goToChoicesPage, layoutProblems, openAccount, openMode, press, screenshot, settle, useAccent, useTheme, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, contrastProblems, currentTurnNumber, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, openSetupExtra, openStudioTab, press, screenshot, settle, useAccent, useTheme, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 // The Chatroom (plan 10) at 393x852 with touch and at 1280x900, against the mock provider. The switch in the table
 // menu: turned on after a plain question, one feed written for the next turn while the table stays as it was, turned
@@ -293,5 +293,102 @@ for (const device of ['phone', 'desktop']) {
         await shot('ended');
         await press(page, sheet.getByRole('button', { name: 'Close the Chatroom' }), phone);
         await expect(sheet).toHaveCount(0);
+    });
+
+    test(`Web Search, Chatroom on/off and Chatroom style apply globally across campaigns, Table Studio and Setup on ${device}`, async ({ app }, info) => {
+        test.setTimeout(300000);
+        const { account, page } = await openAccount(app, { phone, activeConnection: true });
+        app.provider.mode.reply = body => {
+            const isRoom = JSON.stringify(body.messages ?? '').includes('Run a live audience chatroom');
+            return { choices: [{ message: { role: 'assistant', content: isRoom ? FEED : STORY } }] };
+        };
+        const getSettings = async () => (await account.context.request.get('/api/boxes-and-kitties/settings', { headers: account.headers })).json();
+        const openSheet = async () => {
+            if (!phone) return;
+            await press(page, page.locator(`${ROOT} .bk-tab[data-bk-tab='sheet']`), true);
+        };
+        const roomTab = page.locator(`${ROOT} ${phone ? '.bk-tab' : '.bk-room-tab'}[data-bk-tab='chatroom']`);
+
+        await openMode(page);
+        await beginCampaign(page, { phone });
+        const firstId = await page.evaluate(async () => (await (await fetch('/api/boxes-and-kitties/overview')).json()).active[0].id);
+        await page.goto('/boxes-and-kitties');
+        await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 30000 });
+        await beginCampaign(page, { phone });
+        const secondId = await page.evaluate(async first => (await (await fetch('/api/boxes-and-kitties/overview')).json()).active.find(entry => entry.id !== first).id, firstId);
+
+        // Configure all three globals in Table Studio -> Table tab, and check layout + accent contrast.
+        await page.goto('/boxes-and-kitties');
+        await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 30000 });
+        await press(page, page.locator(`${ROOT} .bk-studio-open`), phone);
+        await expect(page.locator(`${ROOT} .bk-studio`)).toBeVisible({ timeout: 30000 });
+        await openStudioTab(page, 'table', phone);
+
+        const webAlways = page.locator(`${ROOT} [data-bk-field='webSearch'] .bk-studio-segment`, { hasText: 'Always' });
+        const chatSwitch = page.locator(`${ROOT} [data-bk-field='chatroom.enabled'] .bk-studio-flag`);
+        const chatStyle = page.locator(`${ROOT} #bk-studio-chatroom-style`);
+        await press(page, webAlways, phone);
+        await expect(webAlways).toHaveAttribute('aria-pressed', 'true');
+        await press(page, chatSwitch, phone);
+        await expect(chatSwitch).toHaveAttribute('aria-checked', 'true');
+        await chatStyle.selectOption('reddit');
+        await expect.poll(async () => {
+            const { values } = await getSettings();
+            return [values.webSearch, values.chatroomEnabled, values.chatroomStyle];
+        }, { timeout: 15000 }).toEqual(['always', true, 'reddit']);
+
+        await settle(page);
+        expect(await layoutProblems(page)).toEqual([]);
+        await screenshot(page, info, `after-${device}-studio-global-web-chatroom`);
+        for (const accent of [null, 'rgba(110, 231, 183, 1)', 'rgba(126, 34, 206, 1)']) {
+            if (accent) await useAccent(page, accent);
+            await settle(page);
+            expect(await contrastProblems(page, `${ROOT} [data-bk-group='web-search'], ${ROOT} [data-bk-group='chatroom']`)).toEqual([]);
+        }
+        await useTheme(page, 'Neconyan Calico');
+
+        // Both active campaigns immediately reflect the global Web Search, Chatroom on, and style.
+        await page.goto(`/boxes-and-kitties?campaign=${firstId}`);
+        await expect(roomTab).toBeVisible({ timeout: 60000 });
+        await openSheet();
+        const sheetWeb = page.locator(`${ROOT} [data-bk-widget='web-search']`);
+        await expect(sheetWeb.locator('.bk-studio-segment', { hasText: 'Always' })).toHaveAttribute('aria-pressed', 'true');
+        await press(page, sheetWeb.locator('.bk-studio-segment', { hasText: 'Auto' }), phone);
+        await expect(sheetWeb.locator('.bk-studio-segment', { hasText: 'Auto' })).toHaveAttribute('aria-pressed', 'true');
+        await press(page, roomTab, phone);
+        await expect(page.locator(`${ROOT} .bk-room .bk-room-style`)).toHaveValue('reddit');
+        await page.locator(`${ROOT} .bk-room .bk-room-style`).selectOption('newsroom');
+        await expect.poll(async () => {
+            const { values } = await getSettings();
+            return [values.webSearch, values.chatroomStyle];
+        }, { timeout: 15000 }).toEqual(['auto', 'newsroom']);
+
+        // Campaign B sees the updated Web Search (Auto) and Chatroom style (Newsroom), then turns Chatroom off globally.
+        await page.goto(`/boxes-and-kitties?campaign=${secondId}`);
+        await expect(roomTab).toBeVisible({ timeout: 60000 });
+        await openSheet();
+        await expect(sheetWeb.locator('.bk-studio-segment', { hasText: 'Auto' })).toHaveAttribute('aria-pressed', 'true');
+        await press(page, roomTab, phone);
+        await expect(page.locator(`${ROOT} .bk-room .bk-room-style`)).toHaveValue('newsroom');
+
+        const menu = await openMenu(page, phone);
+        await press(page, menu.locator('.bk-menu-chatroom-off'), phone);
+        await expect(roomTab).toHaveCount(0, { timeout: 15000 });
+
+        // Campaign A also has Chatroom turned off after reload, and Setup reflects all three globals.
+        await page.goto(`/boxes-and-kitties?campaign=${firstId}`);
+        await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 60000 });
+        await expect(roomTab).toHaveCount(0);
+
+        await page.goto('/boxes-and-kitties');
+        await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 30000 });
+        await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
+        await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible({ timeout: 30000 });
+        await goToSetupStep(page, 'rules', phone);
+        await openSetupExtra(page, 'chatroom', phone);
+        await expect(page.locator(`${ROOT} #bk-setup-chatroom`)).not.toBeChecked();
+        await expect(page.locator(`${ROOT} #bk-setup-chatroom-style`)).toHaveValue('newsroom');
+        await openSetupExtra(page, 'web', phone);
+        await expect(page.locator(`${ROOT} .bk-web-search-picker .bk-option[data-bk-group='webSearch'][data-bk-option='auto']`)).toHaveAttribute('aria-checked', 'true');
     });
 }

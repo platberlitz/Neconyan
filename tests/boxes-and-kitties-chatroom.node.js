@@ -548,8 +548,8 @@ test('a save carries the feeds told so far; loading it drops the later ones, and
     const room = await roomOf(server, loaded.data.campaignId);
     assert.deepEqual([room.enabled, room.style, room.feeds.map(feed => feed.turn)], [true, 'reddit', [1]]);
 
-    // Play again: from the save the room comes along, from the beginning it starts off and empty.
-    for (const [from, expected] of [['save', [true, [1]]], ['beginning', [false, []]]]) {
+    // Play again: from the save the saved feeds come along; from the beginning it starts empty while following the global Chatroom setting.
+    for (const [from, expected] of [['save', [true, [1]]], ['beginning', [true, []]]]) {
         const again = await call(server, 'POST', `/archive/${id}/restart`, { from, requestId: `room-again-${from}`, confirm: true });
         assert.ok([200, 201].includes(again.status), JSON.stringify(again.data));
         await testing.idle();
@@ -558,10 +558,94 @@ test('a save carries the feeds told so far; loading it drops the later ones, and
     }
 
     const plain = await begin(server);
+    // Turn global Chatroom off before saving a campaign that never used it.
+    const settings = (await call(server, 'GET', '/settings')).data;
+    await call(server, 'PUT', '/settings', { revision: settings.revision, patch: { chatroomEnabled: false } });
     view = await viewOf(server, plain);
     await call(server, 'POST', `/campaigns/${plain}/save`, { confirm: true, seq: view.state.seq, requestId: 'plain-save' });
     assert.ok(fs.existsSync(familySlotDir(server.root, plain)));
     assert.equal(fs.existsSync(path.join(familySlotDir(server.root, plain), 'chatroom.json')), false);
+});
+
+test('global Chatroom on/off and style apply live across active campaigns, abort jobs on turn-off, and preserve historical feeds', async t => {
+    const server = await startServer(t);
+    let release;
+    let entered;
+    const held = new Promise(resolve => { release = resolve; });
+    const started = new Promise(resolve => { entered = resolve; });
+    let holdNext = false;
+    let aborted = false;
+    const model = narrate(t, request => {
+        if (holdNext) {
+            holdNext = false;
+            entered();
+            return new Promise((resolve, reject) => {
+                request.signal?.addEventListener('abort', () => {
+                    aborted = true;
+                    reject(new Error('aborted'));
+                }, { once: true });
+                held.then(() => resolve(FEED));
+            });
+        }
+        return FEED;
+    });
+
+    const first = await begin(server);
+    const second = await begin(server);
+    // Default global settings: off and in-world.
+    const initial = (await call(server, 'GET', '/settings')).data;
+    assert.equal(initial.values.chatroomEnabled, false);
+    assert.equal(initial.values.chatroomStyle, 'in-world');
+    assert.equal(initial.chatroomStyleMissing, false);
+
+    // Reject invalid style id with 400 and missing custom style with 409.
+    const invalid = await call(server, 'PUT', '/settings', { revision: initial.revision, patch: { chatroomStyle: 'custom:gone' } });
+    assert.deepEqual([invalid.status, invalid.data.error], [400, 'bad_chatroom_style']);
+    const missing = await call(server, 'PUT', '/settings', { revision: initial.revision, patch: { chatroomStyle: 'custom:aaaaaaaaaaaaaaaaaaaa' } });
+    assert.deepEqual([missing.status, missing.data.error], [409, 'chatroom_style_missing']);
+
+    // Turn global Chatroom on with reddit style via /settings: both active campaigns pick it up immediately.
+    const on = await call(server, 'PUT', '/settings', { revision: initial.revision, patch: { chatroomEnabled: true, chatroomStyle: 'reddit' } });
+    assert.equal(on.status, 200, JSON.stringify(on.data));
+    assert.deepEqual([on.data.values.chatroomEnabled, on.data.values.chatroomStyle], [true, 'reddit']);
+
+    assert.deepEqual([(await roomOf(server, first)).enabled, (await roomOf(server, first)).style], [true, 'reddit']);
+    assert.deepEqual([(await roomOf(server, second)).enabled, (await roomOf(server, second)).style], [true, 'reddit']);
+
+    await play(server, first);
+    await play(server, second);
+    assert.equal((await roomOf(server, first)).feeds[0].style, 'reddit');
+    assert.equal((await roomOf(server, second)).feeds[0].style, 'reddit');
+
+    // Switch global style from campaign 1's chatroom endpoint: campaign 2's next feed uses newsroom while feed 1 stays reddit.
+    const r1 = await roomOf(server, first);
+    const switched = await call(server, 'PUT', `/campaigns/${first}/chatroom`, { revision: r1.revision, style: 'newsroom' });
+    assert.equal(switched.status, 200, JSON.stringify(switched.data));
+    assert.equal((await call(server, 'GET', '/settings')).data.values.chatroomStyle, 'newsroom');
+    assert.equal((await roomOf(server, second)).style, 'newsroom');
+
+    await play(server, second);
+    assert.deepEqual((await roomOf(server, second)).feeds.map(f => f.style), ['reddit', 'newsroom']);
+
+    // Start a live room job on campaign 1, then turn global Chatroom off via /settings: job aborts and saved feeds stay intact.
+    holdNext = true;
+    await play(server, first, { idle: false });
+    await started;
+
+    const latest = (await call(server, 'GET', '/settings')).data;
+    const off = await call(server, 'PUT', '/settings', { revision: latest.revision, patch: { chatroomEnabled: false } });
+    assert.equal(off.status, 200, JSON.stringify(off.data));
+    release();
+    await testing.idle();
+    assert.equal(aborted, true, 'turning global Chatroom off aborts the in-flight room job');
+
+    const firstAfterOff = await roomOf(server, first);
+    const secondAfterOff = await roomOf(server, second);
+    assert.equal(firstAfterOff.enabled, false);
+    assert.equal(secondAfterOff.enabled, false);
+    assert.equal(firstAfterOff.feeds.length, 1, 'saved feeds stay intact after global turn-off');
+    assert.equal(secondAfterOff.feeds.length, 2, 'historical feeds stay intact on other campaigns');
+    assert.ok(model.rooms().length >= 3);
 });
 
 test('one connection per call: the role\'s own model, no repair and no fallback after a bad feed', async t => {

@@ -7,10 +7,11 @@ import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { ROOT, beginCampaign, goToSetupStep, layoutProblems, openAccount, openMode, openSetupExtra, press, screenshot, settle, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 import { BUILDER, buildFile, importBuild, openBuild, openTab } from './boxes-and-kitties-builder-e2e-fixture.js';
 
-// The Chatroom in campaign builds and Setup (plan 10.9) at 393x852 with touch and at 1280x900, against the mock
-// provider: the Party tab's row with a custom style and an extra character, Play starting a campaign with them and its
-// tab showing, a card and a style that are gone named in the terms without stopping Begin, Simple Mode hiding the row and
-// the switch while the build's choice stands, and the switch for an ordinary campaign, off until it is pressed.
+// Global Chatroom on/off and style alongside build extra characters at 393x852 with touch and at 1280x900,
+// against the mock provider: the Party tab's Chatroom row holds only extra characters, Setup controls the
+// global Chatroom switch and style without builds overriding them, a missing extra character or deleted
+// global style is named without stopping Begin, Simple Mode hides the controls while global settings still
+// apply, and ordinary campaigns reflect global changes immediately.
 
 test.describe.configure({ mode: 'serial' });
 
@@ -64,7 +65,7 @@ const terms = page => page.locator(`${ROOT} .bk-terms`);
 for (const device of ['phone', 'desktop']) {
     const phone = device === 'phone';
 
-    test(`a build's Chatroom choices start its campaign on ${device}`, async ({ app }, info) => {
+    test(`global Chatroom settings and a build's extra characters start its campaign on ${device}`, async ({ app }, info) => {
         test.setTimeout(360000);
         const { page } = await open(app, phone);
         const style = await addStyle(page);
@@ -74,34 +75,32 @@ for (const device of ['phone', 'desktop']) {
         await openBuild(page, `Bell Court ${device}`, phone);
         await openTab(page, 'party', phone);
         const card = page.locator(`${BUILDER} [data-bk-bld-card='chatroom']`);
-        await expect(card.locator('.bk-bld-summary').first()).toHaveText('Off');
+        await expect(card.locator('.bk-bld-summary').first()).toHaveText('Follows your global setting.');
         expect(files).toEqual([]);
         await press(page, card.locator('.bk-bld-open'), phone);
-        const field = name => page.locator(`${BUILDER} [data-bk-bld-field='setup.chatroom.${name}']`);
-        await expect(field('enabled')).not.toBeChecked();
-        await expect(field('style')).toBeHidden();
-        await press(page, field('enabled'), phone);
-        await field('style').selectOption(style);
+        await expect(page.locator(`${BUILDER} [data-bk-bld-field='setup.chatroom.enabled']`)).toHaveCount(0);
+        await expect(page.locator(`${BUILDER} [data-bk-bld-field='setup.chatroom.style']`)).toHaveCount(0);
         const row = page.locator(`${BUILDER} [data-cast-key='bk-mira.png']`);
         await press(page, row.locator('.bk-cast-picker-option'), phone);
         await expect(row).toHaveClass(/is-selected/);
         await expect(row.locator('.bk-cast-role-toggle')).toHaveCount(0);
-        await expect(card.locator('.bk-bld-summary').first()).toHaveText('On, 1 extra');
-        await field('enabled').evaluate(node => node.scrollIntoView({ block: 'center' }));
-        await settle(page);
-        expect(await layoutProblems(page)).toEqual([]);
-        await screenshot(page, info, `after-${device}-builder-party-chatroom`);
+        await expect(card.locator('.bk-bld-summary').first()).toHaveText('1 extra');
         await row.scrollIntoViewIfNeeded();
         await settle(page);
+        expect(await layoutProblems(page)).toEqual([]);
         await screenshot(page, info, `after-${device}-builder-party-chatroom-extras`);
 
         await expect.poll(async () => (await api(page, 'GET', `/builds/${made.id}`)).build.setup.chatroom, { timeout: 15000 })
-            .toMatchObject({ enabled: true, style, extraCards: [{ key: 'bk-mira.png', name: 'Mira Lantern' }] });
+            .toMatchObject({ extraCards: [{ key: 'bk-mira.png', name: 'Mira Lantern' }] });
 
         await play(page, phone);
         await goToSetupStep(page, 'rules', phone);
         await openSetupExtra(page, 'chatroom', phone);
-        await expect(page.locator('#bk-setup-chatroom')).toBeChecked();
+        await expect(page.locator('#bk-setup-chatroom')).not.toBeChecked();
+        await press(page, page.locator('#bk-setup-chatroom'), phone);
+        await page.locator('#bk-setup-chatroom-style').selectOption(style);
+        await expect.poll(async () => (await api(page, 'GET', '/settings')).values, { timeout: 15000 })
+            .toMatchObject({ chatroomEnabled: true, chatroomStyle: style });
         await page.locator('#bk-setup-chatroom').scrollIntoViewIfNeeded();
         await settle(page);
         expect(await layoutProblems(page)).toEqual([]);
@@ -120,27 +119,26 @@ for (const device of ['phone', 'desktop']) {
         await screenshot(page, info, `after-${device}-builder-chatroom-table`);
     });
 
-    test(`a missing character and style are named and never stop Play on ${device}`, async ({ app }, info) => {
+    test(`a missing character and deleted global style are named and never stop Play on ${device}`, async ({ app }, info) => {
         test.setTimeout(360000);
         const { page, characters } = await open(app, phone);
         const style = await addStyle(page);
+        const settings = await api(page, 'GET', '/settings');
+        await api(page, 'PUT', '/settings', { revision: settings.revision, patch: { chatroomEnabled: true, chatroomStyle: style } });
         const title = `Lost Voices ${device}`;
         const made = await importBuild(page, build(title));
-        await api(page, 'PUT', `/builds/${made.id}`, { revision: made.revision, setup: { ...made.setup, chatroom: { enabled: true, style, extraCards: [{ key: 'bk-mira.png', name: 'Mira Lantern' }, { key: 'bk-bram.png', name: 'Bram Ferryman' }] } } });
+        await api(page, 'PUT', `/builds/${made.id}`, { revision: made.revision, setup: { ...made.setup, chatroom: { enabled: false, style: 'newsroom', extraCards: [{ key: 'bk-mira.png', name: 'Mira Lantern' }, { key: 'bk-bram.png', name: 'Bram Ferryman' }] } } });
         const { revision } = await api(page, 'GET', '/chatroom-styles/library');
         await api(page, 'DELETE', `/chatroom-styles/${style}`, { revision });
         await fs.rm(path.join(characters, 'bk-bram.png'));
         await openBuild(page, title, phone);
         await openTab(page, 'party', phone);
         await press(page, page.locator(`${BUILDER} [data-bk-bld-card='chatroom'] .bk-bld-open`), phone);
-        await expect(page.locator(BUILDER)).toContainText('This build\'s style was deleted, so it uses In-World until you pick another.');
-        await page.locator(BUILDER).getByText('This build\'s style was deleted').evaluate(node => node.scrollIntoView({ block: 'center' }));
         await settle(page);
         expect(await layoutProblems(page)).toEqual([]);
-        await screenshot(page, info, `after-${device}-builder-party-chatroom-missing`);
         await play(page, phone);
         await goToSetupStep(page, 'terms', phone);
-        await expect(terms(page)).toContainText('The Chatroom style this build used was deleted, so it uses In-World.');
+        await expect(terms(page)).toContainText('The Chatroom style you picked was deleted, so new posts use In-World until you pick another.');
         await expect(terms(page)).toContainText('Not in your library, so not in the Chatroom: Bram Ferryman.');
         await settle(page);
         expect(await layoutProblems(page)).toEqual([]);
@@ -149,12 +147,14 @@ for (const device of ['phone', 'desktop']) {
         expect([room.enabled, room.style, room.styleMissing, room.extraCards]).toEqual([true, 'in-world', true, ['bk-mira.png']]);
     });
 
-    test(`Simple Mode hides the Chatroom choices and keeps the build's own on ${device}`, async ({ app }) => {
+    test(`Simple Mode hides the Chatroom choices and keeps global settings on ${device}`, async ({ app }) => {
         test.setTimeout(300000);
         const { page } = await open(app, phone);
+        const settings = await api(page, 'GET', '/settings');
+        await api(page, 'PUT', '/settings', { revision: settings.revision, patch: { chatroomEnabled: true, chatroomStyle: 'reddit' } });
         const title = `Quiet Bells ${device}`;
         const file = build(title);
-        file.setup.chatroom = { enabled: true, style: 'reddit', extraCards: [] };
+        file.setup.chatroom = { enabled: false, style: 'newsroom', extraCards: [] };
         await importBuild(page, file);
         await page.evaluate(() => document.documentElement.classList.add('neconyan-simple-mode'));
         await openBuild(page, title, phone);
@@ -170,7 +170,7 @@ for (const device of ['phone', 'desktop']) {
         await expect(roomTab(page, phone)).toBeVisible();
     });
 
-    test(`an ordinary campaign has the Chatroom only when Setup's switch is on, on ${device}`, async ({ app }) => {
+    test(`turning Chatroom on in Setup saves globally for ordinary campaigns on ${device}`, async ({ app }) => {
         test.setTimeout(300000);
         const { page } = await open(app, phone);
         await beginCampaign(page, {
@@ -181,6 +181,7 @@ for (const device of ['phone', 'desktop']) {
                 await expect(page.locator('#bk-setup-chatroom')).not.toBeChecked();
                 await press(page, page.locator('#bk-setup-chatroom'), phone);
                 await expect(terms(page)).toContainText('Chatroom: on, In-World. One more model call a turn.');
+                await expect.poll(async () => (await api(page, 'GET', '/settings')).values.chatroomEnabled, { timeout: 15000 }).toBe(true);
             },
         });
         await expect(roomTab(page, phone)).toBeVisible();

@@ -1368,16 +1368,17 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const openingPending = Boolean(next.storyteller?.openingPending);
         const stateKey = [
             next.state.seq,
-            next.state.phase || '',
-            next.state.status || '',
+            next.state.phase,
+            next.state.status,
             openingPending ? 'opening' : 'ready',
             next.state.parked ? 'parked' : 'live',
             next.save?.used ? 'saved' : 'unsaved',
             next.save?.canSave ? 'cansave' : 'nosave',
             next.save?.canLoad ? 'canload' : 'noload',
-            next.state.castPriority || '',
+            next.state.castPriority,
             next.state.adventure?.writing,
             next.chatroom?.enabled,
+            next.frozen?.webSearch,
         ].join(':');
         const sameState = stateKey === renderedStateKey;
         view = next;
