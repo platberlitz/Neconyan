@@ -1024,7 +1024,7 @@ function noteOpeningDecision(root, id, job, { reason, seqBefore = null, seqAfter
 const INITIAL_PROGRESS_LABELS = Object.freeze({
     opening: 'Writing the opening scene',
     turn: 'Writing what happens',
-    reroll: 'Rewriting with the new roll',
+    reroll: 'Weighing your next moves',
     epilogue: 'Writing the ending',
 });
 
@@ -1663,7 +1663,7 @@ async function executeJob(job) {
     if (job.kind === 'chatroom' || job.kind === 'chatroom-reply') return chatroom.execute(job);
     const { root, campaignId: id } = job;
     if (job.abandoned || isCampaignFenced(root, id)) return;
-    const { narrator, reason, detail: narratorDetail } = await resolveNarrator(root);
+    const { narrator, reason, detail: narratorDetail } = await resolveNarrator(root, job.kind === 'reroll' ? 'turnChecks' : 'story');
     if (job.abandoned || isCampaignFenced(root, id)) return;
     const onStep = patch => {
         if (job.abandoned || isCampaignFenced(root, id)) return;
@@ -1813,9 +1813,9 @@ async function executeJob(job) {
                         if (!canCommitAfterMidTurnTableChanges(loaded, fresh)) return;
                         clearProgress(root, id);
                         const step = templateNotice(prepared.events);
-                        const notice = { step: step?.step || (job.kind === 'epilogue' ? 'ending' : 'turn'), reason: 'timeout' };
+                        const notice = { step: step?.step || (job.kind === 'epilogue' ? 'ending' : job.kind === 'reroll' ? 'choices' : 'turn'), reason: 'timeout' };
                         if (holdForRetry(root, id, fresh, world, game, notice)) return;
-                        noteStoryteller(root, id, notice);
+                        if (job.kind !== 'reroll') noteStoryteller(root, id, notice);
                         finishJob(root, id, fresh, world, withEndingNotice(prepared.events, notice), game.at);
                     });
                     return;
@@ -3713,8 +3713,10 @@ export async function skipNarration(accountRoot, id) {
             clearProgress(root, id);
             const game = gameFor(loaded, world);
             const events = jobEvents(state, game) ?? [];
-            const noticeStep = templateNotice(events)?.step || (state.status === 'ending' ? 'ending' : 'turn');
-            noteStoryteller(root, id, { step: noticeStep, reason: 'skipped' });
+            if (state.phase !== 'rerolling') {
+                const noticeStep = templateNotice(events)?.step || (state.status === 'ending' ? 'ending' : 'turn');
+                noteStoryteller(root, id, { step: noticeStep, reason: 'skipped' });
+            }
             finishJob(root, id, loaded, world, events, game.at);
             if (!fs.existsSync(campaignDir(root, id))) {
                 return { status: 200, body: { sealed: true, id, storyteller: { notice: null, openingPending: false, progress: null } } };
@@ -3760,7 +3762,7 @@ async function stopGenerationWork(accountRoot, ticket) {
             publish(root, id, { type: 'state', view: viewOf(root, id, loaded, world) });
             return stopped;
         }
-        if (state.status === 'active' && needsJob(state) && !state.current?.battleClose) {
+        if (state.status === 'active' && needsJob(state) && state.phase !== 'rerolling' && !state.current?.battleClose) {
             const job = runner.liveFor(streamKey(root, id));
             setGenerationOutcome(job, stopped);
             if (job) runner.abort(job.key, 'stopped');
