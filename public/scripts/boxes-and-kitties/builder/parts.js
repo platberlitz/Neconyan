@@ -11,12 +11,12 @@ import { changeForm, suggestionBox } from './revise.js';
 import { CHIP_TEXT, isEmptyValue } from './state.js';
 
 const OWN = 'open-table';
-const opts = (...pairs) => pairs.map(([id, label]) => ({ id, label }));
+export const pairs = (...list) => list.map(([id, label]) => ({ id, label }));
 const UNSET = { id: '', label: 'Not chosen yet' };
-const MOODS = opts(['mild', 'Mild'], ['dark', 'Dark'], ['grim', 'Grim']);
-const ATTITUDES = opts(['hostile', 'Hostile'], ['wary', 'Wary'], ['neutral', 'Neutral'], ['friendly', 'Friendly'], ['devoted', 'Devoted']);
-const KINDS = opts(['faction', 'Faction'], ['history', 'History'], ['custom', 'Custom'], ['other', 'Other']);
-const OWNERS = opts(['player', 'Your character'], ['ally', 'Starting ally']);
+const MOODS = pairs(['mild', 'Mild'], ['dark', 'Dark'], ['grim', 'Grim']);
+const ATTITUDES = pairs(['hostile', 'Hostile'], ['wary', 'Wary'], ['neutral', 'Neutral'], ['friendly', 'Friendly'], ['devoted', 'Devoted']);
+const KINDS = pairs(['faction', 'Faction'], ['history', 'History'], ['custom', 'Custom'], ['other', 'Other']);
+const OWNERS = pairs(['player', 'Your character'], ['ally', 'Starting ally']);
 // An invited character keeps the keepsake their card names: by card key, or by name from an imported file.
 const owners = ctx => [...OWNERS, ...[...new Set((ctx.state.value('keepsakes') ?? []).map(item => item?.owner))]
     .filter(id => id && !OWNERS.some(option => option.id === id))
@@ -76,35 +76,39 @@ export function group(label, nodes, extra = null) {
     ]);
 }
 
-/** Rows of one shape, with Remove on each and Add at the end. */
-function listEditor(state, { part, label, add, max, blank, fields }) {
-    const io = partIo(state, part);
-    const host = h('div', { class: 'bk-bld-list', dataset: { bkBldList: part } });
+/** Rows of one shape. `change` hands over the list itself; `fixed` rows cannot come or go. */
+export function rows({ label, add, max, min = 0, list, change, blank, body, fixed = false, title = () => '', dataset = {} }) {
+    const host = h('div', { class: 'bk-bld-list', dataset });
     function draw(focus = -1) {
-        const items = Array.isArray(io.read()) ? io.read() : [];
-        const rows = items.map((_, row) => group(`${label} ${row + 1}`, fields.map(spec => field(state, spec, row)), button('Remove', {
+        const items = list();
+        const nodes = items.map((item, at) => group(title(item, at) || `${label} ${at + 1}`, body(item, at, draw), fixed || items.length <= min ? null : button('Remove', {
             iconName: 'fa-trash-can',
             className: 'bk-bld-remove',
-            'aria-label': ['Remove', label.toLowerCase(), row + 1].join(' '),
+            'aria-label': ['Remove', label.toLowerCase(), at + 1].join(' '),
             onclick: () => {
-                io.change(list => list.splice(row, 1));
-                draw(Math.min(row, items.length - 2));
+                change(all => all.splice(at, 1));
+                draw(Math.min(at, items.length - 2));
             },
         })));
-        const more = button(add, {
+        const more = fixed || !add ? null : button(add, {
             iconName: 'fa-plus',
             className: 'bk-bld-add',
             disabled: items.length >= max,
             onclick: () => {
-                io.change(list => list.push(blank()));
+                change(all => all.push(blank(all)));
                 draw(items.length);
             },
         });
-        host.replaceChildren(...rows, h('div', { class: 'bk-bld-list-foot' }, [more, h('span', { class: 'bk-quiet bk-bld-count', text: `${items.length} of ${max}` })]));
-        if (focus >= 0) (rows[focus]?.querySelector('input, textarea, select') ?? more).focus();
+        host.replaceChildren(...nodes, ...(more ? [h('div', { class: 'bk-bld-list-foot' }, [more, h('span', { class: 'bk-quiet bk-bld-count', text: `${items.length} of ${max}` })])] : []));
+        if (focus >= 0) (nodes[focus]?.querySelector('input, textarea, select') ?? more)?.focus();
     }
     draw();
     return host;
+}
+
+function listEditor(state, { part, fields, ...spec }) {
+    const { read, change } = partIo(state, part);
+    return rows({ ...spec, change, dataset: { bkBldList: part }, list: () => (Array.isArray(read()) ? read() : []), body: (_, row) => fields.map(one => field(state, one, row)) });
 }
 
 function fixed(state, n, label, fields) {
@@ -260,12 +264,12 @@ function sheetCard({ state, api }) {
 }
 
 // Party: levelling (9.8); a short campaign starts at level 1 or 2.
-const PACES = opts(['slow', 'Slow'], ['standard', 'Standard'], ['fast', 'Fast']);
+const PACES = pairs(['slow', 'Slow'], ['standard', 'Standard'], ['fast', 'Fast']);
 function levelCard({ state }) {
     const lv = () => ({ enabled: true, startLevel: 1, pace: 'standard', ...state.setup().levels });
     const set = patch => state.editSetup({ levels: { ...lv(), ...patch } });
     const pick = (key, label, options) => selectField({ name: `setup.levels.${key}`, label, value: String(lv()[key]), options, onChange: v => set({ [key]: key === 'pace' ? v : Number(v) }) }).element;
-    const starts = () => opts(['1', '1'], ['2', '2'], ['3', '3']).slice(0, (state.setup().length || state.value('premise')?.length) === 'short' ? 2 : 3);
+    const starts = () => pairs(['1', '1'], ['2', '2'], ['3', '3']).slice(0, (state.setup().length || state.value('premise')?.length) === 'short' ? 2 : 3);
     return {
         id: 'levels', label: 'Levelling', parts: [],
         sum: () => (lv().enabled ? `Level ${lv().startLevel}, ${PACES.find(p => p.id === lv().pace)?.label}` : 'Off'),

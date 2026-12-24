@@ -1,9 +1,9 @@
-// What the editors of a kamige share: its parts with every field in place, its settings, rows
-// that can grow, shutters over spoilers, and lists to pick from, so that nobody types an id.
+// What the editors of a kamige share: its parts with every field in place, its settings,
+// shutters over spoilers, and lists to pick from, so that nobody types an id.
 
-import { button, h } from '../ui.js';
+import { h } from '../ui.js';
 import { selectField } from './fields.js';
-import { group, note } from './parts.js';
+import { note, pairs, rows } from './parts.js';
 
 const BLANK = {
     scenes: { scenes: [], flags: [] },
@@ -17,7 +17,6 @@ const BLANK = {
 const METERS = [{ id: 'heart', name: 'Heart', icon: 'heart', role: 'closeness' }, { id: 'trust', name: 'Trust', icon: 'shield', role: 'safety' }];
 const copy = value => JSON.parse(JSON.stringify(value ?? null));
 
-export const pairs = (...list) => list.map(([id, label]) => ({ id, label }));
 export const SKILLS = pairs(['notice', 'Notice'], ['lore', 'Lore'], ['tinker', 'Tinker'], ['survival', 'Survival'], ['persuade', 'Persuade'], ['intimidate', 'Intimidate'],
     ['deceive', 'Deceive'], ['stealth', 'Stealth'], ['athletics', 'Athletics'], ['melee', 'Melee'], ['ranged', 'Ranged'], ['defence', 'Defence']);
 export const STAGES = pairs(['noticed', 'Noticed'], ['acquaintance', 'Acquaintance'], ['familiar', 'Familiar'], ['friendly', 'Friendly'], ['close', 'Close'],
@@ -85,36 +84,6 @@ export function choice(name, label, value, options, onChange, { none = 'Not chos
     // Names can go; the words of the id are still easier to read than its code.
     if (value && !list.some(option => option.id === value)) list.push({ id: value, label: /[a-z]/.test(value) ? value.split('|').at(-1).replace(/-/g, ' ') : value });
     return selectField({ name, label, value: value ?? '', options: list, hint, onChange }).element;
-}
-
-/** Rows of one shape. `change` hands over the list itself; `fixed` rows cannot come or go. */
-export function rows({ label, add, max, min = 0, list, change, blank, body, fixed = false, title = () => '' }) {
-    const host = h('div', { class: 'bk-bld-list' });
-    function draw(focus = -1) {
-        const items = list();
-        const nodes = items.map((item, at) => group(title(item, at) || `${label} ${at + 1}`, body(item, at, draw), fixed || items.length <= min ? null : button('Remove', {
-            iconName: 'fa-trash-can',
-            className: 'bk-bld-remove',
-            'aria-label': ['Remove', label.toLowerCase(), at + 1].join(' '),
-            onclick: () => {
-                change(all => all.splice(at, 1));
-                draw(Math.min(at, items.length - 2));
-            },
-        })));
-        const more = fixed || !add ? null : button(add, {
-            iconName: 'fa-plus',
-            className: 'bk-bld-add',
-            disabled: items.length >= max,
-            onclick: () => {
-                change(all => all.push(blank(all)));
-                draw(items.length);
-            },
-        });
-        host.replaceChildren(...nodes, ...(more ? [h('div', { class: 'bk-bld-list-foot' }, [more, h('span', { class: 'bk-quiet bk-bld-count', text: `${items.length} of ${max}` })])] : []));
-        if (focus >= 0) (nodes[focus]?.querySelector('input, textarea, select') ?? more)?.focus();
-    }
-    draw();
-    return host;
 }
 
 /** A drawer that builds its fields when it is first opened. */

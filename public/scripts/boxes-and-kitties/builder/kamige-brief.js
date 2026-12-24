@@ -3,8 +3,8 @@
 
 import { h, sectionTitle } from '../ui.js';
 import { checkField, textField } from './fields.js';
-import { choice, drawer, fresh, pairs, people, read, rows, setBrief, settings } from './kamige-form.js';
-import { note } from './parts.js';
+import { choice, drawer, fresh, people, read, setBrief, settings } from './kamige-form.js';
+import { note, pairs, rows } from './parts.js';
 
 const FOCUS = pairs(['mystery', 'Mystery'], ['romance', 'Romance'], ['both', 'Mystery and romance']);
 const SCRIPT = pairs(['live', 'Written as you play'], ['ahead', 'Written ahead']);

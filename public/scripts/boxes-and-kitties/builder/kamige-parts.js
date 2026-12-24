@@ -5,9 +5,9 @@ import { button, h, sectionTitle } from '../ui.js';
 import { buildPath } from './api-builder.js';
 import { checkField, linesField, textField } from './fields.js';
 import {
-    SKILLS, STAGES, choice, drawer, edit, effectRows, factsOf, fresh, itemsOf, nameOf, pairs, people, places, read, resultFields, rows, scenesOf, settings, shutter,
+    SKILLS, STAGES, choice, drawer, edit, effectRows, factsOf, fresh, itemsOf, nameOf, people, places, read, resultFields, scenesOf, settings, shutter,
 } from './kamige-form.js';
-import { note, renderTab as renderCards } from './parts.js';
+import { note, pairs, renderTab as renderCards, rows } from './parts.js';
 
 const KINDS = { 'free-time': 'Free time', 'route-lock': 'The route choice', testimony: 'A hearing', finale: 'The finale' };
 const TAGS = pairs(...['honest', 'teasing', 'protective', 'blunt', 'playful', 'gentle', 'patient', 'bold', 'practical', 'curious', 'flattering', 'generous', 'humble', 'loyal',

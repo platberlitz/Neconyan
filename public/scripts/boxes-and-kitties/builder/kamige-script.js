@@ -3,8 +3,8 @@
 
 import { h, sectionTitle } from '../ui.js';
 import { textField } from './fields.js';
-import { choice, edit, nameOf, pairs, read, rows, scenesOf } from './kamige-form.js';
-import { note } from './parts.js';
+import { choice, edit, nameOf, read, scenesOf } from './kamige-form.js';
+import { note, pairs, rows } from './parts.js';
 
 const FACES = pairs(['neutral', 'Neutral'], ['pleased', 'Pleased'], ['laughing', 'Laughing'], ['proud', 'Proud'], ['smug', 'Smug'], ['thinking', 'Thinking'], ['flustered', 'Flustered'],
     ['worried', 'Worried'], ['shocked', 'Shocked'], ['grim', 'Grim'], ['wince', 'Wincing'], ['mourning', 'Mourning']);
