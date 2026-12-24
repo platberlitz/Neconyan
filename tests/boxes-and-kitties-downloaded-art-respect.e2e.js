@@ -252,4 +252,101 @@ for (const device of ['phone', 'desktop']) {
             app.provider.mode.reply = null;
         }
     });
+
+    test(`Asset Studio switches a running campaign from automatic drawing to downloaded art the story model picks on ${device}`, async ({ app }, info) => {
+        test.setTimeout(180000);
+        const phone = device === 'phone';
+        painter.requests.length = 0;
+        installTestPacks(app.dataRoot);
+        const story = openingReplyWithCoveredSpeakers();
+        const pickPrompts = [];
+        app.provider.mode.reply = body => {
+            const prompt = (body.messages || []).map(message => (typeof message.content === 'string' ? message.content : JSON.stringify(message.content))).join('\n');
+            if (!/Choose the downloaded picture/.test(prompt)) return story(body);
+            pickPrompts.push(prompt);
+            const picks = {};
+            for (const [, key, kind] of prompt.matchAll(/- ((?:location|ally|foe):[^ ]+|scene) \[(scene|ally|foe)\]/g)) {
+                picks[key] = kind === 'scene' ? 'bg-ch-cellar' : null;
+            }
+            return {
+                id: 'chatcmpl-art-pick',
+                object: 'chat.completion',
+                choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify({ picks }) }, finish_reason: 'stop' }],
+            };
+        };
+
+        try {
+            const { page } = await openAccount(app, {
+                phone,
+                activeConnection: true,
+                configureSettings: saved => {
+                    saved.active_generation = { api: 'openai', source: 'custom', model: 'mewmory-writer' };
+                    saved.oai_settings = { ...(saved.oai_settings || {}), openai_max_tokens: 300, openai_max_context: 256000 };
+                },
+            });
+            writeQigConfig(app.dataRoot, painter.url);
+
+            await openMode(page);
+            await beginCampaign(page, {
+                phone,
+                name: 'Pip Harbor',
+                tier: 'alley-cat',
+                length: 'short',
+                beforeBegin: async () => {
+                    await goToSetupStep(page, 'story', phone);
+                    const usePacks = page.locator('#bk-setup-use-art-packs');
+                    if (await usePacks.isChecked()) await press(page, usePacks, phone);
+                    await expect(usePacks).not.toBeChecked();
+                    const autoArt = page.locator('#bk-setup-auto-art');
+                    if (!(await autoArt.isChecked())) await press(page, autoArt, phone);
+                    await expect(autoArt).toBeChecked();
+                },
+            });
+            const id = await page.evaluate(async () => (await (await fetch('/api/boxes-and-kitties/overview')).json()).active[0].id);
+            const campaignView = () => page.evaluate(async key => (await fetch(`/api/boxes-and-kitties/campaigns/${encodeURIComponent(key)}`)).json(), id);
+
+            // The campaign starts on its own drawings, and no picture is asked of the story model.
+            await expect.poll(async () => (await campaignView()).art.sceneBgSource, { timeout: 30000 }).toBe('qig');
+            expect(pickPrompts).toEqual([]);
+
+            await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
+            await press(page, page.locator(`${ROOT} .bk-menu-persona-sprite`), phone);
+            const studio = page.locator(`${ROOT} .bk-asset-studio`);
+            await expect(studio).toBeVisible({ timeout: 15000 });
+            await press(page, studio.locator('.bk-ws-tabs').getByRole('tab', { name: 'Backgrounds' }), phone);
+            await press(page, studio.locator('.bk-as-tab[data-bk-source="qig"]'), phone);
+            const switchButton = studio.locator('.bk-as-use-downloaded');
+            await switchButton.scrollIntoViewIfNeeded();
+            await expect(switchButton).toHaveText('Switch to downloaded art');
+            await settleCssTransitions(page);
+            expect(await layoutProblems(page)).toEqual([]);
+            await screenshot(page, info, `bk-downloaded-switch-${device}`);
+
+            await press(page, switchButton, phone);
+            await expect(switchButton).toHaveCount(0);
+            await expect.poll(async () => (await campaignView()).art.sceneBg, { timeout: 20000 }).toContain('bg-ch-cellar');
+            const table = (await campaignView()).state.table;
+            expect(table.useArtPacks).toBe(true);
+            expect(table.autoArt).toMatchObject({ backgrounds: false, sprites: false });
+            expect(pickPrompts.length).toBeGreaterThan(0);
+            await expect(studio.getByText('The story model chooses scenes and characters from your downloaded art.')).toBeVisible();
+            await settleCssTransitions(page);
+            expect(await layoutProblems(page)).toEqual([]);
+            await screenshot(page, info, `bk-downloaded-switched-${device}`);
+
+            // The open table receives the pick without a reload.
+            await press(page, studio.locator('.bk-back'), phone);
+            await expect.poll(() => page.locator(`${ROOT} .bk-stage`).evaluate(el => el.outerHTML), { timeout: 15000 }).toContain('bg-ch-cellar');
+            const pendingJobs = () => page.evaluate(async key => {
+                const res = await (await fetch(`/api/boxes-and-kitties/campaigns/${encodeURIComponent(key)}/assets/jobs`)).json();
+                return (res.jobs || []).filter(job => ['queued', 'running', 'saving'].includes(job.status)).map(job => `${job.slot} ${job.status} auto:${job.auto}`);
+            }, id);
+            await expect.poll(pendingJobs, { timeout: 10000 }).toEqual([]);
+            await expect(page.locator(`${ROOT} [data-bk-art-progress]`)).toBeHidden();
+            await settleCssTransitions(page);
+            await screenshot(page, info, `bk-downloaded-stage-${device}`);
+        } finally {
+            app.provider.mode.reply = null;
+        }
+    });
 }

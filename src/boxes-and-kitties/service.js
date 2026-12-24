@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { GENRES, genreFor } from './content/genres.js';
-import { genreSummaries, hasGenre, isCustomWorld, lookKeyFor } from './genres.js';
+import { genreSummaries, hasGenre, isCustomWorld, lookKeyFor, ownLook } from './genres.js';
 import { OPEN_TABLE_ID } from './rules/open-table.js';
 import { emptyCampaignRegister } from './rules/register.js';
 import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack, resolveWardrobeGenre } from './content/gm-packs.js';
@@ -322,6 +322,9 @@ import pcCardModule from './modules/pc-card.js';
 import pcSuggestModule from './modules/pc-suggest.js';
 import setupFieldModule from './modules/setup-field.js';
 import storySummaryModule, { parseStorySummary } from './modules/story-summary.js';
+import artPickModule from './modules/art-pick.js';
+import { contextBudgetFor } from './prompts/compiler.js';
+import { ART_PICK_BATCH, artPickCatalogue, installedPacksKey, readArtPicks, saveArtPicks, undecidedArtTargets } from './art/art-picks.js';
 import { MAX_NOTES, PERSONA_CAPS, listPersonas, notePortrait, personaDetail, snapshotPersona } from './personas.js';
 import {
     MAX_NOTE_PRESETS,
@@ -487,7 +490,106 @@ function scheduleAutoArtCheck(root, id) {
             campaignId: id,
         }).catch(() => { /* Auto art is best-effort and never blocks play. */ });
         void queueMomentArt(root, id, directories, dataRoot).catch(() => { /* Moments are best-effort too. */ });
+        void pickDownloadedArt(root, id);
     });
+}
+
+// One round of picture picking per campaign at a time; a turn that lands
+// meanwhile asks for one more round afterwards.
+const artPickWork = new Map();
+const artPickRetryAt = new Map();
+const ART_PICK_RETRY_TURNS = 3;
+
+function pickDownloadedArt(root, id, { retry = false } = {}) {
+    const key = campaignJobKey(root, id);
+    if (retry) artPickRetryAt.delete(key);
+    const running = artPickWork.get(key);
+    if (running) {
+        running.again = true;
+        return running.promise;
+    }
+    const work = { again: false, promise: null };
+    artPickWork.set(key, work);
+    work.promise = (async () => {
+        try {
+            do {
+                work.again = false;
+                while (await pickArtBatch(root, id, key)) { /* A long guest list takes several requests. */ }
+            } while (work.again && !isCampaignFenced(root, id));
+        } catch {
+            // Best-effort: keyword matching keeps choosing meanwhile.
+        } finally {
+            artPickWork.delete(key);
+        }
+    })();
+    return work.promise;
+}
+
+/** Asks the story model about the next undecided pictures. True when there may be more to ask. */
+async function pickArtBatch(root, id, key) {
+    if (isCampaignFenced(root, id)) return false;
+    const undecided = () => {
+        const loaded = loadCampaign(root, id);
+        if (loaded.state?.status !== 'active') return null;
+        const installedChapters = installedChaptersSet(resolveArtDataRoot(root));
+        const targets = installedChapters.size === 0 ? [] : undecidedArtTargets({
+            campaign: loaded.campaign,
+            state: loaded.state,
+            world: readWorld(loaded.dir),
+            installedChapters,
+            assetsManifest: readAssetManifest(loaded.dir),
+            picks: readArtPicks(loaded.dir),
+        });
+        return { loaded, installedChapters, targets };
+    };
+    const now = undecided();
+    if (!now?.targets.length) return false;
+    const turns = now.loaded.state.turns?.length ?? 0;
+    if (turns < (artPickRetryAt.get(key) ?? 0)) return false;
+
+    const { narrator } = await resolveNarrator(root, 'turnChecks');
+    if (!narrator) return false;
+    const frozen = now.loaded.campaign?.frozen ?? {};
+    const genres = [frozen.genre, frozen.secondaryGenre].filter(Boolean);
+    const targets = now.targets.slice(0, ART_PICK_BATCH);
+    const limits = narrator.limits ?? null;
+    const budget = contextBudgetFor(limits);
+    const catalogue = artPickCatalogue({ targets, installedChapters: now.installedChapters, genres, inputBudget: budget });
+    const controller = new AbortController();
+    const unregister = runner.registerAbortable(key, controller);
+    let picks = null;
+    try {
+        const step = await runBkModelStep(
+            await directStepContext(root, narrator, { signal: controller.signal, checkFence: () => isCampaignFenced(root, id) }),
+            {
+                module: artPickModule,
+                ctx: { targets, catalogue, genre: genres.join(', '), limits, budget },
+                binding: narrator.binding ?? null,
+                generate: narrator.generate ?? null,
+                namespace: `bk-art-pick:${id}:${newId()}`,
+            },
+        );
+        if (step.source !== 'fallback') picks = step.value;
+    } catch {
+        picks = null;
+    } finally {
+        unregister();
+    }
+    if (controller.signal.aborted || isCampaignFenced(root, id)) return false;
+    if (!picks) {
+        artPickRetryAt.set(key, turns + ART_PICK_RETRY_TURNS);
+        return false;
+    }
+    artPickRetryAt.delete(key);
+    const packs = installedPacksKey(now.installedChapters);
+    const saved = await withLock(campaignLockKey(root, id), () => {
+        if (isCampaignFenced(root, id)) return false;
+        const { dir } = loadCampaign(root, id);
+        saveArtPicks(dir, Object.fromEntries(targets.map(target => [target.key, { id: picks[target.key], who: target.who, packs }])));
+        return true;
+    });
+    if (saved) publishFresh(root, id);
+    return saved && now.targets.length > targets.length;
 }
 
 function latestMoment(loaded, world, cast = null) {
@@ -777,7 +879,8 @@ function viewOf(root, id, stored, world = readWorld(stored.dir)) {
     const useArtPacks = loaded.state?.table?.useArtPacks !== false;
     const cast = readCampaignCast(loaded.dir);
     const assetsManifest = loaded.dir ? readAssetManifest(loaded.dir) : null;
-    const art = campaignArt(loaded.campaign, loaded.state, { dataRoot, useArtPacks, world, assetsManifest });
+    const artPicks = loaded.dir ? readArtPicks(loaded.dir) : null;
+    const art = campaignArt(loaded.campaign, loaded.state, { dataRoot, useArtPacks, world, assetsManifest, artPicks });
     const campaignForView = { ...loaded.campaign, art };
     const gmAppearance = art?.gmAppearance ?? null;
     const baseGmSprites = gmAppearance?.normalSprites
@@ -4229,11 +4332,15 @@ export async function setTable(accountRoot, id, body) {
         });
     }
     if (Object.prototype.hasOwnProperty.call(body ?? {}, 'useArtPacks') && view?.state?.table?.useArtPacks !== false) {
-        artQueue.cancelCoveredAutoJobs(root, id, { dataRoot: resolveArtDataRoot(root) });
+        // Sent with autoArt, this is the switch from automatic drawing to downloaded art.
+        artQueue.cancelCoveredAutoJobs(root, id, { dataRoot: resolveArtDataRoot(root), stopTurnedOff: Boolean(body?.autoArt) });
     }
     const autoArt = view?.state?.table?.autoArt;
     if (body?.autoArt && (autoArt?.backgrounds || autoArt?.sprites)) {
         scheduleAutoArtCheck(root, id);
+    }
+    if (body?.autoArt || Object.prototype.hasOwnProperty.call(body ?? {}, 'useArtPacks')) {
+        void pickDownloadedArt(root, id, { retry: true });
     }
     return { status: 200, body: { seq: view.state.seq, state: view.state, campaign: view } };
 }
@@ -7325,7 +7432,8 @@ export async function listCampaignArtAssets(accountRoot, id) {
         const useArtPacks = loaded.state?.table?.useArtPacks !== false;
         const world = readWorld(loaded.dir);
         const assetsManifest = loaded.dir ? readAssetManifest(loaded.dir) : null;
-        const baseArt = campaignArt(loaded.campaign, loaded.state, { dataRoot, useArtPacks, world, assetsManifest });
+        const artPicks = loaded.dir ? readArtPicks(loaded.dir) : null;
+        const baseArt = campaignArt(loaded.campaign, loaded.state, { dataRoot, useArtPacks, world, assetsManifest, artPicks });
         const gm = loaded.campaign?.frozen?.gm;
         const gmAppearance = baseArt?.gmAppearance ?? null;
         const genreKey = lookKeyFor(loaded.campaign?.frozen, loaded.state?.table);
@@ -7348,6 +7456,9 @@ export async function listCampaignArtAssets(accountRoot, id) {
             ownLook: loaded.state?.table?.ownLook === true,
             actorSprites: baseArt?.actorSprites ?? {},
             useArtPacks,
+            // An own look never borrows pictures from the packs.
+            borrowsPacks: !ownLook(loaded.campaign?.frozen, loaded.state?.table),
+            hasGenrePacks: [...installedChaptersSet(dataRoot)].some(chapter => chapter.startsWith('genre-')),
         };
     }
     const qig = await getQigArtStatus(accountRoot);
@@ -8157,7 +8268,8 @@ export const testing = Object.freeze({
     },
     async idle() {
         while (talkReplyWork.size || puzzleDrafts.size) await Promise.allSettled([...talkReplyWork, ...puzzleDrafts.values()]);
-        return runner.idle();
+        await runner.idle();
+        while (artPickWork.size) await Promise.allSettled([...artPickWork.values()].map(work => work.promise));
     },
     // Waits for the Written replies still being drafted, and nothing else.
     async replies() {

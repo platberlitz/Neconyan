@@ -67,6 +67,7 @@ export const LAYER_TABLE = Object.freeze({
     'sheet-draft': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
     // An earned perk's name (plan 9.5): a small call that reads only what its task carries.
     'perk-name': { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
+    'art-pick': { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
     'battle-narration': { rules: 'full', truth: 'battle', world: 'digest+scene', player: 'full', evidence: null, voice: true, prose: true, bans: true, spoken: true, story: 'battle', guests: true },
     'free-action-adjudicate': { rules: 'struct', truth: 'sheet+scene', world: 'digest+scene', player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
     // Campaign Builder steps (plan 3.10): the persona and invited cards whole, lore as evidence.

@@ -1650,8 +1650,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         const noteText = isSealed
             ? 'This campaign is sealed in the archive. Downloaded art can no longer be changed.'
             : (isCampaign
-                ? 'Applies to this campaign. Matches installed art packs to scenes and cast automatically; explicit Asset Studio choices stay intact.'
-                : 'Default for new campaigns (on by default). Matches installed art packs to scenes and cast automatically.');
+                ? 'Applies to this campaign. While automatic drawing is off, the story model chooses scenes and characters from your installed art packs; explicit Asset Studio choices stay intact.'
+                : 'Default for new campaigns (on by default). While automatic drawing is off, the story model chooses scenes and characters from your installed art packs.');
         artPacksHost.replaceChildren(
             h('div', { class: 'bk-studio-field bk-studio-art-packs' }, [
                 h('label', { class: 'bk-accept', for: 'bk-studio-use-art-packs' }, [

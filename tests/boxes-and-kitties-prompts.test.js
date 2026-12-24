@@ -129,6 +129,7 @@ describe('compilePrompt layers', () => {
             build: ['L0', 'L5d', 'L5l', 'L3b', 'L4', 'L1', 'L6'],
             'build-prose': ['L0', 'L5a', 'L5d', 'L5l', 'L3b', 'L4', 'L1', 'L6'],
             'build-ask': ['L0', 'L5l', 'L1', 'L6'],
+            'art-pick': ['L0', 'L1', 'L6'],
         };
         expect(Object.keys(LAYER_TABLE).sort()).toEqual(Object.keys(expected).sort());
         for (const [moduleId, ids] of Object.entries(expected)) {

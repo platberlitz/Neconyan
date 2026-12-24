@@ -1,0 +1,1 @@
+In Boxes & Kitties, your story model now chooses which downloaded art suits each place and person while automatic drawing is off, and **Switch to downloaded art** in the Workshop changes over in the middle of a campaign.
