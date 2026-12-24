@@ -68,6 +68,7 @@ function putSlot(root, familyId, slot, { campaign, state, dir, world = readWorld
         digest,
         turn: state.turn,
         chapter: state.act,
+        runId: campaign.id,
         sceneId: state.kamige.scene?.id ?? null,
         sceneTitle: world.sealed.kamige.chart.scenes.find(scene => scene.id === state.kamige.scene?.id)?.title ?? null,
         place: state.scene?.location ?? null,
@@ -132,7 +133,7 @@ export function keepAutomaticSave(root, loaded, { at } = {}) {
     if (!slot) return null;
     const familyId = familyIdOf(loaded.campaign);
     const known = readSlots(root, familyId)[slot];
-    if (known?.sceneId === loaded.state.kamige.scene.id && known.turn === loaded.state.turn) return null;
+    if (known?.runId === loaded.campaign.id && known.sceneId === loaded.state.kamige.scene.id && known.turn === loaded.state.turn) return null;
     // Nothing under the family lock ever waits, so this cannot run in the middle of a load.
     putSlot(root, familyId, slot, loaded, at);
     sweepSlots(root, familyId);

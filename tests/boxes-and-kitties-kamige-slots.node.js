@@ -11,7 +11,7 @@ import { archiveRoot, kamigeHeldDir, kamigeLoadDir, kamigeSlotsDir, readRecordPa
 import { readReading } from '../src/boxes-and-kitties/store/reading.js';
 import { recoverAccount } from '../src/boxes-and-kitties/store/recover.js';
 import { readRegister } from '../src/boxes-and-kitties/store/register.js';
-import { MANUAL_SLOTS, deleteSlot, keepAutomaticSave, loadFromSlot, publicSlots, saveToSlot } from '../src/boxes-and-kitties/store/save-slots.js';
+import { MANUAL_SLOTS, deleteSlot, keepAutomaticSave, loadFromSlot, publicSlots, saveToSlot, slotDirOf } from '../src/boxes-and-kitties/store/save-slots.js';
 import { sealCampaign } from '../src/boxes-and-kitties/store/seal.js';
 import { playKamige, press } from './boxes-and-kitties-kamige-fixture.js';
 import { player } from './boxes-and-kitties-kamige-reader.js';
@@ -166,6 +166,50 @@ describe('Saving and loading a kamige', () => {
         keepAutomaticSave(account.root, run, { at: AT });
         assert.deepEqual(slotOf(account, run.id, 'finale'), at, 'only just before it');
     });
+
+    for (const [slot, there] of [
+        ['chapter', state => state.act === 2],
+        ['lock', state => state.kamige.scene.kind === 'route-lock'],
+        ['finale', state => state.kamige.scene.kind === 'finale'],
+    ]) {
+        it(`saves the ${slot} of the story being told, after a load and another answer`, async t => {
+            const account = makeAccount(t);
+            const run = beginStored(account, 'kneading-you');
+            const answers = state => (state.phase === 'awaiting-choice' ? state.choices.offered : []).filter(card => card.decision);
+            const keep = (from, at = AT) => keepAutomaticSave(account.root, from, { at });
+            const held = () => JSON.parse(fs.readFileSync(path.join(slotDirOf(account.root, run.id, slot), 'state.json'), 'utf8')).kamige;
+            const index = path.join(kamigeSlotsDir(account.root, run.id), 'index.json');
+            const told = ({ chose, story, bonds }) => structuredClone({ chose, story, bonds });
+            let given = null;
+            while (!there(run.state)) {
+                if (answers(run.state).length > 1) {
+                    await save(account, run, '1', { replace: true });
+                    given = structuredClone(run.state.kamige.chose);
+                }
+                read(run, { steps: 1 });
+            }
+            assert.equal(keep(run), slot);
+            const [first, turn] = [told(held()), run.state.turn];
+
+            const back = openRun(account, (await load(account, run.id, '1')).id);
+            assert.deepEqual(back.state.kamige.chose, given);
+            const [, option] = Object.entries(first.chose).find(([decision]) => !(decision in given));
+            press(back, answers(back.state).find(card => card.decision.option !== option));
+            read(back, { until: there });
+            assert.equal(back.state.turn, turn, 'the same place at the same turn');
+            assert.equal(keep(back), slot);
+            assert.deepEqual(told(held()), told(back.state.kamige));
+            assert.notDeepEqual(told(held()), first, 'it is another story');
+
+            const saved = fs.readFileSync(index, 'utf8');
+            assert.equal(keep(back, '2027-01-01T00:00:00.000Z'), null, 'nothing new without moving on');
+            assert.equal(fs.readFileSync(index, 'utf8'), saved);
+            const older = JSON.parse(saved);
+            delete older.slots[slot].runId;
+            fs.writeFileSync(index, JSON.stringify(older));
+            assert.equal(keep(back), slot, 'an older save does not say which run it is from');
+        });
+    }
 
     for (const point of ['after-copy', 'after-intent', 'after-before', 'after-reading', 'before-rename', 'after-rename', 'after-held', 'before-remove', 'after-family']) {
         for (const slot of ['1', 'before']) {
