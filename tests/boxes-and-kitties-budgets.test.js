@@ -149,7 +149,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,683 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,684 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -270,7 +270,9 @@ describe('Boxes & Kitties budgets', () => {
         // views/kamige-album.js, its entrances in the Hall and on the ending page, and the Journal's list.
         // Raised 1682 -> 1683 KiB (1,722,973 B measured) for a line to every telling that found the same ending, an Album that cannot
         // be read keeping to its own kamige (views/kamige-album.js), and the full Hall's question in a kamige.
-        expect(total).toBeLessThanOrEqual(1683 * KIB);
+        // Raised 1683 -> 1684 KiB (1,724,150 B measured) for rebuilding a damaged Album from the finished games (views/kamige-album.js)
+        // and the full Hall's note in a kamige.
+        expect(total).toBeLessThanOrEqual(1684 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
