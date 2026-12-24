@@ -3,18 +3,13 @@ import path from 'node:path';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { deleteAuthoringFileLocked, readAuthoringFileLocked, writeAuthoringFileLocked } from '../authoring-store.js';
 import { StoryStudioError } from './errors.js';
+import { isOwnLorebook } from './manuscripts.js';
 import { roleplayAccountBase, roleplayAccountStamp, withRoleplayAccount } from '../roleplay-store.js';
 
 /** Runs lorebook work under the account's file lock, or plainly in an account that has none yet. */
 export function withLorebooks(directories, work) {
     const base = roleplayAccountBase(directories);
     return base ? withRoleplayAccount(base, roleplayAccountStamp(base), work) : work(null);
-}
-
-/** The app names a story's own lorebook after the story. Any other name was linked by hand or belongs to another story. */
-function isOwnLorebook(name, storyId) {
-    const own = `Chat Book ${storyId}`;
-    return name === own || (name.startsWith(own) && /^ (?:\d+|\(\d+\))$/.test(name.slice(own.length)));
 }
 
 const isPlainObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -54,7 +49,7 @@ export function writeStoryLorebook(directories, metadata, { to, lorebook, lease 
  */
 export function copyStoryLorebook(directories, metadata, { from, to, lease = null }) {
     const name = metadata?.world_info;
-    if (typeof name !== 'string' || !isOwnLorebook(name, from)) return null;
+    if (!isOwnLorebook(name, from)) return null;
     // With the file gone there is nothing to copy, and keeping the link would let both stories fill one new lorebook.
     delete metadata.world_info;
     const source = directories.worlds && bookFile(directories, name);

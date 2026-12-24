@@ -354,8 +354,9 @@ export async function scanProcessing(directories, call, { reconcile = true } = {
         }
     }
     const directory = path.join(directories.root, 'mewmory', 'stories');
+    const manuscripts = path.resolve(directories.root, 'story-studio', 'manuscripts');
     for (const key of reconciled.keys()) {
-        if (path.dirname(key) === directory && !seen.has(key)) reconciled.delete(key);
+        if ((path.dirname(key) === directory || path.dirname(path.dirname(key)) === manuscripts) && !seen.has(key)) reconciled.delete(key);
     }
     return nextRetryAt;
 }

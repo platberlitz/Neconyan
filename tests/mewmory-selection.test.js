@@ -84,7 +84,7 @@ jest.unstable_mockModule('../public/scripts/events.js', () => ({
         listeners.set(name, Object.assign((...args) => handlers.map(item => item(...args)), { handlers }));
     } },
 }));
-const { enableMewmoryForNewChat, getMewmoryLocator, getMewmoryScope, getOverflowMessages, hideOverflowAutomatically, hideOverflowMessages, initMewmory, mewmory, notifyMewmory, prepareMewmoryGeneration, processMewmory, refreshMewmory, requestMewmory, stopMewmoryBackfill, validateMewmoryGeneration } = await import('../public/scripts/mewmory/index.js');
+const { changeMewmory, enableMewmoryForNewChat, getMewmoryLocator, getMewmoryScope, getOverflowMessages, hideOverflowAutomatically, hideOverflowMessages, initMewmory, mewmory, notifyMewmory, prepareMewmoryGeneration, processMewmory, refreshMewmory, requestMewmory, stopMewmoryBackfill, validateMewmoryGeneration } = await import('../public/scripts/mewmory/index.js');
 const { mewmoryConfigAutosave } = await import('../public/scripts/mewmory/config-autosave.js');
 const { setAgentWorkProbe } = await import('../public/scripts/extensions/in-chat-agents/agent-work-state.js');
 const { beginGroupPromptScope } = await import('../public/scripts/group-chat-visibility.js');
@@ -439,6 +439,82 @@ test('backfill starts one server job, restores its status and cancels only on an
     await stopMewmoryBackfill();
     expect(fetch.mock.calls.filter(([url]) => url.endsWith('process/cancel'))).toHaveLength(1);
     expect(mewmory.busy).toBe(false);
+});
+
+const refused = (status, error) => ({ ok: false, status, json: async () => ({ error }) });
+
+test('a refused update keeps its message through later reads, until a press works', async () => {
+    let answer = () => refused(429, 'Mewmory is busy updating other chats. Try again in a moment.');
+    fetch.mockImplementation(async (url, { body }) => {
+        if (url.endsWith('config/get')) return response({ config, stories: [] });
+        if (url.endsWith('/process')) return answer();
+        return response({ locator: JSON.parse(body).locator, enabled: true, revision: 2, health: { pending: 1, processing: null } });
+    });
+    mewmory.view = { enabled: true, revision: 1 };
+    await processMewmory({ all: true });
+    expect(mewmory.error).toContain('busy updating other chats');
+    await refreshMewmory();
+    expect(mewmory.error).toContain('busy updating other chats');
+    answer = () => response({ enabled: true, revision: 3, health: { processing: { id: 'run', status: 'complete' } } });
+    await processMewmory({ all: true });
+    expect(mewmory.error).toBe('');
+    await refreshMewmory();
+    expect(mewmory.error).toBe('');
+});
+
+test('a refused update stays silent once another chat is open or a newer update ran', async () => {
+    let processing = null;
+    fetch.mockImplementation(async (url, { body }) => {
+        if (url.endsWith('config/get')) return response({ config, stories: [] });
+        if (url.endsWith('/process')) return refused(429, 'Busy');
+        return response({ locator: JSON.parse(body).locator, enabled: true, revision: 2, health: { pending: 1, processing } });
+    });
+    mewmory.view = { enabled: true, revision: 1 };
+    await processMewmory({ all: true });
+    processing = { id: 'automatic', status: 'complete' };
+    await refreshMewmory();
+    expect(mewmory.error).toBe('');
+    processing = null;
+    mewmory.view = { enabled: true, revision: 1 };
+    await processMewmory({ all: true });
+    expect(mewmory.error).toBe('Busy');
+    chatId = 'second';
+    generation++;
+    await refreshMewmory();
+    expect(mewmory.error).toBe('');
+});
+
+test('a read that ends while an update is being sent does not make the press look lost', async () => {
+    const sent = Promise.withResolvers();
+    fetch.mockImplementation(async (url, { body }) => {
+        if (url.endsWith('config/get')) return response({ config, stories: [] });
+        if (url.endsWith('/process')) return sent.promise;
+        return response({ locator: JSON.parse(body).locator, enabled: true, revision: 2, health: { pending: 1, processing: null } });
+    });
+    mewmory.view = { enabled: true, revision: 1 };
+    const press = processMewmory({ all: true });
+    await refreshMewmory();
+    expect(mewmory.busy).toBe(true);
+    sent.resolve(response({ enabled: true, revision: 3, health: { processing: { id: 'run', status: 'complete' } } }));
+    await press;
+    expect(mewmory.busy).toBe(false);
+});
+
+test('switching Mewmory on from a page one step behind the server takes one press', async () => {
+    const asked = [];
+    fetch.mockImplementation(async (url, { body }) => {
+        const input = JSON.parse(body);
+        if (url.endsWith('config/get')) return response({ config, stories: [] });
+        if (url.endsWith('/enabled')) {
+            asked.push(input.revision);
+            return input.revision === 5 ? response({ locator: input.locator, enabled: true, revision: 6 }) : refused(409, 'Mewmory changed somewhere else');
+        }
+        return response({ locator: input.locator, enabled: false, revision: 5, health: {} });
+    });
+    mewmory.view = { enabled: false, revision: 4 };
+    await changeMewmory('enabled', { enabled: true });
+    expect(asked).toEqual([4, 5]);
+    expect(mewmory.view.enabled).toBe(true);
 });
 
 test('pending automatic work keeps status observation alive until the server starts or fails it', async () => {

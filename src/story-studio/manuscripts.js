@@ -29,6 +29,12 @@ export function isManuscriptId(value) {
     return typeof value === 'string' && ID_PATTERN.test(value);
 }
 
+/** The app names a story's own lorebook after the story. Any other name was linked by hand or belongs to another story. */
+export function isOwnLorebook(name, storyId) {
+    const own = `Chat Book ${storyId}`;
+    return typeof name === 'string' && (name === own || (name.startsWith(own) && /^ (?:\d+|\(\d+\))$/.test(name.slice(own.length))));
+}
+
 export function assertManuscriptId(value) {
     if (!isManuscriptId(value)) fail(400, 'STORY_STUDIO_INVALID_REQUEST', 'A valid story id is required.');
     return value;
@@ -44,6 +50,26 @@ function manuscriptsDirectory(directories) {
 function storyDirectory(directories, id) {
     return path.join(manuscriptsDirectory(directories), assertManuscriptId(id));
 }
+
+/** The folder of one story, whether or not it exists. */
+export const manuscriptDirectory = (directories, id) => storyDirectory(directories, id);
+
+export const manuscriptFile = (directories, id) => path.join(storyDirectory(directories, id), STORY_FILE);
+
+/** The ids of the stories that have a file with this name beside their own. */
+export function manuscriptsHolding(directories, name) {
+    const root = manuscriptsDirectory(directories);
+    let names;
+    try {
+        names = fs.readdirSync(root);
+    } catch (error) {
+        if (error?.code === 'ENOENT') return [];
+        throw error;
+    }
+    return names.filter(id => isManuscriptId(id) && fs.existsSync(path.join(root, id, name)));
+}
+
+export const manuscriptTitle = (directories, id) => cleanTitle(readDetails(existingDirectory(directories, id)).title);
 
 export function manuscriptExists(directories, id) {
     return Boolean(fs.lstatSync(storyDirectory(directories, id), { throwIfNoEntry: false })?.isDirectory());

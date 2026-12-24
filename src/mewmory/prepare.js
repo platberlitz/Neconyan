@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { fail, hash, list, object, pendingReviewHolds, refKey, sourceEligible, sourceRead, text } from './core.js';
+import { eligibleRecords, fail, hash, list, object, pendingReviewHolds, refKey, sourceEligible, sourceRead, text } from './core.js';
 import { generationFingerprint } from './context.js';
 import { readConfig } from './models.js';
 import { processingVersion } from './processing.js';
@@ -12,6 +12,17 @@ import { readGroupSceneRules } from '../../public/scripts/group-chat-visibility.
 import { messageHistoryPlan } from '../../public/scripts/mewmory/history-policy.js';
 import { wrapMewmoryContext } from '../../public/scripts/mewmory/prompt-proof.js';
 import { uiText } from '../../public/scripts/ui-text.js';
+
+/** Passages cited by a memory that is left out because it also draws on something after `asOf`. */
+function passagesWithoutMemory(state, asOf) {
+    const sent = new Map(eligibleRecords(state, { asOf }).map(record => [record.id, record]));
+    const cited = record => record ? [...record.refs, ...(record.evidenceRefs || [])].map(refKey) : [];
+    return new Set(eligibleRecords(state).filter(record => sent.get(record.id)?.version !== record.version).flatMap(record => {
+        // An earlier version of the same memory still stands in for the passages it cites.
+        const covered = new Set(cited(sent.get(record.id)));
+        return cited(record).filter(key => !covered.has(key));
+    }));
+}
 
 export async function prepareMewmoryPrompt(directories, body, signal, {
     // The shared chat read is the one loadState just used; this function only reads what it returns.
@@ -50,7 +61,10 @@ export async function prepareMewmoryPrompt(directories, body, signal, {
         const content = text(item.text, 'History text', 2000000, true);
         return { index: item.index, text: content, tokens: counter.count(content) + 4 };
     });
-    const asOf = history.length ? history.at(-1).index + offset : offset - 1;
+    // Retry keeps the start of the last passage and rewrites the rest. The kept text is in the prompt and still guides
+    // the search, but nothing remembered from that passage goes along: it may come from the words being replaced.
+    const rewritten = body.rewritesLast === true ? history.at(-1) : null;
+    const asOf = (history.length ? history.at(-1).index + offset : offset - 1) - (rewritten ? 1 : 0);
     const startForWindow = target => {
         let tokens = 0;
         let index = history.length;
@@ -112,6 +126,27 @@ export async function prepareMewmoryPrompt(directories, body, signal, {
         excludedMessages = excludedIndices.length;
         waitingForPreservation = excludedMessages < desiredStart;
     }
+    // Nothing recalls a passage that is kept off the record, so a blank story leaves it in the prompt.
+    // It has no other copy to fall back on.
+    if (locator.standalone) {
+        const kept = new Set(excludedIndices.filter(index => {
+            const ref = state.timeline[index + offset];
+            return ref && !sourceEligible(state, ref) && !source.messages[index]?.extra?.nn_generation_failed && !source.messages[index]?.is_system;
+        }));
+        excludedIndices.splice(0, excludedIndices.length, ...excludedIndices.filter(index => !kept.has(index)));
+        excludedMessages -= kept.size;
+    }
+    // Rewriting the last passage leaves out every memory drawn from it. An earlier passage such a memory stood in for
+    // goes back into the prompt, or the reply would have neither.
+    if (excludedIndices.length && asOf < state.timeline.length - 1) {
+        const bare = passagesWithoutMemory(view || state, asOf);
+        const returned = new Set(excludedIndices.filter(index => {
+            const ref = state.timeline[index + offset];
+            return ref && bare.has(refKey(ref));
+        }));
+        excludedIndices.splice(0, excludedIndices.length, ...excludedIndices.filter(index => !returned.has(index)));
+        excludedMessages -= returned.size;
+    }
     if (body.mewmoryWaitSnapshot && (!config.excludeHistory || config.historyCatchUp !== 'wait' || body.mewmoryCatchUpOverride === 'reply')) {
         fail(uiText('Mewmory settings changed while waiting. Retry this reply.'), 409);
     }
@@ -155,7 +190,7 @@ export async function prepareMewmoryPrompt(directories, body, signal, {
     // and skip recall's pre-commit source sync because the final check below reads the chat again.
     const context = await recall(directories, locator, {
         asOf, tokenizer: body.tokenizer || {}, signal, local: true, retained, marker,
-        state, precommitSync: false, previewHistory: historyUsage, previewId, viewer: view,
+        state, precommitSync: false, previewHistory: historyUsage, previewId, viewer: view, unfinished: rewritten?.text,
     }, { loadState, mutate, scheduleBackground, readConfiguration });
     if (!context.enabled) fail(uiText('Mewmory was turned off while this reply was being prepared. Retry this reply.'), 409);
     if (!context.suppression) fail(uiText('Mewmory could not finish preparing its memory context. Retry this reply.'), 409);

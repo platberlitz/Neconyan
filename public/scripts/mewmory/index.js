@@ -20,6 +20,7 @@ import { formatLocaleSlots } from '../localization-format.js';
 import { getGroupPromptViewers, hasRestrictedGroupHistory } from '../group-chat-visibility.js';
 import { MEWMORY_CATCH_UP_TIMEOUT_MS, observeMewmoryCatchUp } from './catch-up.js';
 import { decorateMessages, MEWMORY_OFF_RECORD_KEY, putBackOnRecord, recallSummary, stampMessage } from './in-chat.js';
+import { getStandaloneChat } from '../standalone-chat-source.js';
 
 export const mewmory = {
     config: null, view: null, stories: [], spend: null, error: '', loading: false, busy: false, backfilling: false, preparing: false,
@@ -43,6 +44,10 @@ let shownAutoHideFailure = null;
 let restoringVisibility = false;
 let pendingDisable = null;
 let lastRecall = null;
+/** The chat whose update request is still on its way to the server. */
+let updating = '';
+/** What stopped the last press in a chat. Reading the chat again does not answer it, so the message stays until something does. */
+let refusedPress = null;
 let decorateFrame = 0;
 /** Neconyan: the set of held reviews this page has shown, and the chat a reply carried held messages into before its read. */
 let shownReviewKey = '';
@@ -61,11 +66,18 @@ export function getMewmoryLocator() {
     if (conversationState.conversationWorkspaceOpen) return null;
     const chat = getCurrentChatId();
     const avatar = characters[this_chid]?.avatar;
+    const story = getStandaloneChat();
+    if (!selected_group && !avatar && story && story.id === chat) {
+        // A damaged story opens as a copy that cannot be saved, so its memories stay as they are.
+        return story.readOnly || story.gone ? null : { chat: story.id, avatar: '', group: false, standalone: true };
+    }
     if (!chat || (!selected_group && !avatar)) return null;
     return { chat: String(chat), avatar: selected_group ? '' : avatar, group: Boolean(selected_group) };
 }
 
 const key = locator => JSON.stringify(locator);
+/** A blank story keeps every passage where the writer put it, so Mewmory never hides or shows passages there. */
+const neverHides = () => Boolean(getMewmoryLocator()?.standalone);
 export const getMewmoryScope = () => key([getMewmoryLocator(), getChatGeneration(), selectionVersion]);
 
 /** What the rail and the panel header draw, so a refresh that changes none of it stays silent. */
@@ -95,6 +107,22 @@ export function notifyMewmory() {
         icon?.classList.toggle('fa-brain', !mewmory.error);
         icon?.classList.toggle('fa-triangle-exclamation', Boolean(mewmory.error));
     }
+}
+
+export function refuseMewmoryPress(error) {
+    refusedPress = { scope: getMewmoryScope(), message: error.message, mark: processingMark() };
+    mewmory.error = error.message;
+}
+
+export function clearMewmoryPress() {
+    refusedPress = null;
+    mewmory.error = '';
+}
+
+/** A press that failed is answered by the next press, another chat or a newer memory update. */
+function standingRefusal() {
+    if (refusedPress && (refusedPress.scope !== getMewmoryScope() || refusedPress.mark !== processingMark())) refusedPress = null;
+    return refusedPress?.message || '';
 }
 
 const READ_ONLY_MEWMORY_ROUTES = new Set(['config/get', 'inspect', 'source/get', 'validate', 'tokens', 'search', 'export', 'record/history', 'duplicates', 'message', 'estimate', 'export/markdown', 'lore', 'story', 'character', 'ask', 'conflicts', 'shared']);
@@ -193,7 +221,7 @@ async function refreshCurrentChat(filters, { signal }) {
         mewmory.stories = config.stories;
         mewmory.spend = config.spend ?? null;
         if (!view || !mewmory.view || view.revision >= mewmory.view.revision) mewmory.view = view;
-        mewmory.error = '';
+        mewmory.error = standingRefusal();
         return view;
     } catch (error) {
         if (current()) mewmory.error = error.message;
@@ -202,7 +230,7 @@ async function refreshCurrentChat(filters, { signal }) {
         if (current()) {
             mewmory.loading = false;
             const processing = mewmory.view?.health?.processing;
-            mewmory.busy = processing?.status === 'running' || Boolean(mewmory.view?.operations?.some(job => ['queued', 'running'].includes(job.state)));
+            mewmory.busy = updating === currentKey || processing?.status === 'running' || Boolean(mewmory.view?.operations?.some(job => ['queued', 'running'].includes(job.state)));
             mewmory.backfilling = Boolean(processing?.status === 'running' && processing.all);
             if (processing?.status === 'failed') mewmory.error = processing.error;
             const operation = mewmory.view?.operations?.[0];
@@ -216,7 +244,7 @@ async function refreshCurrentChat(filters, { signal }) {
 
 export async function changeMewmory(route, data = {}, { scope = getMewmoryScope(), signal } = {}) {
     const locator = getMewmoryLocator();
-    const disabling = route === 'enabled' && data.enabled === false;
+    const disabling = route === 'enabled' && data.enabled === false && !locator?.standalone;
     let request = { locator, revision: mewmory.view?.revision, ...data };
     if (disabling) {
         if (!await flushPendingChatSaves({ silent: true })) throw new Error('This chat has unsaved changes. Save it before turning off Mewmory.');
@@ -232,7 +260,17 @@ export async function changeMewmory(route, data = {}, { scope = getMewmoryScope(
     }
     let result;
     try {
-        result = await requestMewmory(route, request, { scope, signal });
+        try {
+            result = await requestMewmory(route, request, { scope, signal });
+        } catch (error) {
+            // The server takes in new messages before it switches, so a page that has not seen them yet is one step behind.
+            // The writer's choice does not depend on them: read the chat again and repeat it once.
+            if (route !== 'enabled' || disabling || Object.hasOwn(data, 'revision') || error?.status !== 409) throw error;
+            const view = await refreshMewmory(mewmory.filters, { force: true });
+            if (!view || scope !== getMewmoryScope()) throw error;
+            result = view.enabled === data.enabled ? view
+                : await requestMewmory(route, { ...request, revision: view.revision }, { scope, signal });
+        }
     } catch (error) {
         if (disabling && scope === getMewmoryScope()) await refreshMewmory();
         throw error;
@@ -300,7 +338,7 @@ const hidesHere = row => (row.key.id === undefined ? chat[row.index]
  * does not stop it: while hiding waits for Agents or counts it writes nothing, and its own save and reload are waited for.
  */
 const mayShowHeldBeforeReply = () => Boolean(currentView()?.enabled) && holdsMewmoryHidden()
-    && chat.at(-1)?.extra?.mewmoryKeepHidden !== true && !restoringVisibility;
+    && chat.at(-1)?.extra?.mewmoryKeepHidden !== true && !restoringVisibility && !neverHides();
 
 function resetReviewHoldBackoff() {
     if (reviewRetry) {
@@ -329,7 +367,7 @@ function retryHeldReview(scope, delay = REVIEW_RETRY_MS) {
 async function showHeldForReview(scope = getMewmoryScope(), { beforeReply = false, signal } = {}) {
     const view = currentView();
     const locator = getMewmoryLocator();
-    if (!locator || scope !== getMewmoryScope() || !view?.enabled) return false;
+    if (!locator || locator.standalone || scope !== getMewmoryScope() || !view?.enabled) return false;
     const key = heldReviewKey(scope, view);
     if (!beforeReply) {
         const wanted = reviewReadPending === scope || (view.health?.pendingReview > 0 && key !== shownReviewKey && holdsMewmoryHidden());
@@ -421,7 +459,7 @@ export async function stopMewmoryBackfill() {
         if (scope === getMewmoryScope()) await refreshMewmory();
     } catch (error) {
         if (scope === getMewmoryScope()) {
-            mewmory.error = error.message;
+            refuseMewmoryPress(error);
             notifyMewmory();
         }
     }
@@ -521,7 +559,7 @@ function plannedMessageHiding() {
 /** Both policies delegate the decision to the protected server save. */
 async function hideMessageWindow(scope, automatic = false, lastDisableId = mewmory.view?.lastDisableId || '') {
     const locator = getMewmoryLocator();
-    if (!locator || scope !== getMewmoryScope() || restoringVisibility) return 0;
+    if (!locator || locator.standalone || scope !== getMewmoryScope() || restoringVisibility) return 0;
     const before = chat.map(message => ({ isSystem: Boolean(message.is_system), id: message.mewmory_id,
         date: message.send_date, name: message.name, user: message.is_user }));
     let saveResult;
@@ -555,7 +593,7 @@ async function hideMessageWindow(scope, automatic = false, lastDisableId = mewmo
 export async function hideOverflowMessages({ limit } = {}) {
     const scope = getMewmoryScope();
     const locator = getMewmoryLocator();
-    if (!locator) return 0;
+    if (!locator || locator.standalone) return 0;
     let view = viewForCurrentChat(locator);
     if (!view) {
         await refreshMewmory(undefined, { force: true });
@@ -664,7 +702,7 @@ export async function hideOverflowMessages({ limit } = {}) {
  * Only runs where Mewmory is on, so the hidden messages stay remembered.
  */
 export async function hideOverflowAutomatically({ limit } = {}) {
-    if (autoHiding || restoringVisibility || !getMewmoryLocator()) return 0;
+    if (autoHiding || restoringVisibility || !getMewmoryLocator() || neverHides()) return 0;
     const scope = getMewmoryScope();
     autoHiding = true;
     let failed = false;
@@ -832,6 +870,8 @@ export async function processMewmory({ all = false, checkpoint = false, unreadOn
     const locator = getMewmoryLocator();
     if (!locator || !mewmory.view?.enabled) return;
     const currentKey = getMewmoryScope();
+    updating = currentKey;
+    clearMewmoryPress();
     mewmory.busy = true;
     mewmory.backfilling = all;
     notifyMewmory();
@@ -844,10 +884,9 @@ export async function processMewmory({ all = false, checkpoint = false, unreadOn
             mewmory.error = '';
         }
     } catch (error) {
-        if (getMewmoryScope() === currentKey) {
-            mewmory.error = error.message;
-        }
+        if (getMewmoryScope() === currentKey) refuseMewmoryPress(error);
     } finally {
+        if (updating === currentKey) updating = '';
         if (getMewmoryScope() === currentKey) {
             mewmory.busy = mewmory.view?.health?.processing?.status === 'running';
             mewmory.backfilling = mewmory.busy && mewmory.view.health.processing.all;
@@ -1061,6 +1100,8 @@ export function initMewmory() {
     eventSource.on(event_types.GROUP_CHAT_CREATED, created);
     // Chats without a greeting never announce themselves, so their first message counts as the start.
     eventSource.on(event_types.MESSAGE_SENT, async () => {
+        // A blank story asks once, when it is made. A passage in an older one is no new start.
+        if (getMewmoryLocator()?.standalone) return;
         const active = pendingEnable?.scope === getMewmoryScope() ? pendingEnable : null;
         if (active) {
             if (active.timedOut) return;
@@ -1095,7 +1136,7 @@ export function updatePreparedMewmoryPresentation(context) {
     if (context?.locator?.chat && getMewmoryScope() === context.scope) setPreparedMewmoryContext(context.locator.chat, context);
 }
 
-export async function prepareMewmoryGeneration(messages, { signal, mewmoryCatchUpOverride } = {}) {
+export async function prepareMewmoryGeneration(messages, { signal, mewmoryCatchUpOverride, rewritesLast = false } = {}) {
     const locator = getMewmoryLocator();
     lastRecall = null;
     setPreparedMewmoryContext(null, null);
@@ -1113,7 +1154,8 @@ export async function prepareMewmoryGeneration(messages, { signal, mewmoryCatchU
         invalidateMewmoryRefresh();
         const tokenizer = getFriendlyTokenizerName();
         const history = messages.filter(message => Number.isInteger(message.mewmorySourceIndex)).map(message => ({
-            index: message.mewmorySourceIndex, text: String(message.name || '') + ': ' + String(message.mes || ''),
+            index: message.mewmorySourceIndex,
+            text: (locator.standalone ? '' : String(message.name || '') + ': ') + String(message.mes || ''),
         }));
         // With memory off for this chat the server answers before it needs the
         // prompt. Sending the whole history anyway costs a large request on
@@ -1122,6 +1164,7 @@ export async function prepareMewmoryGeneration(messages, { signal, mewmoryCatchU
         const input = {
             locator, tokenizer, integrity: chat_metadata.integrity,
             ...(mewmoryCatchUpOverride ? { mewmoryCatchUpOverride } : {}),
+            ...(rewritesLast ? { rewritesLast: true } : {}),
             ...(viewers ? { viewers } : {}),
             ...(omittedHistory ? { historyOmitted: true } : { history }),
         };

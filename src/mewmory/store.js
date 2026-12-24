@@ -11,14 +11,25 @@ import { readAllItems } from '../litterbox/store.js';
 import { recoverFileWriteSync } from '../util.js';
 import { agentCollectionDirectory, readAgentCollection } from '../in-chat-agent-storage.js';
 import { getActiveCompanionResults } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
-import { fail, forkState, hash, newState, object, prunePendingReviews, purgeSources, sourceAt, syncSources, text } from './core.js';
+import { fail, forkState, hash, knownContext, newState, object, prunePendingReviews, purgeSources, sourceAt, syncSources, text } from './core.js';
 import { compactArchiveVectors } from './vector-storage.js';
+import {
+    isManuscriptId, isOwnLorebook, manuscriptDirectory, manuscriptFile, manuscriptIsSaved, manuscriptsHolding, manuscriptTitle,
+} from '../story-studio/manuscripts.js';
+import { standaloneLocator, standaloneSource } from './standalone-source.js';
 import { readGroupSceneRules, readGroupSceneStart } from '../../public/scripts/group-chat-visibility.js';
 
 export const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
+/** A blank story keeps its memory beside its own file, so the two are copied, backed up and deleted together. */
+export const STANDALONE_ARCHIVE = 'mewmory.json';
+export const STANDALONE_RECOVERY = 'mewmory.recovery.json';
 
 export function normalizeLocator(value) {
     object(value, 'Chat');
+    if (value.standalone) {
+        if (value.standalone !== true || value.group || value.avatar || !isManuscriptId(value.chat)) fail('Invalid chat path: Mewmory could not work out which chat this is.');
+        return standaloneLocator(value.chat);
+    }
     // Validate filenames as text, but do not trim them into a different saved chat.
     text(value.chat, 'Chat name', 255);
     if (!value.group) text(value.avatar, 'Character file', 255);
@@ -35,6 +46,7 @@ function isStrictChild(parent, target) {
 
 export function chatPath(directories, locator) {
     locator = normalizeLocator(locator);
+    if (locator.standalone) return manuscriptFile(directories, locator.chat);
     if (locator.group) {
         const filename = path.join(directories.groupChats, locator.chat + '.jsonl');
         if (!isStrictChild(directories.groupChats, filename)) fail('Invalid chat path: Mewmory could not work out which chat this is.');
@@ -47,12 +59,34 @@ export function chatPath(directories, locator) {
 }
 
 export function statePath(directories, locator) {
-    return path.join(directories.root, 'mewmory', 'stories', hash(normalizeLocator(locator)) + '.json');
+    locator = normalizeLocator(locator);
+    if (locator.standalone) return path.join(manuscriptDirectory(directories, locator.chat), STANDALONE_ARCHIVE);
+    return path.join(directories.root, 'mewmory', 'stories', hash(locator) + '.json');
 }
 
 export function recoveryPath(directories, locator) {
-    return path.join(directories.root, 'mewmory', 'recovery', hash(normalizeLocator(locator)) + '.json');
+    locator = normalizeLocator(locator);
+    if (locator.standalone) return path.join(manuscriptDirectory(directories, locator.chat), STANDALONE_RECOVERY);
+    return path.join(directories.root, 'mewmory', 'recovery', hash(locator) + '.json');
 }
+
+/**
+ * What the locks are taken on. Taking a lock makes the folder it sits in, so a blank story's locks sit beside its folder:
+ * work that finishes after the story was deleted must not bring the folder back.
+ */
+const chatLockPath = (directories, locator) => normalizeLocator(locator).standalone
+    ? manuscriptDirectory(directories, locator.chat) : chatPath(directories, locator);
+const stateLockPath = (directories, locator) => normalizeLocator(locator).standalone
+    ? manuscriptDirectory(directories, locator.chat) + '.mewmory' : statePath(directories, locator);
+
+/** A memory file is only read when the chat it names is the one its place on disk says it belongs to. */
+function filedLocatorHash(filename) {
+    const id = path.basename(path.dirname(filename));
+    return isManuscriptId(id) ? hash(standaloneLocator(id)) : path.basename(filename, '.json');
+}
+
+const standaloneArchives = directories => manuscriptsHolding(directories, STANDALONE_ARCHIVE)
+    .map(id => path.join(manuscriptDirectory(directories, id), STANDALONE_ARCHIVE));
 
 export function buildMemoryRecoveryGuard(state) {
     const guard = {};
@@ -70,6 +104,7 @@ export function buildMemoryRecoveryGuard(state) {
 /** `serialized` is the finished text of `state` (normalised locator included) when the caller already built it. */
 function writeState(directories, state, serialized) {
     state.locator = normalizeLocator(state.locator);
+    if (state.locator.standalone && !manuscriptIsSaved(directories, state.locator.chat)) fail('This story was deleted, so its memories were not saved.', 409);
     // Archives reach several megabytes; serialise once for both the size check and the write.
     serialized ??= JSON.stringify(state);
     if (Buffer.byteLength(serialized) > MAX_ARCHIVE_BYTES) fail('This chat’s memory file has reached the 256 MiB size limit.', 413);
@@ -175,9 +210,9 @@ export function recoveryState(directories, locator, backup) {
 }
 
 export function commitRecovery(directories, locator, backup, state, token, sourceFingerprint) {
-    const releaseChat = acquireChatFileLock(chatPath(directories, locator));
+    const releaseChat = acquireChatFileLock(chatLockPath(directories, locator));
     try {
-        const release = acquireChatFileLock(statePath(directories, locator));
+        const release = acquireChatFileLock(stateLockPath(directories, locator));
         try {
             const source = readChat(directories, locator);
             if (hash([source.metadata, source.messages]) !== sourceFingerprint
@@ -275,8 +310,9 @@ export function readJsonShared(filename, fallback) {
     }
     const folder = path.dirname(key);
     if (data?.format === 1 && Array.isArray(data.records)
-        && path.basename(folder) === 'stories' && path.basename(path.dirname(folder)) === 'mewmory'
-        && /^[0-9a-f]{64}\.json$/.test(path.basename(key))) {
+        && ((path.basename(folder) === 'stories' && path.basename(path.dirname(folder)) === 'mewmory'
+            && /^[0-9a-f]{64}\.json$/.test(path.basename(key)))
+            || (isManuscriptId(path.basename(folder)) && path.basename(key) === STANDALONE_ARCHIVE))) {
         compactArchiveVectors(data, { inPlace: true });
     }
     sharedJsonHooks.onParse?.(data, key);
@@ -305,9 +341,10 @@ function removeCachedChat(key) {
     chatReadCacheBytes -= cached.bytes;
 }
 
-function chatSourceFromResult(result, filename) {
+function chatSourceFromResult(result, filename, locator) {
     if (result.status !== 'ok') fail('Mewmory cannot find the saved file for this chat. Save or reload the chat, then try again.', 409);
-    return { metadata: result.records[0].chat_metadata || {}, messages: result.records.slice(1), filename };
+    const source = { metadata: result.records[0].chat_metadata || {}, messages: result.records.slice(1), filename };
+    return normalizeLocator(locator).standalone ? standaloneSource(source) : source;
 }
 
 /** Shared, read-only chat snapshots for Mewmory's periodic reconciliation path. */
@@ -320,11 +357,11 @@ export function readChatShared(directories, locator) {
         stat = fs.lstatSync(key);
     } catch {
         removeCachedChat(key);
-        return chatSourceFromResult(readChatJsonlStrict(key), filename);
+        return chatSourceFromResult(readChatJsonlStrict(key), filename, locator);
     }
     if (!stat.isFile() || stat.isSymbolicLink()) {
         removeCachedChat(key);
-        return chatSourceFromResult(readChatJsonlStrict(key), filename);
+        return chatSourceFromResult(readChatJsonlStrict(key), filename, locator);
     }
     const cached = chatReadCache.get(key);
     if (cached && sameCachedFileStat(cached, stat)) {
@@ -334,7 +371,7 @@ export function readChatShared(directories, locator) {
     }
     removeCachedChat(key);
     const result = readChatJsonlStrict(key, { recover: false });
-    const source = chatSourceFromResult(result, filename);
+    const source = chatSourceFromResult(result, filename, locator);
     const maxBytes = chatReadCacheMaxBytes();
     if (stat.size * PARSED_SIZE_FACTOR > maxBytes) return source;
     const entry = { dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, bytes: stat.size * PARSED_SIZE_FACTOR, source };
@@ -380,7 +417,7 @@ function cloneStorySummary(summary) {
 
 function readStorySummary(directories, filename) {
     const key = path.resolve(filename);
-    const expectedHash = path.basename(filename, '.json');
+    const expectedHash = filedLocatorHash(filename);
     let stat;
     try {
         stat = fs.statSync(key);
@@ -445,9 +482,7 @@ function writeSerializedJson(filename, serialized) {
 
 export function readChat(directories, locator) {
     const filename = chatPath(directories, locator);
-    const result = readChatJsonlStrict(filename);
-    if (result.status !== 'ok') fail('Mewmory cannot find the saved file for this chat. Save or reload the chat, then try again.', 409);
-    return { metadata: result.records[0].chat_metadata || {}, messages: result.records.slice(1), filename };
+    return chatSourceFromResult(readChatJsonlStrict(filename), filename, locator);
 }
 
 function validateState(locator, state, expectedHash = hash(locator)) {
@@ -462,6 +497,15 @@ function validateState(locator, state, expectedHash = hash(locator)) {
         fail('Mewmory cannot read the saved message restoration state. Keep the memory file and restore a valid backup.', 409);
     }
     return state;
+}
+
+/** Checks a blank story's archive or recovery record from a backup, before either is saved. */
+export function checkStandaloneMemory(id, name, value) {
+    const locator = standaloneLocator(id);
+    if (name === STANDALONE_ARCHIVE) return void validateState(locator, object(value));
+    if (value?.format !== 1 || hash(normalizeLocator(value.locator)) !== hash(locator)) {
+        fail('This memory file is from an unsupported version or belongs to a different story.', 409);
+    }
 }
 
 /**
@@ -564,7 +608,7 @@ function joinSerialized(entries, changes) {
 export function mutateState(directories, locator, mutate, expectedRevision, { existingOnly = false, onSettled } = {}) {
     locator = normalizeLocator(locator);
     const filename = statePath(directories, locator);
-    const release = acquireChatFileLock(filename);
+    const release = acquireChatFileLock(stateLockPath(directories, locator));
     try {
         if (existingOnly && !fs.existsSync(filename)) return null;
         const identity = fileIdentity(filename);
@@ -609,7 +653,7 @@ export function mutateState(directories, locator, mutate, expectedRevision, { ex
 export function updateProcessing(directories, locator, guards, { set = {}, remove = [] } = {}) {
     locator = normalizeLocator(locator);
     const filename = statePath(directories, locator);
-    const release = acquireChatFileLock(filename);
+    const release = acquireChatFileLock(stateLockPath(directories, locator));
     try {
         if (guards.existingOnly && !fs.existsSync(filename)) return { state: null, changed: false };
         const shared = readStateShared(directories, locator);
@@ -661,7 +705,7 @@ export function sourceSyncOptions(directories, messages) {
 export function synchronize(directories, locator, context = [], source = readChatShared(directories, locator), extraChange, onSettled) {
     locator = normalizeLocator(locator);
     // Native saves take this lock first too; never reconcile a chat snapshot read before it.
-    return withChatFileLocks([chatPath(directories, locator)], () => {
+    return withChatFileLocks([chatLockPath(directories, locator)], () => {
         captureBranchMemory(directories, locator, source);
         // Older saved results predate the category snapshot; resolve them from the saved Agent library.
         const options = sourceSyncOptions(directories, source.messages);
@@ -704,19 +748,85 @@ export function captureBranchMemory(directories, locator, { metadata, messages }
     if (!parentLocator || fs.existsSync(statePath(directories, locator)) || fs.existsSync(recoveryPath(directories, locator))) return;
     const parentFile = statePath(directories, parentLocator);
     if (!fs.existsSync(parentFile)) return;
-    return withChatFileLocks([parentFile, statePath(directories, locator)], () => {
+    return withChatFileLocks([stateLockPath(directories, parentLocator), stateLockPath(directories, locator)], () => {
         if (fs.existsSync(statePath(directories, locator))) return;
         const parent = readState(directories, parentLocator);
-        const child = buildBranchMemoryState(parent, normalizeLocator(locator), messages);
+        const child = locator.standalone
+            ? buildStandaloneCopyState(parent, locator, { metadata, messages }, metadata.branched_at + 1)
+            : buildBranchMemoryState(parent, normalizeLocator(locator), messages);
         writeState(directories, child);
     });
 }
 
+/**
+ * Gives a new blank story its own copy of the memories of the story it was made from, as far as passage `through`.
+ * The story it was made from is only read. False when that story has no memories.
+ */
+export function copyStandaloneMemory(directories, fromId, toId, through = Infinity) {
+    const from = standaloneLocator(fromId);
+    const locator = standaloneLocator(toId);
+    if (!chatMemoryExists(directories, from)) return false;
+    return withChatFileLocks([stateLockPath(directories, from), stateLockPath(directories, locator)], () => {
+        // Someone opened the new story first, which already gave it these memories.
+        if (chatMemoryExists(directories, locator)) return true;
+        // Mewmory may not have looked at the first story since its last save. Without this, a passage that was
+        // lengthened since then would not match, and the copy would lose its memories and all later ones.
+        const { messages } = readChat(directories, from);
+        const parent = structuredClone(readState(directories, from));
+        syncSources(parent, messages, knownContext(parent), sourceSyncOptions(directories, messages));
+        writeState(directories, buildStandaloneCopyState(parent, locator, readChat(directories, locator), through + 1));
+        return true;
+    });
+}
+
+/** Whether deleting this blank story loses memories. A file that cannot be read may hold some. */
+export function standaloneHasMemories(directories, id) {
+    const locator = standaloneLocator(id);
+    if (!chatMemoryExists(directories, locator)) return false;
+    try {
+        return readState(directories, locator).records.length > 0;
+    } catch {
+        return true;
+    }
+}
+
+/** The new story also has its own copy of the lorebook, so what was read from the first one now belongs to that copy. */
+function buildStandaloneCopyState(parent, locator, { metadata, messages }, shared) {
+    const child = buildBranchMemoryState(parent, locator, messages, shared);
+    const world = metadata.world_info;
+    if (!isOwnLorebook(world, locator.chat)) return child;
+    const worldOf = source => source.type === 'lore' && sourceAt(child, { id: source.id, revision: source.current })?.meta?.world;
+    const read = Object.values(child.sources).filter(source => isOwnLorebook(worldOf(source), parent.locator.chat));
+    if (read.length) {
+        const oldName = worldOf(read[0]);
+        renameSources(child, { aliasKey: 'worldAliases', metaKey: 'world', oldName, newName: world,
+            ids: read.filter(source => worldOf(source) === oldName).map(source => source.id) });
+    }
+    return child;
+}
+
+/** Files what came from one card or lorebook under its new name, and keeps the old name free for another. */
+function renameSources(state, { aliasKey, metaKey, oldName, newName, ids }) {
+    const canonical = state[aliasKey]?.[oldName] || oldName;
+    state[aliasKey] ??= {};
+    state[aliasKey][newName] = canonical;
+    state[aliasKey][oldName] = randomUUID();
+    for (const source of Object.values(state.sources).filter(source => ids.includes(source.id))) {
+        for (const revision of source.revisions) {
+            revision.meta[metaKey] = newName;
+            const value = { ...revision };
+            delete value.revision;
+            delete value.hash;
+            revision.hash = hash(value);
+        }
+    }
+}
+
 /** The caller supplies an already canonical locator; recovery reuses the resulting bytes. */
-export function buildBranchMemoryState(parent, locator, messages) {
+export function buildBranchMemoryState(parent, locator, messages, shared = Infinity) {
     const offset = parent.inheritedTimeline?.length || 0;
     let through = offset - 1;
-    for (let index = 0; index < messages.length; index++) {
+    for (let index = 0; index < Math.min(messages.length, shared); index++) {
         const previous = sourceAt(parent, parent.timeline[index + offset]);
         if (!previous || (previous.storyText ?? previous.text) !== String(messages[index].mes ?? '')
             || previous.speaker !== String(messages[index].name ?? '')) break;
@@ -734,22 +844,18 @@ function* storyListing(directories) {
         return [];
     }
     const directory = path.join(directories.root, 'mewmory', 'stories');
-    if (!fs.existsSync(directory)) {
-        storySummaryCache.clear();
-        return [];
-    }
-    const names = fs.readdirSync(directory).filter(name => /^[a-f0-9]{64}\.json$/.test(name));
+    const files = [...libraryArchives(directories, 'stories').map(name => path.join(directory, name)), ...standaloneArchives(directories)];
     const seen = new Set();
     const stories = [];
-    for (const name of names) {
-        const filename = path.join(directory, name);
+    for (const filename of files) {
         seen.add(path.resolve(filename));
         const summary = readStorySummary(directories, filename);
-        if (summary) stories.push(summary);
+        if (summary) stories.push(summary.locator.standalone ? { ...summary, title: manuscriptTitle(directories, summary.locator.chat) } : summary);
         yield;
     }
+    const folders = [directory, path.join(directories.root, 'story-studio', 'manuscripts')].map(folder => path.resolve(folder) + path.sep);
     for (const key of storySummaryCache.keys()) {
-        if (key.startsWith(path.resolve(directory) + path.sep) && !seen.has(key)) storySummaryCache.delete(key);
+        if (folders.some(folder => key.startsWith(folder)) && !seen.has(key)) storySummaryCache.delete(key);
     }
     return stories;
 }
@@ -775,7 +881,7 @@ export async function listStoriesGradually(directories) {
 export function removeChatMemory(directories, locator) {
     if (!directories.root) return;
     const filename = statePath(directories, locator);
-    const release = acquireChatFileLock(filename);
+    const release = acquireChatFileLock(stateLockPath(directories, locator));
     try {
         const state = readLibraryArchive(filename);
         const guard = readLibraryArchive(recoveryPath(directories, locator), true);
@@ -808,7 +914,7 @@ function readLibraryArchive(filename, guard = false) {
         const state = readJsonShared(filename, null);
         if (!state) return null;
         const locator = normalizeLocator(state.locator);
-        const expectedHash = path.basename(filename, '.json');
+        const expectedHash = filedLocatorHash(filename);
         if (state.format !== 1 || hash(locator) !== expectedHash || typeof state.storyId !== 'string') fail('Invalid Mewmory archive.', 409);
         if (!guard) {
             validateState(locator, state, expectedHash);
@@ -974,9 +1080,8 @@ export function removeSourceMemory(directories, { avatar = '', world = '', delet
             }
         }
     }
-    for (const filename of files) {
-        if (deleted.has(filename)) continue;
-        const state = readLibraryArchive(path.join(directory, filename));
+    for (const filename of [...files.filter(name => !deleted.has(name)).map(name => path.join(directory, name)), ...standaloneArchives(directories)]) {
+        const state = readLibraryArchive(filename);
         if (!state || !matchingSources(state).length) continue;
         mutateState(directories, state.locator, current => {
             const ids = matchingSources(current);
@@ -1017,10 +1122,9 @@ function renameLibraryMemory(directories, type, oldName, newName, { resume = fal
     if (!directories.root) return undo;
     const directory = path.join(directories.root, 'mewmory', 'stories');
     try {
-        for (const filename of libraryArchives(directories, 'stories')) {
-            const state = readLibraryArchive(path.join(directory, filename));
+        for (const filename of [...libraryArchives(directories, 'stories').map(name => path.join(directory, name)), ...standaloneArchives(directories)]) {
+            const state = readLibraryArchive(filename);
             if (!state) continue;
-            const canonical = state[aliasKey]?.[oldName] || oldName;
             const ownsChat = type === 'character' && !state.locator.group && state.locator.avatar === oldName;
             const ids = Object.values(state.sources).filter(source => source.type === type
                 && sourceAt(state, { id: source.id, revision: source.current })?.meta?.[metaKey] === oldName).map(source => source.id);
@@ -1029,20 +1133,7 @@ function renameLibraryMemory(directories, type, oldName, newName, { resume = fal
                 aliases: structuredClone(state[aliasKey] || {}), ids, moved: false, aliased: false };
             changes.push(change);
             if (ownsChat) change.moved = renameChatMemory(directories, change.before, change.after, { resume });
-            mutateState(directories, change.after, current => {
-                current[aliasKey] ??= {};
-                current[aliasKey][newName] = canonical;
-                current[aliasKey][oldName] = randomUUID();
-                for (const source of Object.values(current.sources).filter(source => ids.includes(source.id))) {
-                    for (const revision of source.revisions) {
-                        revision.meta[metaKey] = newName;
-                        const value = { ...revision };
-                        delete value.revision;
-                        delete value.hash;
-                        revision.hash = hash(value);
-                    }
-                }
-            });
+            mutateState(directories, change.after, current => renameSources(current, { aliasKey, metaKey, oldName, newName, ids }));
             change.aliased = true;
         }
         return undo;

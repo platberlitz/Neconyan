@@ -316,6 +316,13 @@ async function openStory(item) {
     return false;
 }
 
+/** Settings can ask for Mewmory in every new chat, and a new story counts as one. Writing never waits for it. */
+function enableMemory() {
+    import('../../../../mewmory/index.js')
+        .then(({ enableMewmoryForNewChat }) => enableMewmoryForNewChat())
+        .catch(error => console.warn('[Story Mode] Mewmory was not turned on for the new story:', error));
+}
+
 async function startBlankStory() {
     if (!active) return false;
     if (api.isBusy()) {
@@ -333,6 +340,7 @@ async function startBlankStory() {
         return false;
     }
     if (!await openStoryById(story.id)) return false;
+    enableMemory();
     document.getElementById('send_textarea')?.focus();
     return true;
 }
