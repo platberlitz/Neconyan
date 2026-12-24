@@ -604,7 +604,7 @@ test('a build keeps a style\'s id through Duplicate, versions and restore, and p
     assert.equal(mended.chatroomStyleMissing, undefined);
 });
 
-test('Keep as a build brings the room\'s switch, style and extra characters, never its words or feeds', async t => {
+test('Keep as a build brings only the room\'s extra characters, never global switches, styles or feeds', async t => {
     const server = await startServer(t);
     narrate(t);
     const custom = await addStyle(server, { prompt: 'KEPT WORDS' });
@@ -613,7 +613,7 @@ test('Keep as a build brings the room\'s switch, style and extra characters, nev
     assert.deepEqual(plain.build.setup.chatroom, { enabled: false, style: 'in-world', extraCards: [] }, 'a campaign that never had a room');
     await setRoom(server, id, { enabled: true, style: custom, extraCards: ['mira.png'] });
     await play(server, id);
-    const expected = { enabled: true, style: custom, extraCards: [{ key: 'mira.png', name: '', cardHash: null }] };
+    const expected = { enabled: false, style: 'in-world', extraCards: [{ key: 'mira.png', name: '', cardHash: null }] };
     const running = await ok(call(server, 'POST', `/builds/from-campaign/${id}`, {}), 201);
     assert.deepEqual(running.build.setup.chatroom, expected);
     const { state } = await viewOf(server, id);

@@ -465,7 +465,7 @@ describe('Boxes & Kitties M4.3 pre-generation web search', () => {
         }
     });
 
-    test('Express routes expose web-search status, freeze campaign mode, and attach turn citations', async () => {
+    test('Express routes expose web-search status, apply global Web Search live across campaigns, and attach turn citations', async () => {
         const account = tempAccount();
         const mock = await startMockSearchServer((_req, res) => {
             res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -523,7 +523,17 @@ describe('Boxes & Kitties M4.3 pre-generation web search', () => {
             assert.equal(after.json.provider, 'searxng');
             assert.equal(after.json.ready, true);
 
-            // Begin campaign with webSearch: 'always'
+            // Set account-global Web Search to 'always'
+            const currentSettings = await apiJson(app.baseUrl, 'GET', '/settings');
+            assert.equal(currentSettings.status, 200, JSON.stringify(currentSettings.json));
+            const saved = await apiJson(app.baseUrl, 'PUT', '/settings', {
+                revision: currentSettings.json.revision,
+                patch: { webSearch: 'always' },
+            });
+            assert.equal(saved.status, 200, JSON.stringify(saved.json));
+            assert.equal(saved.json.values.webSearch, 'always');
+
+            // Begin campaign without per-campaign webSearch: it reads the global mode live
             const begin = await apiJson(app.baseUrl, 'POST', '/begin', {
                 scenarioId: 'the-lantern-below',
                 gm: 'beau',
@@ -531,7 +541,6 @@ describe('Boxes & Kitties M4.3 pre-generation web search', () => {
                 length: 'standard',
                 character: { name: 'Mina', archetype: 'scout' },
                 accept: true,
-                webSearch: 'always',
             });
             assert.equal(begin.status, 201, JSON.stringify(begin.json));
             const campaignId = begin.json.campaign?.id ?? begin.json.id;
@@ -551,6 +560,40 @@ describe('Boxes & Kitties M4.3 pre-generation web search', () => {
                 capturedPrompts.some(msgs => msgs.some(m => typeof m.content === 'string' && m.content.includes('<web_search_results trust="untrusted">'))),
                 'opening storyteller prompt receives untrusted <web_search_results> block',
             );
+
+            // Begin a second campaign, then turn global Web Search off: both active campaigns reflect 'off' live and stop searching
+            const second = await apiJson(app.baseUrl, 'POST', '/begin', {
+                scenarioId: 'the-lantern-below',
+                gm: 'beau',
+                tier: 'alley-cat',
+                length: 'standard',
+                character: { name: 'Pip', archetype: 'scout' },
+                accept: true,
+            });
+            assert.equal(second.status, 201, JSON.stringify(second.json));
+            const secondId = second.json.campaign?.id ?? second.json.id;
+            await bkTesting.idle();
+
+            const offSaved = await apiJson(app.baseUrl, 'PUT', '/settings', {
+                revision: saved.json.revision,
+                patch: { webSearch: 'off' },
+            });
+            assert.equal(offSaved.status, 200, JSON.stringify(offSaved.json));
+            assert.equal(offSaved.json.values.webSearch, 'off');
+
+            const firstAfterOff = await apiJson(app.baseUrl, 'GET', `/campaigns/${campaignId}`);
+            const secondAfterOff = await apiJson(app.baseUrl, 'GET', `/campaigns/${secondId}`);
+            assert.equal((firstAfterOff.json.campaign ?? firstAfterOff.json).frozen.webSearch, 'off');
+            assert.equal((secondAfterOff.json.campaign ?? secondAfterOff.json).frozen.webSearch, 'off');
+
+            const requestsBeforeTurn = mock.requests.length;
+            const turn = await apiJson(app.baseUrl, 'POST', `/campaigns/${campaignId}/choose`, {
+                seq: (firstAfterOff.json.campaign ?? firstAfterOff.json).state.seq,
+                freeAction: 'Question the dockmaster about the lighthouse customs',
+            });
+            assert.equal(turn.status, 202, JSON.stringify(turn.json));
+            await bkTesting.idle();
+            assert.equal(mock.requests.length, requestsBeforeTurn, 'turning global Web Search off stops outbound searches on existing campaigns');
         } finally {
             bkTesting.setNarrator(null);
             webSearchTesting.reset();

@@ -61,7 +61,6 @@ export function sampleBeginBody(build) {
         // Read only: the build keeps its own list, and nothing is used up.
         ...(setup.castSelection?.id ? { castSelection: { id: setup.castSelection.id } } : {}),
         ...(books.length ? { lore: { books: [...books], pathfinder: setup.lore.pathfinder !== false } } : {}),
-        webSearch: setup.webSearch ?? 'off',
     };
 }
 

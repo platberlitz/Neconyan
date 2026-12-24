@@ -1,8 +1,7 @@
 /* global document, window */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { layoutProblems, openAccount, openMode, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
-import { BUILDER, buildFile, importBuild, openBuild, openTab } from './boxes-and-kitties-builder-e2e-fixture.js';
+import { ROOT, layoutProblems, openAccount, openMode, openStudioTab, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
 import { FEEDS, STORY, openRoom } from './boxes-and-kitties-chatroom-e2e-fixture.js';
 
 // The Chatroom's style editor at 393x852 with touch and at 1280x900, against the mock provider: a style made, played,
@@ -132,7 +131,7 @@ for (const device of ['phone', 'desktop']) {
         await press(page, ask.locator('.bk-style-yes'), phone);
         await expect(sheet.locator('.bk-style-empty')).toBeVisible();
         await press(page, sheet.getByRole('button', { name: 'Close the style editor' }), phone);
-        await expect(room.locator('.bk-room-missing')).toHaveText('The style this room used was deleted, so it uses In-World until you pick another.');
+        await expect(room.locator('.bk-room-missing')).toHaveText('The Chatroom style you picked was deleted, so new feeds use In-World until you pick another.');
         await expect(choice.locator('option:checked')).toHaveText('Deleted style');
         await settle(page);
         expect(await layoutProblems(page)).toEqual([]);
@@ -155,33 +154,31 @@ for (const device of ['phone', 'desktop']) {
         await expect(room.getByLabel('Respond to the chatroom')).toBeVisible();
     });
 
-    test(`a campaign build opens the same style editor and uses a style from it on ${device}`, async ({ app }, info) => {
+    test(`Table Studio opens the same style editor and sets the global Chatroom style on ${device}`, async ({ app }, info) => {
         test.setTimeout(240000);
-        const { page } = await openAccount(app, { phone, activeConnection: true });
+        const { account, page } = await openAccount(app, { phone, activeConnection: true });
         await openMode(page);
         const files = [];
         page.on('request', request => { if (/room-styles\.js/.test(request.url())) files.push(request.url()); });
-        const title = `Radio Court ${device}`;
-        const made = await importBuild(page, buildFile(title, { complete: true }));
-        await openBuild(page, title, phone);
-        await openTab(page, 'party', phone);
-        await press(page, page.locator(`${BUILDER} [data-bk-bld-card='chatroom'] .bk-bld-open`), phone);
-        await press(page, page.locator(`${BUILDER} [data-bk-bld-field='setup.chatroom.enabled']`), phone);
-        await expect(page.locator(`${BUILDER} .bk-bld-room-edit`)).toBeVisible();
+        await press(page, page.locator(`${ROOT} .bk-studio-open`), phone);
+        await expect(page.locator(`${ROOT} .bk-studio`)).toBeVisible({ timeout: 60000 });
+        await openStudioTab(page, 'table', phone);
+        const editBtn = page.locator(`${ROOT} [data-bk-group='chatroom'] .bk-studio-style-edit`);
+        await expect(editBtn).toBeVisible();
         expect(files).toEqual([]);
-        await press(page, page.locator(`${BUILDER} .bk-bld-room-edit`), phone);
+        await press(page, editBtn, phone);
         const sheet = page.locator('dialog.bk-style-sheet');
         await press(page, sheet.getByRole('tab', { name: 'Your styles' }), phone);
         await press(page, sheet.locator('.bk-style-new'), phone);
         await sheet.getByLabel('Name').fill('Harbour radio');
         await sheet.locator('.bk-style-prompt').fill('A late call-in show with one tired host.');
-        await expect(sheet.locator('.bk-style-use')).toHaveText('Use in this build');
+        await expect(sheet.locator('.bk-style-use')).toHaveText('Use this style');
         await settle(page);
         expect(await layoutProblems(page)).toEqual([]);
-        await screenshot(page, info, `after-${device}-builder-party-chatroom-editor`);
+        await screenshot(page, info, `after-${device}-studio-chatroom-editor`);
         await press(page, sheet.locator('.bk-style-use'), phone);
         await expect(sheet).toHaveCount(0);
-        await expect(page.locator(`${BUILDER} [data-bk-bld-field='setup.chatroom.style'] option:checked`)).toHaveText('Harbour radio');
-        await expect.poll(async () => (await (await page.request.get(`/api/boxes-and-kitties/builds/${made.id}`)).json()).build.setup.chatroom.style, { timeout: 15000 }).toMatch(/^custom:/);
+        await expect(page.locator(`${ROOT} #bk-studio-chatroom-style option:checked`)).toHaveText('Harbour radio');
+        await expect.poll(async () => (await (await account.context.request.get('/api/boxes-and-kitties/settings', { headers: account.headers })).json()).values.chatroomStyle, { timeout: 15000 }).toMatch(/^custom:/);
     });
 }

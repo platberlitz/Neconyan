@@ -359,6 +359,22 @@ export function createTableSide({
         logBody.replaceChildren(...(draw ? [draw(view, drawOpts)] : []));
     }
 
+    let webSearchSaving = false;
+    async function changeWebSearch(mode) {
+        if (webSearchSaving || typeof api.settings !== 'function' || typeof api.putSettings !== 'function') return;
+        webSearchSaving = true;
+        try {
+            const [{ putSettingsPatch }, current] = await Promise.all([import('../components/settings-patch.js'), api.settings()]);
+            await putSettingsPatch(api, current, { webSearch: mode });
+            say(mode === 'off' ? 'Web Search turned off for all stories.' : `Web Search set to ${mode === 'always' ? 'Always' : 'Auto'} for all stories.`);
+            await onRefetch?.();
+        } catch (error) {
+            say(error?.message || 'Web Search could not be changed. Try again.');
+        } finally {
+            webSearchSaving = false;
+        }
+    }
+
     function renderSide() {
         const view = getView();
         const previous = [...sheetHolder.childNodes];
@@ -374,7 +390,13 @@ export function createTableSide({
         bag?.update(view);
         if (sheetMod) {
             const focused = bag?.node.contains(document.activeElement) ? document.activeElement : null;
-            sheetHolder.append(sheetMod.sheetPanel(view, { kittyless, previous, people: true, bag: adventure ? bag?.node : null }));
+            sheetHolder.append(sheetMod.sheetPanel(view, {
+                kittyless,
+                previous,
+                people: true,
+                bag: adventure ? bag?.node : null,
+                onWebSearchChange: view.state?.status === 'active' ? changeWebSearch : null,
+            }));
             if (focused && focused !== document.activeElement) focused.focus({ preventScroll: true });
         } else {
             ensureSheetPanel();

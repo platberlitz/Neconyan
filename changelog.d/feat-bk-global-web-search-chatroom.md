@@ -1,0 +1,1 @@
+Boxes & Kitties now keeps **Web Search** (Off, Auto, Always), **Chatroom** on/off, and **Chatroom style** as global settings across all active and new stories, changeable from **Table Studio**, **Setup**, or while playing.
