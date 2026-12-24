@@ -592,6 +592,42 @@ So a kamige build is stored without indentation. The character limit alone does 
 
 - Whether a model can write these parts. The checks were tried on the two bundled stories, on changes made to them, and on spoiled files.
 
+## V10: the Maker's screen for kamige
+
+**What was proven by hand, with no model** (browser tests at phone size, through the page's own controls)
+
+- A short romance, written as you play, with one person to bond with: 16 scenes, made and played to one of its own endings in the author's words.
+- A short mystery without bonds, every word written ahead: 12 scenes, one hearing, one question, a line that gives the evidence, a costly way with a price, scripts and early endings. Made and played to its own ending.
+- Not played by hand: a mystery with bonds, 'Mystery and romance' as a new story, and the three longer lengths. The chapters are laid out for the first two (server probe), and the bundled mystery with bonds opens and edits in the same editors.
+
+**Faults this found in earlier work, now corrected**
+
+- A mystery without bonds could never be played: its second ending has no condition, and the world check dropped it. An ending without a condition now stands in a kamige without routes. Campaigns are checked as before.
+- A meter moved only by a hearing counted as one that never moves.
+- 'Show exact numbers' in a build never reached the game.
+- Eight of the twelve meter icons were drawn as a star.
+
+**What differs from the plan**
+
+- Ten tabs, not eleven. 'Questions' can only be filled by a model, so it waits for V11. 'Routes' hides when the story has no bonds.
+- Chapters are laid out by the server for the length and the people, with every word left blank, or cleared. Scenes are not added or removed one by one: the checks need their order and their points to fit together.
+- A kamige has exactly six people and does not use a person's Attitude, so neither the longer list nor that field is shown.
+
+**Typing**
+
+- A failed save keeps the words on the device and offers them at the next visit. A page closed in the middle of a word sends it on its way out. Browsers refuse such a last request above 64 KiB, so a very large part then stays only on the device until the next visit.
+
+**Sizes**
+
+| What | Before V10 | After | Limit |
+|---|---|---|---|
+| All browser scripts | 1,724,150 | 1,798,706 | 1,757 KiB, raised from 1,684 |
+| The builder's folder | 122,121 | 192,245 | 188 KiB, raised from 122.5 |
+| Start-up | | 54,285 | 61 KiB, unchanged |
+| Table view | | 178,987 | 175 KiB, unchanged |
+
+The builder's opening stays within its 30 KiB. The kamige editors load only when a kamige is open.
+
 ## Repeating the shell measurement
 
 Run this from the repository root with Node 24. It works in a new temporary folder and changes nothing in the checkout.
