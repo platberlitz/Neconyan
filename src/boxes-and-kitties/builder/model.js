@@ -450,7 +450,8 @@ export function valueHash(value) {
 }
 
 function sanitisePart(ctx, part, raw, where, kind) {
-    known(ctx, raw, ['value', 'status', 'locked', 'by', 'at', 'basis'], where);
+    const byScene = kind === 'kamige' && part === 'script';
+    known(ctx, raw, ['value', 'status', 'locked', 'by', 'at', 'basis', ...(byScene ? ['sceneBasis'] : [])], where);
     const r = isObject(raw) ? raw : {};
     const value = sanitisePartValue(part, r.value, ctx, kind === 'kamige' ? part : `${where}.value`, kind);
     let status = oneOf(r.status, PART_STATUSES, 'empty');
@@ -463,6 +464,8 @@ function sanitisePart(ctx, part, raw, where, kind) {
         by: writer(ctx, r.by, `${where}.by`),
         at: iso(r.at),
         basis: hash(r.basis),
+        // What each scene of a script was written against, so that one changed scene is one scene to look at.
+        ...(byScene && isObject(r.sceneBasis) ? { sceneBasis: Object.fromEntries(Object.entries(r.sceneBasis).filter(([id, basis]) => Object.hasOwn(value.scenes, id) && hash(basis))) } : {}),
     };
 }
 

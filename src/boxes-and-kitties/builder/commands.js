@@ -34,7 +34,7 @@ import {
     valueHash,
 } from './model.js';
 import { keptBuild, keptPremise } from './keep.js';
-import { basisFor, markStale, stepOrder } from './plan.js';
+import { basisFor, markStale, staleScenes, stepOrder, withSceneBasis } from './plan.js';
 import { buildFileName, exportBuildFile, readBuildFile } from './transfer.js';
 
 export const COPY_SUFFIX = ' (copy)';
@@ -89,6 +89,7 @@ function answerOf(root, build) {
         build: buildView(build),
         progress: buildProgress(build),
         readOnly: false,
+        ...(!build.sealed && staleScenes(build).length ? { staleScenes: staleScenes(build) } : {}),
         // The build keeps the id of a Chatroom style this account no longer has, and runs on In-World until another is picked.
         ...(resolveStyle(readStyles(root), build.setup.chatroom.style).missing ? { chatroomStyleMissing: true } : {}),
     };
@@ -356,7 +357,8 @@ function sealedPatch(current, body) {
  * other: unlocks first, then words (each recorded against the parts upstream
  * of it), then locks. A part left as it was keeps its status.
  */
-function openPatch(current, body, at) {
+function openPatch(saved, body, at) {
+    const current = withSceneBasis(saved);
     let next = clone(current);
     if (body.title !== undefined) next.title = body.title;
     if (body.brief !== undefined) next.brief = body.brief;
@@ -373,7 +375,7 @@ function openPatch(current, body, at) {
         next = setPart(next, part, change.value, { by: { kind: 'player', label: '' }, at, basis: basisFor(next, part) });
     }
     for (const part of partIds) if (changes[part]?.locked === true) next = setLock(next, part, true);
-    return markStale(next);
+    return markStale(withSceneBasis(next, current));
 }
 
 /**
@@ -488,7 +490,8 @@ export async function acceptSuggestion(root, id, proposalId, { revision, confirm
         if (current.sealed) throw sealedError();
         const proposal = current.proposals.find(item => item.id === proposalId);
         const basis = proposal && partIdsOf(current.kind).includes(proposal.part) ? basisFor(current, proposal.part) : null;
-        return markStale(acceptProposal(current, proposalId, { at, confirmStale, basis }));
+        const from = withSceneBasis(current);
+        return markStale(withSceneBasis(acceptProposal(from, proposalId, { at, confirmStale, basis }), from));
     });
     return answerOf(root, saved);
 }

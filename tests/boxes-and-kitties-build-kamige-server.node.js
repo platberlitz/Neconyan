@@ -106,6 +106,62 @@ describe('A kamige build on the server', () => {
         assert.deepEqual([after.revision, after.parts], [build.revision, build.parts]);
     });
 
+    it('asks for another look at the script of the changed scene, and of no other', async t => {
+        const server = await startServer(t);
+        let build = await make(server, 'twelve-for-supper');
+        const change = async parts => {
+            const answer = await ok(server, 'PUT', `/builds/${build.id}`, { revision: build.revision, parts: Object.fromEntries(Object.entries(parts).map(([part, value]) => [part, { value }])) });
+            build = answer.build;
+            return [answer.staleScenes ?? [], build.parts.script.status];
+        };
+        const valueOf = part => structuredClone(build.parts[part].value);
+        const asked = scene => {
+            const scenes = valueOf('scenes');
+            scenes.scenes.find(entry => entry.id === scene).decisions[0].prompt += ' Quickly?';
+            return { scenes };
+        };
+        const written = scene => {
+            const script = valueOf('script');
+            script.scenes[scene].lines[0].text += ' Again.';
+            return { script };
+        };
+        const [first, second] = valueOf('scenes').scenes.filter(scene => scene.decisions?.length && valueOf('script').scenes[scene.id]?.lines?.length).map(scene => scene.id);
+        assert.deepEqual(await change({ facts: [...valueOf('facts'), 'The clock is slow.'] }), [[], 'drafted'], 'a fact is not what a scene is written against');
+        assert.deepEqual(await change(asked(first)), [[first], 'stale']);
+        const both = await change(asked(second));
+        assert.deepEqual([both[0].sort(), both[1]], [[first, second].sort(), 'stale']);
+        assert.deepEqual(await change(written(second)), [[first], 'stale'], 'the other scene still waits');
+        assert.deepEqual(await change(written(first)), [[], 'edited']);
+    });
+
+    it('keeps the longest script it allows, and refuses one that is too long or too heavy', async t => {
+        const server = await startServer(t);
+        const build = await make(server, 'kneading-you');
+        const line = size => ({ tag: 'say', speaker: 'tobias-toby-penhallow', expression: 'neutral', text: 'word '.repeat(200).slice(0, size - 1) + '.' });
+        const script = (lines, size, after = 0) => ({
+            ...build.parts.script.value,
+            hearts: {},
+            scenes: Object.fromEntries(Array.from({ length: 72 }, (_, scene) => [`scene-${scene}`, {
+                lines: Array.from({ length: lines }, () => line(size)),
+                after: Object.fromEntries(Array.from({ length: after }, (_unused, group) => [`question:answer-${group}`, Array.from({ length: 8 }, () => line(size))])),
+            }])),
+        });
+        const whole = await put(server, build, { script: script(27, 600) });
+        assert.equal(whole.status, 200, said(whole));
+        const file = await ok(server, 'GET', `/builds/${build.id}/export`);
+        assert.equal((await ok(server, 'POST', '/builds/import', file)).build.kind, 'kamige');
+        const now = whole.data.build;
+        const long = await put(server, now, { script: script(28, 600) });
+        assert.deepEqual([long.status, /1,200,000 characters/.test(said(long))], [400, true]);
+        const heavy = await put(server, now, { script: script(40, 109, 14) });
+        assert.equal(heavy.status, 413);
+        assert.match(said(heavy), /larger than 2 MiB.*Shorten some scenes of the script/);
+        file.parts.script.value = script(28, 600);
+        const imported = await call(server, 'POST', '/builds/import', file);
+        assert.deepEqual([imported.status, /1,200,000 characters/.test(said(imported))], [400, true]);
+        assert.equal((await ok(server, 'GET', `/builds/${build.id}`)).build.revision, now.revision);
+    });
+
     it('is refused at Play with what to change, never with a crash', async t => {
         const server = await startServer(t);
         const cases = [

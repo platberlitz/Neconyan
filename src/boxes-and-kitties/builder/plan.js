@@ -179,9 +179,47 @@ export function basisFor(build, part) {
 export function staleParts(build) {
     return partIdsOf(build.kind).filter(part => {
         const record = build.parts[part];
-        if (!record || record.status === 'empty' || !record.basis) return false;
+        if (!record || record.status === 'empty') return false;
+        if (part === 'script') return staleScenes(build).length > 0;
+        if (!record.basis) return false;
         return record.basis !== basisFor(build, part);
     });
+}
+
+/** What the script of one scene is written against: the scene, its lines, its hearing or question, and the route choice made in it. */
+function sceneBasisFor(build, id) {
+    const value = part => build.parts[part].value;
+    const scene = value('scenes').scenes.find(entry => entry.id === id) ?? null;
+    const { testimonies, deductions } = value('testimonies');
+    const { lock } = value('routes');
+    return sha256Hex(canonicalJson({
+        scene,
+        talks: value('talks')[id] ?? null,
+        testimony: testimonies.find(entry => entry.id === scene?.testimony) ?? null,
+        deduction: deductions.find(entry => entry.id === scene?.deduction) ?? null,
+        lock: lock.scene === id ? lock : null,
+    }));
+}
+
+/**
+ * The build with a basis for every scene its script has. A scene whose script is as it was in
+ * `before` keeps the basis it had: saving one scene again says nothing about the others.
+ */
+export function withSceneBasis(build, before = null) {
+    const record = build.kind === 'kamige' ? build.parts.script : null;
+    if (!record || record.status === 'empty') return build;
+    const old = before?.parts.script;
+    const same = id => old?.sceneBasis?.[id] && canonicalJson(old.value.scenes[id]) === canonicalJson(record.value.scenes[id]);
+    const sceneBasis = Object.fromEntries(Object.keys(record.value.scenes).map(id => [
+        id, record.sceneBasis?.[id] ?? (same(id) ? old.sceneBasis[id] : sceneBasisFor(build, id)),
+    ]));
+    return { ...build, parts: { ...build.parts, script: { ...record, sceneBasis } } };
+}
+
+/** The scenes of a written script that changed after their words were written. */
+export function staleScenes(build) {
+    const { sceneBasis = {} } = (build.kind === 'kamige' && build.parts.script) || {};
+    return Object.keys(sceneBasis).filter(id => sceneBasis[id] !== sceneBasisFor(build, id));
 }
 
 /** The build with every part from staleParts() marked 'stale'. Nothing is rewritten. */
