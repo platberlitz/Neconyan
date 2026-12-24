@@ -239,9 +239,10 @@ export async function writeKamige(run) {
         return false;
     }
 
+    let unlaid = false;
     for (const [n, stage] of stages.entries()) {
         stopIfAbandoned();
-        if (stage.some(part => LAID_OUT.includes(part)) && needsLayout(read()) && !await layOutChapters()) continue;
+        if (!unlaid && stage.some(part => LAID_OUT.includes(part)) && needsLayout(read())) unlaid = !await layOutChapters();
         const start = read();
         const skeleton = buildSkeleton(start);
         const parted = stage.filter(part => ready(part, start, skeleton));

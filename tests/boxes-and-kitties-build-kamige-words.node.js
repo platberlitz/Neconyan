@@ -139,6 +139,12 @@ describe('The words of a kamige', () => {
         assert.deepEqual(refusal('script', { [`${scene.id}.lines`]: [{ tag: 'narrate', text: 'x'.repeat(601) }] }, [scene.id]), [`${scene.id}.lines.1:too-long`]);
     });
 
+    it('trim a world text that runs over, as a campaign does', () => {
+        const build = worldOnly('short', { focus: 'romance' });
+        const { value } = kamigeModule('premise').validate({ value: { ...build.parts.premise.value, title: 'Long '.repeat(60) } }, contextOf(build));
+        assert.ok(value.value.title.length < 300 && value.value.title.startsWith('Long'));
+    });
+
     it('take an entry of a list that was repeated whole', () => {
         const build = worldOnly('short', { focus: 'romance' });
         for (const part of ['places', 'finale', 'facts']) write(build, part);

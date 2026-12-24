@@ -569,9 +569,10 @@ function judged(part, value, ctx) {
 const WORLD_CHECKED = new Set(['premise', 'core', 'cast', 'places', 'loot', 'calamities', 'finale', 'facts', 'encounters', 'bestiary', 'puzzles']);
 
 function clean(part, value, checks) {
-    const ctx = { errors: [], warnings: [] };
+    const ctx = { errors: [], advisories: [] };
     const kept = sanitisePartValue(part, value, ctx, part, 'kamige');
     checks.errors.push(...ctx.errors);
+    checks.advisories.push(...ctx.advisories);
     return kept;
 }
 

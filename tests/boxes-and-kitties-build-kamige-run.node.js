@@ -259,6 +259,17 @@ describe('A kamige run that is disturbed', () => {
         });
     }
 
+    it('names a part once when the chapters cannot be laid out', async t => {
+        const { server, id } = await begun(t, { focus: 'romance' });
+        server.model.answers.set('build-premise', () => ({ text: '{ "value": {} }', model: 'm' }));
+        const done = await write(server, id);
+        assert.equal(done.status, 'failed');
+        const parts = done.result.failed.map(entry => entry.part);
+        assert.deepEqual(parts, [...new Set(parts)]);
+        assert.ok(parts.includes('premise'));
+        assert.deepEqual(done.result.waiting, [...new Set(done.result.waiting)]);
+    });
+
     it('writes nothing into parts somebody has written or locked before', async t => {
         const { server, id } = await begun(t, { focus: 'mystery' });
         const loot = ['A brass key', 'A torn menu', 'A silver bell'];
