@@ -195,6 +195,7 @@
 - In **Boxes & Kitties**, **Reroll choices** now asks your AI model to write a fresh set of scene-specific choices that steer clear of the ones you just passed over, instead of dealing built-in template choices, while still falling back cleanly if you are offline or the model fails.
 - **Mewmory** now works in blank **Meownuscript** stories: switch on **Use Mewmory in this chat** and it remembers your passages and Cast while you write, starts a branch with only what had happened by then, and never reads Private notes or anyone switched **Off**.
 - In **Boxes & Kitties**, **End of Act** screens, **Thinking** notices during character talks, paused error notices, fallback narration, choice prompts, dice roll strips and page counters now sit on solid or high-contrast backing panels so they stay readable over stage art in every layout and theme.
+- Boxes & Kitties now keeps **Web Search** (Off, Auto, Always), **Chatroom** on/off, and **Chatroom style** as global settings across all active and new stories, changeable from **Table Studio**, **Setup**, or while playing.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -419,6 +420,7 @@
 - PR #1341 (2026-12-23) `fix(shell): stop stale character drawer frame from reopening it`
 - PR #1342 (2026-12-24) `feat(meownuscript): remember blank stories with Mewmory`
 - PR #1343 (2026-12-24) `fix(boxes-and-kitties): generate choice rerolls with the model`
+- PR #1344 (2026-12-24) `feat(boxes-and-kitties): make web search and chatroom settings global`
 - PR #1345 (2026-12-24) `docs(agents): require pr-screenshots hosting and merge commits`
 - PR #1346 (2026-12-24) `fix(boxes-and-kitties): give transparent table screens readable surfaces`
 
