@@ -6,62 +6,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { saveCampaignAsset } from '../src/boxes-and-kitties/art/store.js';
-import { evaluateEnding } from '../src/boxes-and-kitties/rules/endings.js';
 import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
-import { commitEvents } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { forgetTellings, keepMoments, readAlbumPicture, syncCarry } from '../src/boxes-and-kitties/store/carry.js';
 import { armCrash, disarmCrashes } from '../src/boxes-and-kitties/store/crash-points.js';
-import { campaignDir, carryPath, featureRoot, readRecordPath } from '../src/boxes-and-kitties/store/paths.js';
-import { addReading, readReading } from '../src/boxes-and-kitties/store/reading.js';
+import { carryPath, featureRoot, readRecordPath } from '../src/boxes-and-kitties/store/paths.js';
+import { readReading } from '../src/boxes-and-kitties/store/reading.js';
 import { sealCampaign } from '../src/boxes-and-kitties/store/seal.js';
 import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
 import { playKamige, press } from './boxes-and-kitties-kamige-fixture.js';
-import { ENDINGS, othersThan, player, start } from './boxes-and-kitties-kamige-reader.js';
+import { ENDINGS, player, start } from './boxes-and-kitties-kamige-reader.js';
 import { begin, ok, settledState } from './boxes-and-kitties-kamige-server.js';
 import { openRun } from './boxes-and-kitties-kamige-stored.js';
+import { finish, later, open, requestId, stop } from './boxes-and-kitties-kamige-tellings.js';
 
 const BAKERY = bundledKamige().entries['kneading-you'];
 const SUPPER = bundledKamige().entries['twelve-for-supper'];
 const SECRET = 'noor-works-for-the-landlord';
-let clock = Date.parse('2026-12-24T10:00:00.000Z');
-const later = () => new Date(clock += 60000).toISOString();
-const requestId = () => `request-${clock += 1}`;
-
-/** The open game, played on by hand in the same account. */
-function open(root, id) {
-    const run = openRun({ root }, id);
-    run.game.at = later();
-    run.step = (from, events) => commitEvents(root, id, from, events, { at: run.game.at, campaign: run.campaign });
-    return run;
-}
-
-/** Plays an open game to the ending of that name, as the reader of `ENDINGS` does. */
-function finish(root, id, story, ending) {
-    const run = open(root, id);
-    const { npc, prefer = [], avoid } = ENDINGS[story.scenario.id][ending];
-    playKamige(run, player(run.world, { npc, prefer: avoid ? othersThan(run.world, avoid) : prefer }), { solve: true });
-    assert.equal(run.state.ending.id, ending);
-    addReading(root, id, campaignDir(root, id));
-    sealCampaign(root, id, { at: later() });
-    return run.state;
-}
-
-/** Stops an open game early by an empty meter. */
-function stop(root, id, how) {
-    const run = open(root, id);
-    run.state = run.step(run.state, [{ type: 'effects.applied', turn: run.state.turn, data: { effects: [{ type: how, value: -99, source: 'nerve' }], stage: 'outcome' } }]);
-    const { events } = evaluateStop(run.state, run.game);
-    run.state = run.step(run.state, events);
-    addReading(root, id, campaignDir(root, id));
-    sealCampaign(root, id, { at: later() });
-    return run.state;
-}
-
-function evaluateStop(state, game) {
-    const found = evaluateEnding(state, game.world);
-    return { events: [{ type: 'ending.triggered', turn: state.turn, data: { ...found, turn: state.turn, at: game.at } }] };
-}
-
 const again = async (server, id) => (await ok(server, 'POST', `/archive/${id}/restart`, { from: 'beginning', requestId: requestId(), confirm: true })).id;
 const album = async (server, id) => (await ok(server, 'GET', '/kamige/album')).kamige.find(entry => entry.id === id);
 const carriedBy = (root, id) => openRun({ root }, id).state.kamige.carried;

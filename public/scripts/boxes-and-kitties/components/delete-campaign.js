@@ -25,6 +25,7 @@ export async function confirmAndRemoveCampaign({ api, campaign, trigger = null }
         : baseCopy;
 
     const body = h('div', {}, [
+        isArchived && save.slots ? h('p', { text: 'This deletes the finished game. Its endings stay in your Album.' }) : null,
         h('p', { text: warningCopy }),
         h('p', {}, [
             document.createTextNode('Type '),

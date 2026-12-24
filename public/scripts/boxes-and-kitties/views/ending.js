@@ -73,10 +73,19 @@ export function colophon(result, { kittyless = false } = {}) {
 }
 
 /** Whose story a kamige turned out to be; nothing for a campaign. */
+export const storyName = story => story.title || (story.name ? `${story.name}'s story` : 'Your own story');
+
 export function storyLine(story) {
-    if (!story) return null;
-    const text = story.title || (story.name ? `${story.name}'s story` : 'Your own story');
-    return h('p', { class: 'bk-quiet bk-ending-story', text });
+    return story ? h('p', { class: 'bk-quiet bk-ending-story', text: storyName(story) }) : null;
+}
+
+/** What a kamige's ending means for its Album and its next telling. */
+function albumNote(album) {
+    return album ? h('div', { class: 'bk-ending-album' }, [
+        h('p', { class: 'bk-quiet', text: album.again ? 'You\'ve seen this ending before. It\'s in your Album.' : 'Added to your Album.' }),
+        album.opens ? h('p', {}, [h('strong', { text: 'Opens in your next telling' })]) : null,
+        album.opens ? h('p', { class: 'bk-quiet', text: 'Start this kamige from the beginning to see it. An older save keeps to what it knew when you began.' }) : null,
+    ]) : null;
 }
 
 export function renderEnding({ result, kittyless = false, actions }) {
@@ -118,6 +127,7 @@ export function renderEnding({ result, kittyless = false, actions }) {
                 : null,
             epitaph ? h('p', { class: 'bk-epitaph', dataset: { i18nIgnore: '' }, text: epitaph }) : null,
             storytellerNotice(chronicle.epilogue?.notice),
+            albumNote(result?.album),
             h('div', { class: 'bk-ceremony' }, [
                 h('div', { class: 'bk-wax', role: 'img', 'aria-label': `${endingClassLabel(cls)} seal` }, [
                     icon(ENDING_ICONS[cls] || 'fa-book'),

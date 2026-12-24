@@ -493,6 +493,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             h('li', { text: kamige?.saves ?? 'You can save once. Load that save as often as you like, even after the adventure ends. A roll already made stays the same.' }),
             h('li', { text: kamige?.rolls ?? 'Every roll is final. Rerolls follow the difficulty you chose.' }),
             h('li', { text: kamige?.ending ?? 'The ending is permanent. Play again starts a separate copy from the beginning or your saved checkpoint.' }),
+            ...(kamige?.notes ?? []),
         ].filter(Boolean));
     }
 

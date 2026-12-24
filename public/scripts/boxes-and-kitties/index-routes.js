@@ -198,6 +198,25 @@ export function renderSetupRoute(ctx, state, overview) {
     });
 }
 
+export function renderAlbumRoute(ctx, state, focus = '') {
+    return ctx.load(state, async isCurrent => {
+        const [{ renderAlbum }, album] = await Promise.all([
+            import('./views/kamige-album.js'),
+            state.api.call('GET', '/kamige/album').catch(() => null),
+            ctx.ensureLazyStyles('kamige'),
+        ]);
+        if (!isCurrent()) return;
+        const page = renderAlbum({
+            album,
+            api: state.api,
+            focus,
+            actions: { back: () => void ctx.showHall(state), openChronicle: id => void ctx.openChronicle(state, id) },
+        });
+        ctx.show(state, 'album', page.element);
+        page.begin();
+    });
+}
+
 export function renderStudioRoute(ctx, state, from) {
     return ctx.load(state, async isCurrent => {
         const [{ renderTableStudio }, webSearchStatus] = await Promise.all([

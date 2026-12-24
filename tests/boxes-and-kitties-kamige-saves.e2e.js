@@ -145,7 +145,7 @@ for (const phone of [true, false]) {
         await openMenu(page, phone, '.bk-forfeit');
         const giveUp = page.locator('dialog.popup[open]').last();
         await expect(giveUp).toContainText('Give up this kamige?');
-        await expect(giveUp).toContainText('This telling ends here and goes to the Hall of Records. Your saves stay, so you can load one afterwards and carry on from there.');
+        await expect(giveUp).toContainText('This telling ends here and goes to the Hall of Records. Your saves stay, so you can load one afterwards and carry on from there. What you\'ve learned comes with you into the next telling.');
         await screenshot(page, info, `give-up-${size}`);
         await answer(page, phone, 'Give up');
         await expect(page.locator(`${ROOT} .bk-finished`)).toHaveText('This story is finished. You can read it, load a save or start a new telling.', { timeout: 30000 });

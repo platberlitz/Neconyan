@@ -71,7 +71,14 @@ function campaignCard(row, { kittyless, words, parked = false, onOpen, onActivat
     }, [icon('fa-play'), h('span', { text: 'Resume' })])] : []);
 }
 
-function spine(item, { kittyless, onOpen, ...actions }) {
+/** The endings found in all tellings of a kamige, on its one row. */
+function foundLine(found) {
+    if (!found?.length) return null;
+    const names = found.map(title => title ?? 'An ending from an earlier version').join(', ');
+    return h('span', { class: 'bk-spine-meta bk-spine-found', text: found.length === 1 ? `1 ending found: ${names}` : `${found.length} endings found: ${names}` });
+}
+
+function spine(item, { kittyless, onOpen, onAlbum = null, ...actions }) {
     const ending = item.ending?.class ? endingClassLabel(item.ending.class) : '';
     const tierNote = (item.tier === 'ironcat' && item.continuedFromSave)
         ? tierDisplayLabel(item.tier, { kittyless, continuedFromSave: true })
@@ -86,8 +93,10 @@ function spine(item, { kittyless, onOpen, ...actions }) {
     }, [
         h('span', { class: 'bk-spine-title', text: item.title, ...IGNORE }),
         h('span', { class: 'bk-spine-meta', text: [ending, tierNote, date].filter(Boolean).join(' · ') }),
+        foundLine(item.found),
     ]);
-    return rowControls(card, item, 'spine', true, actions);
+    return rowControls(card, item, 'spine', true, actions, item.kamigeId && onAlbum
+        ? [button('Open its Album', { iconName: 'fa-images', className: 'bk-spine-album', onclick: () => onAlbum(item.kamigeId) })] : []);
 }
 
 export function renderHall({ overview, archive, kittyless = false, words = CAMPAIGN_WORDS, actions }) {
@@ -98,7 +107,7 @@ export function renderHall({ overview, archive, kittyless = false, words = CAMPA
     // The limit counts both kinds of game; this Hall lists one of them.
     const others = overview?.othersActive ?? 0;
     const full = active.length + others >= limit;
-    const spineOf = item => spine(item, { kittyless, onOpen: actions.openChronicle, onLoadSave: actions.loadSave, onRemove: actions.removeCampaign });
+    const spineOf = item => spine(item, { kittyless, onOpen: actions.openChronicle, onAlbum: actions.album, onLoadSave: actions.loadSave, onRemove: actions.removeCampaign });
     const rail = h('div', { class: 'bk-rail', role: 'group', 'aria-label': 'Hall of Records' }, items.map(spineOf));
     let cursor = archive?.cursor;
     const failed = h('p', { class: 'bk-quiet', role: 'status', text: 'Could not load older games. Try again.' });
@@ -148,6 +157,7 @@ export function renderHall({ overview, archive, kittyless = false, words = CAMPA
             ]),
             h('div', { class: 'bk-hall-actions' }, [
                 newGame,
+                actions.album ? button('Album', { iconName: 'fa-images', className: 'bk-album-open', onclick: () => actions.album() }) : null,
                 actions.workshop ? button('Workshop', { iconName: 'fa-wand-magic-sparkles', className: 'bk-workshop-open', onclick: () => actions.workshop() }) : null,
                 actions.studio ? button('Table Studio', { iconName: 'fa-palette', className: 'bk-studio-open', onclick: () => actions.studio() }) : null,
                 button('Close', { iconName: 'fa-xmark', className: 'bk-close', onclick: () => actions.close() }),

@@ -428,6 +428,7 @@ function routeCtx() {
         showSetup,
         showTable,
         openCampaign,
+        openChronicle,
         showStudio,
         showArtPacks,
         showAssetStudio,
@@ -465,6 +466,7 @@ function showHall(state) {
             words: labels?.KAMIGE_HALL_WORDS,
             actions: {
                 newGame: () => void showSetup(state, overview),
+                album: labels ? id => void viaRoutes('renderAlbumRoute', [state, id]) : null,
                 close: () => leaveMode(),
                 openCampaign: id => void openCampaign(state, id),
                 openChronicle: id => void openChronicle(state, id),

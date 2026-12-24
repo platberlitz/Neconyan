@@ -128,7 +128,7 @@ export function fillTableMenu(menu, ctx) {
         api.call ? keepItem : null,
         actions.safeLook ? mi('Safe look / Reset CSS', 'fa-shield-halved', 'bk-menu-safe-look', doSafeLook) : null,
         mi(kamige ? 'Give up this kamige' : 'Forfeit this campaign', 'fa-flag', 'bk-forfeit', () => forfeit(kamige
-            ? { title: 'Give up this kamige?', text: 'This telling ends here and goes to the Hall of Records. Your saves stay, so you can load one afterwards and carry on from there.', ok: 'Give up' }
+            ? { title: 'Give up this kamige?', text: 'This telling ends here and goes to the Hall of Records. Your saves stay, so you can load one afterwards and carry on from there. What you\'ve learned comes with you into the next telling.', ok: 'Give up' }
             : { title: 'Forfeit this campaign?', text: 'The story ends here and goes to the Hall of Records. This cannot be rewound, and this ending is permanent. Play again only starts a separate copy.', ok: 'Forfeit' })),
     ].filter(Boolean));
     return { saveOnceItem, loadSaveItem, adventureItem, tradeItem, sheetItem, levelsItem, chatOnItem, chatOffItem, chatStyleItem };

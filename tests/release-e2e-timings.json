@@ -44,6 +44,10 @@
             "seconds": 77,
             "tests": 4
         },
+        "boxes-and-kitties-kamige-album.e2e.js": {
+            "seconds": 315,
+            "tests": 2
+        },
         "boxes-and-kitties-kamige-bonds.e2e.js": {
             "seconds": 70,
             "tests": 2
