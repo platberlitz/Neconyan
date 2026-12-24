@@ -11,7 +11,7 @@ import { archiveRoot, kamigeHeldDir, kamigeLoadDir, kamigeSlotsDir, readRecordPa
 import { readReading } from '../src/boxes-and-kitties/store/reading.js';
 import { recoverAccount } from '../src/boxes-and-kitties/store/recover.js';
 import { readRegister } from '../src/boxes-and-kitties/store/register.js';
-import { MANUAL_SLOTS, deleteSlot, keepAutomaticSave, loadFromSlot, publicSlots, saveToSlot, slotDirOf, summarizeSlots } from '../src/boxes-and-kitties/store/save-slots.js';
+import { MANUAL_SLOTS, deleteSlot, keepAutomaticSave, loadFromSlot, publicSlots, saveToSlot, slotDirOf, slotsNotice, summarizeSlots } from '../src/boxes-and-kitties/store/save-slots.js';
 import { sealCampaign } from '../src/boxes-and-kitties/store/seal.js';
 import { playKamige, press } from './boxes-and-kitties-kamige-fixture.js';
 import { player } from './boxes-and-kitties-kamige-reader.js';
@@ -43,7 +43,67 @@ const spoil = (account, family, change = text => text.slice(0, text.length / 2))
     return fs.readFileSync(file, 'utf8');
 };
 
+const lose = (account, family) => {
+    fs.rmSync(indexOf(account, family));
+    return null;
+};
+const listOf = (account, family) => (fs.existsSync(indexOf(account, family)) ? fs.readFileSync(indexOf(account, family), 'utf8') : null);
+
 describe('A damaged save list', () => {
+    it('is never taken for an empty one when it is gone and its folders are not', async t => {
+        const account = makeAccount(t);
+        const run = beginStored(account, 'kneading-you');
+        await save(account, run, '1');
+        await save(account, run, '2');
+        const saves = dataOf(account, run.id);
+        assert.equal(saves.length, 2);
+        lose(account, run.id);
+        assert.equal(keepAutomaticSave(account.root, run, { at: AT }), null);
+        assert.match(slotsNotice(account.root, run.id), /cannot be read/);
+        assert.equal(summarizeSlots(account.root, { familyId: run.id }, run.state).canLoad, true);
+        await assert.rejects(async () => load(account, run.id, '1'), { status: 409, code: 'save_damaged' });
+        await assert.rejects(async () => deleteSlot(account.root, run.id, '1'), { status: 409, code: 'save_damaged' });
+        recoverAccount(account.root, { at: AT, shadowDir: account.shadowDir });
+        assert.deepEqual([dataOf(account, run.id), listOf(account, run.id)], [saves, null]);
+
+        const stillThere = () => assert.deepEqual(saves.filter(name => !dataOf(account, run.id).includes(name)), []);
+        for (const point of ['after-snapshot', 'after-aside']) {
+            armCrash(`kamige-save:${point}`);
+            await assert.rejects(async () => save(account, run, '5'));
+            disarmCrashes();
+            assert.equal(listOf(account, run.id), null, 'a stop in between starts no list');
+            assert.match(slotsNotice(account.root, run.id), /cannot be read/);
+            stillThere();
+        }
+        await save(account, run, '5');
+        assert.equal(slotsNotice(account.root, run.id), null);
+        assert.deepEqual(folders(kamigeSlotsDir(account.root, run.id)).filter(name => name.startsWith('index.damaged-')), [], 'there was no file to set aside');
+        stillThere();
+        keepAutomaticSave(account.root, run, { at: AT });
+        await load(account, run.id, '5');
+        stillThere();
+    });
+
+    for (const point of ['after-list', 'after-snapshot']) {
+        it(`is not what a first save leaves when it stops at '${point}'`, async t => {
+            const account = makeAccount(t);
+            const run = beginStored(account, 'kneading-you');
+            fs.rmSync(kamigeSlotsDir(account.root, run.id), { recursive: true, force: true });
+            armCrash(`kamige-save:${point}`);
+            await assert.rejects(async () => save(account, run, '1'));
+            disarmCrashes();
+            const strays = fs.existsSync(path.join(kamigeSlotsDir(account.root, run.id), 'data')) ? dataOf(account, run.id) : [];
+            assert.equal(strays.length, point === 'after-snapshot' ? 1 : 0);
+            for (const restart of [false, true]) {
+                if (restart) recoverAccount(account.root, { at: AT, shadowDir: account.shadowDir });
+                assert.equal(slotsNotice(account.root, run.id), null);
+                assert.equal(publicSlots(account.root, run.id).some(entry => entry.saved), false);
+            }
+            await save(account, run, '1');
+            assert.deepEqual(dataOf(account, run.id), [JSON.parse(listOf(account, run.id)).slots['1'].dir], 'the half save is gone');
+        });
+    }
+
     for (const [what, change] of [
         ['cut short', undefined],
         ['empty', () => ''],
@@ -92,8 +152,8 @@ describe('A damaged save list', () => {
         });
     }
 
-    for (const [point, moved] of [['after-before', false], ['before-rename', false], ['after-rename', true], ['after-family', true]]) {
-        it(`does not stop a restart from settling a load left at '${point}'`, async t => {
+    for (const [point, moved, spoilt] of [spoil, lose].flatMap(how => [['after-before', false, how], ['before-rename', false, how], ['after-rename', true, how], ['after-family', true, how]])) {
+        it(`does not stop a restart from settling a load left at '${point}' (${spoilt === lose ? 'gone' : 'cut short'})`, async t => {
             const account = makeAccount(t);
             const run = beginStored(account, 'kneading-you');
             await save(account, run, '1');
@@ -103,7 +163,7 @@ describe('A damaged save list', () => {
             await assert.rejects(async () => load(account, run.id, '1'));
             disarmCrashes();
             const saves = dataOf(account, run.id);
-            const text = spoil(account, run.id);
+            const text = spoilt(account, run.id);
             recoverAccount(account.root, { at: AT, shadowDir: account.shadowDir });
             const [id, ...others] = listLiveCampaignIds(account.root);
             assert.deepEqual(others, []);
@@ -111,7 +171,7 @@ describe('A damaged save list', () => {
             if (!moved) assert.deepEqual(place(openRun(account, id)), here);
             assert.equal(fs.existsSync(kamigeLoadDir(account.root, run.id)), false);
             assert.deepEqual(dataOf(account, run.id), saves);
-            assert.equal(fs.readFileSync(indexOf(account, run.id), 'utf8'), text);
+            assert.equal(listOf(account, run.id), text);
         });
     }
 });

@@ -44,9 +44,12 @@ const isWhole = ({ slots, kept = [] }) => isPlain(slots)
     && Object.entries(slots).every(([slot, entry]) => isSlot(slot) && isCampaignId(entry?.dir) && typeof entry.digest === 'string')
     && Array.isArray(kept) && kept.every(isCampaignId);
 
+/** The folders that hold saves, whatever the list says. */
+const saveFolders = (root, familyId) => listDirectories(path.join(kamigeSlotsDir(root, familyId), 'data')).filter(isCampaignId);
+
 /**
- * The save list. A damaged one is never taken for an empty one, as its folders still
- * hold the saves. `kept` names the folders of a damaged list that was set aside.
+ * The save list. A damaged one, or one that is gone while its folders are not, is never
+ * taken for an empty one: the folders still hold the saves. `kept` names the folders of a damaged list that was set aside.
  */
 function openIndex(root, familyId) {
     const file = indexPath(root, familyId);
@@ -56,7 +59,7 @@ function openIndex(root, familyId) {
     } catch {
         return { slots: {}, kept: [], damaged: true };
     }
-    if (!index) return { slots: {}, kept: [], damaged: exists(file) };
+    if (!index) return { slots: {}, kept: [], damaged: exists(file) || saveFolders(root, familyId).length > 0 };
     return isWhole(index) ? { slots: index.slots, kept: index.kept ?? [], damaged: false } : { slots: {}, kept: [], damaged: true };
 }
 
@@ -75,10 +78,11 @@ function writeSlots(root, familyId, slots) {
     let { kept, damaged } = openIndex(root, familyId);
     if (damaged) {
         // Copied, not moved: a stop before the new list is written must not leave an empty one.
-        fs.copyFileSync(indexPath(root, familyId), path.join(dir, `index.damaged-${newId()}.json`));
+        const file = indexPath(root, familyId);
+        if (exists(file)) fs.copyFileSync(file, path.join(dir, `index.damaged-${newId()}.json`));
         crashPoint('kamige-save:after-aside');
         const held = Object.values(slots).map(entry => entry.dir);
-        kept = listDirectories(path.join(dir, 'data')).filter(name => isCampaignId(name) && !held.includes(name));
+        kept = saveFolders(root, familyId).filter(name => !held.includes(name));
     }
     writeJsonAtomic(indexPath(root, familyId), { schema: SLOTS_SCHEMA, slots, ...(kept.length ? { kept } : {}) });
 }
@@ -94,6 +98,10 @@ export function canSaveKamige(state, { busy = false } = {}) {
 }
 
 function putSlot(root, familyId, slot, { campaign, state, dir, world = readWorld(dir) }, at) {
+    // The list comes before the first folder, so that a first save stopped half way leaves an
+    // empty list, and folders without any list always mean that the list was lost.
+    if (!exists(indexPath(root, familyId)) && !openIndex(root, familyId).damaged) writeSlots(root, familyId, {});
+    crashPoint('kamige-save:after-list');
     const name = newId();
     const target = dataDir(root, familyId, name);
     fs.mkdirSync(target, { recursive: true });
