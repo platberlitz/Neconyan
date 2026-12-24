@@ -46,6 +46,7 @@ import {
     PART_DEPENDENCIES,
     REASONING_ONLY_HINT,
     REASONING_ONLY_THINKING_HINT,
+    STALE_BEFORE,
     basisFor,
     jobDeadlineMs,
     jobStallTimeoutMs,
@@ -753,6 +754,7 @@ export async function executeBuildJob(job, deps) {
         progress.running = ['sample'];
         const build = store.requireBuild(root, id).build;
         const before = valueHash(build.parts[part].value);
+        const beforeBasis = basisFor(build, part);
         const timing = stepTiming('build-opening', { thinking });
         const { values } = stepRouting(snapshot, 'build-opening', part);
         const deadlineAt = Math.min(job.deadlineAt ?? Infinity, Date.now() + timing.deadlineMs);
@@ -784,15 +786,12 @@ export async function executeBuildJob(job, deps) {
         let outcome = null;
         try {
             const saved = await checkpoint(root, id, current => {
-                if (current.parts[part].locked) {
-                    outcome = 'locked';
-                    return null;
-                }
                 if (current.proposals.length >= BUILD_COUNTS.proposals) {
                     outcome = 'too_many_suggestions';
                     return null;
                 }
                 outcome = 'suggested';
+                const stale = current.parts[part].locked || basisFor(current, part) !== beforeBasis;
                 return makeProposal(current, {
                     id: proposalId,
                     part,
@@ -802,7 +801,8 @@ export async function executeBuildJob(job, deps) {
                     by: { kind: 'model', label: '' },
                     at: now(),
                     jobId: job.id,
-                    before,
+                    late: true,
+                    before: stale ? STALE_BEFORE : before,
                 });
             }, now());
             if (saved) {

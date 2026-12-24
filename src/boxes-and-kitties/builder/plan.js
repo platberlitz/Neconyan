@@ -210,8 +210,11 @@ export function staleParts(build) {
     });
 }
 
+/** A proposal 'before' hash that matches no value, keeping late/upstream-stale suggestions stale. */
+export const STALE_BEFORE = '0'.repeat(64);
+
 /** What the script of one scene is written against: the scene, its lines, its hearing or question, and the route choice made in it. */
-function sceneBasisFor(build, id) {
+export function sceneBasisFor(build, id) {
     const value = part => build.parts[part].value;
     const scene = value('scenes').scenes.find(entry => entry.id === id) ?? null;
     const { testimonies, deductions } = value('testimonies');
@@ -228,14 +231,15 @@ function sceneBasisFor(build, id) {
 /**
  * The build with a basis for every scene its script has. A scene whose script is as it was in
  * `before` keeps the basis it had: saving one scene again says nothing about the others.
+ * `explicit`, when passed, supplies request-time bases so a late write never masquerades as fresh.
  */
-export function withSceneBasis(build, before = null) {
+export function withSceneBasis(build, before = null, explicit = null) {
     const record = build.kind === 'kamige' ? build.parts.script : null;
     if (!record || record.status === 'empty') return build;
     const old = before?.parts.script;
     const same = id => old?.sceneBasis?.[id] && canonicalJson(old.value.scenes[id]) === canonicalJson(record.value.scenes[id]);
     const sceneBasis = Object.fromEntries(Object.keys(record.value.scenes).map(id => [
-        id, record.sceneBasis?.[id] ?? (same(id) ? old.sceneBasis[id] : sceneBasisFor(build, id)),
+        id, explicit?.[id] ?? record.sceneBasis?.[id] ?? (same(id) ? old.sceneBasis[id] : sceneBasisFor(build, id)),
     ]));
     return { ...build, parts: { ...build.parts, script: { ...record, sceneBasis } } };
 }

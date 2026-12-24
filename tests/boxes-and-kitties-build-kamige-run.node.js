@@ -259,6 +259,45 @@ describe('A kamige run that is disturbed', () => {
         });
     }
 
+    it('retains a script scene as a stale suggestion when its scene changes mid-draft', async t => {
+        const { server, id, answer } = await begun(t, { focus: 'romance', script: 'ahead' });
+        const asked = Promise.withResolvers();
+        const gate = Promise.withResolvers();
+        let heldStep = null;
+        server.model.answers.set('build-script', async request => {
+            const words = await answer(request);
+            const step = stepOf(request);
+            if (!heldStep && Array.isArray(step) && step.length >= 2) {
+                heldStep = step;
+                asked.resolve();
+                await gate.promise;
+            }
+            return words;
+        });
+        try {
+            const operation = await start(server, id);
+            await asked.promise;
+            const mid = await readBuild(server, id);
+            const scenesValue = structuredClone(mid.parts.scenes.value);
+            const [firstId, secondId] = heldStep;
+            const first = scenesValue.scenes.find(scene => scene.id === firstId);
+            assert.ok(first, 'the held scene exists');
+            first.goal = 'Demand the locked ledger before anyone leaves the hall.';
+            await save(server, id, { parts: { scenes: { value: scenesValue } } });
+            gate.resolve();
+            await settled(server, operation);
+            const after = await readBuild(server, id);
+            assert.equal(after.parts.script.value.scenes[firstId], undefined, 'the changed scene is not saved as fresh script');
+            assert.ok(after.parts.script.value.scenes[secondId], 'unchanged sibling scenes still save directly');
+            const late = after.proposals.filter(entry => entry.part === 'script');
+            assert.equal(late.length, 1, 'the late script waits as one suggestion');
+            assert.equal(late[0].stale, true, 'the late script suggestion is marked stale');
+            assert.ok(late[0].after.scenes[firstId], 'the late scene words are kept inside the suggestion');
+        } finally {
+            gate.resolve();
+        }
+    });
+
     it('names a part once when the chapters cannot be laid out', async t => {
         const { server, id } = await begun(t, { focus: 'romance' });
         server.model.answers.set('build-premise', () => ({ text: '{ "value": {} }', model: 'm' }));
