@@ -39,7 +39,8 @@ const BEFORE = {
 for (const genre of ['high-fantasy', 'open-table']) {
     test(`a ${genre} campaign build is stored, compiled, exported and imported byte for byte as before`, async t => {
         const { root } = makeAccount(t, 'neconyan-bk-campaign-bytes-');
-        const { id, seed, createdAt, updatedAt, ...init } = completeBuild({ genre });
+        const { seed, ...init } = completeBuild({ genre });
+        for (const name of ['id', 'createdAt', 'updatedAt']) delete init[name];
         await createBuild(root, init, { at: AT, id: ID, seed });
         const { build } = readBuild(root, ID);
         const file = exportBuildFile(build);
