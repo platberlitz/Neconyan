@@ -561,7 +561,7 @@ export function renderTab(id, ctx, change = specs => specs) {
     }
 
     async function toggle(cardId, focus = true, again = false) {
-        const closing = !again && openId === cardId && !wide();
+        const closing = !again && editor && openId === cardId && !wide();
         for (const item of cards) label(item, false);
         editor?.remove();
         editor = null;
@@ -570,10 +570,11 @@ export function renderTab(id, ctx, change = specs => specs) {
         const item = cards.find(card => card.spec.id === cardId);
         if (!item) return;
         const mine = ++turn;
+        // Chosen from here on, so that a wide page does not open its first card meanwhile.
+        openId = cardId;
         await item.spec.prepare?.();
         // Pressed again while the save was under way: the later press draws the editor.
         if (mine !== turn) return;
-        openId = cardId;
         editorKey = writtenKey(state, partsOf(item.spec));
         const locked = partsOf(item.spec).some(part => state.build.parts?.[part]?.locked);
         editor = h('div', { class: 'bk-bld-editor', id: `bk-bld-edit-${cardId}`, role: 'group', 'aria-label': item.spec.label }, [locked ? note('Unlock this part to change it.') : null, ...item.spec.body()].filter(Boolean));

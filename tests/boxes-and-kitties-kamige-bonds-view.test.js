@@ -287,3 +287,26 @@ test('a card pressed twice while its words are being saved opens one editor', as
     await Promise.all(presses);
     expect(element.querySelectorAll('.bk-bld-editor')).toHaveLength(1);
 });
+
+test('a card chosen on a wide page is not replaced by the first one while its words are being saved', async () => {
+    const { renderTab } = await import('../public/scripts/boxes-and-kitties/builder/parts.js');
+    const before = [globalThis.getComputedStyle, globalThis.ResizeObserver];
+    let saved, resized;
+    const saving = new Promise(resolve => { saved = resolve; });
+    globalThis.getComputedStyle = () => ({ display: 'block' });
+    globalThis.ResizeObserver = class { constructor(run) { resized = run; } observe() {} disconnect() {} };
+    try {
+        const state = { build: { parts: {}, proposals: [] }, value: () => null, chip: () => 'empty', subscribe: () => () => {} };
+        const specs = ['one', 'two'].map(id => ({ id, label: id, parts: [], uses: [], sum: () => '', chip: () => 'empty', prepare: () => saving, body: () => [document.createElement('input')] }));
+        const { element, open } = renderTab('none', { state, shell: {} }, () => specs);
+        document.body.append(element);
+        const opening = open('two');
+        resized();
+        saved();
+        await opening;
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(element.querySelectorAll('.bk-bld-editor').map(node => node.id)).toEqual(['bk-bld-edit-two']);
+    } finally {
+        [globalThis.getComputedStyle, globalThis.ResizeObserver] = before;
+    }
+});
