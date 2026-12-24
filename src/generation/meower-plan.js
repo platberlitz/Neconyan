@@ -67,7 +67,7 @@ export function meowerMacros(plan, accounts = plan.accounts) {
         macroEnhanced: { ...plan.macroEnhanced, pronouns: { ...plan.macroEnhanced?.pronouns,
             char: String((card?.data ?? card)?.extensions?.MacroEnhanced?.pronouns ?? '') } },
         character: { ...character, persona: plan.persona?.description || '' }, variables: { local: {}, global: {} },
-        extra: { chat: [], chatMetadata: {} } };
+        extra: { chat: [], chatMetadata: {}, characterScope: 'none' } };
 }
 
 export async function captureMeowerPlan({ owner, directories }, store, input) {
