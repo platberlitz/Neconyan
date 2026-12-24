@@ -589,6 +589,44 @@ function wordsModule(part, step) {
         read(raw, ctx, checks) {
             const { value, slots } = layout(part, ctx, step);
             const given = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+            const asked = new Set(slots.map(slot => slot.key));
+            for (const key of Object.keys(given)) if (!asked.has(key)) checks.advisories.push(`ignored:${key.slice(0, 60)}`);
+            if (part === 'script' && Array.isArray(step) && step.length > 1) {
+                const byScene = new Map();
+                for (const slot of slots) {
+                    const id = slot.key.split('.')[0];
+                    if (!byScene.has(id)) byScene.set(id, []);
+                    byScene.get(id).push(slot);
+                }
+                const bad = [];
+                for (const [id, group] of byScene) {
+                    const errs = [];
+                    for (const slot of group) {
+                        if (keeps(ctx) && slot.now && given[slot.key] === undefined) continue;
+                        const read = readSlot(given[slot.key], slot, errs, ctx.gm);
+                        if (read !== undefined) slot.put(read);
+                    }
+                    if (!errs.length) {
+                        const probe = { errors: [], advisories: [] };
+                        clean(part, { scenes: { [id]: value.scenes[id] } }, probe);
+                        errs.push(...probe.errors);
+                    }
+                    if (errs.length) {
+                        checks.errors.push(...errs);
+                        bad.push(id);
+                        delete value.scenes[id];
+                    }
+                }
+                if (bad.length) {
+                    if (Object.keys(value.scenes).length) {
+                        checks.soft = true;
+                        checks.missing = bad;
+                    }
+                    return value;
+                }
+                clean(part, value, checks);
+                return value;
+            }
             let changed = 0;
             for (const slot of slots) {
                 if (keeps(ctx) && slot.now && given[slot.key] === undefined) continue;
@@ -598,8 +636,6 @@ function wordsModule(part, step) {
                 slot.put(read);
             }
             if (ctx.again && !changed && step === undefined) checks.errors.push('value:unchanged');
-            const asked = new Set(slots.map(slot => slot.key));
-            for (const key of Object.keys(given)) if (!asked.has(key)) checks.advisories.push(`ignored:${key.slice(0, 60)}`);
             if (checks.errors.length) return value;
             spec.check?.(value, checks.errors);
             const done = spec.done ? spec.done(value) : value;

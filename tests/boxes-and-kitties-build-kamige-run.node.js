@@ -230,6 +230,42 @@ describe('A kamige run that is disturbed', () => {
         assert.equal((await call(server, 'POST', '/drafts', { buildId: id })).status, 201);
     });
 
+    it('keeps valid scenes when one scene in a three-scene script reply fails validation, and Retry asks only for the failed one', async t => {
+        const { server, id, answer } = await begun(t, { focus: 'romance', script: 'ahead' });
+        let brokenBatch = null;
+        server.model.answers.set('build-script', async request => {
+            const step = String(stepOf(request));
+            const reply = await answer(request);
+            if (step !== 'early' && step.includes(',') && !brokenBatch) {
+                brokenBatch = step.split(',');
+            }
+            if (brokenBatch && step === brokenBatch.join(',')) {
+                const parsed = JSON.parse(reply.text);
+                delete parsed.value[`${brokenBatch[0]}.lines`];
+                return { text: JSON.stringify(parsed), model: 'mock' };
+            }
+            return reply;
+        });
+        const operation = await start(server, id);
+        const failed = await settled(server, operation);
+        assert.equal(failed.status, 'failed');
+        assert.deepEqual(failed.result.failed.map(item => item.part), ['script']);
+        assert.deepEqual(failed.result.failed[0].scenes, [brokenBatch[0]], 'only the broken scene is reported failed');
+        const scenes = (await readBuild(server, id)).parts.script.value.scenes;
+        assert.ok(!scenes[brokenBatch[0]]?.lines?.length, 'the broken scene has no lines');
+        for (const okScene of brokenBatch.slice(1)) {
+            assert.ok(scenes[okScene]?.lines?.length > 0, `sibling ${okScene} stays saved`);
+        }
+        const retrySteps = [];
+        server.model.answers.set('build-script', async request => {
+            retrySteps.push(String(stepOf(request)));
+            return answer(request);
+        });
+        assert.equal((await retry(server, operation)).status, 'completed');
+        assert.deepEqual(retrySteps, [brokenBatch[0]], 'Retry requests only the one missing scene');
+        assert.equal((await call(server, 'POST', '/drafts', { buildId: id })).status, 201);
+    });
+
     for (const [name, change] of [['edited', null], ['locked', true]]) {
         it(`never writes over a part ${name} while its step is running`, async t => {
             const { server, id, answer } = await begun(t, { focus: 'romance' });

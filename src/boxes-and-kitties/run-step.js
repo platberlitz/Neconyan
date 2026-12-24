@@ -776,6 +776,7 @@ export async function runBkModelStep(jobContext, {
         errors: soft.errors,
         advisories: [...new Set([...(soft.advisories ?? []), ...soft.errors])],
         shortfall: soft.shortfall,
+        ...(soft.missing?.length ? { missing: soft.missing } : {}),
         route: {
             role: resolved.role,
             attempt: soft.attemptNum,

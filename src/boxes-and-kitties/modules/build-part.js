@@ -236,14 +236,19 @@ export function partStep({ id, part, maxTokens, prose = false, task, read }) {
             const errors = [];
             const advisories = [];
             if (parsed.value === undefined) return { ok: false, errors: ['value:missing'] };
-            const clean = { advisories: [], errors: [] };
+            const clean = { advisories: [], errors: [], soft: false, missing: [] };
             const value = read(parsed.value, ctx, clean);
             errors.push(...clean.errors);
             advisories.push(...clean.advisories);
             const questions = readQuestions(parsed.questions, errors);
             const characterChecks = readCharacterChecks(parsed.characterChecks, ctx.material, advisories);
-            if (errors.length) return { ok: false, errors: [...new Set(errors)] };
             const coverage = typeof parsed.coverage === 'string' ? parsed.coverage.replace(/\s+/g, ' ').trim().slice(0, 2000) : '';
+            if (errors.length) {
+                if (clean.soft && errors.length === clean.errors.length) {
+                    return { ok: false, soft: true, value: { value, coverage, questions, characterChecks }, advisories, errors: [...new Set(errors)], missing: clean.missing };
+                }
+                return { ok: false, errors: [...new Set(errors)] };
+            }
             return { ok: true, value: { value, coverage, questions, characterChecks }, advisories };
         },
         repairHint(errors) {

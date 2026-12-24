@@ -402,6 +402,9 @@ export async function writeKamige(run) {
                                     if (error?.status === 404) throw error;
                                     failed(part, { reason: 'checks_failed', ...scenes, detail: String(error?.message ?? '').slice(0, 300) });
                                 }
+                                if (part === 'script' && model.missing?.length) {
+                                    failed(part, { ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail, think: out.think }), scenes: model.missing });
+                                }
                             }
                             progress.done += 1;
                             left[part] -= 1;
@@ -433,7 +436,7 @@ export async function writeKamige(run) {
         }
     }
     report.written.push(...parts.filter(part => written.has(part)));
-    await polishKamige(run, Object.fromEntries([...written].map(part => [part, latest[part].hash])), parts);
+    await polishKamige(run, Object.fromEntries([...written].filter(part => !blocked.has(part)).map(part => [part, latest[part].hash])), parts);
 }
 
 /**
@@ -662,6 +665,9 @@ export async function reviseKamige(run) {
                                     outcome = 'failed';
                                     report.failed.push({ part, reason: 'checks_failed', ...scenes, detail: String(error?.message ?? '').slice(0, 300) });
                                 }
+                            }
+                            if (part === 'script' && model.missing?.length) {
+                                report.failed.push({ part, ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail, think: out.think }), scenes: model.missing });
                             }
                         }
                         touch();
