@@ -43,6 +43,14 @@ export function namesOf(build) {
     };
 }
 
+/** What the person who writes calls the people, routes and meters that the checks know by id. */
+export function labelsOf(build) {
+    const people = Object.fromEntries(namesOf(build).people.filter(person => person.name).map(person => [person.id, person.name]));
+    const routes = build.parts.routes.value.routes.map(route => [route.id, route.title || (route.npc === 'solo' ? 'Your own way' : people[route.npc])]);
+    const meters = (build.brief.kamige?.meters ?? []).map(meter => [meter.id, meter.name]);
+    return Object.fromEntries([...Object.entries(people), ...meters, ...routes].filter(([, name]) => name));
+}
+
 /** Which old id became which new one. Somebody taken out of the list became nobody. */
 export function renamesBetween(before, after) {
     const words = list => list.map(entry => entry.name).sort().join('\n');

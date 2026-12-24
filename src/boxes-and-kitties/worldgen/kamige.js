@@ -1413,18 +1413,26 @@ function stockGain(scenes, free, needed) {
     return Math.min(KAMIGE_TABLES.offers.story.total, Math.max(1, least));
 }
 
-function stockPoints(npc, gain, turn) {
+/** What an answer is worth, on the story's own meters. Where only one follows people it takes everything a scene may give. */
+function stockPoints(npc, gain, turn, meters) {
     const point = (meter, amount) => ({ type: 'meter.add', meter, npc, amount });
-    if (gain === 1) return [point(turn % 2 ? 'trust' : 'heart', 1)];
-    return [point('heart', gain - 1), point('trust', 1)];
+    const [closeness, safety] = ['closeness', 'safety'].map(role => meters.find(meter => meter.role === role)?.id);
+    if (!closeness || !safety) return closeness || safety ? [point(closeness ?? safety, Math.min(2, gain))] : [];
+    if (gain === 1) return [point(turn % 2 ? safety : closeness, 1)];
+    return [point(closeness, gain - 1), point(safety, 1)];
 }
 
 /**
  * A plain story of the right size for a length: one route for each person and
  * one of the player's own. It stands in for the parts nobody has written.
- * @param {{lengthId: string, people: {id: string, name: string}[], places: string[]}} parts
+ * Without a meter that follows people nobody can come close, so the player names the route aloud.
+ * @param {{lengthId: string, people: {id: string, name: string}[], places: string[], meters?: object[]}} parts
  */
-export function kamigeSkeleton({ lengthId, people, places }) {
+export function kamigeSkeleton({ lengthId, people, places, meters = STOCK_METERS }) {
+    const closer = meters.some(meter => ['closeness', 'safety'].includes(meter.role));
+    // A single bond meter counts double, so its stages ask for half the points.
+    const both = ['closeness', 'safety'].every(role => meters.some(meter => meter.role === role));
+    const asks = stage => (both ? stage.from : Math.ceil(stage.from / 2));
     const perChapter = KAMIGE_TABLES.scenes[lengthId];
     const free = KAMIGE_TABLES.freeTimePerChapter[lengthId];
     const scenes = [];
@@ -1435,11 +1443,11 @@ export function kamigeSkeleton({ lengthId, people, places }) {
         id: `${id}-spend`,
         prompt: 'Who do you spend the time with?',
         options: [
-            ...who.slice(0, KAMIGE_TABLES.decisions.maxOptions - 1).map(person => ({ id: person.id, label: `Spend it with ${person.name}`, effects: stockPoints(person.id, 1, 0) })),
+            ...who.slice(0, KAMIGE_TABLES.decisions.maxOptions - 1).map(person => ({ id: person.id, label: `Spend it with ${person.name}`, effects: stockPoints(person.id, 1, 0, meters) })),
             { id: 'alone', label: 'Keep the time to yourself', effects: [] },
         ],
     });
-    const lockFigure = stageOf(KAMIGE_TABLES.routeLock.stage).from;
+    const lockFigure = asks(stageOf(KAMIGE_TABLES.routeLock.stage));
     const shared = [1, 2].flatMap(act => Array.from({ length: perChapter }, (_, index) => ({ act, position: index + 1 })));
     const stories = shared.filter(({ act, position }) => !isFree(position) && !(act === 2 && position === perChapter)).length;
     const gain = stockGain(Math.floor(stories * together / Math.max(1, people.length)), free * 2, lockFigure);
@@ -1448,7 +1456,7 @@ export function kamigeSkeleton({ lengthId, people, places }) {
         const id = `c${act}s${position}`;
         const base = { id, act, place: place(scenes.length), route: COMMON };
         if (act === 2 && position === perChapter) {
-            scenes.push({ ...base, title: 'The Parting of the Ways', kind: 'route-lock', goal: 'Find out whose story this becomes.', present: [], decisions: [{
+            scenes.push({ ...base, title: 'The Parting of the Ways', kind: 'route-lock', goal: 'Find out whose story this becomes.', present: [], decisions: !closer ? [] : [{
                 ...spend(id, people),
                 prompt: `Whoever is closest to you stays. ${ROUTE_WARNING}. Who do you ask?`,
             }] });
@@ -1467,7 +1475,7 @@ export function kamigeSkeleton({ lengthId, people, places }) {
         scenes.push({
             ...base, ...announces, title: `A Common Matter ${act}.${position}`, kind: 'story', goal: 'Learn what is wanted here, and by whom.', present: who.map(person => person.id),
             decisions: [{ id: `${id}-side`, prompt: 'Whose side do you take?', options: [
-                ...who.map(person => ({ id: person.id, label: `Stand with ${person.name}`, effects: stockPoints(person.id, gain, told) })),
+                ...who.map(person => ({ id: person.id, label: `Stand with ${person.name}`, effects: stockPoints(person.id, gain, told, meters) })),
                 { id: 'nobody', label: 'Take nobody\'s side', effects: [] },
             ] }],
         });
@@ -1475,7 +1483,7 @@ export function kamigeSkeleton({ lengthId, people, places }) {
     const routes = [...people.map(person => ({ id: person.id, npc: person.id, name: person.name })), { id: 'own-way', npc: SOLO, name: null }];
     const goodStage = stageOf('close');
     const ownStories = perChapter - 1 - free;
-    const later = stockGain(ownStories, free, goodStage.from - lockFigure);
+    const later = stockGain(ownStories, free, asks(goodStage) - lockFigure);
     const endings = [];
     routes.forEach((route, turn) => {
         for (let position = 1; position <= perChapter; position++) {
@@ -1491,13 +1499,13 @@ export function kamigeSkeleton({ lengthId, people, places }) {
                 scenes.push({ ...base, title: `An Hour Together ${position}`, kind: 'free-time', goal: 'Spend an hour as you please.', decisions: [{ id: `${id}-spend`, prompt: 'How do you spend the time?', options }] });
             } else {
                 scenes.push({ ...base, title: `What Matters Now ${position}`, kind: 'story', goal: 'Decide what matters most.', decisions: [{ id: `${id}-keep`, prompt: 'What do you do?', options: [
-                    { id: 'stay', label: 'Stay and see it through', effects: route.name ? stockPoints(route.npc, later, position) : [] },
+                    { id: 'stay', label: 'Stay and see it through', effects: route.name ? stockPoints(route.npc, later, position, meters) : [] },
                     { id: 'go', label: 'Leave it for another day', effects: [] },
                 ] }] });
             }
         }
         const firstStory = scenes.find(scene => scene.route === route.id && scene.kind === 'story').decisions[0].id;
-        const earned = route.name ? { stage: true, npc: route.npc, op: '>=', value: goodStage.id } : { chose: `${firstStory}:stay` };
+        const earned = route.name && closer ? { stage: true, npc: route.npc, op: '>=', value: goodStage.id } : { chose: `${firstStory}:stay` };
         endings.push(
             { id: `end-${route.id}-good`, class: 'victory', priority: 20, title: route.name ? `With ${route.name}`.slice(0, 60) : 'On Your Own Terms', when: { all: [{ route: route.id }, earned] }, epilogueFacts: ['It ends well, and you know why.'] },
             { id: `end-${route.id}-other`, class: 'defeat', priority: 10, title: route.name ? `Without ${route.name}`.slice(0, 60) : 'Where You Began', when: { route: route.id }, epilogueFacts: ['It ends, and something was left unsaid.'] },
@@ -1506,11 +1514,14 @@ export function kamigeSkeleton({ lengthId, people, places }) {
     return {
         focus: 'romance',
         script: 'live',
-        meters: STOCK_METERS.map(meter => ({ ...meter })),
+        meters: meters.map(meter => ({ ...meter })),
         bonded: people.map(person => person.id),
         chart: { schema: SCENES_SCHEMA, scenes },
         talks: {},
-        routes: { schema: ROUTES_SCHEMA, lock: { scene: `c2s${perChapter}`, mode: 'earned', stage: KAMIGE_TABLES.routeLock.stage }, routes: routes.map(({ id, npc }) => ({ id, npc })) },
+        routes: { schema: ROUTES_SCHEMA, lock: closer ? { scene: `c2s${perChapter}`, mode: 'earned', stage: KAMIGE_TABLES.routeLock.stage } : { scene: `c2s${perChapter}`, mode: 'chosen', ask: {
+            prompt: `${ROUTE_WARNING}. Who do you ask?`,
+            options: routes.map(route => ({ route: route.id, label: route.name ? `Ask ${route.name} to stay` : 'Go your own way' })),
+        } }, routes: routes.map(({ id, npc }) => ({ id, npc })) },
         endings,
     };
 }

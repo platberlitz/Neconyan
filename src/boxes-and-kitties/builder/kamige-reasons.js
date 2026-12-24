@@ -18,6 +18,12 @@ const SHAPES = Object.freeze({
 
 // Codes of checkKamige, authoredKamige and the script check, most particular first. `$1` is what the brackets caught.
 const REASONS = [
+    [/^[a-z]+\.(.+?):(?:.*:)?meter-unknown:(.+)$/, null, 'Something here uses the meter \'$2\', which this kamige does not have. Take that out, or add the meter in the Brief.'],
+    [/^[a-z]+\.(.+?):(?:.*:)?meter-person:(.+)$/, null, 'Something here uses the meter \'$2\' in the wrong way. A meter for Closeness or Safety needs a person, and any other meter counts for the whole story.'],
+    [/^meter\.(.+):never-moves$/, 'brief', 'Nothing in the story moves the meter \'$1\'. Let an answer or the costly way of a hearing change it, or take the meter out.'],
+    [/^lock:earned-without-meter$/, 'routes', 'No meter follows people, so nobody can be closest. Let the player choose the route, or add a meter for Closeness or Safety in the Brief.'],
+    [/^scene\.(.+?):lock-(?:question|says-nothing)$/, 'routes', 'The question that settles the route needs words, and it has to say: This choice decides whose story you follow.'],
+    [/^scene\.(.+?):lock-(?:label|options)$/, 'routes', 'The question that settles the route needs one answer for each route, 12 to 140 characters long.'],
     [/^places\.place\.(\d+):count$/, 'places', 'Place $1 does not have the number of actions this story needs. Open Places to see how many it takes.'],
     [/^places\.place\.(\d+):text$/, 'places', 'Place $1 has an action with nothing written in it, or with words the game cannot use. Write it again.'],
     [/^(?:places|core)\.places\b/, 'places', 'The story needs six places, each with a name of its own.'],
@@ -64,6 +70,7 @@ const REASONS = [
     [/^kamige:length$/, 'premise', 'Choose one of the four lengths for this kamige.'],
     [/^meters?[.:]/, 'brief', 'The meters do not work as they are. Keep to four, with at most one for Closeness and one for Safety, and let every meter move somewhere.'],
     [/^bonded:count$/, 'brief', 'Choose two to five people to bond with. One is enough only when the story has a single route.'],
+    [/^bonded\.(.+?):top-stage-too-early$/, 'scenes', '\'$1\' can reach the last stage before the story is half told. Let fewer of the early answers bring you closer, or by less.'],
     [/^bonded\.(.+?):/, 'brief', '\'$1\' cannot be somebody to bond with. Choose a person who is in the cast, once.'],
     [/^(?:people|event)\.(.+?):/, 'bonds', 'Bonds has something about \'$1\' that the game cannot use. Check their likes, their stages and their heart events.'],
     [/^line\.(.+?):speaker-absent/, 'talks', 'The line \'$1\' is said by somebody who is not in its scene. Add them to the scene, or give the line to somebody else.'],
@@ -84,10 +91,16 @@ const REASONS = [
 /** Codes of the shape checks begin with the part and end with one of those words. */
 const SHAPE_CODE = /^(?!routes:too-many$)(?:scenes|talks|script|testimonies|bonds|routes|loops|endings|facts|finale|places|brief)[.:](?:.*:)?(?:shape|id|too-many|too-deep|name|(?<!^script:)too-long)$/;
 
+/** Where the thing a code begins with is written. */
+const HOLDERS = Object.freeze({
+    action: 'places', scene: 'scenes', decision: 'scenes', testimony: 'testimonies', deduction: 'testimonies', line: 'talks',
+    ending: 'endings', people: 'bonds', event: 'bonds', route: 'routes', lock: 'routes',
+});
+
 const labelOf = part => PARTS[part] ?? null;
 
 /** {part, code, text} for one code. `part` is null when the code belongs to no single part. */
-export function kamigeReason(code) {
+export function kamigeReason(code, names = {}) {
     const whole = String(code);
     // What a scene holds is named by itself: the hearing is wrong, not the scene around it.
     const text = whole.replace(/^scene\.[^:]+:(?=(?:testimony|deduction|decision|line)\.)/, '');
@@ -95,7 +108,7 @@ export function kamigeReason(code) {
     if (fault) return { part: partIn(text), code: whole, text: fault(labelOf(partIn(text))) };
     for (const [pattern, part, sentence] of REASONS) {
         const match = pattern.exec(text);
-        if (match) return { part: part ?? partIn(text), code: whole, ...(match[1] ? { id: match[1] } : {}), text: sentence.replace(/\$(\d)/g, (_, n) => match[Number(n)] ?? '') };
+        if (match) return { part: part ?? partIn(text), code: whole, ...(match[1] ? { id: match[1] } : {}), text: sentence.replace(/\$(\d)/g, (_, n) => (Object.hasOwn(names, match[Number(n)] ?? '') ? names[match[Number(n)]] : match[Number(n)] ?? '')) };
     }
     const part = partIn(text);
     return { part, code: whole, text: `${labelOf(part) ?? 'This build'} does not work as it is written. Check it, then try again.` };
@@ -103,15 +116,15 @@ export function kamigeReason(code) {
 
 function partIn(code) {
     const name = /^(?:parts\.)?([a-z]+)/.exec(code)?.[1];
-    if (name === 'action') return 'places';
+    if (Object.hasOwn(HOLDERS, name ?? '')) return HOLDERS[name];
     return Object.hasOwn(PARTS, name ?? '') ? name : null;
 }
 
 /** One entry for each thing to put right: the part to open, what is wrong there, and what it is about. */
-export function kamigeProblems(codes) {
+export function kamigeProblems(codes, names) {
     const seen = new Map();
     for (const code of codes) {
-        const { part, text, id = null } = kamigeReason(code);
+        const { part, text, id = null } = kamigeReason(code, names);
         if (!seen.has(text)) seen.set(text, { part, text, ...(id ? { id } : {}) });
     }
     return [...seen.values()].slice(0, 40);
@@ -120,8 +133,8 @@ export function kamigeProblems(codes) {
 export const missingProblems = parts => parts.map(part => ({ part, text: `${labelOf(part) ?? 'One part'}: nothing is written here yet.` }));
 
 /** The first few reasons as one message, each said once. */
-export function kamigeReasons(codes, most = 3) {
-    const texts = [...new Set(codes.map(code => kamigeReason(code).text))];
+export function kamigeReasons(codes, most = 3, names = {}) {
+    const texts = [...new Set(codes.map(code => kamigeReason(code, names).text))];
     const rest = texts.length - most;
     return [...texts.slice(0, most), ...(rest > 0 ? [`There is more to look at after that: ${rest}.`] : [])].join(' ');
 }

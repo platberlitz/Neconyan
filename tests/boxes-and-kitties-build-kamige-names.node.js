@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { kamigeReason } from '../src/boxes-and-kitties/builder/kamige-reasons.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
-import { namesOf, renamesBetween, withRenames } from '../src/boxes-and-kitties/builder/kamige-names.js';
+import { labelsOf, namesOf, renamesBetween, withRenames } from '../src/boxes-and-kitties/builder/kamige-names.js';
 import { newBuild } from '../src/boxes-and-kitties/builder/model.js';
 import { AT, ID } from './boxes-and-kitties-build-fixture.js';
 
@@ -77,6 +77,21 @@ describe('The names in a kamige build', () => {
         const [reason] = errors.map(({ code }) => kamigeReason(code));
         assert.deepEqual([reason.part, /twelfth-chair.*A person counts once the player has met them, or once a fact the player holds names them\./.test(reason.text)], ['testimonies', true]);
         assert.match(kamigeReason('cast.person.4:banned-name(Hale)').text, /does not use the name 'Hale'/);
+    });
+
+    it('calls a route by the name the page shows', () => {
+        const build = buildOf('twelve-for-supper');
+        const [route, other] = build.parts.routes.value.routes.filter(entry => entry.npc !== 'solo');
+        const person = namesOf(build).people.find(entry => entry.id === route.npc).name;
+        const said = id => kamigeReason(`route.${id}:no-good-ending`, labelsOf(build)).text;
+        delete route.title;
+        assert.match(said(route.id), new RegExp(`^The route '${person}' has no good ending`));
+        other.title = 'The long way home';
+        assert.match(said(other.id), /^The route 'The long way home' has/);
+        const alone = build.parts.routes.value.routes.find(entry => entry.npc === 'solo');
+        delete alone.title;
+        assert.match(said(alone.id), /^The route 'Your own way' has/);
+        assert.match(said('nobody-knows'), /^The route 'nobody-knows' has/);
     });
 
     it('says which kind of ending is missing, and leads to the endings', () => {

@@ -206,7 +206,7 @@ export function kamigePartValue(ctx, part, value, where = part) {
 }
 
 const METERS = Object.freeze({
-    mystery: Object.freeze([]),
+    mystery: Object.freeze([Object.freeze({ id: 'dread', name: 'Dread', icon: 'eye' })]),
     romance: Object.freeze([
         Object.freeze({ id: 'heart', name: 'Heart', icon: 'heart', role: 'closeness' }),
         Object.freeze({ id: 'trust', name: 'Trust', icon: 'shield', role: 'safety' }),
@@ -236,9 +236,10 @@ export const sanitiseKamigeBrief = (ctx, value) => brief(ctx, value, 'brief.kami
 export function kamigeSettings(build) {
     const saved = build.brief?.kamige ?? {};
     const focus = saved.focus ?? 'both';
+    const bonds = focus !== 'mystery' || saved.bonds === true;
     return {
         script: 'live',
-        meters: structuredClone(focus === 'mystery' ? METERS.mystery : METERS.romance),
+        meters: structuredClone(bonds ? METERS.romance : METERS.mystery),
         bonded: [],
         loops: true,
         decisive: true,
@@ -246,7 +247,7 @@ export function kamigeSettings(build) {
         exactNumbers: false,
         ...structuredClone(saved),
         focus,
-        bonds: focus !== 'mystery' || saved.bonds === true,
+        bonds,
         systems: { fights: false, trading: false, calamities: false, levels: false, ...saved.systems },
     };
 }

@@ -21,6 +21,7 @@ import { worldgenInput } from '../worldgen/run.js';
 import { buildSkeleton, compileBuild } from './compile.js';
 import { buildFromKamige } from './kamige-compile.js';
 import { kamigeFrame } from './kamige-frame.js';
+import { withMeters } from './kamige-meters.js';
 import { namesOf, renamedSince, withRenames } from './kamige-names.js';
 import {
     BUILD_LIMITS,
@@ -388,7 +389,7 @@ function openPatch(saved, body, at) {
         next = setPart(next, part, change.value, { by: { kind: 'player', label: '' }, at, basis: basisFor(next, part) });
     }
     for (const part of partIds) if (changes[part]?.locked === true) next = setLock(next, part, true);
-    return markStale(withSceneBasis(current.kind === 'kamige' ? withRenames(next, saved) : next, current));
+    return markStale(withSceneBasis(current.kind === 'kamige' ? withMeters(withRenames(next, saved), current) : next, current));
 }
 
 /**

@@ -34,7 +34,122 @@ const written = ({ scenes, flags }) => ({
     })),
 });
 
+/** Every blank of a laid out build filled, with a hearing in chapter 2 that costs `price` when the story needs one. */
+function filled(laid, names, price = null) {
+    const scenes = written(laid.parts.scenes.value);
+    const { bonded } = laid.brief.kamige;
+    const parts = {
+        scenes: { value: scenes },
+        endings: { value: laid.parts.endings.value.map((ending, n) => ({ ...ending, title: `Ending ${n + 1}`, epilogue: 'The door closes, and you know why.' })) },
+    };
+    if (bonded?.length) parts.bonds = { value: { people: Object.fromEntries(bonded.map(id => [id, LIKES])) } };
+    const { lock, routes } = laid.parts.routes.value;
+    if (lock?.ask) parts.routes = { value: { routes, lock: { ...lock, ask: { ...lock.ask, options: lock.ask.options.map((option, at) => ({ ...option, label: `Follow story number ${at + 1}` })) } } } };
+    if (!price) return parts;
+    const npc = names.people[0].id;
+    const fact = laid.parts.facts.value.find(entry => entry.id).id;
+    const first = scenes.scenes[0];
+    const heard = scenes.scenes.find(scene => scene.act === 2 && scene.kind === 'story');
+    Object.assign(first, { present: [npc], required: ['ask-first'] });
+    Object.assign(heard, { present: [npc], kind: 'testimony', testimony: 'hearing-1' });
+    parts.talks = { value: { [first.id]: [{ id: 'ask-first', npc, kind: 'ask', label: 'Ask what happened last night', gist: 'The answer comes too fast.', effects: [{ type: 'fact.reveal', id: fact }] }] } };
+    parts.testimonies = { value: { deductions: [], testimonies: [{
+        id: 'hearing-1', npc, scene: heard.id, title: 'What was seen', pattern: 'lie', rewards: [],
+        statements: ['Nobody was there.', 'I was asleep.', 'The door was shut.'].map((text, n) => ({ id: `statement-${n + 1}`, text, press: { gist: 'It is said again, and slower.' } })),
+        contradictions: [{ statement: 'statement-1', evidence: { fact }, effects: [], next: 'solved', reveal: 'A long silence.', hints: ['Think back.', 'Somebody was there.', 'Show what you learned.'] }],
+        routes: {
+            skill: { text: 'Press the point until it gives', skills: ['persuade'], band: 'easy', risk: 'low', stakes: ['nerve'] },
+            costly: { text: 'Let it go for tonight', says: 'Ask me another day.', effects: [{ type: 'meter.add', ...price }] },
+        },
+    }] } };
+    return parts;
+}
+
+const HEART = { id: 'heart', name: 'Heart', icon: 'heart', role: 'closeness', scope: 'person' };
+const TRUST = { id: 'trust', name: 'Trust', icon: 'shield', role: 'safety', scope: 'person' };
+
+/** The ids of all meters that something in the build pays into. */
+function paid(value) {
+    if (!value || typeof value !== 'object') return [];
+    return [...(value.type === 'meter.add' ? [value.meter] : []), ...Object.values(value).flatMap(paid)];
+}
+
 describe('The chapters laid out for writing by hand', () => {
+    for (const [name, from, kamige, price, meters] of [
+        ['a mystery with bonds', 'twelve-for-supper', { focus: 'mystery', bonds: true }, npc => ({ meter: 'trust', npc, amount: -1 }), ['heart', 'trust']],
+        ['a mystery without bonds, on the meter it starts with', 'twelve-for-supper', { focus: 'mystery', bonds: false }, () => ({ meter: 'dread', amount: 1 }), ['dread']],
+        ['a mystery and romance', 'twelve-for-supper', { focus: 'both' }, npc => ({ meter: 'heart', npc, amount: -1 }), ['heart', 'trust']],
+        ['a romance', 'kneading-you', { focus: 'romance' }, null, ['heart', 'trust']],
+        ['a romance without Heart', 'kneading-you', { focus: 'romance', meters: [TRUST] }, null, ['trust']],
+        ['a romance without Trust', 'kneading-you', { focus: 'romance', meters: [HEART] }, null, ['heart']],
+        ['a romance on a meter of its own', 'kneading-you', { focus: 'romance', meters: [{ ...HEART, id: 'meter-1', name: 'Spark' }, TRUST] }, null, ['meter-1', 'trust']],
+    ]) {
+        it(`lays the answers out on the meters the build has: ${name}`, async t => {
+            const server = await startServer(t);
+            const { build, names } = await begun(server, { from, kamige });
+            const laid = (await ok(server, 'POST', `/builds/${build.id}/frame`, { revision: build.revision })).build;
+            const parts = filled(laid, names, price?.(names.people[0].id));
+            assert.deepEqual([...new Set(paid(parts))].sort(), meters);
+            await ok(server, 'PUT', `/builds/${build.id}`, { revision: laid.revision, parts });
+            const played = await call(server, 'POST', '/drafts', { buildId: build.id });
+            assert.equal(played.status, 201, JSON.stringify(played.data.errors ?? played.data).slice(0, 700));
+        });
+    }
+
+    it('keeps the answers in step when a meter comes, goes or changes', async t => {
+        const server = await startServer(t);
+        const { build, names } = await begun(server);
+        let now = (await ok(server, 'POST', `/builds/${build.id}/frame`, { revision: build.revision })).build;
+        now = (await ok(server, 'PUT', `/builds/${build.id}`, { revision: now.revision, parts: filled(now, names) })).build;
+        const change = async meters => {
+            now = (await ok(server, 'PUT', `/builds/${build.id}`, { revision: now.revision, brief: { ...now.brief, kamige: { ...now.brief.kamige, meters } } })).build;
+            return [...new Set(paid(now.parts))].sort();
+        };
+        const plays = async when => {
+            const played = await call(server, 'POST', '/drafts', { buildId: build.id });
+            assert.equal(played.status, 201, `${when}: ${JSON.stringify(played.data.errors ?? played.data).slice(0, 700)}`);
+        };
+        const labels = () => now.parts.scenes.value.scenes.flatMap(scene => scene.decisions.flatMap(decision => decision.options.map(option => option.label)));
+        const before = labels();
+
+        assert.deepEqual(await change([TRUST]), ['trust']);
+        await plays('Heart removed');
+        assert.deepEqual(await change([{ ...HEART, id: 'meter-1', name: 'Spark' }, TRUST]), ['meter-1', 'trust']);
+        await plays('another meter for closeness');
+        assert.deepEqual(await change([{ ...HEART, id: 'meter-1', name: 'Ember' }, TRUST]), ['meter-1', 'trust']);
+        await plays('a new name');
+        assert.deepEqual(labels(), before, 'the words stay');
+
+        assert.deepEqual(await change([{ id: 'meter-2', name: 'Rumour', icon: 'eye' }]), [], 'no point is left on a meter that is gone');
+        const { scenes, flags } = now.parts.scenes.value;
+        const { lock, routes } = now.parts.routes.value;
+        assert.deepEqual([lock.mode, lock.ask.options.map(option => option.route)], ['chosen', routes.map(route => route.id)]);
+        assert.ok(lock.ask.options.every(option => option.label), 'the written answers are kept');
+        scenes[0].decisions[0].options[0].effects.push({ type: 'meter.add', meter: 'meter-2', amount: 1 });
+        now = (await ok(server, 'PUT', `/builds/${build.id}`, { revision: now.revision, parts: { scenes: { value: { scenes, flags } } } })).build;
+        await plays('no meter that follows people');
+
+        assert.deepEqual(await change([HEART, TRUST]), ['heart', 'trust']);
+        assert.deepEqual([now.parts.routes.value.lock.mode, now.parts.routes.value.lock.ask], ['earned', undefined]);
+        await plays('the two are back');
+        assert.deepEqual(labels(), before, 'the words are still there');
+    });
+
+    it('names the meter that is missing, and leads to where it is used', async t => {
+        const server = await startServer(t);
+        const { build, names } = await begun(server);
+        const laid = (await ok(server, 'POST', `/builds/${build.id}/frame`, { revision: build.revision })).build;
+        const parts = filled(laid, names);
+        const { scenes } = parts.scenes.value;
+        const asked = scenes.find(scene => scene.decisions.length);
+        asked.decisions[0].options[0].effects = [{ type: 'meter.add', meter: 'gossip', amount: 1 }];
+        await ok(server, 'PUT', `/builds/${build.id}`, { revision: laid.revision, parts });
+        const { data } = await call(server, 'POST', '/drafts', { buildId: build.id });
+        const problem = data.problems.find(({ text }) => text.includes('gossip'));
+        assert.equal(problem?.part, 'scenes', JSON.stringify(data.problems));
+        assert.doesNotMatch(data.message, /two to four different answers/);
+    });
+
     it('leaves every word to the person, and plays once the blanks are filled', async t => {
         const server = await startServer(t);
         const { build, names } = await begun(server);
