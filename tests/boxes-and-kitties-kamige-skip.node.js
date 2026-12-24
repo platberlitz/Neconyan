@@ -52,6 +52,22 @@ describe('Skip in a scene written as you play', () => {
         assert.deepEqual(skippableLines(state, world).map(entry => entry.id), ['one', 'two']);
     });
 
+    it('gives what the line itself gives, not one whose name ends the same', () => {
+        for (const giver of ['hello', 'say-hello']) {
+            const world = worldWith((scene, talks) => {
+                const [{ npc, effects }] = talks.splice(0, talks.length);
+                scene.required = ['hello'];
+                for (const id of ['say-hello', 'hello']) {
+                    talks.push({ id, npc, kind: 'ask', label: id, gist: `Gist of ${id}.`, effects: id === giver ? effects : [] });
+                }
+            });
+            const play = newKamige({ world });
+            play.state = play.step(play.state, skip(play).events);
+            assert.deepEqual(play.state.kamige.scene.done, ['hello']);
+            assert.equal(JSON.stringify(play.state.flags).includes('journal_read'), giver === 'hello', giver);
+        }
+    });
+
     for (const kind of ['free-time', 'route-lock', 'finale']) {
         it(`leaves a ${kind} scene alone`, () => {
             const play = newKamige();
