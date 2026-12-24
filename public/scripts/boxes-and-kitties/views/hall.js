@@ -148,7 +148,8 @@ export function renderHall({ overview, archive, kittyless = false, words = CAMPA
     }
 
     return h('section', { class: 'bk-hall', 'aria-label': 'Hall' }, [
-        h('header', { class: 'bk-hall-head', dataset: { bkHasArt: heroImg ? 'true' : 'false' } }, [
+        // With one button more, the title of the kamige Hall keeps a width of its own and the buttons wrap.
+        h('header', { class: 'bk-hall-head', style: actions.make ? '--bk-t: 16rem' : null, dataset: { bkHasArt: heroImg ? 'true' : 'false' } }, [
             heroImg,
             h('span', { class: 'bk-hall-mark' }, [icon(words.icon)]),
             h('div', { class: 'bk-hall-titles' }, [

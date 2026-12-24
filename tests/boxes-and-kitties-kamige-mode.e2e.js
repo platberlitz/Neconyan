@@ -67,6 +67,16 @@ for (const phone of [true, false]) {
         await expect(bar).toContainText('Kamige™ Maker');
         await expect(button).toHaveAttribute('aria-pressed', 'true');
         await expect(page.locator(`${ROOT} .bk-new-game`)).toContainText('New kamige');
+        // No button stands on the title or on the words under it.
+        expect(await page.locator(`${ROOT} .bk-hall-head`).evaluate(head => {
+            const boxes = nodes => [...nodes].map(node => {
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                return (node.matches('button') ? node : range).getBoundingClientRect();
+            });
+            const words = boxes(head.querySelectorAll('.bk-hall-titles > *'));
+            return boxes(head.querySelectorAll('.bk-hall-actions button')).filter(a => words.some(b => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)).length;
+        })).toBe(0);
         await screenshot(page, info, `kamige-hall-${size}`);
         await openMode(page);
         await expect(page.locator(`${ROOT} h1`)).toHaveText('Boxes & Kitties');

@@ -272,7 +272,7 @@ describe('Boxes & Kitties budgets', () => {
         // be read keeping to its own kamige (views/kamige-album.js), and the full Hall's question in a kamige.
         // Raised 1683 -> 1684 KiB (1,724,150 B measured) for rebuilding a damaged Album from the finished games (views/kamige-album.js)
         // and the full Hall's note in a kamige.
-        // Raised 1684 -> 1757 KiB (1,798,706 B measured) for making a kamige by hand (V10): the lazy builder/kamige-parts.js,
+        // Raised 1684 -> 1757 KiB (1,798,861 B measured) for making a kamige by hand (V10): the lazy builder/kamige-parts.js,
         // builder/kamige-script.js, builder/kamige-form.js, builder/kamige-brief.js, builder/kamige-shell.js and builder/blank.js,
         // and its way in from the Hall and Mine.
         expect(total).toBeLessThanOrEqual(1757 * KIB);

@@ -621,7 +621,7 @@ So a kamige build is stored without indentation. The character limit alone does 
 
 | What | Before V10 | After | Limit |
 |---|---|---|---|
-| All browser scripts | 1,724,150 | 1,798,706 | 1,757 KiB, raised from 1,684 |
+| All browser scripts | 1,724,150 | 1,798,861 | 1,757 KiB, raised from 1,684 |
 | The builder's folder | 122,121 | 192,245 | 188 KiB, raised from 122.5 |
 | Start-up | | 54,285 | 61 KiB, unchanged |
 | Table view | | 178,987 | 175 KiB, unchanged |
