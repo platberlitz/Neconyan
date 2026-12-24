@@ -22,11 +22,11 @@ export function leavings(state, world) {
  * The set the next telling starts with, or null when none has ended. Runs of one family are one telling.
  * `counts(run)` is false for a deleted game: it no longer counts as a telling, but what it left stays.
  */
-export function joinTellings(runs, counts = () => true) {
+export function joinTellings(runs) {
     if (!runs.length) return null;
     const own = runs.filter(run => run.own);
     return {
-        telling: new Set(runs.filter(counts).map(run => run.family)).size + 1,
+        telling: new Set(runs.map(run => run.family)).size + 1,
         endings: unique(own.map(run => run.ending)),
         routes: unique(own.map(run => run.route).filter(Boolean)),
         scenes: [],

@@ -120,9 +120,7 @@ export const runsOf = carry => Object.entries(carry?.runs ?? {})
 /** What the next telling of this kamige starts with, or null. */
 export function carriedInto(root, key, world) {
     if (!key || !world?.sealed?.kamige || world.sealed.kamige.systems?.loops === false) return null;
-    const runs = runsOf(syncCarry(root).get(key));
-    const kept = new Set(endedRuns(root).map(([id]) => id));
-    return joinTellings(runs, run => kept.has(run.id));
+    return joinTellings(runsOf(syncCarry(root).get(key)));
 }
 
 /** A new telling has begun: whatever the ended ones opened is open now. */

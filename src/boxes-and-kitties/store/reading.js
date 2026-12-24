@@ -9,9 +9,8 @@ import { joinReading, readingOf } from '../rules/reading.js';
 import { readCampaignMeta, readWorld } from './campaign-store.js';
 import { readLog } from './events.js';
 import { readJson, writeJsonAtomic } from './files.js';
-import { archiveDir, readRecordPath } from './paths.js';
+import { readRecordPath } from './paths.js';
 import { reduce } from './reducer.js';
-import { readRegister } from './register.js';
 import { READ_SCHEMA } from './schemas.js';
 import { eventsPath } from './state.js';
 
@@ -35,16 +34,4 @@ export function addReading(root, id, dir) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     writeJsonAtomic(file, { schema: READ_SCHEMA, key, scenes });
     return true;
-}
-
-/**
- * The finished tellings of a kamige, by their families. Any ending counts, giving up
- * included; two endings reached from saves of one telling are still one telling.
- */
-export function endedTellings(root, key) {
-    const families = Object.entries(readRegister(root)?.campaigns ?? {})
-        .filter(([, row]) => row.kind === 'kamige' && row.status === 'archived' && !row.removedFromDevice && row.ending && row.closure !== 'continued-from-save')
-        .filter(([id]) => kamigeKeyOf(readCampaignMeta(archiveDir(root, id))) === key)
-        .map(([id, row]) => row.familyId ?? id);
-    return [...new Set(families)];
 }

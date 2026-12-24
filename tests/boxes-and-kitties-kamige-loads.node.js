@@ -7,7 +7,8 @@ import path from 'node:path';
 import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
 import { loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
-import { endedTellings, readReading } from '../src/boxes-and-kitties/store/reading.js';
+import { runsOf, syncCarry } from '../src/boxes-and-kitties/store/carry.js';
+import { readReading } from '../src/boxes-and-kitties/store/reading.js';
 import { readFamilyDraws } from '../src/boxes-and-kitties/store/saves.js';
 import { campaignDir, featureRoot, kamigeSlotsDir } from '../src/boxes-and-kitties/store/paths.js';
 import { campaignSeed } from '../src/boxes-and-kitties/store/secret.js';
@@ -15,6 +16,8 @@ import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
 import { begin, next, ok, settledState } from './boxes-and-kitties-kamige-server.js';
 
 const STORY = bundledKamige().entries['kneading-you'];
+/** The tellings that count for the next one, by their families. */
+const endedTellings = (root, key) => [...new Set(runsOf(syncCarry(root).get(key)).map(run => run.family))];
 let asked = 0;
 const requestId = () => `request-${++asked}`;
 const press = async (server, id, state, card) => {
@@ -96,13 +99,19 @@ describe('Saving and loading a kamige through the server', () => {
         await giveUp(server, third);
         assert.deepEqual(endedTellings(root, key), [first], 'ending again after a load is the same telling');
 
+        const open = await begin(server, STORY);
+        assert.deepEqual(endedTellings(root, key), [first], 'an unfinished telling does not count');
+        const { title: unfinished } = await ok(server, 'GET', `/campaigns/${open}`);
+        await ok(server, 'POST', `/campaigns/${open}/remove`, { confirm: unfinished });
+        assert.deepEqual(endedTellings(root, key), [first], 'nor does it once it is deleted');
+
         const other = await begin(server, STORY);
         assert.deepEqual(endedTellings(root, key), [first], 'an unfinished telling does not count');
         await giveUp(server, other);
         assert.deepEqual(endedTellings(root, key).sort(), [first, other].sort());
         const { title } = (await ok(server, 'GET', `/archive/${other}`)).chronicle;
         await ok(server, 'POST', `/archive/${other}/remove`, { confirm: title });
-        assert.deepEqual(endedTellings(root, key), [first], 'a deleted one does not count');
+        assert.deepEqual(endedTellings(root, key).sort(), [first, other].sort(), 'a finished one still counts once its game is deleted');
         assert.ok(Object.keys(readReading(root, key)).length > 0, 'what was read stays');
     });
 

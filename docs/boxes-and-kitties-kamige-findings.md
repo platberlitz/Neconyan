@@ -488,7 +488,7 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 
 **Tellings and dice**
 
-- Every telling that ends counts once, giving up included. Loading and ending again is the same telling. An unfinished or deleted one, and a run closed as 'Continued from save', do not count.
+- Every telling that ends counts once, giving up included. Loading and ending again is the same telling. An unfinished one, and a run closed as 'Continued from save', do not count. Deleting a finished game does not lower the count.
 - A roll already made keeps its result in every load of a telling. A new telling has fresh dice and saves of its own.
 - A load can bring back a hearing's patience, and a hint can be kept by loading back. The plan accepts both; only dice are protected.
 
@@ -521,7 +521,7 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 - Facts really learned are kept however a telling ended. Noor's secret is also kept when one of Toby's or Billie's own endings is reached: those four endings name it under `learned`, and the checker refuses a fact that does not exist.
 - The set is fixed when a telling begins from the beginning, and its saves keep it. An ending reached and then loaded away from is in the Album at once, and opens what it opens only in the next telling.
 - Nothing carried changes a meter, an item or a roll. The Journal lists the facts under 'From an earlier telling', and they cannot be shown as evidence. Scenes seen are not carried.
-- Deleting a finished game leaves the Album, the facts, the routes and the reading record. That game no longer counts as a telling.
+- Deleting a finished game leaves the Album, the facts, the routes and the reading record. Its telling still counts, as ruled after V8: only 'Forget earlier tellings' starts the count again.
 - The four questions that must come first are now offered before the line that teaches the same fact. The story file alone could not do that: the game put every needed line first.
 
 **The Album**
@@ -530,7 +530,7 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 - The page gets the number of endings, never the title of one not found. Early stops stand under 'Ended early' with their own titles and are not in the count.
 - The Hall of Records has one row for each kamige: its newest ended game. The older ones open from their endings in the Album.
 - An ending that a newer version of the story no longer has is listed as 'An ending from an earlier version' and is not counted. An Album whose kamige is gone stays under its old title.
-- 'Forget earlier tellings' empties the Album, what carries over and the reading record, and the count of tellings starts at one again. Saves and a game in progress stay, and that game goes on remembering what it began with. As it goes on, it adds what is read in it to the reading record again.
+- 'Forget earlier tellings' empties the Album, what carries over and the reading record, and the count of tellings starts at one again. Saves and a game in progress stay, and that game goes on remembering what it began with. As it goes on, it adds what is read in it to the reading record again, which was accepted.
 
 **Settled by Kris**
 

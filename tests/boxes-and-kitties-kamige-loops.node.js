@@ -167,7 +167,7 @@ describe('The tellings of a kamige', () => {
         }
     });
 
-    it('keeps everything when a finished game is deleted, but counts one telling fewer', async t => {
+    it('keeps everything when a finished game is deleted, and still counts its telling', async t => {
         const { server, root } = await place(t);
         const id = BAKERY.scenario.id;
         const first = await begin(server, BAKERY);
@@ -178,8 +178,30 @@ describe('The tellings of a kamige', () => {
         assert.deepEqual([found.endings.length, found.endings[0].archiveId, found.stories.length], [1, null, 1]);
         assert.ok(Object.keys(readReading(root, id)).length);
         const carried = carriedBy(root, await begin(server, BAKERY));
-        assert.deepEqual([carried.telling, carried.routes], [1, ['toby']]);
+        assert.deepEqual([carried.telling, carried.routes], [2, ['toby']]);
         assert.ok(carried.facts.includes(SECRET));
+    });
+
+    it('counts one telling however often it ended, and one given up, also when their games are deleted', async t => {
+        const { server, root } = await place(t);
+        const remove = async id => {
+            const { title } = (await ok(server, 'GET', `/archive/${id}`)).chronicle;
+            await ok(server, 'POST', `/archive/${id}/remove`, { confirm: title });
+        };
+        const first = await begin(server, BAKERY);
+        const { seq } = await settledState(server, first);
+        await ok(server, 'POST', `/campaigns/${first}/save`, { seq, slot: '1', requestId: requestId(), confirm: true });
+        finish(root, first, BAKERY, 'both-names-on-the-door');
+        const back = (await ok(server, 'POST', `/campaigns/${first}/load`, { slot: '1', requestId: requestId(), confirm: true })).id;
+        stop(root, back, 'resolve');
+        const second = await again(server, back);
+        assert.equal(carriedBy(root, second).telling, 2, 'two endings of one telling');
+        await remove(back);
+
+        await ok(server, 'POST', `/campaigns/${second}/forfeit`, { seq: (await settledState(server, second)).seq, confirm: 'forfeit' });
+        for (let tries = 0; tries < 100 && (await call(server, 'GET', `/archive/${second}`)).status !== 200; tries++) await new Promise(resolve => setTimeout(resolve, 25));
+        await remove(second);
+        assert.equal(carriedBy(root, await begin(server, BAKERY)).telling, 3, 'the one given up counts too');
     });
 
     for (const [story, scene, question, npc, fact, route] of [
