@@ -167,7 +167,7 @@ export function createReader({ host, root, logButton = null, tools = null }) {
     /** Whether the open page holds only lines the player has read before. */
     function pageRead(target) {
         const { reading, state } = tools?.view() ?? {};
-        const { lines = [] } = state?.turns?.at(-1) ?? state?.opening ?? {};
+        const lines = (state?.turns?.at(-1) ?? state?.opening)?.lines ?? [];
         const text = plain(target?.textContent);
         if (!text || reading?.lines?.length !== lines.length) return false;
         const found = lines.map((entry, index) => plain(entry.text).includes(text) && reading.lines[index]);

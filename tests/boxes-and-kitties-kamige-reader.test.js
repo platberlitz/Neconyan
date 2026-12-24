@@ -233,6 +233,16 @@ describe('Kamige reader row', () => {
         return { ...reading, tools, said, sent, get skip() { return reading.reader.element.querySelector('.bk-reader-skip'); } };
     };
 
+    it('turns the pages of a story written as you play, which has no lines of its own', () => {
+        const reading = skippable([LINE], []);
+        reading.tools.now.state.turns[0].lines = null;
+        expect(() => reading.reader.sync()).not.toThrow();
+        expect(reading.skip).toBeNull();
+        reading.tools.now.reading.scene = true;
+        reading.reader.sync();
+        expect(reading.skip).not.toBeNull();
+    });
+
     it('offers Skip over a line read before, and never over a new or unmarked one', () => {
         const offered = (lines, marks) => {
             const reading = skippable(lines, marks);
