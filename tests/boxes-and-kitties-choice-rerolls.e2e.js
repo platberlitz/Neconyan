@@ -49,7 +49,7 @@ function parseBurnedIntents(prompt) {
 
 const REROLL_LINES = [
     'Follow Kuro along the rain-slick awning to watch the alley door',
-    'Ask Makiri to distract the clerk while you check the side ledger',
+    'Ask Makiri to distract the clerk while you check the side logbook',
     'Signal Ryuunosuke from the stair landing and slip behind the screen',
     'Trade quiet notes with Miruku beside the tea counter',
     'Check the brass latch Jin-ri left wedged with folded paper',
@@ -144,7 +144,7 @@ function createMockReplyHandler({ choicesPrompts, getRerollGate, onRerollReached
         if (/scene plan|beat list|bullet/i.test(prompt) && !/Offer the player/i.test(prompt)) {
             return makeCompletion(body, '- The scene opens on the action taken.\n- The consequence settles cleanly.\n- The quay waits for the next step.', callIndex);
         }
-        return makeCompletion(body, ' Saltmere Quay glistens under the harbour fog while Kris checks the latched ledger beside the timber shed. Rain drums softly on the awning as you weigh the next step.', callIndex);
+        return makeCompletion(body, ' Saltmere Quay glistens under the harbour fog while Kris checks the latched logbook beside the timber shed. Rain drums softly on the awning as you weigh the next step.', callIndex);
     };
 }
 
