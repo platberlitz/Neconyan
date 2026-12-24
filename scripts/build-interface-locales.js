@@ -313,7 +313,7 @@ function writeCatalogue() {
 
     // A non-English page only needs the English strings that differ from
     // their key. Keeping the alias file small avoids loading the full catalogue.
-    const aliases = Object.fromEntries(Object.entries(source).filter(([key, value]) => key !== value));
+    const aliases = Object.fromEntries(Object.entries(source).filter(([key, value]) => key !== value && !key.startsWith('scoped.')));
     const aliasFile = path.join(output, 'en-aliases.json');
     const aliasTemp = aliasFile + '.tmp';
     fs.writeFileSync(aliasTemp, JSON.stringify(aliases, null, 2) + '\n');
