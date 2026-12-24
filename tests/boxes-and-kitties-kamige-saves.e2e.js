@@ -196,7 +196,10 @@ for (const phone of [true, false]) {
             }
             await press(page, page.locator(`${ROOT} .bk-restart-btn`), phone);
             await expect(again).toContainText('Play this kamige again?');
-            if (full) await expect(again.locator('legend')).toHaveText('Which game should wait?');
+            if (full) {
+                await expect(again.locator('legend')).toHaveText('Which game should wait?');
+                await expect(again.locator('.bk-park-chooser-note')).toHaveText('All active slots are full. Pick one game to park in Waiting; its turns stay safe and you can resume it later.');
+            }
             const start = again.getByRole('button', { name: full ? 'Park & start a new telling' : 'Start a new telling', exact: true });
             await expect(start).toBeVisible();
             expect(await start.evaluate(node => {
