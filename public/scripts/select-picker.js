@@ -1,4 +1,5 @@
 import { matchesChatPickerQuery, resolveChatPickerPlacement } from './chat-picker-model.js';
+import { createLorebookFuzzyMatcher } from './util/lorebook-fuzzy-search.js';
 import { localizeMessage, t } from './i18n.js';
 import { revealUi, setUiVisibility } from './ui-motion.js';
 
@@ -14,6 +15,44 @@ function element(tag, className, text) {
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
     return node;
+}
+
+/**
+ * Filters and orders select-picker option items for the current query.
+ * When `fuzzy` is true and a query is present, matches use typo-tolerant fuzzy scoring
+ * and are ranked by relevance with deterministic tie-breaking.
+ * @param {Array<{ label?: string }>} options
+ * @param {string} query
+ * @param {{ rowLabel?: (option: any) => string, describe?: (option: any) => string, sortByLabel?: boolean, fuzzy?: boolean }} [config]
+ * @returns {Array<{ option: any, description: string }>}
+ */
+export function filterSelectPickerItems(options, query, {
+    rowLabel = option => option.label,
+    describe = () => '',
+    sortByLabel = false,
+    fuzzy = false,
+} = {}) {
+    const trimmedQuery = String(query ?? '').trim();
+    if (fuzzy && trimmedQuery) {
+        const matcher = createLorebookFuzzyMatcher(trimmedQuery);
+        const matches = options
+            .map((option, index) => {
+                const description = describe(option) || '';
+                const score = matcher(rowLabel(option) || option.label, description);
+                return { option, description, score, index };
+            })
+            .filter(item => item.score > 0);
+        matches.sort((a, b) => b.score - a.score || (sortByLabel
+            ? (rowLabel(a.option) || a.option.label).localeCompare(rowLabel(b.option) || b.option.label)
+            : a.index - b.index));
+        return matches.map(({ option, description }) => ({ option, description }));
+    }
+
+    const matches = options
+        .map(option => ({ option, description: describe(option) || '' }))
+        .filter(({ option, description }) => matchesChatPickerQuery({ title: rowLabel(option) || option.label, preview: description }, query));
+    if (sortByLabel) matches.sort((a, b) => (rowLabel(a.option) || a.option.label).localeCompare(rowLabel(b.option) || b.option.label));
+    return matches;
 }
 
 export function syncSelectPickerSubtitle(parts, subtitle, createNode = text => element('span', 'sb-chat-picker-owner', text)) {
@@ -96,6 +135,7 @@ function stackLevel(node) {
  * @param {(option: HTMLOptionElement) => string} [options.selectionLabel] Button text for a chosen option
  * @param {(option: HTMLOptionElement) => void} [options.onToggle] Runs after a row of a multiple select is ticked or unticked
  * @param {boolean} [options.sortByLabel] List rows alphabetically instead of in option order
+ * @param {boolean} [options.fuzzy] Use typo-tolerant fuzzy matching and rank results by relevance while searching
  * @param {{ label: string, icon: string, visible?: (option: HTMLOptionElement) => boolean, run: (option: HTMLOptionElement) => void }} [options.rowAction]
  *        A second button beside each row; pressing it closes the list first
  */
@@ -109,6 +149,7 @@ export function createSelectPicker(select, {
     selectionLabel = option => option.label,
     onToggle = () => {},
     sortByLabel = false,
+    fuzzy = false,
     rowAction = null,
 }) {
     if (pickers.has(select)) return pickers.get(select);
@@ -304,16 +345,14 @@ export function createSelectPicker(select, {
         const scrollTop = list.scrollTop;
         const options = listedOptions();
         const query = search.value;
-        const matches = options
-            .map(option => ({ option, description: describe(option) || '' }))
-            .filter(({ option, description }) => matchesChatPickerQuery({ title: rowLabel(option) || option.label, preview: description }, query));
-        if (sortByLabel) matches.sort((a, b) => (rowLabel(a.option) || a.option.label).localeCompare(rowLabel(b.option) || b.option.label));
+        const trimmedQuery = query.trim();
+        const matches = filterSelectPickerItems(options, query, { rowLabel, describe, sortByLabel, fuzzy });
 
         controls = new WeakMap();
         const nodes = [];
         let group = null;
         for (const { option, description } of matches) {
-            const parent = !sortByLabel && option.parentElement instanceof HTMLOptGroupElement ? option.parentElement : null;
+            const parent = !sortByLabel && !(fuzzy && trimmedQuery) && option.parentElement instanceof HTMLOptGroupElement ? option.parentElement : null;
             if (parent !== group) {
                 // Options after a group are back at the top level, so a plain divider ends the group.
                 const heading = element('div', parent ? 'sb-select-picker-group' : 'sb-select-picker-group is-divider', parent?.label);

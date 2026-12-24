@@ -3511,7 +3511,7 @@ body.neconyan .neconyan-saved-connections label { display: block; }
 body.neconyan #WorldInfo[data-neconyan-lorebook-view='library'] #world_popup,
 body.neconyan #neconyan-lorebook-library[data-view='library'] .neconyan-lorebook-back,
 body.neconyan #neconyan-lorebook-library[data-view='library'] .world_popup_action_group--library,
-body.neconyan #neconyan-lorebook-library[data-view='book'] :is(.neconyan-lorebook-folders, .neconyan-lorebook-books, .neconyan-lorebook-new-folder, input[type='search'], #world_create_button, #world_import_button, #world_batch_import_embedded),
+body.neconyan #neconyan-lorebook-library[data-view='book'] :is(.neconyan-lorebook-folders, .neconyan-lorebook-books, .neconyan-lorebook-new-folder, .neconyan-lorebook-search, #world_create_button, #world_import_button, #world_batch_import_embedded),
 body.neconyan #neconyan-lorebook-library :is(#world_editor_select, .world_editor_select_label, .world_popup_action_group--select > small) {
     display: none !important;
 }
