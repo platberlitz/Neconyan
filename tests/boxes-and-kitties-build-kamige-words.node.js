@@ -1,0 +1,95 @@
+// The steps that write a kamige's words (milestone V11): a reply fills in blanks and nothing else.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
+import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
+import { draftFrame } from '../src/boxes-and-kitties/builder/kamige-draft.js';
+import { emptyPartValue, newBuild } from '../src/boxes-and-kitties/builder/model.js';
+import { kamigeModule, kamigeSteps, mergeKamigeStep, slotsFor, wordless } from '../src/boxes-and-kitties/modules/build-kamige.js';
+import { AT, ID } from './boxes-and-kitties-build-fixture.js';
+
+const STORY = ['scenes', 'talks', 'script', 'testimonies', 'bonds', 'routes', 'endings', 'loops'];
+const fileOf = id => JSON.parse(fs.readFileSync(new URL(`../default/content/boxes-and-kitties/kamige/${id}.json`, import.meta.url), 'utf8'));
+
+function worldOnly(length, kamige) {
+    const { parts, brief, ...rest } = buildFromKamige(fileOf('twelve-for-supper'));
+    const { build, errors } = newBuild({ id: ID, seed: 'seed', at: AT, ...rest, parts, brief: { ...brief, kamige } });
+    assert.deepEqual(errors, []);
+    build.parts.premise.value.length = length;
+    for (const part of [...STORY, 'places', 'finale', 'facts']) build.parts[part] = { ...build.parts[part], value: emptyPartValue(part, 'kamige'), status: 'empty' };
+    return build;
+}
+
+const contextOf = build => ({ build, skeleton: buildSkeleton(build), material: null, cards: [], people: [], genres: null, secondaryGenres: null });
+/** A plain reply to every blank a step asks for. */
+function replyTo(slots) {
+    return Object.fromEntries(slots.map((slot, n) => [slot.key,
+        slot.speakers ? [{ tag: 'narrate', text: 'The rain has not stopped.' }, ...slot.speakers.slice(0, 1).map(speaker => ({ tag: 'say', speaker, expression: 'thinking', text: 'You came back.' }))]
+            : slot.from ? (slot.key.endsWith('dislikes') ? slot.from.slice(4, 7) : slot.from.slice(0, slot.least))
+                : `Plain words for blank ${n + 1}`.slice(0, slot.max)]));
+}
+function write(build, part) {
+    for (const step of kamigeSteps(part, build)) {
+        const ctx = contextOf(build);
+        const read = kamigeModule(part, step).validate({ value: replyTo(slotsFor(part, ctx, step)) }, ctx);
+        assert.deepEqual(read.errors ?? [], [], `${part} ${step ?? ''}`);
+        build.parts[part] = { ...build.parts[part], value: mergeKamigeStep(part, build.parts[part].value, read.value.value), status: 'drafted' };
+    }
+}
+function layOut(build) {
+    const { parts, brief } = draftFrame(build);
+    Object.assign(build.brief.kamige, brief);
+    for (const [part, value] of Object.entries(parts)) build.parts[part] = { ...build.parts[part], value, status: 'drafted' };
+}
+function drafted(length, kamige) {
+    const build = worldOnly(length, kamige);
+    for (const part of ['places', 'finale', 'facts']) write(build, part);
+    layOut(build);
+    for (const part of ['scenes', 'endings', 'testimonies', 'talks']) assert.equal(wordless(part, build), true, part);
+    const order = ['scenes', 'endings', 'testimonies', 'bonds', 'talks', 'routes', 'loops', 'script'];
+    for (const part of order.filter(id => (build.brief.kamige.bonded?.length || !['bonds', 'routes'].includes(id)) && (kamige.script === 'ahead' || id !== 'script'))) write(build, part);
+    return build;
+}
+
+describe('The words of a kamige', () => {
+    for (const [name, kamige] of Object.entries({ romance: { focus: 'romance' }, 'a mystery without bonds': { focus: 'mystery' }, 'a mystery and romance': { focus: 'both' } })) {
+        for (const script of ['live', 'ahead']) {
+            for (const length of ['short', 'epic']) {
+                it(`fill every blank of ${name}, ${script}, ${length}`, () => {
+                    const compiled = compileBuild(drafted(length, { ...kamige, script }));
+                    assert.deepEqual([compiled.missing, compiled.errors.map(error => error.code)], [[], []]);
+                });
+            }
+        }
+    }
+
+    it('leave everything the game decides as it was laid out', () => {
+        const build = worldOnly('short', { focus: 'both' });
+        for (const part of ['places', 'finale', 'facts']) write(build, part);
+        layOut(build);
+        const ctx = contextOf(build);
+        const reply = { ...replyTo(slotsFor('scenes', ctx)), effects: [{ type: 'meter.add', meter: 'heart', amount: 9 }], 'c1s1.kind': 'finale' };
+        const read = kamigeModule('scenes').validate({ value: reply }, ctx);
+        assert.equal(read.ok, true);
+        const bare = scenes => scenes.map(({ title, goal, decisions, ...scene }) => ({ ...scene, words: Boolean(title && goal), decisions: decisions?.map(({ prompt, options, ...rest }) => ({ ...rest, asked: Boolean(prompt), options: options.map(({ label, ...option }) => ({ ...option, said: Boolean(label) })) })) }));
+        const before = bare(build.parts.scenes.value.scenes).map(scene => JSON.stringify(scene).replace(/"(words|asked|said)":false/g, '"$1":true'));
+        assert.deepEqual(bare(read.value.value.scenes).map(scene => JSON.stringify(scene)), before);
+        assert.deepEqual(read.advisories, ['ignored:effects', 'ignored:c1s1.kind']);
+    });
+
+    it('refuse a reply that leaves a blank, says too much or picks what is not in the list', () => {
+        const build = worldOnly('short', { focus: 'romance' });
+        for (const part of ['places', 'finale', 'facts']) write(build, part);
+        layOut(build);
+        const ctx = contextOf(build);
+        const refusal = (part, change, step) => kamigeModule(part, step).validate({ value: { ...replyTo(slotsFor(part, ctx, step)), ...change } }, ctx).errors;
+        assert.deepEqual(refusal('scenes', { 'c1s1.title': ' ', 'c1s1.goal': 'x'.repeat(201) }), ['c1s1.title:missing', 'c1s1.goal:over-200-characters']);
+        const [who] = build.brief.kamige.bonded;
+        assert.deepEqual(refusal('bonds', { [`${who}.likes`]: ['honest', 'gentle', 'explosive'] }), [`${who}.likes:not-in-the-list:explosive`]);
+        const scene = build.parts.scenes.value.scenes[0];
+        assert.deepEqual(refusal('script', { [`${scene.id}.lines`]: [{ tag: 'say', speaker: 'nobody-here', text: 'Hello.' }] }, [scene.id]), [`${scene.id}.lines.1:speaker-not-there`]);
+        assert.deepEqual(refusal('script', { [`${scene.id}.lines`]: [{ tag: 'narrate', text: 'x'.repeat(601) }] }, [scene.id]), [`${scene.id}.lines.1:too-long`]);
+    });
+});
