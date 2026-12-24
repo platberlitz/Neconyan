@@ -501,14 +501,46 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 - Replies inside a conversation are not in the reading record, so Skip does not pass over them.
 - An ending named `early-...` is refused by the checker, because the game keeps that name for early stops.
 
-**Left for V8**
+**A save list that cannot be read**
 
-- One row per kamige in the Hall of Records, the Album page, and what is carried into a later telling.
+- A list that is damaged, or gone while its save folders are still there, is never taken for an empty one. The Hall and the game open and play on, and the list says that the saves cannot be read.
+- Automatic saves wait until the player saves again. That starts a new list. A damaged file is set aside under another name and the old folders stay, but the app has no way yet to bring those saves back into the list.
+- A first save writes an empty list before its folder, so one that stops half way is never mistaken for a lost list.
 
 **Not proven**
 
 - No real model has written a scene that was then skipped; the tests use a stand-in.
 - A full disk and a real power cut were not tried. The tests stop the code between steps instead.
+
+## V8: earlier tellings and the Album
+
+**What the next telling starts with**
+
+- Every telling that ends counts, giving up included. Loading and ending again is the same telling. Unfinished ones do not count.
+- Only a story's own endings finish a route, so only they open Noor's. An early stop does not, and neither does the ending with nobody.
+- Facts really learned are kept however a telling ended. Noor's secret is also kept when one of Toby's or Billie's own endings is reached: those four endings name it under `learned`, and the checker refuses a fact that does not exist.
+- The set is fixed when a telling begins from the beginning, and its saves keep it. An ending reached and then loaded away from is in the Album at once, and opens what it opens only in the next telling.
+- Nothing carried changes a meter, an item or a roll. The Journal lists the facts under 'From an earlier telling', and they cannot be shown as evidence. Scenes seen are not carried.
+- Deleting a finished game leaves the Album, the facts, the routes and the reading record. That game no longer counts as a telling.
+- The four questions that must come first are now offered before the line that teaches the same fact. The story file alone could not do that: the game put every needed line first.
+
+**The Album**
+
+- It lies outside the games, in `kamige/<id>/carry.json`, and is brought up to date from the sealed games. A stop between two steps loses no ending.
+- The page gets the number of endings, never the title of one not found. Early stops stand under 'Ended early' with their own titles and are not in the count.
+- The Hall of Records has one row for each kamige: its newest ended game. The older ones open from their endings in the Album.
+- An ending that a newer version of the story no longer has is listed as 'An ending from an earlier version' and is not counted. An Album whose kamige is gone stays under its old title.
+- 'Forget earlier tellings' empties the Album, what carries over and the reading record, and the count of tellings starts at one again. Saves and a game in progress stay, and that game goes on remembering what it began with. As it goes on, it adds what is read in it to the reading record again.
+
+**Settled by Kris**
+
+- 'The First Bus Home' is still the ending at Dread 6, and the people named in own-well-supper stay as they are.
+- The thirteenth chair, the shaking hands, the well, the loaf, both jokes and all six details stay as written.
+- 'You've finished this one before' shows only after a story's own ending. 'Opens in your next telling' never says what opens.
+
+**Left for V9**
+
+- The question and the sentence about the Album when a built kamige is deleted. No kamige can be built yet.
 
 ## Repeating the shell measurement
 
