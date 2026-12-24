@@ -188,7 +188,7 @@ function sceneCard(ctx, scene, n) {
                 one.pick('place', 'Place', places(state), {}),
                 ticks(`scenes.${id}.present`, 'Who is there (up to three)', people(state), () => one.now().present ?? [], 3, list => one.set('present', list)),
                 ...decisions.flatMap((_, at) => [
-                    h('div', { class: 'bk-bld-item-head' }, [sectionTitle(decisions.length > 1 ? `Question ${at + 1}` : 'Question'), asks ? bin('Remove', () => { one.change(entry => entry.decisions.splice(at, 1)); redraw(); }, `Remove question ${at + 1}`, () => wordy(one.now().decisions[at])) : null]),
+                    h('div', { class: 'bk-bld-item-head' }, [sectionTitle(decisions.length > 1 ? ctx.translate('Question ${0}', 'scoped.mewmory.question_number').replace('${0}', at + 1) : 'Question'), asks ? bin('Remove', () => { one.change(entry => entry.decisions.splice(at, 1)); redraw(); }, `Remove question ${at + 1}`, () => wordy(one.now().decisions[at])) : null]),
                     ...answers(state, scene, one.at(`decisions.${at}`, at)),
                 ]),
                 asks && decisions.length < 2 ? plus('Add a question', () => {
