@@ -48,12 +48,14 @@ function forgetButton(entry, forget) {
 
 const retry = onclick => button('Try again', { iconName: 'fa-rotate-right', onclick });
 
-function kamigeEntry(entry, { openChronicle, forget, reload }) {
+function kamigeEntry(entry, { openChronicle, forget, reload, tried, rebuild }) {
     if (entry.damaged) {
         return h('section', { class: 'bk-album-kamige', dataset: { kamigeId: entry.id } }, [
             h('h2', { class: 'bk-heading', ...OWN, tabindex: '-1', text: entry.title || '' }),
             said(UNREADABLE),
             retry(() => reload(entry.id)),
+            // A second failure says the file itself is damaged, so asking again leads nowhere.
+            tried.has(entry.id) ? button('Rebuild this Album', { iconName: 'fa-hammer', className: 'bk-album-rebuild', onclick: event => rebuild(entry, event.currentTarget) }) : null,
         ]);
     }
     const { endings, early, stories, pictures } = entry;
@@ -78,13 +80,10 @@ function kamigeEntry(entry, { openChronicle, forget, reload }) {
     ]);
 }
 
-/** Asks first, with 'Keep them' as the button already chosen. */
-async function askToForget(title, trigger) {
-    const popup = new Popup(h('div', {}, [
-        heading(`Forget your earlier tellings of '${title}'?`, 3),
-        h('p', { text: 'This empties its Album, and your next telling will remember nothing. Stories that you opened will close again, and Skip will treat every line as unread. Your saves stay, and so does a game in progress. You can\'t undo this.' }),
-    ]), POPUP_TYPE.CONFIRM, '', { okButton: 'Forget them', cancelButton: 'Keep them', defaultResult: POPUP_RESULT.NEGATIVE });
-    popup.dlg.id = 'bk-forget-confirm';
+/** Asks first, with the way back as the button already chosen. */
+async function ask(id, trigger, title, text, okButton, cancelButton) {
+    const popup = new Popup(h('div', {}, [heading(title, 3), h('p', { text })]), POPUP_TYPE.CONFIRM, '', { okButton, cancelButton, defaultResult: POPUP_RESULT.NEGATIVE });
+    popup.dlg.id = id;
     popup.dlg.querySelector('.popup-controls')?.setAttribute('data-bk-pair', 'true');
     const shown = popup.show();
     popup.cancelButton?.focus({ preventScroll: true });
@@ -97,9 +96,12 @@ async function askToForget(title, trigger) {
 export function renderAlbum({ album, api, focus = '', actions }) {
     const status = h('p', { class: 'bk-album-status', role: 'status' });
     const list = h('div', { class: 'bk-album-list' });
+    const tried = new Set();
 
     async function forget(entry, trigger) {
-        if (!await askToForget(entry.title, trigger)) return;
+        if (!await ask('bk-forget-confirm', trigger, `Forget your earlier tellings of '${entry.title}'?`,
+            'This empties its Album, and your next telling will remember nothing. Stories that you opened will close again, and Skip will treat every line as unread. Your saves stay, and so does a game in progress. You can\'t undo this.',
+            'Forget them', 'Keep them')) return;
         trigger.disabled = true;
         try {
             await api.call('POST', `/kamige/${encodeURIComponent(entry.id)}/forget`, { confirm: true });
@@ -113,9 +115,24 @@ export function renderAlbum({ album, api, focus = '', actions }) {
         back.focus({ preventScroll: true });
     }
 
+    async function rebuild(entry, trigger) {
+        if (!await ask('bk-rebuild-confirm', trigger, 'Rebuild this Album from the finished games still on this device?',
+            'Anything found in games you\'ve deleted won\'t come back. The damaged file is kept.', 'Rebuild this Album', 'Cancel')) return;
+        trigger.disabled = true;
+        try {
+            await api.call('POST', `/kamige/${encodeURIComponent(entry.id)}/rebuild`, { confirm: true });
+        } catch {
+            trigger.disabled = false;
+            status.textContent = UNREADABLE;
+            return;
+        }
+        await reload(entry.id);
+    }
+
     const titleOf = id => [...list.querySelectorAll('.bk-album-kamige')].find(place => place.dataset.kamigeId === id)?.querySelector('h2');
 
     async function reload(id = '') {
+        if (id) tried.add(id);
         draw(await api.call('GET', '/kamige/album').catch(() => null));
         if (id) (titleOf(id) ?? back).focus({ preventScroll: true });
     }
@@ -126,7 +143,7 @@ export function renderAlbum({ album, api, focus = '', actions }) {
             status.textContent = UNREADABLE;
             return void list.replaceChildren(retry(() => reload()));
         }
-        const shared = { openChronicle: actions.openChronicle, forget, reload };
+        const shared = { openChronicle: actions.openChronicle, forget, reload, tried, rebuild };
         if (found.kamige.some(foundIn)) return void list.replaceChildren(...found.kamige.map(entry => kamigeEntry(entry, shared)));
         list.replaceChildren(
             said('Nothing here yet. Finish a kamige, and its ending will be waiting for you.'),

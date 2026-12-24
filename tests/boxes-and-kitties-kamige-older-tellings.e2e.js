@@ -90,5 +90,26 @@ for (const phone of [true, false]) {
         fs.writeFileSync(file, whole);
         await press(page, place.getByRole('button', { name: 'Try again' }), phone);
         await expect(place.locator('button.bk-album-ending')).toHaveCount(1);
+
+        // When trying again does not help, it can be rebuilt from the finished games still there.
+        const broken = whole.slice(0, 40);
+        fs.writeFileSync(file, broken);
+        await album();
+        const rebuild = place.getByRole('button', { name: 'Rebuild this Album' });
+        await expect(rebuild).toHaveCount(0);
+        await press(page, place.getByRole('button', { name: 'Try again' }), phone);
+        await expect(rebuild).toBeVisible();
+        expect((await rebuild.boundingBox()).height).toBeGreaterThanOrEqual(44);
+        await place.scrollIntoViewIfNeeded();
+        await show('album-rebuild');
+        await press(page, rebuild, phone);
+        const question = page.locator('dialog.popup:has(#bk-rebuild-confirm), #bk-rebuild-confirm').first();
+        await expect(question).toContainText('Rebuild this Album from the finished games still on this device?');
+        await expect(question).toContainText('Anything found in games you\'ve deleted won\'t come back. The damaged file is kept.');
+        await screenshot(page, info, `album-rebuild-question-${size}`);
+        await press(page, question.getByRole('button', { name: 'Rebuild this Album' }), phone);
+        await expect(place.locator('button.bk-album-ending')).toHaveCount(1);
+        const aside = fs.readdirSync(path.dirname(file)).filter(name => name.startsWith('carry.damaged-'));
+        expect(aside.map(name => fs.readFileSync(path.join(path.dirname(file), name), 'utf8'))).toEqual([broken]);
     });
 }

@@ -57,6 +57,36 @@ describe('The Album', () => {
         expect(draw([entry({ damaged: true })]).text()).not.toContain('Nothing here yet');
     });
 
+    it('offers to rebuild a damaged one only after trying again has failed', async () => {
+        const rebuild = async given => {
+            answer = given;
+            const posts = [];
+            let shown = [entry({ damaged: true })];
+            const page = draw(shown, async (method, path, body) => {
+                if (method === 'POST') {
+                    posts.push([path, body]);
+                    shown = [entry({ endings: [ending()] })];
+                }
+                return { kamige: shown };
+            });
+            expect(page.element.querySelector('.bk-album-rebuild')).toBeNull();
+            page.element.querySelector('.bk-album-kamige button').click();
+            await settle();
+            const button = page.element.querySelector('.bk-album-rebuild');
+            expect(textOf(button)).toBe('Rebuild this Album');
+            button.click();
+            await settle();
+            await settle();
+            return { posts, text: page.text() };
+        };
+        const cancelled = await rebuild(0);
+        expect(cancelled.posts).toEqual([]);
+        expect(cancelled.text).not.toContain('Request Stop');
+        const done = await rebuild(1);
+        expect(done.posts).toEqual([['/kamige/kneading-you/rebuild', { confirm: true }]]);
+        expect(done.text).toContain('Request Stop');
+    });
+
     it('lists an ending of an older version without counting it', () => {
         const page = draw([entry({ endings: [ending({ title: null }), ending({ archiveId: 'run-1' })] })]);
         expect(page.text()).toContain('An ending from an earlier version');

@@ -485,6 +485,48 @@ describe('The tellings of a kamige', () => {
         });
     }
 
+    for (const point of [null, 'after-aside', 'after-write']) {
+        it(`rebuilds a damaged Album from the finished games${point ? `, also when it stops at '${point}'` : ''}`, async t => {
+            const { server, root } = await place(t);
+            const id = BAKERY.scenario.id;
+            const first = await begin(server, BAKERY);
+            saveCampaignAsset(root, first, { bytes: PIXEL, label: 'The tram', moment: { key: 't4-embrace', kind: 'embrace' } });
+            finish(root, first, BAKERY, 'both-names-on-the-door');
+            const second = await again(server, first);
+            finish(root, second, BAKERY, 'see-you-at-the-terminus');
+            const before = await album(server, id);
+            const facts = [...syncCarry(root).get(id).runs[first].facts].sort();
+            const file = carryPath(root, id);
+            const text = fs.readFileSync(file, 'utf8').slice(0, 90);
+            fs.writeFileSync(file, text);
+            const rebuild = () => call(server, 'POST', `/kamige/${id}/rebuild`, { confirm: true });
+            const aside = () => fs.readdirSync(path.dirname(file)).filter(name => name.startsWith('carry.damaged-'));
+
+            assert.equal((await call(server, 'POST', `/kamige/${id}/rebuild`, {})).status, 400);
+            assert.deepEqual(aside(), []);
+            if (point) {
+                armCrash(`rebuild:${point}`);
+                assert.ok((await rebuild()).status >= 500);
+                disarmCrashes();
+                assert.ok(aside().every(name => fs.readFileSync(path.join(path.dirname(file), name), 'utf8') === text));
+                if (point === 'after-aside') assert.equal(fs.readFileSync(file, 'utf8'), text, 'the file still stands in its place');
+            }
+            assert.equal((await rebuild()).status, 200);
+            assert.ok(aside().length);
+            assert.ok(aside().every(name => fs.readFileSync(path.join(path.dirname(file), name), 'utf8') === text), 'the damaged file is kept');
+            const found = await album(server, id);
+            assert.deepEqual([found.endings.map(entry => entry.title), found.stories, found.total, found.pictures.length], [before.endings.map(entry => entry.title), before.stories, before.total, 1]);
+            const carried = carriedBy(root, await begin(server, BAKERY));
+            assert.deepEqual([carried.telling, [...carried.routes].sort()], [3, ['billie', 'toby']]);
+            assert.deepEqual(facts.filter(fact => !carried.facts.includes(fact)), []);
+
+            const whole = fs.readFileSync(file, 'utf8');
+            const kept = aside();
+            assert.equal((await rebuild()).status, 200);
+            assert.deepEqual([fs.readFileSync(file, 'utf8'), aside()], [whole, kept], 'an Album that can be read is left alone');
+        });
+    }
+
     it('answers a kamige it does not know and a picture that is gone', async t => {
         const { server } = await place(t);
         const unknown = await call(server, 'POST', '/kamige/no-such-story/forget', { confirm: true });

@@ -10,7 +10,7 @@ import { joinTellings, leavings } from '../rules/loops.js';
 import { readCampaignAsset, readCampaignMeta, readWorld } from './campaign-store.js';
 import { crashPoint } from './crash-points.js';
 import { exists, listDirectories, readJson, removePath, writeFileAtomic, writeJsonAtomic } from './files.js';
-import { StoreError, albumDir, archiveDir, campaignDir, carryPath, kamigeRecordsDir, readRecordPath } from './paths.js';
+import { StoreError, albumDir, archiveDir, campaignDir, carryPath, kamigeRecordsDir, newId, readRecordPath } from './paths.js';
 import { kamigeKeyOf } from './reading.js';
 import { readRegister } from './register.js';
 import { familyIdOf } from './saves.js';
@@ -191,6 +191,22 @@ export function forgetTellings(root, key) {
     writeCarry(root, emptied);
     crashPoint('forget:after-write');
     finishForget(root, emptied);
+}
+
+/**
+ * Starts a damaged record anew from the finished games still here. The damaged file is copied
+ * aside first and then replaced in one step, so a stop in between never leaves none; the games
+ * themselves are read again whenever the record is opened.
+ */
+export function rebuildCarry(root, key) {
+    const { damaged, ...blank } = readCarry(root, key);
+    if (!damaged) return;
+    const file = carryPath(root, key);
+    fs.copyFileSync(file, path.join(path.dirname(file), `carry.damaged-${newId()}.json`));
+    crashPoint('rebuild:after-aside');
+    writeCarry(root, blank);
+    crashPoint('rebuild:after-write');
+    syncCarry(root);
 }
 
 /** One picture of the Album, or null when it is gone. */

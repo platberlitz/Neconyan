@@ -230,6 +230,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /generations/stop-by-submission',
         'POST /gms',
         'POST /kamige/:id/forget',
+        'POST /kamige/:id/rebuild',
         'POST /notes',
         'POST /personas/suggest',
         'POST /scenarios',

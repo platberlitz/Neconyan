@@ -2136,6 +2136,7 @@ router.get('/kamige/:id/album/:picture', route(QUERIES.none, async (request, res
     sendPicture(response, await bk.albumPicture(accountRoot(request), request.params.id, request.params.picture));
 }));
 router.post('/kamige/:id/forget', playRoute(SCHEMAS.forget, bk.forgetKamige));
+router.post('/kamige/:id/rebuild', playRoute(SCHEMAS.forget, bk.rebuildKamige));
 
 // A kamige's twenty slots and its automatic saves.
 router.get('/campaigns/:id/saves', route(QUERIES.none, async (request, response) => {
@@ -2404,6 +2405,7 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /kamige/album',
     'GET /kamige/:id/album/:picture',
     'POST /kamige/:id/forget',
+    'POST /kamige/:id/rebuild',
     'GET /campaigns/:id/saves',
     'DELETE /campaigns/:id/saves/:slot',
     'GET /campaigns/:id/save',

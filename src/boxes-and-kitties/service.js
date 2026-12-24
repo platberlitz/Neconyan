@@ -230,7 +230,7 @@ import {
     canSaveKamige, deleteSlot, keepAutomaticSave, loadFromSlot, publicSlots, saveToSlot, slotDirOf, slotsNotice, summarizeSlots, tellingOf,
 } from './store/save-slots.js';
 import { addReading, kamigeKeyOf, readReading } from './store/reading.js';
-import { carriedInto, forgetTellings, keepMoments, markTold, readAlbumPicture, syncCarry } from './store/carry.js';
+import { carriedInto, forgetTellings, rebuildCarry, keepMoments, markTold, readAlbumPicture, syncCarry } from './store/carry.js';
 import { albumEntries, endingNote, finishedBefore, hallRows } from './album.js';
 import { readBeginning, restartArchivedCampaign as restartFromArchive } from './store/restart.js';
 import {
@@ -8289,6 +8289,16 @@ function assertKamige(root, key) {
     if (!kamigeWorld(root, key) && !syncCarry(root).has(key)) {
         throw new StoreError(404, 'no_kamige', 'There\'s no Album for this one. Only a kamige has an Album. Go back to the Hall and choose one.');
     }
+}
+
+/** Sets a damaged Album aside and fills a new one from the finished games. */
+export async function rebuildKamige(accountRoot, key) {
+    const root = await ready(accountRoot);
+    return withLock(accountLockKey(root), async () => {
+        assertKamige(root, key);
+        rebuildCarry(root, key);
+        return { status: 200, body: await kamigeAlbum(accountRoot) };
+    });
 }
 
 export async function forgetKamige(accountRoot, key, body = {}) {
