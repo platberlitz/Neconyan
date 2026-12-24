@@ -162,6 +162,16 @@ export function writtenEnding(state, world) {
     return lines?.length ? lines.join('\n\n') : null;
 }
 
+/**
+ * How a game that stops before its finale is titled. A kamige's written endings belong
+ * to its routes and are reached through the finale, so an early stop never takes one.
+ * @param {'health'|'resolve'|'doom'|'forfeit'} how
+ */
+export function earlyEnding(world, endingClass, how, state) {
+    if (!state.kamige) return pickEnding(world, endingClass, state);
+    return { class: endingClass, id: endingClass, title: GENERIC_ENDINGS[endingClass] };
+}
+
 function keyAllyDead(state, world) {
     return (world?.sealed?.cast ?? []).some(member => member?.key && state.npcs?.[member.id]?.alive === false)
         || (state.party?.fallen?.length ?? 0) > 0;
@@ -229,17 +239,22 @@ export function causeText(endingClass, { state, world, source, check }) {
 export function evaluateEnding(state, world, { signatureId = 'none', killedBy = null, forfeit = false, finale = null, check = null } = {}) {
     const signature = signatureFor(signatureId);
     let endingClass = null;
+    let how = null;
     let source = killedBy;
     if ((state.sheet?.health?.now ?? 1) <= 0) {
         endingClass = signature.healthZeroEnding;
+        how = 'health';
         source = killedBy ?? 'physical';
     } else if ((state.sheet?.resolve?.now ?? 1) <= 0) {
         endingClass = 'broken';
+        how = 'resolve';
         source = 'resolve';
     } else if ((state.clocks?.doom?.now ?? 0) >= (state.clocks?.doom?.max ?? Infinity)) {
         endingClass = 'defeat';
+        how = 'doom';
     } else if (forfeit) {
         endingClass = 'forfeit';
+        how = 'forfeit';
     } else if (finale) {
         // In a kamige the route's own conditions decide; the dice of the finale never overrule them.
         const own = state.kamige ? chartEnding(world?.sealed, state) : null;
@@ -251,7 +266,7 @@ export function evaluateEnding(state, world, { signatureId = 'none', killedBy = 
     if (!endingClass) {
         return null;
     }
-    const picked = pickEnding(world, endingClass, state);
+    const picked = how ? earlyEnding(world, endingClass, how, state) : pickEnding(world, endingClass, state);
     return {
         ...picked,
         cause: causeText(endingClass, { state, world, source, check: check ? { ...check, finale: Boolean(finale) } : null }),

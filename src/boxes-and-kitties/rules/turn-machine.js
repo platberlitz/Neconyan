@@ -20,7 +20,7 @@ import {
     objectiveMaxFor,
     restLimit,
 } from './arc.js';
-import { evaluateEnding, causeText, pickEnding, writtenEnding } from './endings.js';
+import { causeText, earlyEnding, evaluateEnding, writtenEnding } from './endings.js';
 import { buildFallbackChoices, buildFinaleChoices, burnedIntents } from './fallback-choices.js';
 import { avatarEvents } from './gm-avatar.js';
 import { actJoinEvents, recruitEvents } from './recruits.js';
@@ -904,7 +904,7 @@ export function advance(state, game, body = {}) {
     }
     if (isDoomFull(after)) {
         const cls = 'defeat';
-        const picked = pickEnding(game.world, cls, after);
+        const picked = earlyEnding(game.world, cls, 'doom', after);
         const tail = event('ending.triggered', state.turn, {
             ...picked,
             cause: causeText(cls, { state: after, world: game.world }),

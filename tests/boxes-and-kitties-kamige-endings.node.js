@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
+import { evaluateEnding } from '../src/boxes-and-kitties/rules/endings.js';
 import { kamigeBeginEvents } from '../src/boxes-and-kitties/rules/kamige.js';
 import { applyPreview } from '../src/boxes-and-kitties/rules/preview.js';
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
@@ -57,6 +58,45 @@ describe('The endings of a written kamige', () => {
             });
         }
     }
+
+    for (const id of Object.keys(ENDINGS)) {
+        const { sealed } = worldOf(id);
+        const titles = sealed.endings.map(ending => ending.title);
+        for (const route of [null, ...sealed.kamige.routes.routes.map(entry => entry.id)]) {
+            it(`stops ${id} early without a route's ending (${route ?? 'before any route'})`, () => {
+                const { state } = start(id);
+                // Everything a route's ending could ask for besides its route.
+                Object.assign(state.kamige, { route, story: { dread: 9 } });
+                const stops = {
+                    health: [at => { at.sheet.health.now = 0; }],
+                    resolve: [at => { at.sheet.resolve.now = 0; }],
+                    doom: [at => { at.clocks.doom.now = at.clocks.doom.max; }],
+                    forfeit: [() => {}, { forfeit: true }],
+                };
+                for (const [how, [empty, extra = {}]] of Object.entries(stops)) {
+                    // The last roll can empty a meter too: that is still an early stop.
+                    for (const finale of [null, { outcome: 'success' }]) {
+                        if (how === 'forfeit' && finale) continue;
+                        const at = structuredClone(state);
+                        empty(at);
+                        const ending = evaluateEnding(at, worldOf(id), { signatureId: id === 'kneading-you' ? 'gentle-stakes' : 'none', finale, ...extra });
+                        assert.ok(!titles.includes(ending.title), `${how}: ${ending.title}`);
+                        assert.ok(ending.cause, `${how} keeps its cause`);
+                    }
+                }
+            });
+        }
+    }
+
+    it('stops at the end of a chapter without a route\'s ending', () => {
+        const world = worldOf('kneading-you');
+        const play = playKamige(start('kneading-you'), player(world), { until: state => state.phase === 'awaiting-advance' });
+        play.state.kamige.route = 'own';
+        play.state.clocks.doom.now = play.state.clocks.doom.max;
+        const { events } = tm.advance(play.state, play.game, { seq: play.state.seq, advanceId: 'hardy', rest: 2 });
+        const ending = events.find(entry => entry.type === 'ending.triggered').data;
+        assert.ok(!world.sealed.endings.some(entry => entry.title === ending.title), ending.title);
+    });
 
     it('keeps the words after an answer that ends the story', async () => {
         const world = structuredClone(worldOf('kneading-you'));
