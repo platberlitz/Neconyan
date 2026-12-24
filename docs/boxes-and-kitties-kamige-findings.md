@@ -106,7 +106,7 @@ Two traps for later milestones: 'routes' already means the ways to follow a lead
 
 ## Build records
 
-`bk.build/2` adds `kind`, either `campaign` or `kamige`. A `/1` build becomes a campaign when read, and is written as `/2` at its next save. Nothing else in it changes. The kind cannot change after creation, by a save, a restored version or a copy. `POST /builds` does not accept a kind until V9.
+`bk.build/2` adds `kind`, either `campaign` or `kamige`. A `/1` build becomes a campaign when read, and is written as `/2` at its next save. Nothing else in it changes. The kind cannot change after creation, by a save, a restored version or a copy. Since V9 `POST /builds` accepts a kind.
 
 Only a `/1` upgrade or a new build becomes a campaign by default. A stored `/2` build with a missing or unknown kind is treated as damaged: the list shows it as damaged and read-only, it cannot be opened, saved, copied or restored, and its file is left as it is. A version 2 file with a missing or unknown kind is refused with a plain reason. (Test.)
 
@@ -237,7 +237,7 @@ The full run came before the later edits (the `scene` label, the fixed place and
 
 **The fault.** A written action replaced only the text of a stock action, by its place in the list. The skill, stakes, reward, person and flag stayed those of the stock line. Campaign stories were written to that order; the two kamige were not, so nearly every action rolled the wrong skill, and some set a stock flag such as an ally's trust.
 
-**The fix.** Each action in a bundled kamige file now names its own skill, and nothing of the stock line's person or flags is kept. A bundled file with an action that names no skill, or an unknown one, is refused. Code cannot judge whether a sentence fits its skill, so `tests/boxes-and-kitties-kamige-bundled.node.js` pins all 70 actions in a table to be read by a person. Plain text still takes the stock skill by position, so V9 must have a build name the skill too.
+**The fix.** Each action in a bundled kamige file now names its own skill, and nothing of the stock line's person or flags is kept. A bundled file with an action that names no skill, or an unknown one, is refused. Code cannot judge whether a sentence fits its skill, so `tests/boxes-and-kitties-kamige-bundled.node.js` pins all 70 actions in a table to be read by a person. Plain text still takes the stock skill by position, so a kamige build must name the skill too, and is refused at Play if it does not (V9).
 
 **The route warning.** 'This choice decides whose story you follow.' now stands in the goal of the route-lock scene in both stories. A player never sees a goal, so today nobody reads the warning: the only decision in that scene of 'Twelve for Supper' is how to spend the last hour. Since V6 it also stands on the decision itself, where the player reads it, and a test pins that.
 
@@ -327,7 +327,7 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 - **'Drawing art...' with nothing being drawn.** On phones a style rule showed the hidden badge in every game, campaigns included. The server had queued no picture. The rule now leaves a hidden badge hidden.
 - **Typed actions in Cosy Mystery.** `rules/free-action-callout.js` compared a rule's id with a genre's id, so its promise that nothing lethal follows never ran. It now looks for the `gentle-stakes` rule, which Cosy Mystery and Romance share.
 - **Fight skills.** While fights are off, a chapter end never offers Melee or Ranged and the sheet does not list them. Defence stays, because both stories roll it outside fights.
-- **Romance is refused in campaigns.** V9 must pass `kamige: true` to `sanitiseScenario` for kamige builds.
+- **Romance is refused in campaigns.** A kamige build passes `kamige: true` to `sanitiseScenario`, so its genres are allowed (V9).
 - A kamige starts at the difficulty its story recommends, and the player can still change it.
 - Cards call people by a quoted nickname, else by title and surname, else by first name. The portrait and the head of a talk give the full name.
 - The narrator was missing from one picture because it was taken 0.2 seconds too early. He fades in after the table; the app was right.
@@ -381,7 +381,7 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 
 - V6 plays the three questions of chapter three and the decisive hearing. The rules and checks for both are tested on test stories only, as nothing past the route lock can be played yet.
 - A hearing ended by the costly way has no moment picture, as no statement breaks.
-- V9: a costly way paid in Resolve, Supplies or Doom could be out of reach, and a player with no evidence would then have no way out. The checker refuses such a price and takes only a meter, which can always be paid. The Maker must offer only meters there.
+- V9: a costly way paid in Resolve, Supplies or Doom could be out of reach, and a player with no evidence would then have no way out. The checker refuses such a price and takes only a meter, which can always be paid. A build with such a price is refused at Play with a reason (V9, test). The Maker must offer only meters there.
 - Before V5, the table view needed room. Its picture preloading moved to a file loaded after the first page is drawn. That freed about 1,380 bytes, not the 4,500 I had estimated. Its safe look control (about 1,500 bytes) can join the table menu if more is needed.
 
 ## V5: meters, bonds and the Bonds page
@@ -422,7 +422,7 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 - After that, scenes of the other routes are skipped, and only the followed route's endings can be reached.
 - At the finale the route's conditions choose the ending. The last roll does not. Health, Resolve and Doom can still end a story early.
 - A person whose Trust falls to the bottom is Severed: shown once more, then gone from the Bonds page, with their route closed.
-- A line that reminds the player of a talk line names it in `recalls`. The checker refuses it unless an earlier scene of the same path always waits for that line. It cannot find a reminder that is not marked, so V9 must have a build mark its own.
+- A line that reminds the player of a talk line names it in `recalls`. The checker refuses it unless an earlier scene of the same path always waits for that line. It cannot find a reminder that is not marked, so a build must mark its own. The mark survives saving, export and import, and the check runs on builds too (V9, test).
 - Noor's route is shown as closed, with the reason, at the lock and on the Bonds page. It opens in a later telling, and later tellings arrive in V8.
 
 **Heart events**
@@ -539,9 +539,51 @@ The Hall view left the entry file, which is why that figure fell. The table has 
 - The thirteenth chair, the shaking hands, the well, the loaf, both jokes and all six details stay as written.
 - 'You've finished this one before' shows only after a story's own ending. 'Opens in your next telling' never says what opens.
 
-**Left for V9**
+**After the V8 review**
 
-- The question and the sentence about the Album when a built kamige is deleted. No kamige can be built yet.
+- A damaged Album record affects only its own kamige. The file is never written over. The kamige can still be played, but its new telling remembers nothing. What is found meanwhile is added once the file can be read again, from the finished games on the device. A finished game deleted in between is lost to the Album.
+- A finished game whose folder is gone is skipped in the Hall of Records.
+- The Album keeps one entry for each ending. Older tellings that found it, and still exist, have their own line, such as 'Also in telling 1'. Tellings are numbered by when they first ended, and a deleted one keeps its number.
+
+## V9: kamige builds on the server
+
+**What a kamige build is**
+
+- It has the sixteen parts of a campaign build and seven more: scenes, talks, script, testimonies, bonds, routes and loops. The Brief holds its settings. Campaign builds are untouched: hashes taken before the work pin what they store, compile, export and import.
+- It compiles through `authoredKamige`, the same door as the bundled stories. Both bundled stories, turned into builds, compile to the same world. Only two labels differ: who made it, and where it came from. All 15 endings were played card by card on both, with equal records. (Test.)
+- No model is called. A build with parts missing, or a story written ahead with scenes that have no script, is refused at Play with a list. The plan wants a model to fill these in, which belongs to V11.
+- Shape is checked before anything is stored: known fields, ids, counts, nesting and lengths. Rules are refused, never cut to fit. What the parts mean together is checked at Play. Each refusal says what is wrong and what to change.
+- When something a script was written against changes, only the scenes it touches need another look.
+
+**Export and import**
+
+- The file carries no versions, plays, Album, saves, reading record or model names. An export made after an ending and a second telling is the same as one made before any play. (Test.)
+- 150 spoiled files were either kept or refused with a reason. None crashed the server. (Test.)
+
+**The size of a script**
+
+A script may hold 1,200,000 characters and a build 2 MiB (2,097,152 bytes). A generated script for the longest length, 72 scenes, measured as a whole build:
+
+| Script | Characters | Indented | Without indentation |
+|---|---|---|---|
+| Full lines of 600 characters, plain English | 1,199,520 | 1,694,844 | 1,427,839 |
+| Every place filled, lines of about 110 characters | 1,192,896 | 3,478,302 | 2,171,689 |
+| Lines of 600, two-byte accented letters | about 1,200,000 | 2,894,364 | 2,627,359 |
+| Lines of 600, Japanese | about 1,200,000 | 4,093,884 | 3,826,879 |
+
+So a kamige build is stored without indentation. The character limit alone does not promise that a script fits: many short lines, or a language with larger letters, can pass 2 MiB first. Such a build is refused with a reason that names the script.
+
+**Deleting a build**
+
+- When its Album holds something, the server asks whether to forget the Album too, in the approved words, and waits for 'keep' or 'forget'. The dialogue itself comes with the Maker.
+
+**Not shown yet**
+
+- Surprise Me, Customise and Make a kamige have no button. No page offers kamige builds before V10.
+
+**Not proven**
+
+- Whether a model can write these parts. The checks were tried on the two bundled stories, on changes made to them, and on spoiled files.
 
 ## Repeating the shell measurement
 
