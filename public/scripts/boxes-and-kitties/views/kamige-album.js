@@ -55,7 +55,7 @@ function kamigeEntry(entry, { openChronicle, forget, reload, tried, rebuild }) {
             said(UNREADABLE),
             retry(() => reload(entry.id)),
             // A second failure says the file itself is damaged, so asking again leads nowhere.
-            tried.has(entry.id) ? button('Rebuild this Album', { iconName: 'fa-hammer', className: 'bk-album-rebuild', onclick: event => rebuild(entry, event.currentTarget) }) : null,
+            tried.has(entry.id) ? button('Rebuild this Album', { iconName: 'fa-screwdriver-wrench', className: 'bk-album-rebuild', onclick: event => rebuild(entry, event.currentTarget) }) : null,
         ]);
     }
     const { endings, early, stories, pictures } = entry;
