@@ -71,7 +71,7 @@ function given(value) {
 
 /** The items a story knows: the ones it gives by name, then the loot. */
 export function itemsOf(state) {
-    const all = [...['scenes', 'talks', 'testimonies', 'bonds'].flatMap(part => given(read(state, part))), ...read(state, 'loot').filter(name => name.trim()).map(label => ({ id: slug(label), label }))];
+    const all = [...given(['scenes', 'talks', 'testimonies', 'bonds'].map(part => read(state, part))), ...read(state, 'loot').filter(name => name.trim()).map(label => ({ id: slug(label), label }))];
     return all.filter((item, at) => all.findIndex(({ id }) => id === item.id) === at);
 }
 
@@ -98,21 +98,23 @@ export function choice(name, label, value, options, onChange, { none = 'Not chos
     return element;
 }
 
-/** A text field whose box is as tall as its words. */
+/** Boxes as tall as their words, measured together: one at a time, a long script froze the page. */
+function fit(boxes) {
+    for (const { style } of boxes) style.height = 'auto';
+    const tall = boxes.map(box => box.scrollHeight + box.offsetHeight - box.clientHeight);
+    boxes.forEach(({ style }, at) => { style.height = `${tall[at]}px`; });
+}
+// Only a new width counts: a drawer that opens, a page that turns.
+const sizes = globalThis.ResizeObserver && new ResizeObserver(seen => {
+    const boxes = seen.map(({ target }) => target).filter(box => box.fitted !== box.clientWidth);
+    for (const box of boxes) box.fitted = box.clientWidth;
+    fit(boxes);
+});
 export function growing({ control, element }) {
-    if (control.tagName !== 'TEXTAREA' || !globalThis.ResizeObserver) return element;
-    let wide = 0;
-    const fit = () => {
-        control.style.height = 'auto';
-        control.style.height = `${control.scrollHeight + control.offsetHeight - control.clientHeight}px`;
-    };
-    control.addEventListener('input', fit);
-    // Also when a closed drawer opens or the page turns; its own height changes nothing here.
-    new ResizeObserver(() => {
-        if (control.clientWidth === wide) return;
-        wide = control.clientWidth;
-        if (wide) fit();
-    }).observe(control);
+    if (sizes && control.tagName === 'TEXTAREA') {
+        control.oninput = () => fit([control]);
+        sizes.observe(control);
+    }
     return element;
 }
 

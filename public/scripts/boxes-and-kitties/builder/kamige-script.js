@@ -8,14 +8,13 @@ import { pairs, rows } from './parts.js';
 
 const FACES = pairs(['neutral', 'Neutral'], ['pleased', 'Pleased'], ['laughing', 'Laughing'], ['proud', 'Proud'], ['smug', 'Smug'], ['thinking', 'Thinking'], ['flustered', 'Flustered'],
     ['worried', 'Worried'], ['shocked', 'Shocked'], ['grim', 'Grim'], ['wince', 'Wincing'], ['mourning', 'Mourning']);
-const blankLine = () => ({ tag: 'narrate', text: '' });
 
 /** Rows of script lines kept in the list that `find` gives. */
 function lineRows(ctx, { name, speakers, max, find }) {
     const { state } = ctx;
     const change = work => edit(state, 'script', script => work(find(script)));
     return rows({
-        label: 'Line', add: 'Add a line', max, change, blank: blankLine,
+        label: 'Line', add: 'Add a line', max, change, blank: () => ({ tag: 'narrate', text: '' }),
         list: () => find(read(state, 'script')),
         body: (line, at, draw) => [
             side(
@@ -41,13 +40,11 @@ export function sceneScript(ctx, id) {
     const scene = scenesOf(state).find(entry => entry.id === id);
     const speakers = scene?.present ?? [];
     const at = script => {
-        script.scenes[id] ??= {};
-        const own = script.scenes[id];
+        const own = script.scenes[id] ??= {};
         own.lines ??= [];
         own.after ??= {};
         return own;
     };
-    const follow = key => script => (at(script).after[key] ??= []);
     const after = [
         ...(scene?.decisions ?? []).flatMap(decision => decision.options.map(option => ({ key: `${decision.id}:${option.id}`, said: option.label }))),
         ...(read(state, 'talks')[id] ?? []).map(line => ({ key: `line:${line.id}`, said: line.label })),
@@ -57,7 +54,7 @@ export function sceneScript(ctx, id) {
         lineRows(ctx, { name: `script.${id}.opening`, speakers, max: 40, find: script => at(script).lines }),
         ...after.flatMap(({ key, said }) => [
             h('p', { class: 'bk-bld-item-title' }, [h('span', { text: 'After: ' }), h('span', { 'data-i18n-ignore': 'true', text: said || '...' })]),
-            lineRows(ctx, { name: `script.${id}.${key}`, speakers, max: 8, find: follow(key) }),
+            lineRows(ctx, { name: `script.${id}.${key}`, speakers, max: 8, find: script => (at(script).after[key] ??= []) }),
         ]),
         sectionTitle('Before the scene closes (optional)'),
         lineRows(ctx, { name: `script.${id}.closing`, speakers, max: 8, find: script => (at(script).closing ??= []) }),
