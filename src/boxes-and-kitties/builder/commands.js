@@ -31,6 +31,7 @@ import {
     buildProgress,
     discardProposal,
     newBuild,
+    PART_IDS,
     partIdsOf,
     sanitiseBuild,
     sanitisePartValue,
@@ -504,9 +505,14 @@ function isKamige(root, id) {
     }
 }
 
-/** Writing parts with a model knows only the parts of a campaign so far. */
-export function assertCampaignWriting(root, id) {
-    if (isKamige(root, id)) throw new StoreError(409, 'kamige_not_written', 'A model cannot write the parts of a kamige yet. Write them yourself.');
+/** What a model can do for a kamige so far. */
+const KAMIGE_ACTIONS = ['write'];
+
+/** Refuses work a model cannot do for this kind of build, and parts the build does not have. */
+export function assertModelWork(root, id, { action, parts = null }) {
+    const kamige = isKamige(root, id);
+    if (kamige && !KAMIGE_ACTIONS.includes(action)) throw new StoreError(409, 'kamige_not_written', 'A model cannot do this for a kamige yet. Do it yourself.');
+    if (!kamige && parts?.some(part => !PART_IDS.includes(part))) throw new StoreError(400, 'bad_part', 'A campaign does not have that part.');
 }
 
 export function listVersions(root, id) {

@@ -8,7 +8,7 @@ import express from 'express';
 
 import * as bk from '../boxes-and-kitties/service.js';
 import * as builds from '../boxes-and-kitties/builder/commands.js';
-import { BUILD_KINDS, PART_IDS, partIdsOf } from '../boxes-and-kitties/builder/model.js';
+import { BUILD_KINDS, partIdsOf } from '../boxes-and-kitties/builder/model.js';
 import { BUILD_ACTIONS } from '../boxes-and-kitties/builder/run.js';
 import { INSTRUCTION_MAX, REVISE_CHIP_IDS } from '../boxes-and-kitties/modules/build-revise.js';
 import * as generations from '../boxes-and-kitties/generation-jobs.js';
@@ -59,8 +59,9 @@ function closed(shape) {
     return validate;
 }
 
-const isPartList = value => Array.isArray(value) && value.length > 0 && value.length <= PART_IDS.length
-    && value.every(part => PART_IDS.includes(part)) && new Set(value).size === value.length;
+const ALL_PARTS = partIdsOf('kamige');
+const isPartList = value => Array.isArray(value) && value.length > 0 && value.length <= ALL_PARTS.length
+    && value.every(part => ALL_PARTS.includes(part)) && new Set(value).size === value.length;
 
 function isPartChanges(value) {
     if (!isPlainObject(value)) return false;
@@ -300,7 +301,7 @@ router.post('/:id/run', route(async (request, response) => {
     const id = request.params.id;
     const submission = request.get('X-BK-Submission') ?? null;
     if (submission !== null && !SUBMISSION.test(submission)) throw new RequestError(400, 'bad_submission', 'That submission key is not valid.');
-    builds.assertCampaignWriting(await featureRoot(request), id);
+    builds.assertModelWork(await featureRoot(request), id, body);
     const context = generationContext(request);
     const outcome = await generations.runGeneration({
         ...context,
@@ -325,7 +326,7 @@ router.post('/:id/run', route(async (request, response) => {
 
 router.post('/:id/estimate', route(async (request, response) => {
     const body = SCHEMAS.estimate(request.body);
-    builds.assertCampaignWriting(await featureRoot(request), request.params.id);
+    builds.assertModelWork(await featureRoot(request), request.params.id, body);
     response.json(await bk.builds.estimate(accountRoot(request), request.params.id, body));
 }));
 

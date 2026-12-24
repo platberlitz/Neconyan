@@ -26,6 +26,7 @@ import { buildFrozenCast, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { checkVoicedRound, knownNames, namesIn, resolveAsker, withRoundWording } from './ask.js';
 import { buildSkeleton, missingParts } from './compile.js';
+import { planKamigeWrite, writeKamige } from './kamige-run.js';
 import { SAMPLE_COVERAGE, SAMPLE_STAND_IN_COVERAGE, checkSampleOpening } from './sample.js';
 import {
     BUILD_COUNTS,
@@ -35,6 +36,7 @@ import {
     emptyPartValue,
     jobMayWrite,
     makeProposal,
+    partIdsOf,
     setPart,
     valueHash,
 } from './model.js';
@@ -124,8 +126,11 @@ export function planBuildRun(build, { action, parts = null, thinking = false, kn
         groups = [['build-opening']];
     } else if (action === 'review') {
         if (build.sealed) throw new StoreError(409, 'sealed_scenario', SEALED_RUN_MESSAGE);
-        if (PART_IDS.every(part => build.parts[part].status === 'empty')) throw new StoreError(409, 'nothing_to_review', NOTHING_TO_REVIEW_MESSAGE);
+        if (partIdsOf(build.kind).every(part => build.parts[part].status === 'empty')) throw new StoreError(409, 'nothing_to_review', NOTHING_TO_REVIEW_MESSAGE);
         groups = [['build-review']];
+    } else if (build.kind === 'kamige') {
+        ({ parts: writing, groups } = planKamigeWrite(build, parts));
+        if (!writing.length) throw new StoreError(409, 'nothing_to_write', NOTHING_TO_WRITE_MESSAGE);
     } else {
         const asked = parts ?? PART_IDS;
         const applicable = PART_IDS.filter(part => asked.includes(part) && !(part === 'ally' && ownWorld(build, knownGenres)));
@@ -334,7 +339,7 @@ export async function executeBuildJob(job, deps) {
     report.notes.push(...material.notes);
     stopIfAbandoned();
 
-    const runStep = async (moduleId, part, module, makeCtx, signal, { withLore = true } = {}) => {
+    const runStep = async (moduleId, part, module, makeCtx, signal, { withLore = true, label = '' } = {}) => {
         const timing = stepTiming(moduleId, { thinking });
         const { think, values } = stepRouting(snapshot, moduleId, part);
         const deadlineAt = Math.min(job.deadlineAt ?? Infinity, Date.now() + timing.deadlineMs);
@@ -349,7 +354,8 @@ export async function executeBuildJob(job, deps) {
             ctx: makeCtx({ ...material, lore }, limits),
             binding: resolved.binding ?? null,
             generate: resolved.generate ?? null,
-            namespace: `bk-build:${id}:${job.id}`,
+            // Steps of one part need names of their own, or one's kept reply would answer another.
+            namespace: ['bk-build', id, job.id, label].filter(Boolean).join(':'),
             think,
         });
         touch();
@@ -504,6 +510,21 @@ export async function executeBuildJob(job, deps) {
     progress.total = plan.parts.length;
     for (const part of plan.parts) progress.parts[part] = 'waiting';
     const raised = { questions: [], characterChecks: [] };
+    if (found.build.kind === 'kamige') {
+        progress.total = plan.requests;
+        try {
+            await writeKamige({
+                root, id, job, parts: plan.parts, read: () => store.requireBuild(root, id).build, report, progress, raised,
+                runStep, partCtx, checkpoint, failureOf: stepFailureOf, stopIfAbandoned, touch, now, concurrency: deps.concurrency,
+            });
+        } catch (error) {
+            if (error?.status === 404) throw abortError('deleted');
+            throw error;
+        }
+        stopIfAbandoned();
+        await addRaised(raised, 'write');
+        return finish(job, report);
+    }
     const blocked = new Set();
     // The job writes empty parts only: a suggestion is measured against the empty part it read.
     const before = Object.fromEntries(PART_IDS.map(part => [part, valueHash(emptyPartValue(part))]));
