@@ -10210,6 +10210,7 @@ function bindChatbarWindowEvents() {
 
     window.addEventListener('pageshow', requestForegroundRefresh, { passive: true });
     window.addEventListener('focus', requestForegroundRefresh, { passive: true });
+    window.addEventListener('neconyan:litterbox-restored', () => scheduleChatbarRefresh(0));
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden) {
             requestForegroundRefresh();
@@ -23008,6 +23009,10 @@ function bindBottomChatBarWindowEvents() {
     window.addEventListener('pageshow', requestForegroundRefresh, { passive: true });
     window.addEventListener('focus', requestForegroundRefresh, { passive: true });
     window.addEventListener('resize', refreshLayout, { passive: true });
+    window.addEventListener('neconyan:litterbox-restored', () => {
+        refreshPresentation();
+        scheduleBottomChatBarRefresh(0);
+    });
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden) {
             requestForegroundRefresh();

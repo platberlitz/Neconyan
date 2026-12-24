@@ -130,6 +130,7 @@ export async function applyRestoreAnswer(answer) {
         await litterboxRequest('/restore/done', { id: answer.id });
     }
     await showRestored(answer);
+    window.dispatchEvent(new CustomEvent('neconyan:litterbox-restored', { detail: { kind: answer.kind, id: answer.id, origin: answer.origin ?? null, partial: answer.partial === true } }));
 }
 
 export const findCharacter = avatar => characters.findIndex(character => character.avatar === avatar);

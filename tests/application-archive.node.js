@@ -10,7 +10,8 @@ const { readArchiveFile, readArchiveOrganization } = await import('../src/operat
 const { readOperation } = await import('../src/operations/store.js');
 const { getJob } = await import('../src/jobs/store.js');
 const { publishAccountFile } = await import('../src/operations/file-publication.js');
-const { roleplayHash } = await import('../src/roleplay-store.js');
+const { roleplayHash, withRoleplayAccount } = await import('../src/roleplay-store.js');
+const { commitItemLocked, copyIntoItemSync, createItem, markStaged } = await import('../src/litterbox/store.js');
 
 function setup(t, owner = 'fixture') {
     const f = fixture(t, false, owner); const directories = f.scope.directories;
@@ -100,6 +101,39 @@ test('saved orphan reads reject later file replacements and another account', as
     fs.writeFileSync(path.join(alice.base.directories.chats, 'Missing/Orphan.jsonl'), 'Later file');
     assert.throws(() => readArchiveFile(alice.base, a.key, hash), /changed after/);
     assert.throws(() => readArchiveFile(bob.base, 'alice-only', hash), /not in the saved/);
+});
+
+test('chats kept for an item in the Litterbox stay out of the archive until it is restored', async t => {
+    const p = setup(t);
+    const directories = p.base.directories;
+    const moveItem = (kind, label, origin, files) => {
+        const item = createItem(directories, { kind, label, origin });
+        for (const [relative, role] of files) copyIntoItemSync(item, relative, role);
+        markStaged(item);
+        withRoleplayAccount(p.base, null, lease => commitItemLocked(lease, item));
+        return item;
+    };
+    const characterItem = moveItem('character', 'Nova', { avatar: 'Nova.png' }, [['characters/Nova.png', 'card']]);
+    fs.unlinkSync(path.join(directories.characters, 'Nova.png'));
+    const keptChats = await p.run('orphans-hidden', 'archive-inventory', { scope: 'orphans' });
+    assert.equal(keptChats.result.rows.length, 0);
+
+    const chatItem = moveItem('chat', 'Source', { group: false, chat: 'Source', avatar: 'Nova.png' }, [['chats/Nova/Source.jsonl', 'chat']]);
+    const chatOnly = await p.run('chat-only-hidden', 'archive-inventory', { scope: 'all' });
+    assert.equal(chatOnly.result.rows.length, 0);
+
+    fs.rmSync(characterItem.directory, { recursive: true, force: true });
+    fs.writeFileSync(path.join(directories.characters, 'Nova.png'), 'restored card');
+    const linkedAgain = await p.run('chat-item-hidden', 'archive-inventory', { scope: 'archive' });
+    assert.equal(linkedAgain.result.rows.length, 0);
+    fs.appendFileSync(path.join(directories.chats, 'Nova', 'Source.jsonl'), '\n{"mes":"new chat"}');
+    const newFile = await p.run('chat-item-new-file', 'archive-inventory', { scope: 'archive' });
+    assert.deepEqual(newFile.result.rows.map(row => [row.file_name, row.avatar]), [['Source.jsonl', 'Nova.png']]);
+
+    fs.rmSync(chatItem.directory, { recursive: true, force: true });
+    fs.unlinkSync(path.join(directories.characters, 'Nova.png'));
+    const restored = await p.run('orphans-restored', 'archive-inventory', { scope: 'orphans' });
+    assert.deepEqual(restored.result.rows.map(row => [row.file_name, row.orphan_type]), [['Source.jsonl', 'missing-character']]);
 });
 
 test('one saved content search covers linked and orphan chats and preserves damaged-line evidence', async t => {

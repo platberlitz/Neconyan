@@ -929,11 +929,30 @@ function buildRoot(ctx, state) {
     archiveTools.addEventListener('toggle', () => {
         if (!archiveTools.open && organizationToggle.getAttribute('aria-expanded') === 'true') organizationToggle.click();
     });
+    let libraryReloadTimer = 0;
+    const scheduleLibraryReload = () => {
+        clearTimeout(libraryReloadTimer);
+        libraryReloadTimer = setTimeout(() => {
+            if (!state.closed && !state.scanAbort) void loadRows(ctx, state, ui);
+        }, 100);
+    };
+    const libraryChangeEvents = [
+        ctx.eventTypes?.CHARACTER_DELETED, ctx.eventTypes?.CHAT_DELETED, ctx.eventTypes?.GROUP_CHAT_DELETED, ctx.eventTypes?.CHARACTER_IMPORTED,
+    ].filter(Boolean);
+    for (const eventName of libraryChangeEvents) {
+        ctx.eventSource?.on(eventName, scheduleLibraryReload);
+    }
+    window.addEventListener('neconyan:litterbox-restored', scheduleLibraryReload);
     state.cleanup = () => {
         clearTimeout(queryTimer);
         clearTimeout(tagTimer);
+        clearTimeout(libraryReloadTimer);
         mobileQuery.removeEventListener('change', handleBreakpoint);
         document.removeEventListener('pointerdown', closeOwnerOnOutside);
+        for (const eventName of libraryChangeEvents) {
+            ctx.eventSource?.removeListener?.(eventName, scheduleLibraryReload);
+        }
+        window.removeEventListener('neconyan:litterbox-restored', scheduleLibraryReload);
     };
 
     const closeMentionMenu = () => {

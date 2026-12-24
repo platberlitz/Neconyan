@@ -3032,6 +3032,22 @@ function scheduleNeconyanRailRefresh({ invalidate = true } = {}) {
     }, 160);
 }
 
+let homeLibraryRefreshTimer = 0;
+
+/** Home stays open behind a delete, so refresh its recent chats once the burst of events settles. */
+function scheduleHomeLibraryRefresh() {
+    if (!document.body.classList.contains('neconyan-home-visible')) {
+        return;
+    }
+    window.clearTimeout(homeLibraryRefreshTimer);
+    homeLibraryRefreshTimer = window.setTimeout(() => {
+        homeLibraryRefreshTimer = 0;
+        if (document.body.classList.contains('neconyan-home-visible')) {
+            void refreshWelcomeScreen();
+        }
+    }, 160);
+}
+
 function ensureNeconyanRail() {
     if (!document.body || document.getElementById('neconyan-workspace-rail')) {
         return;
@@ -4184,6 +4200,20 @@ export function initWelcomeScreen() {
     for (const eventName of new Set(railRefreshEvents)) {
         eventSource.on(eventName, scheduleNeconyanRailRefresh);
     }
+    const homeLibraryRefreshEvents = [
+        event_types.CHAT_DELETED, event_types.GROUP_CHAT_DELETED, event_types.CHARACTER_DELETED,
+    ].filter(Boolean);
+    for (const eventName of new Set(homeLibraryRefreshEvents)) {
+        eventSource.on(eventName, scheduleHomeLibraryRefresh);
+    }
+    window.addEventListener('neconyan:litterbox-restored', () => {
+        invalidateRecentChats();
+        homeCharacterCatalogPromise = null;
+        scheduleNeconyanRailRefresh();
+        if (document.body.classList.contains('neconyan-home-visible')) {
+            void refreshWelcomeScreen();
+        }
+    });
     eventSource.on(event_types.CHARACTER_MANAGEMENT_DROPDOWN, target => {
         if (target === 'set_as_assistant') assignCharacterAsAssistant(this_chid);
     });
