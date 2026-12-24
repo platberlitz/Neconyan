@@ -1,15 +1,15 @@
 /* global globalThis */
 import { afterEach, beforeAll, describe, expect, test } from '@jest/globals';
 import fs from 'node:fs';
-import { MiniEvent, installMiniDom, settle, waitFor } from './boxes-and-kitties-mini-dom.js';
+import { installMiniDom, settle, waitFor } from './boxes-and-kitties-mini-dom.js';
 
-// The Party tab's 'Chatroom' row (plan 10.9): on or off, a style, up to 12 extra
-// characters picked with the cast picker and kept in the build alone, a deleted
-// style and a file's unmatched characters said plainly, and no row in Simple Mode.
+// The Party tab's 'Chatroom' row: up to 12 extra library characters picked with
+// the cast picker and kept in the build alone, a file's unmatched characters
+// said plainly, no row in Simple Mode, and global Chatroom on/off & style
+// handled in Table Studio / Setup rather than overwritten by builds.
 
 const RealEventTarget = globalThis.EventTarget;
 const ID = 'abcdefghijklmnopqrst';
-const STYLES = [{ id: 'in-world', label: 'In-World' }, { id: 'reddit', label: 'Reddit' }, { id: 'custom:aaaaaaaaaaaaaaaaaaaa', label: 'Tea House', custom: true }];
 const LIBRARY = [{ key: 'mira.png', avatar: 'mira.png', name: 'Mira', tags: [] }, { key: 'bram.png', avatar: 'bram.png', name: 'Bram', tags: [] }];
 let builder;
 let room;
@@ -32,11 +32,11 @@ function build(setup) {
         .map(part => [part, { value: ['premise', 'core', 'ally', 'opening'].includes(part) ? {} : [], status: 'empty', locked: false }]));
     return {
         id: ID, revision: 1, title: 'Tea and Bells', sealed: false, brief: { text: '', genres: [], mode: 'auto' }, interview: { rounds: [], characterChecks: [] }, parts, proposals: [],
-        setup: { gm: null, persona: { id: null, noteIds: [] }, castSelection: null, castFit: {}, lore: { books: [], pathfinder: true }, webSearch: 'off', invited: [], ...setup },
+        setup: { gm: null, persona: { id: null, noteIds: [] }, castSelection: null, castFit: {}, lore: { books: [], pathfinder: true }, invited: [], ...setup },
     };
 }
 
-async function openParty(setup = {}, { styles = async () => ({ styles: STYLES }) } = {}) {
+async function openParty(setup = {}) {
     const target = new RealEventTarget();
     globalThis.addEventListener = target.addEventListener.bind(target);
     globalThis.removeEventListener = target.removeEventListener.bind(target);
@@ -45,7 +45,7 @@ async function openParty(setup = {}, { styles = async () => ({ styles: STYLES })
     const answer = build(setup);
     const view = await builder.openBuilder({
         api: {
-            call: async (method, path) => (path === '/chatroom-styles' ? styles() : {}),
+            call: async () => ({}),
             avatarThumbnailUrl: key => `/thumb/${key}`,
             castLibrary: async () => ({ items: LIBRARY, total: 2, matched: 2, tags: [], revision: 'r1' }),
             castSelection: async () => { made.push('read'); return { items: [] }; },
@@ -68,51 +68,36 @@ async function openParty(setup = {}, { styles = async () => ({ styles: STYLES })
     return { view, saved, made, card: view.querySelector('[data-bk-bld-card=\'chatroom\']') };
 }
 
-async function openRow(options, extra) {
-    const opened = await openParty(options, extra);
+async function openRow(options) {
+    const opened = await openParty(options);
     opened.card.querySelector('.bk-bld-open').click();
-    await waitFor(() => opened.view.querySelector('[data-bk-bld-field=\'setup.chatroom.enabled\']'));
+    await waitFor(() => opened.view.textContent.includes('Extra characters'));
     await settle();
-    return { ...opened, field: name => opened.view.querySelector(`[data-bk-bld-field='setup.chatroom.${name}']`) };
-}
-
-function change(control, patch) {
-    Object.assign(control, patch);
-    control.dispatchEvent(new MiniEvent('change'));
+    return opened;
 }
 
 describe('Campaign Builder: the Chatroom row', () => {
-    test('starts off, and turning it on shows the style and saves it in the build', async () => {
-        const { view, saved, made, card, field } = await openRow();
-        expect(card.querySelector('.bk-bld-summary').textContent).toBe('Off');
-        expect(Boolean(field('enabled').checked)).toBe(false);
-        expect(field('style').closest('.bk-bld-section').hidden).toBe(true);
-        change(field('enabled'), { checked: true });
-        expect(field('style').closest('.bk-bld-section').hidden).toBe(false);
-        expect(field('style').querySelectorAll('option').map(option => option.textContent)).toEqual(['In-World', 'Reddit', 'Tea House']);
-        change(field('style'), { value: 'reddit' });
-        await view.bkBuilder.state.flush();
-        expect(saved.at(-1).setup.chatroom).toEqual({ enabled: true, style: 'reddit', extraCards: [] });
-        expect(card.querySelector('.bk-bld-summary').textContent).toBe('On');
+    test('explains global settings and edits only extra characters in the build', async () => {
+        const { view, made, card } = await openRow();
+        expect(card.querySelector('.bk-bld-summary').textContent).toBe('Follows your global setting.');
+        expect(view.querySelector('[data-bk-bld-field=\'setup.chatroom.enabled\']')).toBeNull();
+        expect(view.querySelector('[data-bk-bld-field=\'setup.chatroom.style\']')).toBeNull();
+        expect(view.textContent).toContain('Turning the Chatroom on or off and choosing its style are global Boxes & Kitties settings in Table Studio or Setup.');
+        expect(view.textContent).toContain('Extra characters');
         expect(made).toEqual([]);
     });
 
-    test('a deleted style and characters a file named are said plainly, and can be let go', async () => {
+    test('summarises extra characters and lets imported unmatched characters be let go without overriding legacy fields', async () => {
         const invited = [{ name: 'File Fan', role: 'chatroom', fingerprint: null }, { name: 'File Guest', role: 'guest', fingerprint: null }];
-        const { view, field } = await openRow({ invited, chatroom: { enabled: true, style: 'custom:bbbbbbbbbbbbbbbbbbbb', extraCards: [] } });
-        expect(view.textContent).toContain('This build\'s style was deleted, so it uses In-World until you pick another.');
-        expect(field('style').querySelectorAll('option')[0].textContent).toBe('Deleted style');
+        const { view, card } = await openRow({
+            invited,
+            chatroom: { enabled: true, style: 'custom:bbbbbbbbbbbbbbbbbbbb', extraCards: [{ key: 'mira.png', name: 'Mira' }] },
+        });
+        expect(card.querySelector('.bk-bld-summary').textContent).toBe('1 extra');
         expect(view.textContent).toContain('Named in the imported file and not in your library: File Fan.');
         view.querySelectorAll('button').find(node => node.textContent === 'Play without them').click();
-        expect(view.bkBuilder.state.setup().invited.map(card => card.name)).toEqual(['File Guest']);
-        expect(view.bkBuilder.state.setup().chatroom.style).toBe('custom:bbbbbbbbbbbbbbbbbbbb');
-    });
-
-    test('says so when the choices cannot load', async () => {
-        const { view, card } = await openParty({}, { styles: async () => { throw new Error('offline'); } });
-        card.querySelector('.bk-bld-open').click();
-        await waitFor(() => view.textContent.includes('did not load'));
-        expect(view.textContent).toContain('The Chatroom choices did not load. Check your connection, then open this again.');
+        expect(view.bkBuilder.state.setup().invited.map(entry => entry.name)).toEqual(['File Guest']);
+        expect(view.bkBuilder.state.setup().chatroom.extraCards).toEqual([{ key: 'mira.png', name: 'Mira' }]);
     });
 
     test('has no row in Simple Mode', async () => {
@@ -144,11 +129,15 @@ describe('Campaign Builder: the Chatroom row', () => {
         expect(calls).toEqual([]);
     });
 
-    test('Setup sends its switch except in Simple Mode, and takes a build\'s choice', () => {
+    test('Setup reads and writes global Chatroom settings and does not let builds overwrite them', () => {
         const setup = fs.readFileSync(new URL('../public/scripts/boxes-and-kitties/views/setup.js', import.meta.url), 'utf8');
-        expect(setup).toMatch(/simple\(\) \? \{\} : \{ levels: .+, chatroom: draft\.chatroom \}/);
+        expect(setup).toContain('const savedChatroomEnabled = settings?.chatroomEnabled === true;');
+        expect(setup).toContain('const savedChatroomStyle = typeof settings?.chatroomStyle === \'string\' && settings.chatroomStyle ? settings.chatroomStyle : \'in-world\';');
+        expect(setup).toContain('chatroom: savedChatroomEnabled,');
+        expect(setup).toContain('chatroomStyle: savedChatroomStyle,');
+        expect(setup).toContain('void saveGlobalPref({ chatroomEnabled: draft.chatroom }, roomSaveStatus);');
+        expect(setup).toContain('void saveGlobalPref({ chatroomStyle: draft.chatroomStyle }, roomSaveStatus);');
         expect(setup).toContain('simple() ? null : extraDrawer(\'Chatroom (optional)\', \'chatroom\', roomField)');
-        expect(setup).toContain('roomBox.checked = draft.chatroom = made.build?.chatroom?.enabled === true;');
-        expect(setup).toMatch(/\n {8}chatroom: false,/);
+        expect(setup).not.toContain('made.build?.chatroom?.enabled');
     });
 });

@@ -701,7 +701,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     }), text => { roomSaveStatus.textContent = text; }) : null;
     const roomStyleRow = currentRoomStyles().length || api
         ? h('div', { class: 'bk-field' }, [
-            h('label', { class: 'bk-label', for: 'bk-setup-chatroom-style', text: 'Chatroom style' }),
+            h('label', { class: 'bk-field-label', for: 'bk-setup-chatroom-style', text: 'Chatroom style' }),
             h('div', { class: 'bk-studio-style-row' }, [roomStyleSelect, roomEditStyles].filter(Boolean)),
             roomStyleMissingNote,
         ])

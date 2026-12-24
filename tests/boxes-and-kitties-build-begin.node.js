@@ -79,7 +79,7 @@ test('a complete build begins with no world-writing call, and the build is not u
     const build = await makeBuild(server, { parts: fixtureParts() });
     const draft = await play(server, build.id);
     assert.equal(draft.draft.worldReady, true);
-    assert.deepEqual(draft.draft.build, { id: build.id, missing: 0, opening: false, cast: null, chatroom: { enabled: false, style: 'In-World', styleMissing: false, left: [] } });
+    assert.deepEqual(draft.draft.build, { id: build.id, missing: 0, opening: false, cast: null, chatroom: { extraCount: 0, left: [] } });
     assert.equal(draft.draft.scenario.source, 'build');
     const first = await begin(server, draft);
     const second = await begin(server, await play(server, build.id));
