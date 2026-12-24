@@ -2,7 +2,7 @@
 // shutters over spoilers, and lists to pick from, so that nobody types an id.
 
 import { h } from '../ui.js';
-import { selectField } from './fields.js';
+import { selectField, textField } from './fields.js';
 import { note, pairs, rows } from './parts.js';
 
 const BLANK = {
@@ -109,7 +109,7 @@ export function drawer(label, body, { open = false, className = 'bk-bld-drawer' 
 export const shutter = (ctx, label, body) => drawer(`Show spoilers: ${label}`, body, { open: ctx.spoilers === true, className: 'bk-bld-drawer bk-bld-shutter' });
 
 /** What each of the five results of a roll says. Only a story written ahead needs them. */
-export function resultFields(name, results, set, textField) {
+export function resultFields(name, results, set) {
     return RESULTS.map(({ id, label }) => textField({
         name: `${name}.${id}`, label, value: results?.[id] ?? '', max: 280, area: true, onInput: text => set(id, text),
     }).element);
