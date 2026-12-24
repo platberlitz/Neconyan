@@ -146,7 +146,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,600 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,603 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -238,7 +238,9 @@ describe('Boxes & Kitties budgets', () => {
         // ending, actor-art and beats. Startup and all lazy caps are unchanged.
         // Raised 1587.5 -> 1600 KiB for global Web Search, Chatroom on/off and Chatroom style controls
         // in Table Studio, Setup and the active Sheet. Startup and the table's own cap are unchanged.
-        expect(total).toBeLessThanOrEqual(1600 * KIB);
+        // Raised 1600 -> 1603 KiB (1,640,566 B measured) for Asset Studio's switch from automatic drawing to downloaded
+        // art (views/workshop-backgrounds.js), fetched with that page. Startup and the table's own cap are unchanged.
+        expect(total).toBeLessThanOrEqual(1603 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {

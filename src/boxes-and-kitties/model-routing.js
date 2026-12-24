@@ -45,6 +45,7 @@ const ROLE_MODULE_MAP = Object.freeze({
     'scene-extract': 'turnChecks',
     choices: 'turnChecks',
     'puzzle-draft': 'turnChecks',
+    'art-pick': 'turnChecks',
     worldgen: 'preparation',
     surprise: 'preparation',
     'gm-voice': 'preparation',

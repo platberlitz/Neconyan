@@ -671,6 +671,7 @@ export function campaignArt(campaign, state, {
     world = null,
     assetsManifest = [],
     gmAppearance = null,
+    artPicks = null,
 } = {}) {
     const effectiveUseArtPacks = useArtPacks !== false && state?.table?.useArtPacks !== false;
     const installedChapters = dataRoot ? installedChaptersSet(dataRoot) : new Set();
@@ -682,6 +683,7 @@ export function campaignArt(campaign, state, {
         useArtPacks: effectiveUseArtPacks,
         assetsManifest,
         gmAppearance,
+        artPicks,
     });
 }
 
