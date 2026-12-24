@@ -43,6 +43,8 @@ const CLASS_WORDS = Object.freeze({
     triumph: 'a triumph', victory: 'a victory', pyrrhic: 'a victory at a price', defeat: 'a defeat', death: 'a death',
 });
 
+// An epic's chart runs to about 15,500 tokens and three full scenes to 14,000: a reply cut off is written twice.
+const LONG_REPLY = 24000;
 const isBlank = text => typeof text !== 'string' || !text.trim();
 const tidy = text => (typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '');
 
@@ -196,7 +198,7 @@ const WORDS = {
     },
     scenes: {
         job: 'Write the scenes of a story in three chapters: titles, what each scene is about, the questions put to the player and their answers. Every answer keeps the meaning given for it, because the game has already decided what it does.',
-        maxTokens: 8000,
+        maxTokens: LONG_REPLY,
         lay(ctx, story) {
             const blanks = blanksIn(ctx, partValue(ctx, 'scenes'));
             const stock = new Map(story.stock.chart.scenes.map(scene => [scene.id, scene]));
@@ -236,7 +238,7 @@ const WORDS = {
     },
     testimonies: {
         job: 'Write the hearings and questions of the mystery. In a hearing one statement is false, and exactly one known fact proves it: that fact and that statement can never both be true. The other statements are true. Nothing but the reveal names the false statement.',
-        maxTokens: 6000,
+        maxTokens: LONG_REPLY,
         lay(ctx, story) {
             const blanks = blanksIn(ctx, partValue(ctx, 'testimonies'));
             for (const hearing of blanks.value.testimonies) {
@@ -355,7 +357,7 @@ const WORDS = {
     },
     script: {
         job: 'Write these scenes in full, line by line, as the player will read them. Narration is neutral and never speaks for the player. People say only what they can know at this point of the story. What an answer or a talk leads to is written once for each of them, and is short: one to three lines.',
-        maxTokens: 12000,
+        maxTokens: LONG_REPLY,
         prose: true,
         lay(ctx, story, step) {
             const saved = ctx.build.parts.script.value;

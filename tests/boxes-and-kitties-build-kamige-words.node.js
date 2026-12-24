@@ -139,6 +139,10 @@ describe('The words of a kamige', () => {
         assert.deepEqual(refusal('script', { [`${scene.id}.lines`]: [{ tag: 'narrate', text: 'x'.repeat(601) }] }, [scene.id]), [`${scene.id}.lines.1:too-long`]);
     });
 
+    it('leave room for the longest replies', () => {
+        for (const [part, step] of [['scenes'], ['testimonies'], ['script', ['c1s1']]]) assert.equal(kamigeModule(part, step).maxTokens, 24000, part);
+    });
+
     it('trim a world text that runs over, as a campaign does', () => {
         const build = worldOnly('short', { focus: 'romance' });
         const { value } = kamigeModule('premise').validate({ value: { ...build.parts.premise.value, title: 'Long '.repeat(60) } }, contextOf(build));
