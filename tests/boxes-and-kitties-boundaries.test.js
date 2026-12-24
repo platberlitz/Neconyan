@@ -21,6 +21,7 @@ const ALLOWED_HOST_MODULES = new Set([
     'extensions/expressions/library-copy-ui.js',
     'kamige-name.js',
     'popup.js',
+    'util/lorebook-fuzzy-search.js',
 ]);
 
 function walk(directory) {

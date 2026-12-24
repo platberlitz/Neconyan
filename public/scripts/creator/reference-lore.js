@@ -163,6 +163,7 @@ export function renderCreatorReferenceLore(workspace, main, { onChange = () => {
         buttonId: 'creator-reference-picker-button',
         panelId: 'creator-reference-picker-panel',
         sortByLabel: true,
+        fuzzy: true,
         onOpen: async () => {
             if (library) return;
             library = await listCreatorLibraryBooks({ refresh: true }).catch(() => ({ names: [], globals: [] }));

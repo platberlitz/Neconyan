@@ -81,6 +81,7 @@ export async function renderLore(workspace, main) {
         buttonId: 'creator-attach-picker-button',
         panelId: 'creator-attach-picker-panel',
         sortByLabel: true,
+        fuzzy: true,
         onOpen: () => { listLibrary(); },
         onToggle: option => {
             option.selected = false;

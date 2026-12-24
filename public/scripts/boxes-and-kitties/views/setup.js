@@ -4,6 +4,7 @@ import { createGmPicker } from './gm-picker.js';
 import { createPersonaPicker } from './persona-picker.js';
 import { createPowersPanel } from './powers-panel.js';
 import { createScenarioGallery } from './scenario-gallery.js';
+import { createLorebookPicker } from '../components/lore-picker.js';
 import { storytellerField } from '../components/storyteller.js';
 import { decisionPickerField } from '../components/decision-picker.js';
 import { createPerfControl } from '../components/perf-control.js';
@@ -574,65 +575,21 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             refreshTerms();
         },
     });
-    const loreStatus = h('p', { class: 'bk-quiet bk-lore-status' });
     const lorePathfinderBox = h('input', {
-        type: 'checkbox',
-        id: 'bk-setup-lore-pathfinder',
-        class: 'bk-accept-box',
-        checked: draft.lorePathfinder,
+        type: 'checkbox', id: 'bk-setup-lore-pathfinder', class: 'bk-accept-box', checked: draft.lorePathfinder,
         onchange: () => { draft.lorePathfinder = lorePathfinderBox.checked; },
     });
     const lorePathfinderRow = h('label', { class: 'bk-accept bk-lore-pathfinder', for: 'bk-setup-lore-pathfinder', hidden: true }, [
         lorePathfinderBox,
         h('span', { text: lorebooks?.pathfinderAvailable ? 'Use Pawthfinder smart lore retrieval' : 'Use Pawthfinder when available (falls back to keyword scan)' }),
     ]);
-    const loreInputs = [];
-    function refreshLoreStatus() {
-        const count = draft.loreBooks.length;
-        lorePathfinderRow.hidden = count === 0;
-        for (const box of loreInputs) {
-            box.disabled = !box.checked && count >= maxLorebooks;
-        }
-        loreStatus.textContent = count
-            ? `${count} of ${maxLorebooks} lorebooks attached. Read-only: Roleplay World Info stays untouched.`
-            : 'Read-only attachment. Never changes your Roleplay World Info settings.';
-    }
-    const loreField = availableBooks.length
-        ? h('div', { class: 'bk-field bk-lore-picker', dataset: { bkLorePicker: 'true' } }, [
-            sectionTitle('Lorebooks (optional)'),
-            loreStatus,
-            h('div', { class: 'bk-lore-list', role: 'group', 'aria-label': 'Attach lorebooks' }, availableBooks.map((book, index) => {
-                const inputId = `bk-setup-lore-${index}`;
-                const box = h('input', {
-                    type: 'checkbox',
-                    id: inputId,
-                    class: 'bk-accept-box',
-                    dataset: { bkLoreBook: book.name },
-                    onchange: () => {
-                        if (box.checked) {
-                            if (draft.loreBooks.length >= maxLorebooks) {
-                                box.checked = false;
-                                return;
-                            }
-                            if (!draft.loreBooks.includes(book.name)) draft.loreBooks.push(book.name);
-                        } else {
-                            draft.loreBooks = draft.loreBooks.filter(name => name !== book.name);
-                        }
-                        refreshLoreStatus();
-                        refreshTerms();
-                    },
-                });
-                loreInputs.push(box);
-                return h('label', { class: 'bk-accept bk-lore-item', for: inputId }, [
-                    box,
-                    h('span', { class: 'bk-lore-name', text: book.name, 'data-i18n-ignore': 'true' }),
-                    h('span', { class: 'bk-quiet bk-lore-count', text: book.entryCount === 1 ? '1 entry' : `${book.entryCount} entries` }),
-                ]);
-            })),
-            lorePathfinderRow,
-        ])
-        : null;
-    if (loreField) refreshLoreStatus();
+    const lorePicker = availableBooks.length ? createLorebookPicker({
+        books: availableBooks, max: maxLorebooks, idPrefix: 'bk-setup-lore', selected: draft.loreBooks,
+        title: sectionTitle('Lorebooks (optional)'), footer: lorePathfinderRow, dataset: { bkLorePicker: 'true' },
+        onChange: next => { draft.loreBooks = next; lorePathfinderRow.hidden = !next.length; refreshTerms(); },
+    }) : null;
+    const loreField = lorePicker?.element || null;
+    if (lorePicker) lorePathfinderRow.hidden = !draft.loreBooks.length;
 
     const webControl = {};
     const webSaveStatus = h('p', { class: 'bk-quiet', role: 'status', 'aria-live': 'polite' });
@@ -1264,8 +1221,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         const books = setup.lore?.books || [];
         draft.loreBooks = availableBooks.map(book => book.name).filter(name => books.includes(name)).slice(0, maxLorebooks);
         draft.lorePathfinder = lorePathfinderBox.checked = setup.lore?.pathfinder !== false;
-        for (const box of loreInputs) box.checked = draft.loreBooks.includes(box.dataset.bkLoreBook);
-        if (loreField) refreshLoreStatus();
+        lorePicker?.syncSelection(draft.loreBooks);
+        lorePathfinderRow.hidden = draft.loreBooks.length === 0;
         const lv = setup.levels || {};
         levelControl.select?.(lv.enabled === false ? 'off' : lv.pace || 'standard');
         draft.startLevel = lv.startLevel || 1;

@@ -21158,6 +21158,7 @@ async function openCharacterWorldPopup() {
                     search: t`Search lorebooks`,
                     placeholder: t`No auxiliary Lorebooks set. Click here to select.`,
                 }),
+                fuzzy: true,
             });
         },
         onClose: function () {

@@ -6,10 +6,11 @@ import {
 } from './world-info.js';
 import { createNeconyanFolder, moveNeconyanLorebook } from './neconyan-lorebook-folders.js';
 import { mountLorebookToolbarSeats, syncLorebookToolbarSeats } from './neconyan-lorebook-toolbar.js';
-import { t } from './i18n.js';
+import { getCurrentLocale, t, translate } from './i18n.js';
+import { formatInterfaceCount } from './localization-format.js';
 import { callGenericPopup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { initModelRotation, mountModelRotationPanel } from './neconyan-model-rotation.js';
-import { foldSearchText } from './util/fuzzy-search.js';
+import { filterAndRankLorebooks } from './util/lorebook-fuzzy-search.js';
 import { shownError } from './shown-error.js';
 
 const nativeState = {
@@ -562,17 +563,69 @@ function createLorebookLibrary(worldInfo) {
     });
     const newFolder = button('New folder', 'menu_button menu_button_icon neconyan-lorebook-new-folder');
     newFolder.innerHTML = '<i class="fa-solid fa-folder-plus" aria-hidden="true"></i><span>New folder</span>';
+    const searchWrap = element('div', 'neconyan-lorebook-search');
+    const searchField = element('div', 'neconyan-lorebook-search-field');
+    const searchIcon = element('i', 'fa-solid fa-magnifying-glass neconyan-lorebook-search-icon');
+    searchIcon.setAttribute('aria-hidden', 'true');
     const search = document.createElement('input');
     search.type = 'search';
-    search.className = 'text_pole';
+    search.className = 'text_pole neconyan-lorebook-search-input';
     search.placeholder = 'Search lorebooks';
     search.setAttribute('aria-label', 'Search lorebooks');
+    search.autocomplete = 'off';
+    search.spellcheck = false;
+    const clearSearch = button('', 'neconyan-lorebook-search-clear');
+    clearSearch.setAttribute('aria-label', 'Clear search');
+    clearSearch.title = 'Clear search';
+    clearSearch.hidden = true;
+    clearSearch.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
+    const searchStatus = element('span', 'neconyan-lorebook-search-status');
+    searchStatus.setAttribute('role', 'status');
+    searchStatus.setAttribute('aria-live', 'polite');
+    searchStatus.hidden = true;
+    searchField.append(searchIcon, search);
+    searchWrap.append(searchField, clearSearch, searchStatus);
     // Each pass rebuilds every book row, so typing waits for a pause.
     let searchTimer = 0;
-    search.addEventListener('input', () => {
-        nativeState.lorebookQuery = foldSearchText(search.value).trim();
+    const syncClearButton = () => {
+        clearSearch.hidden = !search.value.length;
+    };
+    const applySearchNow = () => {
         clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => renderLorebookLibrary(library), 120);
+        searchTimer = 0;
+        nativeState.lorebookQuery = search.value.trim();
+        syncClearButton();
+        renderLorebookLibrary(library);
+    };
+    search.addEventListener('input', () => {
+        nativeState.lorebookQuery = search.value.trim();
+        syncClearButton();
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+            searchTimer = 0;
+            renderLorebookLibrary(library);
+        }, 120);
+    });
+    search.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && search.value.length) {
+            event.preventDefault();
+            event.stopPropagation();
+            search.value = '';
+            applySearchNow();
+            search.focus();
+            return;
+        }
+        if (event.key === 'Enter' && search.value.trim()) {
+            event.preventDefault();
+            applySearchNow();
+            const topBook = library.querySelector('.neconyan-lorebook-book-open');
+            if (topBook instanceof HTMLButtonElement) topBook.click();
+        }
+    });
+    clearSearch.addEventListener('click', () => {
+        search.value = '';
+        applySearchNow();
+        search.focus();
     });
     newFolder.addEventListener('click', async () => {
         const name = window.prompt(t`Name this lorebook folder:`)?.trim();
@@ -587,7 +640,7 @@ function createLorebookLibrary(worldInfo) {
             folders: [...current.folders, createNeconyanFolder(name)],
         }), () => renderLorebookLibrary(library));
     });
-    toolbar.append(back, newFolder, search);
+    toolbar.append(back, newFolder, searchWrap);
     const primaryActions = worldInfo.querySelector('#world_popup_primary_actions');
     if (primaryActions instanceof HTMLElement && primaryActions.parentElement !== toolbar) {
         primaryActions.classList.add('neconyan-lorebook-primary-actions');
@@ -706,12 +759,30 @@ function renderLorebookLibrary(library) {
 
     const query = nativeState.lorebookQuery;
     const selectedFolder = nativeState.lorebookFolder;
-    const visibleNames = names.filter(name => {
-        if (query && !foldSearchText(name).includes(query)) return false;
+    const folderById = new Map(metadata.folders.map(folder => [folder.id, folder.name]));
+    const folderNames = names.filter(name => {
         const folderId = metadata.assignments[name];
         if (selectedFolder === 'unfiled') return !folderId;
         return selectedFolder === 'all' || folderId === selectedFolder;
     });
+    const visibleNames = query
+        ? filterAndRankLorebooks(folderNames, query, {
+            getSecondary: name => folderById.get(metadata.assignments[name]) || '',
+        })
+        : folderNames;
+    const searchStatus = library.querySelector('.neconyan-lorebook-search-status');
+    if (searchStatus instanceof HTMLElement) {
+        if (!query) {
+            searchStatus.textContent = '';
+            searchStatus.hidden = true;
+        } else {
+            const statusText = visibleNames.length === 0
+                ? t`No matches`
+                : formatInterfaceCount('matches', visibleNames.length, { translate, getCurrentLocale });
+            if (searchStatus.textContent !== statusText) searchStatus.textContent = statusText;
+            searchStatus.hidden = false;
+        }
+    }
     books.replaceChildren();
     if (!visibleNames.length) {
         books.appendChild(element('p', 'neconyan-lorebook-empty', names.length ? 'No lorebooks match this view.' : 'No lorebooks yet. Create or import one to get started.'));

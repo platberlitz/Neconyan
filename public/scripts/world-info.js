@@ -8059,6 +8059,7 @@ export function initWorldInfo() {
 
     createSelectPicker(/** @type {HTMLSelectElement} */ (document.getElementById('world_editor_select')), {
         labels: () => ({ title: t`Choose a lorebook`, search: t`Search lorebooks` }),
+        fuzzy: true,
     });
 
     createSelectPicker(/** @type {HTMLSelectElement} */ (document.getElementById('world_info')), {
@@ -8067,6 +8068,7 @@ export function initWorldInfo() {
             search: t`Search lorebooks`,
             placeholder: t`No Worlds active. Click here to select.`,
         }),
+        fuzzy: true,
         // An active lorebook can be opened in the editor straight from the list.
         rowAction: {
             label: t`Open lorebook`,
