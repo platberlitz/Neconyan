@@ -3,6 +3,7 @@
 // statement and where that fact is learned first. A reply can only fill in words.
 
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
+import { StoreError } from '../store/paths.js';
 import { kamigeFrame } from './kamige-frame.js';
 import { namesOf } from './kamige-names.js';
 import { kamigeSettings } from './kamige-parts.js';
@@ -69,7 +70,11 @@ export function draftFrame(build) {
     const counts = puzzleCounts(build);
     const scenes = structuredClone(parts.scenes.scenes);
     const facts = withFactIds(build.parts.facts.value);
-    const known = facts.filter(fact => fact?.id).map(fact => fact.id);
+    const known = facts.filter(fact => fact?.id && String(fact.text ?? '').trim()).map(fact => fact.id);
+    const needed = counts.hearings + counts.questions;
+    if (needed > 0 && known.length < needed) {
+        throw new StoreError(409, 'needs_facts', `A mystery needs at least ${needed} facts before the chapters can be laid out.`);
+    }
     const cast = build.parts.cast.value;
     const friendly = namesOf(build).people.map(person => person.id).filter((_, at) => cast[at]?.disposition !== 'hostile');
     const talks = {};

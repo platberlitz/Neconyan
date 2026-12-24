@@ -14,7 +14,7 @@ import { kamigeReviseModule } from '../modules/build-revise.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { StoreError } from '../store/paths.js';
 import { buildSkeleton, missingParts } from './compile.js';
-import { draftFrame } from './kamige-draft.js';
+import { draftFrame, puzzleCounts, withFactIds } from './kamige-draft.js';
 import { kamigeFrame } from './kamige-frame.js';
 import { kamigeSettings } from './kamige-parts.js';
 import { BUILD_COUNTS, emptyPartValue, makeProposal, partIdsOf, setPart, valueHash } from './model.js';
@@ -198,16 +198,31 @@ export async function writeKamige(run) {
     };
 
     async function layOutChapters() {
+        const current = read();
+        const counts = puzzleCounts(current);
+        const neededFacts = counts.hearings + counts.questions;
+        const knownFacts = withFactIds(current.parts.facts.value).filter(fact => fact?.id && String(fact.text ?? '').trim()).length;
+        const missingPrereq = ['premise', 'core', 'cast', 'places'].some(dep => blocked.has(dep) && wordless(dep, current))
+            || (neededFacts > 0 && blocked.has('facts') && knownFacts < neededFacts);
+        if (missingPrereq) {
+            const waiting = parts.filter(part => [...LAID_OUT, 'script', 'loops'].includes(part) && !blocked.has(part));
+            for (const part of waiting) {
+                blocked.add(part);
+                report.waiting.push(part);
+                progress.parts[part] = 'waiting-on-failed';
+            }
+            return false;
+        }
         try {
-            const saved = await checkpoint(root, id, current => (needsLayout(current) ? layOut(current, now()) : null), now());
+            const saved = await checkpoint(root, id, latestBuild => (needsLayout(latestBuild) ? layOut(latestBuild, now()) : null), now());
             if (saved) report.revision = saved.revision;
             return true;
         } catch (error) {
             if (error?.status === 404) throw error;
-            const waiting = parts.filter(part => [...LAID_OUT, 'script', 'loops'].includes(part));
+            const waiting = parts.filter(part => [...LAID_OUT, 'script', 'loops'].includes(part) && !blocked.has(part));
             waiting.forEach(part => blocked.add(part));
             const [first, ...rest] = waiting;
-            failed(first, { reason: error?.code ?? 'checks_failed', detail: String(error?.message ?? '').slice(0, 300) });
+            if (first) failed(first, { reason: error?.code ?? 'checks_failed', detail: String(error?.message ?? '').slice(0, 300) });
             for (const part of rest) {
                 report.waiting.push(part);
                 progress.parts[part] = 'waiting-on-failed';

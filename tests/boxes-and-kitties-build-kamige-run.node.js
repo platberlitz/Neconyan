@@ -396,6 +396,28 @@ describe('A kamige run that is disturbed', () => {
         assert.deepEqual(done.result.waiting, [...new Set(done.result.waiting)]);
     });
 
+    it('waits to lay out a mystery until Facts succeeds, so Retry still creates hearings', async t => {
+        const { server, id, answer } = await begun(t, { focus: 'mystery', script: 'live' });
+        server.model.answers.set('build-facts', () => ({ text: 'I would rather not.', model: 'm' }));
+        const first = await start(server, id);
+        const failed = await settled(server, first);
+        assert.equal(failed.status, 'failed');
+        assert.ok(failed.result.failed.some(entry => entry.part === 'facts'));
+        const mid = await readBuild(server, id);
+        assert.equal(mid.parts.scenes.value.scenes.length, 0, 'chapters are not laid out without facts');
+        assert.equal(mid.parts.testimonies.value.testimonies.length, 0);
+
+        server.model.answers.set('build-facts', answer);
+        const retried = await call(server, 'POST', `/generations/${first}/retry`);
+        assert.equal(retried.status, 202, JSON.stringify(retried.data));
+        const done = await settled(server, retried.data.generation.operationId);
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+        const after = await readBuild(server, id);
+        assert.ok(after.parts.facts.value.length >= 2, 'facts are restored on retry');
+        assert.ok(after.parts.testimonies.value.testimonies.length > 0, 'hearings are created once facts exist');
+        assert.equal((await call(server, 'POST', '/drafts', { buildId: id })).status, 201);
+    });
+
     it('writes nothing into parts somebody has written or locked before', async t => {
         const { server, id } = await begun(t, { focus: 'mystery' });
         const loot = ['A brass key', 'A torn menu', 'A silver bell'];
