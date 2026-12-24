@@ -1,0 +1,1 @@
+Characters and their chats disappear from the library straight away when moved to the **Litterbox**, chats kept with a card stay out of **Chat Archive** until the card is restored, and **Litterbox** messages now have a close button.

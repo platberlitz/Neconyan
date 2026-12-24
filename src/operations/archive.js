@@ -4,8 +4,9 @@ import { setImmediate as yieldToServer } from 'node:timers/promises';
 import sanitize from 'sanitize-filename';
 import { formatBytes } from '../util.js';
 import { authoringEvidence, readAuthoringFileLocked } from '../authoring-store.js';
-import { inspectRoleplayFileStat, readRoleplayFile, roleplayHash, withRoleplayAccount } from '../roleplay-store.js';
+import { inspectRoleplayFileStat, readRoleplayFile, roleplayAvatarOwner, roleplayHash, withRoleplayAccount } from '../roleplay-store.js';
 import { createFileSummaryCache } from '../file-summary-cache.js';
+import { readAllItems } from '../litterbox/store.js';
 import { findMatchingSnippetInJsonl, parseJsonl, recordsToText, normalizeOrganization } from '../../public/scripts/extensions/neconyan-chats-archive/src/core.js';
 import { registerOperation } from './jobs.js';
 import { operationError, readOperation, withOperation } from './store.js';
@@ -71,8 +72,24 @@ function archiveRow(file) {
 export async function captureArchive(base, account, input = {}) {
     if (!['archive', 'orphans', 'all'].includes(input.scope || 'archive')) throw operationError('Choose a valid archive scope.', 400);
     if (input.query !== undefined && (typeof input.query !== 'string' || input.query.length > 10000)) throw operationError('The archive search text is too large.', 400);
+    // Files in the Litterbox are not part of the library until they are restored.
+    const heldFiles = new Map();
     const files = withRoleplayAccount(base, account, () => {
         const dirs = base.directories;
+        const heldCharacters = new Set();
+        try {
+            for (const { manifest } of readAllItems(dirs).items) {
+                if (manifest.state !== 'committed') continue;
+                for (const file of manifest.files ?? []) {
+                    if ((file.role === 'chat' || file.role === 'card') && typeof file.sha256 === 'string') heldFiles.set(file.path, file.sha256);
+                }
+                if (manifest.kind === 'character' && typeof manifest.origin?.avatar === 'string') {
+                    heldCharacters.add(roleplayAvatarOwner(manifest.origin.avatar));
+                }
+            }
+        } catch (error) {
+            console.warn('The Litterbox could not be read while scanning the chat archive.', error);
+        }
         const avatars = new Map(directoryEntries(dirs.characters).filter(entry => entry.isFile() && entry.name.endsWith('.png')).map(entry => [entry.name.slice(0, -4), entry.name]));
         const groups = new Map();
         for (const entry of directoryEntries(dirs.groups).filter(entry => entry.isFile() && entry.name.endsWith('.json'))) {
@@ -89,13 +106,14 @@ export async function captureArchive(base, account, input = {}) {
         const files = [];
         const add = (filename, identity, linked) => {
             if (input.scope !== 'all' && (input.scope === 'orphans') === linked) return;
-            files.push({ relative: path.relative(dirs.root, filename), row: identity });
+            files.push({ relative: path.relative(dirs.root, filename).split(path.sep).join('/'), row: identity });
             if (files.length > 100000) throw operationError('This archive exceeds the saved inventory capacity.', 413);
         };
         for (const entry of directoryEntries(dirs.chats)) {
             if (entry.isFile() && entry.name.endsWith('.jsonl')) add(path.join(dirs.chats, entry.name), { orphan_type: 'root' }, true);
             if (!entry.isDirectory()) continue;
             const avatar = avatars.get(entry.name);
+            if (!avatar && heldCharacters.has(entry.name)) continue;
             for (const chat of directoryEntries(path.join(dirs.chats, entry.name))) {
                 if (chat.isFile() && chat.name.endsWith('.jsonl')) add(path.join(dirs.chats, entry.name, chat.name),
                     { chatFolder: entry.name, ...(avatar ? { avatar } : { orphan_type: 'missing-character' }) }, Boolean(avatar));
@@ -124,7 +142,8 @@ export async function captureArchive(base, account, input = {}) {
             } while (index < files.length && performance.now() - started < 16);
         });
     }
-    return { scope: input.scope || 'archive', query: input.query ?? null, files };
+    const visibleFiles = heldFiles.size ? files.filter(file => heldFiles.get(file.relative) !== file.evidence?.rawHash) : files;
+    return { scope: input.scope || 'archive', query: input.query ?? null, files: visibleFiles };
 }
 
 function readCaptured(base, file) {
