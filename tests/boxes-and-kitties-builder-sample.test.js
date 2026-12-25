@@ -170,4 +170,83 @@ describe('human failure lines, resumed progress and failed-save guards', () => {
         expect(jobs.failure('opening')).toBeUndefined();
         controller.abort();
     });
+
+    it('reports failed polish as unfinished work with Carry on instead of false completion', async () => {
+        const root = dom.document.createElement('div');
+        const bar = dom.document.createElement('div');
+        dom.document.body.append(root);
+        const controller = new AbortController();
+        const state = {
+            id: 'cccccccccccccccccccc',
+            build: {
+                id: 'cccccccccccccccccccc',
+                brief: {},
+                parts: { scenes: { value: {}, status: 'drafted', locked: false } },
+                polish: { parts: { scenes: { hash: 'a'.repeat(64), basis: 'b'.repeat(64), proposalId: 'polish-scenes' } }, done: [] },
+                proposals: [],
+            },
+            dirty: false,
+            conflict: false,
+            flush: async () => true,
+            chip: () => 'drafted',
+            value: () => ({}),
+            adopt: () => {},
+            subscribe: () => {},
+        };
+        const failedPolish = {
+            operationId: 'op-polish-fail',
+            status: 'failed',
+            retryable: true,
+            run: { action: 'write' },
+            result: { written: [], failed: [{ part: 'scenes', phase: 'polish', reason: 'too_many_suggestions', detail: '' }] },
+        };
+        const retriedOk = {
+            operationId: 'op-polish-retry',
+            status: 'completed',
+            retryable: false,
+            run: { action: 'write' },
+            result: { written: [], polished: ['scenes'], failed: [] },
+        };
+        const calls = [];
+        const api = {
+            call: async (method, path, body) => {
+                calls.push({ method, path, body });
+                if (method === 'GET' && path.includes('/generations/op-polish-fail')) return { generation: failedPolish };
+                if (method === 'GET' && path.includes('/generations/op-polish-retry')) return { generation: retriedOk };
+                if (method === 'POST' && path.includes('/generations/op-polish-fail/retry')) return { job: { jobId: 'j-retry' }, generation: retriedOk };
+                if (method === 'GET') return { job: null, plan: { requests: 1, thinking: false } };
+                return { job: { jobId: 'j-fail' }, generation: failedPolish };
+            },
+        };
+        const builderApi = { read: async () => ({ build: state.build }) };
+        const ctx = {
+            state,
+            signal: controller.signal,
+            api,
+            builderApi,
+            settings: () => ({ values: {}, storyteller: { active: { label: 'Mock' } } }),
+            askFirst: false,
+            render: () => {},
+            announce: () => {},
+            shell: {
+                NAMES: { scenes: 'the scenes' },
+                toWrite: () => [],
+                needsWords: () => [],
+                tell() {},
+                problems: () => null,
+            },
+        };
+        root.appendChild(bar);
+        const jobs = job.attachJobs(ctx, { root, bar });
+        await jobs.run('write');
+        expect(root.querySelector('.bk-bld-job-alert').textContent).toBe('Polishing the scenes did not finish: there are already too many waiting suggestions.');
+        expect(root.querySelector('.bk-bld-bar-note.bk-quiet').textContent).not.toContain('Wrote 0 parts');
+        expect(job.failText(jobs.failure('scenes'))).toBe('Not polished: there are already too many waiting suggestions. Use or discard a waiting suggestion, then try again.');
+        const primary = bar.querySelector('.bk-bld-primary');
+        expect(primary.textContent).toBe('Carry on');
+        primary.click();
+        await new Promise(resolve => setTimeout(resolve, 10));
+        expect(calls.some(c => c.method === 'POST' && c.path.includes('/generations/op-polish-fail/retry'))).toBe(true);
+        controller.abort();
+    });
 });

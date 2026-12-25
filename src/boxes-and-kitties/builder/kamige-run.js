@@ -586,7 +586,7 @@ export async function writeKamige(run) {
  * each step so a stop or restart keeps finished edits and Carry on resumes.
  */
 async function polishKamige(run, wrote, askedParts = null) {
-    const { root, id, job, read, report, progress, runStep, partCtx, checkpoint, stopIfAbandoned, touch, now, concurrency } = run;
+    const { root, id, job, read, report, progress, runStep, partCtx, checkpoint, failureOf, stopIfAbandoned, touch, now, concurrency } = run;
     const build = read();
     if (!kamigeSettings(build).polish) {
         if (build.polish) {
@@ -640,6 +640,15 @@ async function polishKamige(run, wrote, askedParts = null) {
     const enqueue = serializeQueue();
     report.polished = [];
     progress.total = progress.done + groups.flat().length;
+    const failPolish = (part, info) => {
+        if (!report.notes.includes(`polish_failed:${part}`)) report.notes.push(`polish_failed:${part}`);
+        const existing = report.failed.find(item => item.part === part && item.phase === 'polish');
+        if (!existing) {
+            report.failed.push({ part, phase: 'polish', ...info });
+        } else if (info?.scenes?.length) {
+            existing.scenes = [...new Set([...(existing.scenes ?? []), ...info.scenes])];
+        }
+    };
 
     for (const group of groups) {
         stopIfAbandoned();
@@ -663,7 +672,9 @@ async function polishKamige(run, wrote, askedParts = null) {
                             const model = out.result;
                             if (model?.value && model.source !== 'fallback') {
                                 const missing = Array.isArray(model.missing) ? model.missing : [];
-                                if (missing.length && !report.notes.includes(`polish_failed:${part}`)) report.notes.push(`polish_failed:${part}`);
+                                if (missing.length) {
+                                    failPolish(part, { ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail, think: out.think }), scenes: missing });
+                                }
                                 const stepDelta = part === 'script' ? diffScriptDelta(seen.parts[part].value, model.value.value) : null;
                                 const nextAfter = mergeKamigeStep(part, after[part], part === 'script' ? stepDelta : model.value.value);
                                 const by = { kind: 'model', label: String(model.route?.label ?? '').slice(0, 120) };
@@ -710,14 +721,14 @@ async function polishKamige(run, wrote, askedParts = null) {
                                         if (saved.proposals.some(item => item.id === entry.proposalId) && !report.polished.includes(part)) report.polished.push(part);
                                     } else {
                                         if (tooMany && !report.notes.includes('too_many_suggestions')) report.notes.push('too_many_suggestions');
-                                        if (!report.notes.includes(`polish_failed:${part}`)) report.notes.push(`polish_failed:${part}`);
+                                        failPolish(part, tooMany ? { reason: 'too_many_suggestions', detail: '' } : { reason: 'checks_failed', detail: '' });
                                     }
                                 } catch (error) {
                                     if (error?.status === 404) throw error;
-                                    if (!report.notes.includes(`polish_failed:${part}`)) report.notes.push(`polish_failed:${part}`);
+                                    failPolish(part, { reason: 'checks_failed', detail: String(error?.message ?? '').slice(0, 300) });
                                 }
-                            } else if (!report.notes.includes(`polish_failed:${part}`)) {
-                                report.notes.push(`polish_failed:${part}`);
+                            } else {
+                                failPolish(part, failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail, think: out.think }));
                             }
                             touch();
                         });
@@ -733,7 +744,9 @@ async function polishKamige(run, wrote, askedParts = null) {
         for (const item of batch.results) {
             if (item.ok && item.value?.persisted) continue;
             progress.done += 1;
-            if (!report.notes.includes(`polish_failed:${part}`)) report.notes.push(`polish_failed:${part}`);
+            if (!job.abandoned && !job.signal?.aborted) {
+                failPolish(part, { reason: 'model_error', detail: String(item.error?.message ?? '').slice(0, 300) });
+            }
             touch();
         }
     }

@@ -15,8 +15,8 @@ export const PART_NAMES = Object.freeze({
 });
 const SETTLED = ['completed', 'failed', 'interrupted', 'cancelled', 'conflict'];
 const LABELS = { stop: ['Stop', 'fa-stop'], connect: ['Connect a model first', 'fa-plug'], carry: ['Carry on', 'fa-play'], questions: ['Ask me questions', 'fa-comments'], write: ['Write the campaign', 'fa-feather'], review: ['Check the campaign', 'fa-list-check'], play: ['Play', 'fa-dice-d20'] };
-const CLAUSES = { needs_premise: 'the premise has to be written first', needs_facts: 'the facts have to be written first', waiting: 'a part it builds on was not written', needs_hearing: 'no scene has a hearing yet' };
-const FIRST_TRY = { context_too_small: 'Choose a model with a larger context for this step, or attach fewer lorebooks.', no_connection: 'Connect a model, then try again.', needs_hearing: 'Add a testimony on the Puzzles tab.' };
+const CLAUSES = { needs_premise: 'the premise has to be written first', needs_facts: 'the facts have to be written first', waiting: 'a part it builds on was not written', needs_hearing: 'no scene has a hearing yet', too_many_suggestions: 'there are already too many waiting suggestions' };
+const FIRST_TRY = { context_too_small: 'Choose a model with a larger context for this step, or attach fewer lorebooks.', no_connection: 'Connect a model, then try again.', needs_hearing: 'Add a testimony on the Puzzles tab.', too_many_suggestions: 'Use or discard a waiting suggestion, then try again.' };
 const UNSAVED_RUN = 'Your last changes are not saved yet, so the model did not start. Try again in a moment.';
 const cleanDetail = detail => {
     const t = String(detail ?? '').trim();
@@ -27,7 +27,7 @@ const joinNames = list => (list.length > 2 ? `${list.slice(0, -1).join(', ')} an
 const capFirst = t => (t ? t[0].toUpperCase() + t.slice(1) : '');
 
 /** Why a step gave nothing, with the first thing to try. */
-export const failText = (item, say) => [`${{ revise: 'No suggestion', 'sample-opening': say?.noSample || 'No sample opening' }[item.action] || 'Not written'}: ${why(item)}.`, item.hint || FIRST_TRY[item.reason]].filter(Boolean).join(' ');
+export const failText = (item, say) => [`${item.phase === 'polish' ? 'Not polished' : ({ revise: 'No suggestion', 'sample-opening': say?.noSample || 'No sample opening' }[item.action] || 'Not written')}: ${why(item)}.`, item.hint || FIRST_TRY[item.reason]].filter(Boolean).join(' ');
 
 /** 'About 12 requests, 1 with thinking', from the server's plan. */
 export function requestLine({ requests: asked, thinking } = {}) {
@@ -60,7 +60,7 @@ export function resultLine({ result = {}, status, run } = {}, say) {
     if (status === 'interrupted') return 'The server restarted while writing. What was finished is kept.';
     const [written, found] = [result.written?.length ?? 0, result.findings?.length];
     return [{
-        write: written === 1 ? 'Wrote 1 part.' : `Wrote ${written} parts.`,
+        write: status === 'failed' && !written && (result.failed ?? []).some(f => f.phase === 'polish') ? '' : written === 1 ? 'Wrote 1 part.' : `Wrote ${written} parts.`,
         questions: result.questions && `${result.questions} questions are waiting on the Questions tab.`,
         review: result.findings && (!found ? 'The check found nothing that needs a change.' : found === 1 ? 'The check found 1 thing to look at.' : `The check found ${found} things to look at.`),
         revise: result.proposal && 'A suggestion is waiting on the part.',
@@ -73,13 +73,12 @@ export function failLine({ result, status, reason, run } = {}, say, names = PART
     const failed = result?.failed ?? [];
     if (status !== 'failed') return '';
     if (!failed.length) return `That did not finish: ${reasonClause(reason)}. Try again.`;
-    const partNames = [...new Set(failed.map(item => names?.[item.part]).filter(Boolean))];
-    const reviseWhat = partNames.length === 1 ? `The suggestion for ${partNames[0]} was not written` : 'The suggestion was not written';
-    const what = { questions: 'The questions were not written', review: 'The check did not finish', revise: reviseWhat, 'sample-opening': say?.sampleFailed || 'The sample opening was not written' }[run?.action];
+    const parts = [...new Set(failed.map(item => names?.[item.part]).filter(Boolean))];
+    const what = { questions: 'The questions were not written', review: 'The check did not finish', revise: parts.length === 1 ? `The suggestion for ${parts[0]} was not written` : 'The suggestion was not written', 'sample-opening': say?.sampleFailed || 'The sample opening was not written' }[run?.action];
     if (what) return `${what}: ${why(failed[0])}.`;
-    if (failed.length === 1) return `${partNames.length === 1 ? `${capFirst(partNames[0])} was not written` : 'One part was not written'}: ${why(failed[0])}.`;
-    if (partNames.length) return `${failed.length} parts were not written: ${joinNames(partNames)}; ${why(failed[0])}.`;
-    return `${failed.length} parts were not written: ${why(failed[0])}.`;
+    if (failed.every(f => f.phase === 'polish')) return `${parts.length === 1 ? `Polishing ${parts[0]} did not finish` : parts.length ? `Polishing did not finish for ${joinNames(parts)}` : 'Polishing did not finish'}: ${why(failed[0])}.`;
+    if (failed.length === 1) return `${parts.length === 1 ? `${capFirst(parts[0])} was not written` : 'One part was not written'}: ${why(failed[0])}.`;
+    return `${failed.length} parts were not written${parts.length ? `: ${joinNames(parts)};` : ':'} ${why(failed[0])}.`;
 }
 
 export function attachJobs(ctx, { root, bar }) {
@@ -225,12 +224,13 @@ export function attachJobs(ctx, { root, bar }) {
         for (const part of cleared) delete failures[part];
         if (run?.action === 'sample-opening' && result.proposal) delete failures.opening;
         for (const item of [...(result.failed ?? []), ...(result.waiting ?? []).map(part => ({ part, reason: 'waiting' }))]) {
-            if (fresh || !names[item.part] || (shell ? shell.toWrite(state).includes(item.part) : state.chip(item.part) === 'empty')) failures[item.part] = { ...item, action: run?.action };
+            if (fresh || !names[item.part] || (shell ? shell.toWrite(state).includes(item.part) : state.chip(item.part) === 'empty') || (item.phase === 'polish' && state.build.polish?.parts?.[item.part])) failures[item.part] = { ...item, action: run?.action };
         }
         if (result.findings && (fresh || result.reviewedRevision === state.build.revision)) findings = result.findings;
-        carry = ['cancelled', 'interrupted'].includes(done?.status) && done.retryable ? done : null;
+        const failedPolish = done?.status === 'failed' && done.retryable && (result.failed ?? []).some(item => item.phase === 'polish');
+        carry = (['cancelled', 'interrupted'].includes(done?.status) || failedPolish) && done.retryable ? done : null;
         if (fresh || carry) note.textContent = resultLine(done, say);
-        if (fresh) [alert.textContent, ctx.jobs.arrived] = [failLine(done, say, names), result.proposal?.id];
+        if (fresh || failedPolish) [alert.textContent, ctx.jobs.arrived] = [failLine(done, say, names), result.proposal?.id];
         changed();
     }
 

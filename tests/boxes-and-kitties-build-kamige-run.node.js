@@ -628,8 +628,12 @@ describe('A kamige run that is disturbed', () => {
             return { text: JSON.stringify({ value: {} }), model: 'mock' };
         });
 
-        const first = await write(server, id);
-        assert.equal(first.status, 'completed', JSON.stringify(first));
+        const firstOp = await start(server, id);
+        const first = await settled(server, firstOp);
+        assert.equal(first.status, 'failed', JSON.stringify(first));
+        assert.equal(first.retryable, true, 'failed polish reports unfinished work as retryable');
+        assert.ok(first.result.failed.some(item => item.part === 'scenes' && item.phase === 'polish'), 'failed scenes polish is reported in result.failed');
+        assert.ok(first.result.failed.some(item => item.part === 'script' && item.phase === 'polish' && item.scenes?.includes(droppedScene)), `partial script polish failure names the missing scene: ${JSON.stringify(first.result.failed)}`);
         const afterFirst = await readBuild(server, id);
         assert.ok(afterFirst.polish?.parts?.scenes, 'failed scenes polish stays queued instead of disappearing');
         assert.ok(afterFirst.polish?.parts?.script, 'partially polished script stays queued for failed scenes');
@@ -645,7 +649,9 @@ describe('A kamige run that is disturbed', () => {
         failScenes = false;
         failPartial = false;
         const beforeRetry = server.model.requests.length;
-        const second = await write(server, id);
+        const retried = await call(server, 'POST', `/generations/${firstOp}/retry`, {});
+        assert.equal(retried.status, 202, JSON.stringify(retried.data));
+        const second = await settled(server, retried.data.generation.operationId);
         assert.equal(second.status, 'completed', JSON.stringify(second));
         const retriedScriptSteps = server.model.requests.slice(beforeRetry)
             .filter(r => /kamige build: script\./.test(r.messages.map(m => m.content).join('\n')))
@@ -696,7 +702,10 @@ describe('A kamige run that is disturbed', () => {
         await updateBuild(server.root, id, {}, current => ({ ...current, proposals: fullProposals }));
 
         const fullRun = await write(server, id);
-        assert.equal(fullRun.status, 'completed', JSON.stringify(fullRun));
+        assert.equal(fullRun.status, 'failed', JSON.stringify(fullRun));
+        assert.equal(fullRun.retryable, true, 'full suggestion storage leaves polish retryable');
+        assert.ok(fullRun.result.failed.some(item => item.part === 'scenes' && item.phase === 'polish' && item.reason === 'too_many_suggestions'));
+        assert.ok(fullRun.result.failed.some(item => item.part === 'testimonies' && item.phase === 'polish' && item.reason === 'too_many_suggestions'));
         const afterFull = await readBuild(server, id);
         assert.ok(afterFull.polish?.parts?.scenes, 'scenes polish stays queued when proposal storage is full');
         assert.ok(afterFull.polish?.parts?.testimonies, 'testimonies polish stays queued when proposal storage is full');
@@ -1728,11 +1737,14 @@ describe('The polish pass of a kamige', () => {
         assert.equal((await call(server, 'POST', '/drafts', { buildId: id })).status, 201);
     });
 
-    it('keeps the draft where an editor moves a line or gives nonsense, and still completes', async t => {
+    it('keeps the draft where an editor moves a line or gives nonsense, and reports failed polish as retryable', async t => {
         const { done, build } = await polished(t, { focus: 'mystery', bonds: false, script: 'ahead', polish: true }, (value, { part }) => (part === 'script'
             ? Object.fromEntries(Object.entries(value).map(([key, lines]) => [key, Array.isArray(lines) ? lines.slice(1) : lines]))
             : part === 'scenes' ? Object.fromEntries(Object.keys(value).map(key => [key, 'x'.repeat(2000)])) : value));
-        assert.equal(done.status, 'completed');
+        assert.equal(done.status, 'failed');
+        assert.equal(done.retryable, true);
+        assert.ok(done.result.failed.some(item => item.part === 'scenes' && item.phase === 'polish'), 'failed scenes polish is reported');
+        assert.ok(build.polish?.parts?.scenes, 'failed scenes polish remains queued for Carry on');
         assert.ok(!build.proposals.some(item => item.part === 'scenes'));
         // The titles of the early endings were mended properly; not one line was.
         const script = build.proposals.find(item => item.part === 'script').after;
