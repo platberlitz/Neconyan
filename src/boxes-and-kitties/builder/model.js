@@ -575,7 +575,7 @@ function sanitiseInterview(ctx, raw) {
         return {
             id: smallId(check?.id) ?? `check-${i + 1}`,
             subject: {
-                kind: oneOf(subject.kind, ['card', 'persona'], 'card'),
+                kind: oneOf(subject.kind, ['card', 'persona', 'gm'], 'card'),
                 key: line(ctx, subject.key, 200, `${where}.subject.key`),
                 cardHash: hash(subject.cardHash),
             },

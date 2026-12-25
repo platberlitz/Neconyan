@@ -3,6 +3,8 @@
 
 import { asksEarlier } from '../rules/loops.js';
 import { SCRIPT_SCHEMA } from '../rules/script.js';
+import { housePackFor } from '../content/gm-packs.js';
+import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
 import { ROUTES_SCHEMA, SCENES_SCHEMA } from '../worldgen/kamige.js';
 import { kamigeSettings } from './kamige-parts.js';
 
@@ -28,7 +30,7 @@ export function kamigeWords(words) {
 const askedLock = ({ said: _said, ...lock }) => lock;
 
 /** The story of a kamige build as authoredKamige reads it, with what the build's own switches refuse. */
-export function kamigeWritten(build) {
+export function kamigeWritten(build, { gm = null } = {}) {
     const settings = kamigeSettings(build);
     const value = part => build.parts[part].value;
     const { scenes, flags } = value('scenes');
@@ -49,11 +51,16 @@ export function kamigeWritten(build) {
         ...(settings.loops ? [] : ['scenes', 'talks', 'script', 'testimonies', 'bonds', 'routes', 'endings'].filter(part => remembers(value(part))).map(part => `loops:off:${part}`)),
         ...(settings.decisive ? [] : testimonies.filter(hearing => hearing.decisive).map(hearing => `testimony.${hearing.id}:decisive-off`)),
     ];
+    const bonded = settings.bonds ? settings.bonded : [];
+    const pickedGm = gm ?? (build.setup?.gm ? housePackFor(build.setup.gm) : null);
+    const gmName = pickedGm?.displayName || pickedGm?.name;
+    const writtenGm = bonded.includes(GM_AVATAR_ID) && pickedGm?.id && gmName ? { id: pickedGm.id, name: gmName } : null;
     const written = {
         focus: settings.focus,
         script: settings.script,
         meters: settings.meters,
-        bonded: settings.bonds ? settings.bonded : [],
+        bonded,
+        ...(writtenGm ? { gm: writtenGm } : {}),
         people: settings.bonds ? value('bonds').people : {},
         systems: { ...settings.systems, ...(settings.loops ? {} : { loops: false }) },
         facts: value('facts').filter(isObject),

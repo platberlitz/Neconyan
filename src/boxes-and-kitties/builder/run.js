@@ -9,6 +9,7 @@
 // changed this part while it was being written'; a locked part gets nothing.
 
 import { setGenerationOutcome } from '../generation-jobs.js';
+import { readGmSource } from '../gms.js';
 import { loadLorebookEntries } from '../lore.js';
 import { normaliseBuilderSettings } from '../model-routing.js';
 import { buildPartModule, allowedGenres } from '../modules/build-part.js';
@@ -109,7 +110,7 @@ function revisionTarget(build, parts, { instruction = '', chip = null }) {
  * @param {object} build
  * @param {{action: 'questions'|'write'|'revise'|'review'|'sample-opening', parts?: string[]|null, thinking?: boolean, knownGenres?: string[], instruction?: string, chip?: string|null}} options
  */
-export function planBuildRun(build, { action, parts = null, thinking = false, knownGenres = [], instruction = '', chip = null }) {
+export function planBuildRun(build, { action, parts = null, thinking = false, knownGenres = [], instruction = '', chip = null, root = null }) {
     if (!BUILD_ACTIONS.includes(action)) throw new StoreError(400, 'bad_action', 'That is not something a build can be asked to do.');
     const voice = Boolean(build.setup?.gm);
     let groups;
@@ -124,7 +125,7 @@ export function planBuildRun(build, { action, parts = null, thinking = false, kn
         ({ groups } = revise);
     } else if (action === 'sample-opening') {
         // The first scene, written by the same opening step as a campaign's, on the 'Opening scene' model.
-        checkSampleOpening(build);
+        checkSampleOpening(build, { gm: root ? resolveAsker(root, build)?.gm ?? null : null });
         writing = ['opening'];
         groups = [['build-opening']];
     } else if (action === 'review') {
@@ -132,7 +133,7 @@ export function planBuildRun(build, { action, parts = null, thinking = false, kn
         if (partIdsOf(build.kind).every(part => build.parts[part].status === 'empty')) throw new StoreError(409, 'nothing_to_review', NOTHING_TO_REVIEW_MESSAGE);
         groups = build.kind === 'kamige' ? planKamigeReview(build) : [['build-review']];
     } else if (build.kind === 'kamige') {
-        ({ parts: writing, groups } = planKamigeWrite(build, parts));
+        ({ parts: writing, groups } = planKamigeWrite(build, parts, root ? resolveAsker(root, build)?.gm ?? null : null));
         if (!writing.length) throw new StoreError(409, 'nothing_to_write', NOTHING_TO_WRITE_MESSAGE);
     } else {
         const asked = parts ?? PART_IDS;
@@ -216,9 +217,20 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
         const lore = entries.map(entry => sanitiseText(entry.content ?? '', { max: Infinity, stripInstructions: true })).filter(Boolean);
         material.lore = lore.map((text, index) => ({ text, score: lore.length - index }));
     }
+    const asker = resolveAsker(root, build);
+    if (asker?.gm?.kind === 'custom') {
+        const source = readGmSource(root, asker.gm.id);
+        const f = source?.fields ?? {};
+        const gmText = [f.description, f.personality, f.scenario, f.first_mes, f.mes_example, f.creator_notes, asker.gm.voiceSheet?.summary, asker.gm.voiceSheet?.cadence]
+            .map(v => String(v ?? '').trim()).filter(Boolean).join('\n\n');
+        if (gmText) {
+            material.gm = { key: asker.gm.id, name: asker.gm.displayName, cardHash: source?.cardHash ?? null, text: gmText };
+        }
+    }
     const names = new Map([
         ...material.cards.map(card => [card.key, card.name]),
         ...(material.persona ? [[material.persona.key, material.persona.name]] : []),
+        ...(material.gm ? [[material.gm.key, material.gm.name]] : []),
     ]);
     material.checks = build.interview.characterChecks.map(check => ({ ...check, subjectName: names.get(check.subject.key) ?? check.subject.key }));
     return material;
@@ -414,7 +426,7 @@ export async function executeBuildJob(job, deps) {
             allyAllowed: skeleton ? skeleton.ally : true,
             genres,
             secondaryGenres: genres.includes(OPEN_TABLE_GENRE) ? [] : (deps.knownGenres ?? []).filter(genre => genre !== OPEN_TABLE_GENRE),
-            allowNames: [...data.cards.map(card => card.name), data.persona?.name].filter(Boolean),
+            allowNames: [...data.cards.map(card => card.name), data.persona?.name, data.gm?.name].filter(Boolean),
             prose: deps.prose ?? null,
             limits,
         };
@@ -559,7 +571,7 @@ export async function executeBuildJob(job, deps) {
         progress.total = plan.requests;
         try {
             await writeKamige({
-                root, id, job, parts: plan.parts, read: () => store.requireBuild(root, id).build, report, progress, raised,
+                root, id, job, parts: plan.parts, gm: resolveAsker(root, found.build)?.gm ?? null, read: () => store.requireBuild(root, id).build, report, progress, raised,
                 runStep, partCtx, checkpoint, withInterview, failureOf: stepFailureOf, stopIfAbandoned, touch, now, concurrency: deps.concurrency,
             });
         } catch (error) {
@@ -871,14 +883,14 @@ export async function executeBuildJob(job, deps) {
         progress.running = ['review'];
         const build = store.requireBuild(root, id).build;
         if (build.kind === 'kamige') {
-            await reviewKamige({ root, id, store, job, build, report, progress, runStep, failureOf: stepFailureOf, stopIfAbandoned, touch, prose: deps.prose ?? null, concurrency: deps.concurrency });
+            await reviewKamige({ root, id, store, job, build, gm: resolveAsker(root, build)?.gm ?? null, report, progress, runStep, failureOf: stepFailureOf, stopIfAbandoned, touch, prose: deps.prose ?? null, concurrency: deps.concurrency });
             progress.running = [];
             return finish(job, report);
         }
         const { result, think, resolved } = await runStep('build-review', null, buildReviewModule, (data, limits) => ({
             build,
             material: data,
-            allowNames: [...data.cards.map(card => card.name), data.persona?.name].filter(Boolean),
+            allowNames: [...data.cards.map(card => card.name), data.persona?.name, data.gm?.name].filter(Boolean),
             prose: deps.prose ?? null,
             limits,
         }), job.signal);

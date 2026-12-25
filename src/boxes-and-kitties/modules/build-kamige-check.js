@@ -9,6 +9,7 @@ import { factsOf, sceneKnowledge } from '../builder/kamige-facts.js';
 import { bondsClash } from '../builder/kamige-meters.js';
 import { labelsOf, namesOf } from '../builder/kamige-names.js';
 import { kamigeSettings } from '../builder/kamige-parts.js';
+import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
 import { kamigeProblems, missingProblems } from '../builder/kamige-reasons.js';
 import { compilePrompt } from '../prompts/compiler.js';
 import { rulesPromptTerms } from '../prompts/rules-core.js';
@@ -82,7 +83,10 @@ function sceneQuestions(build, settings, names) {
     const { testimonies = [] } = build.parts.testimonies.value ?? {};
     const talks = build.parts.talks.value ?? {};
     const knowledge = sceneKnowledge(build);
-    const cast = namesOf(build).people.filter(person => person.name);
+    const cast = [
+        ...namesOf(build).people.filter(person => person.name),
+        ...(settings.bonds && settings.bonded.includes(GM_AVATAR_ID) && names[GM_AVATAR_ID] ? [{ id: GM_AVATAR_ID, name: names[GM_AVATAR_ID] }] : []),
+    ];
     const lineOf = line => (line.speaker ? `${names[line.speaker] ?? line.speaker}: ${line.text}` : line.text);
     const titleCount = new Map();
     for (const scene of scenes) titleCount.set(scene.title, (titleCount.get(scene.title) ?? 0) + 1);
@@ -197,9 +201,9 @@ function recallQuestions(build, settings) {
 }
 
 /** The model's questions, step by step; every one is asked so that 'yes' means trouble. */
-export function checkQuestions(build) {
+export function checkQuestions(build, { gm = null } = {}) {
     const settings = kamigeSettings(build);
-    const names = labelsOf(build);
+    const names = labelsOf(build, gm);
     const facts = factsOf(build);
     const factText = id => facts.find(fact => id && fact.id === id)?.text ?? '';
     return [

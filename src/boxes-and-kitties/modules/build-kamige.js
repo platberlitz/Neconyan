@@ -49,12 +49,14 @@ const isBlank = text => typeof text !== 'string' || !text.trim();
 const tidy = text => (typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '');
 
 /** What every step has to know about the story, looked up once. */
-function storyOf(build) {
+function storyOf(build, gm = null) {
     const settings = kamigeSettings(build);
     const names = namesOf(build);
     const person = new Map(names.people.map(entry => [entry.id, entry.name]));
+    const gmName = gm?.displayName || gm?.name;
+    if (settings.bonded.includes(GM_AVATAR_ID) && gmName) person.set(GM_AVATAR_ID, gmName);
     const place = new Map(names.places.map(entry => [entry.id, entry.name]));
-    const fact = new Map(build.parts.facts.value.filter(entry => entry?.id).map(entry => [entry.id, entry.text]));
+    const fact = new Map(factsOf(build).filter(entry => entry?.id).map(entry => [entry.id, entry.text]));
     const routes = build.parts.routes.value.routes ?? [];
     const nameOf = id => person.get(id) ?? id;
     const routeName = id => {
@@ -63,7 +65,7 @@ function storyOf(build) {
     };
     let stock = { chart: { scenes: [] }, endings: [], routes: null };
     try {
-        stock = skeletonOf(build, settings);
+        stock = skeletonOf(build, settings, { gm });
     } catch {
         // Scenes somebody wrote by hand can stand on people or places the frame would not take.
     }
@@ -365,6 +367,18 @@ const WORDS = {
         prose: true,
         lay(ctx, story, step) {
             const saved = ctx.build.parts.script.value;
+            if (step === 'hearts') {
+                const existing = saved.hearts ?? {};
+                const hearts = {};
+                const blanks = blanksIn(ctx, { hearts });
+                for (const [npc, person] of Object.entries(ctx.build.parts.bonds.value.people ?? {})) {
+                    for (const event of person.events ?? []) {
+                        if (!ctx.again && existing[event.id]?.length) continue;
+                        blanks.lines(event.id, `the heart event '${event.title}' for ${story.nameOf(npc)}: ${event.goal}`, [npc], [1, KAMIGE_TABLES.script.followUps], lines => { hearts[event.id] = lines; }, existing[event.id]);
+                    }
+                }
+                return blanks;
+            }
             if (step === 'early') {
                 const existing = saved.earlyEndings ?? {};
                 const early = {};
@@ -452,7 +466,7 @@ function readSlot(raw, slot, errors, gm) {
     return text;
 }
 
-const layout = (part, ctx, step) => WORDS[part].lay(ctx, storyOf(ctx.build), step);
+const layout = (part, ctx, step) => WORDS[part].lay(ctx, storyOf(ctx.build, ctx.gm ?? null), step);
 
 /** The blanks a step asks for: {key, about, max | from | speakers}. */
 export const slotsFor = (part, ctx, step) => layout(part, ctx, step).slots;
@@ -513,9 +527,9 @@ function slotText(slot) {
 }
 
 /** What kind of story it is; every step of a kamige is told the same. */
-function storyLines(build) {
+function storyLines(build, gm = null) {
     const { focus, bonds, meters, bonded } = kamigeSettings(build);
-    const { nameOf } = storyOf(build);
+    const { nameOf } = storyOf(build, gm);
     const kinds = { mystery: 'a mystery: what happened, and who is lying', romance: 'a romance: who the player grows close to', both: 'a mystery and a romance at once' };
     return [
         `A kamige is a story told in scenes over three chapters, with choices that are remembered. This one is ${kinds[focus] ?? kinds.both}.`,
@@ -565,7 +579,7 @@ function slotSpec(part, step) {
             const { slots } = layout(part, ctx, step);
             const lists = [...new Set(slots.filter(slot => slot.from && slot.from === KAMIGE_TABLES.tags).map(() => `The list of ways to act: ${KAMIGE_TABLES.tags.join(', ')}.`))];
             return [
-                storyLines(ctx.build),
+                storyLines(ctx.build, ctx.gm ?? null),
                 factLines(part, step, ctx.build),
                 styleGuide(part, ctx.build),
                 keeps(ctx)
@@ -746,7 +760,7 @@ function worldSpec(part) {
         job: base.job.replace('campaign', 'kamige'),
         example: part === 'premise' ? base.example.replace(/ }$/, ', "description": "" }') : base.example,
         slots: ctx => [
-            storyLines(ctx.build),
+            storyLines(ctx.build, ctx.gm ?? null),
             base.slots(ctx).replace('to fit this campaign)', 'to fit this kamige)'),
             part === 'premise' ? PREMISE_MORE : '',
             part === 'cast' && kamigeSettings(ctx.build).bonds ? closeOnes(ctx.build) : '',
@@ -759,7 +773,12 @@ function shapedWorld(part, raw, ctx) {
     const now = ctx.build.parts[part].value;
     if (part === 'cast' && Array.isArray(raw)) return raw.map((person, at) => ({ ...person, disposition: (ctx.again ? now?.[at]?.disposition : null) ?? ctx.skeleton?.cast?.[at]?.disposition ?? null }));
     if (part === 'keepsakes' && Array.isArray(raw)) {
+        const gmText = String(ctx.material?.gm?.text ?? '').toLowerCase();
+        const gmKeys = new Set([GM_AVATAR_ID, ctx.material?.gm?.key, ctx.gm?.id].filter(Boolean));
         return raw.filter(item => {
+            if (gmText && gmKeys.has(item?.owner)) {
+                return typeof item?.name === 'string' && item.name.trim() && gmText.includes(item.name.trim().toLowerCase());
+            }
             const card = (ctx.cards ?? []).find(entry => entry.key === item?.owner);
             if (!card) return item?.owner === 'player' || (item?.owner === 'ally' && ctx.allyAllowed);
             return typeof item?.name === 'string' && item.name.trim() && card.text.toLowerCase().includes(item.name.trim().toLowerCase());
@@ -809,17 +828,22 @@ export function kamigeSteps(part, build, again = false, { all = false } = {}) {
         return [1, 2, 3].filter(act => scenesIn(build).some(scene => scene.act === act && talks[scene.id]?.some(line => again || all || isBlank(line.label) || isBlank(line.gist))));
     }
     if (part !== 'script') return [undefined];
-    const { scenes, earlyEndings } = build.parts.script.value;
+    const { scenes, earlyEndings, hearts = {} } = build.parts.script.value;
     const open = scenesIn(build).filter(scene => all || Boolean(scenes[scene.id]?.lines?.length) === again).map(scene => scene.id);
     const steps = [];
     for (let at = 0; at < open.length; at += SCRIPT_SCENES_PER_STEP) steps.push(open.slice(at, at + SCRIPT_SCENES_PER_STEP));
     const whole = Object.keys(EARLY).every(how => earlyEndings?.[how]?.lines?.length);
-    return (all || whole === again) ? [...steps, 'early'] : steps;
+    const events = Object.values(build.parts.bonds.value.people ?? {}).flatMap(person => person.events ?? []);
+    const heartsDone = events.every(event => hearts[event.id]?.length);
+    return [
+        ...(all || whole === again ? [...steps, 'early'] : steps),
+        ...(events.length && (all || heartsDone === again) ? ['hearts'] : []),
+    ];
 }
 
 /** One step's share put beside what its part already holds. */
 export function mergeKamigeStep(part, current, share) {
     if (part === 'talks') return { ...current, ...share };
     if (part !== 'script') return share;
-    return { ...current, scenes: { ...current.scenes, ...share.scenes }, earlyEndings: { ...current.earlyEndings, ...share.earlyEndings } };
+    return { ...current, scenes: { ...current.scenes, ...share.scenes }, earlyEndings: { ...current.earlyEndings, ...share.earlyEndings }, hearts: { ...current.hearts, ...share.hearts } };
 }

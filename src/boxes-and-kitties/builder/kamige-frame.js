@@ -4,7 +4,10 @@
 
 import { ROUTE_WARNING } from '../rules/routes.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
+import { housePackFor } from '../content/gm-packs.js';
+import { houseBond } from '../content/kamige-house-bonds.js';
 import { StoreError } from '../store/paths.js';
+import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
 import { kamigeSkeleton } from '../worldgen/kamige.js';
 import { namesOf } from './kamige-names.js';
 import { kamigeSettings } from './kamige-parts.js';
@@ -41,26 +44,52 @@ function withoutRoutes({ chart, endings }) {
     return { scenes, endings: kept };
 }
 
-const wantedOf = (people, settings) => (settings.bonded.length ? people.filter(person => settings.bonded.includes(person.id)) : people.slice(0, KAMIGE_TABLES.bonded.min));
+function gmActorOf(build, gm) {
+    const picked = gm ?? (build.setup?.gm ? housePackFor(build.setup.gm) : null);
+    const name = picked?.displayName || picked?.name;
+    return name ? { id: GM_AVATAR_ID, name, role: 'Game Master' } : null;
+}
+
+const wantedOf = (people, settings, gmActor = null) => {
+    const pool = gmActor && settings.bonded.includes(GM_AVATAR_ID) ? [...people, gmActor] : people;
+    return settings.bonded.length
+        ? settings.bonded.map(id => pool.find(person => person.id === id)).filter(Boolean)
+        : people.slice(0, KAMIGE_TABLES.bonded.min);
+};
 
 /** The plain story of this build's size, on its own meters, or null while the build cannot say how big it is. */
-export function skeletonOf(build, settings = kamigeSettings(build)) {
+export function skeletonOf(build, settings = kamigeSettings(build), { gm = null } = {}) {
     const { people, places } = namesOf(build);
     const lengthId = build.parts.premise.value.length;
-    const wanted = wantedOf(people, settings);
+    const wanted = wantedOf(people, settings, gmActorOf(build, gm));
     if (!lengthId || !places.length || !wanted.length) return null;
-    return kamigeSkeleton({ lengthId, people: wanted, places: places.map(place => place.id), ...(settings.bonds ? { meters: settings.meters } : {}) });
+    const frame = kamigeSkeleton({ lengthId, people: wanted, places: places.map(place => place.id), ...(settings.bonds ? { meters: settings.meters } : {}) });
+    const picked = gm ?? (build.setup?.gm ? housePackFor(build.setup.gm) : null);
+    const house = settings.bonded.includes(GM_AVATAR_ID) && picked?.id ? houseBond(picked.id, { meters: settings.meters }) : null;
+    if (house) {
+        const route = frame.routes.routes.find(entry => entry.npc === GM_AVATAR_ID);
+        if (route) route.when = house.route.when;
+        for (const scene of frame.chart.scenes.filter(entry => entry.kind === 'free-time')) {
+            for (const decision of scene.decisions) {
+                const option = decision.options.find(entry => entry.id === GM_AVATAR_ID);
+                if (!option) continue;
+                option.npc = GM_AVATAR_ID;
+                scene.present = [...new Set([...scene.present, GM_AVATAR_ID])];
+            }
+        }
+    }
+    return frame;
 }
 
 /**
  * What the frame puts into a build: {parts, brief}. It never writes over a part that holds
  * something, and it needs the length, the places and the cast first.
  */
-export function kamigeFrame(build) {
+export function kamigeFrame(build, { gm = null } = {}) {
     const settings = kamigeSettings(build);
     const { people, places } = namesOf(build);
     const lengthId = build.parts.premise.value.length;
-    const wanted = wantedOf(people, settings);
+    const wanted = wantedOf(people, settings, gmActorOf(build, gm));
     if (!lengthId || !places.length || !people.length) {
         throw new StoreError(409, 'frame_needs_parts', 'Choose a length, name the places and name the cast first. The chapters are laid out from those.');
     }
@@ -70,7 +99,7 @@ export function kamigeFrame(build) {
     if (settings.bonds && wanted.length > KAMIGE_TABLES.routesWithPerson[lengthId]) {
         throw new StoreError(409, 'frame_too_many', kamigeReasons(['routes:too-many']));
     }
-    const frame = skeletonOf(build, settings);
+    const frame = skeletonOf(build, settings, { gm });
     const { scenes, endings } = settings.bonds ? { scenes: frame.chart.scenes, endings: frame.endings } : withoutRoutes(frame);
     return {
         parts: {

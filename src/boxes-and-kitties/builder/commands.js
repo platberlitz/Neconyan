@@ -41,6 +41,7 @@ import {
     setPart,
     valueHash,
 } from './model.js';
+import { resolveAsker } from './ask.js';
 import { keptBuild, keptPremise } from './keep.js';
 import { basisFor, markStale, staleScenes, stepOrder, withSceneBasis } from './plan.js';
 import { assertShallow, buildFileName, exportBuildFile, readBuildFile } from './transfer.js';
@@ -442,7 +443,7 @@ export async function layFrame(root, id, body, { at = nowIso() } = {}) {
     const saved = await store.updateBuild(root, id, { revision: body.revision, at }, current => {
         notices = [];
         if (current.kind !== 'kamige' || current.sealed) throw new StoreError(409, 'no_frame', 'Only an open kamige has chapters to lay out.');
-        const { parts, brief } = kamigeFrame(current);
+        const { parts, brief } = kamigeFrame(current, { gm: resolveAsker(root, current)?.gm ?? null });
         let next = clone(current);
         next.brief.kamige = { ...next.brief.kamige, ...brief };
         for (const part of ['scenes', 'endings', 'routes'].filter(name => parts[name])) {

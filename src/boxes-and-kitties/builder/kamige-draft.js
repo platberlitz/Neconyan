@@ -4,6 +4,7 @@
 
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { StoreError } from '../store/paths.js';
+import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
 import { kamigeFrame } from './kamige-frame.js';
 import { namesOf } from './kamige-names.js';
 import { kamigeSettings } from './kamige-parts.js';
@@ -64,8 +65,8 @@ function moveMeters(scenes, testimonies, meters) {
  * Everything the game fixes before a word is written: {parts, brief}. It is worked out from
  * the build alone, so a run that starts again after a restart lays out the same story.
  */
-export function draftFrame(build) {
-    const { parts, brief } = kamigeFrame(build);
+export function draftFrame(build, { gm = null } = {}) {
+    const { parts, brief } = kamigeFrame(build, { gm });
     const settings = { ...kamigeSettings(build), ...brief };
     const counts = puzzleCounts(build);
     const scenes = structuredClone(parts.scenes.scenes);
@@ -77,6 +78,7 @@ export function draftFrame(build) {
     }
     const cast = build.parts.cast.value;
     const friendly = namesOf(build).people.map(person => person.id).filter((_, at) => cast[at]?.disposition !== 'hostile');
+    if (settings.bonds && settings.bonded.includes(GM_AVATAR_ID) && !friendly.includes(GM_AVATAR_ID)) friendly.push(GM_AVATAR_ID);
     const talks = {};
     const testimonies = [];
     const deductions = [];

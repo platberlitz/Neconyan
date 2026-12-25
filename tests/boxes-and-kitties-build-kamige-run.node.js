@@ -2,8 +2,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
+import { GM_SOURCE_SCHEMA, gmDir, writeGmPack } from '../src/boxes-and-kitties/gms.js';
 
-import { buildSkeleton } from '../src/boxes-and-kitties/builder/compile.js';
+import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { KAMIGE_WORD_PARTS, kamigeSteps, mergeKamigeStep, slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
 import { kamigePolishModule } from '../src/boxes-and-kitties/modules/build-polish.js';
@@ -33,7 +35,7 @@ const partOf = request => moduleOf(request).slice('build-'.length);
 function stepOf(request) {
     const label = String(request.stepNamespace).split(':').at(String(request.stepNamespace).split(':').findIndex(piece => piece.startsWith('build-')) - 1);
     if (partOf(request) === 'talks') return Number(label);
-    if (partOf(request) === 'script') return label === 'early' ? label : label.split('-');
+    if (partOf(request) === 'script') return ['early', 'hearts'].includes(label) ? label : label.split('-');
     return undefined;
 }
 /** A plain reply to every blank a step asks for. */
@@ -2009,4 +2011,206 @@ describe('The polish pass of a kamige', () => {
         assert.equal(done.status, 'completed');
         assert.deepEqual([asked.length, build.proposals.length], [0, 0]);
     });
+});
+
+describe('Bonded Game Master, custom GM safeguards, distinct roles and pinned sample', () => {
+    it('drafts and plays a bonded house GM (Beau) end to end including avatar without post-draft injection', async t => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'ahead' });
+        const init = await readBuild(server, id);
+        const metersBefore = structuredClone(init.brief.kamige.meters);
+        const seeded = await call(server, 'PUT', `/builds/${id}`, {
+            revision: init.revision,
+            setup: { ...init.setup, gm: 'beau' },
+            brief: { ...init.brief, kamige: { ...init.brief.kamige, bonded: ['npc-gm-avatar', 'bryony-sallow'] } },
+        });
+        assert.equal(seeded.status, 200, JSON.stringify(seeded.data));
+        const drafted = await write(server, id);
+        assert.equal(drafted.status, 'completed', JSON.stringify(drafted));
+
+        const built = await readBuild(server, id);
+        assert.ok(built.brief.kamige.bonded.includes('npc-gm-avatar'), 'bonded list retains GM avatar through layout and drafting');
+        assert.ok(built.parts.bonds.value.people['npc-gm-avatar'], 'GM bond sheet exists');
+        assert.equal(built.parts.bonds.value.people['npc-gm-avatar'].routeType, 'Secret Admirer', 'uses Beau hand-written house bond');
+        const gmRoute = built.parts.routes.value.routes.find(route => route.npc === 'npc-gm-avatar');
+        assert.ok(gmRoute, 'routes include the bonded GM');
+        assert.ok(built.parts.endings.value.some(ending => ending.when?.route === gmRoute.id), 'endings include the bonded GM route');
+        assert.deepEqual(built.brief.kamige.meters, metersBefore, 'model never moves or alters meters');
+        const compiled = compileBuild(built, { gm: { id: 'beau', displayName: 'Beau' } });
+        assert.deepEqual(compiled.errors, [], 'the house bond compiles without model-written fields');
+
+        const playRes = await call(server, 'POST', '/drafts', { buildId: id });
+        assert.equal(playRes.status, 201, JSON.stringify(playRes.data));
+        const world = readDraftWorld(server.root, playRes.data.draft.id);
+        const avatar = world.sealed.cast.find(person => person.id === 'npc-gm-avatar');
+        assert.ok(avatar, 'compiled playable cast includes the bonded GM avatar');
+        assert.equal(avatar.name, 'Beau');
+        assert.equal(avatar.role, 'Game Master');
+        assert.ok(world.sealed.kamige.people['npc-gm-avatar'], 'playable kamige keeps the bonded GM bond sheet');
+    });
+
+    it('supports a bonded custom GM through Play with custom GM character checks and keepsake card safety', async t => {
+        const { server, id, answer } = await begun(t, { focus: 'romance', script: 'live' });
+        const gmId = 'gm-custom2345';
+        const dir = gmDir(server.root, gmId);
+        fs.mkdirSync(dir, { recursive: true });
+        writeGmPack(server.root, {
+            schema: 'bk.gm/1',
+            id: gmId,
+            kind: 'custom',
+            displayName: 'Lady Marigold',
+            status: 'ready',
+            voiceSheet: {
+                summary: 'Dry, warm, watchful.',
+                cadence: 'Short measured sentences.',
+                greetings: ['Take your seat.'],
+                prompts: ['Your move.'],
+                reactions: { win: ['Neat work.'], fail: ['Careless.'] },
+                avoid: ['No slang.'],
+            },
+            sprites: {},
+            portrait: null,
+            createdAt: '2026-12-25T00:00:00.000Z',
+            updatedAt: '2026-12-25T00:00:00.000Z',
+        });
+        const sourcePath = path.join(dir, 'source.json');
+        const originalSource = JSON.stringify({
+            schema: GM_SOURCE_SCHEMA,
+            avatar: 'marigold.png',
+            cardHash: 'a'.repeat(64),
+            fields: {
+                name: 'Lady Marigold',
+                description: 'Lady Marigold carries an amber spectacles case and never breaks an oath.',
+                personality: 'Composed and exacting.',
+                scenario: '',
+                first_mes: '',
+                mes_example: '',
+                creator_notes: '',
+            },
+        }, null, 2);
+        fs.writeFileSync(sourcePath, originalSource, 'utf8');
+
+        const init = await readBuild(server, id);
+        const seeded = await call(server, 'PUT', `/builds/${id}`, {
+            revision: init.revision,
+            setup: { ...init.setup, gm: gmId },
+            brief: { ...init.brief, kamige: { ...init.brief.kamige, bonded: ['npc-gm-avatar', 'bryony-sallow'] } },
+        });
+        assert.equal(seeded.status, 200, JSON.stringify(seeded.data));
+
+        server.model.answers.set('build-premise', async request => {
+            const base = JSON.parse((await answer(request)).text);
+            base.characterChecks = [{
+                subject: 'gm',
+                trait: 'personality',
+                asWritten: 'never breaks an oath',
+                proposed: 'Lady Marigold bends an old promise to protect a guest.',
+            }];
+            return { text: JSON.stringify(base), model: 'mock' };
+        });
+        server.model.answers.set('build-keepsakes', () => ({
+            text: JSON.stringify({
+                value: [
+                    { owner: 'player', name: 'Pressed Fern', about: 'Kept inside a pocket notebook.' },
+                    { owner: 'npc-gm-avatar', name: 'Amber Spectacles Case', about: 'Always in her coat pocket.' },
+                    { owner: 'npc-gm-avatar', name: 'Invented Ruby Dagger', about: 'Not on the custom GM card.' },
+                ],
+                coverage: 'Keepsakes.',
+                questions: [],
+                characterChecks: [],
+            }),
+            model: 'mock',
+        }));
+
+        assert.equal((await write(server, id)).status, 'completed');
+        const built = await readBuild(server, id);
+        assert.equal(fs.readFileSync(sourcePath, 'utf8'), originalSource, 'original custom GM source card stays untouched byte-for-byte');
+        assert.equal(built.interview.characterChecks.length, 1, 'custom GM characterCheck is accepted');
+        assert.equal(built.interview.characterChecks[0].subject.kind, 'gm');
+        assert.equal(built.interview.characterChecks[0].subject.key, gmId);
+        assert.deepEqual(
+            built.parts.keepsakes.value.map(item => item.name),
+            ['Pressed Fern', 'Amber Spectacles Case'],
+            'keepsakes keep card-backed custom GM item and drop invented item',
+        );
+
+        const playRes = await call(server, 'POST', '/drafts', { buildId: id });
+        assert.equal(playRes.status, 201, JSON.stringify(playRes.data));
+        const world = readDraftWorld(server.root, playRes.data.draft.id);
+        const avatar = world.sealed.cast.find(person => person.id === 'npc-gm-avatar');
+        assert.ok(avatar, 'compiled playable cast includes custom GM avatar');
+        assert.equal(avatar.name, 'Lady Marigold');
+    });
+
+    it('routes scenes, testimony, bonds and script to four distinct connection profiles during actual drafting', async t => {
+        const { server, id } = await begun(t, { focus: 'both', script: 'ahead' });
+        const accountSettingsPath = path.join(server.accountRoot, 'settings.json');
+        const accountSettings = JSON.parse(fs.readFileSync(accountSettingsPath, 'utf8'));
+        accountSettings.extension_settings.connectionManager.profiles.push(...['prof-scenes', 'prof-testimony', 'prof-routes', 'prof-script']
+            .map(profileId => ({ id: profileId, name: profileId, api: 'openai', model: `model-${profileId}` })));
+        fs.writeFileSync(accountSettingsPath, JSON.stringify(accountSettings));
+        const currentSettings = (await call(server, 'GET', '/settings')).data;
+        const settingsRes = await call(server, 'PUT', '/settings', {
+            revision: currentSettings.settings?.revision ?? currentSettings.revision ?? 0,
+            patch: {
+                builder: {
+                    mode: 'several',
+                    steps: {
+                        scenes: { kind: 'profile', profileId: 'prof-scenes' },
+                        testimony: { kind: 'profile', profileId: 'prof-testimony' },
+                        routes: { kind: 'profile', profileId: 'prof-routes' },
+                        script: { kind: 'profile', profileId: 'prof-script' },
+                    },
+                },
+            },
+        });
+        assert.equal(settingsRes.status, 200, JSON.stringify(settingsRes.data));
+
+        const seenByModule = new Map();
+        const prevResolve = server.model.modules.profiles.resolveGenerationProfile;
+        server.model.modules.profiles.resolveGenerationProfile = (directories, binding) => {
+            const pid = binding?.profileId ?? 'active';
+            return { ...prevResolve(directories, binding), profile: { id: pid, api: 'openai', model: `model-${pid}` } };
+        };
+        const prevRun = server.model.modules.service.runChatProfile;
+        server.model.modules.service.runChatProfile = async request => {
+            const mod = moduleOf(request);
+            if (mod) {
+                if (!seenByModule.has(mod)) seenByModule.set(mod, new Set());
+                seenByModule.get(mod).add(request.binding?.profileId ?? 'active');
+            }
+            return prevRun(request);
+        };
+
+        assert.equal((await write(server, id)).status, 'completed');
+        assert.deepEqual([...(seenByModule.get('build-scenes') ?? [])], ['prof-scenes'], 'scenes routes to prof-scenes');
+        assert.deepEqual([...(seenByModule.get('build-testimonies') ?? [])], ['prof-testimony'], 'testimonies routes to prof-testimony');
+        assert.deepEqual([...(seenByModule.get('build-bonds') ?? [])], ['prof-routes'], 'bonds routes to prof-routes');
+        assert.deepEqual([...(seenByModule.get('build-routes') ?? [])], ['prof-routes'], 'routes routes to prof-routes');
+        assert.deepEqual([...(seenByModule.get('build-script') ?? [])], ['prof-script'], 'script routes to prof-script');
+    });
+
+    for (const mode of ['ahead', 'live']) {
+        it(`passes a pinned opening sample as style guide in ${mode} mode`, async t => {
+            const { server, id } = await begun(t, { focus: 'both', script: mode });
+            const pinnedText = 'Rain needles the glasshouse roof like fine brass pins while the kettle whistles low.';
+            const init = await readBuild(server, id);
+            const savedOpening = await call(server, 'PUT', `/builds/${id}`, {
+                revision: init.revision,
+                parts: { opening: { value: { direction: 'Begin in the glasshouse during rain.', pinned: { text: pinnedText } } } },
+            });
+            assert.equal(savedOpening.status, 200, JSON.stringify(savedOpening.data));
+            assert.equal((await write(server, id)).status, 'completed');
+
+            const promptsOf = mod => server.model.requests
+                .filter(req => moduleOf(req) === mod)
+                .map(req => req.messages.map(m => m.content).join('\n'));
+            assert.ok(promptsOf('build-talks').some(text => text.includes(pinnedText)), `pinned sample guides talks in ${mode} mode`);
+            assert.ok(promptsOf('build-testimonies').some(text => text.includes(pinnedText)), `pinned sample guides testimonies in ${mode} mode`);
+            if (mode === 'ahead') {
+                assert.ok(promptsOf('build-script').some(text => text.includes(pinnedText)), 'pinned sample guides script in ahead mode');
+            }
+            const after = await readBuild(server, id);
+            assert.equal(after.parts.opening.value.pinned?.text, pinnedText, 'pinned sample persists untouched through full draft');
+        });
+    }
 });

@@ -3,6 +3,8 @@
 // would take them out of every scene they are in.
 
 import { kamigeSettings } from './kamige-parts.js';
+import { housePackFor } from '../content/gm-packs.js';
+import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
 import { slugify } from '../worldgen/stock.js';
 
 const PARTS = Object.freeze(['scenes', 'talks', 'script', 'testimonies', 'bonds', 'routes', 'loops', 'endings']);
@@ -45,8 +47,12 @@ export function namesOf(build) {
 }
 
 /** What the person who writes calls the people, routes and meters that the checks know by id. */
-export function labelsOf(build) {
+export function labelsOf(build, gm = null) {
     const people = Object.fromEntries(namesOf(build).people.filter(person => person.name).map(person => [person.id, person.name]));
+    const pickedGm = gm ?? (build.setup?.gm ? housePackFor(build.setup.gm) : null);
+    if (kamigeSettings(build).bonded.includes(GM_AVATAR_ID) && (pickedGm?.displayName || pickedGm?.name)) {
+        people[GM_AVATAR_ID] = pickedGm.displayName || pickedGm.name;
+    }
     const routes = build.parts.routes.value.routes.map(route => [route.id, route.title || (route.npc === 'solo' ? 'Your own way' : people[route.npc])]);
     const meters = kamigeSettings(build).meters.map(meter => [meter.id, meter.name]);
     const { scenes } = build.parts.scenes.value;

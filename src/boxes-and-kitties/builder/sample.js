@@ -15,6 +15,7 @@ import { runParallelSteps } from '../concurrency.js';
 import { openingContext } from '../prompts/context.js';
 import { StoreError } from '../store/paths.js';
 import { narrateJobEvents } from '../turn-job.js';
+import { resolveAsker } from './ask.js';
 import { PART_LABELS, PREMISE_FIRST_MESSAGE, namesList, openingLeavesOut, playPlan } from './begin.js';
 import { compileBuild } from './compile.js';
 import { kamigeSettings } from './kamige-parts.js';
@@ -51,15 +52,15 @@ export function sampleCoverage(build, standIn) {
  * sealed, its Opening part locked, or any part still empty or needing
  * another look before it can be played. Pure.
  */
-export function checkSampleOpening(given) {
+export function checkSampleOpening(given, { gm = null } = {}) {
     const build = sampleSource(given);
     const kamige = build.kind === 'kamige';
     if (build.sealed) throw new StoreError(409, 'sealed_scenario', kamige ? 'This build keeps its secrets sealed, so it has no sample scene.' : SAMPLE_SEALED_MESSAGE);
     if (build.parts.opening.locked) throw new StoreError(409, 'part_locked', LOCKED_PART_MESSAGE);
-    const compiled = compileBuild(build);
+    const compiled = compileBuild(build, { gm });
     if (!kamige && compiled.missing.includes('premise')) throw new StoreError(409, 'needs_premise', PREMISE_FIRST_MESSAGE);
     // Words Play would refuse are refused the way Play refuses them.
-    if (!(kamige && compiled.missing.length) && (!compiled.scenario || compiled.errors.length)) playPlan(build);
+    if (!(kamige && compiled.missing.length) && (!compiled.scenario || compiled.errors.length)) playPlan(build, { gm });
     if (!compiled.ok) {
         const names = [...new Set(compiled.missing.map(part => PART_LABELS[part] ?? part))];
         throw new StoreError(409, 'build_incomplete', `Write the rest of the ${kamige ? 'kamige' : 'campaign'} first: ${namesList(names)} ${names.length === 1 ? 'is' : 'are'} still empty.`, { missing: compiled.missing });

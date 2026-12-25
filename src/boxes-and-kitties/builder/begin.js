@@ -7,6 +7,7 @@
 // changes no campaign that has already started.
 
 import { readCard } from '../gms.js';
+import { resolveAsker } from './ask.js';
 import { missingOpeningCast } from '../narration-verify.js';
 import { clone } from '../rules/canonical.js';
 import { OPEN_TABLE_ID } from '../rules/open-table.js';
@@ -72,8 +73,8 @@ function startingAllies(compiled, input) {
  * @returns {{scenario: object, world: object|null, input: object, play: {id: string, version: number,
  *   input: object, pinned: object, missing: string[], opening: string|null, bible: object[], keepsakes: object[]}}}
  */
-export function playPlan(build) {
-    const compiled = compileBuild(build);
+export function playPlan(build, options = {}) {
+    const compiled = compileBuild(build, options);
     const kamige = build.kind === 'kamige';
     if (!kamige && compiled.missing.includes('premise')) throw new StoreError(409, 'needs_premise', PREMISE_FIRST_MESSAGE);
     const clash = kamige && !build.sealed ? bondsClash(build) : null;
@@ -165,7 +166,8 @@ export function playPlanFor(root, id) {
     const found = store.requireBuild(root, id);
     if (found.readOnly) throw new StoreError(409, 'build_newer', `${found.notice}. Update Neconyan to play it.`);
     const { castSelection, sheet, levels, persona, chatroom, invited } = found.build.setup;
-    return { ...playPlan(found.build), castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };
+    const gm = resolveAsker(root, found.build)?.gm ?? null;
+    return { ...playPlan(found.build, { gm }), castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };
 }
 
 /**

@@ -153,7 +153,7 @@ export function compileWords(build) {
  *   errors: {part: string, code: string}[], invalid: string[], world: object|null, dropped: string[],
  *   inputHash: string|null, wordsHash: string|null}}
  */
-export function compileBuild(build) {
+export function compileBuild(build, { gm = null } = {}) {
     const missing = missingParts(build);
     const base = { ok: false, scenario: null, input: null, words: null, missing, errors: [], invalid: [], world: null, dropped: [], inputHash: null, wordsHash: null };
     if (missing.includes('premise')) return base;
@@ -162,7 +162,7 @@ export function compileBuild(build) {
         const errors = premiseErrors.map(code => ({ part: 'premise', code }));
         return { ...base, errors, invalid: ['premise'] };
     }
-    if (build.kind === 'kamige') return compileKamige(build, scenario, base);
+    if (build.kind === 'kamige') return compileKamige(build, scenario, base, { gm });
     const input = compileInput(build, scenario);
     const words = compileWords(build);
     const built = authoredWorld(input, words, { source: 'build', madeBy: { kind: 'build' }, partial: missing.length > 0, castSeeds: layoutCast(build), keptWorld: Boolean(build.origin?.layout), stockFoes: build.origin?.layout?.foes === 'stock' });
@@ -186,7 +186,7 @@ export function compileBuild(build) {
  * A kamige compiles through the same door as the bundled ones. Nothing is written for it
  * here, so it needs every part first; what is wrong with the parts it has is told then.
  */
-function compileKamige(build, scenario, base) {
+function compileKamige(build, scenario, base, options = {}) {
     const failed = (codes, more = {}) => {
         const errors = [...new Set(codes)].map(code => ({ part: kamigeReason(code).part ?? partForError(code), code }));
         return { ...base, scenario, errors, invalid: [...new Set(errors.map(error => error.part))], ...more };
@@ -194,7 +194,7 @@ function compileKamige(build, scenario, base) {
     if (base.missing.length) return failed([]);
     const input = compileInput(build, scenario);
     const words = kamigeWords(compileWords(build));
-    const { written, errors } = kamigeWritten(build);
+    const { written, errors } = kamigeWritten(build, { gm: options.gm ?? null });
     const more = { input, words, inputHash: input.hash, wordsHash: sha256Hex(canonicalJson({ words, written })) };
     const refused = [...errors, ...actionsWithoutSkill(words)];
     if (refused.length) return failed(refused, more);

@@ -88,6 +88,7 @@ import {
     normalizeWebSearchMode,
 } from './web-search.js';
 import { createJobRunner } from './jobs.js';
+import { resolveAsker } from './builder/ask.js';
 import { chatroomTerms, copiedCast, namesList, openingLeavesOut, playChatroom, playPlan, playPlanFor, recordPlay } from './builder/begin.js';
 import { sampleSource, writeSampleOpening } from './builder/sample.js';
 import { keepCampaign, keepSurprise } from './builder/commands.js';
@@ -4262,7 +4263,7 @@ export function putSheet(accountRoot, id, body) {
 // Begin's own steps, and what the opening step reads of it. No campaign
 // folder, Campaign Register row or cast list is written or used up.
 async function sampleCampaign(root, build, body, at) {
-    const plan = playPlan(build);
+    const plan = playPlan(build, { gm: resolveAsker(root, build)?.gm ?? null });
     // As at Play, a build whose cast list has gone is played without it.
     if (body.castSelection) {
         try {

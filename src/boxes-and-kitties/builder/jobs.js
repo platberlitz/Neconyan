@@ -58,6 +58,7 @@ export function createBuildJobs(host) {
             knownGenres: KNOWN_GENRES,
             instruction: body.instruction ?? '',
             chip: body.chip ?? null,
+            root,
         });
     }
 
