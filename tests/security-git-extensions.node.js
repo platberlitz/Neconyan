@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { after, before, describe, test } from 'node:test';
+import { after, before, describe, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { setConfigFilePath } from '../src/util.js';
@@ -51,6 +51,8 @@ function publishRepo(root, name, populate) {
 async function startGitHttpServer(projectRoot) {
     /** @type {{ host: string | undefined, path: string }[]} */
     const requests = [];
+    // Kept for a test that hides Git from the app but not from this server.
+    const PATH = process.env.PATH;
     const server = http.createServer((req, res) => {
         const url = new URL(req.url, 'http://placeholder');
         requests.push({ host: req.headers.host, path: url.pathname });
@@ -63,7 +65,7 @@ async function startGitHttpServer(projectRoot) {
 
         const child = spawn('git', ['http-backend'], {
             env: {
-                PATH: process.env.PATH,
+                PATH,
                 GIT_PROJECT_ROOT: projectRoot,
                 GIT_HTTP_EXPORT_ALL: '1',
                 PATH_INFO: url.pathname,
@@ -632,6 +634,153 @@ describe('installing an extension from a Git address', () => {
         assert.equal(installed.status, 200, installed.text);
         assert.equal(installed.json.extensionPath, path.join(userExtensions, 'Wrapped'));
         assert.equal(fs.readFileSync(path.join(userExtensions, 'Wrapped', 'index.js'), 'utf8'), 'export const wrapped = true;\n');
+    });
+
+    describe('reinstalling', () => {
+        const GOOD = 'export const wrapped = true;\n';
+        const reinstall = (global, check = false, user = admin()) => callExtensions('/reinstall', user, { extensionName: 'Wrapped', global, check });
+        const folderOf = global => path.join(global ? globalExtensions : userExtensions, 'Wrapped');
+        const read = folder => fs.readFileSync(path.join(folder, 'index.js'), 'utf8');
+
+        /** Installs a copy, edits it and returns its folder with a check that nothing else is left beside it. */
+        async function installEdited(global, branch) {
+            const folder = folderOf(global);
+            fs.rmSync(folder, { recursive: true, force: true });
+            const installed = await callExtensions('/install', admin(), { url: server.url('Wrapped'), global, branch });
+            assert.equal(installed.status, 200, installed.text);
+            fs.writeFileSync(path.join(folder, 'index.js'), 'edited');
+            const beside = fs.readdirSync(path.dirname(folder)).sort();
+            return { folder, assertNoLeftovers: () => assert.deepEqual(fs.readdirSync(path.dirname(folder)).sort(), beside) };
+        }
+
+        async function assertRefused(folder, global, status, message) {
+            for (const check of [true, false]) {
+                const response = await reinstall(global, check);
+                assert.equal(response.status, status, response.text);
+                assert.equal(response.text, message);
+                assert.equal(read(folder), 'edited');
+            }
+        }
+
+        before(() => {
+            const bare = path.join(root, 'served', 'Wrapped.git');
+            git(bare, 'branch', 'dev');
+            git(bare, 'tag', '-a', 'v1', '-m', 'v1');
+            // The default branch moves on, so a copy that lost its branch or tag shows it.
+            const work = path.join(root, 'work', 'Moved');
+            git(root, 'clone', '-q', bare, work);
+            fs.writeFileSync(path.join(work, 'index.js'), 'newer');
+            git(work, 'commit', '-q', '-a', '-m', 'newer');
+            fs.renameSync(bare, `${bare}.first`);
+            git(root, 'clone', '-q', '--bare', `${bare}.first`, bare);
+            git(work, 'push', '-q', bare, 'main:main');
+        });
+        after(() => {
+            const bare = path.join(root, 'served', 'Wrapped.git');
+            fs.rmSync(bare, { recursive: true, force: true });
+            fs.renameSync(`${bare}.first`, bare);
+            for (const global of [true, false]) fs.rmSync(folderOf(global), { recursive: true, force: true });
+        });
+
+        for (const backend of ['system', 'built-in']) {
+            test(`${backend} Git keeps the branch or tag in use, and a check changes nothing`, async () => {
+                const PATH = process.env.PATH;
+                try {
+                    if (backend === 'built-in') process.env.PATH = path.join(root, 'no-programs');
+                    for (const [global, branch, expected] of [[true, 'dev', GOOD], [false, 'v1', GOOD], [false, '', 'newer']]) {
+                        const { folder, assertNoLeftovers } = await installEdited(global, branch);
+                        const answer = { remoteUrl: server.url('Wrapped'), branch: branch || 'main' };
+                        const checked = await reinstall(global, true);
+                        assert.equal(checked.status, 200, checked.text);
+                        assert.deepEqual(checked.json, answer);
+                        assert.equal(read(folder), 'edited');
+
+                        const done = await reinstall(global);
+                        assert.equal(done.status, 200, done.text);
+                        assert.equal(read(folder), expected);
+                        assertNoLeftovers();
+                    }
+                } finally {
+                    process.env.PATH = PATH;
+                }
+            });
+        }
+
+        test('a failed download keeps the installed copy', async () => {
+            const { folder, assertNoLeftovers } = await installEdited(false);
+            for (const [name, status] of [['Missing', 502], ['NoManifest', 422], ['BadManifest', 422]]) {
+                git(folder, 'remote', 'set-url', 'origin', server.url(name));
+                const failed = await reinstall(false);
+                assert.equal(failed.status, status, `${name}: ${failed.text}`);
+                assert.equal(read(folder), 'edited');
+                assertNoLeftovers();
+            }
+        });
+
+        test('a copy that cannot be downloaded again is refused with the reason', async () => {
+            const { folder } = await installEdited(false);
+            git(folder, 'tag', 'earlier');
+            git(folder, 'commit', '-q', '-a', '--allow-empty', '-m', 'local');
+            git(folder, 'checkout', '-q', '--detach');
+            await assertRefused(folder, false, 400, 'This copy is not on a branch or tag, so the same version cannot be downloaded again.');
+
+            git(folder, 'checkout', '-q', 'main');
+            git(folder, 'remote', 'set-url', '--add', 'origin', server.url('Missing'));
+            await assertRefused(folder, false, 400, 'The extension must have one http:// or https:// Git address.');
+
+            fs.renameSync(path.join(folder, '.git'), path.join(root, 'moved.git'));
+            fs.symlinkSync(path.join(root, 'moved.git'), path.join(folder, '.git'));
+            await assertRefused(folder, false, 400, EXISTING_METADATA);
+
+            // A homepage can be any web page, so it is not used for a personal copy.
+            fs.rmSync(path.join(folder, '.git'));
+            fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ homepage: server.url('Wrapped') }));
+            await assertRefused(folder, false, 400, NOT_MANAGED);
+        });
+
+        test('a private address and a copy for all users need an administrator', async () => {
+            await installEdited(false);
+            const member = { profile: { handle: 'member', admin: false }, directories: { extensions: userExtensions } };
+            const response = await reinstall(false, true, member);
+            assert.equal(response.status, 403, response.text);
+            await installEdited(true);
+            assert.equal((await reinstall(true, false, member)).text, 'You do not have permission to install extensions for all users.');
+            assert.equal(read(folderOf(true)), 'edited');
+        });
+
+        test('a copy for all users without Git data uses the address in its manifest', async () => {
+            const { folder } = await installEdited(true);
+            fs.rmSync(path.join(folder, '.git'), { recursive: true, force: true });
+            fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ homepage: server.url('Wrapped') }));
+            const done = await reinstall(true);
+            assert.equal(done.status, 200, done.text);
+            assert.deepEqual(done.json, { remoteUrl: server.url('Wrapped'), branch: '' });
+            assert.equal(read(folder), 'newer');
+        });
+
+        test('a swap that fails puts the old copy back, or says where it is', async () => {
+            const { folder, assertNoLeftovers } = await installEdited(false);
+            const rename = fs.renameSync.bind(fs);
+            for (const failing of [[2], [2, 3]]) {
+                let calls = 0;
+                const renames = mock.method(fs, 'renameSync', (from, to) => {
+                    if (failing.includes(++calls)) throw Object.assign(new Error('locked'), { code: 'EPERM' });
+                    rename(from, to);
+                });
+                const failed = await reinstall(false);
+                renames.mock.restore();
+                assert.equal(failed.status, 500, failed.text);
+                if (failing.length === 1) {
+                    assert.equal(read(folder), 'edited');
+                    assertNoLeftovers();
+                } else {
+                    const kept = failed.text.match(/^The new copy could not be put in place, and the old one could not be put back\. The old copy is kept on the server in (.+)\.$/)?.[1];
+                    assert.ok(kept, failed.text);
+                    assert.equal(read(kept), 'edited');
+                    fs.rmSync(path.dirname(kept), { recursive: true, force: true });
+                }
+            }
+        });
     });
 
     test('a repository that is not a usable extension gets a reason and leaves nothing behind', async () => {
