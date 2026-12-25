@@ -211,6 +211,7 @@
 - **Vector Storage** summary prompts now fill {{user}} with your name and, outside group chats, {{char}} with the character's name.
 - On the active connection, regex rules on AI replies no longer break **Meower** refreshes or profiles, and are no longer applied to them. On every connection, a reply that carries the model's thinking with only the closing `</think>` tag no longer spoils a refresh or a profile.
 - **Let AI choose** for **Natural activation** now picks lore for replies written on the server too, including **Text Completion** profiles and the saved main connection.
+- After a run of failed API replies, a **Roleplay** chat no longer gets stuck saying 'Another reply for this chat is still being written' even once you clear the job history; chats already stuck accept your next message, and old failed replies make room for new ones instead of filling the job list.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -453,6 +454,7 @@
 - PR #1360 (2026-12-25) `fix(i18n): translate imports, macros and server messages everywhere`
 - PR #1361 (2026-12-25) `fix(meower): keep regex rules away from replies read as data`
 - PR #1362 (2026-12-25) `fix(lorebooks): choose natural lore on server replies`
+- PR #1363 (2026-12-25) `fix(roleplay): free chats stuck behind refused replies`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

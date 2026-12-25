@@ -1,1 +1,0 @@
-After a run of failed API replies, a **Roleplay** chat no longer gets stuck saying 'Another reply for this chat is still being written' even once you clear the job history; chats already stuck accept your next message, and old failed replies make room for new ones instead of filling the job list.
