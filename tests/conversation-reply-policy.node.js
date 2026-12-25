@@ -14,6 +14,8 @@ const {
 } = await import('../src/generation/conversation-participants.js');
 const { acceptChildJobs, acceptJob, dismissJob, getJob, releaseChildJobs, requestCancellation, retryConversationFamily, updateJob } = await import('../src/jobs/store.js');
 const { reconcileConversationJob } = await import('../src/generation/conversation-worker.js');
+const { finalizeConversationSubmission, shownErrorText } = await import('../src/generation/conversation-jobs.js');
+const { SecretManager } = await import('../src/endpoints/secrets.js');
 
 const candidate = (avatar, status = 'online', name = avatar) => ({ avatar, name, status });
 
@@ -82,6 +84,83 @@ test('availability mirrors the browser order and coexists with force', () => {
     assert.equal(getInitialAvailabilityDelayMs('dnd', () => 0), 3000);
     assert.equal(getReplyDelayMsForStatus('hello', { reply_delay_multiplier: 0 }, 'online'), 0);
     assert.match(buildAvailabilityAutoResponderText({ offline_message: '[{{char}} is away for {{user}}]' }, 'Nova', 'Sam'), /Nova is away for Sam/);
+});
+
+test('a failed family tells its root why and who, without keys, addresses, server paths or bare codes', async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'conversation-reason-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const directories = { root };
+    const secrets = new SecretManager(directories);
+    // The first key is no longer the active one, but a connection profile can still use it. 'none' stands in for a key some local servers ask for.
+    for (const value of ['plainwordsasakey', 'cs-0192837465abcdef', 'none']) secrets.writeSecret('api_key_custom', value);
+
+    const accept = (key, mode = 'send') => acceptJob(directories, {
+        owner: 'tester', type: 'conversation.reply', submissionKey: key, paused: true, intent: { mode, target: { avatar: 'a.png', branchId: 'main' } }, config: {}, credentialRef: null,
+        target: { kind: 'conversation', id: key, branchId: 'main' },
+    }).job;
+    let count = 0;
+    const settle = (failures, mode) => {
+        const key = `reason-${count += 1}`;
+        const { id } = accept(key, mode);
+        const kin = acceptChildJobs(directories, id, failures.map(({ name, purpose = 'reply' }) => ({
+            participantKey: `${name}.png`, intent: { purpose }, config: { speakerName: name }, target: { kind: 'conversation', id: key, branchId: 'main' },
+        })));
+        failures.forEach(({ state = 'failed', error = null }, index) => updateJob(directories, kin[index].id, { state, error }));
+        reconcileConversationJob(directories, getJob(directories, id));
+        const { state, error } = getJob(directories, id);
+        return { state, error };
+    };
+    const empty = { message: 'The model sent an empty reply.', code: 'CONVERSATION_EMPTY_REPLY', status: 502 };
+    const busy = { message: 'Overloaded', code: 'JOB_FAILED', status: 502 };
+    assert.deepEqual(settle([{ name: 'Alice', error: empty }]), { state: 'failed', error: { ...empty, speakers: ['Alice'] } });
+    // Only the member who did not answer is named. Two who failed alike share the reason; two who did not are named without one.
+    assert.deepEqual(settle([{ name: 'Alice', state: 'completed' }, { name: 'Bob', error: empty }]).error, { ...empty, speakers: ['Bob'] });
+    assert.deepEqual(settle([{ name: 'Alice', error: busy }, { name: 'Bob', error: busy }]).error, { ...busy, speakers: ['Alice', 'Bob'] });
+    assert.deepEqual(settle([{ name: 'Alice', error: busy }, { name: 'Bob', error: empty }]).error, { ...busy, message: '', speakers: ['Alice', 'Bob'] });
+    // Nobody asked for a chime, and a stopped reply is no news.
+    assert.deepEqual(settle([{ name: 'Alice', state: 'completed' }, { name: 'Bob', purpose: 'chime', error: empty }]), { state: 'failed', error: null });
+    assert.deepEqual(settle([{ name: 'Alice', state: 'cancelled' }]), { state: 'cancelled', error: null });
+    // An automatic message raises no image notice, and still keeps any other reason.
+    const image = { message: 'The image cannot be sent.', code: 'ROLEPLAY_IMAGE_INPUT', status: 409 };
+    assert.deepEqual(settle([{ name: 'Alice', error: image }]).error, { ...image, speakers: ['Alice'] });
+    assert.deepEqual(settle([{ name: 'Alice', error: image }], 'auto'), { state: 'failed', error: null });
+    assert.deepEqual(settle([{ name: 'Alice', error: image }, { name: 'Bob', error: busy }], 'auto').error, { ...busy, speakers: ['Bob'] });
+
+    const shown = (message, code = 'JOB_FAILED') => shownErrorText(directories, { message, code });
+    // A key named in prose is hidden whatever its format; model names, addresses and counts elsewhere are not.
+    for (const [message, safe] of [
+        ['Invalid API key: gsk_abcdefghijklmnop1234.', 'Invalid API key: [redacted]'],
+        ['Incorrect API key provided: 0a1b2c3d4e5f60718293a4b5. Check it.', 'Incorrect API key provided: [redacted] Check it.'],
+        ['The token "hf_abcdefgh12345678" is not active.', 'The token "[redacted]" is not active.'],
+    ]) assert.equal(shown(message), safe);
+    // A long text is cut again on the way out, and must not end in part of a key.
+    assert.equal(shown(`${'word '.repeat(97)}key: 0a1b2c3d4e5f60718293a4b5 was refused`), `${'word '.repeat(97)}key:`);
+    assert.equal(shown('plainwordsasakey was refused, none of cs-0192837465abcdef worked'), '[redacted] was refused, none of [redacted] worked');
+    assert.equal(shown('No route to https://user:pass@example.invalid/v1?key=zzz'), 'No route to https://[redacted]@example.invalid/v1?[redacted]');
+    assert.equal(shown(`${'word '.repeat(98)}cs-0192837465abcdef`.slice(0, 500)), 'word '.repeat(98).trim());
+    for (const [message, code] of [['ENOSPC: no space left on device, write \'/tmp/x\'', 'ENOSPC'], [`Refused to replace ${root}/settings.json`]]) {
+        assert.equal(shown(message, code), 'The server could not complete this file operation.');
+    }
+    for (const code of ['settings_conflict', 'JOB_FAILED']) assert.equal(shown(code), '');
+    for (const ordinary of ['Overloaded', 'terminated', 'ECONNRESET', 'ERROR: try again, please', 'The model claude-sonnet-4-20250514 is not available for this key.',
+        'API key not valid. Please pass a valid API key.', 'This key has no access to gpt-4o-mini-search-preview-2025-03-11.',
+        'Your key cannot use claude-sonnet-4-20250514.', 'The token count 140000 exceeds the limit of 131072 tokens.',
+        'Make a key at https://example.invalid/account/keys2 first.']) {
+        assert.equal(shown(ordinary), ordinary);
+    }
+
+    // Text that cannot be shown is blamed on the provider only when nothing says otherwise.
+    const quoted = { message: 'Unexpected token d in {"messages": damaged' };
+    assert.equal(shownErrorText(directories, quoted), 'The model provider could not complete the reply.');
+    assert.equal(shownErrorText(directories, quoted, 'The reply could not be prepared.'), 'The reply could not be prepared.');
+
+    // A reply that could not even be prepared marks its reason as safe to show, and names nobody.
+    fs.writeFileSync(path.join(root, 'settings.json'), 'damaged');
+    const unprepared = await finalizeConversationSubmission({ user: { profile: { handle: 'tester' }, directories } }, accept('unprepared'));
+    assert.deepEqual(unprepared.error, { message: 'The Conversation settings could not be read.', code: null, status: 409, speakers: [] });
+    // Without the saved keys nothing can vouch for the text, and the job still ends.
+    fs.writeFileSync(path.join(root, 'secrets.json'), 'damaged');
+    assert.deepEqual(settle([{ name: 'Alice', error: busy }]), { state: 'failed', error: { ...busy, message: '', speakers: ['Alice'] } });
 });
 
 test('a root parks at waiting/children and its sibling participants dispatch, complete and cancel as one family', () => {

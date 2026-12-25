@@ -1,7 +1,9 @@
 /* global globalThis */
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFileSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
+import fs, { readFileSync } from 'node:fs';
+import { afterAll, afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { setConfigFilePath } from '../src/util.js';
 import { imageInputFields, promptMediaError } from '../public/scripts/prompt-media-policy.js';
 
@@ -10,7 +12,7 @@ setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.ur
 // A server-run Conversation request that is refused for an image (code ROLEPLAY_IMAGE_INPUT) keeps its words, code and imageIssue all the way
 // to the page, which raises the one notice (D11). The real Conversation router answers, the real page code asks and reports; only the
 // functions that would build a prompt and accept a job are stand-ins, and they throw the real error the prompt policy raises.
-// Every other failure keeps exactly the reply and the toast it had.
+// Every other failure raises no such notice; a refused send shows the server's sentence, or a plain one, in its toast.
 // The composer (attachments.js) is a second page reader of /reply/submit: a send or a forced reply that the server refuses for an image
 // raises the same notice, and not its own 'Reply not sent' toast, whether the server refuses it at the preflight that comes first or when it
 // accepts the request.
@@ -135,13 +137,17 @@ const refusal = () => promptMediaError('invalid-policy', -1, -1,
 const originA = { workspace: 'conversation', account: 'alice', avatar: 'char.png', groupId: '', personaId: 'persona-a.png', branchId: 'main', lifetimeSeed: 'seed-a', createdAt: '111' };
 const ordinary = (status, extra = {}) => Object.assign(new Error('The store is locked by C:\\secret\\path.'), { status, ...extra });
 
+const CHANGED = 'The message this reply answers has changed.';
+const directories = { root: fs.mkdtempSync(path.join(os.tmpdir(), 'conversation-refusal-')) };
+afterAll(() => fs.rmSync(directories.root, { recursive: true, force: true }));
+
 let calls = 0;
 /** Sends one request through the real Conversation router, as the app would after its own checks, and returns what it replied. */
 function respond(path, body = {}) {
     return new Promise((resolve, reject) => {
         const request = { method: 'POST', url: path, originalUrl: path, baseUrl: '', headers: {}, body, socket: { remoteAddress: '127.0.0.1' },
             // A fresh account each time keeps the send limiter out of the way.
-            user: { profile: { handle: `reader-${++calls}` }, directories: { root: 'unused' } }, get: () => undefined };
+            user: { profile: { handle: `reader-${++calls}` }, directories }, get: () => undefined };
         const response = { statusCode: 200, headersSent: false, destroyed: false,
             status(code) { this.statusCode = code; return this; },
             send(payload) { this.headersSent = true; resolve({ status: this.statusCode, body: payload }); return this; } };
@@ -223,16 +229,18 @@ describe('a server-run Conversation request refused for an image', () => {
             expect(await respond('/binding/preflight', {})).toEqual({ status: 409, body: { error: failure.message, code: 'ROLEPLAY_IMAGE_INPUT', imageIssue: failure.imageIssue } });
         });
 
-        test('every other failure gets exactly the reply it got before', async () => {
+        test('a refused send adds its sentence, and every other failure gets exactly the reply it got before', async () => {
             accept.submission.mockRejectedValueOnce(ordinary(503));
             expect(await respond('/reply/submit', {})).toEqual({ status: 503, body: { error: 'conversation_request_failed' } });
             accept.submission.mockRejectedValueOnce(ordinary(undefined));
             expect(await respond('/reply/submit', {})).toEqual({ status: 500, body: { error: 'conversation_request_failed' } });
-            accept.submission.mockRejectedValueOnce(ordinary(409, { apiError: 'invalid_generation_message' }));
-            expect(await respond('/reply/submit', {})).toEqual({ status: 409, body: { error: 'invalid_generation_message' } });
+            accept.submission.mockRejectedValueOnce(ordinary(409, { apiError: 'invalid_generation_message', message: CHANGED }));
+            expect(await respond('/reply/submit', {})).toEqual({ status: 409, body: { error: 'invalid_generation_message', message: CHANGED } });
+            accept.submission.mockRejectedValueOnce(ordinary(409, { message: `Refused to replace ${directories.root}/settings.json` }));
+            expect((await respond('/reply/submit', {})).body.message).toBe('The server could not complete this file operation.');
             // A different code, and an image issue without the image code, are not image refusals here.
-            accept.submission.mockRejectedValueOnce(ordinary(409, { code: 'ROLEPLAY_INVALID', imageIssue: { reason: 'r', index: 0, mediaIndex: 0, actions: [] } }));
-            expect(await respond('/reply/submit', {})).toEqual({ status: 409, body: { error: 'conversation_request_failed' } });
+            accept.submission.mockRejectedValueOnce(ordinary(409, { message: CHANGED, code: 'ROLEPLAY_INVALID', imageIssue: { reason: 'r', index: 0, mediaIndex: 0, actions: [] } }));
+            expect(await respond('/reply/submit', {})).toEqual({ status: 409, body: { error: 'conversation_request_failed', message: CHANGED } });
             accept.rewrite.mockRejectedValueOnce(ordinary(409));
             expect(await respond('/rewrite/submit', {})).toEqual({ status: 409, body: { error: 'rewrite_rejected', message: 'The store is locked by C:\\secret\\path.' } });
             accept.selfie.mockRejectedValueOnce(ordinary(400, { apiError: 'selfie_source_missing' }));
@@ -443,18 +451,18 @@ describe('a server-run Conversation request refused for an image', () => {
             expect(events().map(event => event.detail.origin)).toEqual([originA, originA, originA]);
         });
 
-        test('every other failure still shows Reply not sent, with the detail it showed before, and raises no notice', async () => {
+        test('every other failure still shows Reply not sent, with the server\'s sentence or a plain one, and raises no notice', async () => {
             accept.submission.mockRejectedValueOnce(ordinary(503));
             await send('Ordinary server failure');
-            expect(toastr.error).toHaveBeenLastCalledWith('conversation_request_failed', 'Reply not sent');
-            accept.submission.mockRejectedValueOnce(ordinary(409, { apiError: 'invalid_generation_message' }));
+            expect(toastr.error).toHaveBeenLastCalledWith('The Conversation reply could not be sent.', 'Reply not sent');
+            accept.submission.mockRejectedValueOnce(ordinary(409, { apiError: 'invalid_generation_message', message: CHANGED }));
             await send('Ordinary named rejection');
-            expect(toastr.error).toHaveBeenLastCalledWith('invalid_generation_message', 'Reply not sent');
+            expect(toastr.error).toHaveBeenLastCalledWith(CHANGED, 'Reply not sent');
             // Another code is not an image refusal, even with an image issue beside it: the server sends neither.
-            accept.submission.mockRejectedValueOnce(ordinary(409, { code: 'ROLEPLAY_INVALID', imageIssue: { reason: 'r', index: 0, mediaIndex: 0, actions: [] } }));
+            accept.submission.mockRejectedValueOnce(ordinary(409, { message: 'settings_conflict', code: 'ROLEPLAY_INVALID', imageIssue: { reason: 'r', index: 0, mediaIndex: 0, actions: [] } }));
             await send('Ordinary other code');
-            expect(lastReply('/reply/submit').body).toEqual({ error: 'conversation_request_failed' });
-            expect(toastr.error).toHaveBeenLastCalledWith('conversation_request_failed', 'Reply not sent');
+            expect(lastReply('/reply/submit').body).toEqual({ error: 'conversation_request_failed', message: 'The Conversation reply could not be sent.' });
+            expect(toastr.error).toHaveBeenLastCalledWith('The Conversation reply could not be sent.', 'Reply not sent');
             // Nothing above reached acceptance.
             nothingAccepted();
             // The connection fails before any reply arrives, as it does when a phone suspends the page while the request is in flight. The same
@@ -499,7 +507,7 @@ describe('a server-run Conversation request refused for an image', () => {
             const submitted = ordinary(503);
             accept.submission.mockRejectedValueOnce(submitted);
             await send('Logged server failure');
-            expect(toastr.error).toHaveBeenLastCalledWith('conversation_request_failed', 'Reply not sent');
+            expect(toastr.error).toHaveBeenLastCalledWith('The Conversation reply could not be sent.', 'Reply not sent');
             expect(consoleWarn).toHaveBeenCalledWith('Conversation reply submission failed:', expect.objectContaining({ status: 503 }));
             consoleWarn.mockClear();
             accept.preflight.mockRejectedValueOnce(ordinary(503));

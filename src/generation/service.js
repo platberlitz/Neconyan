@@ -429,7 +429,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
                 name1: userName, name2: characterName, groupNames, trimNames: rawOptions.trimNames !== false,
                 trimWrongNames: rawOptions.trimNames !== false, displayIncompleteSentences: true,
             }) : cleanScopedTextResponse(result.text, payload.stopping_strings, rawOptions.includeInstruct !== false && material.instruct.enabled ? material.instruct : undefined);
-            if (raw && !text && !functionTools.length) fail('No message generated.', 502);
+            if (raw && !text && !functionTools.length) fail(uiText('The model sent an empty reply. Try again, or choose another model in Connections.'), 502);
             return { ...result, text, generation: { ...generation, ...result.timing } };
         };
         if (jobContext) await onProviderStep?.('provider:' + key, macroState);

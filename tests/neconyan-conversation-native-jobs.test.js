@@ -1,9 +1,12 @@
 /* global globalThis */
-import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 
+const translations = new Map();
 jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
     t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
     translate: text => text,
+    getCurrentLocale: () => 'en',
+    localizeMessage: text => translations.get(text) ?? String(text ?? ''),
 }));
 
 let account = 'alice';
@@ -30,6 +33,9 @@ jest.unstable_mockModule('../public/scripts/neconyan-conversation/store-sync.js'
 jest.unstable_mockModule('../public/scripts/neconyan-conversation/render-scheduler.js', () => ({ scheduleInterfaceRefresh: repaint }));
 const present = jest.fn();
 jest.unstable_mockModule('../public/scripts/neconyan-conversation/presentation.js', () => ({ presentPendingConversationClaims: present }));
+jest.unstable_mockModule('../public/scripts/neconyan-conversation/media.js', () => ({ getCharacterForAvatar: avatar => avatar === 'alice.png' ? { name: 'Alice' } : null }));
+jest.unstable_mockModule('../public/scripts/neconyan-conversation/context.js', () => ({ getConversationGroupById: id => id === 'club' ? { name: 'Book club' } : null }));
+const awaited = await import('../public/scripts/neconyan-conversation/awaited-replies.js');
 const native = await import('../public/scripts/neconyan-conversation/native-jobs.js');
 
 let dispatched;
@@ -158,7 +164,7 @@ test('late lists and readbacks are not adopted after an account change', async (
 });
 
 // A composer send is accepted; the reply job then fails if the server refuses an image. This observer is the only reader of that job, so it
-// raises the one notice (D11). Any other failure is not reported by it, as before; the jobs that a caller waits for report themselves.
+// raises the one notice (D11). Any other failure of a reply asked for here is told below; the jobs that a caller waits for report themselves.
 const refusedReply = (extra = {}) => ({ id: 'refused', type: 'conversation.reply', state: 'failed',
     error: { message: 'The image cannot be sent as it is. It stays in the gallery.', code: 'ROLEPLAY_IMAGE_INPUT', status: 409 }, ...extra });
 
@@ -208,17 +214,209 @@ test('a reply job that is still running or completed raises nothing', async () =
     expect(events()).toHaveLength(0);
 });
 
-test('any other reply job failure is still not reported by this observer', async () => {
-    refresh.mockResolvedValue({ conflict: false });
-    native.observeNativeConversationJob('refused');
-    const observer = observers.get('refused');
-    await observer.onSnapshot(refusedReply({ error: { message: 'The provider closed the connection.', code: 'JOB_FAILED', status: 502 } }));
-    await observer.onSnapshot(refusedReply({ error: { message: 'Words.', code: 'ROLEPLAY_INVALID', status: 409 } }));
-    await observer.onSnapshot(refusedReply({ state: 'interrupted', error: { message: 'The server restarted.', code: 'JOB_FAILED', status: 500 } }));
-    await observer.onSnapshot(refusedReply({ error: undefined }));
-    await observer.onSnapshot(refusedReply({ error: 'The reply failed.' }));
-    expect(events()).toHaveLength(0);
-    for (const method of ['error', 'warning', 'info', 'success']) expect(toastr[method]).not.toHaveBeenCalled();
+describe('a reply the person asked for that fails', () => {
+    const EMPTY = 'The model sent an empty reply. Try again, or choose another model in Connections.';
+    const TOLD = [`Alice could not finish the reply. ${EMPTY}`, 'Reply failed', { escapeHtml: true }];
+    const failed = (extra = {}) => refusedReply({ id: 'asked', intent: { target: { avatar: 'alice.png' } },
+        error: { message: EMPTY, code: 'CONVERSATION_EMPTY_REPLY', status: 502, speakers: ['Alice'] }, ...extra });
+    const silent = () => { for (const method of ['error', 'warning', 'info', 'success']) expect(toastr[method]).not.toHaveBeenCalled(); };
+    /** One look at the job by this page. */
+    const look = async job => {
+        list.mockResolvedValue([job]);
+        await native.resumeNativeConversationObservation();
+        const observer = observers.get(job.id);
+        observers.delete(job.id);
+        await observer?.onSnapshot(job);
+        observer?.onStop('done');
+    };
+    let saved;
+    let count = 0;
+    let id;
+
+    beforeEach(() => {
+        saved = new Map();
+        // The page remembers what it told for as long as it is open, so each case has its own reply.
+        id = `asked-${count += 1}`;
+        Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) } });
+        refresh.mockResolvedValue({ conflict: false });
+    });
+
+    afterEach(() => {
+        delete globalThis.localStorage;
+        delete globalThis.document;
+        translations.clear();
+    });
+
+    for (const state of ['failed', 'interrupted', 'conflict']) test(`${state} is told once, however often the job is read again`, async () => {
+        awaited.awaitReply(id, 'alice');
+        native.observeNativeConversationJob(id);
+        refresh.mockRejectedValueOnce(new Error('offline'));
+        await expect(observers.get(id).onSnapshot(failed({ id, state }))).rejects.toThrow('offline');
+        await observers.get(id).onSnapshot(failed({ id, state }));
+        observers.get(id).onStop('done');
+        observers.delete(id);
+        await look(failed({ id, state }));
+        expect(toastr.error.mock.calls).toEqual([TOLD]);
+    });
+
+    test('a reply nobody here asked for, a stopped one, a finished one and one with no reason stay quiet', async () => {
+        native.observeNativeConversationJob(id);
+        await observers.get(id).onSnapshot(failed({ id }));
+        for (const [index, extra] of [{ state: 'cancelled' }, { state: 'completed' }, { error: null }].entries()) {
+            awaited.awaitReply(`${id}-${index}`, 'alice');
+            await look(failed({ id: `${id}-${index}`, ...extra }));
+        }
+        silent();
+        expect([...saved.values()]).toEqual(['[]']);
+    });
+
+    test('a failure with its own notice gets only that one', async () => {
+        const errors = [{ code: 'GENERATION_BLOCKED', message: 'Blocked.' }, { code: 'ROLEPLAY_IMAGE_INPUT', message: 'Image.' }, { code: 'UNSUPPORTED_REASONING_EFFORT', message: 'Effort.' }];
+        for (const [index, error] of errors.entries()) {
+            awaited.awaitReply(`${id}-${index}`, 'alice');
+            await look(failed({ id: `${id}-${index}`, error }));
+        }
+        expect(toastr.warning).toHaveBeenCalledTimes(1);
+        expect(events()).toHaveLength(1);
+        expect(toastr.error.mock.calls).toEqual([['Effort.', 'Reply not sent']]);
+        expect([...saved.values()]).toEqual(['[]']);
+    });
+
+    test('the notice names who did not reply, and shows only text the server made safe', async () => {
+        const words = async (key, extra) => {
+            awaited.awaitReply(`${id}-${key}`, 'alice');
+            await look(failed({ id: `${id}-${key}`, ...extra }));
+            return toastr.error.mock.lastCall[0];
+        };
+        const raw = { message: 'EACCES: permission denied, open \'/srv/data/settings.json\'', code: 'EACCES' };
+        expect(await words('two', { error: { message: 'Overloaded', speakers: ['Bob', 'Cleo'] } })).toBe('Bob, Cleo could not finish the reply. Overloaded');
+        expect(await words('dropped', { error: { message: 'terminated', speakers: ['Bob'] } }))
+            .toBe('Bob could not finish the reply. The connection to the AI provider failed (\'terminated\'). Neconyan itself is still connected. Wait a moment, then try again.');
+        expect(await words('none', { error: { message: '', speakers: ['Bob'] } })).toBe('Bob could not finish the reply. Try again.');
+        expect(await words('raw', { error: raw })).toBe('Alice could not finish the reply. Try again.');
+        expect(await words('group', { error: raw, intent: { target: { avatar: 'alice.png', groupId: 'club' } } })).toBe('Book club could not finish the reply. Try again.');
+        expect(await words('gone', { error: raw, intent: { target: { avatar: 'deleted.png' } } })).toBe('Someone could not finish the reply. Try again.');
+    });
+
+    test('a server sentence is translated inside the notice, and a provider\'s own words stay as written', async () => {
+        const german = 'Das Modell hat eine leere Antwort gesendet.';
+        translations.set(EMPTY, german);
+        awaited.awaitReply(id, 'alice');
+        await look(failed({ id }));
+        awaited.awaitReply(`${id}-provider`, 'alice');
+        await look(failed({ id: `${id}-provider`, error: { message: 'Overloaded', speakers: ['Alice'] } }));
+        expect(toastr.error.mock.calls.map(([message]) => message)).toEqual([
+            `Alice could not finish the reply. ${german}`, 'Alice could not finish the reply. Overloaded']);
+    });
+
+    test('a reply that failed while no page was looking is told on the next look, once across tabs', async () => {
+        awaited.awaitReply(id, 'alice');
+        globalThis.document = { visibilityState: 'hidden' };
+        await look(failed({ id }));
+        silent();
+        globalThis.document = { visibilityState: 'visible' };
+        native.observeNativeConversationJob(id);
+        // Another tab takes it off the shared list first.
+        const pending = new Map(saved);
+        saved.set([...saved.keys()][0], '[]');
+        await observers.get(id).onSnapshot(failed({ id }));
+        silent();
+        for (const [key, value] of pending) saved.set(key, value);
+        await observers.get(id).onSnapshot(failed({ id }));
+        expect(toastr.error.mock.calls).toEqual([TOLD]);
+    });
+
+    describe('sent from another tab, or before a reload', () => {
+        const KEY = 'neconyan-conversation-awaited-replies:alice';
+        beforeEach(() => {
+            jest.useFakeTimers();
+            saved.set(KEY, JSON.stringify([id]));
+        });
+        afterEach(() => {
+            jest.useRealTimers();
+            jest.restoreAllMocks();
+        });
+
+        test('the tab that sent it tells at once', async () => {
+            awaited.awaitReply(id, 'alice');
+            await look(failed({ id }));
+            expect(toastr.error.mock.calls).toEqual([TOLD]);
+            expect(jest.getTimerCount()).toBe(0);
+        });
+
+        for (const [random, wait] of [[0, 1000], [0.5, 2000], [0.9995, 2999]]) test(`a tab that did not send it tells it after ${wait} ms, and holds nothing else up`, async () => {
+            jest.spyOn(Math, 'random').mockReturnValue(random);
+            await look(failed({ id }));
+            expect(refresh).toHaveBeenCalled();
+            expect(native.isObservingConversationJob(id)).toBe(false);
+            jest.advanceTimersByTime(wait - 1);
+            silent();
+            expect(saved.get(KEY)).toBe(JSON.stringify([id]));
+            jest.advanceTimersByTime(1);
+            expect(toastr.error.mock.calls).toEqual([TOLD]);
+            expect(saved.get(KEY)).toBe('[]');
+        });
+
+        test('it stays silent when another tab told it during the wait', async () => {
+            await look(failed({ id }));
+            saved.set(KEY, '[]');
+            expect(jest.getTimerCount()).toBe(1);
+            jest.runAllTimers();
+            silent();
+        });
+
+        test('a page hidden during the wait stays silent and leaves it for the next look', async () => {
+            await look(failed({ id }));
+            globalThis.document = { visibilityState: 'hidden' };
+            jest.runAllTimers();
+            silent();
+            expect(saved.get(KEY)).toBe(JSON.stringify([id]));
+            globalThis.document = { visibilityState: 'visible' };
+            await look(failed({ id }));
+            jest.runAllTimers();
+            expect(toastr.error.mock.calls).toEqual([TOLD]);
+        });
+
+        test('another account during the wait stays silent', async () => {
+            await look(failed({ id }));
+            account = 'bob';
+            jest.runAllTimers();
+            silent();
+            expect(saved.get(KEY)).toBe(JSON.stringify([id]));
+        });
+
+        test('a job observed again during the wait starts no second one', async () => {
+            await look(failed({ id }));
+            await look(failed({ id }));
+            expect(jest.getTimerCount()).toBe(1);
+            jest.runAllTimers();
+            expect(toastr.error.mock.calls).toEqual([TOLD]);
+        });
+
+        test('a quiet ending leaves the list at once', async () => {
+            await look(failed({ id, state: 'cancelled' }));
+            expect(saved.get(KEY)).toBe('[]');
+            expect(jest.getTimerCount()).toBe(0);
+        });
+    });
+
+    for (const [name, broken] of [
+        ['without storage', () => { delete globalThis.localStorage; }],
+        ['with storage that is full', () => { globalThis.localStorage.setItem = () => { throw new Error('QuotaExceededError'); }; }],
+    ]) test(`${name} the page still tells its own failure once`, async () => {
+        awaited.awaitReply('kept-earlier', 'alice');
+        broken();
+        awaited.awaitReply(id, 'alice');
+        for (let index = 0; index < 4; index += 1) await look(failed({ id }));
+        expect(toastr.error.mock.calls).toEqual([TOLD]);
+    });
+
+    test('a reply that cannot be taken off the list is not told again', async () => {
+        awaited.awaitReply(id, 'alice');
+        globalThis.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+        for (let index = 0; index < 4; index += 1) await look(failed({ id }));
+        expect(toastr.error.mock.calls).toEqual([TOLD]);
+    });
 });
 
 test('the rewrite, selfie, schedule and summary jobs are not reported here, because the call that started them reports them', async () => {

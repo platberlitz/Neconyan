@@ -21969,6 +21969,7 @@
   "Conversation changes could not be saved. Check your connection to Neconyan and try again.": "Conversation changes could not be saved. Check your connection to Neconyan and try again.",
   "The Conversation reply was not accepted. Try again.": "The Conversation reply was not accepted. Try again.",
   "The Conversation reply could not be sent.": "The Conversation reply could not be sent.",
+  "The model returned nothing that could be shown in Conversation.": "The model returned nothing that could be shown in Conversation.",
   "A message this reply depends on is no longer available.": "A message this reply depends on is no longer available.",
   "Open Conversation settings before editing Grounded Dialogue Rules.": "Open Conversation settings before editing Grounded Dialogue Rules.",
   "Global prompt style": "Global prompt style",

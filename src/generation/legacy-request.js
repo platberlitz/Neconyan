@@ -239,7 +239,7 @@ export async function runLegacyProfile({ context, binding, messages, maxTokens, 
         const text = cleanGeneratedText(removePartialStops(rawText, stops), { power: material.power, mainApi: material.source,
             name1: userName, name2: characterName, groupNames, trimNames: rawOptions.trimNames !== false,
             trimWrongNames: rawOptions.trimNames !== false, displayIncompleteSentences: true });
-        if (!text) fail('No message generated.', 502);
+        if (!text) fail(uiText('The model sent an empty reply. Try again, or choose another model in Connections.'), 502);
         return { response, text, generation: { backend: material.backend, source: material.source,
             ...((payload.model || material.profile?.model) ? { model: payload.model || material.profile?.model } : {}), showThoughts: false } };
     };
