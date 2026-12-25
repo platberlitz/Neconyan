@@ -11523,6 +11523,16 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             }
         }
 
+        // Neconyan: Continue adds to the saved reply. The prompt's copy of it can differ: prompt-only rules,
+        // attached files and saved thinking change that copy alone. The copy still serves when a rule that
+        // changes the saved chat would change the saved reply a second time, and when the saved reply leaves a
+        // tag open that the AI is not shown and so would not close.
+        const savedReply = isContinue ? String(promptChat.at(-1)?.mes ?? '') : '';
+        const usesSavedReply = isContinue && continue_mag !== savedReply
+            && !leavesMoreTagsOpen(savedReply, promptReasoning.removePrefix(continue_mag))
+            && getRegexedString(savedReply, regex_placement.AI_OUTPUT) === savedReply;
+        if (usesSavedReply) continue_mag = savedReply;
+
         let addUserAlignment = isInstruct && power_user.instruct.user_alignment_message;
         let userAlignmentMessage = '';
 
@@ -12153,7 +12163,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             if (isStreamingEnabled() && type !== 'quiet') {
                 let startedSuccessorGeneration = false;
                 try {
-                    continue_mag = promptReasoning.removePrefix(continue_mag);
+                    if (!usesSavedReply) continue_mag = promptReasoning.removePrefix(continue_mag);
                     const activeStreamingProcessor = streamingProcessor = new StreamingProcessor(type, force_name2, generation_started, continue_mag, promptReasoning, requestControls);
                     activeStreamingProcessor.isCurrentGeneration = isCurrent;
                     activeStreamingProcessor.agentGenerationContext = agentGenerationContext;
@@ -12486,7 +12496,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             // Only the new text decides whether this continuation wrote anything; the saved prefix is joined below.
             const continuationChunkEmpty = isContinue && !String(getMessage ?? '').trim();
             if (isContinue) {
-                continue_mag = promptReasoning.removePrefix(continue_mag);
+                if (!usesSavedReply) continue_mag = promptReasoning.removePrefix(continue_mag);
                 getMessage = continue_mag + getMessage;
             }
 
@@ -13849,6 +13859,19 @@ function extractMultiSwipes(data, type, { mainApi = main_api, textGenType = text
     cleanedSwipes.structuredPrefills = Object.fromEntries((data.choices ?? []).map((choice, index) => [choice.index ?? index, choice.structured_prefill]));
 
     return cleanedSwipes;
+}
+
+/** Whether a text leaves a tag open that the other text does not. */
+function leavesMoreTagsOpen(text, other) {
+    const countOpen = value => {
+        const open = new Map();
+        for (const [, close, name] of value.toLowerCase().matchAll(/<(\/?)(?!(?:br|hr|img|input|wbr)\b)([a-z][\w-]*)\b[^<>]*>/g)) {
+            open.set(name, Math.max(0, (open.get(name) ?? 0) + (close ? -1 : 1)));
+        }
+        return open;
+    };
+    const others = countOpen(other);
+    return [...countOpen(text)].some(([name, count]) => count > (others.get(name) ?? 0));
 }
 
 /**

@@ -33,9 +33,11 @@ import { getPendingChatNameCommit } from '../public/scripts/chat-label.js';
 import { isSlashCommandText } from '../public/scripts/slash-commands/SlashCommandRuntimeUtils.js';
 import { collectGenerationStream } from '../public/scripts/generation-stream-result.js';
 import * as generationTemperature from '../public/scripts/generation-temperature.js';
+import { regexFromString, replaceWithRegex } from '../public/scripts/regex-utils.js';
+import { preserveRelationshipQuotePair } from '../public/scripts/relationship-tracker-quotes.js';
 import * as chatRequestConnection from '../public/scripts/chat-request-connection.js';
 
-const sources = Object.fromEntries(['script.js', 'scripts/openai.js', 'scripts/reasoning.js', 'scripts/stream-completion.js', 'scripts/neconyan-conversation/roleplay-workflows.js', 'scripts/custom-request.js', 'scripts/generation-format.js', 'scripts/group-chats.js', 'scripts/utils.js', 'scripts/sentence-boundaries.js', 'scripts/st-context.js', 'scripts/sse-stream.js', 'scripts/textgen-settings.js'].map(file => {
+const sources = Object.fromEntries(['script.js', 'scripts/openai.js', 'scripts/reasoning.js', 'scripts/stream-completion.js', 'scripts/neconyan-conversation/roleplay-workflows.js', 'scripts/custom-request.js', 'scripts/generation-format.js', 'scripts/group-chats.js', 'scripts/utils.js', 'scripts/sentence-boundaries.js', 'scripts/st-context.js', 'scripts/sse-stream.js', 'scripts/textgen-settings.js', 'scripts/extensions/regex/engine.js', 'scripts/logprobs.js'].map(file => {
     const source = readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8');
     return [file, { source, ast: parse(source, { ecmaVersion: 'latest', sourceType: 'module' }) }];
 }));
@@ -256,7 +258,7 @@ function makeRuntime({ api = 'openai', model = 'gpt-4o', stream = false, buffer 
     // The completion-marker helpers are the real declarations from their own modules, loaded like the rest of the host code.
     load(context, 'scripts/stream-completion.js', ['completedMessages', 'markStreamCompleted', 'unmarkStreamCompleted', 'isStreamCompleted', 'setContinuationEmptyMarker', 'setGenerationToolTurnMarker', 'setFreshReasoningMarker']);
     load(context, 'scripts/reasoning.js', ['setReasoningUnclosedMarker']);
-    load(context, 'script.js', ['setGenerationFinishMarker', 'hasReplacementReply']);
+    load(context, 'script.js', ['setGenerationFinishMarker', 'hasReplacementReply', 'leavesMoreTagsOpen']);
     load(context, 'script.js', ['Generate', 'buildRecoveryContext', 'StreamingProcessor', 'sendGenerationRequest', 'requestBackendJson', 'sendStreamingRequest', 'getGenerateUrl', 'saveReply', 'getNextMessageId', 'getBiasStrings', 'processCommands', 'extractMessageFromData', 'normalizeContentText', 'stringifyUnknown', 'shouldBufferMainGenerationOutput', 'applyMainGenerationOutputInterceptors', 'unblockGeneration', 'clearStreamingProcessorIfCurrent', 'shouldAutoContinue', 'triggerAutoContinue', 'syncMesToSwipe', 'stopGeneration', 'generateRaw', 'generateRawData', 'generateQuietPrompt', 'TempResponseLength', 'addChatsPreamble', 'addChatsSeparator', 'consumePendingGeneratedMessageExtra']);
     context.removeReasoningFromString = text => context.parseReasoningFromString(text)?.content ?? text;
 
@@ -1789,4 +1791,175 @@ test('projected macro reads are synchronous, nest safely, and release after erro
     });
     expect(await ordinary).toBe(live);
     expect(promptChatOr(live)).toBe(live);
+});
+
+describe('Continue keeps the saved reply', () => {
+    const SAVED = '<font color="#ff8800">"Stay."</font> She waits.';
+    const NEW = ' Then she turns.';
+    const quietContinue = { suppressUserMessage: true, suppressAutoContinue: true };
+    const providerReply = body => async () => ({ ok: true, json: async () => body });
+    function savedReply(options, { extra = {}, mes = SAVED } = {}) {
+        const runtime = makeRuntime(options);
+        const { context } = runtime;
+        // Only the prompt pass strips the markup, as Dialogue Colors' bundled rule does.
+        context.getRegexedString = (value, _placement, { isPrompt } = {}) => isPrompt ? value.replace(/<\/?font[^>]*>/g, '') : value;
+        context.chat[0] = { name: 'Story', mes, extra: { ...extra }, is_user: false, swipes: ['Earlier.', mes], swipe_id: 1, swipe_info: [{}, {}] };
+        context.reply = NEW;
+        context.chunks = [{ text: NEW }];
+        return runtime;
+    }
+
+    // The harness replaces the provider transport for Text Completion streams only.
+    const text = { api: 'textgenerationwebui' };
+    const ways = [['Chat Completion, whole', {}], ['whole', text], ['streamed', { ...text, stream: true }], ['buffered', { ...text, stream: true, buffer: true }]];
+
+    test.each(ways)('%s: only the new text is added', async (_name, options) => {
+        const { context, requests } = savedReply(options);
+        await context.Generate('continue', quietContinue);
+        expect(context.chat).toHaveLength(1);
+        expect(context.chat[0].mes).toBe(SAVED + NEW);
+        expect(context.chat[0].swipes).toEqual(['Earlier.', SAVED + NEW]);
+        // The provider still reads the copy the prompt-only rule cleaned.
+        expect(requests).toHaveLength(1);
+        expect(JSON.stringify(requests[0].body)).toContain('Stay.');
+        expect(JSON.stringify(requests[0].body)).not.toContain('font');
+    });
+
+    test.each(ways)('%s: saved thinking is neither cut from nor added to the words', async (_name, options) => {
+        const { context, requests } = savedReply(options, { extra: { reasoning: 'Plan the scene.' } });
+        await context.Generate('continue', quietContinue);
+        expect(JSON.stringify(requests[0].body)).toContain('<think>Plan the scene.</think>');
+        expect(context.chat[0].mes).toBe(SAVED + NEW);
+        expect(context.chat[0].extra.reasoning).toBe('Plan the scene.');
+    });
+
+    test('the continue separator is saved once, between the old and the new text', async () => {
+        const { context } = savedReply();
+        context.oai_settings.continue_postfix = '\n\n';
+        context.reply = 'Then she turns.';
+        await context.Generate('continue', quietContinue);
+        expect(context.chat[0].mes).toBe(`${SAVED}\n\nThen she turns.`);
+    });
+
+    test('an attached file reaches the prompt but not the saved reply', async () => {
+        const { context, requests } = savedReply();
+        context.appendFileContent = async () => 'FILE TEXT\n\n';
+        await context.Generate('continue', quietContinue);
+        expect(JSON.stringify(requests[0].body)).toContain('FILE TEXT');
+        expect(context.chat[0].mes).toBe(SAVED + NEW);
+    });
+
+    test('a hidden last message keeps its own words', async () => {
+        const { context } = savedReply();
+        context.chat.push({ name: 'Story', mes: 'Hidden line.', extra: {}, is_user: false, is_system: true });
+        await context.Generate('continue', quietContinue);
+        expect(context.chat.map(message => message.mes)).toEqual([SAVED, 'Hidden line.' + NEW]);
+    });
+
+    test('a refused partial reply keeps the saved words and leaves saved thinking out of them', async () => {
+        const { context } = savedReply({}, { extra: { reasoning: 'Plan the scene.' } });
+        context.generationBlockedNotice = () => '';
+        context.fetchResumable = jest.fn(providerReply({ choices: [{ message: { content: NEW }, finish_reason: 'content_filter' }] }));
+        await context.Generate('continue', quietContinue);
+        expect(context.chat[0].extra.generation_outcome.status).toBe('blocked');
+        expect(context.chat[0].mes).toBe(SAVED + NEW);
+    });
+
+    test.each([['streamed', false], ['buffered', true]])('%s: Stop keeps the saved words and the text so far', async (_name, buffer) => {
+        const { context } = savedReply({ ...text, stream: true, buffer });
+        context.chunks = [{ text: NEW }, { text: NEW + ' Never shown.', get state() { context.stopGeneration(); return {}; } }];
+        await context.Generate('continue', quietContinue);
+        expect(context.chat[0].mes).toBe(SAVED + NEW);
+        expect(context.chat[0].swipes).toEqual(['Earlier.', SAVED + NEW]);
+    });
+
+    // The real clean-up and the real regex engine. `strip` changes only the prompt's copy; the other rules change the saved chat.
+    const rule = (findRegex, replaceString, promptOnly = false) => ({ scriptName: findRegex, findRegex, replaceString, promptOnly, markdownOnly: false, disabled: false, trimStrings: [], placement: [2], substituteRegex: 0 });
+    const strip = rule('/<\\/?b>/g', '', true);
+    const colour = rule('/"[^"]*"/g', '<b>$0</b>');
+    function withRules(options, mes, reply, rules, extra) {
+        const runtime = savedReply(options, { mes, extra });
+        const { context } = runtime;
+        Object.assign(context, { regexFromString, replaceWithRegex, preserveRelationshipQuotePair, substituteParamsExtended: value => value, trimToEndSentence: value => value });
+        Object.assign(context.extension_settings, { disabledExtensions: [], regex: rules });
+        context.getPresetManager = () => ({ apiId: 'test', getSelectedPresetName: () => 'preset', readPresetExtensionField: () => [] });
+        load(context, 'scripts/extensions/regex/engine.js', ['SCRIPT_TYPES', 'SCRIPT_TYPE_UNKNOWN', 'DEFAULT_GET_REGEX_SCRIPTS_OPTIONS', 'RegexProvider', 'getRegexScripts', 'getScriptsByType', 'getCurrentPresetAPI', 'getCurrentPresetName', 'regex_placement', 'substitute_find_regex', 'sanitizeRegexMacro', 'getRegexedString', 'runRegexScript', 'filterString']);
+        load(context, 'script.js', ['cleanUpMessage']);
+        context.reply = reply;
+        context.chunks = [{ text: reply }];
+        return runtime;
+    }
+
+    const cleaned = ways.filter(([name]) => name !== 'buffered');
+    const everyWay = cases => cleaned.flatMap(([way, options]) => cases.map(item => [way, item[0], options, ...item.slice(1)]));
+
+    // These rules leave the saved reply as it is, so Continue adds to it.
+    const settled = [
+        ['a header rule that checks for its header', '**Nova**\n<b>"Hi."</b>', ' She waits.', [strip, rule('/^(?!\\*\\*Nova)/', '**Nova**\n')], '**Nova**\n<b>"Hi."</b> She waits.'],
+        ['a block remover that the new text completes', '<b>"Hi."</b> She waits. [note: the', ' door] Then she turns.', [strip, rule('/ \\[note:[^\\]]*\\]/g', '')], '<b>"Hi."</b> She waits. Then she turns.'],
+        ['asterisks removed and put back', '<b>"Hi."</b>\n*She waits.*', ' Then she sits.', [strip, rule('/\\*/g', ''), rule('/^([^"\\n]+)$/gm', '*$1*')], '<b>"Hi."</b>\n*She waits. Then she sits.*'],
+    ];
+    test.each(everyWay(settled))('%s: %s keeps the saved text', async (_way, _name, options, mes, reply, rules, expected) => {
+        const { context } = withRules(options, mes, reply, rules);
+        await context.Generate('continue', quietContinue);
+        expect(context.chat[0].mes).toBe(expected);
+        expect(context.chat[0].swipes).toEqual(['Earlier.', expected]);
+    });
+
+    // The AI is not shown a tag that never closed, so it would not close it. Staging's value, taken from a run on its script.js.
+    test.each(cleaned)('%s: a reply cut off inside a coloured quote gives what staging gives', async (_way, options) => {
+        const mes = '<font color=red>"Stay."</font> She waits. <font color=red>"Come';
+        const { context } = withRules(options, mes, ' here," she says.', [rule('/<\\/?font[^>]*>/g', '', true)]);
+        await context.Generate('continue', quietContinue);
+        expect(context.chat[0].mes).toBe('"Stay." She waits. "Come here," she says.');
+    });
+
+    // The prompt's copy starts with the thinking; a tag left open there must not cancel the reply's own. Staging's value.
+    test.each(cleaned)('%s: saved thinking that names the tag does not hide a cut-off quote', async (_way, options) => {
+        const mes = '<font color=red>"Stay."</font> She waits. <font color=red>"Come';
+        const { context, requests } = withRules(options, mes, ' here," she says.', [rule('/<\\/?font[^>]*>/g', '', true)], { reasoning: 'Speech goes in <font color=red> tags.' });
+        await context.Generate('continue', quietContinue);
+        expect(JSON.stringify(requests[0].body)).toContain('<think>Speech goes in');
+        expect(context.chat[0].mes).toBe('"Stay." She waits. "Come here," she says.');
+    });
+
+    test.each(cleaned)('%s: a line break tag that the prompt loses does not count as left open', async (_way, options) => {
+        const mes = '<font color=red>"Stay."</font><br>She waits.';
+        const { context } = withRules(options, mes, ' Then she sits.', [rule('/<\\/?font[^>]*>|<br>/g', '', true)]);
+        await context.Generate('continue', quietContinue);
+        expect(context.chat[0].mes).toBe(mes + ' Then she sits.');
+    });
+
+    // These rules would change the saved reply a second time, so the result is staging's.
+    // Every expected value here was taken from a run on staging's script.js, where these cases pass too.
+    const unsettled = [
+        ['quote colouring', '<b>"Stay."</b> She waits.', ' "Now."', [strip, colour], '<b>"Stay."</b> She waits. <b>"Now."</b>'],
+        ['a status tag removed only at the end', '<b>"Hi."</b> He waits. [STATUS]', ' Then he left.', [strip, rule('/\\s*\\[STATUS\\]$/', '')], '"Hi." He waits. [STATUS] Then he left.'],
+        ['narration in asterisks beside quote colouring', '<b>"Hi."</b>\n*She waits.*\n*She sighs.*', ' "Well then."', [strip, rule('/\\*/g', ''), rule('/^([^"\\n]+)$/gm', '*$1*'), colour], '<b>"Hi."</b>\n*She waits.*\nShe sighs. <b>"Well then."</b>'],
+    ];
+    test.each(everyWay(unsettled))('%s: %s gives what staging gives', async (_way, _name, options, mes, reply, rules, expected) => {
+        const { context } = withRules(options, mes, reply, rules);
+        await context.Generate('continue', quietContinue);
+        expect(context.chat[0].mes).toBe(expected);
+        expect(context.chat[0].swipes).toEqual(['Earlier.', expected]);
+    });
+
+    // Staging's count, taken from a run on its script.js: with nothing to choose between, the rules must not run an extra time.
+    test('a counter rule counts as on staging when the prompt copy is the saved reply', async () => {
+        const { context } = withRules({}, 'Kai waits.', ' He sits.', [rule('/Kai/g', '$0{{incvar::seen}}')]);
+        let seen = 0;
+        context.substituteParams = value => value.replace('{{incvar::seen}}', () => { seen++; return ''; });
+        await context.Generate('continue', quietContinue);
+        expect(context.chat[0].mes).toBe('Kai waits. He sits.');
+        expect(seen).toBe(2);
+    });
+
+    // Staging's value too: the prompt's copy starts with the thinking, which has to come off again.
+    test.each(cleaned)('%s: saved thinking with a rule that would change the reply again gives what staging gives', async (_way, options) => {
+        const { context, requests } = withRules(options, '<b>"Stay."</b> She waits.', ' "Now."', [strip, colour], { reasoning: 'Plan the scene.' });
+        await context.Generate('continue', quietContinue);
+        expect(JSON.stringify(requests[0].body)).toContain('<think>Plan the scene.</think>');
+        expect(context.chat[0].mes).toBe('<b>"Stay."</b> She waits. <b>"Now."</b>');
+        expect(context.chat[0].extra.reasoning).toBe('Plan the scene.');
+    });
 });
