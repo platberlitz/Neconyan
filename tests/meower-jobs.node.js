@@ -20,6 +20,8 @@ const { write: writeCard } = await import('../src/character-card-parser.js');
 const { initialiseRoleplayAccount, resetRoleplayAccount, settleRoleplayAccountReset, roleplayStoreDirectory } = await import('../src/roleplay-store.js');
 const { meowerMacros, checkMeowerReceipts, receiptKey, RECEIPT_LIMIT } = await import('../src/generation/meower-plan.js');
 const { createMacroEnvironment } = await import('../src/macros/index.js');
+const { prepareActiveRegex } = await import('../src/generation/active-regex.js');
+const { resolveGenerationProfile } = await import('../src/generation/profiles.js');
 after(() => cancelAutoSaves());
 const roots = [];
 after(() => roots.forEach(root => fs.rmSync(root, { recursive: true, force: true })));
@@ -453,6 +455,22 @@ test('account ownership and connection errors are checked before admission', asy
     await assert.rejects(acceptMeowerJob(f.request, { ...f.body, submissionKey: 'new' }), /selected connection profile is unavailable/);
     await assert.rejects(acceptMeowerJob(f.request, { ...f.body, topic: 'another' }), /submission key/);
     assert.equal((await acceptMeowerJob(f.request, f.body)).job.id, f.context.job.id);
+});
+
+test('a character allowed its own regex rules does not stop a request on the active connection', async () => {
+    const f = await fixture();
+    const filename = path.join(f.directories.root, 'settings.json');
+    const settings = JSON.parse(fs.readFileSync(filename, 'utf8'));
+    Object.assign(settings.extension_settings, { character_allowed_regex: ['other.png'],
+        regex: [{ scriptName: 'Global', findRegex: '/Moon/g', replaceString: 'Lunar', trimStrings: [], placement: [2], disabled: false }] });
+    Object.assign(settings, { _settingsRevision: 3, main_api: 'openai', active_generation: { api: 'openai', source: 'custom', model: 'fixture' },
+        oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:6000/v1', custom_model: 'fixture' } });
+    fs.writeFileSync(filename, JSON.stringify(settings));
+    await mutateMeowerStore(f.directories, f.owner, store => { store.settings.profileId = ''; });
+    const accepted = await acceptMeowerJob(f.request, { ...f.body, submissionKey: 'active', acknowledgement: { settingsRevision: 3 } });
+    const plan = readArtifact(f.directories, accepted.job.id, 'plan');
+    const rules = prepareActiveRegex(resolveGenerationProfile(f.directories, plan.binding), createMacroEnvironment(meowerMacros(plan)));
+    assert.deepEqual(rules.map(rule => rule.scriptName), ['Global']);
 });
 
 test('the accepted macro context contains character and persona descriptions', async () => {
