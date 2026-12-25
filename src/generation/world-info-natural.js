@@ -4,11 +4,15 @@ import { CHAT_COMPLETION_SOURCES } from '../constants.js';
 import { readJsonShared } from '../mewmory/store.js';
 import { resolveModelProfile } from '../mewmory/connection-profiles.js';
 import { resolveDecisionUrl, validateDecisionModel, validateEndpoint } from '../mewmory/models.js';
+import { captureGenerationBinding } from './profiles.js';
 import { readSecret, replaceSecret, SECRET_KEYS } from '../endpoints/secrets.js';
 import { requestDecisionBatches } from '../decision-batches.js';
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { defaultDecisionThreshold, effectiveDecisionMode, JEV_DECISION_PRESETS } from '../../public/scripts/mewmory/jev-presets.js';
 import { normalizeNaturalSettings } from '../../public/scripts/world-info-natural.js';
+import { CUSTOM_API_FORMATS, normalizeCustomApiFormat } from '../../public/scripts/custom-api-format.js';
+import { textgen_types } from '../../public/scripts/text-provider-parameters.js';
+import { TEXT_PROVIDER_URLS } from '../../public/scripts/text-preset-request.js';
 import { buildNaturalChooserMessages, buildNaturalDecisionPayload, NATURAL_CHOOSER_LIMITS, NATURAL_CHOOSER_VERSION,
     parseNaturalChooserReply, parseNaturalDecisionReply } from '../../public/scripts/world-info-natural-chooser.js';
 import { uiText } from '../../public/scripts/ui-text.js';
@@ -18,9 +22,15 @@ export const NATURAL_CHOICE_ARTIFACT = 'roleplay-natural-choice';
 
 const PROFILE_ALIASES = { oai: 'openai', google: 'makersuite' };
 const CHAT_SOURCES = new Set(Object.values(CHAT_COMPLETION_SOURCES));
-// Main connections the server can call with nothing more than a source, a model and an address.
-const SIMPLE_MAIN_SOURCES = new Set(['openai', 'openrouter', 'custom', 'claude', 'makersuite', 'mistralai', 'deepseek', 'xai',
-    'groq', 'nanogpt', 'cohere', 'perplexity', 'moonshot', 'fireworks', 'electronhub', 'aimlapi', 'pollinations', 'cometapi', 'chutes']);
+const TEXT_SOURCES = new Set(Object.values(textgen_types));
+const TEXT_PROFILE_ALIASES = { 'openrouter-text': 'openrouter', kcpp: 'koboldcpp' };
+const CHAT_URL_FIELDS = { custom: 'custom_url', vertexai: 'vertexai_region', zai: 'zai_endpoint',
+    siliconflow: 'siliconflow_endpoint', minimax: 'minimax_endpoint', linkapi: 'linkapi_endpoint' };
+const CHAT_REQUIRED_FIELDS = {
+    azure_openai: ['azure_base_url', 'azure_deployment_name', 'azure_api_version'],
+    workers_ai: ['workers_ai_account_id'],
+    vertexai: ['vertexai_auth_mode', 'vertexai_express_project_id'],
+};
 const DECISION_KEYS = [
     [/(^|\.)openrouter\.ai$/i, SECRET_KEYS.OPENROUTER],
     [/(^|\.)nano-gpt\.com$/i, SECRET_KEYS.NANOGPT],
@@ -77,10 +87,58 @@ export function updateNaturalDecisionKey(directories, presetId, key) {
     return { host: hostname, needed: true, source };
 }
 
+function isTextProfile(profile) {
+    return profile.mode === 'tc' || profile.api === 'openrouter-text'
+        || (profile.api !== 'openrouter' && TEXT_SOURCES.has(profile.api)) || profile.api === 'kcpp';
+}
+
+function textNaturalModel({ source, model, apiServer, secretId = '' }) {
+    const server = String(apiServer ?? '').trim();
+    if (!server) throw unavailable(uiText('Save a server URL in this connection profile.'));
+    return { protocol: 'text', model: String(model ?? ''), secretId: String(secretId ?? ''),
+        payload: { api_type: source, api_server: server, model: String(model ?? ''), stream: false,
+            ...(secretId ? { secret_id: String(secretId) } : {}) } };
+}
+
+function mainSecretKey(source, payload) {
+    if (source === 'openai_responses') return SECRET_KEYS.OPENAI;
+    if (source === 'vertexai' && payload.vertexai_auth_mode === 'full') return SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT;
+    return SECRET_KEYS[source.toUpperCase()];
+}
+
+function mainChatModel(directories, saved, active, source, model) {
+    const payload = { chat_completion_source: source, model, stream: false };
+    const secretId = source === 'custom' ? String(saved.selected_custom_endpoint_preset?.secretId || '') : '';
+    if (secretId) payload.secret_id = secretId;
+    const urlField = CHAT_URL_FIELDS[source];
+    const url = String(active[urlField] ?? '').trim();
+    if (urlField && url) payload[urlField] = url;
+    const apiFormat = normalizeCustomApiFormat(active.custom_api_format);
+    if (source === 'custom' && apiFormat !== CUSTOM_API_FORMATS.CHAT) payload.custom_api_format = apiFormat;
+    if (source === 'custom') {
+        for (const field of ['custom_include_headers', 'custom_include_body']) {
+            if (typeof active[field] === 'string' && active[field]) payload[field] = active[field];
+        }
+    }
+    for (const field of CHAT_REQUIRED_FIELDS[source] ?? []) {
+        const value = String(active[field] ?? '').trim();
+        if (value) payload[field] = value;
+    }
+    if (active.reverse_proxy) Object.assign(payload, { reverse_proxy: active.reverse_proxy, proxy_password: active.proxy_password || '' });
+    const endpoint = active.reverse_proxy || url;
+    if (effectiveDecisionMode({ model, endpoint }) === 'decision') {
+        const key = active.reverse_proxy ? active.proxy_password : readSecret(directories, mainSecretKey(source, payload), secretId || null);
+        return decisionModel({ url: resolveDecisionUrl(endpoint, { api: source }), model, key, threshold: defaultDecisionThreshold(model) });
+    }
+    return { protocol: 'chat', model, payload,
+        anonymousCustom: source === 'custom' && !secretId && !readSecret(directories, SECRET_KEYS.CUSTOM) };
+}
+
 /**
- * Which model 'Let AI choose' calls for these settings. A connection the server cannot call on
- * its own (a Text Completion profile or main connection) returns `useExistingConnection`, so the
- * browser sends the request through its own connection instead.
+ * Which model 'Let AI choose' calls for these settings, including Text Completion profiles,
+ * the saved main connection and newer Chat Completion sources on server replies. Connections
+ * the server cannot call itself return `useExistingConnection`, so the browser sends the
+ * request through its own connection instead.
  * @param {object} directories
  * @param {unknown} value Natural activation settings.
  */
@@ -97,6 +155,12 @@ export function resolveNaturalModel(directories, value) {
         if (!settings.profileId) throw unavailable(uiText('Choose a connection profile for \'Let AI choose\' in Natural activation.'));
         const profile = saved.extension_settings?.connectionManager?.profiles?.find(item => item?.id === settings.profileId);
         if (!profile) throw unavailable(uiText('The connection profile chosen for \'Let AI choose\' no longer exists. Choose another one in Natural activation.'));
+        if (isTextProfile(profile)) {
+            const source = TEXT_PROFILE_ALIASES[profile.api] || profile.api;
+            if (!TEXT_SOURCES.has(source)) return { useExistingConnection: true };
+            return textNaturalModel({ source, model: profile.model,
+                apiServer: profile['api-url'] || TEXT_PROVIDER_URLS[source] || '', secretId: profile['secret-id'] || '' });
+        }
         if (!CHAT_SOURCES.has(PROFILE_ALIASES[profile.api] || profile.api)) return { useExistingConnection: true };
         let connection;
         try {
@@ -113,23 +177,33 @@ export function resolveNaturalModel(directories, value) {
         return { protocol: 'chat', model: connection.model, payload: { ...connection.payload },
             anonymousCustom: connection.api === 'custom' && !connection.secretId };
     }
+    if (saved.main_api === 'textgenerationwebui') {
+        const active = saved.textgenerationwebui_settings ?? {};
+        const source = active.type;
+        if (!TEXT_SOURCES.has(source) || saved.active_generation?.source !== source
+            || saved.active_generation?.api && saved.active_generation.api !== 'textgenerationwebui') return { useExistingConnection: true };
+        const model = String(saved.active_generation?.model ?? '').trim();
+        return textNaturalModel({ source, model, apiServer: active.api_server || TEXT_PROVIDER_URLS[source] || '', secretId: '' });
+    }
+    if (['kobold', 'novel', 'koboldhorde'].includes(saved.main_api)) {
+        if (saved.active_generation?.api && saved.active_generation.api !== saved.main_api) return { useExistingConnection: true };
+        try {
+            const binding = captureGenerationBinding(directories, { kind: 'active' },
+                { settingsRevision: Number.isSafeInteger(saved._settingsRevision) ? saved._settingsRevision : 0 });
+            return { protocol: 'legacy', backend: saved.main_api === 'koboldhorde' ? 'horde' : saved.main_api,
+                model: String(saved.active_generation?.model ?? '').trim(), binding };
+        } catch {
+            return { useExistingConnection: true };
+        }
+    }
     if (saved.main_api !== 'openai') return { useExistingConnection: true };
     const active = saved.oai_settings ?? {};
     const source = active.chat_completion_source;
     const model = String(saved.active_generation?.model ?? '').trim();
-    if (!SIMPLE_MAIN_SOURCES.has(source) || saved.active_generation?.source !== source) return { useExistingConnection: true };
+    if (!CHAT_SOURCES.has(source) || saved.active_generation?.source !== source
+        || saved.active_generation?.api && saved.active_generation.api !== 'openai') return { useExistingConnection: true };
     if (!model) throw unavailable(uiText('Save a model for the main connection before \'Let AI choose\' uses it.'));
-    const endpoint = active.reverse_proxy || (source === 'custom' ? active.custom_url : '');
-    const secretId = source === 'custom' ? saved.selected_custom_endpoint_preset?.secretId || '' : '';
-    if (effectiveDecisionMode({ model, endpoint }) === 'decision') {
-        const key = active.reverse_proxy ? active.proxy_password : readSecret(directories, SECRET_KEYS[source.toUpperCase()], secretId || null);
-        return decisionModel({ url: resolveDecisionUrl(endpoint, { api: source }), model, key, threshold: defaultDecisionThreshold(model) });
-    }
-    const payload = { chat_completion_source: source, model, stream: false,
-        ...(secretId ? { secret_id: secretId } : {}),
-        ...(source === 'custom' ? { custom_url: active.custom_url } : {}),
-        ...(active.reverse_proxy ? { reverse_proxy: active.reverse_proxy, proxy_password: active.proxy_password || '' } : {}) };
-    return { protocol: 'chat', model, payload, anonymousCustom: source === 'custom' && !secretId };
+    return mainChatModel(directories, saved, active, source, model);
 }
 
 function failure(reason, message = '') {
@@ -141,10 +215,10 @@ function failure(reason, message = '') {
  * @param {object} directories
  * @param {ReturnType<typeof resolveNaturalModel>} model
  * @param {ReturnType<typeof import('../../public/scripts/world-info-natural-chooser.js').buildNaturalChooserRequest>} request
- * @param {{ signal?: AbortSignal, timeoutMs?: number, fetchImpl?: typeof fetch, runBackend?: Function }} [options]
+ * @param {{ signal?: AbortSignal, timeoutMs?: number, fetchImpl?: typeof fetch, runBackend?: Function, owner?: string, jobContext?: object }} [options]
  */
 export async function requestNaturalChoice(directories, model, request, { signal, timeoutMs = NATURAL_CHOOSER_LIMITS.timeoutMs,
-    fetchImpl = fetch, runBackend } = {}) {
+    fetchImpl = fetch, runBackend, owner, jobContext } = {}) {
     const timeout = AbortSignal.timeout(timeoutMs);
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const stopped = () => signal?.aborted ? failure('cancelled') : timeout.aborted ? failure('timeout') : null;
@@ -163,8 +237,28 @@ export async function requestNaturalChoice(directories, model, request, { signal
             const parsed = parseNaturalDecisionReply(data, request, model.threshold);
             return parsed.ok ? parsed : failure('invalid_reply', parsed.reason);
         }
+        if (model.protocol === 'legacy') {
+            const { runLegacyProfile } = await import('./legacy-request.js');
+            const result = await runLegacyProfile({
+                context: { owner: owner || path.basename(directories.root), directories },
+                binding: model.binding,
+                messages: buildNaturalChooserMessages(request).map(message => ({ role: 'system', content: message.content })),
+                maxTokens: NATURAL_CHOOSER_LIMITS.outputTokens, signal: combined, fetch: fetchImpl, jobContext,
+            });
+            const parsed = parseNaturalChooserReply(String(result?.text ?? ''), request);
+            return parsed.ok ? parsed : failure('invalid_reply', parsed.reason);
+        }
         const run = runBackend ?? (await import('../endpoints/conversation-generation.js')).runBackendGeneration;
         const { extractGeneratedText } = await import('../endpoints/conversation-generation.js');
+        if (model.protocol === 'text') {
+            const prompt = buildNaturalChooserMessages(request).map(message => message.content).join('\n\n');
+            const result = await run({ user: { directories }, headers: {} }, 'text', {
+                ...model.payload, prompt, max_tokens: NATURAL_CHOOSER_LIMITS.outputTokens,
+                max_new_tokens: NATURAL_CHOOSER_LIMITS.outputTokens, stream: false,
+            }, { signal: combined, anonymousCustom: false });
+            const parsed = parseNaturalChooserReply(extractGeneratedText(result), request);
+            return parsed.ok ? parsed : failure('invalid_reply', parsed.reason);
+        }
         const result = await run({ user: { directories }, headers: {} }, 'chat', {
             ...model.payload, messages: buildNaturalChooserMessages(request), max_tokens: NATURAL_CHOOSER_LIMITS.outputTokens, stream: false,
         }, { signal: combined, anonymousCustom: model.anonymousCustom === true });
@@ -234,7 +328,7 @@ export async function chooseNaturalLoreForJob(context, settings, request, { reso
         return failure('unavailable');
     }
     record({ status: 'pending', model: { protocol: model.protocol, model: model.model } });
-    const outcome = await choose(directories, model, request, { signal: context.signal });
+    const outcome = await choose(directories, model, request, { signal: context.signal, owner: context.owner, jobContext: context });
     record(outcome.ok ? { status: 'chosen', keys: outcome.keys } : { status: 'failed', reason: outcome.reason });
     return outcome;
 }
