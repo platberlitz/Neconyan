@@ -813,7 +813,47 @@ function sanitisePolish(ctx, raw, kind) {
     return Object.keys(parts).length ? { parts, done } : null;
 }
 
-const TOP_KEYS = ['schema', 'kind', 'id', 'revision', 'saveId', 'createdAt', 'updatedAt', 'title', 'origin', 'sealed', 'seed', 'brief', 'interview', 'parts', 'proposals', 'setup', 'compiled', 'plays', 'polish'];
+function sanitiseRevisionRun(ctx, raw, kind) {
+    if (raw === null || raw === undefined) return null;
+    if (kind !== 'kamige' || !isObject(raw)) {
+        ctx.advisories.push('revisionRun:dropped');
+        return null;
+    }
+    known(ctx, raw, ['part', 'instruction', 'chip', 'proposalId', 'before', 'basis', 'sceneBasis', 'done', 'coverage', 'questions'], 'revisionRun');
+    const part = oneOf(raw.part, partIdsOf(kind), null);
+    const proposalId = smallId(raw.proposalId);
+    const before = hash(raw.before);
+    if (!part || !proposalId || !before) {
+        ctx.advisories.push('revisionRun:dropped');
+        return null;
+    }
+    const sceneBasis = isObject(raw.sceneBasis)
+        ? Object.fromEntries(Object.entries(raw.sceneBasis).flatMap(([sceneId, sceneHash]) => (smallId(sceneId) && hash(sceneHash) ? [[sceneId, sceneHash]] : [])))
+        : null;
+    const questions = list(ctx, raw.questions, 40, 'revisionRun.questions').flatMap((item, i) => {
+        if (!isObject(item)) return [];
+        const plain = line(ctx, item.plain, CAPS.question, `revisionRun.questions.${i}.plain`);
+        if (!plain) return [];
+        const suggestions = list(ctx, item.suggestions, 4, `revisionRun.questions.${i}.suggestions`)
+            .map((word, j) => line(ctx, word, CAPS.suggestion, `revisionRun.questions.${i}.suggestions.${j}`))
+            .filter(Boolean);
+        return [{ plain, suggestions }];
+    });
+    return {
+        part,
+        instruction: text(ctx, raw.instruction, 2000, 'revisionRun.instruction'),
+        chip: raw.chip ? line(ctx, raw.chip, 80, 'revisionRun.chip') : null,
+        proposalId,
+        before,
+        basis: hash(raw.basis),
+        ...(sceneBasis && Object.keys(sceneBasis).length ? { sceneBasis } : {}),
+        done: [...new Set(list(ctx, raw.done, 400, 'revisionRun.done').map((item, i) => line(ctx, item, 160, `revisionRun.done.${i}`)).filter(Boolean))],
+        coverage: list(ctx, raw.coverage, 200, 'revisionRun.coverage').map((item, i) => line(ctx, item, CAPS.coverage, `revisionRun.coverage.${i}`)).filter(Boolean),
+        ...(questions.length ? { questions } : {}),
+    };
+}
+
+const TOP_KEYS = ['schema', 'kind', 'id', 'revision', 'saveId', 'createdAt', 'updatedAt', 'title', 'origin', 'sealed', 'seed', 'brief', 'interview', 'parts', 'proposals', 'setup', 'compiled', 'plays', 'polish', 'revisionRun'];
 
 /**
  * Cleans a build record into the bk.build/2 shape: known fields only, text
@@ -831,6 +871,7 @@ export function sanitiseBuild(raw) {
     // A build that does not say what it makes is never guessed to be a campaign.
     if (!BUILD_KINDS.includes(raw.kind)) ctx.errors.push('kind');
     const polish = sanitisePolish(ctx, raw.polish, raw.kind);
+    const revisionRun = sanitiseRevisionRun(ctx, raw.revisionRun, raw.kind);
     const build = {
         schema: BUILD_SCHEMA,
         kind: oneOf(raw.kind, BUILD_KINDS, null),
@@ -851,6 +892,7 @@ export function sanitiseBuild(raw) {
         compiled: sanitiseCompiled(ctx, raw.compiled),
         plays: sanitisePlays(ctx, raw.plays),
         ...(polish ? { polish } : {}),
+        ...(revisionRun ? { revisionRun } : {}),
     };
     return { build, advisories: [...new Set(ctx.advisories)], errors: [...new Set(ctx.errors)] };
 }
@@ -1080,12 +1122,14 @@ export function acceptProposal(build, proposalId, { at = null, confirmStale = fa
     const value = mergeProposalAfter(proposal.part, build.parts[proposal.part].value, proposal.after, proposal.only);
     const next = setPart(build, proposal.part, value, { by: proposal.by ?? { kind: 'model', label: '' }, at, basis, status: 'drafted' });
     next.proposals = next.proposals.filter(item => item.id !== proposalId);
+    if (next.revisionRun?.proposalId === proposalId) delete next.revisionRun;
     return next;
 }
 
 export function discardProposal(build, proposalId) {
     const next = clone(build);
     next.proposals = next.proposals.filter(item => item.id !== proposalId);
+    if (next.revisionRun?.proposalId === proposalId) delete next.revisionRun;
     return next;
 }
 

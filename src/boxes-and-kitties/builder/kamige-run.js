@@ -709,40 +709,101 @@ async function polishKamige(run, wrote, askedParts = null) {
     progress.running = [];
 }
 
-/** The steps of a revision, as many side by side as a draft runs. None when the part holds no word yet. */
-function revisionSteps(build, part) {
+/** Step-level keys for a revision, matching polish keys so partial script replies retire only valid scenes. */
+function revisionKeysFor(part, step, missing = []) {
+    if (part === 'script' && Array.isArray(step)) {
+        const dropped = new Set(missing ?? []);
+        return step.filter(sceneId => !dropped.has(sceneId)).map(sceneId => `script:${sceneId}`);
+    }
+    return [`${part}:${labelOf(step)}`];
+}
+
+function sameRevisionRun(saved, part, instruction, chip, build) {
+    if (!saved || saved.part !== part) return false;
+    if ((saved.instruction ?? '') !== (instruction ?? '')) return false;
+    if ((saved.chip ?? null) !== (chip ?? null)) return false;
+    return saved.before === valueHash(build.parts[part].value);
+}
+
+/** Remaining steps of a revision, skipping any already finished in a matching checkpoint. */
+function revisionSteps(build, part, { instruction = '', chip = null } = {}) {
     if (wordless(part, build)) return [];
-    const steps = kamigeSteps(part, build, true);
+    const saved = sameRevisionRun(build.revisionRun, part, instruction, chip, build) ? build.revisionRun : null;
+    const done = new Set(saved?.done ?? []);
+    const steps = kamigeSteps(part, build, true).flatMap(step => {
+        if (part === 'script' && Array.isArray(step)) {
+            const left = step.filter(sceneId => !done.has(`script:${sceneId}`));
+            return left.length ? [left] : [];
+        }
+        return done.has(`${part}:${labelOf(step)}`) ? [] : [step];
+    });
     return Array.from({ length: Math.ceil(steps.length / SIDE_BY_SIDE) }, (_, at) => steps.slice(at * SIDE_BY_SIDE, (at + 1) * SIDE_BY_SIDE));
 }
 
-export const planKamigeRevision = (build, part) => revisionSteps(build, part).map(group => group.map(() => 'build-revise'));
+export const planKamigeRevision = (build, part, options = {}) => revisionSteps(build, part, options).map(group => group.map(() => 'build-revise'));
+
+function mergeQuestions(existing, added) {
+    const out = [...(existing ?? [])];
+    const seen = new Set(out.map(item => item.plain));
+    for (const item of added ?? []) {
+        if (!item?.plain || seen.has(item.plain)) continue;
+        seen.add(item.plain);
+        out.push(item);
+    }
+    return out;
+}
 
 /**
  * 'Ask for a change', 'Write again' and 'Update this part' for a kamige. Every
- * step's words land in one suggestion, checkpointed after each step so a stop
- * or restart keeps finished edits; the part itself is never written.
+ * step's words, character checks and progress checkpoint immediately so a stop
+ * or restart resumes without repeating finished steps or duplicating suggestions.
  */
 export async function reviseKamige(run) {
-    const { root, id, job, build, part, report, progress, raised, runStep, partCtx, checkpoint, failureOf, stopIfAbandoned, touch, now, concurrency } = run;
-    const groups = revisionSteps(build, part);
+    const { root, id, job, build, part, store, report, progress, raised, runStep, partCtx, checkpoint, withInterview, failureOf, stopIfAbandoned, touch, now, concurrency } = run;
+    const instruction = job.instruction ?? '';
+    const chip = job.chip ?? null;
+    const resuming = sameRevisionRun(build.revisionRun, part, instruction, chip, build) ? build.revisionRun : null;
+    const allSteps = kamigeSteps(part, build, true);
+    const allKeys = allSteps.flatMap(step => revisionKeysFor(part, step));
+    const groups = revisionSteps(build, part, { instruction, chip });
     const skeleton = buildSkeleton(build);
     const { value } = build.parts[part];
-    const before = valueHash(value);
-    const beforeBasis = basisFor(build, part);
-    const beforeSceneBasis = part === 'script'
-        ? Object.fromEntries(groups.flat().flat().map(sceneId => [sceneId, sceneBasisFor(build, sceneId)]))
-        : null;
-    const proposalId = `${part}-${job.id}`.toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 40);
-    const coverage = [];
-    let after = value;
-    let by = { kind: 'model', label: '' };
-    let outcome = 'failed';
-    let lastProposal = null;
+    const before = resuming?.before ?? valueHash(value);
+    const beforeBasis = resuming?.basis ?? basisFor(build, part);
+    const beforeSceneBasis = resuming?.sceneBasis ?? (part === 'script'
+        ? Object.fromEntries(allSteps.filter(Array.isArray).flat().map(sceneId => [sceneId, sceneBasisFor(build, sceneId)]))
+        : null);
+    const proposalId = resuming?.proposalId ?? `${part}-${job.id}`.toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 40);
+    const existingProposal = build.proposals.find(item => item.id === proposalId) ?? null;
+    const coverage = [...(resuming?.coverage ?? [])];
+    const doneKeys = new Set(resuming?.done ?? []);
+    let savedQuestions = [...(resuming?.questions ?? [])];
+    let after = existingProposal ? existingProposal.after : value;
+    let onlyDelta = part === 'script' ? existingScriptDelta(existingProposal) : null;
+    let by = existingProposal?.by ?? { kind: 'model', label: '' };
+    let outcome = existingProposal ? 'suggested' : 'failed';
+    let lastProposal = existingProposal;
+    let lockedMidRun = false;
     const enqueue = serializeQueue();
     progress.total = groups.flat().length;
+    const buildRunRecord = () => ({
+        part,
+        instruction,
+        chip,
+        proposalId,
+        before,
+        basis: beforeBasis,
+        ...(beforeSceneBasis && Object.keys(beforeSceneBasis).length ? { sceneBasis: beforeSceneBasis } : {}),
+        done: [...doneKeys],
+        coverage: [...new Set(coverage)],
+        ...(savedQuestions.length ? { questions: savedQuestions } : {}),
+    });
     for (const group of groups) {
         stopIfAbandoned();
+        if (store.requireBuild(root, id).build.parts[part].locked) {
+            lockedMidRun = true;
+            break;
+        }
         const tasks = group.map(step => ({
             key: `${part}:${labelOf(step)}`,
             stepNamespace: `bk-build:${id}:${job.id}:${part}:${labelOf(step)}`,
@@ -751,7 +812,7 @@ export async function reviseKamige(run) {
                 const scenes = Array.isArray(step) ? { scenes: step } : {};
                 try {
                     const out = await runStep('build-revise', part, kamigeReviseModule(part, step), (data, limits) => ({
-                        ...partCtx(build, skeleton, data, limits), part, again: true, instruction: job.instruction ?? '', chip: job.chip ?? null,
+                        ...partCtx(build, skeleton, data, limits), part, again: true, instruction, chip,
                     }), stepCtx.signal, { label: labelOf(step) });
                     await enqueue(async () => {
                         if (job.abandoned || job.signal?.aborted) return;
@@ -760,43 +821,74 @@ export async function reviseKamige(run) {
                         if (model.source === 'fallback' || !model.value) {
                             report.failed.push({ part, ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail, think: out.think }), ...scenes });
                         } else {
+                            const partialMissing = part === 'script' ? (model.missing ?? []) : [];
+                            const finishedKeys = revisionKeysFor(part, step, partialMissing);
                             const was = valueHash(after);
                             after = mergeKamigeStep(part, after, model.value.value);
+                            if (part === 'script') {
+                                const share = scriptDeltaOf(model.value.value);
+                                onlyDelta = {
+                                    scenes: { ...(onlyDelta?.scenes ?? {}), ...share.scenes },
+                                    earlyEndings: { ...(onlyDelta?.earlyEndings ?? {}), ...share.earlyEndings },
+                                    hearts: { ...(onlyDelta?.hearts ?? {}), ...share.hearts },
+                                };
+                            }
                             if (valueHash(after) !== was) coverage.push(model.value.coverage);
-                            raised.questions.push(...model.value.questions);
-                            raised.characterChecks.push(...model.value.characterChecks);
+                            savedQuestions = mergeQuestions(savedQuestions, model.value.questions);
                             by = { kind: 'model', label: String(model.route?.label ?? '').slice(0, 120) };
                             if (model.route?.usedFallback && !report.notes.includes(`fallback:${part}`)) report.notes.push(`fallback:${part}`);
-                            if (valueHash(after) !== before) {
-                                try {
-                                    const saved = await checkpoint(root, id, current => {
-                                        const others = current.proposals.filter(item => item.id !== proposalId);
+                            const hasDiff = valueHash(after) !== before;
+                            const checks = model.value.characterChecks ?? [];
+                            try {
+                                const saved = await checkpoint(root, id, current => {
+                                    let next = checks.length && withInterview
+                                        ? withInterview(current, { step: 'revise', questions: [], characterChecks: checks }).build
+                                        : current;
+                                    if (next.parts[part].locked) lockedMidRun = true;
+                                    let proposalStored = !hasDiff;
+                                    if (hasDiff) {
+                                        const others = next.proposals.filter(item => item.id !== proposalId);
                                         if (others.length >= BUILD_COUNTS.proposals) {
                                             outcome = 'too_many_suggestions';
-                                            return null;
+                                        } else {
+                                            outcome = 'suggested';
+                                            proposalStored = true;
+                                            const upstreamChanged = basisFor(next, part) !== beforeBasis
+                                                || Boolean(beforeSceneBasis && Object.entries(beforeSceneBasis).some(([sceneId, sceneHash]) => sceneBasisFor(next, sceneId) !== sceneHash));
+                                            const partChanged = valueHash(next.parts[part].value) !== before;
+                                            let proposedAfter = after;
+                                            let only;
+                                            if (part === 'script') {
+                                                const merged = mergeScriptProposal(next.parts[part].value, next.proposals.find(item => item.id === proposalId), onlyDelta);
+                                                proposedAfter = merged.after;
+                                                only = merged.only;
+                                            }
+                                            next = makeProposal({ ...next, proposals: others }, {
+                                                id: proposalId, part, after: proposedAfter,
+                                                ...(only ? { only } : {}),
+                                                coverage: [...new Set(coverage)].join(' ').slice(0, 600),
+                                                questions: savedQuestions.map(question => question.plain).slice(0, 8),
+                                                by, at: now(), jobId: job.id, late: true,
+                                                before: next.parts[part].locked || upstreamChanged || partChanged ? STALE_BEFORE : before,
+                                            });
                                         }
-                                        outcome = 'suggested';
-                                        const upstreamChanged = basisFor(current, part) !== beforeBasis
-                                            || Boolean(beforeSceneBasis && Object.entries(beforeSceneBasis).some(([sceneId, sceneHash]) => sceneBasisFor(current, sceneId) !== sceneHash));
-                                        return makeProposal({ ...current, proposals: others }, {
-                                            id: proposalId, part, after, coverage: [...new Set(coverage)].join(' ').slice(0, 600),
-                                            questions: raised.questions.map(question => question.plain).slice(0, 8),
-                                            by, at: now(), jobId: job.id, late: true,
-                                            before: current.parts[part].locked || upstreamChanged ? STALE_BEFORE : before,
-                                        });
-                                    }, now());
-                                    if (saved) {
-                                        report.revision = saved.revision;
-                                        lastProposal = saved.proposals.find(item => item.id === proposalId) ?? lastProposal;
                                     }
-                                } catch (error) {
-                                    if (error?.status === 404) throw error;
-                                    outcome = 'failed';
-                                    report.failed.push({ part, reason: 'checks_failed', ...scenes, detail: String(error?.message ?? '').slice(0, 300) });
+                                    if (proposalStored) {
+                                        for (const key of finishedKeys) doneKeys.add(key);
+                                    }
+                                    return { ...next, revisionRun: buildRunRecord() };
+                                }, now());
+                                if (saved) {
+                                    report.revision = saved.revision;
+                                    lastProposal = saved.proposals.find(item => item.id === proposalId) ?? lastProposal;
                                 }
+                            } catch (error) {
+                                if (error?.status === 404) throw error;
+                                outcome = 'failed';
+                                report.failed.push({ part, reason: 'checks_failed', ...scenes, detail: String(error?.message ?? '').slice(0, 300) });
                             }
-                            if (part === 'script' && model.missing?.length) {
-                                report.failed.push({ part, ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail, think: out.think }), scenes: model.missing });
+                            if (partialMissing.length) {
+                                report.failed.push({ part, ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail, think: out.think }), scenes: partialMissing });
                             }
                         }
                         touch();
@@ -817,11 +909,27 @@ export async function reviseKamige(run) {
             report.failed.push({ part, reason: item.timedOut ? 'timeout' : 'model_error', ...scenes, ...(item.error?.message ? { detail: String(item.error.message).slice(0, 300) } : {}) });
             touch();
         }
+        if (lockedMidRun) break;
     }
     progress.running = [];
+    const allFinished = allKeys.every(key => doneKeys.has(key)) && !report.failed.length && outcome !== 'too_many_suggestions';
+    if (allFinished || lockedMidRun) {
+        await checkpoint(root, id, current => {
+            if (current.revisionRun?.proposalId !== proposalId) return null;
+            const next = { ...current };
+            delete next.revisionRun;
+            return next;
+        }, now());
+    }
+    if (allFinished && savedQuestions.length) {
+        raised.questions.push(...savedQuestions);
+    }
     if (outcome === 'suggested') {
         report.proposal = { id: proposalId, part, coverage: lastProposal?.coverage ?? '', stale: lastProposal?.stale === true };
         report.suggested.push(part);
+    } else if (lockedMidRun) {
+        report.skipped.push({ part, reason: 'locked' });
+        outcome = 'locked';
     } else if (outcome === 'too_many_suggestions') {
         report.skipped.push({ part, reason: outcome });
     } else if (!report.failed.length) {

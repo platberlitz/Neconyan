@@ -12,6 +12,7 @@ import { GM_AVATAR_ID } from '../src/boxes-and-kitties/rules/gm-avatar.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { requireBuild, updateBuild } from '../src/boxes-and-kitties/store/builds.js';
+import { createCastSelection } from '../src/boxes-and-kitties/store/cast.js';
 import { selectJobs } from '../src/jobs/store.js';
 import { PART_VALUES, call, moduleOf, readBuild, run, settled, startServer, ticket } from './boxes-and-kitties-build-run-fixture.js';
 
@@ -768,6 +769,161 @@ describe('A kamige run that is disturbed', () => {
         const proposals = (await readBuild(server, id)).proposals.filter(item => item.part === 'script');
         assert.equal(proposals.length, 1, 'finished parallel revision step is kept as a suggestion after Stop');
         assert.ok(first.every(sceneId => proposals[0].after.scenes[sceneId]?.lines?.[0]?.text.includes('sharper')), 'the revised scenes are retained');
+    });
+
+    it('resumes an interrupted revision without repeating completed steps, duplicating suggestions, or losing character checks', async t => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'ahead' });
+        const selection = createCastSelection(server.root, { items: [{ key: 'mira.png', name: 'Mira', role: 'starter' }] });
+        const beforeSeed = await readBuild(server, id);
+        const seeded = await call(server, 'PUT', `/builds/${id}`, {
+            revision: beforeSeed.revision,
+            setup: {
+                ...beforeSeed.setup,
+                castSelection: { id: selection.id, revision: selection.revision, manifestHash: selection.manifestHash },
+            },
+        });
+        assert.equal(seeded.status, 200, JSON.stringify(seeded.data));
+        assert.equal((await write(server, id)).status, 'completed');
+
+        const answered = Promise.withResolvers();
+        let firstStepLabel = null;
+        let firstIds = null;
+        let firstRun = true;
+        const retryLabels = [];
+        server.model.answers.set('build-revise', async request => {
+            const label = String(request.stepNamespace).split(':').at(-2);
+            const step = label === 'early' ? label : label.split('-');
+            if (firstRun) {
+                if (!firstStepLabel && Array.isArray(step)) {
+                    firstStepLabel = label;
+                    firstIds = step;
+                    const build = await readBuild(server, id);
+                    const value = Object.fromEntries(slotsFor('script', { ...contextOf(build), again: true }, step).map(slot => [
+                        slot.key,
+                        [{ tag: 'narrate', text: 'A sharper, wetter rain beats against the glass.' }, ...slot.speakers.slice(0, 1).map(speaker => ({ tag: 'say', speaker, expression: 'thinking', text: 'Stay here.' }))],
+                    ]));
+                    answered.resolve();
+                    return {
+                        text: JSON.stringify({
+                            value,
+                            coverage: 'Sharpened the first batch.',
+                            questions: [{ plain: 'Should the storm reach the pantry?', suggestions: ['Yes', 'No'] }],
+                            characterChecks: [{ subject: 'mira.png', trait: 'personality', asWritten: 'never lies', proposed: 'Mira tells a white lie to calm the parlour.' }],
+                        }),
+                        model: 'mock',
+                    };
+                }
+                return new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(new Error('Stopped')), { once: true }));
+            }
+            const index = retryLabels.push(label);
+            const build = await readBuild(server, id);
+            const value = Object.fromEntries(slotsFor('script', { ...contextOf(build), again: true }, step).map(slot => [
+                slot.key,
+                slot.speakers
+                    ? [{ tag: 'narrate', text: 'The storm rattles every latch in the house.' }, ...slot.speakers.slice(0, 1).map(speaker => ({ tag: 'say', speaker, expression: 'thinking', text: 'Listen.' }))]
+                    : 'The Storm Ends Early',
+            ]));
+            return {
+                text: JSON.stringify({
+                    value,
+                    coverage: `Sharpened ${label}.`,
+                    questions: index === 1 ? [{ plain: 'Should the lanterns go out together?', suggestions: ['Yes', 'One by one'] }] : [],
+                    characterChecks: [],
+                }),
+                model: 'mock',
+            };
+        });
+
+        const started = await run(server, await readBuild(server, id), { action: 'revise', parts: ['script'], instruction: 'Make the storm sharper.' });
+        assert.equal(started.status, 202, JSON.stringify(started.data));
+        const op1 = started.data.generation.operationId;
+        await answered.promise;
+        await new Promise(resolve => setTimeout(resolve, 150));
+        assert.equal((await call(server, 'POST', `/generations/${op1}/stop`, {})).status, 200);
+        await settled(server, op1);
+
+        const afterStop = await readBuild(server, id);
+        const firstProposals = afterStop.proposals.filter(item => item.part === 'script');
+        assert.equal(firstProposals.length, 1, 'one partial suggestion is saved before retry');
+        const originalProposalId = firstProposals[0].id;
+        assert.ok(afterStop.revisionRun && afterStop.revisionRun.proposalId === originalProposalId, 'revision checkpoint is persisted on disk');
+        assert.ok(firstIds.every(sceneId => afterStop.revisionRun.done.includes(`script:${sceneId}`)), 'completed step scenes are recorded in checkpoint');
+        assert.equal(afterStop.interview.characterChecks.length, 1, 'character check from completed step persisted immediately before Stop');
+        assert.equal(afterStop.interview.characterChecks[0].proposed, 'Mira tells a white lie to calm the parlour.');
+
+        firstRun = false;
+        const retried = await call(server, 'POST', `/generations/${op1}/retry`);
+        assert.equal(retried.status, 202, JSON.stringify(retried.data));
+        const done = await settled(server, retried.data.generation.operationId);
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+        assert.ok(!retryLabels.includes(firstStepLabel), `already completed step ${firstStepLabel} is not repeated on retry`);
+        assert.ok(retryLabels.length > 0, 'remaining steps ran on retry');
+
+        const afterRetry = await readBuild(server, id);
+        const finalProposals = afterRetry.proposals.filter(item => item.part === 'script');
+        assert.equal(finalProposals.length, 1, 'retry updates the original suggestion without duplicating it');
+        assert.equal(finalProposals[0].id, originalProposalId, 'original proposal ID is reused');
+        assert.ok(firstIds.every(sceneId => finalProposals[0].after.scenes[sceneId]?.lines?.[0]?.text.includes('sharper')), 'first batch wording stayed intact');
+        const otherSceneId = Object.keys(afterRetry.parts.script.value.scenes).find(sceneId => !firstIds.includes(sceneId));
+        assert.match(finalProposals[0].after.scenes[otherSceneId].lines[0].text, /rattles every latch/);
+        assert.equal(afterRetry.revisionRun, undefined, 'revision checkpoint clears once all steps complete');
+        assert.equal(afterRetry.interview.characterChecks.length, 1, 'character check stays deduplicated');
+        const raisedQuestions = afterRetry.interview.rounds.flatMap(round => round.questions.map(q => q.plain));
+        assert.ok(raisedQuestions.includes('Should the storm reach the pantry?'), 'question from step before Stop was retained and raised');
+        assert.ok(raisedQuestions.includes('Should the lanterns go out together?'), 'question from retried step was also raised');
+    });
+
+    it('handles a locked-edit race during a revision cleanly without losing finished work or launching further groups', async t => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'ahead' });
+        assert.equal((await write(server, id)).status, 'completed');
+
+        const firstAsked = Promise.withResolvers();
+        const gate = Promise.withResolvers();
+        let held = false;
+        let callCount = 0;
+        let heldIds = null;
+        server.model.answers.set('build-revise', async request => {
+            callCount++;
+            const label = String(request.stepNamespace).split(':').at(-2);
+            const step = label === 'early' ? label : label.split('-');
+            if (!held && Array.isArray(step)) {
+                held = true;
+                heldIds = step;
+                firstAsked.resolve();
+            }
+            if (callCount <= 3) await gate.promise;
+            const build = await readBuild(server, id);
+            const value = Object.fromEntries(slotsFor('script', { ...contextOf(build), again: true }, step).map(slot => [
+                slot.key,
+                slot.speakers
+                    ? [{ tag: 'narrate', text: 'Candles flicker across the oak table.' }, ...slot.speakers.slice(0, 1).map(speaker => ({ tag: 'say', speaker, expression: 'thinking', text: 'Wait.' }))]
+                    : 'An Early Silence',
+            ]));
+            return { text: JSON.stringify({ value, coverage: 'Revised.', questions: [], characterChecks: [] }), model: 'mock' };
+        });
+
+        const started = await run(server, await readBuild(server, id), { action: 'revise', parts: ['script'], instruction: 'Add candlelight.' });
+        assert.equal(started.status, 202, JSON.stringify(started.data));
+        try {
+            await firstAsked.promise;
+            // Player edits a scene and locks script while group 1 is in flight.
+            const mid = await readBuild(server, id);
+            const manualScript = structuredClone(mid.parts.script.value);
+            manualScript.scenes[heldIds[0]].lines = [{ tag: 'narrate', text: 'The player locked this scene by hand.' }];
+            await save(server, id, { parts: { script: { value: manualScript, locked: true } } });
+        } finally {
+            gate.resolve();
+        }
+        const done = await settled(server, started.data.generation.operationId);
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+        const after = await readBuild(server, id);
+        assert.equal(after.parts.script.locked, true);
+        assert.equal(after.parts.script.value.scenes[heldIds[0]].lines[0].text, 'The player locked this scene by hand.', 'locked manual edit is untouched');
+        assert.ok(callCount <= 3, `later groups were not launched after lock (saw ${callCount} calls)`);
+        const late = after.proposals.filter(item => item.part === 'script');
+        assert.equal(late.length, 1, 'finished in-flight step saved as one stale suggestion');
+        assert.equal(late[0].stale, true, 'suggestion is marked stale after lock/edit race');
+        assert.equal(after.revisionRun, undefined, 'revision checkpoint cleared cleanly after lock');
     });
 
     it('names a part once when the chapters cannot be laid out', async t => {

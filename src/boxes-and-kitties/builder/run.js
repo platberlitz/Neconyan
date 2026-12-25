@@ -92,11 +92,11 @@ function revisionTarget(build, parts, { instruction = '', chip = null }) {
     const part = parts[0];
     const record = build.parts[part];
     if (record.locked) throw new StoreError(409, 'part_locked', LOCKED_PART_MESSAGE);
-    const groups = build.kind === 'kamige' ? planKamigeRevision(build, part) : [['build-revise']];
-    if (record.status === 'empty' || !groups.length) throw new StoreError(409, 'part_empty', EMPTY_PART_MESSAGE);
     // 'Update this part' on a part that needs another look asks for nothing more.
     const effective = chip ?? (String(instruction ?? '').trim() ? null : record.status === 'stale' ? 'update' : null);
     if (!effective && !String(instruction ?? '').trim()) throw new StoreError(400, 'no_instruction', NO_INSTRUCTION_MESSAGE);
+    const groups = build.kind === 'kamige' ? planKamigeRevision(build, part, { instruction: String(instruction ?? ''), chip: effective }) : [['build-revise']];
+    if (record.status === 'empty' || !groups.length) throw new StoreError(409, 'part_empty', EMPTY_PART_MESSAGE);
     return { part, chip: effective, groups };
 }
 
@@ -676,7 +676,7 @@ export async function executeBuildJob(job, deps) {
         if (build.kind === 'kamige') {
             const raised = { questions: [], characterChecks: [] };
             await reviseKamige({
-                root, id, job, build, part, report, progress, raised, runStep, partCtx, checkpoint,
+                root, id, job, build, part, store, report, progress, raised, runStep, partCtx, checkpoint, withInterview,
                 failureOf: stepFailureOf, stopIfAbandoned, touch, now, concurrency: deps.concurrency,
             });
             await addRaised(raised, 'revise');
