@@ -602,7 +602,10 @@ function changed(id, ctx, specs) {
                 }))),
         },
         endings: { prepare: () => state.flush(), body: () => endingsBody(ctx) },
-        opening: { body: () => [field(state, ['a', 'opening', ['direction'], 'How the story opens', 2000, { rows: 5, hint: 'Where it starts, who is there, the mood. It guides a story written as you play.' }])] },
+        opening: { body: () => [
+            field(state, ['a', 'opening', ['direction'], 'How the story opens', 2000, { rows: 5, hint: 'Where it starts, who is there, the mood. It guides a story written as you play.' }]),
+            field(state, ['a', 'opening', ['pinned', 'text'], 'Keep this opening (optional)', 8000, { rows: 6, hint: 'Left empty, a story written as you play gets a newly written first scene. Written here, it starts on these words.' }]),
+        ] },
     };
     const hidden = { ally: true, levels: !systems.levels, encounters: !systems.fights, calamities: !systems.calamities };
     return [

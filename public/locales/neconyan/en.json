@@ -15928,6 +15928,7 @@
   "Keywords (comma separated)": "Keywords (comma separated)",
   "Leave without saving?": "Leave without saving?",
   "Left empty, every campaign gets a newly written first scene. Written here, every campaign starts on it word for word, as long as it names the main characters.": "Left empty, every campaign gets a newly written first scene. Written here, every campaign starts on it word for word, as long as it names the main characters.",
+  "Left empty, a story written as you play gets a newly written first scene. Written here, it starts on these words.": "Left empty, a story written as you play gets a newly written first scene. Written here, it starts on these words.",
   "Less": "Less",
   "Let the model think while planning": "Let the model think while planning",
   "Level ${0}, ${1}": "Level ${0}, ${1}",
