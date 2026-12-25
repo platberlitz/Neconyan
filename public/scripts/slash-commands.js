@@ -23,6 +23,7 @@ import {
     event_types,
     extension_prompt_roles,
     extension_prompt_types,
+    extension_prompts,
     extractMessageBias,
     generateQuietPrompt,
     generateRaw,
@@ -3914,6 +3915,7 @@ function injectCallback(args, value) {
     saveMetadataDebounced();
 
     if (ephemeral) {
+        extension_prompts[prefixedId].ephemeral = true;
         let deleted = false;
         const unsetInject = () => {
             if (deleted) {
@@ -6114,7 +6116,7 @@ export async function sendMessageAs(args, text) {
 
     // Messages that do nothing but set bias will be hidden from the context
     const bias = extractMessageBias(mesText);
-    const isSystem = bias && !removeMacros(mesText).length;
+    const isSystem = Boolean(bias) && !removeMacros(mesText).length;
     const compact = isTrueBoolean(args?.compact);
 
     const character = findChar({ name: name });
@@ -6192,7 +6194,7 @@ export async function sendNarratorMessage(args, text) {
     const name = args.name ?? (chat_metadata[NARRATOR_NAME_KEY] || NARRATOR_NAME_DEFAULT);
     // Messages that do nothing but set bias will be hidden from the context
     const bias = extractMessageBias(text);
-    const isSystem = bias && !removeMacros(text).length;
+    const isSystem = Boolean(bias) && !removeMacros(text).length;
     const compact = isTrueBoolean(args?.compact);
 
     const message = {
