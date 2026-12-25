@@ -709,6 +709,44 @@ describe('A kamige run that is disturbed', () => {
         assert.equal(finalBuild.polish, undefined, 'polish queue clears once all parts complete');
     });
 
+    it('fails retryably on malformed polish JSON without value and preserves pending polish for Retry', async t => {
+        const { server, id, answer } = await begun(t, { focus: 'romance', script: 'live', polish: true });
+        let malformed = true;
+        const polishSeen = [];
+        server.model.answers.set(null, async request => {
+            const prompt = request.messages.map(message => message.content).join('\n');
+            const part = /It is one part of a Boxes & Kitties kamige build: (\w+)\./.exec(prompt)?.[1];
+            if (!part) return answer(request);
+            polishSeen.push(part);
+            if (part === 'scenes' && malformed) {
+                return { text: JSON.stringify({ error: 'editor unavailable' }), model: 'mock' };
+            }
+            const build = await readBuild(server, id);
+            const value = Object.fromEntries(slotsFor('scenes', { ...contextOf(build), again: true }).filter(slot => slot.key.endsWith('title')).map(slot => [slot.key, 'Mended Title']));
+            return { text: JSON.stringify({ value }), model: 'mock' };
+        });
+
+        const firstOp = await start(server, id);
+        const first = await settled(server, firstOp);
+        assert.equal(first.status, 'failed', JSON.stringify(first));
+        assert.equal(first.retryable, true, 'malformed polish JSON must remain retryable');
+        assert.ok(first.result.failed.some(item => item.part === 'scenes' && item.phase === 'polish'));
+        const afterFirst = await readBuild(server, id);
+        assert.ok(afterFirst.polish?.parts?.scenes, 'queued scenes polish is NOT retired on malformed JSON');
+        assert.equal(afterFirst.proposals.some(entry => entry.part === 'scenes'), false);
+
+        malformed = false;
+        const callsBefore = server.model.requests.length;
+        const retryRes = await call(server, 'POST', `/generations/${firstOp}/retry`, {});
+        assert.equal(retryRes.status, 202, JSON.stringify(retryRes.data));
+        const retried = await settled(server, retryRes.data.generation.operationId);
+        assert.equal(retried.status, 'completed', JSON.stringify(retried));
+        assert.equal(server.model.requests.length - callsBefore, 1, 'retry runs only the one pending polish step');
+        const finalBuild = await readBuild(server, id);
+        assert.ok(finalBuild.proposals.some(entry => entry.part === 'scenes'), 'retried scenes polish saved');
+        assert.equal(finalBuild.polish, undefined, 'polish queue clears once retried polish completes');
+    });
+
     it('keeps pending polish when suggestion storage is full and preserves unasked parts on narrower runs', async t => {
         const { server, id, answer } = await begun(t, { focus: 'mystery', script: 'live', polish: true });
         server.model.answers.set(null, async request => {

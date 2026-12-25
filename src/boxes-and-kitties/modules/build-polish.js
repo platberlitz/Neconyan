@@ -51,7 +51,11 @@ export function kamigePolishModule(pass, part, step) {
         sourceTemplateId: `bk-build-${pass}`,
         buildMessages: ctx => reviseMessages(ctx, task({ ...ctx, again: true }, pass, part, step), kamigeProse(part)),
         validate(parsed, ctx) {
-            const value = { ...parsed?.value };
+            const raw = parsed?.value;
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+                return { ok: false, value: null, errors: ['value:missing'], advisories: [] };
+            }
+            const value = { ...raw };
             const kept = [];
             for (const slot of slotsFor(part, { ...ctx, again: true }, step)) {
                 const lines = value[slot.key];

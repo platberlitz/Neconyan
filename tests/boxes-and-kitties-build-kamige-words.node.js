@@ -8,6 +8,7 @@ import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile
 import { draftFrame } from '../src/boxes-and-kitties/builder/kamige-draft.js';
 import { factsBy, sceneKnowledge } from '../src/boxes-and-kitties/builder/kamige-facts.js';
 import { checkQuestions } from '../src/boxes-and-kitties/modules/build-kamige-check.js';
+import { kamigePolishModule } from '../src/boxes-and-kitties/modules/build-polish.js';
 import { emptyPartValue, newBuild } from '../src/boxes-and-kitties/builder/model.js';
 import { kamigeModule, kamigeSpec, kamigeSteps, mergeKamigeStep, slotsFor, wordless } from '../src/boxes-and-kitties/modules/build-kamige.js';
 import { AT, ID } from './boxes-and-kitties-build-fixture.js';
@@ -293,5 +294,21 @@ describe('The words of a kamige', () => {
         const withHint = structuredClone(build);
         withHint.parts.testimonies.value.deductions[0].hints[0] = 'Check the grease smudge beside the second chime.';
         assert.equal(wordless('testimonies', withHint), false, 'manual deduction hint is recognised as authored content');
+    });
+
+    it('rejects malformed polish payloads without a value object while allowing valid unchanged {}', () => {
+        const build = worldOnly('short', { focus: 'romance', script: 'live' });
+        for (const part of ['places', 'finale', 'facts']) write(build, part);
+        layOut(build);
+        write(build, 'scenes');
+        const mod = kamigePolishModule('proofread', 'scenes');
+        const ctx = { ...contextOf(build), part: 'scenes', again: true };
+        for (const bad of [{ error: 'editor unavailable' }, { value: null }, { value: [] }, { value: 'none' }, null]) {
+            const verdict = mod.validate(bad, ctx);
+            assert.equal(verdict.ok, false, `must reject ${JSON.stringify(bad)}`);
+            assert.ok(verdict.errors.includes('value:missing'));
+        }
+        const ok = mod.validate({ value: {} }, ctx);
+        assert.equal(ok.ok, true, 'explicit empty value object is valid unchanged');
     });
 });
