@@ -1,12 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect } from '@playwright/test';
-import { createBuild } from '../src/boxes-and-kitties/builder/commands.js';
+import { createBuild, putBuild } from '../src/boxes-and-kitties/builder/commands.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { LIVE_SETTINGS, PART_VALUES, openingScene } from './boxes-and-kitties-builder-e2e-fixture.js';
+import { LIVE_SETTINGS, PART_VALUES, openBuild, openTab, openingScene } from './boxes-and-kitties-builder-e2e-fixture.js';
 import { ROOT, layoutProblems, openAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
+import { createCastSelection } from '../src/boxes-and-kitties/store/cast.js';
+import { castGuestIdForAvatar } from '../src/boxes-and-kitties/cast-library.js';
+import { GM_SOURCE_SCHEMA, gmDir, writeGmPack } from '../src/boxes-and-kitties/gms.js';
 import { openKamige } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // A kamige written by a model in the Maker (milestone V11): its models, the questions, the progress,
@@ -390,5 +393,92 @@ for (const phone of [true, false]) {
         await expect(page.locator(BUILDER)).toHaveCount(0, { timeout: 30000 });
         await expect(page.getByRole('heading', { name: 'New kamige' })).toBeVisible({ timeout: 30000 });
         expect(faults).toEqual([]);
+    });
+
+    test(`Who can be bonded keeps invited and Game Master identities on ${size}`, async ({ app }, info) => {
+        test.setTimeout(120000);
+        const { page } = await openAccount(app, { phone });
+        const root = featureRoot(path.join(app.dataRoot, 'default-user'));
+        const gmId = 'gm-custom2345';
+        const dir = gmDir(root, gmId);
+        fs.mkdirSync(dir, { recursive: true });
+        writeGmPack(root, {
+            schema: 'bk.gm/1', id: gmId, kind: 'custom', displayName: 'Lady Marigold', status: 'ready',
+            voiceSheet: { summary: 'Dry, warm, watchful.', cadence: 'Short measured sentences.', greetings: ['Take your seat.'], prompts: ['Your move.'], reactions: { win: ['Neat work.'], fail: ['Careless.'] }, avoid: ['No slang.'] },
+            sprites: {}, portrait: null, createdAt: '2026-12-25T00:00:00.000Z', updatedAt: '2026-12-25T00:00:00.000Z',
+        });
+        fs.writeFileSync(path.join(dir, 'source.json'), JSON.stringify({
+            schema: GM_SOURCE_SCHEMA,
+            avatar: 'marigold.png',
+            cardHash: 'a'.repeat(64),
+            fields: { name: 'Lady Marigold', description: 'Her amber spectacles case stays in her coat pocket.', creator_notes: 'SaffronWeatherVane private creator note.' },
+        }));
+        const selection = createCastSelection(root, { items: [{ key: 'mira.png', name: 'Mira', role: 'Invited character' }] });
+        const miraId = castGuestIdForAvatar('mira.png');
+        const title = `Bond chooser ${size}`;
+        const { body: created } = await createBuild(root, {
+            kind: 'kamige',
+            title,
+            brief: { kamige: { focus: 'romance', script: 'live', bonded: [] } },
+            setup: {
+                gm: gmId,
+                gmInStory: true,
+                castSelection: { id: selection.id, revision: selection.revision, manifestHash: selection.manifestHash },
+            },
+        });
+        const { build: made } = await putBuild(root, created.build.id, {
+            revision: created.build.revision,
+            parts: { cast: { value: PART_VALUES.cast, status: 'edited' } },
+        });
+
+        await openKamige(page);
+        await openBuild(page, title, phone);
+        await openTab(page, 'brief', phone);
+        const group = page.locator(`${BUILDER} [role="group"][aria-label="Who can be bonded with"]`);
+        if (!await group.isVisible()) await press(page, page.locator(`${BUILDER} [data-bk-bld-fine] summary`).first(), phone);
+        await expect(group).toBeVisible();
+        await group.scrollIntoViewIfNeeded();
+        await settle(page);
+        const prefix = process.env.NECONYAN_V11_BOND_PREFIX || 'after';
+        await screenshot(page, info, `${prefix}-${size}-bond-chooser`);
+
+        // The real chooser is the saved build's public identity view, not a second test-only list.
+        await expect(group).toContainText('Mira');
+        await expect(group).toContainText('Lady Marigold');
+        const view = await (await page.request.get(`/api/boxes-and-kitties/builds/${made.id}`)).json();
+        expect(view.names.people.filter(person => person.id === miraId || person.id === 'npc-gm-avatar')).toEqual([
+            { id: miraId, name: 'Mira', role: 'guest' },
+            { id: 'npc-gm-avatar', name: 'Lady Marigold', role: 'Game Master' },
+        ]);
+        expect(JSON.stringify(view)).not.toContain('amber spectacles case');
+        expect(JSON.stringify(view)).not.toContain('SaffronWeatherVane');
+
+        for (const id of [miraId, 'npc-gm-avatar']) {
+            const control = group.locator(`input[data-bk-bld-field="bonded.${id}"]`);
+            await expect(control).not.toBeChecked();
+            await press(page, group.locator(`label:has(input[data-bk-bld-field="bonded.${id}"])`), phone);
+            await expect(control).toBeChecked();
+        }
+        await expect(page.locator(`${BUILDER} .bk-bld-save`)).toHaveText('Saved', { timeout: 15000 });
+        await expect.poll(async () => {
+            const saved = await (await page.request.get(`/api/boxes-and-kitties/builds/${made.id}`)).json();
+            return saved.build.brief.kamige.bonded;
+        }).toEqual([miraId, 'npc-gm-avatar']);
+        expect(await layoutProblems(page)).toEqual([]);
+
+        await press(page, page.locator(`${BUILDER} .bk-bld-back`), phone);
+        await press(page, page.getByRole('button', { name: 'Edit', exact: true }), phone);
+        await expect(page.locator(BUILDER)).toBeVisible();
+        await openTab(page, 'brief', phone);
+        const reopened = page.locator(`${BUILDER} [role="group"][aria-label="Who can be bonded with"]`);
+        if (!await reopened.isVisible()) await press(page, page.locator(`${BUILDER} [data-bk-bld-fine] summary`).first(), phone);
+        await expect(reopened).toContainText('Mira');
+        await expect(reopened).toContainText('Lady Marigold');
+        await expect(reopened.locator(`input[data-bk-bld-field="bonded.${miraId}"]`)).toBeChecked();
+        await expect(reopened.locator('input[data-bk-bld-field="bonded.npc-gm-avatar"]')).toBeChecked();
+        await reopened.scrollIntoViewIfNeeded();
+        await settle(page);
+        await screenshot(page, info, `${prefix}-${size}-bond-reopen`);
+        expect(await layoutProblems(page)).toEqual([]);
     });
 }
