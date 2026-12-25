@@ -391,6 +391,37 @@ describe('A kamige run that is disturbed', () => {
         assert.equal(after.polish, undefined, 'completed polish clears its saved queue');
     });
 
+    it('still polishes earlier parts after Stop mid-draft and Carry on', async t => {
+        const { server, id, answer } = await begun(t, { focus: 'romance', script: 'ahead', polish: true });
+        const reached = Promise.withResolvers();
+        server.model.answers.set('build-script', async request => {
+            reached.resolve();
+            return new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(new Error('Stopped')), { once: true }));
+        });
+        const operation = await start(server, id);
+        await reached.promise;
+        assert.equal((await call(server, 'POST', `/generations/${operation}/stop`, {})).status, 200);
+        await settled(server, operation);
+        const paused = await readBuild(server, id);
+        assert.ok(paused.polish?.parts?.scenes, 'scenes written before Stop stays queued for polish');
+        server.model.answers.set('build-script', answer);
+        server.model.answers.set(null, async request => {
+            const build = await readBuild(server, id);
+            const prompt = request.messages.map(message => message.content).join('\n');
+            const part = /It is one part of a Boxes & Kitties kamige build: (\w+)\./.exec(prompt)?.[1];
+            if (part === 'scenes') {
+                const value = Object.fromEntries(slotsFor('scenes', { ...contextOf(build), again: true }).filter(slot => slot.key.endsWith('title')).map(slot => [slot.key, 'A mended title']));
+                return { text: JSON.stringify({ value }), model: 'mock' };
+            }
+            return { text: JSON.stringify({ value: {} }), model: 'mock' };
+        });
+        const resumed = await retry(server, operation);
+        assert.equal(resumed.status, 'completed', JSON.stringify(resumed));
+        const after = await readBuild(server, id);
+        assert.ok(after.proposals.some(entry => entry.part === 'scenes'), 'Carry on polishes scenes drafted before Stop');
+        assert.equal(after.polish, undefined, 'polish state clears once every queued part finishes');
+    });
+
     it('saves finished parallel revision steps immediately before Stop', async t => {
         const { server, id } = await begun(t, { focus: 'romance', script: 'ahead' });
         assert.equal((await write(server, id)).status, 'completed');
@@ -827,7 +858,7 @@ describe('The polish pass of a kamige', () => {
 
     it('lands as one suggestion per part and leaves the draft alone', async t => {
         const { server, id, done, build, asked } = await polished(t, { focus: 'both', script: 'ahead', polish: true });
-        assert.equal(done.status, 'completed');
+        assert.equal(done.status, 'completed', JSON.stringify(done).slice(0, 1500));
         assert.deepEqual(new Set(asked.map(([, part, , pass]) => `${part} ${pass}`)), new Set(['scenes proofread', 'testimonies proofread', 'testimonies humanise', 'script proofread', 'script humanise']));
         assert.ok(!JSON.stringify(build.parts).includes('ended by'));
         assert.deepEqual(build.proposals.map(item => item.part).sort(), ['scenes', 'script', 'testimonies']);

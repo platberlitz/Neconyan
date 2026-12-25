@@ -178,6 +178,29 @@ export function planKamigeWrite(build, asked = null) {
     };
 }
 
+function withQueuedPolish(build, part, jobId) {
+    if (!kamigeSettings(build).polish || !POLISH_PASSES[part] || build.parts[part]?.locked) return build;
+    const record = build.parts[part];
+    const current = build.polish && typeof build.polish === 'object' ? build.polish : { parts: {}, done: [] };
+    const done = (current.done ?? []).filter(key => !key.startsWith(`${part}:`));
+    const proposalId = `polish-${part}-${jobId}`.toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 40);
+    return {
+        ...build,
+        polish: {
+            parts: {
+                ...(current.parts ?? {}),
+                [part]: {
+                    hash: valueHash(record.value),
+                    basis: basisFor(build, part),
+                    proposalId,
+                    ...(part === 'script' ? { sceneBasis: Object.fromEntries(Object.keys(record.value.scenes).map(sceneId => [sceneId, sceneBasisFor(build, sceneId)])) } : {}),
+                },
+            },
+            done,
+        },
+    };
+}
+
 /**
  * Writes the parts. `run` hands over the job's own helpers from run.js.
  * @param {object} run
@@ -255,7 +278,7 @@ export async function writeKamige(run) {
                     const freshShare = { scenes: Object.fromEntries(freshEntries) };
                     const freshBases = Object.fromEntries(freshEntries.map(([sceneId]) => [sceneId, snapshot.sceneBasis[sceneId]]));
                     next = setPart(next, part, mergeKamigeStep(part, next.parts[part].value, freshShare), { by, at, basis: snapshot.basis, status: 'drafted' });
-                    next = markStale(withSceneBasis(next, current, freshBases));
+                    next = withQueuedPolish(markStale(withSceneBasis(next, current, freshBases)), part, job.id);
                     wrote = true;
                 }
                 if (staleEntries.length) {
@@ -293,7 +316,7 @@ export async function writeKamige(run) {
             if (!locked && !edited && !seen.suggested && !upstreamChanged) {
                 wrote = true;
                 const next = setPart(current, part, mergeKamigeStep(part, record.value, share), { by, at, basis: snapshot?.basis ?? basisFor(current, part), status: 'drafted' });
-                return markStale(withSceneBasis(next, current, snapshot?.sceneBasis ?? null));
+                return withQueuedPolish(markStale(withSceneBasis(next, current, snapshot?.sceneBasis ?? null)), part, job.id);
             }
             if (others.length >= BUILD_COUNTS.proposals) {
                 skipped = 'too_many_suggestions';
@@ -469,9 +492,9 @@ async function polishKamige(run, wrote, askedParts = null) {
             ...(part === 'script' ? { sceneBasis: Object.fromEntries(Object.keys(record.value.scenes).map(sceneId => [sceneId, sceneBasisFor(build, sceneId)])) } : {}),
         };
     }
-    const parts = Object.keys(POLISH_PASSES).filter(part => pendingParts[part]);
+    const parts = Object.keys(POLISH_PASSES).filter(part => pendingParts[part] && !(part === 'script' && kamigeSteps('script', build, false).length > 0));
     if (!parts.length) {
-        if (build.polish) {
+        if (build.polish && !Object.keys(pendingParts).length) {
             const cleared = await checkpoint(root, id, current => (current.polish ? { ...current, polish: null } : null), now());
             if (cleared) report.revision = cleared.revision;
         }
