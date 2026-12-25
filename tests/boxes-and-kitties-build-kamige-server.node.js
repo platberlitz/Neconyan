@@ -135,6 +135,39 @@ describe('A kamige build on the server', () => {
         assert.deepEqual([both[0].sort(), both[1]], [[first, second].sort(), 'stale']);
         assert.deepEqual(await change(written(second)), [[first], 'stale'], 'the other scene still waits');
         assert.deepEqual(await change(written(first)), [[], 'edited']);
+
+        // Relevant facts, earlier reveals and pinned sample mark dependent scenes stale.
+        const current = (await ok(server, 'GET', `/builds/${build.id}`)).build;
+        const talks = structuredClone(current.parts.talks.value);
+        const facts = structuredClone(current.parts.facts.value);
+        const targetFactIndex = facts.length - 1;
+        const takenIds = new Set(facts.map(f => (typeof f === 'object' ? f?.id : null)).filter(Boolean));
+        let nextId = 1;
+        while (takenIds.has(`fact-${nextId}`)) nextId += 1;
+        const targetFactId = typeof facts[targetFactIndex] === 'object' ? facts[targetFactIndex].id : `fact-${nextId}`;
+        const firstScene = current.parts.scenes.value.scenes[0];
+        const secondScene = current.parts.scenes.value.scenes[1];
+        const openerId = firstScene.present[0];
+        talks[firstScene.id] = [
+            ...(talks[firstScene.id] ?? []),
+            { id: 'reveal-for-freshness', npc: openerId, label: 'Ask about the cellar', gist: 'She tells you.', effects: [{ type: 'fact.reveal', id: targetFactId }] },
+        ];
+        const [afterEarlierReveal, statusAfterReveal] = await change({ talks });
+        assert.ok(afterEarlierReveal.includes(secondScene.id), 'adding an earlier reveal marks downstream scene stale');
+        assert.equal(statusAfterReveal, 'stale');
+
+        await change({ script: (await ok(server, 'GET', `/builds/${build.id}`)).build.parts.script.value });
+        facts[targetFactIndex] = typeof facts[targetFactIndex] === 'object'
+            ? { ...facts[targetFactIndex], text: 'The cellar key was filed down on Tuesday night.' }
+            : 'The cellar key was filed down on Tuesday night.';
+        const [afterRelevantFact] = await change({ facts });
+        assert.ok(afterRelevantFact.includes(firstScene.id) && afterRelevantFact.includes(secondScene.id), 'editing a revealed fact marks scenes relying on it stale');
+
+        const beforePin = (await ok(server, 'GET', `/builds/${build.id}`)).build;
+        await change({ script: beforePin.parts.script.value });
+        const [afterPin, statusAfterPin] = await change({ opening: { direction: beforePin.parts.opening.value.direction, pinned: { text: '@narrate: Frost clings to the brass bell.' } } });
+        assert.ok(afterPin.length > 0, 'pinning a sample scene marks written scenes stale');
+        assert.equal(statusAfterPin, 'stale');
     });
 
     it('keeps the longest script it allows, and refuses one that is too long or too heavy', async t => {

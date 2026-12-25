@@ -7,6 +7,7 @@ import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/co
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { draftFrame } from '../src/boxes-and-kitties/builder/kamige-draft.js';
 import { factsBy, sceneKnowledge } from '../src/boxes-and-kitties/builder/kamige-facts.js';
+import { checkQuestions } from '../src/boxes-and-kitties/modules/build-kamige-check.js';
 import { emptyPartValue, newBuild } from '../src/boxes-and-kitties/builder/model.js';
 import { kamigeModule, kamigeSpec, kamigeSteps, mergeKamigeStep, slotsFor, wordless } from '../src/boxes-and-kitties/modules/build-kamige.js';
 import { AT, ID } from './boxes-and-kitties-build-fixture.js';
@@ -106,9 +107,15 @@ describe('The words of a kamige', () => {
         const [opener] = Object.entries(build.parts.talks.value).filter(([, lines]) => lines.some(line => line.effects?.some(effect => effect.type === 'fact.reveal')));
         const told = opener[1].flatMap(line => line.effects ?? []).find(effect => effect.type === 'fact.reveal').id;
         const at = factsBy(build);
+        const knowledge = sceneKnowledge(build);
         const scene = scenes.find(one => one.id === opener[0]);
         const text = facts.find(fact => fact.id === told).text;
-        assert.ok(at(scene).known.includes(text));
+        const revealingTalk = opener[1].find(line => line.effects?.some(effect => effect.type === 'fact.reveal' && effect.id === told));
+        // An optional or in-scene reveal is NOT guaranteed before the player earns it.
+        assert.ok(!at(scene).known.includes(text), 'in-scene reveal is not treated as already known at scene entry');
+        assert.ok(at(scene).later.includes(text), 'in-scene reveal remains held back until its reveal branch');
+        assert.ok(knowledge(scene).opening.hidden.includes(text), 'opening holds back in-scene reveals');
+        assert.ok(knowledge(scene).branch(`line:${revealingTalk.id}`).revealedHere.includes(text), 'the revealing branch itself knows what it reveals');
         const before = scenes.slice(0, scenes.indexOf(scene));
         for (const one of before) assert.ok(at(one).later.includes(text), one.id);
         // A fact no scene brings out is nobody's secret, and stays true.
@@ -119,10 +126,10 @@ describe('The words of a kamige', () => {
         const first = scenes[0];
         const prompt = kamigeSpec('script', [first.id]).slots(ctx);
         for (const fact of facts) assert.ok(prompt.includes(`- ${fact.text}`));
-        const { later } = at(first);
-        assert.equal(prompt.includes(`Still a secret in ${first.id}`), later.length > 0);
-        const secrets = prompt.split('\n').filter(line => line.startsWith('Still a secret')).flatMap(line => line.split(': ').slice(1).join(': ').split(' / '));
-        assert.deepEqual(secrets, later);
+        const { hidden } = knowledge(first).opening;
+        assert.equal(prompt.includes(`Still a secret in ${first.id} opening`), hidden.length > 0);
+        const secrets = prompt.split('\n').filter(line => line.startsWith(`Still a secret in ${first.id} opening`)).flatMap(line => line.split(': ').slice(1).join(': ').split(' / '));
+        assert.deepEqual(secrets, hidden);
     });
 
     it('separates in-scene and conditional reveals per branch for scene checks', () => {
@@ -160,6 +167,36 @@ describe('The words of a kamige', () => {
         assert.ok(two.beforeKnown.includes(f1.text), 'prior unconditional reveal is known before the next scene');
         assert.ok(!two.beforeKnown.includes(f2.text) && two.beforeConditional.includes(f2.text), 'prior single-option reveal stays conditional in the next scene');
         assert.ok(!two.beforeKnown.includes(f3.text) && two.beforeConditional.includes(f3.text), 'prior optional talk stays conditional in the next scene');
+        assert.ok(two.opening.unearned.includes(f2.text) && two.opening.unearned.includes(f3.text), 'optional earlier reveals are marked unearned at opening');
+
+        // A branch whose `when` requires an optional earlier clue gets ONLY that clue, not sibling optional clues.
+        build.parts.talks.value[s2.id] = [
+            { id: 'cond-talk', npc: s2.present[0], kind: 'ask', label: 'Follow up', gist: 'Follow up', when: { fact: f2.id }, effects: [] },
+        ];
+        const twoWithCond = sceneKnowledge(build)(s2);
+        const condBranch = twoWithCond.branch('line:cond-talk');
+        assert.ok(condBranch.required.includes(f2.text) && condBranch.known.includes(f2.text), 'matching branch requires and knows f2');
+        assert.ok(!condBranch.unearned.includes(f2.text), 'f2 is earned on the branch that requires it');
+        assert.ok(condBranch.unearned.includes(f3.text), 'unrelated optional clue f3 stays unearned on cond-talk');
+
+        // Duplicate scene titles stay uniquely identified by scene id, and checkQuestions covers unearned facts, presence, witness and recall.
+        s1.title = 'The Parlour';
+        s2.title = 'The Parlour';
+        build.brief.kamige.remember = true;
+        build.parts.loops.value = { opens: [{ about: 'The back latch', says: 'Opens the back latch early.' }] };
+        build.parts.script.value.scenes[s1.id] = { lines: [{ tag: 'narrate', text: 'Lanterns swing.' }], after: { 'line:req-talk': [{ tag: 'narrate', text: 'She lowers her voice.' }] }, closing: [] };
+        build.parts.script.value.scenes[s2.id] = { lines: [{ tag: 'narrate', text: 'The room remembers.', recalls: 'The latch was left open last time.' }], after: { 'line:cond-talk': [{ tag: 'narrate', text: 'You raise the clue.' }] }, closing: [] };
+        const qs = checkQuestions(build).flat();
+        const q1 = qs.find(q => q.part === 'script' && q.at === s1.id);
+        const q2 = qs.find(q => q.part === 'script' && q.at === s2.id);
+        assert.ok(q1 && q2, 'both duplicate-title scenes receive distinct questions by id');
+        assert.notEqual(q1.where, q2.where, 'duplicate scene titles are disambiguated with scene id');
+        assert.ok(q2.where.includes(s2.id));
+        assert.ok(q2.show.parts[0].factsNotYetEarned?.includes(f2.text), 'opening flags unearned optional earlier facts');
+        assert.ok(q2.show.parts.find(p => p.part === 'line:cond-talk')?.factsRequiredHere?.includes(f2.text), 'conditional branch lists required fact');
+        assert.ok(q2.show.parts.find(p => p.part === 'line:cond-talk')?.factsNotYetEarned?.includes(f3.text), 'conditional branch still flags other unearned facts');
+        assert.ok(q2.show.recallsLines?.length === 1, 'scene check includes recalls lines');
+        assert.ok(qs.some(q => q.part === 'loops' && q.at === 'open-1'), 'recall consistency check is generated when remember/opens are present');
     });
 
     it('refuse a reply that leaves a blank, says too much or picks what is not in the list', () => {

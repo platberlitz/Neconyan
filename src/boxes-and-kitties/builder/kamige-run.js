@@ -705,10 +705,17 @@ async function polishKamige(run, wrote, askedParts = null) {
                                             || Boolean(entry.sceneBasis && Object.entries(entry.sceneBasis).some(([sceneId, sceneHash]) => sceneBasisFor(current, sceneId) !== sceneHash));
                                         const stale = existing?.before === STALE_BEFORE || Boolean(existing?.stale)
                                             || current.parts[part].locked || valueHash(current.parts[part].value) !== entry.hash || upstreamChanged;
+                                        const proposalSceneBasis = part === 'script' && entry.sceneBasis
+                                            ? Object.fromEntries((mergedScript.only?.scenes ?? Object.keys(entry.sceneBasis))
+                                                .filter(sceneId => entry.sceneBasis[sceneId])
+                                                .map(sceneId => [sceneId, entry.sceneBasis[sceneId]]))
+                                            : null;
                                         return makeProposal({ ...base, proposals: others }, {
                                             id: entry.proposalId, part,
                                             after: part === 'script' ? mergedScript.after : nextAfter,
                                             ...(part === 'script' ? { only: mergedScript.only } : {}),
+                                            basis: entry.basis,
+                                            ...(proposalSceneBasis && Object.keys(proposalSceneBasis).length ? { sceneBasis: proposalSceneBasis } : {}),
                                             coverage: `${editors} went over the wording. Ids, points and outcomes are untouched.`,
                                             questions: [], by, at: now(), jobId: job.id, late: true,
                                             before: stale ? STALE_BEFORE : entry.hash,
@@ -913,9 +920,16 @@ export async function reviseKamige(run) {
                                                 proposedAfter = merged.after;
                                                 only = merged.only;
                                             }
+                                            const proposalSceneBasis = part === 'script' && beforeSceneBasis
+                                                ? Object.fromEntries((only?.scenes ?? Object.keys(beforeSceneBasis))
+                                                    .filter(sceneId => beforeSceneBasis[sceneId])
+                                                    .map(sceneId => [sceneId, beforeSceneBasis[sceneId]]))
+                                                : null;
                                             next = makeProposal({ ...next, proposals: others }, {
                                                 id: proposalId, part, after: proposedAfter,
                                                 ...(only ? { only } : {}),
+                                                basis: beforeBasis,
+                                                ...(proposalSceneBasis && Object.keys(proposalSceneBasis).length ? { sceneBasis: proposalSceneBasis } : {}),
                                                 coverage: [...new Set(coverage)].join(' ').slice(0, 600),
                                                 questions: savedQuestions.map(question => question.plain).slice(0, 8),
                                                 by, at: now(), jobId: job.id, late: true,

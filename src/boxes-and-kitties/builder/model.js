@@ -607,12 +607,16 @@ function sanitiseProposalOnly(ctx, raw, part, where) {
 function sanitiseProposals(ctx, raw, kind) {
     return list(ctx, raw, BUILD_COUNTS.proposals, 'proposals').flatMap((item, i) => {
         const where = `proposals.${i}`;
-        known(ctx, item, ['id', 'part', 'before', 'after', 'coverage', 'questions', 'by', 'at', 'jobId', 'stale', 'only'], where);
+        known(ctx, item, ['id', 'part', 'before', 'after', 'coverage', 'questions', 'by', 'at', 'jobId', 'stale', 'only', 'basis', 'sceneBasis'], where);
         if (!partIdsOf(kind).includes(item?.part) || !smallId(item?.id)) {
             ctx.advisories.push(`${where}:dropped`);
             return [];
         }
         const only = sanitiseProposalOnly(ctx, item.only, item.part, `${where}.only`);
+        const basis = hash(item.basis);
+        const sceneBasis = item.part === 'script' && isObject(item.sceneBasis)
+            ? Object.fromEntries(Object.entries(item.sceneBasis).filter(([key, value]) => smallId(key) && hash(value)).slice(0, 80))
+            : null;
         return [{
             id: item.id,
             part: item.part,
@@ -625,6 +629,8 @@ function sanitiseProposals(ctx, raw, kind) {
             jobId: typeof item.jobId === 'string' && /^[A-Za-z0-9:_-]{1,80}$/.test(item.jobId) ? item.jobId : null,
             stale: item.stale === true,
             ...(only ? { only } : {}),
+            ...(basis ? { basis } : {}),
+            ...(sceneBasis && Object.keys(sceneBasis).length ? { sceneBasis } : {}),
         }];
     });
 }
@@ -1046,7 +1052,7 @@ export function setLock(build, part, locked) {
 /** Marks waiting suggestions whose part changed since they were asked for. */
 export function refreshProposals(build) {
     const next = clone(build);
-    next.proposals = next.proposals.map(item => ({ ...item, stale: item.before !== null && item.before !== valueHash(next.parts[item.part].value) }));
+    next.proposals = next.proposals.map(item => ({ ...item, stale: item.stale === true || (item.before !== null && item.before !== valueHash(next.parts[item.part].value)) }));
     return next;
 }
 
@@ -1055,7 +1061,7 @@ export function refreshProposals(build) {
  * player accepts it. `before` is the part's value hash when the job read it;
  * if the player edited the part meanwhile the suggestion arrives stale.
  */
-export function makeProposal(build, { id, part, after, coverage = '', questions = [], by = null, at = null, jobId = null, before, late = false, only = null }) {
+export function makeProposal(build, { id, part, after, coverage = '', questions = [], by = null, at = null, jobId = null, before, late = false, only = null, basis = null, sceneBasis = null }) {
     requirePart(build, part);
     if (!smallId(id)) throw new StoreError(400, 'bad_proposal', 'That suggestion id is not valid.');
     // Words that were already on their way when the part was locked may still wait beside it.
@@ -1072,6 +1078,8 @@ export function makeProposal(build, { id, part, after, coverage = '', questions 
         id, part, after: clean, coverage, questions, by, at, jobId,
         before: before === undefined ? valueHash(build.parts[part].value) : before,
         ...(only ? { only } : {}),
+        ...(basis ? { basis } : {}),
+        ...(sceneBasis ? { sceneBasis } : {}),
     }], build.kind));
     return refreshProposals(next);
 }

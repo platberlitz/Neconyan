@@ -722,6 +722,7 @@ export async function executeBuildJob(job, deps) {
             return finish(job, report);
         }
         const before = valueHash(record.value);
+        const beforeBasis = basisFor(build, part);
         const skeleton = buildSkeleton(build);
         const { result, think, resolved } = await runStep('build-revise', part, buildReviseModule, (data, limits) => ({
             ...partCtx(build, skeleton, data, limits),
@@ -753,6 +754,7 @@ export async function executeBuildJob(job, deps) {
                     return null;
                 }
                 outcome = 'suggested';
+                const upstreamChanged = basisFor(current, part) !== beforeBasis;
                 return makeProposal(current, {
                     id: proposalId,
                     part,
@@ -762,7 +764,8 @@ export async function executeBuildJob(job, deps) {
                     by,
                     at: now(),
                     jobId: job.id,
-                    before,
+                    before: upstreamChanged ? STALE_BEFORE : before,
+                    basis: beforeBasis,
                 });
             }, now());
             if (saved) {
@@ -843,6 +846,7 @@ export async function executeBuildJob(job, deps) {
                     jobId: job.id,
                     late: true,
                     before: stale ? STALE_BEFORE : before,
+                    basis: beforeBasis,
                 });
             }, now());
             if (saved) {

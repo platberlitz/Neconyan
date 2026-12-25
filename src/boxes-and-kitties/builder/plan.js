@@ -5,6 +5,7 @@
 
 import { BUILDER_JOB_IDS, normaliseBuilderSettings, withBuilderConnection } from '../model-routing.js';
 import { canonicalJson, sha256Hex } from '../rules/canonical.js';
+import { sceneKnowledge } from './kamige-facts.js';
 import { PART_IDS, isEmptyPartValue, partIdsOf } from './model.js';
 
 /** The parts each part is written against. A change upstream makes it 'Needs another look'. */
@@ -187,12 +188,37 @@ export function dependentsOf(parts, kind = 'campaign') {
 const unkeyed = value => (Array.isArray(value) ? value.map(unkeyed)
     : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([name]) => name !== 'key').map(([name, item]) => [name, unkeyed(item)])) : value);
 
+const pinnedSampleText = build => String(build.parts.opening?.value?.pinned?.text ?? '').trim();
+
+function sceneKnowledgeBasis(build, scene) {
+    if (!scene) return null;
+    const knowledge = sceneKnowledge(build)(scene);
+    const talks = build.parts.talks?.value?.[scene.id] ?? [];
+    const keys = [
+        ...talks.map(line => `line:${line.id}`),
+        ...(scene.decisions ?? []).flatMap(decision => (decision.options ?? []).map(option => `${decision.id}:${option.id}`)),
+    ];
+    return {
+        relevant: knowledge.relevant,
+        opening: knowledge.opening,
+        branches: Object.fromEntries(keys.map(key => [key, knowledge.branch(key)])),
+        closing: knowledge.closing,
+    };
+}
+
 /** The hash of the upstream parts one part is written against. */
 export function basisFor(build, part) {
     const upstream = Object.fromEntries(dependenciesOf(build.kind)[part].map(dep => {
         const value = build.parts[dep]?.value ?? null;
         return [dep, build.kind === 'kamige' && ['cast', 'places'].includes(dep) ? unkeyed(value) : value];
     }));
+    if (build.kind === 'kamige' && ['talks', 'testimonies', 'script'].includes(part)) {
+        upstream.pinnedSample = pinnedSampleText(build);
+    }
+    if (build.kind === 'kamige' && (part === 'talks' || part === 'script')) {
+        const scenes = build.parts.scenes?.value?.scenes ?? [];
+        upstream.knowledge = Object.fromEntries(scenes.map(scene => [scene.id, sceneKnowledgeBasis(build, scene)]));
+    }
     return sha256Hex(canonicalJson(upstream));
 }
 
@@ -213,7 +239,7 @@ export function staleParts(build) {
 /** A proposal 'before' hash that matches no value, keeping late/upstream-stale suggestions stale. */
 export const STALE_BEFORE = '0'.repeat(64);
 
-/** What the script of one scene is written against: the scene, its lines, its hearing or question, and the route choice made in it. */
+/** What the script of one scene is written against: the scene, its lines, its hearing or question, its route choice, relevant facts, earlier reveals and pinned sample. */
 export function sceneBasisFor(build, id) {
     const value = part => build.parts[part].value;
     const scene = value('scenes').scenes.find(entry => entry.id === id) ?? null;
@@ -225,6 +251,8 @@ export function sceneBasisFor(build, id) {
         testimony: testimonies.find(entry => entry.id === scene?.testimony) ?? null,
         deduction: deductions.find(entry => entry.id === scene?.deduction) ?? null,
         lock: lock.scene === id ? lock : null,
+        pinnedSample: pinnedSampleText(build),
+        knowledge: sceneKnowledgeBasis(build, scene),
     }));
 }
 
@@ -250,14 +278,25 @@ export function staleScenes(build) {
     return Object.keys(sceneBasis).filter(id => sceneBasis[id] !== sceneBasisFor(build, id));
 }
 
-/** The build with every part from staleParts() marked 'stale'. Nothing is rewritten. */
+/** The build with every part from staleParts() and any waiting proposal whose dependencies moved marked 'stale'. Nothing is rewritten. */
 export function markStale(build) {
     const stale = new Set(staleParts(build));
-    if (!stale.size) return build;
-    return {
-        ...build,
-        parts: Object.fromEntries(partIdsOf(build.kind).map(part => [part, stale.has(part) ? { ...build.parts[part], status: 'stale' } : build.parts[part]])),
-    };
+    const parts = stale.size
+        ? Object.fromEntries(partIdsOf(build.kind).map(part => [part, stale.has(part) ? { ...build.parts[part], status: 'stale' } : build.parts[part]]))
+        : build.parts;
+    let proposalChanged = false;
+    const proposals = (build.proposals ?? []).map(item => {
+        if (item.stale) return item;
+        const sceneMoved = build.kind === 'kamige' && item.part === 'script' && item.sceneBasis && Object.keys(item.sceneBasis).length
+            ? Object.entries(item.sceneBasis).some(([sceneId, hash]) => sceneBasisFor(build, sceneId) !== hash)
+            : false;
+        const basisMoved = Boolean(item.basis && !(build.kind === 'kamige' && item.part === 'script' && item.sceneBasis && Object.keys(item.sceneBasis).length) && item.basis !== basisFor(build, item.part));
+        if (!sceneMoved && !basisMoved) return item;
+        proposalChanged = true;
+        return { ...item, stale: true };
+    });
+    if (!stale.size && !proposalChanged) return build;
+    return { ...build, parts, proposals };
 }
 
 /**

@@ -11,7 +11,7 @@ import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
 import { ROUTE_WARNING, decisionsOf } from '../rules/routes.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { withFactIds } from '../builder/kamige-draft.js';
-import { factsBy, factsOf } from '../builder/kamige-facts.js';
+import { factsOf, sceneKnowledge } from '../builder/kamige-facts.js';
 import { skeletonOf } from '../builder/kamige-frame.js';
 import { namesOf } from '../builder/kamige-names.js';
 import { kamigeSettings } from '../builder/kamige-parts.js';
@@ -317,12 +317,16 @@ const WORDS = {
             const talks = ctx.build.parts.talks.value;
             const wanted = scenesIn(ctx.build).filter(scene => talks[scene.id]?.length && (step === undefined || scene.act === step));
             const blanks = blanksIn(ctx, structuredClone(Object.fromEntries(wanted.map(scene => [scene.id, talks[scene.id]]))));
+            const at = sceneKnowledge(ctx.build);
             for (const scene of wanted) {
+                const info = at(scene);
                 for (const line of blanks.value[scene.id]) {
                     const who = story.nameOf(line.npc);
-                    const told = (Array.isArray(line.effects) ? line.effects : []).filter(effect => effect.type === 'fact.reveal').map(effect => story.factOf(effect.id));
-                    blanks.ask(line, 'label', `${line.id}.ask`, `what the player asks ${who} in '${scene.title}' (${scene.goal})`, 140);
-                    blanks.ask(line, 'gist', `${line.id}.answer`, told.length ? `what ${who} answers; it has to make this known: ${told.join(' ')}` : `what ${who} answers, and only what they can know`, 300);
+                    const br = info.branch(`line:${line.id}`);
+                    const req = br.required.length ? `; only reached after learning: ${br.required.join(' / ')}` : '';
+                    const told = br.revealedHere;
+                    blanks.ask(line, 'label', `${line.id}.ask`, `what the player asks ${who} in '${scene.title}' (${scene.goal})${req}`, 140);
+                    blanks.ask(line, 'gist', `${line.id}.answer`, told.length ? `what ${who} answers; it has to make this known: ${told.join(' ')}${req}` : `what ${who} answers, and only what they can know${req}`, 300);
                 }
             }
             return blanks;
@@ -380,15 +384,24 @@ const WORDS = {
             const blanks = blanksIn(ctx, { scenes: {} });
             const talks = ctx.build.parts.talks.value;
             const kamige = { routes: ctx.build.parts.routes.value };
+            const at = sceneKnowledge(ctx.build);
             for (const scene of scenesIn(ctx.build).filter(entry => step.includes(entry.id))) {
                 if (!ctx.again && saved.scenes[scene.id]?.lines?.length) continue;
                 const written = blanks.value.scenes[scene.id] = { lines: [], after: {}, ...(ctx.again ? structuredClone(saved.scenes[scene.id]) : {}) };
                 written.after ??= {};
                 const speakers = scene.present ?? [];
-                const after = (key, about) => blanks.lines(`${scene.id}.after.${key}`, about, speakers, [1, KAMIGE_TABLES.script.followUps], lines => { written.after[key] = lines; }, written.after[key]);
-                blanks.lines(`${scene.id}.lines`, `'${scene.title}' (${sceneLine(story, scene)}): ${scene.goal} Aim for eight to sixteen lines; stop before any question is put to the player`,
+                const info = at(scene);
+                const branchHint = key => {
+                    const br = info.branch(key);
+                    return [
+                        br.required.length ? `; requires: ${br.required.join(' / ')}` : '',
+                        br.revealedHere.length ? `; reveals here: ${br.revealedHere.join(' / ')}` : '',
+                    ].join('');
+                };
+                const after = (key, about) => blanks.lines(`${scene.id}.after.${key}`, `${about}${branchHint(key)}`, speakers, [1, KAMIGE_TABLES.script.followUps], lines => { written.after[key] = lines; }, written.after[key]);
+                blanks.lines(`${scene.id}.lines`, `'${scene.title}' (${sceneLine(story, scene)}): ${scene.goal} Aim for eight to sixteen lines; stop before any question is put to the player; only guaranteed prior facts are known here`,
                     speakers, [1, KAMIGE_TABLES.script.linesPerScene], lines => { written.lines = lines; }, written.lines);
-                if (written.closing?.length) blanks.lines(`${scene.id}.closing`, `the last lines of '${scene.title}'`, speakers, [1, KAMIGE_TABLES.script.followUps], lines => { written.closing = lines; }, written.closing);
+                if (written.closing?.length) blanks.lines(`${scene.id}.closing`, `the last lines of '${scene.title}'; only facts guaranteed by the end of this scene are known`, speakers, [1, KAMIGE_TABLES.script.followUps], lines => { written.closing = lines; }, written.closing);
                 for (const decision of decisionsOf(kamige, scene)) {
                     for (const option of decision.options) {
                         // An hour spent with somebody names them only by the points it pays.
@@ -534,10 +547,12 @@ function factLines(part, step, build) {
     const mine = part === 'script' && Array.isArray(step) ? scenesIn(build).filter(scene => step.includes(scene.id))
         : part === 'talks' ? scenesIn(build).filter(scene => scene.act === step && build.parts.talks.value[scene.id]?.length) : [];
     if (mine.length) {
-        const at = factsBy(build);
+        const at = sceneKnowledge(build);
         for (const scene of mine) {
-            const { later } = at(scene);
-            if (later.length) lines.push(`Still a secret in ${scene.id}, so it neither says nor hints at it: ${later.join(' / ')}`);
+            const info = at(scene);
+            if (info.opening.known.length) lines.push(`Guaranteed known before ${scene.id}: ${info.opening.known.join(' / ')}`);
+            if (info.opening.unearned.length) lines.push(`Optional earlier clues before ${scene.id} (not guaranteed; never assume earned unless a branch requires them): ${info.opening.unearned.join(' / ')}`);
+            if (info.opening.hidden.length) lines.push(`Still a secret in ${scene.id} opening, so it neither says nor hints at it before its reveal branch: ${info.opening.hidden.join(' / ')}`);
         }
     }
     return lines.join('\n');

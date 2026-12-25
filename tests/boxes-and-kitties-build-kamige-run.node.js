@@ -338,6 +338,47 @@ describe('A kamige run that is disturbed', () => {
         }
     });
 
+    it('marks a waiting suggestion stale when an upstream dependency changes later', async t => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'ahead' });
+        assert.equal((await write(server, id)).status, 'completed');
+        const before = await readBuild(server, id);
+        const firstScene = before.parts.scenes.value.scenes[0];
+        server.model.answers.set('build-revise', async request => {
+            const label = String(request.stepNamespace).split(':').at(-2);
+            const ids = label === 'early' ? 'early' : label.split('-');
+            const cur = await readBuild(server, id);
+            const slots = slotsFor('script', { ...contextOf(cur), again: true }, ids);
+            const value = Object.fromEntries(slots.map(slot => [
+                slot.key,
+                Array.isArray(slot.now)
+                    ? slot.now.map((line, i) => (i === 0 && slot.key === `${firstScene.id}.lines` ? { ...line, text: `${line.text} (sharper)` } : line))
+                    : slot.now,
+            ]));
+            return { text: JSON.stringify({ value, coverage: 'Tightened opening.', questions: [], characterChecks: [] }), model: 'mock' };
+        });
+        const revStart = await run(server, before, { action: 'revise', parts: ['script'], instruction: 'Tighten the opening scene.' });
+        assert.equal(revStart.status, 202, JSON.stringify(revStart.data));
+        assert.equal((await settled(server, revStart.data.generation.operationId)).status, 'completed');
+        const waiting = (await readBuild(server, id)).proposals.filter(entry => entry.part === 'script');
+        assert.equal(waiting.length, 1);
+        assert.equal(waiting[0].stale, false, 'suggestion starts fresh while dependencies match');
+
+        const nowBuild = await readBuild(server, id);
+        await save(server, id, {
+            parts: {
+                opening: {
+                    value: {
+                        direction: nowBuild.parts.opening.value.direction,
+                        pinned: { text: '@narrate: The salt wind shakes every shutter on the pier.' },
+                    },
+                },
+            },
+        });
+        const afterUpstream = await readBuild(server, id);
+        const staleWaiting = afterUpstream.proposals.find(entry => entry.id === waiting[0].id);
+        assert.equal(staleWaiting.stale, true, 'waiting script suggestion turns stale when upstream pinned sample changes');
+    });
+
     it('accepting a late script suggestion keeps hearts, early endings, prior late scenes and newer manual edits', async t => {
         const { server, id, answer } = await begun(t, { focus: 'both', script: 'ahead' });
         const firstAsked = Promise.withResolvers();

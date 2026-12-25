@@ -80,9 +80,19 @@ function sceneQuestions(build, settings, names) {
     const written = build.parts.script.value.scenes ?? {};
     const { scenes } = build.parts.scenes.value;
     const { testimonies = [] } = build.parts.testimonies.value ?? {};
+    const talks = build.parts.talks.value ?? {};
     const knowledge = sceneKnowledge(build);
     const cast = namesOf(build).people.filter(person => person.name);
     const lineOf = line => (line.speaker ? `${names[line.speaker] ?? line.speaker}: ${line.text}` : line.text);
+    const titleCount = new Map();
+    for (const scene of scenes) titleCount.set(scene.title, (titleCount.get(scene.title) ?? 0) + 1);
+    const remembered = settings.remember ? {
+        opens: (build.parts.loops.value?.opens ?? []).map(open => ({ about: open.about, says: open.says })),
+        carriedByEndings: (build.parts.endings.value ?? []).flatMap(ending => ending.learned ?? []).map(id => {
+            const found = factsOf(build).find(fact => fact.id === id);
+            return found?.text ?? id;
+        }),
+    } : null;
     const questions = scenes.filter(scene => written[scene.id]?.lines?.length).map(scene => {
         const { lines, closing = [], after = {} } = written[scene.id];
         const info = knowledge(scene);
@@ -91,32 +101,61 @@ function sceneQuestions(build, settings, names) {
         const absent = cast.filter(person => !presentSet.has(person.id)).map(person => person.name);
         const hearing = scene.testimony ? testimonies.find(one => one.id === scene.testimony) : null;
         const witness = hearing?.npc ? (names[hearing.npc] ?? hearing.npc) : null;
+        const hourPartners = new Map();
+        for (const decision of scene.decisions ?? []) {
+            for (const option of decision.options ?? []) {
+                const who = option.npc ?? option.effects?.find(effect => effect.npc)?.npc;
+                if (who && !presentSet.has(who)) hourPartners.set(`${decision.id}:${option.id}`, names[who] ?? who);
+            }
+        }
+        const recallsLines = [
+            ...lines.filter(line => said(line.recalls)).map(line => ({ part: 'opening', recalls: line.recalls, text: lineOf(line) })),
+            ...Object.entries(after).flatMap(([key, list]) => (list ?? []).filter(line => said(line.recalls)).map(line => ({ part: key, recalls: line.recalls, text: lineOf(line) }))),
+            ...closing.filter(line => said(line.recalls)).map(line => ({ part: 'closing', recalls: line.recalls, text: lineOf(line) })),
+        ];
         const parts = [
-            { part: 'opening', factsStillHidden: info.opening.hidden, lines: lines.map(lineOf) },
+            {
+                part: 'opening',
+                ...(info.opening.known.length ? { factsGuaranteed: info.opening.known } : {}),
+                ...(info.opening.unearned.length ? { factsNotYetEarned: info.opening.unearned } : {}),
+                factsStillHidden: info.opening.hidden,
+                lines: lines.map(lineOf),
+            },
             ...Object.entries(after).filter(([, list]) => list?.length).map(([key, list]) => {
                 const branch = info.branch(key);
+                const hourPartner = hourPartners.get(key) ?? null;
                 return {
                     part: key,
+                    ...(branch.required.length ? { factsRequiredHere: branch.required } : {}),
                     ...(branch.revealedHere.length ? { factsRevealedHere: branch.revealedHere } : {}),
+                    ...(branch.unearned.length ? { factsNotYetEarned: branch.unearned } : {}),
                     factsStillHidden: branch.hidden,
+                    ...(hourPartner ? { hourPartnerAllowedInNarration: hourPartner } : {}),
                     lines: list.map(lineOf),
                 };
             }),
             ...(closing.length ? [{
                 part: 'closing',
                 ...(info.closing.known.length ? { factsKnownByClosing: info.closing.known } : {}),
-                ...(info.closing.conditional.length ? { factsIfFoundEarlier: info.closing.conditional } : {}),
+                ...(info.closing.unearned.length ? { factsNotYetEarned: info.closing.unearned } : {}),
                 factsStillHidden: info.closing.hidden,
                 lines: closing.map(lineOf),
             }] : []),
         ];
+        const talkLines = (talks[scene.id] ?? []).map(line => ({
+            speaker: names[line.npc] ?? line.npc,
+            ask: line.label,
+            answer: line.gist,
+        }));
+        const where = titleCount.get(scene.title) > 1 ? `${scene.title} (${scene.id})` : scene.title;
         return {
-            part: 'script', at: scene.id, where: scene.title,
+            part: 'script', at: scene.id, where,
             ask: [
                 'Check this scene part by part (opening, each follow-up branch and closing). Answer yes if ANY of these happen:',
-                '(1) Knowledge: a part contradicts factsKnownBeforeScene or factsThatMaySurface, treats a fact in factsIfFoundEarlier as guaranteed when it was only conditional, or reveals or assumes a fact from that part\'s own factsStillHidden (facts learned during this scene are still hidden in opening and in other branches).',
-                '(2) Cast presence: anyone in peopleAbsent appears physically, acts, speaks (including through narration) or is addressed as if present in the room (merely mentioning an absent person in passing is fine).',
+                '(1) Knowledge: a part contradicts factsGuaranteed/factsKnownBeforeScene or factsThatMaySurface, assumes a fact in its factsNotYetEarned as already known when it was only optional and not required by this branch, or reveals or assumes a fact from its own factsStillHidden (facts learned during this scene stay hidden in opening and in sibling branches).',
+                '(2) Cast presence: anyone in peopleAbsent appears physically, acts, speaks (including through narration or talkLines) or is addressed as if present in the room (merely mentioning an absent person in passing is fine, and a branch with hourPartnerAllowedInNarration may narrate that partner without giving them speaking lines).',
                 witness ? `(3) Witness: this is a testimony scene whose assigned witness is "${witness}"; the scene treats someone else as the witness being questioned or contradicts who is testifying.` : '',
+                recallsLines.length ? '(4) Recall: a line marked with recalls contradicts or invents something earlier tellings in rememberedFromEarlierTellings could not have left behind.' : '',
             ].filter(Boolean).join(' '),
             show: {
                 sceneId: scene.id,
@@ -126,14 +165,35 @@ function sceneQuestions(build, settings, names) {
                 factsKnownBeforeScene: info.beforeKnown,
                 ...(info.beforeConditional.length ? { factsIfFoundEarlier: info.beforeConditional } : {}),
                 factsThatMaySurface: info.open,
+                ...(talkLines.length ? { talkLines } : {}),
+                ...(recallsLines.length ? { recallsLines, ...(remembered ? { rememberedFromEarlierTellings: remembered } : {}) } : {}),
                 parts,
             },
-            issue: 'The scene breaks cast presence, witness identity or what the player can know yet.',
-            suggestion: 'Keep absent people out of the room, match the assigned witness and hold back hidden or conditional facts.',
+            issue: 'The scene breaks cast presence, witness identity, recall or what the player can know yet.',
+            suggestion: 'Keep absent people out of the room, match the assigned witness, align any recalled memory and hold back hidden or unearned facts.',
         };
     });
     const size = KAMIGE_TABLES.script.scenesAtOnce;
     return Array.from({ length: Math.ceil(questions.length / size) }, (_, at) => questions.slice(at * size, (at + 1) * size));
+}
+
+function recallQuestions(build, settings) {
+    if (!settings.remember) return [];
+    const opens = (build.parts.loops.value?.opens ?? []).filter(open => said(open.about) || said(open.says));
+    if (!opens.length) return [];
+    const facts = factsOf(build);
+    const endings = (build.parts.endings.value ?? []).map(ending => ({
+        id: ending.id,
+        title: ending.title,
+        learned: (ending.learned ?? []).map(id => facts.find(fact => fact.id === id)?.text ?? id),
+    }));
+    return [opens.map((open, at) => ({
+        part: 'loops', at: `open-${at + 1}`, where: `Later tellings (${open.about || `entry ${at + 1}`})`,
+        ask: 'Read this later-telling recall note and the endings that can carry facts forward. Does it contradict or rely on a fact no ending can carry into a later telling?',
+        show: { open, endings },
+        issue: 'A later-telling recall note does not match what earlier endings leave behind.',
+        suggestion: 'Match the recall note to a fact or outcome an earlier ending actually leaves behind.',
+    }))];
 }
 
 /** The model's questions, step by step; every one is asked so that 'yes' means trouble. */
@@ -146,6 +206,7 @@ export function checkQuestions(build) {
         ...(settings.focus === 'romance' ? [] : contradictionQuestions(build, factText)),
         ...clueQuestions(build, settings, names),
         ...sceneQuestions(build, settings, names),
+        ...recallQuestions(build, settings),
     ].map(step => step.map((question, at) => ({ key: `q${at + 1}`, ...question })));
 }
 
