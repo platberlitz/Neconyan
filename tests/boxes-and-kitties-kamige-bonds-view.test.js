@@ -164,6 +164,30 @@ describe('laying out and clearing after a save that failed', () => {
     test('Lay out the chapters stops and changes nothing', () => act([], { on: '.bk-bld-lay', times: 1 }));
 });
 
+test('Opening guidance says what each script setting does with direction and pinned text', async () => {
+    const { createBuildState } = await import('../public/scripts/boxes-and-kitties/builder/state.js');
+    const { renderTab } = await import('../public/scripts/boxes-and-kitties/builder/kamige-parts.js');
+    const cases = [
+        ['ahead', 'Where it starts, who is there, the mood. Guides a sample scene.', 'Guides the voice of talks, testimonies and the written script.', 'Used as the opening as you play'],
+        ['live', 'Where it starts, who is there, the mood. Guides the opening and a sample scene.', 'Used as the opening as you play, and guides talks and testimonies.', 'the written script'],
+    ];
+    for (const [script, direction, pinned, absent] of cases) {
+        document.body.replaceChildren();
+        const build = { id: `opening-${script}`, kind: 'kamige', revision: 1, title: '', brief: { kamige: { script } }, parts: { premise: { value: { length: 'short' } }, opening: { value: { direction: '', pinned: null } } }, proposals: [], interview: { rounds: [] } };
+        const state = createBuildState({ build, api: { save: async () => {} }, storage: null });
+        const tab = renderTab('opening', { state, simple: () => false });
+        document.body.append(tab.element);
+        expect(document.querySelector('[data-bk-bld-card="opening"]')).not.toBeNull();
+        await tab.open('opening');
+        expect(document.querySelector('.bk-bld-editor')).not.toBeNull();
+        const hints = [...document.querySelectorAll('.bk-scn-hint')].map(node => node.textContent);
+        expect(hints).toEqual([direction, pinned]);
+        expect(hints.join(' ')).not.toContain(absent);
+        tab.dispose();
+        state.dispose();
+    }
+});
+
 describe('the meters on the Brief', () => {
     const shown = (kamige, simple = false) => {
         let brief = { kamige };

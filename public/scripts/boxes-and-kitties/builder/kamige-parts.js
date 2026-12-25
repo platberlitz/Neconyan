@@ -603,8 +603,8 @@ function changed(id, ctx, specs) {
         },
         endings: { prepare: () => state.flush(), body: () => endingsBody(ctx) },
         opening: { body: () => [
-            field(state, ['a', 'opening', ['direction'], 'How the story opens', 2000, { rows: 5, hint: 'Where it starts, who is there, the mood. It guides a story written as you play.' }]),
-            field(state, ['a', 'opening', ['pinned', 'text'], 'Keep this opening (optional)', 8000, { rows: 6, hint: 'Left empty, a story written as you play gets a newly written first scene. Written here, it starts on these words.' }]),
+            field(state, ['a', 'opening', ['direction'], 'How the story opens', 2000, { rows: 5, hint: script === 'ahead' ? 'Where it starts, who is there, the mood. Guides a sample scene.' : 'Where it starts, who is there, the mood. Guides the opening and a sample scene.' }]),
+            field(state, ['a', 'opening', ['pinned', 'text'], 'Keep this opening (optional)', 8000, { rows: 6, hint: script === 'ahead' ? 'Guides the voice of talks, testimonies and the written script.' : 'Used as the opening as you play, and guides talks and testimonies.' }]),
         ] },
     };
     const hidden = { ally: true, levels: !systems.levels, encounters: !systems.fights, calamities: !systems.calamities };
