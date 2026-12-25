@@ -385,8 +385,11 @@ export function shownErrorText(directories, error, fallback = '') {
     }
     // Placeholder keys such as 'none' are ordinary words, so only values long enough to be a key are hidden.
     const safe = dropCutWord(safeProviderErrorMessage({ message }, { statusText: fallback, secrets: secrets.filter(value => value?.length >= 8) }));
-    // A key named in prose, such as 'Incorrect API key provided: ...'. It must directly follow the word and hold a digit, so most model names stay.
-    return safe.replace(/\b((?:key|token|password)(?:\s+provided)?(?:\s*[:=]\s*|\s+)["'`]?)(?!https?:)(?=[^\s"'`,;]*\d)[^\s"'`,;]{12,}/gi, '$1[redacted]') || fallback;
+    // The account may not have saved the key a provider quotes, so two more kinds are hidden. First, a key named in prose, such as
+    // 'Incorrect API key provided: ...'. It must directly follow the word and hold a digit, so most model names stay. Then the usual
+    // beginnings of provider keys, anywhere; the unbroken run after them is longer than any part of a model name or code.
+    return safe.replace(/\b((?:key|token|password)(?:\s+provided)?(?:\s*[:=]\s*|\s+)["'`]?)(?!https?:)(?=[^\s"'`,;]*\d)[^\s"'`,;]{12,}/gi, '$1[redacted]')
+        .replace(/\b(?:(?:gsk|hf|r8|fw)_|(?:xai|pplx)-)[A-Za-z0-9]{20,}|\b(?:AIza|nvapi-)[\w-]{20,}/g, '[redacted]') || fallback;
 }
 
 /**

@@ -133,6 +133,15 @@ test('a failed family tells its root why and who, without keys, addresses, serve
         ['Incorrect API key provided: 0a1b2c3d4e5f60718293a4b5. Check it.', 'Incorrect API key provided: [redacted] Check it.'],
         ['The token "hf_abcdefgh12345678" is not active.', 'The token "[redacted]" is not active.'],
     ]) assert.equal(shown(message), safe);
+    // A key with a well-known beginning is hidden anywhere, although the account has not saved it.
+    const run = 'Qm7TzR4vLp9XwYb2NcK8dHs6JfG3aE5uVtB1nMoP';
+    for (const prefix of ['gsk_', 'hf_', 'r8_', 'fw_', 'xai-', 'pplx-', 'AIza', 'nvapi-']) {
+        assert.equal(shown(`${prefix}${run} was rejected by the gateway`), '[redacted] was rejected by the gateway');
+        assert.equal(shown(`Refused "${prefix}${run}", sent:${prefix}${run} (${prefix}${run}) [${prefix}${run}].`), 'Refused "[redacted]", sent:[redacted] ([redacted]) [[redacted]].');
+    }
+    assert.equal(shown('AIzaSyD-9tSrke72_PouQMnMX-a7eZSW0jkFMBWY was refused'), '[redacted] was refused');
+    assert.equal(shown(`gsk_${run}`), '');
+    assert.equal(shown(`${'word '.repeat(97)}gsk_${run} was refused`), 'word '.repeat(97).trim());
     // A long text is cut again on the way out, and must not end in part of a key.
     assert.equal(shown(`${'word '.repeat(97)}key: 0a1b2c3d4e5f60718293a4b5 was refused`), `${'word '.repeat(97)}key:`);
     assert.equal(shown('plainwordsasakey was refused, none of cs-0192837465abcdef worked'), '[redacted] was refused, none of [redacted] worked');
@@ -145,7 +154,8 @@ test('a failed family tells its root why and who, without keys, addresses, serve
     for (const ordinary of ['Overloaded', 'terminated', 'ECONNRESET', 'ERROR: try again, please', 'The model claude-sonnet-4-20250514 is not available for this key.',
         'API key not valid. Please pass a valid API key.', 'This key has no access to gpt-4o-mini-search-preview-2025-03-11.',
         'Your key cannot use claude-sonnet-4-20250514.', 'The token count 140000 exceeds the limit of 131072 tokens.',
-        'Make a key at https://example.invalid/account/keys2 first.']) {
+        'Make a key at https://example.invalid/account/keys2 first.', 'No route to hf_inference_provider_endpoint_2025 or fw_disabled.',
+        'Use pplx-70b-online, xai-grok-4-fast-reasoning-2025-07-09 or hf:meta-llama/Llama-3.3-70B-Instruct.', 'AIza and gsk_ keys are not accepted.']) {
         assert.equal(shown(ordinary), ordinary);
     }
 
