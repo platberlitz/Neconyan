@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
 
 const source = readFileSync(new URL('../public/scripts/neconyan-tabs.js', import.meta.url), 'utf8');
 const functions = ['showImportProgress', 'showNativeImportProgress', 'setSillyTavernImportBusy'].map(name =>
@@ -10,7 +11,8 @@ test('finishing the checking stage shows file counts, and stopping clears the pr
     const attributes = new Map([['value', 100]]);
     const progress = { hidden: true, removeAttribute: name => attributes.delete(name) };
     const progressLabel = { textContent: '' };
-    const context = { getImporterRefs: () => ({ progress, progressLabel }), getImporterState: () => ({}), updateSillyTavernImportInteractivity: jest.fn() };
+    const context = { getImporterRefs: () => ({ progress, progressLabel }), getImporterState: () => ({}), updateSillyTavernImportInteractivity: jest.fn(),
+        formatLocaleSlots, translate: text => text, localizeMessage: text => String(text ?? '') };
     runInNewContext(functions, context);
     context.setSillyTavernImportBusy(true);
     context.showNativeImportProgress({ stage: 'Checking chats, characters and settings', completed: 120, total: 120 });

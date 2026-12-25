@@ -26,6 +26,7 @@ import {
     SESSION_DURATION_MS,
 } from '../middleware/sessionAuth.js';
 import { getIpAddress, retryAfter } from '../express-common.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const ENABLE_ACCOUNTS = !!getConfigValue('enableUserAccounts', false, 'boolean');
 const PER_USER_AUTH = ENABLE_ACCOUNTS && getConfigValue('perUserBasicAuth', false, 'boolean');
@@ -74,7 +75,7 @@ export async function handleSessionAuthLogin(request, response) {
         }
         const { username, password } = request.body || {};
         if (!username || !password) {
-            return response.status(400).json({ error: 'Username and password are required.' });
+            return response.status(400).json({ error: uiText('Username and password are required.') });
         }
         const valid = await validateCredentials(username, password);
         if (!valid) {
@@ -91,10 +92,10 @@ export async function handleSessionAuthLogin(request, response) {
     } catch (error) {
         if (error instanceof RateLimiterRes) {
             console.error('Session auth login rate limited:', ip, request.originalUrl);
-            return retryAfter(response, error).status(429).json({ error: 'Too many attempts. Wait a minute and try again.' });
+            return retryAfter(response, error).status(429).json({ error: uiText('Too many attempts. Wait a minute and try again.') });
         }
         console.error('Session auth login error:', error);
-        return response.status(500).json({ error: 'Sign-in failed unexpectedly.' });
+        return response.status(500).json({ error: uiText('Sign-in failed unexpectedly.') });
     }
 }
 
@@ -282,7 +283,7 @@ router.use(async (request, response, next) => {
         if (!basicAuthMode || (request.path.startsWith('/passkeys') && PER_USER_AUTH)) return response.sendStatus(404);
         if (request.method === 'POST') {
             const origin = request.get('origin');
-            if (origin && origin !== getRequestOrigin(request)) return response.status(403).json({ error: 'Sign in from this server address.' });
+            if (origin && origin !== getRequestOrigin(request)) return response.status(403).json({ error: uiText('Sign in from this server address.') });
             const limit = await authLimiter.get(getIp(request));
             if (limit && limit.consumedPoints >= authLimiter.points) throw limit;
             if (request.path.endsWith('-options')) await challengeLimiter.consume(getIp(request));
@@ -290,9 +291,9 @@ router.use(async (request, response, next) => {
         if (request.path.startsWith('/passkeys')) loadPasskeys();
         return next();
     } catch (error) {
-        if (error instanceof RateLimiterRes) return retryAfter(response, error).status(429).json({ error: 'Too many attempts. Wait a minute and try again.' });
+        if (error instanceof RateLimiterRes) return retryAfter(response, error).status(429).json({ error: uiText('Too many attempts. Wait a minute and try again.') });
         console.error('Browser authentication unavailable:', error.message);
-        return response.status(503).json({ error: 'Sign-in is unavailable right now.' });
+        return response.status(503).json({ error: uiText('Sign-in is unavailable right now.') });
     }
 });
 
@@ -331,20 +332,20 @@ router.post('/browser/login', async (request, response) => {
         }
 
         if (!request.session) {
-            return response.status(503).json({ error: 'Sign-in is unavailable right now.' });
+            return response.status(503).json({ error: uiText('Sign-in is unavailable right now.') });
         }
         if (!(await establishBrowserSession(request, username, remember === true))) {
-            return response.status(503).json({ error: 'Sign-in is unavailable right now.' });
+            return response.status(503).json({ error: uiText('Sign-in is unavailable right now.') });
         }
         await authLimiter.delete(ip);
         return response.json({ ok: true, remember: remember === true });
     } catch (error) {
         if (error instanceof RateLimiterRes) {
             console.error('Browser sign-in rate limited:', ip, request.originalUrl);
-            return retryAfter(response, error).status(429).json({ error: 'Too many attempts. Wait a minute and try again.' });
+            return retryAfter(response, error).status(429).json({ error: uiText('Too many attempts. Wait a minute and try again.') });
         }
         console.error('Browser sign-in error:', error);
-        return response.status(500).json({ error: 'Sign-in failed unexpectedly.' });
+        return response.status(500).json({ error: uiText('Sign-in failed unexpectedly.') });
     }
 });
 
@@ -352,11 +353,11 @@ router.post('/passkeys/login-options', async (request, response) => {
     const origin = getRequestOrigin(request);
     const rpId = getRpId(origin || '');
     if (!origin || !rpId) {
-        return response.status(400).json({ error: 'Could not work out this server address. Reload the page and try again.' });
+        return response.status(400).json({ error: uiText('Could not work out this server address. Reload the page and try again.') });
     }
     loadPasskeys();
     if (passkeys.size === 0) {
-        return response.status(404).json({ error: 'No passkey is enrolled on this server yet.' });
+        return response.status(404).json({ error: uiText('No passkey is enrolled on this server yet.') });
     }
     const remember = request.body?.remember === true;
     try {
@@ -368,13 +369,13 @@ router.post('/passkeys/login-options', async (request, response) => {
         });
         const challengeId = createChallenge(request, 'login', { challenge: options.challenge, remember });
         if (!challengeId) {
-            return response.status(503).json({ error: 'Too many sign-in requests are waiting. Try again in a minute.' });
+            return response.status(503).json({ error: uiText('Too many sign-in requests are waiting. Try again in a minute.') });
         }
         response.set(NO_STORE_HEADERS);
         return response.json({ challengeId, remember, options });
     } catch (error) {
         console.error('Passkey sign-in options error:', error);
-        return response.status(503).json({ error: 'Passkeys are unavailable right now.' });
+        return response.status(503).json({ error: uiText('Passkeys are unavailable right now.') });
     }
 });
 
@@ -384,19 +385,19 @@ router.post('/passkeys/login', async (request, response) => {
         const { challengeId, response: credentialResponse } = request.body || {};
         const entry = consumeChallenge(request, challengeId, 'login');
         if (!entry) {
-            return response.status(400).json({ error: 'That sign-in request expired. Start again.' });
+            return response.status(400).json({ error: uiText('That sign-in request expired. Start again.') });
         }
         const origin = getRequestOrigin(request);
         const rpId = getRpId(origin || '');
         if (!origin || !rpId) {
-            return response.status(400).json({ error: 'Could not work out this server address. Reload the page and try again.' });
+            return response.status(400).json({ error: uiText('Could not work out this server address. Reload the page and try again.') });
         }
         loadPasskeys();
         const credentialId = credentialResponse?.id;
         const record = typeof credentialId === 'string' ? passkeys.get(credentialId) : null;
         if (!record) {
             await authLimiter.consume(ip);
-            return response.status(401).json({ error: 'That passkey is not enrolled on this server.' });
+            return response.status(401).json({ error: uiText('That passkey is not enrolled on this server.') });
         }
         if (record.credentialVersion !== await getSessionCredentialVersion(record.identityUsername)
             || record.origin !== origin || credentialResponse.response?.userHandle !== registryUserId) {
@@ -419,56 +420,56 @@ router.post('/passkeys/login', async (request, response) => {
         });
         if (!verification.verified) {
             await authLimiter.consume(ip);
-            return response.status(401).json({ error: 'We could not check that passkey. Try again.' });
+            return response.status(401).json({ error: uiText('We could not check that passkey. Try again.') });
         }
         if (passkeys.get(credentialId) !== record) throw new Error('Passkey changed during verification');
         const updated = { ...record, counter: verification.authenticationInfo.newCounter, lastUsedAt: Date.now() };
         savePasskey(credentialId, updated);
         if (!request.session) {
-            return response.status(503).json({ error: 'Sign-in is unavailable right now.' });
+            return response.status(503).json({ error: uiText('Sign-in is unavailable right now.') });
         }
         const wantsRemember = entry.remember;
         if (!(await establishBrowserSession(request, record.identityUsername, wantsRemember, credentialId, updated))) {
-            return response.status(503).json({ error: 'Sign-in is unavailable right now.' });
+            return response.status(503).json({ error: uiText('Sign-in is unavailable right now.') });
         }
         await authLimiter.delete(ip);
         return response.json({ ok: true, remember: wantsRemember });
     } catch (error) {
         if (error instanceof RateLimiterRes) {
             console.error('Passkey sign-in rate limited:', ip, request.originalUrl);
-            return retryAfter(response, error).status(429).json({ error: 'Too many attempts. Wait a minute and try again.' });
+            return retryAfter(response, error).status(429).json({ error: uiText('Too many attempts. Wait a minute and try again.') });
         }
         await authLimiter.consume(ip).catch(() => {});
         console.error('Passkey sign-in error:', error.message);
-        return response.status(400).json({ error: 'The passkey could not be verified.' });
+        return response.status(400).json({ error: uiText('The passkey could not be verified.') });
     }
 });
 
 router.post('/passkeys/register-options', async (request, response) => {
     const session = getBrowserSession(request);
     if (!session) {
-        return response.status(401).json({ error: 'Sign in first.' });
+        return response.status(401).json({ error: uiText('Sign in first.') });
     }
     const ip = getIp(request);
     try {
         const { label, password } = request.body || {};
         const cleanLabel = typeof label === 'string' ? label.trim().slice(0, 64) : '';
         if (!cleanLabel) {
-            return response.status(400).json({ error: 'Give the passkey a short name.' });
+            return response.status(400).json({ error: uiText('Give the passkey a short name.') });
         }
         const valid = typeof password === 'string' && password.length > 0 && await validateCredentials(session.username, password);
         if (!valid) {
             await authLimiter.consume(ip);
-            return response.status(401).json({ error: 'That password did not match.' });
+            return response.status(401).json({ error: uiText('That password did not match.') });
         }
 
         const origin = getRequestOrigin(request);
         const rpId = getRpId(origin || '');
         if (!origin || !rpId) {
-            return response.status(400).json({ error: 'Could not work out this server address. Reload the page and try again.' });
+            return response.status(400).json({ error: uiText('Could not work out this server address. Reload the page and try again.') });
         }
         loadPasskeys();
-        if (passkeys.size >= 64) return response.status(400).json({ error: 'Remove an unused passkey before adding another.' });
+        if (passkeys.size >= 64) return response.status(400).json({ error: uiText('Remove an unused passkey before adding another.') });
         if (!registryUserId) {
             registryUserId = crypto.randomBytes(32).toString('base64url');
         }
@@ -491,36 +492,36 @@ router.post('/passkeys/register-options', async (request, response) => {
         });
         const challengeId = createChallenge(request, 'register', { challenge: options.challenge, label: cleanLabel, username: session.username });
         if (!challengeId) {
-            return response.status(503).json({ error: 'Too many passkey requests are waiting. Try again in a minute.' });
+            return response.status(503).json({ error: uiText('Too many passkey requests are waiting. Try again in a minute.') });
         }
         response.set(NO_STORE_HEADERS);
         return response.json({ challengeId, options });
     } catch (error) {
         if (error instanceof RateLimiterRes) {
-            return retryAfter(response, error).status(429).json({ error: 'Too many attempts. Wait a minute and try again.' });
+            return retryAfter(response, error).status(429).json({ error: uiText('Too many attempts. Wait a minute and try again.') });
         }
         console.error('Passkey enrolment options error:', error);
-        return response.status(503).json({ error: 'Passkeys are unavailable right now.' });
+        return response.status(503).json({ error: uiText('Passkeys are unavailable right now.') });
     }
 });
 
 router.post('/passkeys/register-verify', async (request, response) => {
     const session = getBrowserSession(request);
     if (!session) {
-        return response.status(401).json({ error: 'Sign in first.' });
+        return response.status(401).json({ error: uiText('Sign in first.') });
     }
     const { challengeId, response: credentialResponse } = request.body || {};
     const entry = consumeChallenge(request, challengeId, 'register');
     if (!entry) {
-        return response.status(400).json({ error: 'That enrolment request expired. Start again.' });
+        return response.status(400).json({ error: uiText('That enrolment request expired. Start again.') });
     }
     if (entry.username !== session.username) {
-        return response.status(403).json({ error: 'That enrolment request belongs to a different sign-in.' });
+        return response.status(403).json({ error: uiText('That enrolment request belongs to a different sign-in.') });
     }
     const origin = getRequestOrigin(request);
     const rpId = getRpId(origin || '');
     if (!origin || !rpId) {
-        return response.status(400).json({ error: 'Could not work out this server address. Reload the page and try again.' });
+        return response.status(400).json({ error: uiText('Could not work out this server address. Reload the page and try again.') });
     }
     try {
         const { verifyRegistrationResponse } = await getWebAuthn();
@@ -533,13 +534,13 @@ router.post('/passkeys/register-verify', async (request, response) => {
             requireUserVerification: true,
         });
         if (!verification.verified) {
-            return response.status(400).json({ error: 'The passkey could not be verified.' });
+            return response.status(400).json({ error: uiText('The passkey could not be verified.') });
         }
         const { credential, credentialDeviceType, credentialBackedUp } = verification.registrationInfo;
         loadPasskeys();
         if (!await validateBrowserSession(request)) return response.sendStatus(401);
         if (passkeys.has(credential.id)) {
-            return response.status(409).json({ error: 'That passkey is already enrolled.' });
+            return response.status(409).json({ error: uiText('That passkey is already enrolled.') });
         }
         savePasskey(credential.id, {
             publicKey: Buffer.from(credential.publicKey).toString('base64url'),
@@ -557,14 +558,14 @@ router.post('/passkeys/register-verify', async (request, response) => {
         return response.json({ ok: true });
     } catch (error) {
         console.error('Passkey enrolment error:', error);
-        return response.status(400).json({ error: 'The passkey could not be verified.' });
+        return response.status(400).json({ error: uiText('The passkey could not be verified.') });
     }
 });
 
 router.get('/passkeys', (request, response) => {
     const session = getBrowserSession(request);
     if (!session) {
-        return response.status(401).json({ error: 'Sign in first.' });
+        return response.status(401).json({ error: uiText('Sign in first.') });
     }
     loadPasskeys();
     response.set(NO_STORE_HEADERS);
@@ -583,25 +584,25 @@ router.get('/passkeys', (request, response) => {
 router.post('/passkeys/remove', async (request, response) => {
     const session = getBrowserSession(request);
     if (!session) {
-        return response.status(401).json({ error: 'Sign in first.' });
+        return response.status(401).json({ error: uiText('Sign in first.') });
     }
     const ip = getIp(request);
     try {
         const { id, password } = request.body || {};
         loadPasskeys();
         if (typeof id !== 'string' || !passkeys.has(id)) {
-            return response.status(404).json({ error: 'That passkey is already gone.' });
+            return response.status(404).json({ error: uiText('That passkey is already gone.') });
         }
         const valid = typeof password === 'string' && password.length > 0 && await validateCredentials(session.username, password);
         if (!valid) {
             await authLimiter.consume(ip);
-            return response.status(401).json({ error: 'That password did not match.' });
+            return response.status(401).json({ error: uiText('That password did not match.') });
         }
         savePasskey(id, null);
         return response.json({ ok: true });
     } catch (error) {
         if (error instanceof RateLimiterRes) {
-            return retryAfter(response, error).status(429).json({ error: 'Too many attempts. Wait a minute and try again.' });
+            return retryAfter(response, error).status(429).json({ error: uiText('Too many attempts. Wait a minute and try again.') });
         }
         console.error('Passkey removal error:', error);
         return response.status(500).json({ error: 'The passkey could not be removed.' });

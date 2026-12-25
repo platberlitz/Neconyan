@@ -586,7 +586,7 @@ export async function loadTextGenSettings(data, loadedSettings) {
     displayLogitBias(textgenerationwebui_settings.logit_bias, BIAS_KEY);
 
     registerDebugFunction('change-mancer-url', 'Change Mancer base URL', 'Change Mancer API server base URL', () => {
-        const result = prompt(`Enter Mancer base URL\nDefault: ${MANCER_SERVER_DEFAULT}`, MANCER_SERVER);
+        const result = prompt(`${t`Enter Mancer base URL`}\nDefault: ${MANCER_SERVER_DEFAULT}`, MANCER_SERVER);
 
         if (result) {
             try {

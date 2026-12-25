@@ -1245,7 +1245,7 @@ export async function init() {
     }));
 
     registerDebugFunction('purge-everything', 'Purge all vector indices', 'Obliterate all stored vectors for all sources. No mercy.', async () => {
-        if (!confirm('Are you sure?')) {
+        if (!confirm(t`Are you sure?`)) {
             return;
         }
         await purgeAllVectorIndexes();

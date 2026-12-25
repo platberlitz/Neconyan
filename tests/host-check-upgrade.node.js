@@ -231,7 +231,10 @@ function stageAppRoot(name, files) {
     fs.mkdirSync(path.join(directory, 'default'));
     fs.symlinkSync(path.join(root, 'node_modules'), path.join(directory, 'node_modules'), 'dir');
     fs.writeFileSync(path.join(directory, 'package.json'), '{"type":"module"}');
-    for (const [from, to] of files) fs.copyFileSync(path.join(root, from), path.join(directory, to));
+    for (const [from, to] of files) {
+        fs.mkdirSync(path.dirname(path.join(directory, to)), { recursive: true });
+        fs.copyFileSync(path.join(root, from), path.join(directory, to));
+    }
     // The template the bootstraps fall back to carries the marker; it must not reach a saved config.
     fs.copyFileSync(path.join(root, 'default', 'config.yaml'), path.join(directory, 'default', 'config.yaml'));
     fs.writeFileSync(path.join(directory, 'server.js'), SERVER_STUB);
@@ -257,6 +260,8 @@ test('H10 Android: a 1.5.7 saved config passes through the real bootstrap untouc
         ['android/bootstrap-config.mjs', 'bootstrap-config.mjs'],
         ['android/file-stats.mjs', 'file-stats.mjs'],
         ['src/android-config-policy.js', 'src/android-config-policy.js'],
+        ['public/scripts/ui-text.js', 'public/scripts/ui-text.js'],
+        ['public/scripts/localization-format.js', 'public/scripts/localization-format.js'],
         ['src/server-events.js', 'src/server-events.js'],
         ['src/android-wake.js', 'src/android-wake.js'],
         ['src/startup-note.js', 'src/startup-note.js'],

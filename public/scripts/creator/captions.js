@@ -5,6 +5,11 @@ export function translate(text, key, options) {
     return globalThis.SillyTavern?.getContext?.()?.translate?.(text, key, options) ?? text;
 }
 
+/** A search, server or browser message in the reader's language, for use inside a translated sentence. */
+export function shownReason(text) {
+    return globalThis.SillyTavern?.getContext?.()?.shownError?.(text) ?? String(text ?? '');
+}
+
 export function rendered(node) {
     node.setAttribute('data-i18n-ignore', '');
     return node;

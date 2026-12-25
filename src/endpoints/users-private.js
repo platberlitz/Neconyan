@@ -16,6 +16,7 @@ import { color, Cache, getConfigValue } from '../util.js';
 import { destroySession } from '../middleware/sessionAuth.js';
 import { getIpAddress, retryAfter } from '../express-common.js';
 import { writeTerminalOnly } from '../server-log-buffer.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const PREFER_REAL_IP_HEADER = getConfigValue('rateLimiting.preferRealIpHeader', false, 'boolean');
 const PRIVATE_AUTH_POINTS = getConfigValue('rateLimiting.accountsRecoverMaxAttempts', 5, 'number');
@@ -84,20 +85,20 @@ router.post('/change-avatar', async (request, response) => {
     try {
         if (!request.body.handle) {
             console.warn('Change avatar failed: Missing required fields');
-            return response.status(400).json({ error: 'Some details are missing. Fill in every field and try again.' });
+            return response.status(400).json({ error: uiText('Some details are missing. Fill in every field and try again.') });
         }
         if (request.body.handle !== request.user.profile.handle && !request.user.profile.admin) {
             console.error('Change avatar failed: Unauthorized');
-            return response.status(403).json({ error: 'You do not have permission to do that.' });
+            return response.status(403).json({ error: uiText('You do not have permission to do that.') });
         }
         if (!request.body.avatar.startsWith('data:image/') && request.body.avatar !== '') {
             console.warn('Change avatar failed: Invalid data URL');
-            return response.status(400).json({ error: 'That picture could not be read.' });
+            return response.status(400).json({ error: uiText('That picture could not be read.') });
         }
         const user = await storage.getItem(toKey(request.body.handle));
         if (!user) {
             console.error('Change avatar failed: User not found');
-            return response.status(404).json({ error: 'That user could not be found.' });
+            return response.status(404).json({ error: uiText('That user could not be found.') });
         }
         await storage.setItem(toAvatarKey(request.body.handle), request.body.avatar);
         return response.sendStatus(204);
@@ -111,14 +112,14 @@ router.post('/change-password', async (request, response) => {
     try {
         if (typeof request.body?.handle !== 'string' || !request.body.handle) {
             console.warn('Change password failed: Missing required fields');
-            return response.status(400).json({ error: 'Some details are missing. Fill in every field and try again.' });
+            return response.status(400).json({ error: uiText('Some details are missing. Fill in every field and try again.') });
         }
         if (request.body.handle !== request.user.profile.handle && !request.user.profile.admin) {
             console.error('Change password failed: Unauthorized');
-            return response.status(403).json({ error: 'You do not have permission to do that.' });
+            return response.status(403).json({ error: uiText('You do not have permission to do that.') });
         }
         if (request.body.newPassword !== undefined && request.body.newPassword !== '' && !isAcceptablePasswordInput(request.body.newPassword)) {
-            return response.status(400).json({ error: 'That password is not valid.' });
+            return response.status(400).json({ error: uiText('That password is not valid.') });
         }
         const limitKey = getPrivateLimitKey(request);
         const rateLimit = await privatePasswordLimiter.get(limitKey);
@@ -128,17 +129,17 @@ router.post('/change-password', async (request, response) => {
         const user = await storage.getItem(toKey(request.body.handle));
         if (!user) {
             console.error('Change password failed: User not found');
-            return response.status(404).json({ error: 'That user could not be found.' });
+            return response.status(404).json({ error: uiText('That user could not be found.') });
         }
         if (!user.enabled) {
             console.error('Change password failed: User is disabled');
-            return response.status(403).json({ error: 'This account is turned off. Ask an admin to turn it back on.' });
+            return response.status(403).json({ error: uiText('This account is turned off. Ask an admin to turn it back on.') });
         }
         if (!request.user.profile.admin && user.password) {
             if (!verifyPasswordHash(request.body.oldPassword ?? '', user.password, user.salt)) {
                 await privatePasswordLimiter.consume(limitKey);
                 console.error('Change password failed: Incorrect password');
-                return response.status(403).json({ error: 'That password is not correct.' });
+                return response.status(403).json({ error: uiText('That password is not correct.') });
             }
             await privatePasswordLimiter.delete(limitKey);
         }
@@ -155,7 +156,7 @@ router.post('/change-password', async (request, response) => {
         return response.sendStatus(204);
     } catch (error) {
         if (error instanceof RateLimiterRes) {
-            return retryAfter(response, error).status(429).json({ error: 'Too many attempts. Try again later.' });
+            return retryAfter(response, error).status(429).json({ error: uiText('Too many attempts. Try again later.') });
         }
         console.error(error);
         return response.sendStatus(500);
@@ -183,7 +184,7 @@ router.post('/reset-settings', async (request, response) => {
             if (!verifyPasswordHash(password, request.user.profile.password, request.user.profile.salt)) {
                 await privatePasswordLimiter.consume(limitKey);
                 console.warn('Reset settings failed: Incorrect password');
-                return response.status(403).json({ error: 'That password is not correct.' });
+                return response.status(403).json({ error: uiText('That password is not correct.') });
             }
             await privatePasswordLimiter.delete(limitKey);
         }
@@ -192,7 +193,7 @@ router.post('/reset-settings', async (request, response) => {
         return response.sendStatus(204);
     } catch (error) {
         if (error instanceof RateLimiterRes) {
-            return retryAfter(response, error).status(429).json({ error: 'Too many attempts. Try again later.' });
+            return retryAfter(response, error).status(429).json({ error: uiText('Too many attempts. Try again later.') });
         }
         console.error('Reset settings failed', error);
         return response.sendStatus(500);
@@ -203,16 +204,16 @@ router.post('/change-name', async (request, response) => {
     try {
         if (!request.body.name || !request.body.handle) {
             console.warn('Change name failed: Missing required fields');
-            return response.status(400).json({ error: 'Some details are missing. Fill in every field and try again.' });
+            return response.status(400).json({ error: uiText('Some details are missing. Fill in every field and try again.') });
         }
         if (request.body.handle !== request.user.profile.handle && !request.user.profile.admin) {
             console.error('Change name failed: Unauthorized');
-            return response.status(403).json({ error: 'You do not have permission to do that.' });
+            return response.status(403).json({ error: uiText('You do not have permission to do that.') });
         }
         const user = await storage.getItem(toKey(request.body.handle));
         if (!user) {
             console.warn('Change name failed: User not found');
-            return response.status(404).json({ error: 'That user could not be found.' });
+            return response.status(404).json({ error: uiText('That user could not be found.') });
         }
         user.name = request.body.name;
         await storage.setItem(toKey(request.body.handle), user);
@@ -242,7 +243,7 @@ router.post('/reset-step1', async (request, response) => {
         return response.sendStatus(204);
     } catch (error) {
         if (error instanceof RateLimiterRes) {
-            return retryAfter(response, error).status(429).json({ error: 'Too many attempts. Try again later.' });
+            return retryAfter(response, error).status(429).json({ error: uiText('Too many attempts. Try again later.') });
         }
         console.error('Recover step 1 failed:', error);
         return response.sendStatus(500);
@@ -253,10 +254,10 @@ router.post('/reset-step2', async (request, response) => {
     try {
         const base = { owner: request.user.profile.handle, directories: request.user.directories };
         const key = request.body?.key;
-        if (typeof key !== 'string' || !key || key.length > 200) return response.status(400).json({ error: 'The account reset request is missing. Start again.' });
+        if (typeof key !== 'string' || !key || key.length > 200) return response.status(400).json({ error: uiText('The account reset request is missing. Start again.') });
         const previous = readOperation(base, key);
         if (previous) {
-            if (previous.kind !== 'account-reset') return response.status(409).json({ error: 'This request belongs to a different task. Start again.' });
+            if (previous.kind !== 'account-reset') return response.status(409).json({ error: uiText('This request belongs to a different task. Start again.') });
             const accepted = await acceptAccountReset(request, key);
             response.set('Cache-Control', 'no-store');
             return response.status(200).json({ ...accepted, record: publicRecord(accepted.record) });
@@ -268,7 +269,7 @@ router.post('/reset-step2', async (request, response) => {
         }
         if (typeof request.body?.code !== 'string' || !request.body.code) {
             console.warn('Recover step 2 failed: Missing required fields');
-            return response.status(400).json({ error: 'Some details are missing. Fill in every field and try again.' });
+            return response.status(400).json({ error: uiText('Some details are missing. Fill in every field and try again.') });
         }
         const handle = request.user.profile.handle;
         const recordResetFailure = async () => {
@@ -284,13 +285,13 @@ router.post('/reset-step2', async (request, response) => {
         if (request.user.profile.password && !verifyPasswordHash(request.body.password ?? '', request.user.profile.password, request.user.profile.salt)) {
             await recordResetFailure();
             console.warn('Recover step 2 failed: Incorrect password');
-            return response.status(400).json({ error: 'That password is not correct.' });
+            return response.status(400).json({ error: uiText('That password is not correct.') });
         }
         const code = RESET_CACHE.get(handle);
         if (!code || !timingSafeStringEqual(request.body.code, code)) {
             await recordResetFailure();
             console.warn('Recover step 2 failed: Incorrect code');
-            return response.status(400).json({ error: 'That code is not correct.' });
+            return response.status(400).json({ error: uiText('That code is not correct.') });
         }
         console.info('Resetting account data:', handle);
         const accepted = await acceptAccountReset(request, key);
@@ -302,7 +303,7 @@ router.post('/reset-step2', async (request, response) => {
         return response.status(202).json({ ...accepted, record: publicRecord(accepted.record) });
     } catch (error) {
         if (error instanceof RateLimiterRes) {
-            return retryAfter(response, error).status(429).json({ error: 'Too many attempts. Try again later.' });
+            return retryAfter(response, error).status(429).json({ error: uiText('Too many attempts. Try again later.') });
         }
         console.error('Recover step 2 failed:', error);
         if (String(error?.code).startsWith('ROLEPLAY_')) {

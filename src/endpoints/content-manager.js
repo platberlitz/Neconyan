@@ -21,6 +21,7 @@ import { writeAuthoringFileLocked } from '../authoring-store.js';
 import { assertNativeMediaTargetIdle } from '../generation/media-jobs.js';
 import { isLocalOrInternalHostname, safeFetchFollowRedirects } from '../safe-http.js';
 import { normalizeCharacterNickname } from '../character-names.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const MAX_CONTENT_IMPORT_BYTES = 50 * 1024 * 1024;
 const CHUB_ALLOWED_HOSTS = new Set([
@@ -1235,7 +1236,7 @@ export function inspectRetiredContent(directories, catalog = RETIRED_CONTENT_ITE
             candidates: fresh.candidates.map(candidate => {
                 const { item } = candidate;
                 const reasons = [...references.references.get(item.stableName)];
-                if (blockedItems.has(item.stableName)) reasons.unshift('An earlier archive needs attention. No files were changed.');
+                if (blockedItems.has(item.stableName)) reasons.unshift(uiText('An earlier archive needs attention. No files were changed.'));
                 return {
                     id: item.stableName, itemId: item.stableName, type: item.type, name: path.basename(item.filename), kind: candidate.kind,
                     action: item.action === 'replace' ? 'replace' : 'archive',
@@ -1317,7 +1318,7 @@ export function archiveRetiredContent(directories, ids, catalog = RETIRED_CONTEN
             }
             const reasons = [...references.references.get(id)];
             if (item.action !== 'replace' && reasons.length) throw makeRetiredError(reasons[0], 409);
-            if (candidate.item.dependsOn.length) throw makeRetiredError('Select the linked character first. Its files must be archived before this item.', 409);
+            if (candidate.item.dependsOn.length) throw makeRetiredError(uiText('Select the linked character first. Its files must be archived before this item.'), 409);
             source = getRetiredTargetPath(directories, item, candidate.item.filename);
             const sourceState = source ? inspectRetiredPath(source) : { ok: false };
             if (!sourceState.ok || sourceState.hash !== candidate.hash || sourceState.kind !== candidate.kind) throw makeRetiredError('The file changed before archiving.', 409);
@@ -2226,13 +2227,13 @@ async function resolveBotbooruShortLink(slug) {
     const resolved = await result.json();
 
     if (resolved.kind === 'lorebook') {
-        throw new Error('Botbooru lorebook imports are not supported');
+        throw new Error(uiText('Botbooru lorebook imports are not supported'));
     }
 
     const postId = resolved.post_id || resolved.post?.id;
 
     if (!postId) {
-        throw new Error('Botbooru short link did not resolve to a character');
+        throw new Error(uiText('Botbooru short link did not resolve to a character'));
     }
 
     return {
@@ -2463,7 +2464,7 @@ function parseChubUrl(str) {
 }
 
 export const JANNY_CLOUDFLARE_ERROR_CODE = 'janny_cloudflare_blocked';
-const JANNY_CLOUDFLARE_MESSAGE = 'JannyAI\'s Cloudflare check blocked this server. Open BotSearcher, choose JannyAI, press "Open JannyAI login window" and pass the check there, then import the link again. You can also download the card PNG from JannyAI and import the file.';
+const JANNY_CLOUDFLARE_MESSAGE = uiText('JannyAI\'s Cloudflare check blocked this server. Open BotSearcher, choose JannyAI, press "Open JannyAI login window" and pass the check there, then import the link again. You can also download the card PNG from JannyAI and import the file.');
 
 /**
  * @param {string} host Lowercase host name

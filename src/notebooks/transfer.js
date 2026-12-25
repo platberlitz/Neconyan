@@ -508,7 +508,7 @@ function commitTransferBatchLocked(lease, { operationId, stageId, notebookId, na
         const journalFile = path.join(stageRoot(lease, stageId), 'commit.json');
         const progressFile = path.join(stageRoot(lease, stageId), 'commit-progress.json');
         let journal = readJsonLocked(lease, journalFile, null);
-        if (stage.committing && stage.committing !== operationId) throw new NotebookError('IMPORT_IN_PROGRESS', 'This preview is already being imported. Resume the original change.', 409);
+        if (stage.committing && stage.committing !== operationId) throw new NotebookError('IMPORT_IN_PROGRESS', uiText('This import has already started. If it did not finish, choose Continue under Unfinished imports.'), 409);
         if (!plan) {
             if (kind === 'import-update' && stage.target !== notebookId) throw new NotebookError('IMPORT_STAGE_MISMATCH', 'Compare the import with this notebook first.', 409);
             const existing = kind === 'import-update' ? readManifestLocked(lease, notebookId) : null;

@@ -1121,7 +1121,7 @@ function updateQigStatusLine() {
     const meta = document.getElementById("qig-status-meta");
     if (!meta) return;
     const { items, warnings } = collectQigStatus(s);
-    items.push(`Review ${s.reviewBeforeGenerate ? "on" : "off"}`);
+    items.push(s.reviewBeforeGenerate ? t`Review on` : t`Review off`);
     meta.innerHTML = items.map(item => `<span>${escapeHtml(item)}</span>`).join("");
     const warnEl = document.getElementById("qig-status-warnings");
     if (warnEl) {
@@ -9977,7 +9977,7 @@ function showPromptHistory() {
                     <button class="qig-sandbox-prompt-btn menu_button" data-index="${i}">Use in Sandbox</button>
                 </div>
                 <pre class="qig-history-entry__prompt">${escapeHtml(entry.prompt)}</pre>
-                ${entry.negative ? `<pre class="qig-history-entry__negative">Negative: ${escapeHtml(entry.negative)}</pre>` : ''}
+                ${entry.negative ? `<pre class="qig-history-entry__negative">${escapeHtml(t`Negative: ${entry.negative}`)}</pre>` : ''}
             </div>
         `).join('');
         container.querySelectorAll(".qig-sandbox-prompt-btn").forEach((btn) => {

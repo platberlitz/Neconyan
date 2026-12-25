@@ -80,7 +80,7 @@ export async function captureMeowerPlan({ owner, directories }, store, input) {
     if (settings.profileId) {
         if (saved.extension_settings?.disabledExtensions?.includes('connection-manager')
             || !saved.extension_settings?.connectionManager?.profiles?.some(profile => profile.id === settings.profileId)) {
-            throw meowerError('The selected connection profile is unavailable. Choose another connection in Meower settings.');
+            throw meowerError(uiText('The selected connection profile is unavailable. Choose another connection in Meower settings.'));
         }
         binding = captureGenerationBinding(directories, { kind: 'profile', profileId: settings.profileId });
     } else binding = captureGenerationBinding(directories, { kind: 'active' }, input.acknowledgement);
@@ -108,16 +108,16 @@ export async function captureMeowerPlan({ owner, directories }, store, input) {
         imageFingerprint: settings.images.enabled ? quickImageGenSettingsFingerprint(readQuickImageGenSettings(directories)) : null };
     plan.accounts = accountsForPlan(plan);
     plan.activeKeys = selectParticipants(plan.accounts, settings, store.feeds[input.sessionId]).map(account => account.key);
-    if (input.kind === 'refresh' && !plan.activeKeys.length && !session.ambient) throw meowerError('Invite a character first, or let strangers join in.');
+    if (input.kind === 'refresh' && !plan.activeKeys.length && !session.ambient) throw meowerError(uiText('Invite a character first, or let strangers join in.'));
     const targets = plan.accounts.filter(account => input.mode === 'persona' ? account.kind === KIND_PERSONA
         : account.kind === KIND_CHARACTER && (input.mode === 'all' || input.accountKey === account.key));
-    if (input.kind === 'profile' && !targets.length) throw meowerError(input.mode === 'persona' ? 'Set a persona for this timeline first.' : 'Invite a character before generating its profile.');
+    if (input.kind === 'profile' && !targets.length) throw meowerError(input.mode === 'persona' ? uiText('Set a persona for this timeline first.') : uiText('Invite a character before generating its profile.'));
     plan.profileKeys = targets.map(account => account.key);
     const macros = meowerMacros(plan);
     await validateActiveGenerationContext(material, createMacroEnvironment(macros), [{ role: 'user', content: 'Meower' }], {}, { maxTokens: settings.maxTokens });
     // Give legacy feeds a reset identity before any accepted work can target them.
     store.feeds[input.sessionId].epoch ||= randomUUID();
     plan.epoch = store.feeds[input.sessionId].epoch;
-    if (Buffer.byteLength(JSON.stringify(plan)) > 512 * 1024) throw meowerError('The selected Meower cast is too large to accept safely.', 413);
+    if (Buffer.byteLength(JSON.stringify(plan)) > 512 * 1024) throw meowerError(uiText('The selected Meower cast is too large to accept safely.'), 413);
     return plan;
 }

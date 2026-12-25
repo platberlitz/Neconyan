@@ -177,7 +177,7 @@ test('server report reloads deduplicate the picker', async ({ page }) => {
     const options = page.getByRole('combobox', { name: 'Select a crash report' }).locator('option');
     await expect(options).toHaveCount(1);
     await page.getByRole('button', { name: 'Load server reports' }).click();
-    await expect(page.getByText('1 saved server reports')).toBeVisible();
+    await expect(page.getByText('1 saved server report', { exact: true })).toBeVisible();
     await expect(options).toHaveCount(1);
 });
 

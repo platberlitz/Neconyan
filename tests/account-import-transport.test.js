@@ -12,6 +12,10 @@ jest.unstable_mockModule('../public/script.js', () => ({
     saveChatConditional: jest.fn(), refreshCsrfToken,
 }));
 jest.unstable_mockModule('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => owner }));
+jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    t: (strings, ...values) => String.raw({ raw: strings }, ...values), translate: text => text,
+    localizeMessage: text => String(text ?? ''), getCurrentLocale: () => 'en',
+}));
 jest.unstable_mockModule('../public/scripts/jobs.js', () => ({ observeJob: jest.fn() }));
 const { importAccountData } = await import('../public/scripts/account-import.js');
 const { getNativeOperationClient } = await import('../public/scripts/labs-client.js');

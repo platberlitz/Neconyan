@@ -7,6 +7,7 @@ import { authoringEvidence } from '../authoring-store.js';
 import { roleplayNativeHost } from '../endpoints/chats.js';
 import { operationError, withOperation } from './store.js';
 import { MAINTENANCE_FILE_LIMIT } from './maintenance-scan.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 /** Prepared deletion records and native lifecycle receipts survive deletion of the user file itself. */
 export function publishFileDeletions(context, files, result, { verify = () => {}, afterFileDeletion } = {}) {
@@ -19,7 +20,7 @@ export function publishFileDeletions(context, files, result, { verify = () => {}
                 const filename = path.resolve(scope.directories.root, file.relative);
                 if (!filename.startsWith(path.resolve(scope.directories.root) + path.sep)) throw operationError('The reviewed file is outside this account.');
                 const current = readRoleplayFile(filename, MAINTENANCE_FILE_LIMIT);
-                if (!current || roleplayHash(authoringEvidence(current)) !== roleplayHash(file.evidence)) throw operationError('A reviewed file changed before deletion. Start a new scan.');
+                if (!current || roleplayHash(authoringEvidence(current)) !== roleplayHash(file.evidence)) throw operationError(uiText('A reviewed file changed before deletion. Start a new scan.'));
                 const found = roleplayFileLocator(scope, filename);
                 const tracked = found && roleplayTrackedInstance(lease, found.kind, found.locator);
                 if (!tracked && found) assertUntrackedRoleplayFiles(lease, [filename]);

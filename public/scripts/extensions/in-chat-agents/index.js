@@ -664,33 +664,33 @@ async function finishAgentLibraryInitialization() {
     await seedMemoryShardForNewAccount();
     const startupCounts = new Map();
     const startupUpdates = [];
-    const noteUpdate = (count, singular, plural) => {
-        if (count > 0) startupCounts.set(singular, { count: (startupCounts.get(singular)?.count || 0) + count, plural });
+    const noteUpdate = (count, sense) => {
+        if (count > 0) startupCounts.set(sense, (startupCounts.get(sense) || 0) + count);
     };
     const latestBundledAgentMigration = await refreshBundledAgentsFromLatestTemplates();
-    noteUpdate(latestBundledAgentMigration.updatedCount, 'built-in agent refreshed to the latest version', 'built-in agents refreshed to the latest version');
-    noteUpdate(latestBundledAgentMigration.removedCount, 'duplicate built-in agent removed', 'duplicate built-in agents removed');
+    noteUpdate(latestBundledAgentMigration.updatedCount, 'ica_updated_refreshed');
+    noteUpdate(latestBundledAgentMigration.removedCount, 'ica_updated_duplicates');
 
     await migrateBundledRegexScriptsToSavedAgents();
-    noteUpdate(await migratePlotCompassRegexScriptsToSavedAgents(), 'Plot Compass agent had its card scripts restored', 'Plot Compass agents had their card scripts restored');
-    noteUpdate(await migrateCyoaChoiceRegexCleanupToSavedAgents(), 'CYOA choice regex rule updated', 'CYOA choice regex rules updated');
-    noteUpdate(await migrateRetiredRegexFindPatternsToSavedAgents(), 'agent regex rule updated to read more replies', 'agent regex rules updated to read more replies');
-    noteUpdate(await migrateRetiredRegexReplacementsToSavedAgents(), 'agent card updated to fit narrow screens', 'agent cards updated to fit narrow screens');
-    noteUpdate(await migrateRetiredBundledPromptsToSavedAgents(), 'built-in agent prompt updated', 'built-in agent prompts updated');
-    noteUpdate(await migrateBundledTemplateMetadataToSavedAgents(), 'agent credit updated', 'agent credits updated');
+    noteUpdate(await migratePlotCompassRegexScriptsToSavedAgents(), 'ica_updated_plot_compass');
+    noteUpdate(await migrateCyoaChoiceRegexCleanupToSavedAgents(), 'ica_updated_cyoa');
+    noteUpdate(await migrateRetiredRegexFindPatternsToSavedAgents(), 'ica_updated_regex_rules');
+    noteUpdate(await migrateRetiredRegexReplacementsToSavedAgents(), 'ica_updated_narrow');
+    noteUpdate(await migrateRetiredBundledPromptsToSavedAgents(), 'ica_updated_prompts');
+    noteUpdate(await migrateBundledTemplateMetadataToSavedAgents(), 'ica_updated_credits');
     if (await migrateLegacyParallelTrackerPromptToSavedAgents() > 0) {
-        startupUpdates.push('Parallel Off-Screen now asks for "Person: what they are doing" lines');
+        startupUpdates.push(t`Parallel Off-Screen now asks for "Person: what they are doing" lines`);
     }
-    noteUpdate(await migrateBundledTrackerPromptPassesToSavedAgents(), 'tracker agent now runs before the reply', 'tracker agents now run before the reply');
-    noteUpdate(await migrateBundledRegexPostDefaultsToSavedAgents(), 'regex agent now runs after the reply', 'regex agents now run after the reply');
+    noteUpdate(await migrateBundledTrackerPromptPassesToSavedAgents(), 'ica_updated_tracker_before');
+    noteUpdate(await migrateBundledRegexPostDefaultsToSavedAgents(), 'ica_updated_regex_after');
     if (isPathfinderSubmoduleEnabled()) {
-        noteUpdate(await migratePathfinderAgentToolsFromTemplate(), 'Pawthfinder agent given its default tools', 'Pawthfinder agents given their default tools');
+        noteUpdate(await migratePathfinderAgentToolsFromTemplate(), 'ica_updated_pawthfinder');
     }
-    noteUpdate(await migrateBundledPromptTransformImpersonateToSavedAgents(), 'prompt-rewriting agent now also runs for impersonations', 'prompt-rewriting agents now also run for impersonations');
-    noteUpdate(await migrateLegacyPromptTransformMaxTokens(), 'agent moved to the new 8192-token prompt rewrite limit', 'agents moved to the new 8192-token prompt rewrite limit');
-    noteUpdate(await removeRedundantBundledAgentDuplicates(), 'duplicate built-in agent removed', 'duplicate built-in agents removed');
-    noteUpdate(await migrateTrackerCompanionsToAutoLoop(), 'tracker companion now runs automatically and shows in the Companion panel', 'tracker companions now run automatically and show in the Companion panel');
-    startupCounts.forEach(({ count, plural }, singular) => startupUpdates.push(`${count} ${count === 1 ? singular : plural}`));
+    noteUpdate(await migrateBundledPromptTransformImpersonateToSavedAgents(), 'ica_updated_rewriting');
+    noteUpdate(await migrateLegacyPromptTransformMaxTokens(), 'ica_updated_rewrite_limit');
+    noteUpdate(await removeRedundantBundledAgentDuplicates(), 'ica_updated_duplicates');
+    noteUpdate(await migrateTrackerCompanionsToAutoLoop(), 'ica_updated_tracker_companions');
+    startupCounts.forEach((count, sense) => startupUpdates.push(formatInterfaceCount(sense, count, { translate, getCurrentLocale })));
     if (startupUpdates.length) {
         toastr.success(startupUpdates.map(item => escapeHtml(item)).join('<br>'), 'Agents updated', { escapeHtml: false });
     }

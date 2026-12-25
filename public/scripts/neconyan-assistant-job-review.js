@@ -1,6 +1,8 @@
 import { getJob, getJobApproval, decideJobApproval, listJobs, TERMINAL } from './jobs.js';
 import { getCurrentUserHandle } from './user.js';
 import { callGenericPopup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
+import { localizeMessage, t } from './i18n.js';
+import { shownError } from './shown-error.js';
 
 const pending = new Map();
 const refreshed = new Set();
@@ -82,7 +84,7 @@ async function reviewBrowserMacro(job, account, initialApproval) {
     } catch (error) {
         if (account !== getCurrentUserHandle()) return;
         rememberBrowserMacroFailure(key);
-        surfaceBrowserMacroFailure(`${error instanceof Error ? error.message : String(error)} The approval is still pending.`);
+        surfaceBrowserMacroFailure(`${shownError(error)} ${t`The approval is still pending.`}`);
         return;
     }
     if (account !== getCurrentUserHandle()) return;
@@ -99,7 +101,7 @@ async function reviewBrowserMacro(job, account, initialApproval) {
             : result?.status === 'conflict'
                 ? 'The macro library changed before the macro could be saved.'
                 : 'The browser macro library could not save the macro.');
-        surfaceBrowserMacroFailure(`${reason} The approval is still pending.`);
+        surfaceBrowserMacroFailure(`${localizeMessage(reason)} ${t`The approval is still pending.`}`);
         return;
     }
     await decideWaiting(job, account, approval.id, 'allow');

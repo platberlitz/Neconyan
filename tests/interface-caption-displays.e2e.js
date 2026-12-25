@@ -29,6 +29,7 @@ for (const [phase, timing, key] of [
             'scoped.crash_report.browser_option': '${1} / B / ${0}',
             'scoped.crash_report.server_option': '${1} / S / ${0}',
             'Format Fixer': 'WrongAgent',
+            'Roleplay': 'WordFixture',
             [recoveryCause]: 'RecoveryFixture.',
             'scoped.crash_notice.activity_count': 'ChatFixture ${0}.',
             'scoped.crash_report.activity_count': 'CountFixture [${1}] / ModeFixture [${0}].',
@@ -61,7 +62,7 @@ for (const [phase, timing, key] of [
         await notice.locator('[data-crash-action="read"]').click();
         const reader = page.locator('.neconyan-crash-report');
         await expect(reader.locator('select option:checked')).toContainText('unclean-previous-page / B /');
-        await expect(reader).toContainText('CountFixture [4] / ModeFixture [roleplay].');
+        await expect(reader).toContainText('CountFixture [4] / ModeFixture [WordFixture].');
         await expect(reader.locator('textarea')).toHaveValue(/"label": "Format Fixer"/);
         expect(JSON.parse(await reader.locator('textarea').inputValue()).error.message).toBe(recoveryCause);
         await page.keyboard.press('Escape');

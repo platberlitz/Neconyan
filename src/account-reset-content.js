@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { tryWriteFileSync } from './util.js';
+import { uiText } from '../public/scripts/ui-text.js';
 
 // The frozen defaults include base64-encoded artwork as well as the other bundled content.
 const LIMIT = 128 * 1024 * 1024;
@@ -37,18 +38,18 @@ export function saveResetContent(root, value, { readFile, createDirectory, error
     let total = bytes.length;
     let existing = false;
     for (const name of fs.existsSync(directory) ? fs.readdirSync(directory) : []) {
-        if (!/^[a-f0-9]{64}\.json$/.test(name)) throw error('A saved account reset file needs repair before it can be used.');
+        if (!/^[a-f0-9]{64}\.json$/.test(name)) throw error(uiText('A saved account reset file needs repair before it can be used.'));
         const file = readFile(path.join(directory, name), LIMIT, { flush: true });
-        if (!file || hash(file.bytes) !== name.slice(0, -5)) throw error('A saved account reset file needs repair before it can be used.');
+        if (!file || hash(file.bytes) !== name.slice(0, -5)) throw error(uiText('A saved account reset file needs repair before it can be used.'));
         if (name === `${id}.json`) existing = true;
         else total += file.bytes.length;
     }
     if (existing) return id;
-    if (total > TOTAL) throw error('Account reset storage is full. Existing reset files were kept.');
+    if (total > TOTAL) throw error(uiText('Account reset storage is full. Existing reset files were kept.'));
     createDirectory(directory, root);
     const filename = path.join(directory, `${id}.json`);
     tryWriteFileSync(filename, bytes, { mode: 0o600 }, { expectedFileAbsent: true, durable: true, preserveOnCreateError: true });
-    if (readFile(filename, LIMIT, { flush: true })?.rawHash !== id) throw error('The account reset data could not be saved safely. Try again.');
+    if (readFile(filename, LIMIT, { flush: true })?.rawHash !== id) throw error(uiText('The account reset data could not be saved safely. Try again.'));
     return id;
 }
 
@@ -67,6 +68,6 @@ export function installResetContent(userRoot, value, { createDirectory, readFile
         createDirectory(path.dirname(filename), userRoot);
         const bytes = Buffer.from(file.data, 'base64');
         tryWriteFileSync(filename, bytes, { mode: 0o600 }, { expectedFileAbsent: true, durable: true, preserveOnCreateError: true });
-        if (readFile(filename, LIMIT, { flush: true })?.rawHash !== hash(bytes)) throw error('A file in the account reset data could not be saved safely. Try again.');
+        if (readFile(filename, LIMIT, { flush: true })?.rawHash !== hash(bytes)) throw error(uiText('A file in the account reset data could not be saved safely. Try again.'));
     }
 }

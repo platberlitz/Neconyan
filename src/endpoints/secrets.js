@@ -4,6 +4,7 @@ import path from 'node:path';
 import express from 'express';
 import { color, getConfigValue, uuidv4, tryWriteFileSync } from '../util.js';
 import { encrypt, decrypt, isEncrypted, getEncryptionPassphrase } from '../encryption.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const SECRETS_FILE = 'secrets.json';
 export const SECRET_KEYS = {
@@ -187,7 +188,7 @@ export class SecretManager {
         let fileContents;
         if (isEncrypted(rawBuffer)) {
             if (!passphrase) {
-                throw new Error('Secrets file is encrypted but no encryption passphrase is configured. Set encryptSecrets.enabled and a passphrase in config.yaml.');
+                throw new Error(uiText('Secrets file is encrypted but no encryption passphrase is configured. Set encryptSecrets.enabled and a passphrase in config.yaml.'));
             }
             fileContents = decrypt(rawBuffer, passphrase);
         } else {
@@ -648,7 +649,7 @@ router.post('/write', (request, response) => {
         const { key, value, label } = request.body;
 
         if (!key || typeof value !== 'string') {
-            return response.status(400).send('That secret needs a name and a value.');
+            return response.status(400).send(uiText('That secret needs a name and a value.'));
         }
 
         if (NEVER_EXPORTED_SECRET_KEYS.includes(key)) {

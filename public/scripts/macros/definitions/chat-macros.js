@@ -1,4 +1,5 @@
 import { MacroRegistry, MacroCategory, MacroValueType } from '../engine/MacroRegistry.js';
+import { uiText } from '../../ui-text.js';
 
 /** @typedef {import('../engine/MacroEnv.types.js').MacroEnv} MacroEnv */
 
@@ -60,7 +61,7 @@ export function registerChatMacros() {
     MacroRegistry.registerMacro('lastSwipeId', {
         category: MacroCategory.CHAT,
         description: '1-based index of the last swipe for the last message.',
-        returns: '1-based index of the last swipe.',
+        returns: uiText('1-based index of the last swipe.'),
         returnType: MacroValueType.INTEGER,
         handler: ({ env }) => String(getLastSwipeId(env) ?? ''),
     });

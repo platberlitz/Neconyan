@@ -1,4 +1,6 @@
 import process from 'node:process';
+import { uiText } from '../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
 
 const RELEASE_API = 'https://api.github.com/repos/platberlitz/Neconyan/releases/latest';
 const RELEASE_ROOT = 'https://github.com/platberlitz/Neconyan/releases';
@@ -82,10 +84,10 @@ export function createAndroidReleaseChecker({ fetchImpl = globalThis.fetch, now 
             assetAvailable: false, canUpdate: false, message: '',
         };
         if (!architecture || !current) {
-            return { ...status, message: 'This Android build cannot check for compatible APK updates.' };
+            return { ...status, message: uiText('This Android build cannot check for compatible APK updates.') };
         }
         const result = await readRelease({ force });
-        if (result.error) return { ...status, message: 'Could not check GitHub for an APK update. Check your connection and try again in a minute.' };
+        if (result.error) return { ...status, message: uiText('Could not check GitHub for an APK update. Check your connection and try again in a minute.') };
         const { release, latest } = result;
         const assetName = `Neconyan-${latest.version}-android-${architecture}.apk`;
         const { assetUrl, assetAvailable } = releaseAsset(release, assetName);
@@ -94,9 +96,9 @@ export function createAndroidReleaseChecker({ fetchImpl = globalThis.fetch, now 
             ...status, checked: true, latestVersion: latest.version, assetName,
             releaseUrl: `${RELEASE_ROOT}/tag/${release.tag_name}`,
             assetUrl: assetAvailable ? assetUrl : '', assetAvailable, canUpdate,
-            message: !assetAvailable ? 'The latest GitHub release has no APK for this device. Check again once the APK is published.'
-                : canUpdate ? `Neconyan v${latest.version} is available from GitHub. Android will ask before installing it. Your saved data stays on this device.`
-                    : 'No newer APK is available on GitHub.',
+            message: !assetAvailable ? uiText('The latest GitHub release has no APK for this device. Check again once the APK is published.')
+                : canUpdate ? formatLocaleSlots(uiText('Neconyan v${0} is available from GitHub. Android will ask before installing it. Your saved data stays on this device.'), latest.version)
+                    : uiText('No newer APK is available on GitHub.'),
         };
     };
 }
@@ -116,9 +118,9 @@ export function createIosReleaseChecker({ fetchImpl = globalThis.fetch, now = Da
             latestVersion: '', releaseUrl: '', assetName: '', assetUrl: '',
             assetAvailable: false, canUpdate: false, message: '',
         };
-        if (!current) return { ...status, message: 'This iPhone build cannot check for updates.' };
+        if (!current) return { ...status, message: uiText('This iPhone build cannot check for updates.') };
         const result = await readRelease({ force });
-        if (result.error) return { ...status, message: 'Could not check GitHub for an IPA update. Check your connection and try again in a minute.' };
+        if (result.error) return { ...status, message: uiText('Could not check GitHub for an IPA update. Check your connection and try again in a minute.') };
         const { release, latest } = result;
         const assetName = `Neconyan-${latest.version}-ios-unsigned.ipa`;
         const { assetUrl, assetAvailable } = releaseAsset(release, assetName);
@@ -127,9 +129,9 @@ export function createIosReleaseChecker({ fetchImpl = globalThis.fetch, now = Da
             ...status, checked: true, latestVersion: latest.version, assetName,
             releaseUrl: `${RELEASE_ROOT}/tag/${release.tag_name}`,
             assetUrl: assetAvailable ? assetUrl : '', assetAvailable, canUpdate,
-            message: !assetAvailable ? 'The latest GitHub release has no IPA yet. Check again once it is published.'
-                : canUpdate ? `Neconyan v${latest.version} is available from GitHub. Download the IPA from the release page and install it over this copy with the same sideloading tool you used before.`
-                    : 'No newer IPA is available on GitHub.',
+            message: !assetAvailable ? uiText('The latest GitHub release has no IPA yet. Check again once it is published.')
+                : canUpdate ? formatLocaleSlots(uiText('Neconyan v${0} is available from GitHub. Download the IPA from the release page and install it over this copy with the same sideloading tool you used before.'), latest.version)
+                    : uiText('No newer IPA is available on GitHub.'),
         };
     };
 }

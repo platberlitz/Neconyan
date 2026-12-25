@@ -15,6 +15,8 @@ import { readImportInput } from './import-inputs.js';
 import { assertImportTarget, importChatRecords, importDamage, importInputLimit, importSkipReason } from './import-publication.js';
 import { operationError, withOperation } from './store.js';
 import { publishImportPersonasLocked } from './import-personas.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 // Large account imports record their progress once per batch instead of once per file.
 const BATCH_FILES = 128;
@@ -26,7 +28,7 @@ const evidence = file => file ? { rawHash: file.rawHash, physical: file.physical
 const physical = stat => ({ dev: String(stat.dev), ino: String(stat.ino), birthtimeNs: String(stat.birthtimeNs) });
 const same = (left, right) => roleplayHash(left) === roleplayHash(right);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
-const changed = () => operationError('An import destination changed. The newer file was kept.');
+const changed = () => operationError(uiText('An import destination changed. The newer file was kept.'));
 
 /** Read one planned input: straight from the retained ZIP when it came from one, otherwise from its retained copy. */
 export async function readPlannedInput(context, archive, file, index) {
@@ -34,7 +36,7 @@ export async function readPlannedInput(context, archive, file, index) {
     try {
         return archive && file.zip ? await archive.read(file.zip, limit) : readImportInput(context, index, limit);
     } catch (error) {
-        throw error.status === 413 ? importDamage(error, `The file is larger than the ${limit / 1024 / 1024} MiB limit for this kind of file.`) : error;
+        throw error.status === 413 ? importDamage(error, formatLocaleSlots(uiText('The file is larger than the ${0} MiB limit for this kind of file.'), limit / 1024 / 1024)) : error;
     }
 }
 
@@ -165,7 +167,7 @@ function refusedChatReason(lease, file, error) {
     const damaged = importSkipReason(file, error);
     if (damaged) return damaged;
     if (error?.code !== 'ROLEPLAY_INVALID' && !(error instanceof InvalidChatDataError)) return null;
-    return `Cannot import '${file.relative}': ${error.message}`;
+    return formatLocaleSlots(uiText('Cannot import \'${0}\': ${1}'), file.relative, error.message);
 }
 
 function chatInput(file, operationKey, records) {

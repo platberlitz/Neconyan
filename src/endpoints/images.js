@@ -8,6 +8,7 @@ import sanitize from 'sanitize-filename';
 
 import { clientRelativePath, removeFileExtension, getImages, isPathUnderParent, ensureDirectory } from '../util.js';
 import { MEDIA_EXTENSIONS, MEDIA_REQUEST_TYPE } from '../constants.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const router = express.Router();
 
@@ -27,18 +28,18 @@ router.post('/upload', async (request, response) => {
         const account = request.get('X-Neconyan-Account');
         if (account && account !== request.user.profile.handle) return response.status(409).send({ error: 'account_changed' });
         if (!request.body) {
-            return response.status(400).send({ error: 'No data was sent. Try again.' });
+            return response.status(400).send({ error: uiText('No data was sent. Try again.') });
         }
 
         const { image, format } = request.body;
 
         if (!image) {
-            return response.status(400).send({ error: 'No image was sent. Try again.' });
+            return response.status(400).send({ error: uiText('No image was sent. Try again.') });
         }
 
         const validFormat = MEDIA_EXTENSIONS.includes(format);
         if (!validFormat) {
-            return response.status(400).send({ error: 'That image is in a format Neconyan cannot save.' });
+            return response.status(400).send({ error: uiText('That image is in a format Neconyan cannot save.') });
         }
 
         // Constructing filename and path
@@ -63,7 +64,7 @@ router.post('/upload', async (request, response) => {
         response.send({ path: clientRelativePath(request.user.directories.root, pathToNewFile) });
     } catch (error) {
         console.error(error);
-        response.status(500).send({ error: 'Could not save the image. Try again.' });
+        response.status(500).send({ error: uiText('Could not save the image. Try again.') });
     }
 });
 

@@ -62,6 +62,8 @@ import { FILTER_TYPES, FilterHelper } from './filters.js';
 import { groups, selected_group } from './group-chats.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
+import { formatLocaleSlots } from './localization-format.js';
+import { uiText } from './ui-text.js';
 import { confirmDelete, sendDelete } from './litterbox-policy.js';
 import { shownError } from './shown-error.js';
 import { openWorldInfoEditor, world_info, world_names } from './world-info.js';
@@ -553,7 +555,7 @@ function getUserAvatarBlock(avatarId) {
     const personaDescription = power_user.persona_descriptions[avatarId]?.description;
     const personaTitle = power_user.persona_descriptions[avatarId]?.title;
 
-    template.find('.ch_name').text(personaName || '[Unnamed Persona]');
+    template.find('.ch_name').text(personaName || t`[Unnamed Persona]`);
     template.find('.ch_description').text(personaDescription || $('#user_avatar_block').attr('no_desc_text')).toggleClass('text_muted', !personaDescription);
     template.find('.ch_additional_info').text(personaTitle || '');
     template.attr('data-avatar-id', avatarId);
@@ -3160,7 +3162,7 @@ async function uploadPersonaAvatar(avatarId, base64Data, { resizePrompt = false 
         });
 
         if (!uploadResponse.ok) {
-            throw new Error(`Upload failed: ${uploadResponse.statusText}`);
+            throw new Error(formatLocaleSlots(uiText('Upload failed: ${0}'), uploadResponse.statusText));
         }
 
         await refreshPersonaAvatar(avatarId);

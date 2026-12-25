@@ -9,6 +9,7 @@ import { assertUntrackedRoleplayFiles, confirmRoleplayAccount, createRoleplayDir
 import { fsyncDirectorySync, tryWriteFileSync } from '../util.js';
 import { reserveJobApprovalCapacityLocked } from './job-approvals.js';
 import { MEDIA_RECEIPT_LIMIT as RECEIPT_LIMIT, readMediaReceipt as readReceipt } from './media-receipts.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 export { assertNativeMediaTargetIdle } from './media-receipts.js';
 
 // Reserve enough for every allowed sprite replacement or 256-part speech result
@@ -62,7 +63,7 @@ function reserveReceipt(base, account, filename, targetHash, releaseStoppedTarge
         if (value.targetHash === targetHash && value.state !== 'closed') {
             // Work that can no longer run or write is closed so it stops claiming the target.
             const result = releaseStoppedTarget?.(value) ?? null;
-            if (!result) throw fail('This media item already has work in progress.', 'MEDIA_TARGET_BUSY');
+            if (!result) throw fail(uiText('This media item already has work in progress.'), 'MEDIA_TARGET_BUSY');
             value = { ...value, state: 'closed', result };
             file = saveReceipt(path.join(directory, name), value, file);
         }
@@ -74,7 +75,7 @@ function reserveReceipt(base, account, filename, targetHash, releaseStoppedTarge
             && (value.account.accountId !== account.accountId || value.account.dataEpoch !== account.dataEpoch
                 || !hasJob(base.directories, value.jobId));
         used += value.state === 'closed' || settled ? file.bytes.length : RECEIPT_LIMIT;
-        if (used > STORE_LIMIT) throw fail('Media record storage is full. Earlier records were kept.', 'MEDIA_STORE_FULL');
+        if (used > STORE_LIMIT) throw fail(uiText('Media record storage is full. Earlier records were kept.'), 'MEDIA_STORE_FULL');
     }
 }
 

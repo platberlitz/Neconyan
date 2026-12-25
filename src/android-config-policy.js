@@ -1,4 +1,6 @@
 import { isIP } from 'node:net';
+import { uiText } from '../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
 
 // Only these leaves differ from the bundled desktop defaults. Saved preferences
 // are retained; factory and recovered documents receive the whole table.
@@ -22,21 +24,21 @@ export const ANDROID_CONFIG_DEFAULTS = Object.freeze({
 });
 
 const requirements = {
-    dataRoot: 'The Android app uses its private data folder for backups and notifications.',
-    port: 'The Android launcher manages the port used by its WebView and readiness checks.',
-    listen: 'The Android app needs listen enabled for native browser sign-in.',
-    basicAuthMode: 'The Android app needs global basic authentication for native browser sign-in.',
-    'basicAuthUser.username': 'The Android launcher manages the global sign-in credentials.',
-    'basicAuthUser.password': 'The Android launcher manages the global sign-in credentials.',
-    perUserBasicAuth: 'Native sign-in uses the global identity, not per-user credentials.',
-    enableUserAccounts: 'The Android recovery backup currently covers only the default account.',
-    'protocol.ipv4': 'The native WebView requires a working IPv4 listener; use true or auto.',
-    'listenAddress.ipv4': 'The native WebView requires loopback access; use 127.0.0.1 or 0.0.0.0.',
-    'ssl.enabled': 'The native WebView uses an HTTP origin.',
-    'browserLaunch.enabled': 'The Android app uses its native WebView instead of a desktop browser launcher.',
-    'extensions.autoUpdate': 'Automatic extension updates require system Git, which the APK does not supply.',
-    enableServerPluginsAutoUpdate: 'Automatic server plugin updates require system Git, which the APK does not supply.',
-    'git.backend': 'The APK does not supply system Git; use builtin or auto.',
+    dataRoot: uiText('The Android app uses its private data folder for backups and notifications.'),
+    port: uiText('The Android launcher manages the port used by its WebView and readiness checks.'),
+    listen: uiText('The Android app needs listen enabled for native browser sign-in.'),
+    basicAuthMode: uiText('The Android app needs global basic authentication for native browser sign-in.'),
+    'basicAuthUser.username': uiText('The Android launcher manages the global sign-in credentials.'),
+    'basicAuthUser.password': uiText('The Android launcher manages the global sign-in credentials.'),
+    perUserBasicAuth: uiText('Native sign-in uses the global identity, not per-user credentials.'),
+    enableUserAccounts: uiText('The Android recovery backup currently covers only the default account.'),
+    'protocol.ipv4': uiText('The native WebView requires a working IPv4 listener; use true or auto.'),
+    'listenAddress.ipv4': uiText('The native WebView requires loopback access; use 127.0.0.1 or 0.0.0.0.'),
+    'ssl.enabled': uiText('The native WebView uses an HTTP origin.'),
+    'browserLaunch.enabled': uiText('The Android app uses its native WebView instead of a desktop browser launcher.'),
+    'extensions.autoUpdate': uiText('Automatic extension updates require system Git, which the APK does not supply.'),
+    enableServerPluginsAutoUpdate: uiText('Automatic server plugin updates require system Git, which the APK does not supply.'),
+    'git.backend': uiText('The APK does not supply system Git; use builtin or auto.'),
 };
 const containers = ['listenAddress', 'protocol', 'ssl', 'basicAuthUser', 'browserLaunch', 'extensions', 'git', 'logging', 'performance', 'performance.frontendBuild'];
 const listenerFields = ['listen', 'listenAddress.ipv4', 'listenAddress.ipv6', 'protocol.ipv4', 'protocol.ipv6', 'ssl.enabled'];
@@ -53,7 +55,8 @@ function set(config, field, value) {
 }
 
 function reject(field, reason) {
-    const error = new Error(`Cannot use ${field} in the Android app. ${reason}`);
+    // Two whole sentences: the page takes them apart to translate each.
+    const error = new Error([formatLocaleSlots(uiText('Cannot use ${0} in the Android app.'), field), reason].join(' '));
     error.status = 400;
     throw error;
 }
@@ -63,10 +66,10 @@ function mapping(value) {
 }
 
 function validateShape(config) {
-    if (!mapping(config)) reject('config', 'Use a YAML mapping of configuration fields.');
+    if (!mapping(config)) reject('config', uiText('Use a YAML mapping of configuration fields.'));
     for (const field of containers) {
         const value = get(config, field);
-        if (value !== undefined && !mapping(value)) reject(field, 'Use a YAML mapping for this section.');
+        if (value !== undefined && !mapping(value)) reject(field, uiText('Use a YAML mapping for this section.'));
     }
 }
 
@@ -82,9 +85,9 @@ function validateListenerField(config, field) {
     const value = get(config, field);
     if (value === undefined) return;
     if (field === 'listenAddress.ipv6') {
-        if (!validIPv6(value)) reject(field, 'Use a valid IPv6 address, optionally enclosed in brackets, without a zone identifier.');
+        if (!validIPv6(value)) reject(field, uiText('Use a valid IPv6 address, optionally enclosed in brackets, without a zone identifier.'));
     } else if (field === 'protocol.ipv6') {
-        if (![true, false, 'auto'].includes(value)) reject(field, 'Use true, false or auto.');
+        if (![true, false, 'auto'].includes(value)) reject(field, uiText('Use true, false or auto.'));
     } else if (field === 'protocol.ipv4') {
         if (value !== true && value !== 'auto') reject(field, requirements[field]);
     } else if (field === 'listenAddress.ipv4') {
@@ -100,7 +103,7 @@ export function validateAndroidListenerConfig(config) {
     for (const field of listenerFields) validateListenerField(config, field);
     for (const field of ['enableServerPlugins', 'logging.enableAccessLog', 'performance.frontendBuild.enabled']) {
         const value = get(config, field);
-        if (value !== undefined && typeof value !== 'boolean') reject(field, 'Use true or false.');
+        if (value !== undefined && typeof value !== 'boolean') reject(field, uiText('Use true or false.'));
     }
 }
 
@@ -140,7 +143,7 @@ export function validateIOSConfigEdit(config, managed) {
     };
     for (const [field, value] of Object.entries(expected)) {
         if (get(config, field) !== undefined && get(config, field) !== value) {
-            const error = new Error(`Cannot use ${field} in the iPhone app. The launcher manages this setting.`);
+            const error = new Error([formatLocaleSlots(uiText('Cannot use ${0} in the iPhone app.'), field), uiText('The launcher manages this setting.')].join(' '));
             error.status = 400;
             throw error;
         }

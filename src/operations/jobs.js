@@ -4,6 +4,7 @@ import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { roleplayHash, withRoleplayAccount } from '../roleplay-store.js';
 import { admitOperation, finalizeOperation, finishOperation, operationError, readOperation,
     listOperations, reserveOperationLocked, withOperation } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const definitions = new Map();
 function localPublication(base, key) {
@@ -24,11 +25,11 @@ export function listApplicationRecovery(base) {
 /** Explicit recovery only finishes recorded local publications, preserving provider uncertainty. */
 export function recoverApplicationPublication(base, key) {
     const job = localPublication(base, key);
-    if (!job) throw operationError('No interrupted local publication with saved evidence was found.');
+    if (!job) throw operationError(uiText('No interrupted local publication with saved evidence was found.'));
     withOperation({ ...base, job }, ({ lease, value }) => {
         reserveOperationLocked(lease, value.applyTarget ?? null, value.kind, { excludeKey: value.key });
         updateJob(base.directories, job.id, current => {
-            if (!['cancelled', 'failed', 'interrupted'].includes(current.state)) throw operationError('This operation is already active.');
+            if (!['cancelled', 'failed', 'interrupted'].includes(current.state)) throw operationError(uiText('This operation is already active.'));
             return { ...current, state: 'queued', finishedAt: null, error: null, dismissed: false,
                 cancellation: { requested: false, requestedAt: null, reason: null } };
         });
@@ -41,7 +42,7 @@ export function recoverApplicationPublication(base, key) {
 export function retryApplicationJob(base, job) {
     return withOperation({ ...base, job }, ({ lease, value }) => {
         if (['completed', 'refused'].includes(value.state)) {
-            throw operationError('This operation is already finished and cannot be tried again.', 409);
+            throw operationError(uiText('This operation is already finished and cannot be tried again.'), 409);
         }
         reserveOperationLocked(lease, value.applyTarget ?? null, value.kind, { excludeKey: value.key });
         return updateJob(base.directories, job.id, current => {

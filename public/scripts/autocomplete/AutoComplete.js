@@ -401,7 +401,7 @@ export class AutoComplete {
             contextLabel = 'Variables';
             detailsTitle = 'Variable details';
         } else if (count > 0 && selectableItems[0]?.type && selectableItems[0].type !== 'command' && selectableItems[0].type !== 'blank') {
-            contextLabel = 'Options';
+            contextLabel = translate('Options', 'scoped.autocomplete.options');
             detailsTitle = 'Option details';
         }
 

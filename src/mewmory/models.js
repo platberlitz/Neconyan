@@ -475,7 +475,7 @@ export function resolvedRoleIdentity(config, name) {
 
 function authorizeRole(config, name, dataTypes) {
     const role = config.roles[name];
-    if (!ROLE_NAMES.includes(name) || !role?.enabled) fail(formatLocaleSlots(uiText('Enable ${0} in Mewmory settings, then save the configuration.'), ROLE_LABELS[name] || 'the model role'), 409);
+    if (!ROLE_NAMES.includes(name) || !role?.enabled) fail(formatLocaleSlots(uiText('Enable ${0} in Mewmory settings, then try again.'), ROLE_LABELS[name] || 'the model role'), 409);
     if (role.error) fail(ROLE_LABELS[name] + ': ' + role.error, 409);
     let endpoint = role.endpoint;
     if (role.nativePolicy) {
