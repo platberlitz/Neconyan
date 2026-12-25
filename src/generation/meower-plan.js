@@ -114,7 +114,7 @@ export async function captureMeowerPlan({ owner, directories }, store, input) {
     if (input.kind === 'profile' && !targets.length) throw meowerError(input.mode === 'persona' ? uiText('Set a persona for this timeline first.') : uiText('Invite a character before generating its profile.'));
     plan.profileKeys = targets.map(account => account.key);
     const macros = meowerMacros(plan);
-    await validateActiveGenerationContext(material, createMacroEnvironment(macros), [{ role: 'user', content: 'Meower' }], {}, { maxTokens: settings.maxTokens });
+    await validateActiveGenerationContext(material, createMacroEnvironment(macros), [{ role: 'user', content: 'Meower' }], {}, { maxTokens: settings.maxTokens, replyIsData: true });
     // Give legacy feeds a reset identity before any accepted work can target them.
     store.feeds[input.sessionId].epoch ||= randomUUID();
     plan.epoch = store.feeds[input.sessionId].epoch;

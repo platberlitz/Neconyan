@@ -142,6 +142,8 @@ async function generateText(context, plan, messages, step, dependencies) {
         messages, maxTokens: plan.settings.maxTokens, jobContext: context, signal: context.signal, stepNamespace: `meower:${step}`,
         macroEnvironment: createMacroEnvironment(macros), userName: macros.names.user, characterName: macros.names.char,
         overridePayload: plan.overridePayload,
+        // The reply is JSON, so output rules are not run on it.
+        replyIsData: true,
         rawOptions: plan.binding.kind === 'profile' ? { includePreset: false, ...(plan.binding.backend === 'text' ? { includeInstruct: false } : {}) } : {},
         beforeDispatch: () => source(context, plan) })).text;
 }

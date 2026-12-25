@@ -12,7 +12,7 @@ import { setConfigFilePath } from '../src/util.js';
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 const { acceptMeowerJob, createMeowerJobHandler, finalizeMeowerSubmission } = await import('../src/generation/meower-jobs.js');
 const { readMeowerStore, mutateMeowerStore } = await import('../public/scripts/extensions/third-party/Neconyan-Hopper/server/index.js');
-const { normalizeSettings, normalizeSession } = await import('../public/scripts/extensions/third-party/Neconyan-Hopper/src/core.js');
+const { normalizeSettings, normalizeSession, parseRefreshResponse } = await import('../public/scripts/extensions/third-party/Neconyan-Hopper/src/core.js');
 const { readArtifact, writeArtifact, providerStep, providerRefused } = await import('../src/jobs/artifacts.js');
 const { getJob, updateJob, markProviderUncertain } = await import('../src/jobs/store.js');
 const { cancelAutoSaves } = await import('../src/endpoints/settings.js');
@@ -22,6 +22,7 @@ const { meowerMacros, checkMeowerReceipts, receiptKey, RECEIPT_LIMIT } = await i
 const { createMacroEnvironment } = await import('../src/macros/index.js');
 const { prepareActiveRegex } = await import('../src/generation/active-regex.js');
 const { resolveGenerationProfile } = await import('../src/generation/profiles.js');
+const { runChatProfile } = await import('../src/generation/service.js');
 after(() => cancelAutoSaves());
 const roots = [];
 after(() => roots.forEach(root => fs.rmSync(root, { recursive: true, force: true })));
@@ -575,4 +576,78 @@ test('a deleted reaction target stays deleted while unrelated concurrent activit
     assert.deepEqual(feed.posts.map(post => post.id), ['unrelated']);
     assert.equal(feed.interactions.length, 0);
     assert.match(readArtifact(f.directories, accepted.job.id, 'result').warnings.join(' '), /target changed/);
+});
+
+const rule = (findRegex, replaceString) => ({ scriptName: findRegex, findRegex, replaceString, trimStrings: [], placement: [2], disabled: false });
+
+async function activeJob(f, rules, kind) {
+    const filename = path.join(f.directories.root, 'settings.json');
+    const settings = JSON.parse(fs.readFileSync(filename, 'utf8'));
+    Object.assign(settings.extension_settings, { regex: rules });
+    Object.assign(settings, { _settingsRevision: 3, main_api: 'openai', active_generation: { api: 'openai', source: 'custom', model: 'fixture' },
+        oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:6000/v1', custom_model: 'fixture' } });
+    fs.writeFileSync(filename, JSON.stringify(settings));
+    await mutateMeowerStore(f.directories, f.owner, store => { store.settings.profileId = ''; });
+    const accepted = await acceptMeowerJob(f.request, { ...f.body, submissionKey: 'active', acknowledgement: { settingsRevision: 3 },
+        ...(kind === 'profile' ? { mode: 'character', accountKey: 'character:nova.png' } : {}) }, kind);
+    return { ...f.context, job: accepted.job };
+}
+
+/** Runs the job through the real request code, against a provider that always answers with `content`. */
+function providerHandler(content) {
+    const provider = { requests: 0 };
+    // The model list is read without a body; count replies only.
+    const fetch = async (_url, init) => {
+        if (init?.body) provider.requests++;
+        return new Response(JSON.stringify({ choices: [{ message: { content } }] }));
+    };
+    provider.run = createMeowerJobHandler({ generate: options => runChatProfile({ ...options, fetch }) });
+    return provider;
+}
+
+for (const incremental of [false, true]) {
+    for (const [findRegex, replaceString, content] of [['/"/g', '\'', 'Moon garden'], ['/[“”]/g', '"', 'Moon “garden”']]) {
+        test(`an output rule ${findRegex} leaves ${incremental ? 'an incremental' : 'a batch'} Meower refresh alone`, async () => {
+            const f = await fixture('tester', { incremental });
+            const context = await activeJob(f, [rule(findRegex, replaceString)]);
+            const provider = providerHandler(postText.replace('Moon garden', content));
+            await provider.run(context);
+            assert.deepEqual((await getFeed(f)).posts.map(post => post.body), [content]);
+            assert.equal(provider.requests, 1);
+        });
+    }
+}
+
+test('an output rule leaves a Meower profile reply alone', async () => {
+    const f = await fixture();
+    const context = await activeJob(f, [rule('/[\\[\\]]/g', '')], 'profile');
+    const provider = providerHandler(JSON.stringify({ profiles: [{ entityId: 'nova.png', name: 'Nova', handle: 'nova', bio: 'Flowers', location: 'Moon' }] }));
+    const result = await provider.run(context);
+    assert.equal(result.written, 1);
+    assert.equal((await readMeowerStore(f.directories, f.owner)).store.settings.profiles['character:nova.png'].bio, 'Flowers');
+});
+
+test('an output rule Meower does not run cannot stop a job being accepted', async () => {
+    const f = await fixture();
+    await assert.doesNotReject(activeJob(f, [rule('/Moon/g', '{{random::a::b}}')]));
+});
+
+const sample = '{"posts":[{"authorHandle":"x","content":"SAMPLE"}]}';
+const fenced = text => '```json\n' + text + '\n```';
+for (const [name, reply] of [
+    ['before a lone closing tag', `Format: ${sample}\n</think>\n${postText}`],
+    ['fenced before a lone closing tag', `Format: ${fenced(sample)}\n</think>\n${fenced(postText)}`],
+    ['inside a complete thinking block', `<think>Format: ${sample}</think>\n${postText}`],
+]) {
+    test(`a sample ${name} is not taken as the Meower reply`, async () => {
+        const f = await fixture('tester', { incremental: false });
+        await createMeowerJobHandler({ generate: async () => ({ text: reply }) })(f.context);
+        assert.deepEqual((await getFeed(f)).posts.map(post => post.body), ['Moon garden']);
+    });
+}
+
+test('a closing thinking tag inside post text is kept', () => {
+    for (const content of ['a </think> {b}', 'Moon </think> {']) {
+        assert.equal(parseRefreshResponse('Sure: ' + postText.replace('Moon garden', content)).posts[0].content, content);
+    }
 });

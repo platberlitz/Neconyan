@@ -1,0 +1,1 @@
+On the active connection, regex rules on AI replies no longer break **Meower** refreshes or profiles, and are no longer applied to them. On every connection, a reply that carries the model's thinking with only the closing `</think>` tag no longer spoils a refresh or a profile.
