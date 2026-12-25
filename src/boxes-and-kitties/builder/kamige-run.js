@@ -317,7 +317,7 @@ function withQueuedPolish(build, part, jobId) {
  * @param {object} run
  */
 export async function writeKamige(run) {
-    const { root, id, job, parts, read, report, progress, raised, runStep, partCtx, checkpoint, failureOf, stopIfAbandoned, touch, now, concurrency } = run;
+    const { root, id, job, parts, read, report, progress, raised, runStep, partCtx, checkpoint, withInterview, failureOf, stopIfAbandoned, touch, now, concurrency } = run;
     const blocked = new Set();
     const written = new Set();
     /** What this run last saw or wrote of a part, and the suggestion it has going for one. */
@@ -365,12 +365,15 @@ export async function writeKamige(run) {
         }
     }
 
-    async function save({ part, share, coverage, questions, by, snapshot = null }) {
+    async function save({ part, share, coverage, questions = [], characterChecks = [], by, snapshot = null }) {
         let wrote = false;
         let suggested = false;
         let skipped = null;
         let nextSuggestedValue = null;
         const at = now();
+        const withRaised = next => (!sealed && withInterview && (questions.length || characterChecks.length)
+            ? withInterview(next, { step: 'write', questions, characterChecks, mergeOpen: true }).build
+            : next);
         const saved = await checkpoint(root, id, current => {
             const record = current.parts[part];
             const seen = latest[part];
@@ -397,26 +400,26 @@ export async function writeKamige(run) {
                     const nextOthers = next.proposals.filter(item => item.id !== proposalId);
                     if (nextOthers.length >= BUILD_COUNTS.proposals) {
                         skipped = 'too_many_suggestions';
-                        return wrote ? next : null;
+                        return wrote ? withRaised(next) : null;
                     }
                     suggested = true;
                     const merged = mergeScriptProposal(next.parts.script.value, nextExisting, { scenes: Object.fromEntries(staleEntries) });
-                    return makeProposal({ ...next, proposals: nextOthers }, {
+                    return withRaised(makeProposal({ ...next, proposals: nextOthers }, {
                         id: proposalId, part, after: merged.after, only: merged.only,
                         coverage, by, at, jobId: job.id, late: true, before: STALE_BEFORE,
                         questions: [...new Set([...(nextExisting?.questions ?? []), ...questions.map(question => question.plain)])],
-                    });
+                    }));
                 }
                 if (wrote && nextExisting) {
                     const nextOthers = next.proposals.filter(item => item.id !== proposalId);
                     const merged = mergeScriptProposal(next.parts.script.value, nextExisting, {});
-                    return makeProposal({ ...next, proposals: nextOthers }, {
+                    return withRaised(makeProposal({ ...next, proposals: nextOthers }, {
                         id: proposalId, part, after: merged.after, only: merged.only,
                         coverage: nextExisting.coverage, by: nextExisting.by, at: nextExisting.at, jobId: nextExisting.jobId, late: true, before: STALE_BEFORE,
                         questions: nextExisting.questions,
-                    });
+                    }));
                 }
-                return wrote ? next : null;
+                return wrote ? withRaised(next) : null;
             }
 
             const upstreamChanged = part === 'script' && snapshot?.sceneBasis && Object.keys(snapshot.sceneBasis).length
@@ -425,7 +428,7 @@ export async function writeKamige(run) {
             if (!locked && !edited && !seen.suggested && !upstreamChanged) {
                 wrote = true;
                 const next = setPart(current, part, mergeKamigeStep(part, record.value, share), { by, at, basis: snapshot?.basis ?? basisFor(current, part), status: 'drafted' });
-                return withQueuedPolish(markStale(withSceneBasis(next, current, snapshot?.sceneBasis ?? null)), part, job.id);
+                return withRaised(withQueuedPolish(markStale(withSceneBasis(next, current, snapshot?.sceneBasis ?? null)), part, job.id));
             }
             if (others.length >= BUILD_COUNTS.proposals) {
                 skipped = 'too_many_suggestions';
@@ -435,13 +438,13 @@ export async function writeKamige(run) {
             const merged = part === 'script' ? mergeScriptProposal(record.value, existing, share) : null;
             nextSuggestedValue = merged ? merged.after : mergeKamigeStep(part, seen.value, share);
             const forceStale = locked || upstreamChanged || valueHash(record.value) === seen.hash || Boolean(existing?.before === STALE_BEFORE);
-            return makeProposal({ ...current, proposals: others }, {
+            return withRaised(makeProposal({ ...current, proposals: others }, {
                 id: proposalId, part, after: nextSuggestedValue, ...(merged ? { only: merged.only } : {}),
                 coverage, by, at, jobId: job.id, late: true,
                 // A locked part or changed dependency may leave this part's own value untouched; its suggestion is stale all the same.
                 before: forceStale ? STALE_BEFORE : seen.hash,
                 questions: [...new Set([...(existing?.questions ?? []), ...questions.map(question => question.plain)])],
-            });
+            }));
         }, at);
         if (saved) report.revision = saved.revision;
         if (wrote) {
@@ -535,7 +538,7 @@ export async function writeKamige(run) {
                                 }
                                 if (model.route?.usedFallback) report.notes.push(`fallback:${part}`);
                                 try {
-                                    saved = await save({ part, share, coverage, questions, by: { kind: 'model', label: String(model.route?.label ?? '').slice(0, 120) }, snapshot });
+                                    saved = await save({ part, share, coverage, questions, characterChecks, by: { kind: 'model', label: String(model.route?.label ?? '').slice(0, 120) }, snapshot });
                                 } catch (error) {
                                     if (error?.status === 404) throw error;
                                     failed(part, { reason: 'checks_failed', ...scenes, detail: String(error?.message ?? '').slice(0, 300) });

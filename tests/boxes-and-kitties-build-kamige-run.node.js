@@ -1136,6 +1136,119 @@ describe('A kamige run that is disturbed', () => {
         });
     }
 
+    for (const interruption of ['stop', 'restart']) {
+        it(`keeps character checks and questions from initial drafting across ${interruption} and resume without duplicates`, async t => {
+            const { server, id, answer } = await begun(t, { focus: 'romance' });
+            const selection = createCastSelection(server.root, { items: [{ key: 'mira.png', name: 'Mira', role: 'starter' }] });
+            const setup = structuredClone((await readBuild(server, id)).setup);
+            setup.gm = 'bella';
+            setup.castSelection = { id: selection.id, revision: selection.revision, manifestHash: selection.manifestHash };
+            await save(server, id, { setup });
+
+            const firstCheck = {
+                subject: 'mira.png',
+                trait: 'personality',
+                asWritten: 'never lies',
+                proposed: 'Mira hides a nervous tell when pressed.',
+            };
+            const laterCheck = {
+                subject: 'mira.png',
+                trait: 'personality',
+                asWritten: 'never lies',
+                proposed: 'Mira speaks in terse half-sentences when nervous.',
+            };
+            const firstQuestion = { plain: 'Should the supper take place before midnight?', suggestions: ['Before midnight', 'At dawn'] };
+            const laterQuestion = { plain: 'Should the host stay silent until dessert?', suggestions: ['Stay silent', 'Speak early'] };
+
+            const coreArrived = Promise.withResolvers();
+            const holdCore = Promise.withResolvers();
+            let interrupted = false;
+            server.model.answers.set('build-ask', () => ({
+                text: JSON.stringify({
+                    greeting: 'Two quick things before we lock the board.',
+                    questions: [
+                        { id: 'q-1', text: 'Should the inn stay snowed in until morning?' },
+                        { id: 'q-2', text: 'Who lit the pantry lamp first?' },
+                    ],
+                }),
+                model: 'mock',
+            }));
+            server.model.answers.set('build-premise', async request => {
+                const raw = await answer(request);
+                const parsed = JSON.parse(raw.text);
+                parsed.questions = [firstQuestion];
+                parsed.characterChecks = [firstCheck];
+                return { text: JSON.stringify(parsed), model: 'mock' };
+            });
+            server.model.answers.set('build-core', async request => {
+                if (!interrupted) {
+                    coreArrived.resolve();
+                    if (interruption === 'stop') {
+                        return new Promise((_, reject) => {
+                            request.signal.addEventListener('abort', () => reject(new Error('Stopped')), { once: true });
+                        });
+                    }
+                    await holdCore.promise;
+                    return { text: '{}', model: 'mock' };
+                }
+                const raw = await answer(request);
+                const parsed = JSON.parse(raw.text);
+                parsed.questions = [laterQuestion];
+                parsed.characterChecks = [firstCheck, laterCheck];
+                return { text: JSON.stringify(parsed), model: 'mock' };
+            });
+            server.model.answers.set('build-ask', request => {
+                const prompt = request.messages.map(m => m.content).join('\n');
+                const ids = [...new Set([...prompt.matchAll(/\b(q-\d+)\b/g)].map(m => m[1]))];
+                return {
+                    text: JSON.stringify({
+                        greeting: 'A couple of quick checks before we lay the table.',
+                        questions: ids.map((qid, idx) => ({ id: qid, text: `Tell me question ${idx + 1}.` })),
+                    }),
+                    model: 'mock',
+                };
+            });
+
+            const operation = await start(server, id);
+            await coreArrived.promise;
+            while ((await readBuild(server, id)).parts.premise.status !== 'drafted') {
+                await new Promise(resolve => setTimeout(resolve, 20));
+            }
+
+            if (interruption === 'stop') {
+                await call(server, 'POST', `/generations/${operation}/stop`);
+                await settled(server, operation);
+            } else {
+                testing.restart();
+                holdCore.resolve();
+                await testing.idle();
+            }
+
+            const mid = await readBuild(server, id);
+            assert.equal(mid.parts.premise.status, 'drafted', 'premise finished before interruption');
+            assert.equal(mid.interview.characterChecks.length, 1, 'character check from premise is already persisted');
+            assert.equal(mid.interview.characterChecks[0].proposed, firstCheck.proposed);
+            assert.equal(mid.interview.rounds.length, 1, 'question from premise is already persisted in an open round');
+            assert.equal(mid.interview.rounds[0].questions[0].plain, firstQuestion.plain);
+
+            interrupted = true;
+            const done = await retry(server, operation);
+            assert.equal(done.status, 'completed', JSON.stringify(done));
+
+            const after = await readBuild(server, id);
+            const checks = after.interview.characterChecks.map(entry => entry.proposed);
+            assert.deepEqual(checks, [firstCheck.proposed, laterCheck.proposed], 'both checks kept with zero duplicates');
+            const writeRounds = after.interview.rounds.filter(round => round.step === 'write');
+            assert.equal(writeRounds.length, 1, 'all write questions merged into one round');
+            assert.deepEqual(
+                writeRounds[0].questions.map(q => q.plain),
+                [firstQuestion.plain, laterQuestion.plain],
+                'both pre-interruption and post-resume questions kept without duplicates',
+            );
+            assert.ok(writeRounds[0].greeting, 'the merged write round is voiced once drafting finishes');
+        });
+    }
+
     it('writes nothing into parts somebody has written or locked before', async t => {
         const { server, id } = await begun(t, { focus: 'mystery' });
         const loot = ['A brass key', 'A torn menu', 'A silver bell'];

@@ -273,22 +273,57 @@ function nextNumber(ids, prefix) {
 }
 
 /** Adds a plain question round and new character checks ('Keep as written' until the player says otherwise). */
-export function withInterview(build, { step, questions = [], characterChecks = [] }) {
+export function withInterview(build, { step, questions = [], characterChecks = [], mergeOpen = false }) {
     const next = { ...build, interview: { rounds: [...build.interview.rounds], characterChecks: [...build.interview.characterChecks] } };
     let round = null;
     let dropped = 0;
-    if (questions.length) {
-        if (next.interview.rounds.length >= BUILD_COUNTS.rounds) {
-            dropped = questions.length;
+    const isOpen = item => item.step === step && item.askedBy === null && !item.greeting && !item.voiceFailed
+        && item.questions.every(q => !q.answer && !q.skipped);
+    const seenPlain = new Set(
+        next.interview.rounds.filter(isOpen).flatMap(item => item.questions.map(q => String(q.plain ?? '').trim().toLowerCase())),
+    );
+    const freshQuestions = [];
+    for (const question of questions) {
+        const key = String(question?.plain ?? '').trim().toLowerCase();
+        if (!key || seenPlain.has(key)) continue;
+        seenPlain.add(key);
+        freshQuestions.push(question);
+    }
+    if (freshQuestions.length) {
+        const last = next.interview.rounds.at(-1);
+        if (mergeOpen && last && isOpen(last) && last.questions.length < BUILD_COUNTS.questionsPerRound) {
+            const room = BUILD_COUNTS.questionsPerRound - last.questions.length;
+            const taken = freshQuestions.slice(0, room);
+            dropped = freshQuestions.length - taken.length;
+            const merged = {
+                ...last,
+                questions: [
+                    ...last.questions,
+                    ...taken.map((question, index) => ({
+                        id: `q-${last.questions.length + index + 1}`,
+                        plain: question.plain,
+                        voiced: null,
+                        suggestions: question.suggestions,
+                        answer: '',
+                        skipped: false,
+                    })),
+                ],
+            };
+            next.interview.rounds[next.interview.rounds.length - 1] = merged;
+            round = merged;
+        } else if (next.interview.rounds.length >= BUILD_COUNTS.rounds) {
+            dropped = freshQuestions.length;
         } else {
             const n = nextNumber(next.interview.rounds.map(item => item.id), 'round');
+            const taken = freshQuestions.slice(0, BUILD_COUNTS.questionsPerRound);
+            dropped = freshQuestions.length - taken.length;
             round = {
                 id: `round-${n}`,
                 step,
                 askedBy: null,
                 greeting: '',
                 voiceFailed: null,
-                questions: questions.slice(0, BUILD_COUNTS.questionsPerRound).map((question, index) => ({
+                questions: taken.map((question, index) => ({
                     id: `q-${index + 1}`,
                     plain: question.plain,
                     voiced: null,
@@ -455,15 +490,19 @@ export async function executeBuildJob(job, deps) {
     };
 
     /** Questions and checks a writing or revising step raised: one round, worded at the end. */
-    const addRaised = async (raised, step) => {
-        if (!raised.questions.length && !raised.characterChecks.length) return;
+    const addRaised = async (raised, step, { includeOpen = false } = {}) => {
+        const isOpen = item => item.step === step && item.askedBy === null && !item.greeting && !item.voiceFailed
+            && item.questions.every(q => !q.answer && !q.skipped);
+        const openBefore = includeOpen ? store.requireBuild(root, id).build.interview.rounds.findLast(isOpen) ?? null : null;
+        if (!raised.questions.length && !raised.characterChecks.length && !openBefore) return;
         let added = null;
         const saved = await checkpoint(root, id, current => {
-            added = withInterview(current, { step, ...raised });
+            added = withInterview(current, { step, ...raised, mergeOpen: includeOpen });
             return added.round || added.checks ? added.build : null;
         }, now());
-        report.round = added?.round?.id ?? null;
-        report.questions = added?.round?.questions.length ?? 0;
+        const round = added?.round ?? openBefore;
+        report.round = round?.id ?? null;
+        report.questions = round?.questions.length ?? 0;
         report.checks = added?.checks ?? 0;
         if (added?.dropped) report.notes.push(`questions_dropped:${added.dropped}`);
         if (saved) report.revision = saved.revision;
@@ -521,14 +560,14 @@ export async function executeBuildJob(job, deps) {
         try {
             await writeKamige({
                 root, id, job, parts: plan.parts, read: () => store.requireBuild(root, id).build, report, progress, raised,
-                runStep, partCtx, checkpoint, failureOf: stepFailureOf, stopIfAbandoned, touch, now, concurrency: deps.concurrency,
+                runStep, partCtx, checkpoint, withInterview, failureOf: stepFailureOf, stopIfAbandoned, touch, now, concurrency: deps.concurrency,
             });
         } catch (error) {
             if (error?.status === 404) throw abortError('deleted');
             throw error;
         }
         stopIfAbandoned();
-        await addRaised(raised, 'write');
+        await addRaised(raised, 'write', { includeOpen: true });
         return finish(job, report);
     }
     const blocked = new Set();
