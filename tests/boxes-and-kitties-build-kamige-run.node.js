@@ -919,6 +919,58 @@ describe('A kamige run that is disturbed', () => {
         assert.deepEqual(finished.result.polished, ['scenes', 'testimonies', 'script']);
     });
 
+    it('keeps progress.total non-decreasing for automatic length when Premise chooses Short or Standard', async t => {
+        for (const chosen of ['short', 'standard']) {
+            const { server, id, answer } = await begun(t, { focus: 'both', script: 'ahead', polish: true });
+            assert.equal((await readBuild(server, id)).parts.premise.value.length, null, 'new build starts with automatic length');
+            const totals = [];
+            const recordTotal = async () => {
+                const snap = (await call(server, 'GET', `/builds/${id}/job`)).data?.job?.progress;
+                if (snap?.total) totals.push({ done: snap.done, total: snap.total });
+            };
+            const namedModules = [
+                'build-premise', 'build-core', 'build-cast', 'build-places', 'build-facts',
+                'build-loot', 'build-keepsakes', 'build-bible', 'build-opening', 'build-scenes',
+                'build-bonds', 'build-testimonies', 'build-talks', 'build-routes', 'build-endings',
+                'build-loops', 'build-script',
+            ];
+            for (const mod of namedModules) {
+                server.model.answers.set(mod, async request => {
+                    await recordTotal();
+                    const out = await answer(request);
+                    if (mod === 'build-premise') {
+                        const parsed = JSON.parse(out.text);
+                        parsed.value.length = chosen;
+                        return { ...out, text: JSON.stringify(parsed) };
+                    }
+                    return out;
+                });
+            }
+            server.model.answers.set(null, async request => {
+                await recordTotal();
+                return { text: JSON.stringify({ value: {} }), model: 'mock' };
+            });
+
+            const op = await start(server, id);
+            const done = await settled(server, op);
+            assert.equal(done.status, 'completed', JSON.stringify(done));
+            assert.ok(totals.length >= 20, `recorded progress through full automatic-${chosen} run`);
+            for (let i = 1; i < totals.length; i++) {
+                assert.ok(
+                    totals[i].total >= totals[i - 1].total,
+                    `automatic-${chosen} total dipped from ${totals[i - 1].total} to ${totals[i].total}: ${JSON.stringify(totals)}`,
+                );
+            }
+            if (chosen === 'short') {
+                assert.equal(totals[0].total, 47, 'automatic length starts at truthful minimum (47) and stays 47 for Short');
+                assert.equal(totals.at(-1).total, 47);
+            } else {
+                assert.equal(totals[0].total, 47, 'automatic length starts at truthful minimum (47)');
+                assert.ok(totals.at(-1).total > 47, `Standard adjusts upward truthfully (${totals.at(-1).total})`);
+            }
+        }
+    });
+
     it('saves finished parallel revision steps immediately before Stop', async t => {
         const { server, id } = await begun(t, { focus: 'romance', script: 'ahead' });
         assert.equal((await write(server, id)).status, 'completed');

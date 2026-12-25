@@ -101,7 +101,7 @@ function stepsOf(part, build, laidOut) {
     if (!MANY_STEPS.includes(part) || laidOut) return kamigeSteps(part, build);
     if (part === 'talks') return [1, 2, 3];
     const { bonds, bonded } = kamigeSettings(build);
-    const perChapter = KAMIGE_TABLES.scenes[build.parts.premise.value.length || build.brief?.length] ?? KAMIGE_TABLES.scenes.standard;
+    const perChapter = KAMIGE_TABLES.scenes[build.parts.premise.value.length] ?? Math.min(...Object.values(KAMIGE_TABLES.scenes));
     const routes = bonds ? Math.max(bonded?.length ?? 0, KAMIGE_TABLES.bonded.min) + 1 : 1;
     return Array.from({ length: Math.ceil(perChapter * (2 + routes) / SCRIPT_SCENES_PER_STEP) + 1 });
 }
