@@ -37,18 +37,30 @@ function actionSlots(build, places) {
 }
 
 /** The people, places and actions of a build with the ids the compiled story gives them. */
-export function namesOf(build) {
+export function namesOf(build, { gm = null, invited = [] } = {}) {
     const places = idsOf(build.parts.core.value.places, 'place');
+    const people = idsOf(build.parts.cast.value.map(person => person.name), 'npc');
+    const used = new Set(people.map(person => person.id));
+    for (const person of invited) {
+        if (!person?.id || !person?.name || used.has(person.id)) continue;
+        used.add(person.id);
+        people.push({ id: person.id, name: person.name, role: person.role === 'starter' ? 'starter' : 'guest' });
+    }
+    const pickedGm = gm ?? (build.setup?.gm ? housePackFor(build.setup.gm) : null);
+    const gmName = pickedGm?.displayName || pickedGm?.name;
+    if (build.setup?.gmInStory && gmName && !used.has(GM_AVATAR_ID)) {
+        people.push({ id: GM_AVATAR_ID, name: gmName, role: 'Game Master' });
+    }
     return {
-        people: idsOf(build.parts.cast.value.map(person => person.name), 'npc'),
+        people,
         places,
         actions: actionSlots(build, places).flat().filter(action => action.id).map(({ id, place, name }) => ({ id, place, name })),
     };
 }
 
 /** What the person who writes calls the people, routes and meters that the checks know by id. */
-export function labelsOf(build, gm = null) {
-    const people = Object.fromEntries(namesOf(build).people.filter(person => person.name).map(person => [person.id, person.name]));
+export function labelsOf(build, gm = null, invited = []) {
+    const people = Object.fromEntries(namesOf(build, { gm, invited }).people.filter(person => person.name).map(person => [person.id, person.name]));
     const pickedGm = gm ?? (build.setup?.gm ? housePackFor(build.setup.gm) : null);
     if (kamigeSettings(build).bonded.includes(GM_AVATAR_ID) && (pickedGm?.displayName || pickedGm?.name)) {
         people[GM_AVATAR_ID] = pickedGm.displayName || pickedGm.name;

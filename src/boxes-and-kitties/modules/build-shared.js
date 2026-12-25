@@ -6,6 +6,7 @@
 
 import { CHECK_TRAITS } from '../builder/model.js';
 import { dataBlock, sanitiseText } from '../prompts/sanitise.js';
+import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
 import { cleanLine } from './json-reply.js';
 
 export const MAX_QUESTIONS = 8;
@@ -153,4 +154,43 @@ export function readCharacterChecks(raw, material, advisories, where = 'characte
         out.push({ subject: { kind: subject.kind, key: subject.key, cardHash: subject.cardHash }, trait, asWritten, proposed });
     });
     return out;
+}
+
+const RELATIONSHIP_WORDS = /\b(relationships?|romance|romantic|love|lovers?|partners?|married|marriage|wife|husband|spouse|single|dating|attracted|attraction|friends?|family)\b/i;
+
+/** The source's own relationship wording, or an honest statement that it has none. */
+function relationshipSource(text) {
+    const lines = String(text ?? '').split(/\n+|(?<=[.!?])\s+/).map(line => line.trim()).filter(Boolean);
+    const relevant = lines.filter(line => RELATIONSHIP_WORDS.test(line));
+    return relevant.length ? clean(relevant.join(' '), CHECK_TEXT_MAX) : 'No relationship preference is written on this card.';
+}
+
+/**
+ * Choosing an invited card or a custom GM as bondable is itself a proposed
+ * relationship change. It needs a player decision even when the model returns
+ * no checks. House GMs have no private source here and keep their hand-written
+ * bond sheets instead.
+ */
+export function kamigeRelationshipChecks(material) {
+    const bonded = new Set(material?.kamige?.bonded ?? []);
+    const checks = [];
+    const add = (subject, name, text) => {
+        if (!text) return;
+        checks.push({
+            subject,
+            trait: 'relationships',
+            asWritten: relationshipSource(text),
+            proposed: `${name} can become a bonded character in this kamige.`,
+        });
+    };
+    for (const card of material?.cards ?? []) {
+        if (bonded.has(card.id) || bonded.has(card.key)) {
+            add({ kind: 'card', key: card.key, cardHash: card.cardHash ?? null }, card.name, card.text);
+        }
+    }
+    const gm = material?.gm;
+    if (bonded.has(GM_AVATAR_ID) && gm?.text) {
+        add({ kind: 'gm', key: gm.key, cardHash: gm.cardHash ?? null }, gm.name, gm.text);
+    }
+    return checks;
 }

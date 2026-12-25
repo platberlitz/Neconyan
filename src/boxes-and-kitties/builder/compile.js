@@ -153,7 +153,7 @@ export function compileWords(build) {
  *   errors: {part: string, code: string}[], invalid: string[], world: object|null, dropped: string[],
  *   inputHash: string|null, wordsHash: string|null}}
  */
-export function compileBuild(build, { gm = null } = {}) {
+export function compileBuild(build, { gm = null, invited = [] } = {}) {
     const missing = missingParts(build);
     const base = { ok: false, scenario: null, input: null, words: null, missing, errors: [], invalid: [], world: null, dropped: [], inputHash: null, wordsHash: null };
     if (missing.includes('premise')) return base;
@@ -162,7 +162,7 @@ export function compileBuild(build, { gm = null } = {}) {
         const errors = premiseErrors.map(code => ({ part: 'premise', code }));
         return { ...base, errors, invalid: ['premise'] };
     }
-    if (build.kind === 'kamige') return compileKamige(build, scenario, base, { gm });
+    if (build.kind === 'kamige') return compileKamige(build, scenario, base, { gm, invited });
     const input = compileInput(build, scenario);
     const words = compileWords(build);
     const built = authoredWorld(input, words, { source: 'build', madeBy: { kind: 'build' }, partial: missing.length > 0, castSeeds: layoutCast(build), keptWorld: Boolean(build.origin?.layout), stockFoes: build.origin?.layout?.foes === 'stock' });
@@ -194,7 +194,7 @@ function compileKamige(build, scenario, base, options = {}) {
     if (base.missing.length) return failed([]);
     const input = compileInput(build, scenario);
     const words = kamigeWords(compileWords(build));
-    const { written, errors } = kamigeWritten(build, { gm: options.gm ?? null });
+    const { written, errors } = kamigeWritten(build, { gm: options.gm ?? null, invited: options.invited ?? [] });
     const more = { input, words, inputHash: input.hash, wordsHash: sha256Hex(canonicalJson({ words, written })) };
     const refused = [...errors, ...actionsWithoutSkill(words)];
     if (refused.length) return failed(refused, more);

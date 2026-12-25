@@ -30,7 +30,7 @@ export function kamigeWords(words) {
 const askedLock = ({ said: _said, ...lock }) => lock;
 
 /** The story of a kamige build as authoredKamige reads it, with what the build's own switches refuse. */
-export function kamigeWritten(build, { gm = null } = {}) {
+export function kamigeWritten(build, { gm = null, invited = [] } = {}) {
     const settings = kamigeSettings(build);
     const value = part => build.parts[part].value;
     const { scenes, flags } = value('scenes');
@@ -60,6 +60,7 @@ export function kamigeWritten(build, { gm = null } = {}) {
         script: settings.script,
         meters: settings.meters,
         bonded,
+        cast: invited.map(({ id, name, role }) => ({ id, name, role })),
         ...(writtenGm ? { gm: writtenGm } : {}),
         people: settings.bonds ? value('bonds').people : {},
         systems: { ...settings.systems, ...(settings.loops ? {} : { loops: false }) },

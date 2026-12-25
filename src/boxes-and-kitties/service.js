@@ -5239,7 +5239,8 @@ async function beginInputs(root, body, entry, powersDraftId = null, { fromBuild 
     // defaults. A campaign from Setup always starts at level 1; only a build may start higher.
     const chosen = normaliseLevelChoices(body.levels, lengthId);
     const levels = fromBuild ? chosen : { ...chosen, startLevel: 1 };
-    return { tierId, lengthId, tier, length, snapshot, sheet, sheetFields, levels, signatureId, intensity, title, companion, powers, savedPowers, gmPack, inStory, frozenCast, castSelection };
+    const gmSource = inStory && gmPack.kind === 'custom' ? readGmSource(root, gmPack.id) : null;
+    return { tierId, lengthId, tier, length, snapshot, sheet, sheetFields, levels, signatureId, intensity, title, companion, powers, savedPowers, gmPack, gmSource, inStory, frozenCast, castSelection };
 }
 
 // A campaign's frozen terms and first state, from Begin's inputs and the account's settings. Nothing is written.
@@ -5354,7 +5355,7 @@ function campaignTerms(root, body, entry, inputs) {
 
 // What a campaign record keeps beside its terms: the build it came from, the
 // input its world was laid out over, and the build's Bible, keepsakes and opening direction.
-function campaignNotes(build, worldInput, world, { sheet, frozenCast }) {
+function campaignNotes(build, worldInput, world, { sheet, frozenCast, gmSource = null }) {
     return {
         builtFrom: build ? { buildId: build.id, version: build.version } : null,
         worldInput,
@@ -5364,6 +5365,8 @@ function campaignNotes(build, worldInput, world, { sheet, frozenCast }) {
             player: sheet.name,
             ally: (world.sealed?.allies ?? []).find(ally => Number(ally.joinsAct) === 1)?.name ?? null,
             members: frozenCast.manifest?.members,
+            gm: world.sealed?.kamige?.gm ?? null,
+            gmSource,
         }),
     };
 }

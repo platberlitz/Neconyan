@@ -17,6 +17,7 @@ import { buildAskModule } from '../modules/build-ask.js';
 import { buildQuestionsModule } from '../modules/build-questions.js';
 import { buildReviseModule } from '../modules/build-revise.js';
 import { buildReviewModule } from '../modules/build-review.js';
+import { kamigeRelationshipChecks } from '../modules/build-shared.js';
 import { snapshotPersona } from '../personas.js';
 import { resolveProsePlan } from '../prompts/prose-craft.js';
 import { sanitiseText } from '../prompts/sanitise.js';
@@ -28,6 +29,7 @@ import { buildFrozenCast, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { checkVoicedRound, knownNames, namesIn, resolveAsker, withRoundWording } from './ask.js';
 import { buildSkeleton, missingParts } from './compile.js';
+import { invitedKamigeCast, kamigeCast } from './kamige-cast.js';
 import { kamigeSettings } from './kamige-parts.js';
 import { planKamigeReview, planKamigeRevision, planKamigeWrite, reviewKamige, reviseKamige, writeKamige } from './kamige-run.js';
 import { checkSampleOpening, sampleCoverage } from './sample.js';
@@ -134,7 +136,8 @@ export function planBuildRun(build, { action, parts = null, thinking = false, kn
         if (partIdsOf(build.kind).every(part => build.parts[part].status === 'empty')) throw new StoreError(409, 'nothing_to_review', NOTHING_TO_REVIEW_MESSAGE);
         groups = build.kind === 'kamige' ? planKamigeReview(build) : [['build-review']];
     } else if (build.kind === 'kamige') {
-        ({ parts: writing, groups } = planKamigeWrite(build, parts, root ? resolveAsker(root, build)?.gm ?? null : null));
+        const cast = root ? kamigeCast(root, build) : { gm: null, invited: [] };
+        ({ parts: writing, groups } = planKamigeWrite(build, parts, cast.gm, cast.invited));
         if (!writing.length) throw new StoreError(409, 'nothing_to_write', NOTHING_TO_WRITE_MESSAGE);
     } else {
         const asked = parts ?? PART_IDS;
@@ -178,6 +181,7 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
         answers: build.interview.rounds.flatMap(round => round.questions.map(question => ({ plain: question.plain, answer: question.answer, skipped: question.skipped }))),
         checks: [],
         cards: [],
+        invited: build.kind === 'kamige' ? invitedKamigeCast(root, build) : [],
         castFit: build.setup.castFit,
         persona: null,
         lore: [],
@@ -187,6 +191,7 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
         try {
             const { manifest } = await buildFrozenCast(getCastSelection(root, build.setup.castSelection.id), directories, { at });
             material.cards = (manifest?.members ?? []).map(member => ({
+                id: member.id,
                 key: member.key,
                 name: member.name,
                 role: member.role,
@@ -415,6 +420,11 @@ export async function executeBuildJob(job, deps) {
             namespace: ['bk-build', id, job.id, label].filter(Boolean).join(':'),
             think,
         });
+        if (moduleId === 'build-premise' && result.value && typeof result.value === 'object') {
+            const raised = result.value.characterChecks ?? [];
+            const required = kamigeRelationshipChecks(material).filter(check => !raised.some(item => item.subject?.key === check.subject.key && item.trait === check.trait));
+            if (required.length) result.value = { ...result.value, characterChecks: [...raised, ...required] };
+        }
         touch();
         return { result, think, resolved };
     };
@@ -428,6 +438,7 @@ export async function executeBuildJob(job, deps) {
             gm: resolveAsker(root, build)?.gm ?? null,
             material: data,
             cards: data.cards,
+            invited: data.invited,
             people: build.parts.cast.value.map(person => person.name).filter(Boolean),
             allyAllowed: skeleton ? skeleton.ally : true,
             genres,
@@ -577,7 +588,7 @@ export async function executeBuildJob(job, deps) {
         progress.total = plan.requests;
         try {
             await writeKamige({
-                root, id, job, parts: plan.parts, gm: resolveAsker(root, found.build)?.gm ?? null, read: () => store.requireBuild(root, id).build, report, progress, raised,
+                root, id, job, parts: plan.parts, gm: resolveAsker(root, found.build)?.gm ?? null, invited: material.invited, read: () => store.requireBuild(root, id).build, report, progress, raised,
                 runStep, partCtx, checkpoint, withInterview, failureOf: stepFailureOf, stopIfAbandoned, touch, now, concurrency: deps.concurrency,
             });
         } catch (error) {
@@ -889,7 +900,7 @@ export async function executeBuildJob(job, deps) {
         progress.running = ['review'];
         const build = store.requireBuild(root, id).build;
         if (build.kind === 'kamige') {
-            await reviewKamige({ root, id, store, job, build, gm: resolveAsker(root, build)?.gm ?? null, report, progress, runStep, failureOf: stepFailureOf, stopIfAbandoned, touch, prose: deps.prose ?? null, concurrency: deps.concurrency });
+            await reviewKamige({ root, id, store, job, build, gm: resolveAsker(root, build)?.gm ?? null, invited: material.invited, report, progress, runStep, failureOf: stepFailureOf, stopIfAbandoned, touch, prose: deps.prose ?? null, concurrency: deps.concurrency });
             progress.running = [];
             return finish(job, report);
         }

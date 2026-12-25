@@ -20,6 +20,7 @@ import { readUserScenario } from '../store/user-scenarios.js';
 import { worldgenInput } from '../worldgen/run.js';
 import { buildSkeleton, compileBuild } from './compile.js';
 import { buildFromKamige } from './kamige-compile.js';
+import { kamigeCast } from './kamige-cast.js';
 import { conditionsOf } from './kamige-conditions.js';
 import { kamigeFrame } from './kamige-frame.js';
 import { withMeters, withPrices } from './kamige-meters.js';
@@ -113,13 +114,14 @@ function slotsOf(build) {
 }
 
 function answerOf(root, build) {
+    const cast = !build.sealed && build.kind === 'kamige' ? kamigeCast(root, build) : { gm: null, invited: [] };
     return {
         build: buildView(build.sealed ? build : withKeys(build)),
         progress: buildProgress(build),
         readOnly: false,
         ...(!build.sealed && staleScenes(build).length ? { staleScenes: staleScenes(build) } : {}),
         // The ids the scenes, bonds and routes name people and places by.
-        ...(!build.sealed && build.kind === 'kamige' ? { names: namesOf(build), slots: slotsOf(build), conditions: conditionsOf(build), toWrite: planKamigeWrite(build).parts } : {}),
+        ...(!build.sealed && build.kind === 'kamige' ? { names: namesOf(build, cast), slots: slotsOf(build), conditions: conditionsOf(build), toWrite: planKamigeWrite(build, null, cast.gm, cast.invited).parts } : {}),
         // The build keeps the id of a Chatroom style this account no longer has, and runs on In-World until another is picked.
         ...(resolveStyle(readStyles(root), build.setup.chatroom.style).missing ? { chatroomStyleMissing: true } : {}),
     };
@@ -443,7 +445,7 @@ export async function layFrame(root, id, body, { at = nowIso() } = {}) {
     const saved = await store.updateBuild(root, id, { revision: body.revision, at }, current => {
         notices = [];
         if (current.kind !== 'kamige' || current.sealed) throw new StoreError(409, 'no_frame', 'Only an open kamige has chapters to lay out.');
-        const { parts, brief } = kamigeFrame(current, { gm: resolveAsker(root, current)?.gm ?? null });
+        const { parts, brief } = kamigeFrame(current, kamigeCast(root, current));
         let next = clone(current);
         next.brief.kamige = { ...next.brief.kamige, ...brief };
         for (const part of ['scenes', 'endings', 'routes'].filter(name => parts[name])) {

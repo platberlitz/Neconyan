@@ -4,15 +4,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GM_SOURCE_SCHEMA, gmDir, writeGmPack } from '../src/boxes-and-kitties/gms.js';
+import { castGuestIdForAvatar } from '../src/boxes-and-kitties/cast-library.js';
 
 import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
+import { kamigeCast } from '../src/boxes-and-kitties/builder/kamige-cast.js';
 import { KAMIGE_WORD_PARTS, kamigeSteps, mergeKamigeStep, slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
+import { exactFindings } from '../src/boxes-and-kitties/modules/build-kamige-check.js';
 import { kamigePolishModule } from '../src/boxes-and-kitties/modules/build-polish.js';
 import { hasAnyFaceGlyph, hasKaomoji, houseVoicePolicy } from '../src/boxes-and-kitties/prompts/house-voice.js';
 import { GM_AVATAR_ID } from '../src/boxes-and-kitties/rules/gm-avatar.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
-import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { campaignDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { readCampaignMeta, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { requireBuild, updateBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { createCastSelection } from '../src/boxes-and-kitties/store/cast.js';
 import { readDraftWorld } from '../src/boxes-and-kitties/store/drafts.js';
@@ -30,7 +34,7 @@ const valueOf = part => {
     return part === 'premise' ? { ...told, length: 'short' } : told ?? PART_VALUES[part];
 };
 
-const contextOf = build => ({ build, skeleton: buildSkeleton(build), material: null, cards: [], people: [], genres: null, secondaryGenres: null });
+const contextOf = (build, root = null) => ({ build, skeleton: buildSkeleton(build), ...(root ? kamigeCast(root, build) : {}), material: null, cards: [], people: [], genres: null, secondaryGenres: null });
 const partOf = request => moduleOf(request).slice('build-'.length);
 function stepOf(request) {
     const label = String(request.stepNamespace).split(':').at(String(request.stepNamespace).split(':').findIndex(piece => piece.startsWith('build-')) - 1);
@@ -56,7 +60,7 @@ async function begun(t, kamige, length = 'short') {
     const { id } = made.data.build;
     const answer = async request => {
         const part = partOf(request);
-        const value = KAMIGE_WORD_PARTS.includes(part) ? replyTo(slotsFor(part, contextOf(await readBuild(server, id)), stepOf(request))) : part === 'premise' ? { ...valueOf(part), length } : valueOf(part);
+        const value = KAMIGE_WORD_PARTS.includes(part) ? replyTo(slotsFor(part, contextOf(await readBuild(server, id), server.root), stepOf(request))) : part === 'premise' ? { ...valueOf(part), length } : valueOf(part);
         return { text: JSON.stringify({ value, coverage: `Wrote the ${part}.`, questions: [], characterChecks: [] }), model: 'mock' };
     };
     for (const part of new Set([...KAMIGE_WORD_PARTS, ...Object.keys(PART_VALUES)])) server.model.answers.set(`build-${part}`, answer);
@@ -2023,7 +2027,7 @@ describe('The polish pass of a kamige', () => {
         }
         for (const { id: proposal } of build.proposals) {
             const { revision } = await readBuild(server, id);
-            assert.equal((await call(server, 'POST', `/builds/${id}/proposals/${proposal}/accept`, { revision })).status, 200);
+            assert.equal((await call(server, 'POST', `/builds/${id}/proposals/${proposal}/accept`, { revision, confirmStale: true })).status, 200);
         }
         assert.equal((await call(server, 'POST', '/drafts', { buildId: id })).status, 201);
     });
@@ -2075,28 +2079,69 @@ describe('The polish pass of a kamige', () => {
 });
 
 describe('Bonded Game Master, custom GM safeguards, distinct roles and pinned sample', () => {
-    it('drafts and plays a bonded house GM (Beau) end to end including avatar without post-draft injection', async t => {
+    it('keeps Beau and invited Mira selectable and identical through drafting, Play, Begin and reopen', async t => {
         const { server, id } = await begun(t, { focus: 'romance', script: 'ahead' });
         const init = await readBuild(server, id);
         const metersBefore = structuredClone(init.brief.kamige.meters);
+        const selection = createCastSelection(server.root, { items: [{ key: 'mira.png', name: 'Mira', role: 'Invited character' }] });
+        const miraId = castGuestIdForAvatar('mira.png');
         const seeded = await call(server, 'PUT', `/builds/${id}`, {
             revision: init.revision,
-            setup: { ...init.setup, gm: 'beau' },
-            brief: { ...init.brief, kamige: { ...init.brief.kamige, bonded: ['npc-gm-avatar', 'bryony-sallow'] } },
+            setup: {
+                ...init.setup,
+                gm: 'beau',
+                gmInStory: true,
+                castSelection: { id: selection.id, revision: selection.revision, manifestHash: selection.manifestHash },
+            },
+            brief: { ...init.brief, kamige: { ...init.brief.kamige, bonded: ['npc-gm-avatar', miraId] } },
+            parts: { opening: { value: { direction: 'Begin with everybody in the conservatory.', pinned: { text: `${[...init.parts.cast.value.map(person => person.name), 'Beau', 'Mira'].join(', ')} wait in the conservatory as the rain begins.` } } } },
         });
         assert.equal(seeded.status, 200, JSON.stringify(seeded.data));
+        const shownMira = seeded.data.names.people.find(person => person.id === miraId);
+        const shownGm = seeded.data.names.people.find(person => person.id === 'npc-gm-avatar');
+        assert.deepEqual(shownMira, { id: miraId, name: 'Mira', role: 'guest' });
+        assert.deepEqual(shownGm, { id: 'npc-gm-avatar', name: 'Beau', role: 'Game Master' });
+        assert.ok(!JSON.stringify(seeded.data.names).includes('mira.png'), 'the browser receives no private avatar key');
+        server.model.answers.set('build-keepsakes', () => ({
+            text: JSON.stringify({
+                value: [
+                    { owner: miraId, name: 'Lantern', about: 'Mira carries it.' },
+                    { owner: miraId, name: 'Invented Ruby Dagger', about: 'Not on Mira\'s card.' },
+                ],
+                coverage: 'Keepsakes.', questions: [], characterChecks: [],
+            }),
+            model: 'mock',
+        }));
         const drafted = await write(server, id);
         assert.equal(drafted.status, 'completed', JSON.stringify(drafted));
 
         const built = await readBuild(server, id);
-        assert.ok(built.brief.kamige.bonded.includes('npc-gm-avatar'), 'bonded list retains GM avatar through layout and drafting');
+        assert.deepEqual(built.brief.kamige.bonded, ['npc-gm-avatar', miraId], 'drafting retains both selected identities');
         assert.ok(built.parts.bonds.value.people['npc-gm-avatar'], 'GM bond sheet exists');
+        assert.ok(built.parts.bonds.value.people[miraId], 'invited Mira is never dropped from drafting');
+        assert.deepEqual(built.parts.keepsakes.value.map(item => [item.owner, item.name]), [[miraId, 'Lantern']], 'Mira keeps her card-backed item and the invented dagger is rejected');
+        assert.deepEqual(built.interview.characterChecks.map(check => ({
+            kind: check.subject.kind,
+            key: check.subject.key,
+            trait: check.trait,
+            asWritten: check.asWritten,
+            proposed: check.proposed,
+            decision: check.decision,
+        })), [{
+            kind: 'card',
+            key: 'mira.png',
+            trait: 'relationships',
+            asWritten: 'No relationship preference is written on this card.',
+            proposed: 'Mira can become a bonded character in this kamige.',
+            decision: 'keep',
+        }], 'an invited bond always receives its source-versus-proposal check, even when the model returns none');
+        assert.equal(built.interview.characterChecks.filter(check => check.subject.key === 'beau').length, 0, 'a house GM never receives a model-written bond check');
         assert.equal(built.parts.bonds.value.people['npc-gm-avatar'].routeType, 'Secret Admirer', 'uses Beau hand-written house bond');
         const gmRoute = built.parts.routes.value.routes.find(route => route.npc === 'npc-gm-avatar');
         assert.ok(gmRoute, 'routes include the bonded GM');
         assert.ok(built.parts.endings.value.some(ending => ending.when?.route === gmRoute.id), 'endings include the bonded GM route');
         assert.deepEqual(built.brief.kamige.meters, metersBefore, 'model never moves or alters meters');
-        const compiled = compileBuild(built, { gm: { id: 'beau', displayName: 'Beau' } });
+        const compiled = compileBuild(built, { gm: { id: 'beau', displayName: 'Beau' }, invited: [{ id: miraId, name: 'Mira', role: 'guest' }] });
         assert.deepEqual(compiled.errors, [], 'the house bond compiles without model-written fields');
 
         const playRes = await call(server, 'POST', '/drafts', { buildId: id });
@@ -2107,10 +2152,34 @@ describe('Bonded Game Master, custom GM safeguards, distinct roles and pinned sa
         assert.equal(avatar.name, 'Beau');
         assert.equal(avatar.role, 'Game Master');
         assert.ok(world.sealed.kamige.people['npc-gm-avatar'], 'playable kamige keeps the bonded GM bond sheet');
+        assert.equal(world.sealed.cast.find(person => person.id === miraId)?.name, 'Mira', 'Play uses the same invited identity');
+        assert.ok(world.sealed.kamige.people[miraId], 'Play keeps Mira\'s drafted bond');
+
+        const draft = playRes.data.draft;
+        const beginRes = await call(server, 'POST', `/drafts/${draft.id}/begin`, {
+            revision: draft.revision,
+            character: { name: 'Pip', archetype: 'scout' },
+            accept: true,
+            tier: draft.scenario.recommendedTier,
+            length: draft.scenario.length,
+            gm: 'beau',
+            gmInStory: true,
+            castSelection: { id: selection.id, revision: selection.revision, manifestHash: selection.manifestHash },
+        });
+        assert.equal(beginRes.status, 201, JSON.stringify(beginRes.data));
+        const campaignId = beginRes.data.campaignId;
+        assert.equal((await call(server, 'GET', `/campaigns/${campaignId}`)).status, 200, 'Begin reopens with the same cast');
+        const gameDir = campaignDir(server.root, campaignId);
+        const reopened = readWorld(gameDir);
+        assert.equal(reopened.sealed.cast.find(person => person.id === miraId)?.name, 'Mira');
+        assert.equal(reopened.sealed.cast.find(person => person.id === 'npc-gm-avatar')?.name, 'Beau');
+        const reopenedMeta = readCampaignMeta(gameDir);
+        assert.equal(reopenedMeta.frozen.gm.id, 'beau');
+        assert.deepEqual(reopenedMeta.keepsakes.map(item => [item.owner, item.name]), [['Mira', 'Lantern']], 'Begin keeps the invited keepsake with its rightful owner');
     });
 
     it('supports a bonded custom GM through Play with custom GM character checks and keepsake card safety', async t => {
-        const { server, id, answer } = await begun(t, { focus: 'romance', script: 'live' });
+        const { server, id } = await begun(t, { focus: 'romance', script: 'live' });
         const gmId = 'gm-custom2345';
         const dir = gmDir(server.root, gmId);
         fs.mkdirSync(dir, { recursive: true });
@@ -2153,21 +2222,12 @@ describe('Bonded Game Master, custom GM safeguards, distinct roles and pinned sa
         const init = await readBuild(server, id);
         const seeded = await call(server, 'PUT', `/builds/${id}`, {
             revision: init.revision,
-            setup: { ...init.setup, gm: gmId },
+            setup: { ...init.setup, gm: gmId, gmInStory: true },
             brief: { ...init.brief, kamige: { ...init.brief.kamige, bonded: ['npc-gm-avatar', 'bryony-sallow'] } },
+            parts: { opening: { value: { direction: 'Begin with everybody in the conservatory.', pinned: { text: `${[...init.parts.cast.value.map(person => person.name), 'Lady Marigold'].join(', ')} wait in the conservatory as the rain begins.` } } } },
         });
         assert.equal(seeded.status, 200, JSON.stringify(seeded.data));
 
-        server.model.answers.set('build-premise', async request => {
-            const base = JSON.parse((await answer(request)).text);
-            base.characterChecks = [{
-                subject: 'gm',
-                trait: 'personality',
-                asWritten: 'never breaks an oath',
-                proposed: 'Lady Marigold bends an old promise to protect a guest.',
-            }];
-            return { text: JSON.stringify(base), model: 'mock' };
-        });
         const scenesAnswer = server.model.answers.get('build-scenes');
         server.model.answers.set('build-scenes', async request => {
             const response = await scenesAnswer(request);
@@ -2201,13 +2261,25 @@ describe('Bonded Game Master, custom GM safeguards, distinct roles and pinned sa
             assert.ok(!payload.includes('SaffronWeatherVane'), `${request.stepNamespace} leaked GM creator notes outside its relationship check`);
         }
         assert.equal(fs.readFileSync(sourcePath, 'utf8'), originalSource, 'original custom GM source card stays untouched byte-for-byte');
-        assert.equal(built.interview.characterChecks.length, 1, 'custom GM characterCheck is accepted');
-        assert.equal(built.interview.characterChecks[0].subject.kind, 'gm');
-        assert.equal(built.interview.characterChecks[0].subject.key, gmId);
+        assert.deepEqual(built.interview.characterChecks.map(check => ({
+            kind: check.subject.kind,
+            key: check.subject.key,
+            trait: check.trait,
+            asWritten: check.asWritten,
+            proposed: check.proposed,
+            decision: check.decision,
+        })), [{
+            kind: 'gm',
+            key: gmId,
+            trait: 'relationships',
+            asWritten: 'No relationship preference is written on this card.',
+            proposed: 'Lady Marigold can become a bonded character in this kamige.',
+            decision: 'keep',
+        }], 'a custom GM bond always receives its source-versus-proposal check, even when the model returns none');
         assert.deepEqual(
-            built.parts.keepsakes.value.map(item => item.name),
-            ['Pressed Fern', 'Amber Spectacles Case'],
-            'keepsakes keep card-backed custom GM item and drop invented item',
+            built.parts.keepsakes.value.map(item => [item.owner, item.name]),
+            [['player', 'Pressed Fern'], ['npc-gm-avatar', 'Amber Spectacles Case']],
+            'the GM keeps her card-backed case and the invented dagger is rejected',
         );
 
         const playRes = await call(server, 'POST', '/drafts', { buildId: id });
@@ -2216,6 +2288,40 @@ describe('Bonded Game Master, custom GM safeguards, distinct roles and pinned sa
         const avatar = world.sealed.cast.find(person => person.id === 'npc-gm-avatar');
         assert.ok(avatar, 'compiled playable cast includes custom GM avatar');
         assert.equal(avatar.name, 'Lady Marigold');
+
+        server.model.answers.set('build-review', request => {
+            const text = JSON.stringify(request.messages);
+            const keys = [...new Set([...text.matchAll(/- \\"(q\d+)\\": /g)].map(match => match[1]))];
+            return { text: JSON.stringify({ answers: Object.fromEntries(keys.map(key => [key, { answer: 'no', why: '', suggestion: '' }])) }), model: 'mock' };
+        });
+        const beforeReview = await readBuild(server, id);
+        const startedReview = await run(server, beforeReview, { action: 'review' });
+        assert.equal(startedReview.status, 202, JSON.stringify(startedReview.data));
+        const reviewed = await settled(server, startedReview.data.generation.operationId);
+        assert.equal(reviewed.status, 'completed', JSON.stringify(reviewed));
+        assert.deepEqual(reviewed.result.findings, [], 'Check uses the same playable custom GM identity as Play');
+        const broken = structuredClone(built);
+        broken.parts.bonds.value.people[GM_AVATAR_ID].likes = ['not-a-real-tag'];
+        const invalidFindings = exactFindings(broken, { gm: { id: gmId, name: 'Lady Marigold' } });
+        assert.ok(invalidFindings.some(finding => finding.part === 'bonds'), `a genuinely invalid bond still fails the same check: ${JSON.stringify(invalidFindings)}`);
+
+        const draft = playRes.data.draft;
+        const beginRes = await call(server, 'POST', `/drafts/${draft.id}/begin`, {
+            revision: draft.revision,
+            character: { name: 'Pip', archetype: 'scout' },
+            accept: true,
+            tier: draft.scenario.recommendedTier,
+            length: draft.scenario.length,
+            gm: gmId,
+            gmInStory: true,
+        });
+        assert.equal(beginRes.status, 201, JSON.stringify(beginRes.data));
+        const gameDir = campaignDir(server.root, beginRes.data.campaignId);
+        assert.equal((await call(server, 'GET', `/campaigns/${beginRes.data.campaignId}`)).status, 200, 'Begin reopens with the custom GM');
+        assert.equal(readWorld(gameDir).sealed.cast.find(person => person.id === 'npc-gm-avatar')?.name, 'Lady Marigold');
+        assert.deepEqual(readCampaignMeta(gameDir).keepsakes.map(item => [item.owner, item.name]), [['Pip', 'Pressed Fern'], ['Lady Marigold', 'Amber Spectacles Case']], 'Begin keeps the spectacles case with Lady Marigold');
+        assert.equal(fs.readFileSync(sourcePath, 'utf8'), originalSource, 'Begin never writes the original GM card');
+        await testing.idle();
     });
 
     it('routes scenes, testimony, bonds and script to four distinct connection profiles during actual drafting', async t => {

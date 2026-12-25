@@ -49,9 +49,9 @@ const isBlank = text => typeof text !== 'string' || !text.trim();
 const tidy = text => (typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '');
 
 /** What every step has to know about the story, looked up once. */
-function storyOf(build, gm = null) {
+function storyOf(build, gm = null, invited = []) {
     const settings = kamigeSettings(build);
-    const names = namesOf(build);
+    const names = namesOf(build, { gm, invited });
     const person = new Map(names.people.map(entry => [entry.id, entry.name]));
     const gmName = gm?.displayName || gm?.name;
     if (settings.bonded.includes(GM_AVATAR_ID) && gmName) person.set(GM_AVATAR_ID, gmName);
@@ -65,7 +65,7 @@ function storyOf(build, gm = null) {
     };
     let stock = { chart: { scenes: [] }, endings: [], routes: null };
     try {
-        stock = skeletonOf(build, settings, { gm });
+        stock = skeletonOf(build, settings, { gm, invited });
     } catch {
         // Scenes somebody wrote by hand can stand on people or places the frame would not take.
     }
@@ -466,7 +466,7 @@ function readSlot(raw, slot, errors, gm) {
     return text;
 }
 
-const layout = (part, ctx, step) => WORDS[part].lay(ctx, storyOf(ctx.build, ctx.gm ?? null), step);
+const layout = (part, ctx, step) => WORDS[part].lay(ctx, storyOf(ctx.build, ctx.gm ?? null, ctx.invited ?? []), step);
 
 /** The blanks a step asks for: {key, about, max | from | speakers}. */
 export const slotsFor = (part, ctx, step) => layout(part, ctx, step).slots;
@@ -527,9 +527,9 @@ function slotText(slot) {
 }
 
 /** What kind of story it is; every step of a kamige is told the same. */
-function storyLines(build, gm = null) {
+function storyLines(build, gm = null, invited = []) {
     const { focus, bonds, meters, bonded } = kamigeSettings(build);
-    const { nameOf } = storyOf(build, gm);
+    const { nameOf } = storyOf(build, gm, invited);
     const kinds = { mystery: 'a mystery: what happened, and who is lying', romance: 'a romance: who the player grows close to', both: 'a mystery and a romance at once' };
     return [
         `A kamige is a story told in scenes over three chapters, with choices that are remembered. This one is ${kinds[focus] ?? kinds.both}.`,
@@ -579,7 +579,7 @@ function slotSpec(part, step) {
             const { slots } = layout(part, ctx, step);
             const lists = [...new Set(slots.filter(slot => slot.from && slot.from === KAMIGE_TABLES.tags).map(() => `The list of ways to act: ${KAMIGE_TABLES.tags.join(', ')}.`))];
             return [
-                storyLines(ctx.build, ctx.gm ?? null),
+                storyLines(ctx.build, ctx.gm ?? null, ctx.invited ?? []),
                 factLines(part, step, ctx.build),
                 styleGuide(part, ctx.build),
                 keeps(ctx)
@@ -760,7 +760,7 @@ function worldSpec(part) {
         job: base.job.replace('campaign', 'kamige'),
         example: part === 'premise' ? base.example.replace(/ }$/, ', "description": "" }') : base.example,
         slots: ctx => [
-            storyLines(ctx.build, ctx.gm ?? null),
+            storyLines(ctx.build, ctx.gm ?? null, ctx.invited ?? []),
             base.slots(ctx).replace('to fit this campaign)', 'to fit this kamige)'),
             part === 'premise' ? PREMISE_MORE : '',
             part === 'cast' && kamigeSettings(ctx.build).bonds ? closeOnes(ctx.build) : '',
@@ -782,7 +782,7 @@ function shapedWorld(part, raw, ctx) {
             if (gmText && gmKeys.has(item?.owner)) {
                 return typeof item?.name === 'string' && item.name.trim() && gmText.includes(item.name.trim().toLowerCase());
             }
-            const card = (ctx.cards ?? []).find(entry => entry.key === item?.owner);
+            const card = (ctx.cards ?? []).find(entry => [entry.id, entry.key, entry.avatar].includes(item?.owner));
             if (!card) return item?.owner === 'player' || (item?.owner === 'ally' && ctx.allyAllowed);
             return typeof item?.name === 'string' && item.name.trim() && card.text.toLowerCase().includes(item.name.trim().toLowerCase());
         });

@@ -120,6 +120,7 @@ const SMALL_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const HASH = /^[a-f0-9]{64}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const CARD_KEY = /^[^/\\\0]{1,200}\.png$/i;
+const CAST_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 // Fields a keepsake may never carry: it is a story note, never a dice bonus.
 const KEEPSAKE_MECHANICS = new Set(['bonus', 'value', 'effect', 'effects', 'uses', 'consumable', 'skill', 'tags']);
 
@@ -372,7 +373,7 @@ const PART_SHAPES = {
                 }
             }
             // An invited character is held by card key, or by name in a build imported from a file (plan 2.6).
-            const owner = item?.owner === 'player' || item?.owner === 'ally' || (typeof item?.owner === 'string' && (CARD_KEY.test(item.owner) || NAMED_OWNER.test(item.owner))) ? item.owner : 'player';
+            const owner = item?.owner === 'player' || item?.owner === 'ally' || (typeof item?.owner === 'string' && (CARD_KEY.test(item.owner) || CAST_ID.test(item.owner) || NAMED_OWNER.test(item.owner))) ? item.owner : 'player';
             const count = (perOwner.get(owner) ?? 0) + 1;
             perOwner.set(owner, count);
             if (count > BUILD_COUNTS.keepsakesPerOwner) {

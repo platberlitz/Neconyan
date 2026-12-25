@@ -1670,8 +1670,12 @@ export function authoredKamige(input, words, written, { lengthId, source = 'bund
     nameSkills(sealed, words);
     nameAttitudes(sealed, words, written);
     const given = written ?? {};
+    for (const person of list(given.cast)) {
+        if (!isText(person?.id, 64) || !ID.test(person.id) || !isText(person.name, 60) || sealed.cast.some(entry => entry.id === person.id)) continue;
+        sealed.cast.push({ id: person.id, name: person.name, role: person.role === 'starter' ? 'starter' : 'guest', disposition: 'neutral', health: 20, location: sealed.locations[0].id });
+    }
     const gm = list(given.bonded).includes(GM_AVATAR_ID) && isText(given.gm?.id, 80) && isText(given.gm?.name, 60) ? { id: given.gm.id, name: given.gm.name } : null;
-    if (gm) sealed.cast.push({ id: GM_AVATAR_ID, name: gm.name, role: 'Game Master', disposition: 'neutral', health: 20, location: sealed.locations[0].id });
+    if (gm && !sealed.cast.some(person => person.id === GM_AVATAR_ID)) sealed.cast.push({ id: GM_AVATAR_ID, name: gm.name, role: 'Game Master', disposition: 'neutral', health: 20, location: sealed.locations[0].id });
     let story = given;
     if (!given.chart) {
         const named = id => sealed.cast.find(person => person.id === id);

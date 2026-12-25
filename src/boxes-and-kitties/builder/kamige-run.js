@@ -71,21 +71,21 @@ const emptied = build => ({
 });
 
 /** Whether code still has to lay out the chapters. A layout somebody changed by hand is kept. */
-function needsLayout(build, gm = null) {
+function needsLayout(build, gm = null, invited = []) {
     if (build.parts.scenes.status === 'empty') return true;
     if (!LAID_OUT.every(part => wordless(part, build) && !build.parts[part].locked)) return false;
     try {
-        return valueHash(kamigeFrame(emptied(build), { gm }).parts.scenes) === valueHash(build.parts.scenes.value);
+        return valueHash(kamigeFrame(emptied(build), { gm, invited }).parts.scenes) === valueHash(build.parts.scenes.value);
     } catch {
         return false;
     }
 }
 
-function layOut(current, at, gm = null) {
+function layOut(current, at, gm = null, invited = []) {
     if (!LAID_OUT.every(part => wordless(part, current) && !current.parts[part].locked)) {
         throw new StoreError(409, 'frame_not_empty', 'The scenes, routes or endings already hold something. Empty them first, then lay out the chapters again.');
     }
-    const { parts, brief } = draftFrame(emptied(current), { gm });
+    const { parts, brief } = draftFrame(emptied(current), { gm, invited });
     let next = structuredClone(current);
     next.brief.kamige = { ...next.brief.kamige, ...brief };
     for (const part of ['facts', ...LAID_OUT].filter(name => parts[name])) {
@@ -210,8 +210,8 @@ function pendingPolishOf(build, asked = null, exclude = new Set()) {
 }
 
 /** The parts a run would write and its model steps, as groups of module ids. Pure. */
-export function planKamigeWrite(build, asked = null, gm = null) {
-    const laidOut = !needsLayout(build, gm);
+export function planKamigeWrite(build, asked = null, gm = null, invited = []) {
+    const laidOut = !needsLayout(build, gm, invited);
     const parts = usedParts(build).filter(part => (!asked || asked.includes(part)) && writable(build, part));
     const groups = stagesOf(parts).flatMap(stage => groupsOf(stage, build, laidOut));
     const written = parts.filter(part => groups.some(group => group.some(step => step.part === part)));
@@ -317,7 +317,7 @@ function withQueuedPolish(build, part, jobId) {
  * @param {object} run
  */
 export async function writeKamige(run) {
-    const { root, id, job, parts, gm = null, read, report, progress, raised, runStep, partCtx, checkpoint, withInterview, failureOf, stopIfAbandoned, touch, now, concurrency } = run;
+    const { root, id, job, parts, gm = null, invited = [], read, report, progress, raised, runStep, partCtx, checkpoint, withInterview, failureOf, stopIfAbandoned, touch, now, concurrency } = run;
     const blocked = new Set();
     const written = new Set();
     /** What this run last saw or wrote of a part, and the suggestion it has going for one. */
@@ -348,7 +348,7 @@ export async function writeKamige(run) {
             return false;
         }
         try {
-            const saved = await checkpoint(root, id, latestBuild => (needsLayout(latestBuild, gm) ? layOut(latestBuild, now(), gm) : null), now());
+            const saved = await checkpoint(root, id, latestBuild => (needsLayout(latestBuild, gm, invited) ? layOut(latestBuild, now(), gm, invited) : null), now());
             if (saved) report.revision = saved.revision;
             return true;
         } catch (error) {
@@ -486,7 +486,7 @@ export async function writeKamige(run) {
     let unlaid = false;
     for (const [n, stage] of stages.entries()) {
         stopIfAbandoned();
-        if (!unlaid && stage.some(part => LAID_OUT.includes(part)) && needsLayout(read(), gm)) unlaid = !await layOutChapters();
+        if (!unlaid && stage.some(part => LAID_OUT.includes(part)) && needsLayout(read(), gm, invited)) unlaid = !await layOutChapters();
         const start = read();
         const skeleton = buildSkeleton(start);
         const parted = stage.filter(part => ready(part, start, skeleton));
@@ -494,7 +494,7 @@ export async function writeKamige(run) {
         const groups = groupsOf(parted, start, true);
         const left = Object.fromEntries(parted.map(part => [part, groups.flat().filter(step => step.part === part).length]));
         for (const part of parted) if (!left[part]) progress.parts[part] = 'done';
-        const laidOut = !needsLayout(start, gm);
+        const laidOut = !needsLayout(start, gm, invited);
         const laterStages = stages.slice(n + 1).map(next => next.filter(part => !blocked.has(part) && writable(start, part)));
         const later = laterStages.flatMap(next => groupsOf(next, start, laidOut)).flat().length;
         const polishFresh = [...new Set([...parted, ...laterStages.flat(), ...written].filter(part => !blocked.has(part)))];
@@ -1010,9 +1010,9 @@ export function planKamigeReview(build) {
 
 /** 'Check the kamige': the game's own checks, then a model's yes or no. The build is not touched. */
 export async function reviewKamige(run) {
-    const { root, id, store, job, build, gm = null, report, progress, runStep, failureOf, stopIfAbandoned, touch, prose, concurrency } = run;
-    const steps = checkQuestions(build, { gm });
-    const found = exactFindings(build);
+    const { root, id, store, job, build, gm = null, invited = [], report, progress, runStep, failureOf, stopIfAbandoned, touch, prose, concurrency } = run;
+    const steps = checkQuestions(build, { gm, invited });
+    const found = exactFindings(build, { gm, invited });
     progress.total = steps.length;
     for (let from = 0; from < steps.length; from += SIDE_BY_SIDE) {
         stopIfAbandoned();

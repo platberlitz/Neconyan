@@ -58,8 +58,8 @@ const wantedOf = (people, settings, gmActor = null) => {
 };
 
 /** The plain story of this build's size, on its own meters, or null while the build cannot say how big it is. */
-export function skeletonOf(build, settings = kamigeSettings(build), { gm = null } = {}) {
-    const { people, places } = namesOf(build);
+export function skeletonOf(build, settings = kamigeSettings(build), { gm = null, invited = [] } = {}) {
+    const { people, places } = namesOf(build, { gm, invited });
     const lengthId = build.parts.premise.value.length;
     const wanted = wantedOf(people, settings, gmActorOf(build, gm));
     if (!lengthId || !places.length || !wanted.length) return null;
@@ -85,9 +85,9 @@ export function skeletonOf(build, settings = kamigeSettings(build), { gm = null 
  * What the frame puts into a build: {parts, brief}. It never writes over a part that holds
  * something, and it needs the length, the places and the cast first.
  */
-export function kamigeFrame(build, { gm = null } = {}) {
+export function kamigeFrame(build, { gm = null, invited = [] } = {}) {
     const settings = kamigeSettings(build);
-    const { people, places } = namesOf(build);
+    const { people, places } = namesOf(build, { gm, invited });
     const lengthId = build.parts.premise.value.length;
     const wanted = wantedOf(people, settings, gmActorOf(build, gm));
     if (!lengthId || !places.length || !people.length) {
@@ -99,7 +99,7 @@ export function kamigeFrame(build, { gm = null } = {}) {
     if (settings.bonds && wanted.length > KAMIGE_TABLES.routesWithPerson[lengthId]) {
         throw new StoreError(409, 'frame_too_many', kamigeReasons(['routes:too-many']));
     }
-    const frame = skeletonOf(build, settings, { gm });
+    const frame = skeletonOf(build, settings, { gm, invited });
     const { scenes, endings } = settings.bonds ? { scenes: frame.chart.scenes, endings: frame.endings } : withoutRoutes(frame);
     return {
         parts: {

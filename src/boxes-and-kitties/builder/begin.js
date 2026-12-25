@@ -19,6 +19,7 @@ import { createCastSelection, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { compileBuild, layoutCast } from './compile.js';
 import { labelsOf } from './kamige-names.js';
+import { kamigeCast } from './kamige-cast.js';
 import { bondsClash } from './kamige-meters.js';
 import { kamigeSettings } from './kamige-parts.js';
 import { kamigeProblems, kamigeReasons, missingProblems } from './kamige-reasons.js';
@@ -83,7 +84,7 @@ export function playPlan(build, options = {}) {
         throw new StoreError(409, 'build_unfinished', `This kamige still needs ${namesList(compiled.missing.map(part => PART_LABELS[part]))} before it can be played. Open it, write those parts, then press Play again.`, { problems: missingProblems(compiled.missing) });
     }
     if (kamige && compiled.errors.length && !build.sealed) {
-        const names = labelsOf(build);
+        const names = labelsOf(build, options.gm ?? null, options.invited ?? []);
         throw new StoreError(409, 'build_invalid', kamigeReasons(compiled.errors.map(error => error.code), 3, names), {
             errors: compiled.errors.map(error => `${error.part}:${error.code}`).slice(0, 40),
             problems: kamigeProblems(compiled.errors.map(error => error.code), names),
@@ -167,7 +168,7 @@ export function playPlanFor(root, id) {
     if (found.readOnly) throw new StoreError(409, 'build_newer', `${found.notice}. Update Neconyan to play it.`);
     const { castSelection, sheet, levels, persona, chatroom, invited } = found.build.setup;
     const gm = resolveAsker(root, found.build)?.gm ?? null;
-    return { ...playPlan(found.build, { gm }), castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };
+    return { ...playPlan(found.build, kamigeCast(root, found.build, { gm })), castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };
 }
 
 /**

@@ -29,10 +29,10 @@ function* within(value) {
 }
 
 /** What the game can prove by itself, in the words Play uses. */
-export function exactFindings(build) {
+export function exactFindings(build, { gm = null, invited = [] } = {}) {
     const clash = bondsClash(build);
-    const compiled = clash ? { missing: [], errors: [{ code: clash }] } : compileBuild(build);
-    const problems = compiled.missing.length ? missingProblems(compiled.missing) : kamigeProblems(compiled.errors.map(error => error.code), labelsOf(build));
+    const compiled = clash ? { missing: [], errors: [{ code: clash }] } : compileBuild(build, { gm, invited });
+    const problems = compiled.missing.length ? missingProblems(compiled.missing) : kamigeProblems(compiled.errors.map(error => error.code), labelsOf(build, gm, invited));
     return problems.map(({ part, text, id }) => ({ part, issue: text, suggestion: '', exact: true, ...(id ? { at: id } : {}) }));
 }
 
@@ -77,7 +77,7 @@ function clueQuestions(build, settings, names) {
     }).filter(step => step.length);
 }
 
-function sceneQuestions(build, settings, names) {
+function sceneQuestions(build, settings, names, invited = []) {
     if (settings.script !== 'ahead') return [];
     const written = build.parts.script.value.scenes ?? {};
     const { scenes } = build.parts.scenes.value;
@@ -85,7 +85,7 @@ function sceneQuestions(build, settings, names) {
     const talks = build.parts.talks.value ?? {};
     const knowledge = sceneKnowledge(build);
     const cast = [
-        ...namesOf(build).people.filter(person => person.name),
+        ...namesOf(build, { gm: null, invited }).people.filter(person => person.name),
         ...(settings.bonds && settings.bonded.includes(GM_AVATAR_ID) && names[GM_AVATAR_ID] ? [{ id: GM_AVATAR_ID, name: names[GM_AVATAR_ID] }] : []),
     ];
     const lineOf = line => (line.speaker ? `${names[line.speaker] ?? line.speaker}: ${line.text}` : line.text);
@@ -220,15 +220,15 @@ function recallQuestions(build, settings) {
 }
 
 /** The model's questions, step by step; every one is asked so that 'yes' means trouble. */
-export function checkQuestions(build, { gm = null } = {}) {
+export function checkQuestions(build, { gm = null, invited = [] } = {}) {
     const settings = kamigeSettings(build);
-    const names = labelsOf(build, gm);
+    const names = labelsOf(build, gm, invited);
     const facts = factsOf(build);
     const factText = id => facts.find(fact => id && fact.id === id)?.text ?? '';
     return [
         ...(settings.focus === 'romance' ? [] : contradictionQuestions(build, factText)),
         ...clueQuestions(build, settings, names),
-        ...sceneQuestions(build, settings, names),
+        ...sceneQuestions(build, settings, names, invited),
         ...recallQuestions(build, settings),
     ].map(step => step.map((question, at) => ({ key: `q${at + 1}`, ...question })));
 }

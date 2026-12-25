@@ -65,8 +65,8 @@ function moveMeters(scenes, testimonies, meters) {
  * Everything the game fixes before a word is written: {parts, brief}. It is worked out from
  * the build alone, so a run that starts again after a restart lays out the same story.
  */
-export function draftFrame(build, { gm = null } = {}) {
-    const { parts, brief } = kamigeFrame(build, { gm });
+export function draftFrame(build, { gm = null, invited = [] } = {}) {
+    const { parts, brief } = kamigeFrame(build, { gm, invited });
     const settings = { ...kamigeSettings(build), ...brief };
     const counts = puzzleCounts(build);
     const scenes = structuredClone(parts.scenes.scenes);
@@ -77,7 +77,7 @@ export function draftFrame(build, { gm = null } = {}) {
         throw new StoreError(409, 'needs_facts', `A mystery needs at least ${needed} facts before the chapters can be laid out.`);
     }
     const cast = build.parts.cast.value;
-    const friendly = namesOf(build).people.map(person => person.id).filter((_, at) => cast[at]?.disposition !== 'hostile');
+    const friendly = namesOf(build, { gm, invited }).people.map(person => person.id).filter((_, at) => at >= cast.length || cast[at]?.disposition !== 'hostile');
     if (settings.bonds && settings.bonded.includes(GM_AVATAR_ID) && !friendly.includes(GM_AVATAR_ID)) friendly.push(GM_AVATAR_ID);
     const talks = {};
     const testimonies = [];
