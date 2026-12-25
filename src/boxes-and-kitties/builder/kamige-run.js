@@ -249,23 +249,44 @@ function existingScriptDelta(proposal) {
     return scriptDeltaOf(proposal.after);
 }
 
+function diffScriptDelta(base, candidate) {
+    const out = { scenes: {}, earlyEndings: {}, hearts: {} };
+    for (const bucket of ['scenes', 'earlyEndings', 'hearts']) {
+        const before = base?.[bucket] ?? {};
+        const after = candidate?.[bucket] ?? {};
+        for (const [key, val] of Object.entries(after)) {
+            if (!Object.hasOwn(before, key) || valueHash(val) !== valueHash(before[key])) {
+                out[bucket][key] = val;
+            }
+        }
+    }
+    return out;
+}
+
+function deltaHasChanges(delta) {
+    return Object.keys(delta?.scenes ?? {}).length > 0
+        || Object.keys(delta?.earlyEndings ?? {}).length > 0
+        || Object.keys(delta?.hearts ?? {}).length > 0;
+}
+
 function mergeScriptProposal(currentValue, existingProposal, delta) {
     const prev = existingScriptDelta(existingProposal);
     const nextDelta = scriptDeltaOf(delta);
     const scenes = { ...prev.scenes, ...nextDelta.scenes };
     const earlyEndings = { ...prev.earlyEndings, ...nextDelta.earlyEndings };
     const hearts = { ...prev.hearts, ...nextDelta.hearts };
-    const only = {
+    const onlyKeys = {
         scenes: Object.keys(scenes),
         earlyEndings: Object.keys(earlyEndings),
         hearts: Object.keys(hearts),
     };
+    const only = (onlyKeys.scenes.length || onlyKeys.earlyEndings.length || onlyKeys.hearts.length) ? onlyKeys : null;
     const after = {
         scenes: { ...(currentValue?.scenes ?? {}), ...scenes },
         hearts: { ...(currentValue?.hearts ?? {}), ...hearts },
         earlyEndings: { ...(currentValue?.earlyEndings ?? {}), ...earlyEndings },
     };
-    return { after, only };
+    return { after, only, delta: { scenes, earlyEndings, hearts } };
 }
 
 function withQueuedPolish(build, part, jobId) {
@@ -640,7 +661,8 @@ async function polishKamige(run, wrote, askedParts = null) {
                             if (model?.value && model.source !== 'fallback') {
                                 const missing = Array.isArray(model.missing) ? model.missing : [];
                                 if (missing.length && !report.notes.includes(`polish_failed:${part}`)) report.notes.push(`polish_failed:${part}`);
-                                const nextAfter = mergeKamigeStep(part, after[part], model.value.value);
+                                const stepDelta = part === 'script' ? diffScriptDelta(seen.parts[part].value, model.value.value) : null;
+                                const nextAfter = mergeKamigeStep(part, after[part], part === 'script' ? stepDelta : model.value.value);
                                 const by = { kind: 'model', label: String(model.route?.label ?? '').slice(0, 120) };
                                 const stepKeys = completedPolishKeys(part, pass, step, model);
                                 const entry = pendingParts[part];
@@ -648,7 +670,11 @@ async function polishKamige(run, wrote, askedParts = null) {
                                 let retiredPart = false;
                                 try {
                                     const saved = await checkpoint(root, id, current => {
-                                        const changed = valueHash(nextAfter) !== entry.hash;
+                                        const existing = current.proposals.find(item => item.id === entry.proposalId) ?? null;
+                                        const mergedScript = part === 'script' ? mergeScriptProposal(current.parts.script.value, existing, stepDelta) : null;
+                                        const changed = part === 'script'
+                                            ? deltaHasChanges(mergedScript.delta)
+                                            : valueHash(nextAfter) !== entry.hash;
                                         const others = current.proposals.filter(item => item.id !== entry.proposalId);
                                         if (changed && others.length >= BUILD_COUNTS.proposals) {
                                             tooMany = true;
@@ -665,7 +691,9 @@ async function polishKamige(run, wrote, askedParts = null) {
                                             || Boolean(entry.sceneBasis && Object.entries(entry.sceneBasis).some(([sceneId, sceneHash]) => sceneBasisFor(current, sceneId) !== sceneHash));
                                         const stale = current.parts[part].locked || valueHash(current.parts[part].value) !== entry.hash || upstreamChanged;
                                         return makeProposal({ ...base, proposals: others }, {
-                                            id: entry.proposalId, part, after: nextAfter,
+                                            id: entry.proposalId, part,
+                                            after: part === 'script' ? mergedScript.after : nextAfter,
+                                            ...(part === 'script' ? { only: mergedScript.only } : {}),
                                             coverage: `${editors} went over the wording. Ids, points and outcomes are untouched.`,
                                             questions: [], by, at: now(), jobId: job.id, late: true,
                                             before: stale ? STALE_BEFORE : entry.hash,
@@ -824,13 +852,13 @@ export async function reviseKamige(run) {
                             const partialMissing = part === 'script' ? (model.missing ?? []) : [];
                             const finishedKeys = revisionKeysFor(part, step, partialMissing);
                             const was = valueHash(after);
-                            after = mergeKamigeStep(part, after, model.value.value);
+                            const stepDelta = part === 'script' ? diffScriptDelta(value, model.value.value) : null;
+                            after = mergeKamigeStep(part, after, part === 'script' ? stepDelta : model.value.value);
                             if (part === 'script') {
-                                const share = scriptDeltaOf(model.value.value);
                                 onlyDelta = {
-                                    scenes: { ...(onlyDelta?.scenes ?? {}), ...share.scenes },
-                                    earlyEndings: { ...(onlyDelta?.earlyEndings ?? {}), ...share.earlyEndings },
-                                    hearts: { ...(onlyDelta?.hearts ?? {}), ...share.hearts },
+                                    scenes: { ...(onlyDelta?.scenes ?? {}), ...stepDelta.scenes },
+                                    earlyEndings: { ...(onlyDelta?.earlyEndings ?? {}), ...stepDelta.earlyEndings },
+                                    hearts: { ...(onlyDelta?.hearts ?? {}), ...stepDelta.hearts },
                                 };
                             }
                             if (valueHash(after) !== was) coverage.push(model.value.coverage);

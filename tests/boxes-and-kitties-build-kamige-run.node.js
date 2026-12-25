@@ -13,6 +13,7 @@ import { testing } from '../src/boxes-and-kitties/service.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { requireBuild, updateBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { createCastSelection } from '../src/boxes-and-kitties/store/cast.js';
+import { readDraftWorld } from '../src/boxes-and-kitties/store/drafts.js';
 import { selectJobs } from '../src/jobs/store.js';
 import { PART_VALUES, call, moduleOf, readBuild, run, settled, startServer, ticket } from './boxes-and-kitties-build-run-fixture.js';
 
@@ -1037,6 +1038,103 @@ describe('A kamige run that is disturbed', () => {
         assert.ok(after.parts.testimonies.value.testimonies.length > 0, 'hearings are created once facts exist');
         assert.equal((await call(server, 'POST', '/drafts', { buildId: id })).status, 201);
     });
+
+    for (const kind of ['revision', 'polish']) {
+        it(`confirming a stale script ${kind} keeps unrelated manual edits all the way into Play`, async t => {
+            const { server, id, answer } = await begun(t, { focus: 'romance', script: 'ahead', ...(kind === 'polish' ? { polish: true } : {}) });
+            if (kind === 'revision') {
+                const draftDone = await write(server, id);
+                assert.equal(draftDone.status, 'completed', JSON.stringify(draftDone));
+            }
+            const before = await readBuild(server, id);
+            const targetStep = kind === 'revision'
+                ? kamigeSteps('script', before, true).find(step => Array.isArray(step) && step.length >= 2)
+                : null;
+            const asked = Promise.withResolvers();
+            const gate = Promise.withResolvers();
+            let chosen = targetStep;
+            let held = false;
+            const modKey = kind === 'revision' ? 'build-revise' : null;
+            server.model.answers.set(modKey, async request => {
+                const prompt = request.messages.map(m => m.content).join('\n');
+                const pass = String(request.stepNamespace).split(':').at(-1);
+                if (kind === 'polish' && (pass !== 'proofread' || !/kamige build: script\./.test(prompt))) {
+                    return { text: JSON.stringify({ value: {} }), model: 'mock' };
+                }
+                const seg = kind === 'polish'
+                    ? String(request.stepNamespace).split(':')[3]?.replace(/^polish-script-/, '')
+                    : String(request.stepNamespace).split(':').at(-2);
+                const ids = seg === 'early' ? 'early' : seg?.split('-');
+                const current = await readBuild(server, id);
+                const slots = slotsFor('script', { ...contextOf(current), again: true }, ids);
+                if (!Array.isArray(ids) || ids.length < 2) {
+                    return kind === 'revision'
+                        ? { text: JSON.stringify({ value: Object.fromEntries(slots.map(slot => [slot.key, slot.now])), coverage: 'Kept.', questions: [], characterChecks: [] }), model: 'mock' }
+                        : { text: JSON.stringify({ value: {} }), model: 'mock' };
+                }
+                if (!chosen) chosen = ids;
+                if (ids[0] === chosen[0] && !held) {
+                    held = true;
+                    asked.resolve();
+                    await gate.promise;
+                    const value = Object.fromEntries(slots.map(slot => {
+                        if (slot.key === `${chosen[0]}.lines`) {
+                            return [slot.key, slot.now.map((line, i) => i === 0 ? { ...line, text: `Model changed ${kind} line for A.` } : line)];
+                        }
+                        return [slot.key, slot.now];
+                    }));
+                    return { text: JSON.stringify({ value, coverage: 'Tightened scene A.', questions: [], characterChecks: [] }), model: 'mock' };
+                }
+                if (kind === 'revision') {
+                    return { text: JSON.stringify({ value: Object.fromEntries(slots.map(slot => [slot.key, slot.now])), coverage: 'Kept.', questions: [], characterChecks: [] }), model: 'mock' };
+                }
+                return { text: JSON.stringify({ value: {} }), model: 'mock' };
+            });
+            if (kind === 'polish') {
+                server.model.answers.set('humanise', () => ({ text: JSON.stringify({ value: {} }), model: 'mock' }));
+            }
+
+            const started = kind === 'revision'
+                ? await run(server, before, { action: 'revise', parts: ['script'], instruction: 'Tighten only scene A.' })
+                : await run(server, before, { action: 'write' });
+            assert.equal(started.status, 202, JSON.stringify(started.data));
+            let sceneA;
+            let sceneB;
+            const manualB = 'Player hand-edited scene B after the snapshot.';
+            try {
+                await asked.promise;
+                const mid = await readBuild(server, id);
+                [sceneA, sceneB] = chosen;
+                const editedScript = structuredClone(mid.parts.script.value);
+                editedScript.scenes[sceneB].lines[0].text = manualB;
+                await save(server, id, { parts: { script: { value: editedScript } } });
+            } finally {
+                gate.resolve();
+            }
+            const done = await settled(server, started.data.generation.operationId);
+            assert.equal(done.status, 'completed', JSON.stringify(done));
+
+            const waiting = await readBuild(server, id);
+            const proposal = waiting.proposals.find(entry => entry.part === 'script');
+            assert.ok(proposal, 'script suggestion is waiting');
+            assert.equal(proposal.stale, true, 'suggestion is marked stale after manual edit to scene B');
+            assert.deepEqual(proposal.only?.scenes, [sceneA], 'only the changed scene A is in proposal.only.scenes');
+
+            const accepted = await call(server, 'POST', `/builds/${id}/proposals/${proposal.id}/accept`, { revision: waiting.revision, confirmStale: true });
+            assert.equal(accepted.status, 200, JSON.stringify(accepted.data));
+
+            const afterAccept = await readBuild(server, id);
+            assert.equal(afterAccept.parts.script.value.scenes[sceneA].lines[0].text, `Model changed ${kind} line for A.`, 'scene A took the model wording');
+            assert.equal(afterAccept.parts.script.value.scenes[sceneB].lines[0].text, manualB, 'scene B kept the player manual edit');
+
+            const play = await call(server, 'POST', '/drafts', { buildId: id });
+            assert.equal(play.status, 201, JSON.stringify(play.data));
+            const world = readDraftWorld(server.root, play.data.draft.id);
+            const playable = world?.sealed?.kamige?.scripts?.scenes ?? {};
+            assert.equal(playable?.[sceneA]?.lines?.[0]?.text, `Model changed ${kind} line for A.`, 'Play compiled scene A change');
+            assert.equal(playable?.[sceneB]?.lines?.[0]?.text, manualB, 'Play preserved unrelated manual edit in scene B');
+        });
+    }
 
     it('writes nothing into parts somebody has written or locked before', async t => {
         const { server, id } = await begun(t, { focus: 'mystery' });
