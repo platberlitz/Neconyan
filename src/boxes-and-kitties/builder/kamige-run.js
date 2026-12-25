@@ -178,6 +178,47 @@ export function planKamigeWrite(build, asked = null) {
     };
 }
 
+function scriptDeltaOf(share) {
+    const scenes = share?.scenes && typeof share.scenes === 'object' ? { ...share.scenes } : {};
+    const earlyEndings = Object.fromEntries(
+        Object.entries(share?.earlyEndings ?? {}).filter(([, entry]) => Boolean(entry?.title?.trim() || entry?.lines?.length)),
+    );
+    const hearts = share?.hearts && typeof share.hearts === 'object' ? { ...share.hearts } : {};
+    return { scenes, earlyEndings, hearts };
+}
+
+function existingScriptDelta(proposal) {
+    if (!proposal?.after) return { scenes: {}, earlyEndings: {}, hearts: {} };
+    const pick = (map, keys) => Object.fromEntries(keys.filter(k => Object.hasOwn(map ?? {}, k)).map(k => [k, map[k]]));
+    if (proposal.only) {
+        return {
+            scenes: pick(proposal.after.scenes, proposal.only.scenes ?? []),
+            earlyEndings: pick(proposal.after.earlyEndings, proposal.only.earlyEndings ?? []),
+            hearts: pick(proposal.after.hearts, proposal.only.hearts ?? []),
+        };
+    }
+    return scriptDeltaOf(proposal.after);
+}
+
+function mergeScriptProposal(currentValue, existingProposal, delta) {
+    const prev = existingScriptDelta(existingProposal);
+    const nextDelta = scriptDeltaOf(delta);
+    const scenes = { ...prev.scenes, ...nextDelta.scenes };
+    const earlyEndings = { ...prev.earlyEndings, ...nextDelta.earlyEndings };
+    const hearts = { ...prev.hearts, ...nextDelta.hearts };
+    const only = {
+        scenes: Object.keys(scenes),
+        earlyEndings: Object.keys(earlyEndings),
+        hearts: Object.keys(hearts),
+    };
+    const after = {
+        scenes: { ...(currentValue?.scenes ?? {}), ...scenes },
+        hearts: { ...(currentValue?.hearts ?? {}), ...hearts },
+        earlyEndings: { ...(currentValue?.earlyEndings ?? {}), ...earlyEndings },
+    };
+    return { after, only };
+}
+
 function withQueuedPolish(build, part, jobId) {
     if (!kamigeSettings(build).polish || !POLISH_PASSES[part] || build.parts[part]?.locked) return build;
     const record = build.parts[part];
@@ -258,7 +299,6 @@ export async function writeKamige(run) {
         let wrote = false;
         let suggested = false;
         let skipped = null;
-        let nextLateScenes = null;
         let nextSuggestedValue = null;
         const at = now();
         const saved = await checkpoint(root, id, current => {
@@ -267,9 +307,10 @@ export async function writeKamige(run) {
             const locked = record.locked;
             const edited = valueHash(record.value) !== seen.hash;
             const proposalId = `${part}-${job.id}`.toLowerCase().slice(0, 40);
+            const existing = current.proposals.find(item => item.id === proposalId);
             const others = current.proposals.filter(item => item.id !== proposalId);
 
-            if (part === 'script' && snapshot?.sceneBasis && !locked && !edited && !seen.suggested) {
+            if (part === 'script' && snapshot?.sceneBasis && Object.keys(share.scenes ?? {}).length && !locked && !edited && !seen.suggested) {
                 const entries = Object.entries(share.scenes ?? {});
                 const freshEntries = entries.filter(([sceneId]) => sceneBasisFor(current, sceneId) === snapshot.sceneBasis[sceneId]);
                 const staleEntries = entries.filter(([sceneId]) => sceneBasisFor(current, sceneId) !== snapshot.sceneBasis[sceneId]);
@@ -281,36 +322,34 @@ export async function writeKamige(run) {
                     next = withQueuedPolish(markStale(withSceneBasis(next, current, freshBases)), part, job.id);
                     wrote = true;
                 }
+                const nextExisting = next.proposals.find(item => item.id === proposalId);
                 if (staleEntries.length) {
-                    const lateScenes = { ...(seen.lateScenes ?? {}), ...Object.fromEntries(staleEntries) };
                     const nextOthers = next.proposals.filter(item => item.id !== proposalId);
                     if (nextOthers.length >= BUILD_COUNTS.proposals) {
                         skipped = 'too_many_suggestions';
                         return wrote ? next : null;
                     }
                     suggested = true;
-                    nextLateScenes = lateScenes;
+                    const merged = mergeScriptProposal(next.parts.script.value, nextExisting, { scenes: Object.fromEntries(staleEntries) });
                     return makeProposal({ ...next, proposals: nextOthers }, {
-                        id: proposalId, part, after: { scenes: { ...next.parts[part].value.scenes, ...lateScenes } },
+                        id: proposalId, part, after: merged.after, only: merged.only,
                         coverage, by, at, jobId: job.id, late: true, before: STALE_BEFORE,
-                        questions: questions.map(question => question.plain),
+                        questions: [...new Set([...(nextExisting?.questions ?? []), ...questions.map(question => question.plain)])],
                     });
                 }
-                if (wrote && seen.lateScenes && Object.keys(seen.lateScenes).length) {
-                    const existing = next.proposals.find(item => item.id === proposalId);
-                    if (existing) {
-                        const nextOthers = next.proposals.filter(item => item.id !== proposalId);
-                        return makeProposal({ ...next, proposals: nextOthers }, {
-                            id: proposalId, part, after: { scenes: { ...next.parts[part].value.scenes, ...seen.lateScenes } },
-                            coverage: existing.coverage, by: existing.by, at: existing.at, jobId: existing.jobId, late: true, before: STALE_BEFORE,
-                            questions: existing.questions,
-                        });
-                    }
+                if (wrote && nextExisting) {
+                    const nextOthers = next.proposals.filter(item => item.id !== proposalId);
+                    const merged = mergeScriptProposal(next.parts.script.value, nextExisting, {});
+                    return makeProposal({ ...next, proposals: nextOthers }, {
+                        id: proposalId, part, after: merged.after, only: merged.only,
+                        coverage: nextExisting.coverage, by: nextExisting.by, at: nextExisting.at, jobId: nextExisting.jobId, late: true, before: STALE_BEFORE,
+                        questions: nextExisting.questions,
+                    });
                 }
                 return wrote ? next : null;
             }
 
-            const upstreamChanged = part === 'script' && snapshot?.sceneBasis
+            const upstreamChanged = part === 'script' && snapshot?.sceneBasis && Object.keys(snapshot.sceneBasis).length
                 ? Object.entries(snapshot.sceneBasis).some(([sceneId, hash]) => sceneBasisFor(current, sceneId) !== hash)
                 : Boolean(snapshot?.basis && basisFor(current, part) !== snapshot.basis);
             if (!locked && !edited && !seen.suggested && !upstreamChanged) {
@@ -323,24 +362,25 @@ export async function writeKamige(run) {
                 return null;
             }
             suggested = true;
-            nextSuggestedValue = mergeKamigeStep(part, seen.value, share);
-            const forceStale = locked || upstreamChanged || valueHash(record.value) === seen.hash;
+            const merged = part === 'script' ? mergeScriptProposal(record.value, existing, share) : null;
+            nextSuggestedValue = merged ? merged.after : mergeKamigeStep(part, seen.value, share);
+            const forceStale = locked || upstreamChanged || valueHash(record.value) === seen.hash || Boolean(existing?.before === STALE_BEFORE);
             return makeProposal({ ...current, proposals: others }, {
-                id: proposalId, part, after: nextSuggestedValue, coverage, by, at, jobId: job.id, late: true,
+                id: proposalId, part, after: nextSuggestedValue, ...(merged ? { only: merged.only } : {}),
+                coverage, by, at, jobId: job.id, late: true,
                 // A locked part or changed dependency may leave this part's own value untouched; its suggestion is stale all the same.
                 before: forceStale ? STALE_BEFORE : seen.hash,
-                questions: questions.map(question => question.plain),
+                questions: [...new Set([...(existing?.questions ?? []), ...questions.map(question => question.plain)])],
             });
         }, at);
         if (saved) report.revision = saved.revision;
         if (wrote) {
             const { value } = read().parts[part];
-            latest[part] = { ...latest[part], value, hash: valueHash(value), ...(nextLateScenes ? { lateScenes: nextLateScenes } : {}) };
+            latest[part] = { ...latest[part], value, hash: valueHash(value) };
         } else if (suggested) {
             latest[part] = {
                 ...latest[part],
                 ...(nextSuggestedValue !== null ? { value: nextSuggestedValue, suggested: true } : {}),
-                ...(nextLateScenes ? { lateScenes: nextLateScenes } : {}),
             };
         }
         return { wrote, suggested, skipped };

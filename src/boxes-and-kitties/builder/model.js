@@ -588,14 +588,31 @@ function sanitiseInterview(ctx, raw) {
     return { rounds, characterChecks };
 }
 
+function sanitiseProposalOnly(ctx, raw, part, where) {
+    if (raw == null) return null;
+    if (!isObject(raw)) {
+        ctx.advisories.push(`${where}:ignored`);
+        return null;
+    }
+    if (part !== 'script') return null;
+    known(ctx, raw, ['scenes', 'earlyEndings', 'hearts'], where);
+    const pick = (items, max, label) => [...new Set(list(ctx, items, max, label)
+        .map((entry, n) => line(ctx, entry, CAPS.id, `${label}.${n}`).trim()).filter(Boolean))];
+    const scenes = pick(raw.scenes, 64, `${where}.scenes`);
+    const earlyEndings = pick(raw.earlyEndings, 8, `${where}.earlyEndings`);
+    const hearts = pick(raw.hearts, 72, `${where}.hearts`);
+    return scenes.length || earlyEndings.length || hearts.length ? { scenes, earlyEndings, hearts } : null;
+}
+
 function sanitiseProposals(ctx, raw, kind) {
     return list(ctx, raw, BUILD_COUNTS.proposals, 'proposals').flatMap((item, i) => {
         const where = `proposals.${i}`;
-        known(ctx, item, ['id', 'part', 'before', 'after', 'coverage', 'questions', 'by', 'at', 'jobId', 'stale'], where);
+        known(ctx, item, ['id', 'part', 'before', 'after', 'coverage', 'questions', 'by', 'at', 'jobId', 'stale', 'only'], where);
         if (!partIdsOf(kind).includes(item?.part) || !smallId(item?.id)) {
             ctx.advisories.push(`${where}:dropped`);
             return [];
         }
+        const only = sanitiseProposalOnly(ctx, item.only, item.part, `${where}.only`);
         return [{
             id: item.id,
             part: item.part,
@@ -607,6 +624,7 @@ function sanitiseProposals(ctx, raw, kind) {
             at: iso(item.at),
             jobId: typeof item.jobId === 'string' && /^[A-Za-z0-9:_-]{1,80}$/.test(item.jobId) ? item.jobId : null,
             stale: item.stale === true,
+            ...(only ? { only } : {}),
         }];
     });
 }
@@ -995,7 +1013,7 @@ export function refreshProposals(build) {
  * player accepts it. `before` is the part's value hash when the job read it;
  * if the player edited the part meanwhile the suggestion arrives stale.
  */
-export function makeProposal(build, { id, part, after, coverage = '', questions = [], by = null, at = null, jobId = null, before, late = false }) {
+export function makeProposal(build, { id, part, after, coverage = '', questions = [], by = null, at = null, jobId = null, before, late = false, only = null }) {
     requirePart(build, part);
     if (!smallId(id)) throw new StoreError(400, 'bad_proposal', 'That suggestion id is not valid.');
     // Words that were already on their way when the part was locked may still wait beside it.
@@ -1011,8 +1029,39 @@ export function makeProposal(build, { id, part, after, coverage = '', questions 
     next.proposals.push(...sanitiseProposals(context(), [{
         id, part, after: clean, coverage, questions, by, at, jobId,
         before: before === undefined ? valueHash(build.parts[part].value) : before,
+        ...(only ? { only } : {}),
     }], build.kind));
     return refreshProposals(next);
+}
+
+function hasEarlyEndingWords(earlyEndings) {
+    return Object.values(earlyEndings ?? {}).some(entry => Boolean(entry?.title?.trim() || entry?.lines?.length));
+}
+
+function mergeProposalAfter(part, current, after, only) {
+    if (part !== 'script' || !isObject(current) || !isObject(after)) return after;
+    const merged = {
+        scenes: clone(current.scenes ?? {}),
+        hearts: clone(current.hearts ?? {}),
+        earlyEndings: clone(current.earlyEndings ?? {}),
+    };
+    if (only) {
+        for (const id of only.scenes ?? []) {
+            if (Object.hasOwn(after.scenes ?? {}, id)) merged.scenes[id] = clone(after.scenes[id]);
+        }
+        for (const how of only.earlyEndings ?? []) {
+            if (Object.hasOwn(after.earlyEndings ?? {}, how)) merged.earlyEndings[how] = clone(after.earlyEndings[how]);
+        }
+        for (const id of only.hearts ?? []) {
+            if (Object.hasOwn(after.hearts ?? {}, id)) merged.hearts[id] = clone(after.hearts[id]);
+        }
+        return merged;
+    }
+    return {
+        scenes: clone(after.scenes ?? {}),
+        hearts: Object.keys(after.hearts ?? {}).length ? clone(after.hearts) : merged.hearts,
+        earlyEndings: hasEarlyEndingWords(after.earlyEndings) ? clone(after.earlyEndings) : merged.earlyEndings,
+    };
 }
 
 /**
@@ -1028,7 +1077,8 @@ export function acceptProposal(build, proposalId, { at = null, confirmStale = fa
     if (proposal.before !== null && proposal.before !== current && !confirmStale) {
         throw new StoreError(409, 'suggestion_stale', 'You changed this part while it was being written. Check the suggestion, then use it again.');
     }
-    const next = setPart(build, proposal.part, proposal.after, { by: proposal.by ?? { kind: 'model', label: '' }, at, basis, status: 'drafted' });
+    const value = mergeProposalAfter(proposal.part, build.parts[proposal.part].value, proposal.after, proposal.only);
+    const next = setPart(build, proposal.part, value, { by: proposal.by ?? { kind: 'model', label: '' }, at, basis, status: 'drafted' });
     next.proposals = next.proposals.filter(item => item.id !== proposalId);
     return next;
 }

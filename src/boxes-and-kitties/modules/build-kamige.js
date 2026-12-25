@@ -362,10 +362,16 @@ const WORDS = {
         lay(ctx, story, step) {
             const saved = ctx.build.parts.script.value;
             if (step === 'early') {
-                const early = structuredClone(saved.earlyEndings ?? {});
+                const existing = saved.earlyEndings ?? {};
+                const early = {};
                 const blanks = blanksIn(ctx, { earlyEndings: early });
                 for (const [how, about] of Object.entries(EARLY)) {
-                    early[how] = { title: early[how]?.title ?? '', lines: early[how]?.lines?.length ? early[how].lines : ['', ''] };
+                    const hasAll = Boolean(existing[how]?.title?.trim() && existing[how]?.lines?.length);
+                    if (!ctx.again && hasAll) continue;
+                    early[how] = {
+                        title: existing[how]?.title ?? '',
+                        lines: existing[how]?.lines?.length ? structuredClone(existing[how].lines) : ['', ''],
+                    };
                     blanks.ask(early[how], 'title', `early-${how}.title`, `title of the ending when ${about}`, 60);
                     blanks.each(early[how], 'lines', `early-${how}.line`, () => `what the player reads when ${about}`, 200);
                 }

@@ -335,6 +335,163 @@ describe('A kamige run that is disturbed', () => {
         }
     });
 
+    it('accepting a late script suggestion keeps hearts, early endings, prior late scenes and newer manual edits', async t => {
+        const { server, id, answer } = await begun(t, { focus: 'both', script: 'ahead' });
+        const firstAsked = Promise.withResolvers();
+        const firstGate = Promise.withResolvers();
+        const secondAsked = Promise.withResolvers();
+        const secondGate = Promise.withResolvers();
+        let firstBatch = null;
+        let secondBatch = null;
+        server.model.answers.set('build-script', async request => {
+            const words = await answer(request);
+            const step = stepOf(request);
+            if (!firstBatch && Array.isArray(step) && step.length >= 2) {
+                firstBatch = step;
+                firstAsked.resolve();
+                await firstGate.promise;
+            } else if (firstBatch && !secondBatch && Array.isArray(step) && step.length >= 2 && step[0] !== firstBatch[0]) {
+                secondBatch = step;
+                secondAsked.resolve();
+                await secondGate.promise;
+            } else if (firstBatch) {
+                await secondGate.promise;
+            }
+            return words;
+        });
+        try {
+            const operation = await start(server, id);
+            await Promise.all([firstAsked.promise, secondAsked.promise]);
+            const mid = await readBuild(server, id);
+            const scenesValue = structuredClone(mid.parts.scenes.value);
+            const changedId = firstBatch[0];
+            const firstScene = scenesValue.scenes.find(scene => scene.id === changedId);
+            const bondedForHour = mid.brief.kamige.bonded[0];
+            const roleMeters = (mid.brief.kamige.meters?.length ? mid.brief.kamige.meters : [{ id: 'heart', role: 'closeness' }, { id: 'trust', role: 'safety' }]).filter(meter => meter.role);
+            firstScene.goal = 'Hold the hall door until the steward answers.';
+            await save(server, id, { parts: { scenes: { value: scenesValue } } });
+            // Release batch 1 first so changedId lands in the late script suggestion while its siblings write directly.
+            firstGate.resolve();
+            const deadline = Date.now() + 2000;
+            while (Date.now() < deadline) {
+                const snap = await readBuild(server, id);
+                if (snap.proposals.some(entry => entry.part === 'script')) break;
+                await new Promise(resolve => setTimeout(resolve, 15));
+            }
+
+            // Now add a real heart event, an hour decision on preservedSceneId, manual hearts, early endings, and a manual edit on preservedSceneId before batch 2 lands.
+            const beforeBatch2 = await readBuild(server, id);
+            const preservedSceneId = firstBatch[1];
+            const bondedId = beforeBatch2.brief.kamige.bonded[0];
+            const scenesWithHour = structuredClone(beforeBatch2.parts.scenes.value);
+            const hourScene = scenesWithHour.scenes.find(scene => scene.id === preservedSceneId);
+            if (!hourScene.present.includes(bondedId)) hourScene.present.push(bondedId);
+            hourScene.decisions = [
+                ...(hourScene.decisions ?? []),
+                {
+                    id: 'hour-1',
+                    prompt: 'A quiet hour before dusk.',
+                    options: [
+                        { id: 'sit', label: 'Sit quietly by the stove.', npc: bondedId, effects: [{ type: 'meter.add', npc: bondedId, meter: roleMeters[0].id, amount: 1 }] },
+                        { id: 'walk', label: 'Walk the garden path alone.', effects: [] },
+                    ],
+                },
+            ];
+            const bondsValue = structuredClone(beforeBatch2.parts.bonds.value);
+            bondsValue.people[bondedId].events ??= [];
+            if (!bondsValue.people[bondedId].events.length) {
+                const hourOptions = scenesWithHour.scenes
+                    .flatMap(scene => scene.decisions ?? [])
+                    .flatMap(decision => decision.options ?? [])
+                    .filter(option => option?.npc === bondedId);
+                const effects = roleMeters.map(meter => {
+                    const maxHour = hourOptions.reduce((best, option) => {
+                        const gain = (option.effects ?? [])
+                            .filter(e => e?.type === 'meter.add' && e.npc === bondedId && e.meter === meter.id)
+                            .reduce((sum, e) => sum + Number(e.amount ?? 0), 0);
+                        return Math.max(best, gain);
+                    }, 0);
+                    return { type: 'meter.add', npc: bondedId, meter: meter.id, amount: Math.max(1, maxHour) };
+                });
+                bondsValue.people[bondedId].events.push({
+                    id: 'heart-1',
+                    atStage: 'familiar',
+                    title: 'Lantern on the Landing',
+                    goal: 'Share a quiet moment by the stair.',
+                    effects,
+                });
+            }
+            const heartKey = bondsValue.people[bondedId].events[0].id;
+            const manualHeart = [{ tag: 'say', speaker: bondedId, text: 'Keep the lantern close by the stair.' }];
+            const manualEarly = { title: 'The Clock Stops Early', lines: ['The bells fall silent before supper is served.'] };
+            const manualSceneLine = 'My own handwritten opening line in the scullery.';
+            const scriptValue = structuredClone(beforeBatch2.parts.script.value);
+            scriptValue.hearts[heartKey] = manualHeart;
+            scriptValue.earlyEndings.doom = manualEarly;
+            scriptValue.scenes[preservedSceneId] = {
+                ...(scriptValue.scenes[preservedSceneId] ?? { lines: [], after: {}, closing: [] }),
+                lines: [{ tag: 'narrate', text: manualSceneLine }],
+                after: {
+                    ...(scriptValue.scenes[preservedSceneId]?.after ?? {}),
+                    'hour-1:sit': [{ tag: 'narrate', text: 'The stove glows steadily beside you.' }],
+                    'hour-1:walk': [{ tag: 'narrate', text: 'Cold mist hangs over the gravel.' }],
+                },
+            };
+            await save(server, id, { parts: { scenes: { value: scenesWithHour }, bonds: { value: bondsValue }, script: { value: scriptValue } } });
+
+            secondGate.resolve();
+            await settled(server, operation);
+
+            const after = await readBuild(server, id);
+            const late = after.proposals.filter(entry => entry.part === 'script');
+            assert.equal(late.length, 1, 'both late arrivals accumulate into one script suggestion');
+            assert.equal(late[0].stale, true);
+            assert.ok(late[0].after.scenes[changedId], 'the first late scene is still in the suggestion');
+            for (const sceneId of secondBatch) {
+                assert.ok(late[0].after.scenes[sceneId], `second late arrival ${sceneId} is also in the suggestion`);
+            }
+            assert.deepEqual(late[0].after.hearts[heartKey], manualHeart, 'suggestion preserves hearts');
+            assert.deepEqual(late[0].after.earlyEndings.doom, manualEarly, 'suggestion preserves early endings');
+
+            // Locking script blocks accepting the late suggestion.
+            await save(server, id, { parts: { script: { locked: true } } });
+            const blockedAccept = await call(server, 'POST', `/builds/${id}/proposals/${late[0].id}/accept`, {
+                revision: (await readBuild(server, id)).revision,
+                confirmStale: true,
+            });
+            assert.equal(blockedAccept.status, 409);
+            assert.equal(blockedAccept.data.error, 'part_locked');
+
+            // Unlock and make a newer manual edit to an untouched scene plus hearts/early endings BEFORE accepting.
+            const latestScript = structuredClone((await readBuild(server, id)).parts.script.value);
+            const newerLine = 'A newer manual edit written after the late suggestion arrived.';
+            latestScript.scenes[preservedSceneId].lines = [{ tag: 'narrate', text: newerLine }];
+            latestScript.hearts[heartKey] = [{ tag: 'say', speaker: bondedId, text: 'A newer manual heart line.' }];
+            latestScript.earlyEndings.doom = { title: 'The Later Early Stop', lines: ['The kettle cools while everyone waits.'] };
+            await save(server, id, { parts: { script: { locked: false, value: latestScript } } });
+
+            const accepted = await call(server, 'POST', `/builds/${id}/proposals/${late[0].id}/accept`, {
+                revision: (await readBuild(server, id)).revision,
+                confirmStale: true,
+            });
+            assert.equal(accepted.status, 200, JSON.stringify(accepted.data));
+
+            const finalBuild = await readBuild(server, id);
+            assert.equal(finalBuild.parts.script.value.scenes[preservedSceneId].lines[0].text, newerLine, 'newer manual scene edit survives accept');
+            assert.deepEqual(finalBuild.parts.script.value.hearts[heartKey], latestScript.hearts[heartKey], 'newer manual heart dialogue survives accept');
+            assert.deepEqual(finalBuild.parts.script.value.earlyEndings.doom, latestScript.earlyEndings.doom, 'newer manual early ending survives accept');
+            assert.ok(finalBuild.parts.script.value.scenes[changedId]?.lines?.length > 0, 'first late scene applied');
+            for (const sceneId of secondBatch) {
+                assert.ok(finalBuild.parts.script.value.scenes[sceneId]?.lines?.length > 0, `second late scene ${sceneId} applied`);
+            }
+            const played = await call(server, 'POST', '/drafts', { buildId: id });
+            assert.equal(played.status, 201, `build is playable after accepting late script suggestion: ${JSON.stringify(played.data)}`);
+        } finally {
+            firstGate.resolve();
+            secondGate.resolve();
+        }
+    });
+
     it('saves a finished parallel script step before Stop and Carry on does not repeat it', async t => {
         const { server, id, answer } = await begun(t, { focus: 'romance', script: 'ahead' });
         const answered = Promise.withResolvers();
