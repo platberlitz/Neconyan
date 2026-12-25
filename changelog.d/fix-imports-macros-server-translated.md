@@ -1,1 +1,0 @@
-In all 17 languages, imports and backups, sign-in, the **Server** page and the help for macros and slash commands now appear translated, along with leftovers in the bundled extensions, **Connections** and **Catelier**. Several English messages now say more clearly what happened and what to do next.

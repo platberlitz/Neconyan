@@ -203,6 +203,12 @@
 - Characters and their chats disappear from the library straight away when moved to the **Litterbox**, chats kept with a card stay out of **Chat Archive** until the card is restored, and **Litterbox** messages now have a close button.
 - **Mewmory**, **Scratchpad** and **Notebooks** now appear in all 17 languages, along with the messages they show when something goes wrong; in every language, renaming a note now tells you how many links in other notes were updated, and note and canvas history names each change in words instead of codes.
 - Captions no longer stick out of their buttons in **Notebooks** and **Scratchpad**: a button that is too narrow for its words, such as **Exit full screen** above a note on a phone, now moves to the next row, in every language.
+- **Continue** now keeps the dialogue colours and words you saved when a regex rule only changes what the AI is sent, unless the reply was cut off inside a coloured quote.
+- In all 17 languages, imports and backups, sign-in, the **Server** page and the help for macros and slash commands now appear translated, along with leftovers in the bundled extensions, **Connections** and **Catelier**. Several English messages now say more clearly what happened and what to do next.
+- A lorebook you switch on or off just before sending now also counts when the server writes the reply.
+- **Meower** refreshes and profiles now work on the active connection when a character is allowed to use its own regex rules.
+- Regex rules no longer lose the matched text when a number comes straight after {{match}} in the replacement.
+- **Vector Storage** summary prompts now fill {{user}} with your name and, outside group chats, {{char}} with the character's name.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -437,6 +443,12 @@
 - PR #1351 (2026-12-24) `fix(litterbox): hide moved cards and chats from the library`
 - PR #1352 (2026-12-24) `fix(i18n): translate Mewmory, Scratchpad and Notebooks in all 17 languages`
 - PR #1353 (2026-12-24) `fix(ui): make Notebooks and Scratchpad buttons hold their captions in every language`
+- PR #1355 (2026-12-25) `fix(regex): keep the matched text when a digit follows {{match}}`
+- PR #1356 (2026-12-25) `fix(meower): allow refreshes when a character has its own regex rules`
+- PR #1357 (2026-12-25) `fix(lorebooks): use a changed selection at once`
+- PR #1358 (2026-12-25) `fix(vectors): use the real names in summary prompts`
+- PR #1359 (2026-12-25) `fix(chat): continue from the saved reply, not the prompt's copy`
+- PR #1360 (2026-12-25) `fix(i18n): translate imports, macros and server messages everywhere`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
