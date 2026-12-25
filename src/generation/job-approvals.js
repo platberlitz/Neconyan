@@ -4,6 +4,7 @@ import { getJob, updateJob } from '../jobs/store.js';
 import { createRoleplayDirectory, readRoleplayFile, roleplayAccountBase, roleplayError, roleplayHash,
     roleplayLease, roleplayStoreDirectory, withRoleplayAccount } from '../roleplay-store.js';
 import { tryWriteFileSync } from '../util.js';
+import { mediaReceiptAbandoned } from './media-receipts.js';
 
 const MAX_RECORD_BYTES = 4 * 1024 * 1024;
 const MAX_STORE_BYTES = 16 * 1024 * 1024;
@@ -67,7 +68,8 @@ function capacity(lease, extra = 0, own = null) {
             if (reserved.bytes < own.bytes) throw invalid('The accepted approval reservation cannot hold this complete proposal.');
             continue;
         }
-        if (receipt.state !== 'closed' && !existing.has(id)) used += reserved.bytes;
+        if (receipt.state !== 'closed' && !existing.has(id)
+            && !mediaReceiptAbandoned(roleplayLease(lease).scope.directories, receipt)) used += reserved.bytes;
     }
     if (used > MAX_STORE_BYTES) throw full();
 }
