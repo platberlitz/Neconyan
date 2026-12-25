@@ -10,6 +10,7 @@ import { kamigePolishModule } from '../src/boxes-and-kitties/modules/build-polis
 import { hasAnyFaceGlyph, hasKaomoji, houseVoicePolicy } from '../src/boxes-and-kitties/prompts/house-voice.js';
 import { GM_AVATAR_ID } from '../src/boxes-and-kitties/rules/gm-avatar.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
+import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { requireBuild, updateBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { selectJobs } from '../src/jobs/store.js';
 import { PART_VALUES, call, moduleOf, readBuild, run, settled, startServer, ticket } from './boxes-and-kitties-build-run-fixture.js';
@@ -577,6 +578,165 @@ describe('A kamige run that is disturbed', () => {
         const after = await readBuild(server, id);
         assert.ok(after.proposals.some(entry => entry.part === 'scenes'), 'Carry on polishes scenes drafted before Stop');
         assert.equal(after.polish, undefined, 'polish state clears once every queued part finishes');
+    });
+
+    it('keeps pending polish on failed editor calls and partial script replies, retiring only valid scenes', async t => {
+        const { server, id, answer } = await begun(t, { focus: 'romance', script: 'ahead', polish: true });
+        let failScenes = true;
+        let failPartial = true;
+        let partialStep = null;
+        let droppedScene = null;
+        server.model.answers.set(null, async request => {
+            const prompt = request.messages.map(message => message.content).join('\n');
+            const part = /It is one part of a Boxes & Kitties kamige build: (\w+)\./.exec(prompt)?.[1];
+            if (!part) return answer(request);
+            const build = await readBuild(server, id);
+            if (part === 'scenes') {
+                if (failScenes) return { text: 'I cannot edit that.', model: 'mock' };
+                const value = Object.fromEntries(slotsFor('scenes', { ...contextOf(build), again: true }).filter(slot => slot.key.endsWith('title')).map(slot => [slot.key, 'Mended Scene Title']));
+                return { text: JSON.stringify({ value }), model: 'mock' };
+            }
+            if (part === 'script') {
+                const seg = String(request.stepNamespace).split(':')[3].replace(/^polish-script-/, '');
+                const ids = seg === 'early' ? 'early' : seg.split('-');
+                const slots = slotsFor('script', { ...contextOf(build), again: true }, ids);
+                if (!partialStep && Array.isArray(ids) && ids.length >= 2) {
+                    partialStep = ids;
+                    droppedScene = ids[0];
+                }
+                if (failPartial && Array.isArray(ids) && ids.includes(droppedScene)) {
+                    const keptSlots = slots.filter(slot => !slot.key.startsWith(`${droppedScene}.`));
+                    const value = Object.fromEntries(keptSlots.map(slot => [
+                        slot.key,
+                        slot.now.map((line, idx) => idx === 0 ? { ...line, text: `${line.text} (mended)` } : line),
+                    ]));
+                    // Empty text on droppedScene keeps line shape intact so polish validation returns soft/missing for only droppedScene.
+                    const badSlot = slots.find(slot => slot.key === `${droppedScene}.lines`);
+                    value[`${droppedScene}.lines`] = badSlot.now.map((line, idx) => idx === 0 ? { ...line, text: '' } : line);
+                    return { text: JSON.stringify({ value }), model: 'mock' };
+                }
+                const value = Object.fromEntries(slots.map(slot => [
+                    slot.key,
+                    Array.isArray(slot.now)
+                        ? slot.now.map((line, idx) => idx === 0 ? { ...line, text: `${line.text} (mended)` } : line)
+                        : `${slot.now} (mended)`,
+                ]));
+                return { text: JSON.stringify({ value }), model: 'mock' };
+            }
+            return { text: JSON.stringify({ value: {} }), model: 'mock' };
+        });
+
+        const first = await write(server, id);
+        assert.equal(first.status, 'completed', JSON.stringify(first));
+        const afterFirst = await readBuild(server, id);
+        assert.ok(afterFirst.polish?.parts?.scenes, 'failed scenes polish stays queued instead of disappearing');
+        assert.ok(afterFirst.polish?.parts?.script, 'partially polished script stays queued for failed scenes');
+        const keptSiblings = partialStep.slice(1);
+        for (const sid of keptSiblings) {
+            assert.ok(afterFirst.polish.done.includes(`script:proofread:${sid}`), `valid sibling ${sid} retired in polish.done`);
+        }
+        assert.ok(!afterFirst.polish.done.includes(`script:proofread:${droppedScene}`), 'failed scene stays unretired');
+        const firstScriptProposal = afterFirst.proposals.find(entry => entry.part === 'script');
+        assert.ok(firstScriptProposal, 'valid scenes from partial polish reply were still saved');
+        assert.match(firstScriptProposal.after.scenes[keptSiblings[0]].lines[0].text, /\(mended\)$/);
+
+        failScenes = false;
+        failPartial = false;
+        const beforeRetry = server.model.requests.length;
+        const second = await write(server, id);
+        assert.equal(second.status, 'completed', JSON.stringify(second));
+        const retriedScriptSteps = server.model.requests.slice(beforeRetry)
+            .filter(r => /kamige build: script\./.test(r.messages.map(m => m.content).join('\n')))
+            .flatMap(r => String(r.stepNamespace).split(':')[3].replace(/^polish-script-/, '').split('-'));
+        assert.ok(retriedScriptSteps.includes(droppedScene), 'second run retries the failed polish scene');
+        const retriedProofreadSteps = server.model.requests.slice(beforeRetry)
+            .filter(r => String(r.stepNamespace).endsWith(':proofread') && /kamige build: script\./.test(r.messages.map(m => m.content).join('\n')))
+            .flatMap(r => String(r.stepNamespace).split(':')[3].replace(/^polish-script-/, '').split('-'));
+        for (const sid of keptSiblings) {
+            assert.ok(!retriedProofreadSteps.includes(sid), `already proofread sibling ${sid} is not repeated`);
+        }
+        const finalBuild = await readBuild(server, id);
+        assert.ok(finalBuild.proposals.some(entry => entry.part === 'scenes'), 'retried scenes polish now saved');
+        assert.equal(finalBuild.polish, undefined, 'polish queue clears once all parts complete');
+    });
+
+    it('keeps pending polish when suggestion storage is full and preserves unasked parts on narrower runs', async t => {
+        const { server, id, answer } = await begun(t, { focus: 'mystery', script: 'live', polish: true });
+        server.model.answers.set(null, async request => {
+            const prompt = request.messages.map(message => message.content).join('\n');
+            const part = /It is one part of a Boxes & Kitties kamige build: (\w+)\./.exec(prompt)?.[1];
+            if (!part) return answer(request);
+            const build = await readBuild(server, id);
+            if (part === 'scenes') {
+                const value = Object.fromEntries(slotsFor('scenes', { ...contextOf(build), again: true }).filter(slot => slot.key.endsWith('title')).map(slot => [slot.key, 'Mended Mystery Scene']));
+                return { text: JSON.stringify({ value }), model: 'mock' };
+            }
+            if (part === 'testimonies') {
+                const value = Object.fromEntries(slotsFor('testimonies', { ...contextOf(build), again: true }).filter(slot => slot.key.endsWith('.title')).map(slot => [slot.key, 'Mended Hearing Title']));
+                return { text: JSON.stringify({ value }), model: 'mock' };
+            }
+            return { text: JSON.stringify({ value: {} }), model: 'mock' };
+        });
+
+        // Fill suggestion storage to its 64-proposal limit before drafting.
+        const fullProposals = Array.from({ length: 64 }, (_, idx) => ({
+            id: `filler-${idx}`,
+            part: 'premise',
+            before: null,
+            after: { title: `Filler ${idx}`, logline: 'Filler', tone: 'Mystery', themes: [], length: 'short' },
+            coverage: '',
+            by: { kind: 'model', label: 'Filler' },
+            at: new Date().toISOString(),
+            jobId: `job-filler-${idx}`,
+            stale: false,
+            late: false,
+        }));
+        await updateBuild(server.root, id, {}, current => ({ ...current, proposals: fullProposals }));
+
+        const fullRun = await write(server, id);
+        assert.equal(fullRun.status, 'completed', JSON.stringify(fullRun));
+        const afterFull = await readBuild(server, id);
+        assert.ok(afterFull.polish?.parts?.scenes, 'scenes polish stays queued when proposal storage is full');
+        assert.ok(afterFull.polish?.parts?.testimonies, 'testimonies polish stays queued when proposal storage is full');
+        assert.equal(afterFull.proposals.filter(entry => entry.part === 'scenes').length, 0, 'no scenes suggestion could be stored while full');
+
+        // Free two slots and run a narrower request asking only for scenes.
+        for (const filler of fullProposals.slice(0, 2)) {
+            const dropped = await call(server, 'DELETE', `/builds/${id}/proposals/${filler.id}`);
+            assert.equal(dropped.status, 200, JSON.stringify(dropped.data));
+        }
+        const narrowOp = await run(server, await readBuild(server, id), { action: 'write', parts: ['scenes'] });
+        assert.equal(narrowOp.status, 202, JSON.stringify(narrowOp.data));
+        const narrowDone = await settled(server, narrowOp.data.generation.operationId);
+        assert.equal(narrowDone.status, 'completed', JSON.stringify(narrowDone));
+        const afterNarrow = await readBuild(server, id);
+        assert.ok(afterNarrow.proposals.some(entry => entry.part === 'scenes'), 'narrow run stored scenes polish');
+        assert.equal(afterNarrow.polish?.parts?.scenes, undefined, 'scenes polish retired once stored');
+        assert.ok(afterNarrow.polish?.parts?.testimonies, 'narrow run preserved unrelated pending testimonies polish');
+
+        // Follow-up write finishes the remaining queued testimonies polish.
+        const finish = await write(server, id);
+        assert.equal(finish.status, 'completed', JSON.stringify(finish));
+        const finalBuild = await readBuild(server, id);
+        assert.ok(finalBuild.proposals.some(entry => entry.part === 'testimonies'), 'remaining testimonies polish finished');
+        assert.equal(finalBuild.polish, undefined, 'polish queue cleared after every pending part finished');
+    });
+
+    it('keeps progress.total non-decreasing across drafting and polishing', async t => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'ahead', polish: true });
+        const totals = [];
+        const origAnswer = server.model.answers.get(null);
+        server.model.answers.set(null, async request => {
+            const job = (await call(server, 'GET', `/builds/${id}/job`)).data.job;
+            if (job?.progress?.total) totals.push(job.progress.total);
+            return origAnswer ? origAnswer(request) : { text: JSON.stringify({ value: {} }), model: 'mock' };
+        });
+        const done = await write(server, id);
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+        assert.ok(totals.length > 0, 'observed progress totals during run');
+        for (let i = 1; i < totals.length; i++) {
+            assert.ok(totals[i] >= totals[i - 1], `progress.total must not dip (${totals.join(' -> ')})`);
+        }
     });
 
     it('saves finished parallel revision steps immediately before Stop', async t => {

@@ -131,13 +131,61 @@ function serializeQueue() {
     };
 }
 
+/** Steps a polish pass will cover for `part`: whole part once laid out, estimated count before layout. */
+function polishStepsOf(part, build, laidOut) {
+    return laidOut ? kamigeSteps(part, build, true) : stepsOf(part, build, false);
+}
+
+/** All per-item polish keys expected for `part` across its editors. */
+function expectedPolishKeys(part, build) {
+    const steps = kamigeSteps(part, build, true);
+    return POLISH_PASSES[part].flatMap(pass => {
+        if (part !== 'script') return steps.map(step => polishStepKey(part, pass, step));
+        return steps.flatMap(step => (Array.isArray(step) ? step.map(sceneId => `${part}:${pass}:${sceneId}`) : [polishStepKey(part, pass, step)]));
+    });
+}
+
+/** Keys retired by one finished polish step (only valid scenes on a partial script reply). */
+function completedPolishKeys(part, pass, step, model) {
+    const missing = new Set(Array.isArray(model?.missing) ? model.missing : []);
+    if (part === 'script' && Array.isArray(step)) {
+        return step.filter(sceneId => !missing.has(sceneId)).map(sceneId => `${part}:${pass}:${sceneId}`);
+    }
+    return missing.size ? [] : [polishStepKey(part, pass, step)];
+}
+
+/** Pure merge of persisted polish queue state without clobbering unrelated parts. */
+function mergePolish(currentPolish, { upsert = {}, addDone = [], clearDoneFor = [], retire = [] } = {}) {
+    const parts = { ...(currentPolish?.parts ?? {}) };
+    const done = new Set(Array.isArray(currentPolish?.done) ? currentPolish.done : []);
+    for (const part of clearDoneFor) {
+        for (const key of [...done]) if (key.startsWith(`${part}:`)) done.delete(key);
+    }
+    for (const [part, entry] of Object.entries(upsert)) parts[part] = structuredClone(entry);
+    for (const key of addDone) done.add(key);
+    for (const part of retire) {
+        delete parts[part];
+        for (const key of [...done]) if (key.startsWith(`${part}:`)) done.delete(key);
+    }
+    return Object.keys(parts).length ? { parts, done: [...done] } : null;
+}
+
 /** The polish pass over what a run writes: per part and editor, groups of steps side by side. */
 function polishGroups(parts, build, stepsFor, done = null) {
     if (!kamigeSettings(build).polish) return [];
     return Object.keys(POLISH_PASSES).filter(part => parts.includes(part)).flatMap(part => POLISH_PASSES[part].flatMap(pass => {
-        const steps = stepsFor(part)
-            .filter(step => !done?.has(polishStepKey(part, pass, step)))
-            .map(step => ({ part, pass, step }));
+        const raw = stepsFor(part);
+        let steps;
+        if (part === 'script' && done?.size) {
+            const sceneIds = raw.filter(Array.isArray).flat().filter(sceneId => !done.has(`${part}:${pass}:${sceneId}`));
+            const chunks = Array.from({ length: Math.ceil(sceneIds.length / 3) }, (_, at) => sceneIds.slice(at * 3, (at + 1) * 3));
+            const extras = raw.filter(step => !Array.isArray(step) && !done.has(polishStepKey(part, pass, step)));
+            steps = [...chunks, ...extras].map(step => ({ part, pass, step }));
+        } else {
+            steps = raw
+                .filter(step => !done?.has(polishStepKey(part, pass, step)))
+                .map(step => ({ part, pass, step }));
+        }
         return Array.from({ length: Math.ceil(steps.length / SIDE_BY_SIDE) }, (_, at) => steps.slice(at * SIDE_BY_SIDE, (at + 1) * SIDE_BY_SIDE));
     }));
 }
@@ -151,6 +199,7 @@ function pendingPolishOf(build, asked = null, exclude = new Set()) {
         if (exclude.has(part) || (asked && !asked.includes(part))) continue;
         const entry = build.polish.parts[part];
         if (!entry) continue;
+        if (part === 'script' && kamigeSteps('script', build, false).length > 0) continue;
         const record = build.parts[part];
         if (!record || record.locked || record.status === 'empty' || valueHash(record.value) !== entry.hash) continue;
         const remaining = polishGroups([part], build, name => kamigeSteps(name, build, true), done);
@@ -172,7 +221,7 @@ export function planKamigeWrite(build, asked = null) {
         parts: [...written, ...resumedParts],
         groups: [
             ...groups.map(group => group.map(({ part }) => `build-${part}`)),
-            ...polishGroups(written, build, part => stepsOf(part, build, laidOut)).map(group => group.map(({ pass }) => pass)),
+            ...polishGroups(written, build, part => polishStepsOf(part, build, laidOut)).map(group => group.map(({ pass }) => pass)),
             ...resumed.groups.map(group => group.map(({ pass }) => pass)),
         ],
     };
@@ -421,8 +470,13 @@ export async function writeKamige(run) {
         const groups = groupsOf(parted, start, true);
         const left = Object.fromEntries(parted.map(part => [part, groups.flat().filter(step => step.part === part).length]));
         for (const part of parted) if (!left[part]) progress.parts[part] = 'done';
-        const later = stages.slice(n + 1).flatMap(next => groupsOf(next.filter(part => !blocked.has(part)), start, !needsLayout(start))).flat().length;
-        const polish = polishGroups(parts.filter(part => !blocked.has(part)), start, part => stepsOf(part, start, !needsLayout(start))).flat().length;
+        const laidOut = !needsLayout(start);
+        const laterStages = stages.slice(n + 1).map(next => next.filter(part => !blocked.has(part) && writable(start, part)));
+        const later = laterStages.flatMap(next => groupsOf(next, start, laidOut)).flat().length;
+        const polishFresh = [...new Set([...parted, ...laterStages.flat(), ...written].filter(part => !blocked.has(part)))];
+        const polishPending = pendingPolishOf(start, parts, new Set(polishFresh));
+        const polish = polishGroups(polishFresh, start, part => polishStepsOf(part, start, laidOut)).flat().length
+            + polishPending.groups.flat().length;
         progress.total = progress.done + groups.flat().length + later + polish;
 
         for (const group of groups) {
@@ -520,10 +574,12 @@ async function polishKamige(run, wrote, askedParts = null) {
     const existing = pendingPolishOf(build, askedParts);
     const pendingParts = { ...existing.parts };
     const done = new Set(existing.done);
+    const freshParts = [];
     for (const part of Object.keys(POLISH_PASSES)) {
         if (!wrote[part]) continue;
         const record = build.parts[part];
         if (!record || record.locked || record.status === 'empty' || valueHash(record.value) !== wrote[part]) continue;
+        freshParts.push(part);
         for (const key of [...done]) if (key.startsWith(`${part}:`)) done.delete(key);
         pendingParts[part] = {
             hash: wrote[part],
@@ -533,21 +589,22 @@ async function polishKamige(run, wrote, askedParts = null) {
         };
     }
     const parts = Object.keys(POLISH_PASSES).filter(part => pendingParts[part] && !(part === 'script' && kamigeSteps('script', build, false).length > 0));
-    if (!parts.length) {
-        if (build.polish && !Object.keys(pendingParts).length) {
-            const cleared = await checkpoint(root, id, current => (current.polish ? { ...current, polish: null } : null), now());
-            if (cleared) report.revision = cleared.revision;
-        }
-        return;
-    }
+    if (!parts.length) return;
     const groups = polishGroups(parts, build, part => kamigeSteps(part, build, true), done);
     if (!groups.length) {
-        const cleared = await checkpoint(root, id, current => (current.polish ? { ...current, polish: null } : null), now());
-        if (cleared) report.revision = cleared.revision;
+        const retired = await checkpoint(root, id, current => {
+            if (!current.polish) return null;
+            return { ...current, polish: mergePolish(current.polish, { retire: parts }) };
+        }, now());
+        if (retired) report.revision = retired.revision;
         return;
     }
-    // Persist the polish queue before the first editor call so Carry on can resume after a restart.
-    const queued = await checkpoint(root, id, current => ({ ...current, polish: { parts: structuredClone(pendingParts), done: [...done] } }), now());
+    // Persist the polish queue for this run's parts without touching other parts already queued.
+    const toUpsert = Object.fromEntries(parts.map(part => [part, pendingParts[part]]));
+    const queued = await checkpoint(root, id, current => ({
+        ...current,
+        polish: mergePolish(current.polish, { upsert: toUpsert, clearDoneFor: freshParts }),
+    }), now());
     if (queued) report.revision = queued.revision;
 
     const skeleton = buildSkeleton(build);
@@ -555,10 +612,7 @@ async function polishKamige(run, wrote, askedParts = null) {
         const prior = build.proposals.find(item => item.id === pendingParts[part].proposalId);
         return [part, prior ? prior.after : build.parts[part].value];
     }));
-    const expectedKeys = Object.fromEntries(parts.map(part => [
-        part,
-        POLISH_PASSES[part].flatMap(pass => kamigeSteps(part, build, true).map(step => polishStepKey(part, pass, step))),
-    ]));
+    const expectedKeys = Object.fromEntries(parts.map(part => [part, expectedPolishKeys(part, build)]));
     const enqueue = serializeQueue();
     report.polished = [];
     progress.total = progress.done + groups.flat().length;
@@ -570,7 +624,6 @@ async function polishKamige(run, wrote, askedParts = null) {
         const editors = POLISH_PASSES[part].length > 1 ? 'The Proofreader and the Dialogue Humaniser' : 'The Proofreader';
         const batch = await runParallelSteps({ concurrency, signal: job.signal }, group.map(({ step }) => {
             const label = `polish-${part}-${labelOf(step)}`;
-            const key = polishStepKey(part, pass, step);
             return {
                 key: `${pass}:${label}`,
                 stepNamespace: `bk-build:${id}:${job.id}:${label}:${pass}`,
@@ -585,33 +638,48 @@ async function polishKamige(run, wrote, askedParts = null) {
                             progress.done += 1;
                             const model = out.result;
                             if (model?.value && model.source !== 'fallback') {
-                                after[part] = mergeKamigeStep(part, after[part], model.value.value);
+                                const missing = Array.isArray(model.missing) ? model.missing : [];
+                                if (missing.length && !report.notes.includes(`polish_failed:${part}`)) report.notes.push(`polish_failed:${part}`);
+                                const nextAfter = mergeKamigeStep(part, after[part], model.value.value);
                                 const by = { kind: 'model', label: String(model.route?.label ?? '').slice(0, 120) };
-                                done.add(key);
+                                const stepKeys = completedPolishKeys(part, pass, step, model);
                                 const entry = pendingParts[part];
-                                if (expectedKeys[part].every(stepId => done.has(stepId))) delete pendingParts[part];
-                                const nextPolish = Object.keys(pendingParts).length ? { parts: structuredClone(pendingParts), done: [...done] } : null;
+                                let tooMany = false;
+                                let retiredPart = false;
                                 try {
                                     const saved = await checkpoint(root, id, current => {
-                                        const base = { ...current, polish: nextPolish };
-                                        if (valueHash(after[part]) === entry.hash) return base;
+                                        const changed = valueHash(nextAfter) !== entry.hash;
                                         const others = current.proposals.filter(item => item.id !== entry.proposalId);
-                                        if (others.length >= BUILD_COUNTS.proposals) return base;
+                                        if (changed && others.length >= BUILD_COUNTS.proposals) {
+                                            tooMany = true;
+                                            return null;
+                                        }
+                                        const nextDone = new Set([...(current.polish?.done ?? []), ...stepKeys]);
+                                        retiredPart = !missing.length && expectedKeys[part].every(stepId => nextDone.has(stepId));
+                                        const nextPolish = mergePolish(current.polish, retiredPart
+                                            ? { retire: [part] }
+                                            : { upsert: { [part]: entry }, addDone: stepKeys });
+                                        const base = { ...current, polish: nextPolish };
+                                        if (!changed) return base;
                                         const upstreamChanged = basisFor(current, part) !== entry.basis
                                             || Boolean(entry.sceneBasis && Object.entries(entry.sceneBasis).some(([sceneId, sceneHash]) => sceneBasisFor(current, sceneId) !== sceneHash));
                                         const stale = current.parts[part].locked || valueHash(current.parts[part].value) !== entry.hash || upstreamChanged;
                                         return makeProposal({ ...base, proposals: others }, {
-                                            id: entry.proposalId, part, after: after[part],
+                                            id: entry.proposalId, part, after: nextAfter,
                                             coverage: `${editors} went over the wording. Ids, points and outcomes are untouched.`,
                                             questions: [], by, at: now(), jobId: job.id, late: true,
                                             before: stale ? STALE_BEFORE : entry.hash,
                                         });
                                     }, now());
                                     if (saved) {
+                                        after[part] = nextAfter;
+                                        for (const stepKey of stepKeys) done.add(stepKey);
+                                        if (retiredPart) delete pendingParts[part];
                                         report.revision = saved.revision;
                                         if (saved.proposals.some(item => item.id === entry.proposalId) && !report.polished.includes(part)) report.polished.push(part);
-                                    } else if (!report.notes.includes(`polish_failed:${part}`)) {
-                                        report.notes.push(`polish_failed:${part}`);
+                                    } else {
+                                        if (tooMany && !report.notes.includes('too_many_suggestions')) report.notes.push('too_many_suggestions');
+                                        if (!report.notes.includes(`polish_failed:${part}`)) report.notes.push(`polish_failed:${part}`);
                                     }
                                 } catch (error) {
                                     if (error?.status === 404) throw error;
@@ -639,8 +707,6 @@ async function polishKamige(run, wrote, askedParts = null) {
         }
     }
     progress.running = [];
-    const finished = await checkpoint(root, id, current => (current.polish ? { ...current, polish: null } : null), now());
-    if (finished) report.revision = finished.revision;
 }
 
 /** The steps of a revision, as many side by side as a draft runs. None when the part holds no word yet. */

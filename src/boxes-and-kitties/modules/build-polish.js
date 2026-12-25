@@ -70,7 +70,8 @@ export function kamigePolishModule(pass, part, step) {
             }
             const checked = revise.validate({ value, coverage: 'polished', questions: [], characterChecks: [] }, ctx);
             if (!checked.ok && checked.errors.every(error => error === 'value:unchanged')) {
-                return { ok: true, value: { value: ctx.build.parts[part].value, coverage: '', questions: [], characterChecks: [] }, advisories: kept };
+                const empty = part === 'script' ? { scenes: {}, earlyEndings: {}, hearts: {} } : part === 'talks' ? {} : ctx.build.parts[part].value;
+                return { ok: true, value: { value: empty, coverage: '', questions: [], characterChecks: [] }, advisories: kept };
             }
             return checked.ok ? { ...checked, advisories: [...(checked.advisories ?? []), ...kept] } : checked;
         },
