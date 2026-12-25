@@ -1,6 +1,6 @@
 import { Fuse, lodash } from '../lib.js';
 
-import { saveSettings, substituteParams, getRequestHeaders, chat_metadata, this_chid, characters, saveCharacterDebounced, menu_type, eventSource, event_types, getExtensionPromptByName, saveMetadata, getCurrentChatId, extension_prompt_roles, create_save, createOrEditCharacter, name1, getEntitiesList } from '../script.js';
+import { saveSettings, saveSettingsDebounced as saveSettingsLater, substituteParams, getRequestHeaders, chat_metadata, this_chid, characters, saveCharacterDebounced, menu_type, eventSource, event_types, getExtensionPromptByName, saveMetadata, getCurrentChatId, extension_prompt_roles, create_save, createOrEditCharacter, name1, getEntitiesList } from '../script.js';
 import { download, debounce, initScrollHeight, resetScrollHeight, parseJsonFile, extractDataFromPng, getFileBuffer, getCharaFilename, getSortableDelay, escapeRegex, PAGINATION_TEMPLATE, navigation_option, waitUntilCondition, isTrueBoolean, setValueByPath, flashHighlight, select2ModifyOptions, getSelect2OptionId, dynamicSelect2DataViaAjax, highlightRegex, select2ChoiceClickSubscribe, isFalseBoolean, getSanitizedFilename, checkOverwriteExistingData, parseStringArray, cancelDebounce, findChar, onlyUnique, equalsIgnoreCaseAndAccents, uuidv4, normalizeArray, getUniqueName, logSlashCommandWarn, addLongPressEvent, escapeHtml } from './utils.js';
 import { extension_settings, getContext } from './extensions.js';
 import { NOTE_MODULE_NAME, getAuthorsNoteDepth, getAuthorsNotePosition, getAuthorsNoteRole, shouldWIAddPrompt } from './authors-note.js';
@@ -140,10 +140,11 @@ const worldInfoCacheVersions = new Map();
 const worldInfoKnownRevisions = new Map();
 let worldInfoEditor = null;
 let isWorldInfoVectorizing = false;
-const saveSettingsDebounced = debounce(() => {
+// The selection is copied at once, so a save that comes sooner than the delayed one carries it.
+const saveSettingsDebounced = () => {
     Object.assign(world_info, { globalSelect: selected_world_info });
-    saveSettings();
-}, debounce_timeout.relaxed);
+    saveSettingsLater();
+};
 const sortFn = (a, b) => b.order - a.order;
 let updateEditor = (navigation, flashOnNav = true) => { console.debug('Triggered WI navigation', navigation, flashOnNav); };
 const WORLD_INFO_DESKTOP_SPLIT_QUERY = '(min-width: 961px)';
