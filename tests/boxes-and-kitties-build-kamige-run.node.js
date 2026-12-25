@@ -2084,7 +2084,7 @@ describe('Bonded Game Master, custom GM safeguards, distinct roles and pinned sa
                 scenario: '',
                 first_mes: '',
                 mes_example: '',
-                creator_notes: '',
+                creator_notes: 'SaffronWeatherVane note for the author.',
             },
         }, null, 2);
         fs.writeFileSync(sourcePath, originalSource, 'utf8');
@@ -2107,6 +2107,12 @@ describe('Bonded Game Master, custom GM safeguards, distinct roles and pinned sa
             }];
             return { text: JSON.stringify(base), model: 'mock' };
         });
+        const scenesAnswer = server.model.answers.get('build-scenes');
+        server.model.answers.set('build-scenes', async request => {
+            const response = await scenesAnswer(request);
+            assert.ok(!response.text.includes('amber spectacles case'), 'the scene mock itself stays free of the GM source');
+            return response;
+        });
         server.model.answers.set('build-keepsakes', () => ({
             text: JSON.stringify({
                 value: [
@@ -2123,6 +2129,16 @@ describe('Bonded Game Master, custom GM safeguards, distinct roles and pinned sa
 
         assert.equal((await write(server, id)).status, 'completed');
         const built = await readBuild(server, id);
+        const premiseRequests = server.model.requests.filter(request => moduleOf(request) === 'build-premise');
+        assert.equal(premiseRequests.length, 1);
+        const premisePayload = JSON.stringify(premiseRequests[0].messages);
+        assert.ok(premisePayload.includes('amber spectacles case'), 'the bonded kamige relationship check can read the GM source');
+        assert.ok(premisePayload.includes('SaffronWeatherVane'), 'the relationship check receives the same complete source');
+        for (const request of server.model.requests.filter(request => moduleOf(request) !== 'build-premise')) {
+            const payload = JSON.stringify(request.messages);
+            assert.ok(!payload.includes('amber spectacles case'), `${request.stepNamespace} leaked the GM description outside its relationship check`);
+            assert.ok(!payload.includes('SaffronWeatherVane'), `${request.stepNamespace} leaked GM creator notes outside its relationship check`);
+        }
         assert.equal(fs.readFileSync(sourcePath, 'utf8'), originalSource, 'original custom GM source card stays untouched byte-for-byte');
         assert.equal(built.interview.characterChecks.length, 1, 'custom GM characterCheck is accepted');
         assert.equal(built.interview.characterChecks[0].subject.kind, 'gm');

@@ -5,6 +5,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { setConfigFilePath } from '../src/util.js';
@@ -14,6 +16,7 @@ setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.ur
 const { testing } = await import('../src/boxes-and-kitties/service.js');
 const { PART_IDS } = await import('../src/boxes-and-kitties/builder/model.js');
 const { PART_DEPENDENCIES } = await import('../src/boxes-and-kitties/builder/plan.js');
+const { GM_SOURCE_SCHEMA, gmDir, writeGmPack } = await import('../src/boxes-and-kitties/gms.js');
 const { MIRA_TEXT, PART_VALUES, call, makeBuild, readBuild, reply, run, settled, startServer, ticket } = await import('./boxes-and-kitties-build-run-fixture.js');
 
 const firstIndex = (calls, moduleId) => calls.indexOf(moduleId);
@@ -613,4 +616,43 @@ test('versions restore the words as they were before a suggestion was used', asy
     assert.equal(restored.data.build.parts.facts.status, 'drafted');
     const versions = await call(server, 'GET', `/builds/${build.id}/versions`);
     assert.ok(versions.data.versions.some(version => version.name === 'Before restoring Before darker'), 'the restore can be undone');
+});
+
+test('an ordinary campaign keeps a custom Game Master source out of every model payload', async t => {
+    const server = await startServer(t);
+    const gmId = 'gm-custom2345';
+    const dir = gmDir(server.root, gmId);
+    fs.mkdirSync(dir, { recursive: true });
+    writeGmPack(server.root, {
+        schema: 'bk.gm/1', id: gmId, kind: 'custom', displayName: 'Lady Marigold', status: 'ready',
+        voiceSheet: { summary: 'Dry, warm, watchful.', cadence: 'Short measured sentences.', greetings: ['Take your seat.'], prompts: ['Your move.'], reactions: { win: ['Neat work.'], fail: ['Careless.'] }, avoid: ['No slang.'] },
+        sprites: {}, portrait: null, createdAt: '2026-12-25T00:00:00.000Z', updatedAt: '2026-12-25T00:00:00.000Z',
+    });
+    const sourcePath = path.join(dir, 'source.json');
+    const originalSource = JSON.stringify({
+        schema: GM_SOURCE_SCHEMA, avatar: 'marigold.png', cardHash: 'a'.repeat(64),
+        fields: {
+            name: 'Lady Marigold',
+            description: 'Lady Marigold carries an amber spectacles case and never breaks an oath.',
+            personality: 'Composed and exacting.', scenario: '', first_mes: '', mes_example: '',
+            creator_notes: 'SaffronWeatherVane note for the author.',
+        },
+    }, null, 2);
+    fs.writeFileSync(sourcePath, originalSource, 'utf8');
+    const made = await call(server, 'POST', '/builds', {
+        title: 'Ordinary campaign',
+        brief: { text: 'A thorny court intrigue in a hedge kingdom.', genres: ['high-fantasy'], mode: 'auto' },
+        setup: { gm: gmId, gmInStory: false },
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.data));
+    const started = await run(server, made.data.build, { action: 'write', parts: ['premise'] });
+    const done = await settled(server, started.data.generation.operationId);
+    assert.equal(done.status, 'completed', JSON.stringify(done));
+    assert.equal(server.model.requests.length, 1);
+    for (const request of server.model.requests) {
+        const payload = JSON.stringify(request.messages);
+        assert.ok(!payload.includes('amber spectacles case'), `${request.stepNamespace} leaked the custom GM description`);
+        assert.ok(!payload.includes('SaffronWeatherVane'), `${request.stepNamespace} leaked the custom GM creator notes`);
+    }
+    assert.equal(fs.readFileSync(sourcePath, 'utf8'), originalSource, 'the custom GM source stays byte-identical');
 });

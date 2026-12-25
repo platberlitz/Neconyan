@@ -20,6 +20,7 @@ import { buildReviewModule } from '../modules/build-review.js';
 import { snapshotPersona } from '../personas.js';
 import { resolveProsePlan } from '../prompts/prose-craft.js';
 import { sanitiseText } from '../prompts/sanitise.js';
+import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
 import { runParallelSteps } from '../concurrency.js';
 import { fallbackReason, runBkModelStep } from '../run-step.js';
 import * as store from '../store/builds.js';
@@ -218,7 +219,9 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
         material.lore = lore.map((text, index) => ({ text, score: lore.length - index }));
     }
     const asker = resolveAsker(root, build);
-    if (asker?.gm?.kind === 'custom') {
+    // A custom GM's private source is evidence for a bonded kamige relationship
+    // check, not another invited card for every campaign and drafting step.
+    if (build.kind === 'kamige' && kamigeSettings(build).bonded.includes(GM_AVATAR_ID) && asker?.gm?.kind === 'custom') {
         const source = readGmSource(root, asker.gm.id);
         const f = source?.fields ?? {};
         const gmText = [f.description, f.personality, f.scenario, f.first_mes, f.mes_example, f.creator_notes, asker.gm.voiceSheet?.summary, asker.gm.voiceSheet?.cadence]
@@ -400,9 +403,12 @@ export async function executeBuildJob(job, deps) {
         if (dropped) report.notes.push(`lore_trimmed:${part ?? moduleId}:${dropped}`);
         if (think) progress.thinking = true;
         touch();
+        // Only the premise can raise a new custom-GM relationship check. Other
+        // jobs receive names and decisions, never the private source text.
+        const stepMaterial = moduleId === 'build-premise' ? material : { ...material, gm: null, gmEvidence: material.gm ?? null };
         const result = await runBkModelStep(resolved.jobContext, {
             module,
-            ctx: makeCtx({ ...material, lore }, limits),
+            ctx: makeCtx({ ...stepMaterial, lore }, limits),
             binding: resolved.binding ?? null,
             generate: resolved.generate ?? null,
             // Steps of one part need names of their own, or one's kept reply would answer another.
@@ -426,7 +432,7 @@ export async function executeBuildJob(job, deps) {
             allyAllowed: skeleton ? skeleton.ally : true,
             genres,
             secondaryGenres: genres.includes(OPEN_TABLE_GENRE) ? [] : (deps.knownGenres ?? []).filter(genre => genre !== OPEN_TABLE_GENRE),
-            allowNames: [...data.cards.map(card => card.name), data.persona?.name, data.gm?.name].filter(Boolean),
+            allowNames: [...data.cards.map(card => card.name), data.persona?.name, data.gm?.name ?? data.gmEvidence?.name].filter(Boolean),
             prose: deps.prose ?? null,
             limits,
         };
@@ -890,7 +896,7 @@ export async function executeBuildJob(job, deps) {
         const { result, think, resolved } = await runStep('build-review', null, buildReviewModule, (data, limits) => ({
             build,
             material: data,
-            allowNames: [...data.cards.map(card => card.name), data.persona?.name, data.gm?.name].filter(Boolean),
+            allowNames: [...data.cards.map(card => card.name), data.persona?.name, data.gm?.name ?? data.gmEvidence?.name].filter(Boolean),
             prose: deps.prose ?? null,
             limits,
         }), job.signal);

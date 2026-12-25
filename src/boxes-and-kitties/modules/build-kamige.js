@@ -773,8 +773,11 @@ function shapedWorld(part, raw, ctx) {
     const now = ctx.build.parts[part].value;
     if (part === 'cast' && Array.isArray(raw)) return raw.map((person, at) => ({ ...person, disposition: (ctx.again ? now?.[at]?.disposition : null) ?? ctx.skeleton?.cast?.[at]?.disposition ?? null }));
     if (part === 'keepsakes' && Array.isArray(raw)) {
-        const gmText = String(ctx.material?.gm?.text ?? '').toLowerCase();
-        const gmKeys = new Set([GM_AVATAR_ID, ctx.material?.gm?.key, ctx.gm?.id].filter(Boolean));
+        // Private source evidence may validate ownership on the server, but only
+        // the premise relationship check receives it in a model prompt.
+        const gmEvidence = ctx.material?.gm ?? ctx.material?.gmEvidence;
+        const gmText = String(gmEvidence?.text ?? '').toLowerCase();
+        const gmKeys = new Set([GM_AVATAR_ID, gmEvidence?.key, ctx.gm?.id].filter(Boolean));
         return raw.filter(item => {
             if (gmText && gmKeys.has(item?.owner)) {
                 return typeof item?.name === 'string' && item.name.trim() && gmText.includes(item.name.trim().toLowerCase());
