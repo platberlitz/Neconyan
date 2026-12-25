@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readRoleplayFile, roleplayError, roleplayHash, roleplayLease, roleplayStoreDirectory } from '../roleplay-store.js';
+import { selectJobs, TERMINAL_STATES } from '../jobs/store.js';
 import { assertLabsTargetIdle } from '../labs/store.js';
 import { assertOperationTargetIdle } from '../operations/store.js';
 
@@ -23,6 +24,17 @@ export function readMediaReceipt(filename) {
     return { file, value };
 }
 
+/**
+ * A record still 'preparing' under the account lock was never linked to a job,
+ * so nothing can run or write for it. It only keeps its claim while a job saved
+ * for the same request is unfinished, because sending that request again links it.
+ */
+export function mediaReceiptAbandoned(directories, value) {
+    return value.state === 'preparing' && selectJobs(directories, job => !TERMINAL_STATES.includes(job.state)
+        && job.intent?.media?.accountId === value.account.accountId
+        && roleplayHash(job.intent) === value.intentHash).length === 0;
+}
+
 /** An ordinary cooperating writer cannot replace an accepted native media target. */
 export function assertNativeMediaTargetIdle(lease, target) {
     assertLabsTargetIdle(lease, target);
@@ -36,6 +48,6 @@ export function assertNativeMediaTargetIdle(lease, target) {
         if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
         const { value } = readMediaReceipt(path.join(directory, name));
         if (!value) throw fail('A saved media record is missing.');
-        if (value.targetHash === hash && value.state !== 'closed') throw fail('This media item has unfinished work.', 'MEDIA_TARGET_BUSY');
+        if (value.targetHash === hash && value.state !== 'closed' && !mediaReceiptAbandoned(scope.directories, value)) throw fail('This media item has unfinished work.', 'MEDIA_TARGET_BUSY');
     }
 }

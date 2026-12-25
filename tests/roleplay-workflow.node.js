@@ -21,16 +21,17 @@ const { runPathfinderToolJob } = await import('../src/generation/pathfinder-tool
 const { runQuickImageToolJob } = await import('../src/generation/quick-image-gen-workflow.js');
 const { captureRoleplayWorkflowRequest, admitRoleplayWorkflowJob, runRoleplayWorkflowJob,
     recoverWaitingRoleplayWorkflow } = await import('../src/generation/roleplay-workflow.js');
-const { getJob, releaseJob, setJobState, updateJob, requestCancellation } = await import('../src/jobs/store.js');
+const { acceptJob, clearFinishedJobs, getJob, releaseJob, setJobState, updateJob, requestCancellation } = await import('../src/jobs/store.js');
 const { providerStep, readArtifact, writeArtifact } = await import('../src/jobs/artifacts.js');
-const { readNativeMediaJobResult, readNativeMediaJobResultForOwner, withNativeMediaReceipt } = await import('../src/generation/media-jobs.js');
+const { readNativeMediaJobResult, readNativeMediaJobResultForOwner, withNativeMediaReceipt,
+    assertNativeMediaTargetIdle } = await import('../src/generation/media-jobs.js');
 const { releaseStoppedRoleplayWorkflow } = await import('../src/generation/roleplay-workflow-cancellation.js');
 const { requestRoleplayAgentStop, roleplayAgentsFailed } = await import('../src/generation/roleplay-agent-stop.js');
 const { publishRoleplayPreview } = await import('../src/generation/roleplay-preview.js');
 const { subscribeRoleplayPreview } = await import('../src/generation/roleplay-preview.js');
 const { runChatProfile } = await import('../src/generation/service.js');
 const { KEPT_REPLY_ARTIFACT, keepRoleplayReply, preserveInterruptedRoleplayReply, preserveRoleplayWorkflowReply, readWorkflowReplyText, recordWorkflowReplyText } = await import('../src/generation/roleplay-kept-reply.js');
-const { roleplayHash, withRoleplayAccount } = await import('../src/roleplay-store.js');
+const { roleplayHash, roleplayStoreDirectory, withRoleplayAccount } = await import('../src/roleplay-store.js');
 const { saveBlockedContinuationProof, verifyBlockedOutputProof } = await import('../src/generation/blocked-output-proof.js');
 const { enableMewmoryHiding } = await import('./mewmory-hiding-fixture.js');
 const { statePath } = await import('../src/mewmory/store.js');
@@ -542,6 +543,78 @@ test('a reply that stopped after reaching the provider frees the chat for the ne
     assert.deepEqual(await runRoleplayWorkflowJob(f.context()), { result: { stopped: true, chatChanged: false } });
     assert.deepEqual(getJob(f.dirs, f.jobId).children, [childJobId]);
     assert.deepEqual(f.records(), before);
+});
+
+function chatSender(f) {
+    const source = f.f.source();
+    const request = captureRoleplayWorkflowRequest(f.f.scope, f.account, source, { avatar: 'Nova.png',
+        binding: { kind: 'profile', ...captureChatProfile(f.dirs, 'main') }, maxTokens: 32 });
+    const target = { kind: 'chat', id: source.instanceId };
+    return {
+        send: operationKey => admitRoleplayWorkflowJob(f.f.scope, f.account, { operationKey, source, request }),
+        assertIdle: () => withRoleplayAccount(f.f.scope, f.account, lease => assertNativeMediaTargetIdle(lease, target)),
+        orphan(operationKey) {
+            const intent = { media: { accountId: f.account.accountId, dataEpoch: f.account.dataEpoch, operationKey },
+                source, kind: 'roleplay-workflow', request, target };
+            const filename = path.join(roleplayStoreDirectory(f.f.scope), 'media', `${roleplayHash([f.account.accountId, operationKey])}.json`);
+            fs.writeFileSync(filename, JSON.stringify({ version: 1,
+                account: { accountId: f.account.accountId, dataEpoch: f.account.dataEpoch }, intentHash: roleplayHash(intent),
+                targetHash: roleplayHash([f.account.accountId, f.account.dataEpoch, target]), jobId: null, state: 'preparing', effects: {} }),
+            { mode: 0o600 });
+            return intent;
+        },
+    };
+}
+
+function clearRoot(f) {
+    setJobState(f.dirs, f.jobId, 'cancelled');
+    clearFinishedJobs(f.dirs);
+    assert.equal(getJob(f.dirs, f.jobId), null);
+}
+
+test('a send refused by a full job list does not keep the chat busy', async t => {
+    const f = prepared(t);
+    clearRoot(f);
+    const chat = chatSender(f);
+    const blockers = ['one', 'two'].map(key => acceptJob(f.dirs, { owner: f.f.scope.owner, type: 'test', submissionKey: key,
+        intent: { text: 'x'.repeat(2047 * 1024) } }).job);
+    assert.throws(() => chat.send('refused'), { code: 'JOB_STORE_FULL' });
+    assert.equal(readNativeMediaJobResultForOwner(f.f.scope, { operationKey: 'refused' }), null);
+    for (const job of blockers) setJobState(f.dirs, job.id, 'cancelled');
+    clearFinishedJobs(f.dirs);
+    assert.equal(chat.send('after-refusal').created, true);
+});
+
+test('a chat left busy by an earlier refused send accepts the next one', async t => {
+    const f = prepared(t);
+    clearRoot(f);
+    const chat = chatSender(f);
+    // The root's own cleared record is released by the first send; the orphan has no job at all.
+    const first = chat.send('first');
+    setJobState(f.dirs, first.jobId, 'cancelled');
+    clearFinishedJobs(f.dirs);
+    chat.orphan('orphan');
+    const next = chat.send('next');
+    assert.equal(next.created, true);
+    assert.throws(() => chat.send('orphan'), { code: 'MEDIA_TARGET_BUSY' }, 'a late retry cannot run beside the newer reply');
+    setJobState(f.dirs, next.jobId, 'cancelled');
+    clearFinishedJobs(f.dirs);
+    assert.equal(chat.send('orphan').created, true);
+});
+
+test('an unlinked record keeps the chat only while its saved job is unfinished', async t => {
+    const f = prepared(t);
+    clearRoot(f);
+    const chat = chatSender(f);
+    const directory = path.join(roleplayStoreDirectory(f.f.scope), 'media');
+    for (const name of fs.readdirSync(directory)) fs.unlinkSync(path.join(directory, name));
+    const intent = chat.orphan('crashed');
+    assert.doesNotThrow(chat.assertIdle);
+    const { job } = acceptJob(f.dirs, { owner: f.f.scope.owner, type: 'media.roleplay-workflow',
+        submissionKey: `media:${f.account.accountId}:crashed`, intent, target: intent.target, paused: true });
+    assert.throws(chat.assertIdle, { code: 'MEDIA_TARGET_BUSY' });
+    assert.throws(() => chat.send('other'), { code: 'MEDIA_TARGET_BUSY' });
+    assert.equal(chat.send('crashed').jobId, job.id);
 });
 
 test('a stopped reply keeps the chat while a write or child step is unfinished', async t => {

@@ -1,14 +1,14 @@
 import { assertMutableImagePath } from '../managed-image-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { acceptJob, getJob, hasJob } from '../jobs/store.js';
+import { acceptJob, getJob, hasJob, selectJobs } from '../jobs/store.js';
 import { assertRoleplaySourceLocked } from './roleplay-source.js';
 import { assertConversationAssistantSourceLocked } from './conversation-assistant-source.js';
 import { assertUntrackedRoleplayFiles, confirmRoleplayAccount, createRoleplayDirectory, readRoleplayFile,
     roleplayError, roleplayHash, roleplayStoreDirectory, withRoleplayAccount } from '../roleplay-store.js';
 import { fsyncDirectorySync, tryWriteFileSync } from '../util.js';
 import { reserveJobApprovalCapacityLocked } from './job-approvals.js';
-import { MEDIA_RECEIPT_LIMIT as RECEIPT_LIMIT, readMediaReceipt as readReceipt } from './media-receipts.js';
+import { MEDIA_RECEIPT_LIMIT as RECEIPT_LIMIT, mediaReceiptAbandoned, readMediaReceipt as readReceipt } from './media-receipts.js';
 import { uiText } from '../../public/scripts/ui-text.js';
 export { assertNativeMediaTargetIdle } from './media-receipts.js';
 
@@ -57,10 +57,11 @@ function reserveReceipt(base, account, filename, targetHash, releaseStoppedTarge
     createRoleplayDirectory(directory, roleplayStoreDirectory(base));
     let used = RECEIPT_LIMIT;
     for (const name of fs.readdirSync(directory)) {
-        if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
+        if (!/^[a-f0-9]{64}\.json$/.test(name) || name === path.basename(filename)) continue;
         let { file, value } = readReceipt(path.join(directory, name));
         if (!file) throw fail('A saved media record went missing while the request was being accepted.');
-        if (value.targetHash === targetHash && value.state !== 'closed') {
+        const abandoned = mediaReceiptAbandoned(base.directories, value);
+        if (value.targetHash === targetHash && value.state !== 'closed' && !abandoned) {
             // Work that can no longer run or write is closed so it stops claiming the target.
             const result = releaseStoppedTarget?.(value) ?? null;
             if (!result) throw fail(uiText('This media item already has work in progress.'), 'MEDIA_TARGET_BUSY');
@@ -74,8 +75,19 @@ function reserveReceipt(base, account, filename, targetHash, releaseStoppedTarge
         const settled = value.state === 'accepted'
             && (value.account.accountId !== account.accountId || value.account.dataEpoch !== account.dataEpoch
                 || !hasJob(base.directories, value.jobId));
-        used += value.state === 'closed' || settled ? file.bytes.length : RECEIPT_LIMIT;
+        used += value.state === 'closed' || settled || abandoned ? file.bytes.length : RECEIPT_LIMIT;
         if (used > STORE_LIMIT) throw fail(uiText('Media record storage is full. Earlier records were kept.'), 'MEDIA_STORE_FULL');
+    }
+}
+
+/** A refused request saved no job, so its record must not keep claiming the target. */
+function discardRefusedReceipt(base, filename, submissionKey) {
+    try {
+        if (selectJobs(base.directories, job => job.owner === base.owner && job.submissionKey === submissionKey).length) return;
+        fs.unlinkSync(filename);
+        fsyncDirectorySync(path.dirname(filename));
+    } catch (error) {
+        console.warn('[Media] Could not remove the record of a refused request:', error.message);
     }
 }
 
@@ -101,17 +113,29 @@ export function admitNativeMediaJob(base, account, { operationKey, source, kind,
         if (value && value.intentHash !== intentHash) throw fail('This media key already names different work.', 'MEDIA_INTENT_CONFLICT');
         if (value && value.state !== 'preparing') return { jobId: value.jobId, state: value.state, created: false, result: value.result ?? null };
         assertMediaSourceLocked(lease, source, kind);
+        if (value && roleplayHash(value.approvalReservation ?? null) !== roleplayHash(approvalReservation)) {
+            throw fail('The saved approval differs from the media request.', 'MEDIA_INTENT_CONFLICT');
+        }
+        // An abandoned record holds no claim, so a retry has to reserve again like a new request.
+        if (approvalReservation && (!value || mediaReceiptAbandoned(base.directories, value))) {
+            reserveJobApprovalCapacityLocked(lease, approvalReservation);
+        }
+        reserveReceipt(base, account, filename, targetHash, releaseStoppedTarget);
         if (!value) {
-            if (approvalReservation) reserveJobApprovalCapacityLocked(lease, approvalReservation);
-            reserveReceipt(base, account, filename, targetHash, releaseStoppedTarget);
             value = { version: 1, account: stamp(account), intentHash, targetHash, jobId: null, state: 'preparing', effects: {},
                 ...(approvalReservation ? { approvalReservation } : {}) };
             file = saveReceipt(filename, value, null);
-        } else if (roleplayHash(value.approvalReservation ?? null) !== roleplayHash(approvalReservation)) {
-            throw fail('The saved approval differs from the media request.', 'MEDIA_INTENT_CONFLICT');
         }
-        const { job, created } = acceptJob(base.directories, { owner: base.owner, type: `media.${kind}`,
-            submissionKey: `media:${account.accountId}:${operationKey}`, intent, target, paused: true });
+        const submissionKey = `media:${account.accountId}:${operationKey}`;
+        let accepted;
+        try {
+            accepted = acceptJob(base.directories, { owner: base.owner, type: `media.${kind}`,
+                submissionKey, intent, target, paused: true });
+        } catch (error) {
+            discardRefusedReceipt(base, filename, submissionKey);
+            throw error;
+        }
+        const { job, created } = accepted;
         value.jobId = job.id;
         value.state = 'accepted';
         saveReceipt(filename, value, file);
