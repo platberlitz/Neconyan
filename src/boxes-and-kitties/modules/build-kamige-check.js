@@ -14,6 +14,7 @@ import { kamigeProblems, missingProblems } from '../builder/kamige-reasons.js';
 import { compilePrompt } from '../prompts/compiler.js';
 import { rulesPromptTerms } from '../prompts/rules-core.js';
 import { dataBlock } from '../prompts/sanitise.js';
+import { requiredConversation } from '../rules/script.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { FINDING_MAX } from './build-review.js';
 import { cleanLine, firstObject } from './json-reply.js';
@@ -90,12 +91,15 @@ function sceneQuestions(build, settings, names) {
     const lineOf = line => (line.speaker ? `${names[line.speaker] ?? line.speaker}: ${line.text}` : line.text);
     const titleCount = new Map();
     for (const scene of scenes) titleCount.set(scene.title, (titleCount.get(scene.title) ?? 0) + 1);
-    const remembered = settings.remember ? {
-        opens: (build.parts.loops.value?.opens ?? []).map(open => ({ about: open.about, says: open.says })),
-        carriedByEndings: (build.parts.endings.value ?? []).flatMap(ending => ending.learned ?? []).map(id => {
-            const found = factsOf(build).find(fact => fact.id === id);
-            return found?.text ?? id;
-        }),
+    const remembered = settings.loops ? {
+        opens: Object.entries(build.parts.loops.value?.opens ?? {}).flatMap(([route, endingIds]) => (endingIds ?? []).map(endingId => ({
+            route,
+            afterEnding: build.parts.endings.value.find(ending => ending.id === endingId)?.title ?? endingId,
+        }))),
+        carriedByEndings: Object.entries(build.parts.loops.value?.learned ?? {}).map(([endingId, factIds]) => ({
+            ending: build.parts.endings.value.find(ending => ending.id === endingId)?.title ?? endingId,
+            facts: (factIds ?? []).map(id => factsOf(build).find(fact => fact.id === id)?.text ?? id),
+        })),
     } : null;
     const questions = scenes.filter(scene => written[scene.id]?.lines?.length).map(scene => {
         const { lines, closing = [], after = {} } = written[scene.id];
@@ -112,10 +116,25 @@ function sceneQuestions(build, settings, names) {
                 if (who && !presentSet.has(who)) hourPartners.set(`${decision.id}:${option.id}`, names[who] ?? who);
             }
         }
+        const recallLine = (line, part) => {
+            const source = requiredConversation({ chart: { scenes }, talks }, scene, line.recalls);
+            return {
+                part, recalls: line.recalls, text: lineOf(line),
+                ...(source ? {
+                    requiredConversation: {
+                        sceneId: source.scene.id,
+                        sceneTitle: source.scene.title,
+                        speaker: names[source.talk.npc] ?? source.talk.npc,
+                        ask: source.talk.label,
+                        answer: source.talk.gist,
+                    },
+                } : {}),
+            };
+        };
         const recallsLines = [
-            ...lines.filter(line => said(line.recalls)).map(line => ({ part: 'opening', recalls: line.recalls, text: lineOf(line) })),
-            ...Object.entries(after).flatMap(([key, list]) => (list ?? []).filter(line => said(line.recalls)).map(line => ({ part: key, recalls: line.recalls, text: lineOf(line) }))),
-            ...closing.filter(line => said(line.recalls)).map(line => ({ part: 'closing', recalls: line.recalls, text: lineOf(line) })),
+            ...lines.filter(line => said(line.recalls)).map(line => recallLine(line, 'opening')),
+            ...Object.entries(after).flatMap(([key, list]) => (list ?? []).filter(line => said(line.recalls)).map(line => recallLine(line, key))),
+            ...closing.filter(line => said(line.recalls)).map(line => recallLine(line, 'closing')),
         ];
         const parts = [
             {
@@ -159,7 +178,7 @@ function sceneQuestions(build, settings, names) {
                 '(1) Knowledge: a part contradicts factsGuaranteed/factsKnownBeforeScene or factsThatMaySurface, assumes a fact in its factsNotYetEarned as already known when it was only optional and not required by this branch, or reveals or assumes a fact from its own factsStillHidden (facts learned during this scene stay hidden in opening and in sibling branches).',
                 '(2) Cast presence: anyone in peopleAbsent appears physically, acts, speaks (including through narration or talkLines) or is addressed as if present in the room (merely mentioning an absent person in passing is fine, and a branch with hourPartnerAllowedInNarration may narrate that partner without giving them speaking lines).',
                 witness ? `(3) Witness: this is a testimony scene whose assigned witness is "${witness}"; the scene treats someone else as the witness being questioned or contradicts who is testifying.` : '',
-                recallsLines.length ? '(4) Recall: a line marked with recalls contradicts or invents something earlier tellings in rememberedFromEarlierTellings could not have left behind.' : '',
+                recallsLines.length ? `(4) Conversation recall: compare each line marked with recalls to its own requiredConversation ask and answer. A recall without requiredConversation is not guaranteed; do not invent an earlier conversation for it.${remembered ? ' rememberedFromEarlierTellings is separate loop memory and never replaces requiredConversation.' : ''}` : '',
             ].filter(Boolean).join(' '),
             show: {
                 sceneId: scene.id,

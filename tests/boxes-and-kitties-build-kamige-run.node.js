@@ -1818,6 +1818,51 @@ describe('Checking a kamige', () => {
         assert.equal(scriptFindings[0].at, hearingScene.id, 'scene findings carry the scene id, not just the title');
     });
 
+    it('checks a script recall against its required earlier conversation, not an optional line or earlier tellings', async t => {
+        const { server, id } = await written(t, { focus: 'both', script: 'ahead', loops: true });
+        const build = await readBuild(server, id);
+        const { scenes } = build.parts.scenes.value;
+        const talks = build.parts.talks.value;
+        let recalled = null;
+        for (const scene of scenes) {
+            const at = scenes.indexOf(scene);
+            for (const earlier of scenes.slice(0, at)) {
+                const required = (earlier.required ?? []).map(lineId => (talks[earlier.id] ?? []).find(line => line.id === lineId)).find(line => line && !line.when);
+                const optional = (talks[earlier.id] ?? []).find(line => line.id !== required?.id && (line.when || !(earlier.required ?? []).includes(line.id)));
+                if (required && optional && !earlier.when && ['common', scene.route].includes(earlier.route) && build.parts.script.value.scenes[scene.id]?.lines?.length) {
+                    recalled = { scene, earlier, required, optional };
+                    break;
+                }
+            }
+            if (recalled) break;
+        }
+        assert.ok(recalled, 'the authentic drafted build contains guaranteed and optional earlier talks');
+        const script = structuredClone(build.parts.script.value);
+        const lines = script.scenes[recalled.scene.id].lines;
+        lines[0].recalls = recalled.required.id;
+        const optionalLine = { ...lines[0], recalls: recalled.optional.id };
+        lines.splice(1, 0, optionalLine);
+        const saved = await call(server, 'PUT', `/builds/${id}`, { revision: build.revision, parts: { script: { value: script } } });
+        assert.equal(saved.status, 200, JSON.stringify(saved.data));
+
+        const { done, requests } = await check(server, id, () => no);
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+        const request = requests.find(item => item.messages.some(message => String(message.content).includes(`"sceneId":"${recalled.scene.id}"`)));
+        assert.ok(request, 'the saved build sends its recalled scene to the checker');
+        const raw = request.messages.map(message => message.content).join('\n');
+        const shown = [...raw.matchAll(/<data[^>]*key="q\d+"[^>]*>([\s\S]*?)<\/data>/g)]
+            .map(match => JSON.parse(match[1])).find(value => value.sceneId === recalled.scene.id);
+        assert.ok(shown, 'the checker question contains readable scene data');
+        assert.equal(shown.recallsLines.length, 2);
+        assert.equal(shown.recallsLines[0].requiredConversation.sceneId, recalled.earlier.id);
+        assert.equal(shown.recallsLines[0].requiredConversation.ask, recalled.required.label);
+        assert.equal(shown.recallsLines[0].requiredConversation.answer, recalled.required.gist);
+        assert.equal(shown.recallsLines[1].requiredConversation, undefined, 'an optional earlier branch is never supplied as guaranteed');
+        assert.ok(!JSON.stringify(shown.recallsLines).includes(recalled.optional.gist), 'the optional answer is not substituted for the required conversation');
+        assert.ok(shown.rememberedFromEarlierTellings, 'loop memories remain a separate source when loops are enabled');
+        assert.match(raw, /requiredConversation/, 'the checker is told to compare the actual required conversation');
+    });
+
     it('puts a yes on its part, with a change ready to ask for', async t => {
         const { server, id } = await written(t, { focus: 'mystery', bonds: false });
         const { done, build } = await check(server, id, () => ({ answer: 'yes', why: 'The lamp could have gone out twice.', suggestion: 'Say it never went out.' }));

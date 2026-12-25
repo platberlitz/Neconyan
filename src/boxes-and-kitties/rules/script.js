@@ -86,13 +86,16 @@ export function plainWords(lines) {
     return lines.map(line => line.text).join('\n\n');
 }
 
-/** Whether nobody can reach `scene` without hearing a talk line: an earlier scene of the same path waits for it. */
-function alwaysHeard({ chart, talks }, scene, lineId) {
+/** The earlier required conversation a script line recalls, or null when every path may not have heard it. */
+export function requiredConversation({ chart, talks }, scene, lineId) {
     const scenes = list(chart?.scenes);
     const from = scenes.findIndex(entry => list(talks?.[entry.id]).some(line => line.id === lineId));
-    const { id, when, route, required } = scenes[from] ?? {};
-    return from >= 0 && from < scenes.indexOf(scene) && !when && ['common', scene.route].includes(route)
-        && list(required).includes(lineId) && !talks[id].find(line => line.id === lineId).when;
+    const earlier = scenes[from];
+    const { id, when, route, required } = earlier ?? {};
+    const talk = list(talks?.[id]).find(line => line.id === lineId);
+    const guaranteed = from >= 0 && from < scenes.indexOf(scene) && !when && ['common', scene.route].includes(route)
+        && list(required).includes(lineId) && talk && !talk.when;
+    return guaranteed ? { scene: earlier, talk } : null;
 }
 
 /**
@@ -145,7 +148,7 @@ export function scriptProblems(sealed, conditionProblems) {
         if (script?.closing !== undefined) check(script.closing, `${where}.closing`, limits.followUps, present);
         for (const key of asked) check(after[key], `${where}.${key}`, limits.followUps, present);
         for (const { recalls } of [script?.lines, script?.closing, ...Object.values(after)].flatMap(list)) {
-            if (recalls !== undefined && !alwaysHeard(sealed.kamige, scene, recalls)) errors.push(`${where}.recalls:${recalls}:may-be-unheard`);
+            if (recalls !== undefined && !requiredConversation(sealed.kamige, scene, recalls)) errors.push(`${where}.recalls:${recalls}:may-be-unheard`);
         }
         for (const key of Object.keys(after)) if (!asked.includes(key)) errors.push(`${where}.${key}:unknown`);
     }
