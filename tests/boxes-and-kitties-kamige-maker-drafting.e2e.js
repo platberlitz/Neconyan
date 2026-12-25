@@ -5,44 +5,96 @@ import { createBuild } from '../src/boxes-and-kitties/builder/commands.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { LIVE_SETTINGS, openingScene } from './boxes-and-kitties-builder-e2e-fixture.js';
+import { LIVE_SETTINGS, PART_VALUES, openingScene } from './boxes-and-kitties-builder-e2e-fixture.js';
 import { ROOT, layoutProblems, openAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
 import { openKamige } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // A kamige written by a model in the Maker (milestone V11): its models, the questions, the progress,
-// Stop and Carry on across a closed page, a late change, a lock, versions, the sample scene and the
-// check. The model is scripted and answers from the blanks each prompt lists.
+// Stop and Carry on across a closed page, a late change, a lock, versions, the sample scene,
+// polishing suggestions, the check, human failure notices and launching Play.
 
 const BUILDER = `${ROOT} .bk-bld`;
 const PANEL = `${BUILDER} .bk-bld-panel`;
 const GALLERY = `${ROOT} .bk-scn-gallery`;
 const VIDEOS = process.env.NECONYAN_BK_SCREENS_DIR;
 const TOLD = buildFromKamige(JSON.parse(fs.readFileSync(new URL('../default/content/boxes-and-kitties/kamige/twelve-for-supper.json', import.meta.url), 'utf8'))).parts;
-const LEADS = ['The Shut Pantry', 'The Stopped Clock'].map(title => ({
-    title, goal: 'Find out why it was shut before supper.', holder: null, skill: 'Read the marks on the door with care.', costly: 'Force the lock and spoil what is inside.',
-}));
+const EXTRA = {
+    puzzles: ['The Shut Pantry', 'The Stopped Clock'].map(title => ({
+        title, goal: 'Find out why it was shut before supper.', holder: null, skill: 'Read the marks on the door with care.', costly: 'Force the lock and spoil what is inside.',
+    })),
+    opening: { direction: 'Start at the locked dining hall door as rain lashes the leaded panes and twelve places gleam by candlelight.', pinned: null },
+    keepsakes: [{ owner: 'player', name: 'Tarnished dining key', about: 'A heavy iron key left beneath your napkin.' }],
+    ally: { ...PART_VALUES.ally, name: 'Ada Vane', role: 'Housekeeper', about: 'Knows every latch, cellar door and back stair in the hall.' },
+    bible: [{ title: 'The Supper Pact', kind: 'rule', keys: ['supper', 'pact', 'twelve'], text: 'Twelve guests sit at nine; nobody leaves before the clock strikes midnight.' }],
+};
 const TAGS = ['honest', 'teasing', 'protective', 'blunt', 'playful', 'gentle', 'patient', 'bold'];
+const SCENE_TITLES = [
+    'The Locked Dining Hall',
+    'Footsteps on the Back Stair',
+    'The Stopped Mantel Clock',
+    'Lanterns in the Pantry',
+    'Candlelight by the Cellar Door',
+    'Twelve Places at Nine',
+    'The Missing Ledger Page',
+    'Rain Against the Gallery',
+    'A Quiet Word in the Parlour',
+    'The Bell Before Midnight',
+    'Ashes on the Hearthstone',
+    'The House Before Dawn',
+];
 
-/** Plain words for every blank a prompt lists. */
-function filled(prompt) {
+function sceneTitleFor(key, polished) {
+    const match = /c(\d+)s(\d+)/.exec(key);
+    const index = match ? ((Number(match[1]) - 1) * 4 + (Number(match[2]) - 1)) % SCENE_TITLES.length : 0;
+    const base = SCENE_TITLES[index];
+    return polished ? `${base}, After Nine` : base;
+}
+
+/** Realistic words for every blank a prompt lists. */
+function filled(prompt, polished = false) {
     const value = {};
-    for (const [, key, size, unit] of prompt.matchAll(/^- "([^"]+)" \(([^)]*?) (characters|lines[^)]*|of the list)\): /gm)) {
+    for (const [, key, size, unit, rest] of prompt.matchAll(/^- "([^"]+)" \(([^)]*?) (characters|lines[^)]*|of the list)\): (.*)$/gm)) {
         const [least, most] = size.match(/\d+/g).map(Number);
-        if (unit === 'of the list') value[key] = key.endsWith('dislikes') ? TAGS.slice(4, 7) : TAGS.slice(0, least);
-        else if (unit.startsWith('lines')) value[key] = [{ tag: 'narrate', text: 'The rain has not stopped.' }];
-        else value[key] = `Plain words for ${key}`.slice(0, most ?? least);
+        const cap = text => text.slice(0, most ?? least);
+        if (unit === 'of the list') {
+            const factIds = [...rest.matchAll(/\b(fact-[a-z0-9-]+):/gi)].map(match => match[1]);
+            value[key] = factIds.length ? factIds.slice(0, least) : key.endsWith('dislikes') ? TAGS.slice(4, 7) : TAGS.slice(0, least);
+        } else if (unit.startsWith('lines')) {
+            value[key] = [{
+                tag: 'narrate',
+                text: polished
+                    ? 'Rain beats against the leaded panes while the dining room candles gutter low.'
+                    : 'The rain beats against the leaded panes and the candles shiver in the draft.',
+            }];
+        } else if (key.endsWith('.title') || key === 'title') {
+            value[key] = cap(sceneTitleFor(key, polished));
+        } else if (key.endsWith('.goal')) {
+            value[key] = cap(polished ? 'Press the guests for who bolted the hall door.' : 'Find out who bolted the dining hall door before nine.');
+        } else if (key.includes('statement')) {
+            value[key] = cap(polished ? 'I stayed beside the hearth until the clock stopped.' : 'I never left the parlour after the nine o’clock bell.');
+        } else if (key.includes('answer') || key.includes('reply') || key.includes('press')) {
+            value[key] = cap(polished ? 'The cellar latch clicked twice while everyone was seated.' : 'I heard the cellar latch click twice before the soup cooled.');
+        } else if (key.includes('question') || key.includes('prompt')) {
+            value[key] = cap('Who held the cellar key when the nine o’clock bell rang?');
+        } else if (key.endsWith('.want') || key.endsWith('.fear') || key.endsWith('.tell')) {
+            value[key] = cap(polished ? 'Keeps one hand near the tablecloth whenever the lock is named.' : 'Watches the dining hall door whenever anyone mentions the cellar key.');
+        } else if (key.endsWith('.epilogue') || key.includes('ending')) {
+            value[key] = cap(polished ? 'Morning breaks over the wet gravel as the hall door unbolts at last.' : 'At first light the hall door swings open and the guests step into the cold rain.');
+        } else {
+            value[key] = cap(polished ? 'A careful word spoken low across the candlelit table.' : 'Candlelight trembles across the silver while the guests watch the door.');
+        }
     }
     return value;
 }
 
 function script() {
-    const mode = { hold: '', yes: false, pause: 0 };
+    const mode = { hold: '', yes: false, pause: 0, failRevise: false };
     const seen = [];
     let release = () => {};
     let arrived = () => {};
     const say = content => ({ id: 'mock', object: 'chat.completion', model: 'mewmory-writer', choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }] });
-    const answer = (prompt, writing, revising) => {
-        const part = writing ?? revising;
+    const answer = (prompt, writing, revising, polishing) => {
+        const part = writing ?? revising ?? polishing;
         if (/preparing a Boxes & Kitties kamige/.test(prompt)) {
             return { questions: [{ plain: 'What kind of love story should it be?', suggestions: ['Slow Burn', 'Second Chance'] }, { plain: 'How dark may a bad ending go?', suggestions: ['Sad, never cruel', 'As dark as it needs'] }], characterChecks: [] };
         }
@@ -51,11 +103,16 @@ function script() {
         }
         if (/You are checking words of a Boxes & Kitties kamige build/.test(prompt)) {
             const keys = [...new Set([...prompt.matchAll(/"(q\d+)": \{ "answer"/g)].map(match => match[1]))];
-            return { answers: Object.fromEntries(keys.map((key, n) => [key, mode.yes && n === 0 ? { answer: 'yes', why: 'Both can be true at once.', suggestion: 'Say outright that the door was never opened.' } : { answer: 'no', why: '', suggestion: '' }])) };
+            return {
+                answers: Object.fromEntries(keys.map((key, n) => [key, mode.yes && n === 0
+                    ? { answer: 'yes', why: 'The cellar door was bolted at nine, yet a guest walks in from the lane at ten.', suggestion: 'Say outright that the side door stayed unlatched until ten.' }
+                    : { answer: 'no', why: '', suggestion: '' }])),
+            };
         }
+        if (revising && mode.failRevise) return {};
         if (!part) return null;
-        const blanks = filled(prompt);
-        const told = part === 'puzzles' ? LEADS : TOLD[part]?.value ?? TOLD[part];
+        const blanks = filled(prompt, Boolean(revising || polishing));
+        const told = EXTRA[part] ?? TOLD[part]?.value ?? TOLD[part];
         const value = Object.keys(blanks).length ? blanks : part === 'premise' ? { ...told, length: 'short', ...(revising ? { title: 'Thirteen for Supper' } : {}) } : told;
         return { value, coverage: `Wrote the ${part}.`, questions: [], characterChecks: [] };
     };
@@ -71,18 +128,38 @@ function script() {
         async reply(body) {
             const prompt = (body.messages || []).map(message => String(message?.content || '')).join('\n');
             const writing = /You are writing one part of a Boxes & Kitties kamige build: (\w+)\./.exec(prompt)?.[1];
-            const revising = /You are revising one part of a Boxes & Kitties kamige build: (\w+)\./.exec(prompt)?.[1];
-            const id = writing ?? (revising ? `revise:${revising}` : '');
+            const revising = /You are revising one part of a Boxes & Kitties (?:kamige|campaign) build: (\w+)\./.exec(prompt)?.[1];
+            const polishing = /It is one part of a Boxes & Kitties kamige build: (\w+)\./.exec(prompt)?.[1];
+            const id = writing ?? (revising ? `revise:${revising}` : polishing ? `polish:${polishing}` : '');
             seen.push(id);
             if (id && id === mode.hold) {
                 const { open } = mode;
                 arrived();
                 await open;
             } else if (mode.pause) await new Promise(resolve => setTimeout(resolve, mode.pause));
-            const found = answer(prompt, writing, revising);
+            const found = answer(prompt, writing, revising, polishing);
             return say(found ? JSON.stringify(found) : openingScene(prompt));
         },
     };
+}
+
+/** Measures that a button stays on one line and meets the 44 px touch-target height. */
+async function expectSingleLineTouchable(locator, label) {
+    const metrics = await locator.evaluate(element => {
+        const rect = element.getBoundingClientRect();
+        const target = element.querySelector('span') || element;
+        const range = document.createRange();
+        range.selectNodeContents(target);
+        const lines = [...range.getClientRects()].filter(box => box.width > 1 && box.height > 1);
+        const rows = [];
+        for (const box of lines) {
+            if (!rows.some(top => Math.abs(top - box.top) < 4)) rows.push(box.top);
+        }
+        return { height: rect.height, lineRows: rows.length, whiteSpace: getComputedStyle(element).whiteSpace, width: rect.width, scrollWidth: element.scrollWidth };
+    });
+    expect(metrics.height, `${label} touch target height`).toBeGreaterThanOrEqual(43.5);
+    expect(metrics.lineRows, `${label} stays on one line (${JSON.stringify(metrics)})`).toBe(1);
+    expect(metrics.scrollWidth, `${label} does not clip horizontally (${JSON.stringify(metrics)})`).toBeLessThanOrEqual(Math.ceil(metrics.width) + 2);
 }
 
 for (const phone of [true, false]) {
@@ -93,14 +170,26 @@ for (const phone of [true, false]) {
         const model = script();
         app.provider.mode.reply = model.reply;
         const video = VIDEOS ? { recordVideo: { dir: path.join(VIDEOS, `video-${size}`), size: phone ? { width: 393, height: 852 } : { width: 1280, height: 900 } } } : {};
-        const { account, page: first } = await openAccount(app, { phone, activeConnection: true, configureSettings: LIVE_SETTINGS, contextOptions: video });
+        const configureSettings = saved => {
+            LIVE_SETTINGS(saved);
+            saved.extension_settings ??= {};
+            saved.extension_settings.connectionManager ??= { profiles: [] };
+            saved.extension_settings.connectionManager.profiles ??= [];
+            saved.extension_settings.connectionManager.profiles.push(
+                { id: 'scenes-model', name: 'Scenes planner', api: 'custom', mode: 'cc', model: 'planner-mock', 'api-url': app.provider.url },
+                { id: 'testimony-model', name: 'Cross-examiner', api: 'custom', mode: 'cc', model: 'hearing-mock', 'api-url': app.provider.url },
+                { id: 'routes-model', name: 'Bond writer', api: 'custom', mode: 'cc', model: 'bonds-mock', 'api-url': app.provider.url },
+                { id: 'script-model', name: 'Script drafter', api: 'custom', mode: 'cc', model: 'script-mock', 'api-url': app.provider.url },
+            );
+        };
+        const { account, page: first } = await openAccount(app, { phone, activeConnection: true, configureSettings, contextOptions: video });
         let page = first;
         const faults = [];
         const watch = () => page.on('pageerror', error => faults.push(error.message));
         watch();
         const { build } = (await createBuild(featureRoot(path.join(app.dataRoot, 'default-user')), {
             kind: 'kamige', title: 'Supper, drafted',
-            brief: { text: 'A supper for twelve in a house nobody leaves.', genres: ['gothic-horror'], mode: 'guided', kamige: { focus: 'both', script: 'ahead' } },
+            brief: { text: 'A supper for twelve in a house nobody leaves.', genres: ['gothic-horror'], mode: 'guided', kamige: { focus: 'both', script: 'ahead', polish: true } },
         })).body;
         const at = selector => page.locator(`${BUILDER} ${selector}`);
         const primary = () => at('.bk-bld-primary');
@@ -127,14 +216,37 @@ for (const phone of [true, false]) {
             await expect(page.locator(BUILDER)).toBeVisible({ timeout: 30000 });
         };
 
-        // Four more jobs can have a model of their own.
+        // Four more jobs can have a model of their own, visibly scrolled in the picker with distinct profiles.
         await open();
+        if (phone) {
+            const tabOverflow = await at('.bk-bld-tabs').evaluate(el => el.scrollWidth > el.clientWidth);
+            expect(tabOverflow, 'kamige tabs overflow horizontally on phone').toBe(true);
+        }
+        const checkHeight = await at('.bk-accept').first().evaluate(el => el.getBoundingClientRect().height);
+        expect(checkHeight, 'kamige brief checkbox meets 44px touch target').toBeGreaterThanOrEqual(43.5);
+
         await press(page, at('.bk-bld-writer .bk-bld-change'), phone);
         const sheet = page.locator('[data-bk-builder-sheet]');
         await press(page, sheet.locator('[data-bk-builder-mode="several"]'), phone);
-        for (const job of ['Scenes and choices', 'Testimony and puzzles', 'Routes and bonds', 'Full script']) await expect(sheet.locator('[data-bk-builder-job] .bk-field-label').getByText(job, { exact: true })).toBeVisible();
-        await see(sheet.locator('[data-bk-builder-job]').getByText('Scenes and choices', { exact: true }), 'models');
+        const roles = [
+            ['scenes', 'Scenes and choices', 'profile:scenes-model'],
+            ['testimony', 'Testimony and puzzles', 'profile:testimony-model'],
+            ['routes', 'Routes and bonds', 'profile:routes-model'],
+            ['script', 'Full script', 'profile:script-model'],
+        ];
+        for (const [key, label, value] of roles) {
+            await expect(sheet.locator('[data-bk-builder-job] .bk-field-label').getByText(label, { exact: true })).toBeVisible();
+            await sheet.locator(`select[data-bk-builder-model="${key}"]`).selectOption(value);
+            await expect(sheet.locator('.bk-models-popup-status')).toContainText('Saved to your account.', { timeout: 15000 });
+        }
+        const pickerCheckHeight = await sheet.locator('.bk-check').first().evaluate(el => el.getBoundingClientRect().height);
+        expect(pickerCheckHeight, 'model sheet checkbox meets 44px touch target').toBeGreaterThanOrEqual(43.5);
+        await sheet.evaluate(el => { el.scrollTop = el.scrollHeight; });
+        const sheetScrollable = await sheet.evaluate(el => el.scrollHeight > el.clientHeight);
+        expect(sheetScrollable, 'model sheet visibly scrolls when Several models is open').toBe(true);
+        await show('models');
         await press(page, sheet.locator('[data-bk-builder-mode="one"]'), phone);
+        await expect(sheet.locator('.bk-models-popup-status')).toContainText('Saved to your account.', { timeout: 15000 });
         await press(page, page.locator('dialog.popup:has([data-bk-builder-sheet]) .popup-button-ok'), phone);
         await expect(sheet).toHaveCount(0);
 
@@ -145,10 +257,10 @@ for (const phone of [true, false]) {
         await expect(at('.bk-bld-question')).toHaveCount(2, { timeout: 30000 });
         await show('questions');
 
-        // The job is found again after the page was closed, and Stop keeps what was written.
+        // The job is found again after the page was closed, Stop keeps what was written, and Carry on finishes a saved, playable draft.
         await expect(primary()).toHaveText('Write the kamige');
         const scenes = model.hold('scenes');
-        model.mode.pause = 250;
+        model.mode.pause = 200;
         const began = Date.now();
         await press(page, primary(), phone);
         await scenes.reached();
@@ -167,12 +279,30 @@ for (const phone of [true, false]) {
         await expect(at('.bk-bld-bar-note').first()).toHaveText('Stopped. Everything already written stays.');
         await show('stopped');
         scenes.release();
+        const scriptGate = model.hold('script');
         const before = model.seen.filter(id => id === 'cast').length;
         await press(page, primary(), phone);
+        await scriptGate.reached();
+        await expect(at('.bk-bld-progress')).toHaveText(/^Carrying on with .+: \d+ of \d+ remaining steps done$/, { timeout: 30000 });
+        await show('carrying-on');
+        scriptGate.release();
         await expect(primary()).toHaveText('Play', { timeout: 120000 });
+        await expect(at('.bk-bld-save')).toHaveText('Saved', { timeout: 15000 });
+        const barNotes = await at('.bk-bld-bar-note').allTextContents();
+        expect(barNotes.join(' ')).not.toMatch(/not written|value:missing/i);
+        const fetched = await (await page.request.get(`/api/boxes-and-kitties/builds/${build.id}`)).json();
+        expect(fetched.toWrite, 'no kamige parts left unwritten after Carry on').toEqual([]);
         expect(model.seen.filter(id => id === 'cast').length).toBe(before);
+        await show('ready');
         console.log(`FILM ${size} finished ${Date.now() - opened}`);
         model.mode.pause = 0;
+
+        // Polishing pass leaves a suggestion on written parts with single-line Use suggestion.
+        await tab('scenes');
+        const polishSuggest = card('layout').locator('.bk-bld-suggest');
+        await expect(polishSuggest).toBeVisible({ timeout: 15000 });
+        await expectSingleLineTouchable(polishSuggest.locator('.bk-bld-use'), `polish Use suggestion (${size})`);
+        await see(polishSuggest.locator('.bk-bld-use'), 'polish');
 
         // A locked part takes no change.
         await tab('premise');
@@ -196,6 +326,7 @@ for (const phone of [true, false]) {
         late.release();
         await expect(card('premise').locator('.bk-bld-suggest')).toContainText('Thirteen for Supper', { timeout: 30000 });
         await expect(page.locator(`${PANEL} [data-bk-bld-field="premise.title"]`)).toHaveValue('My own supper');
+        await expectSingleLineTouchable(card('premise').locator('.bk-bld-suggest .bk-bld-use'), `stale Use suggestion (${size})`);
         await see(card('premise').locator('.bk-bld-suggest'), 'stale');
 
         await press(page, at('.bk-bld-version'), phone);
@@ -204,13 +335,24 @@ for (const phone of [true, false]) {
         await expect(at('.bk-bld-version-row').first()).toBeVisible({ timeout: 15000 });
         await see(at('.bk-bld-version-row').first(), 'versions');
 
+        // Sample scene completes error-free, then pins cleanly on Opening.
         await tab('opening');
+        await expect(card('opening').locator('.bk-bld-card-error')).toHaveCount(0);
         await press(page, page.locator(PANEL).getByRole('button', { name: 'Write a sample scene' }), phone);
         const sample = page.locator(`${PANEL} .bk-bld-suggest`);
         await expect(sample).toContainText('Dusk settles', { timeout: 30000 });
+        await expect(card('opening').locator('.bk-bld-card-error')).toHaveCount(0);
+        await expectSingleLineTouchable(sample.locator('.bk-bld-use'), `sample Use suggestion (${size})`);
         await see(sample, 'sample');
+        await press(page, sample.locator('.bk-bld-use'), phone);
+        await expect(sample).toHaveCount(0, { timeout: 15000 });
+        const openDetails = card('opening').locator('.bk-bld-open');
+        if (await openDetails.getAttribute('aria-expanded') !== 'true') await press(page, openDetails, phone);
+        await expect(page.locator(`${PANEL} [data-bk-bld-field="opening.pinned.text"]`)).toHaveValue(/Dusk settles/, { timeout: 15000 });
+        await expect(at('.bk-bld-save')).toHaveText('Saved', { timeout: 15000 });
+        await see(page.locator(`${PANEL} [data-bk-bld-field="opening.pinned.text"]`), 'pinned-sample');
 
-        // The check finds something, then nothing.
+        // The check finds realistic continuity words, then nothing.
         const check = async yes => {
             model.mode.yes = yes;
             await tab('brief');
@@ -220,7 +362,8 @@ for (const phone of [true, false]) {
             await expect(at('.bk-bld-findings')).toBeVisible({ timeout: 30000 });
         };
         await check(true);
-        await expect(at('.bk-bld-finding').first()).toContainText('Both can be true at once.');
+        await expect(at('.bk-bld-finding').first()).toContainText('The cellar door was bolted at nine');
+        await expect(at('.bk-bld-findings')).not.toContainText('Plain words for');
         await see(at('.bk-bld-findings'), 'findings');
         await press(page, at('.bk-bld-findings-close'), phone);
         await check(false);
@@ -228,6 +371,24 @@ for (const phone of [true, false]) {
         await expect(at('.bk-bld-findings')).toHaveAttribute('aria-label', 'What the check found');
         await expect(at('.bk-bld-bar-note').first()).toHaveText('The check found nothing that needs a change.');
         await see(at('.bk-bld-findings'), 'clean');
+
+        // A failed revision names the part in plain words and never prints raw validation codes.
+        await tab('premise');
+        model.mode.failRevise = true;
+        await press(page, card('premise').locator('.bk-bld-change-open'), phone);
+        await card('premise').locator('.bk-bld-revise textarea').fill('Rewrite the whole premise.');
+        await card('premise').locator('.bk-bld-revise textarea').blur();
+        await press(page, card('premise').locator('.bk-bld-ask-change'), phone);
+        await expect(at('.bk-bld-job-alert')).toContainText('The suggestion for the premise was not written: the reply did not follow the table rules.', { timeout: 30000 });
+        const failedNotice = await at('.bk-bld-job-alert').textContent();
+        expect(failedNotice).not.toMatch(/value:missing|the reply could not be used/i);
+        await show('failed-human');
+        model.mode.failRevise = false;
+
+        // Play actually launches the drafted kamige cleanly.
+        await press(page, primary(), phone);
+        await expect(page.locator(BUILDER)).toHaveCount(0, { timeout: 30000 });
+        await expect(page.getByRole('heading', { name: 'New kamige' })).toBeVisible({ timeout: 30000 });
         expect(faults).toEqual([]);
     });
 }
