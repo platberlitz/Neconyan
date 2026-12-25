@@ -420,9 +420,12 @@ export function runRegexScript(regexScript, rawString, { characterOverride } = {
     // Run replacement. Currently does not support the Overlay strategy
     newString = replaceWithRegex(rawString, findRegex, function (match) {
         const args = [...arguments];
-        const replaceString = preserveRelationshipQuotePair(regexScript.replaceString, match, args[17]).replace(/{{match}}/gi, '$0');
-        const replaceWithGroups = replaceString.replaceAll(/\$(\d+)|\$<([^>]+)>/g, (_, num, groupName) => {
-            if (num) {
+        const replaceString = preserveRelationshipQuotePair(regexScript.replaceString, match, args[17]);
+        const replaceWithGroups = replaceString.replaceAll(/{{match}}|\$(\d+)|\$<([^>]+)>/gi, (_, num, groupName) => {
+            if (num === undefined && groupName === undefined) {
+                // `match` holds the previous capture by now, so read the whole match from args.
+                match = args[0];
+            } else if (num) {
                 // Handle numbered capture groups ($1, $2, etc.)
                 match = args[Number(num)];
             } else if (groupName) {

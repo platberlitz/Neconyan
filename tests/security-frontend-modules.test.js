@@ -377,6 +377,20 @@ describe('Catelier regex preview and agent rules', () => {
         expect(JSON.stringify(result)).toContain('x[a|b|b||ab|]y[a|b|b||ab|]');
     });
 
+    test.each([
+        ['/c(a)t/', '{{match}}1', 'abc cat1'],
+        ['/cat/', '{{match}}1', 'abc cat1'],
+        ['/c(a)t/', '{{MATCH}}9', 'abc cat9'],
+        ['/c(a)t/', '[$1]{{match}}2', 'abc [a]cat2'],
+        ['/c(a)t/', '{{match}}', 'abc cat'],
+        ['/c(a)t/', '$0', 'abc cat'],
+        ['/c(a)t/', '$01', 'abc a'],
+        ['/c(a)t/', '$1', 'abc a'],
+        ['/c(?<v>a)t/', '$<v>', 'abc a'],
+    ])('preview of %s with %s', (pattern, replacement, expected) => {
+        expect(previewCreatorRegexInWorker({ pattern, replacement, sample: 'abc cat' }).output).toBe(expected);
+    });
+
     test('preview stops amplification before allocating the whole output', () => {
         const { result, elapsed } = timed(() => {
             try {

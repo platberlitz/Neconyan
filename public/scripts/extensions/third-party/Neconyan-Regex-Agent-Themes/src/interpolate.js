@@ -5,7 +5,7 @@
  * real engine for every spec and theme.
  *
  * The behaviours that matter and are easy to get wrong:
- *  - `{{match}}` is rewritten to `$0` before interpolation.
+ *  - `{{match}}` means group 0, like `$0`, even when a digit follows it.
  *  - An unmatched or empty group becomes '', never 'undefined'.
  *  - `$<name>` named groups are supported.
  */
@@ -42,13 +42,13 @@ export function applyOne(text, findRegex, replaceString, substituteParams = valu
 
     const render = (args, getCapture = (_, value) => value) => {
         const groups = args;
-        const replacementTemplate = String(replaceString).replace(/{{match}}/gi, '$0');
+        const replacementTemplate = String(replaceString);
         const template = displayProjection?.markReplacement(replacementTemplate) ?? replacementTemplate;
-        const interpolated = template.replaceAll(/\$(\d+)|\$<([^>]+)>/g, (_, index, name) => {
-            const value = index
-                ? groups[Number(index)]
+        const interpolated = template.replaceAll(/{{match}}|\$(\d+)|\$<([^>]+)>/gi, (_, index, name) => {
+            const value = name === undefined
+                ? groups[Number(index ?? 0)]
                 : (groups.at(-1) && typeof groups.at(-1) === 'object' ? groups.at(-1)[name] : undefined);
-            return value ? getCapture(index ? Number(index) : name, String(value)) : '';
+            return value ? getCapture(name ?? Number(index ?? 0), String(value)) : '';
         });
         return substituteParams(interpolated);
     };

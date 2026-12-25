@@ -1,6 +1,7 @@
 import { describe, expect, jest, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { regexFromString, replaceWithRegex } from '../public/scripts/regex-utils.js';
+import { preserveRelationshipQuotePair } from '../public/scripts/relationship-tracker-quotes.js';
 import { SAMPLES } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/samples.js';
 
 await jest.unstable_mockModule('../public/scripts/slash-commands/SlashCommandRuntimeUtils.js', () => ({
@@ -181,5 +182,46 @@ describe('replaceWithRegex matches native String.prototype.replace for leading p
         expect(fast).toContain('data-pc-card="1"');
         expect(fast).toContain('<strong>brass token</strong>');
         expect(fast).toContain('<em>limping courier</em>');
+    });
+});
+
+/* engine.js imports the whole page, so only the two functions under test are lifted out of its source. */
+function loadRunRegexScript() {
+    const source = readFileSync(new URL('../public/scripts/extensions/regex/engine.js', import.meta.url), 'utf8');
+    const lift = name => source.match(new RegExp(`^(?:export )?(function ${name}\\([\\s\\S]*?^\\})$`, 'm'))[1];
+    const stubs = {
+        substituteParams: value => value,
+        substituteParamsExtended: value => value,
+        substitute_find_regex: { NONE: 0, RAW: 1, ESCAPED: 2 },
+        sanitizeRegexMacro: value => value,
+        RegexProvider: { instance: { get: regexFromString } },
+        replaceWithRegex,
+        preserveRelationshipQuotePair,
+    };
+    return new Function(...Object.keys(stubs), `${lift('filterString')}\n${lift('runRegexScript')}\nreturn runRegexScript;`)(...Object.values(stubs));
+}
+
+describe('{{match}} keeps the matched text when a digit follows it', () => {
+    const runRegexScript = loadRunRegexScript();
+    const cases = [
+        ['/c(a)t/', '{{match}}1', 'abc cat1'],
+        ['/cat/', '{{match}}1', 'abc cat1'],
+        ['/c(a)t/', '{{MATCH}}9', 'abc cat9'],
+        ['/c(a)t/', '[$1]{{match}}2', 'abc [a]cat2'],
+        ['/c(a)t/', '{{match}}', 'abc cat'],
+        ['/c(a)t/', '$0', 'abc cat'],
+        ['/c(a)t/', '$01', 'abc a'],
+        ['/c(a)t/', '$1', 'abc a'],
+        ['/c(?<v>a)t/', '$<v>', 'abc a'],
+        ['/c(a)t/', '{{match}}1', 'abc at1', ['c']],
+    ];
+
+    test.each(cases)('agent rules: %s with %s', (findRegex, replaceString, expected, trimStrings = []) => {
+        expect(applyRegexScript(script({ findRegex, replaceString, trimStrings }), 'abc cat')).toBe(expected);
+    });
+
+    test.each(cases)('page rules: %s with %s', (findRegex, replaceString, expected, trimStrings = []) => {
+        const rule = { findRegex, replaceString, trimStrings, substituteRegex: 0 };
+        expect(runRegexScript(rule, 'abc cat')).toBe(expected);
     });
 });
