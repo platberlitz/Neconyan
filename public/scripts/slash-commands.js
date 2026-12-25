@@ -4352,6 +4352,11 @@ async function runCallback(args, name) {
         throw new Error(t`No name provided for /run command`);
     }
 
+    // A block with anything beside it arrives as a list of its parts.
+    if (Array.isArray(name)) {
+        throw new Error(t`/run takes one closure or one name. Remove what is written before or after the closure.`);
+    }
+
     if (name instanceof SlashCommandClosure) {
         name.breakController = new SlashCommandBreakController();
         return (await name.execute())?.pipe;

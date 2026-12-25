@@ -3208,6 +3208,7 @@
   "OK": "OK",
   "Invalid role provided. Expected one of: system, assistant, user. Got: ${0}": "Invalid role provided. Expected one of: system, assistant, user. Got: ${0}",
   "No name provided for /run command": "No name provided for /run command",
+  "/run takes one closure or one name. Remove what is written before or after the closure.": "/run takes one closure or one name. Remove what is written before or after the closure.",
   "\"${0}\" is not callable.": "\"${0}\" is not callable.",
   "Quick Reply extension is not loaded": "Quick Reply extension is not loaded",
   "Error running Quick Reply \"${0}\": ${1}": "Error running Quick Reply \"${0}\": ${1}",
