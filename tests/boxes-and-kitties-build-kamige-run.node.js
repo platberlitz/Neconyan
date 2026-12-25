@@ -379,6 +379,22 @@ describe('A kamige run that is disturbed', () => {
         const afterUpstream = await readBuild(server, id);
         const staleWaiting = afterUpstream.proposals.find(entry => entry.id === waiting[0].id);
         assert.equal(staleWaiting.stale, true, 'waiting script suggestion turns stale when upstream pinned sample changes');
+
+        const refused = await call(server, 'POST', `/builds/${id}/proposals/${staleWaiting.id}/accept`, { revision: afterUpstream.revision });
+        assert.equal(refused.status, 409, JSON.stringify(refused.data));
+        assert.equal(refused.data.error, 'suggestion_stale');
+        const afterRefusal = await readBuild(server, id);
+        assert.equal(afterRefusal.revision, afterUpstream.revision, 'refusing a dependency-stale suggestion preserves the revision');
+        assert.deepEqual(afterRefusal.parts.script.value, afterUpstream.parts.script.value, 'refusal preserves the current script words');
+        assert.equal(afterRefusal.proposals.find(entry => entry.id === staleWaiting.id)?.stale, true, 'the suggestion still waits for confirmation');
+
+        const accepted = await call(server, 'POST', `/builds/${id}/proposals/${staleWaiting.id}/accept`, {
+            revision: afterRefusal.revision,
+            confirmStale: true,
+        });
+        assert.equal(accepted.status, 200, JSON.stringify(accepted.data));
+        const afterConfirmation = await readBuild(server, id);
+        assert.ok(afterConfirmation.parts.script.value.scenes[firstScene.id].lines[0].text.endsWith('(sharper)'), 'explicit confirmation applies the reviewed suggestion');
     });
 
     it('accepting a late script suggestion keeps hearts, early endings, prior late scenes and newer manual edits', async t => {

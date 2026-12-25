@@ -1124,8 +1124,12 @@ export function acceptProposal(build, proposalId, { at = null, confirmStale = fa
     if (!proposal) throw new StoreError(404, 'unknown_proposal', 'That suggestion is no longer waiting.');
     if (build.parts[proposal.part].locked) throw lockedError();
     const current = valueHash(build.parts[proposal.part].value);
-    if (proposal.before !== null && proposal.before !== current && !confirmStale) {
-        throw new StoreError(409, 'suggestion_stale', 'You changed this part while it was being written. Check the suggestion, then use it again.');
+    const changed = proposal.before !== null && proposal.before !== current;
+    if ((proposal.stale === true || changed) && !confirmStale) {
+        const message = changed
+            ? 'You changed this part while it was being written. Check the suggestion, then use it again.'
+            : 'Something this suggestion was written from has changed. Check the suggestion, then use it again.';
+        throw new StoreError(409, 'suggestion_stale', message);
     }
     const value = mergeProposalAfter(proposal.part, build.parts[proposal.part].value, proposal.after, proposal.only);
     const next = setPart(build, proposal.part, value, { by: proposal.by ?? { kind: 'model', label: '' }, at, basis, status: 'drafted' });
