@@ -14,6 +14,22 @@ export function enumDisplayText(entry) {
     return entry.displayRole === 'hint' ? translate(entry.value) : entry.value;
 }
 
+/** A command's return value or description in the page's language, or as written when it has no translation. */
+export const commandText = value => typeof value === 'string' ? translate(value) : value;
+
+/** Translate the sentences in a command's help. Examples and marked names stay as they are. */
+export function localizeCommandHelp(root) {
+    for (const node of root.childNodes ?? []) {
+        if (node.nodeType === 3) {
+            const text = node.data.trim();
+            const translated = text ? translate(text) : text;
+            if (translated !== text) node.data = node.data.replace(text, () => translated);
+        } else if (node.nodeType === 1 && !node.matches('pre, code, [data-i18n-ignore]')) {
+            localizeCommandHelp(node);
+        }
+    }
+}
+
 /** Render the values or types alongside an argument, retaining the spans used for separators. */
 export function renderArgumentValues(arg, argumentTitle) {
     const values = document.createElement('span');

@@ -4,7 +4,7 @@ import { SlashCommandArgument, SlashCommandNamedArgument } from './SlashCommandA
 import { SlashCommandClosure } from './SlashCommandClosure.js';
 import { SlashCommandDebugController } from './SlashCommandDebugController.js';
 import { SlashCommandScope } from './SlashCommandScope.js';
-import { helpLocaleReady, renderArgumentValues, t } from './SlashCommandHelp.js';
+import { commandText, helpLocaleReady, localizeCommandHelp, renderArgumentValues, t } from './SlashCommandHelp.js';
 
 /**
  * @typedef {NamedArgumentsCapture & {
@@ -128,7 +128,7 @@ export class SlashCommand {
                         const returns = document.createElement('span'); {
                             returns.classList.add('returns');
                             if (this.returns == null || this.returns === 'void') returns.setAttribute('data-i18n-ignore', '');
-                            returns.textContent = this.returns ?? t`void`;
+                            returns.textContent = this.returns === 'void' ? this.returns : commandText(this.returns) ?? t`void`;
                             body.append(returns);
                         }
                         specs.append(body);
@@ -145,6 +145,7 @@ export class SlashCommand {
                     const content = document.createElement('span'); {
                         content.classList.add('helpContent');
                         content.innerHTML = this.helpString;
+                        localizeCommandHelp(content);
                         const text = content.textContent;
                         content.innerHTML = '';
                         content.textContent = text;
@@ -274,6 +275,7 @@ export class SlashCommand {
                                 const desc = document.createElement('div'); {
                                     desc.classList.add('argument-description');
                                     desc.innerHTML = arg.description;
+                                    localizeCommandHelp(desc);
                                     listItem.append(desc);
                                 }
                                 args.append(listItem);
@@ -308,6 +310,7 @@ export class SlashCommand {
                                 const desc = document.createElement('div'); {
                                     desc.classList.add('argument-description');
                                     desc.innerHTML = arg.description;
+                                    localizeCommandHelp(desc);
                                     listItem.append(desc);
                                 }
                                 args.append(listItem);
@@ -319,7 +322,7 @@ export class SlashCommand {
                         returns.classList.add('returns');
                         returns.title = [null, undefined, 'void'].includes(returnType) ? t`Command does not return anything` : t`Return value`;
                         if (returnType == null || returnType === 'void') returns.setAttribute('data-i18n-ignore', '');
-                        returns.textContent = returnType ?? t`void`;
+                        returns.textContent = returnType === 'void' ? returnType : commandText(returnType) ?? t`void`;
                         body.append(returns);
                     }
                     specs.append(body);
@@ -329,6 +332,7 @@ export class SlashCommand {
             const help = document.createElement('span'); {
                 help.classList.add('help');
                 help.innerHTML = helpString;
+                localizeCommandHelp(help);
                 for (const code of help.querySelectorAll('pre > code')) {
                     code.classList.add('language-stscript');
                     hljs.highlightElement(/**@type {HTMLElement}*/(code));

@@ -1797,7 +1797,7 @@ async function updateExtension(extensionName, quiet, timeout = null) {
 
         if (data.isUpToDate) {
             if (!quiet) {
-                toastr.success('Extension is already up to date');
+                toastr.success(t`Extension is already up to date`);
             }
         } else {
             const fullExtensionName = extensionName.startsWith('third-party') ? extensionName : `third-party${extensionName}`;

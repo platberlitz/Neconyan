@@ -8,21 +8,22 @@ import { captureLabConnection, readLabSettings } from '../labs/sources.js';
 import { REASONING_CONTROL_VALUES } from '../../public/scripts/chat-reasoning-capabilities.js';
 import { registerOperation } from './jobs.js';
 import { operationError, withOperation } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const TEXT_LIMIT = 256 * 1024;
 // The active backends whose request builders read a request-local temperature.
 const TEMPERATURE_BACKENDS = new Set(['chat', 'text']);
 
-function boundedText(value, name) {
+function boundedText(value, tooLong) {
     const text = typeof value === 'string' ? value : '';
-    if (Buffer.byteLength(text) > TEXT_LIMIT) throw operationError(`The ${name} is too long.`, 413);
+    if (Buffer.byteLength(text) > TEXT_LIMIT) throw operationError(tooLong, 413);
     return text;
 }
 
 /** Freeze a raw prompt with the saved or acknowledged connection before any provider call. */
 export async function captureRawGeneration(base, account, input = {}) {
-    const prompt = boundedText(input.prompt, 'prompt');
-    const systemPrompt = boundedText(input.systemPrompt, 'system prompt');
+    const prompt = boundedText(input.prompt, uiText('The prompt is too long.'));
+    const systemPrompt = boundedText(input.systemPrompt, uiText('The system prompt is too long.'));
     if (!prompt.trim() && !systemPrompt.trim()) throw operationError('Write a prompt first.', 400);
     const maxTokens = input.maxTokens === undefined || input.maxTokens === null ? 300 : Number(input.maxTokens);
     if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 32768) {
@@ -48,7 +49,7 @@ export async function captureRawGeneration(base, account, input = {}) {
         // active connection reads it as a request-local option. Neither is saved.
         if (binding.kind === 'profile') binding = withBindingTemperature(binding, temperature);
         else if (TEMPERATURE_BACKENDS.has(binding.backend)) activeTemperature = temperature;
-        else throw operationError('This connection cannot take a separate temperature.', 409);
+        else throw operationError(uiText('This connection cannot take a separate temperature.'), 409);
     }
     return { account, binding, macros, maxTokens, messages, ...(reasoningEffort ? { reasoningEffort } : {}), ...(preserveReasoningBudget ? { preserveReasoningBudget } : {}),
         ...(activeTemperature !== null ? { temperature: activeTemperature } : {}) };

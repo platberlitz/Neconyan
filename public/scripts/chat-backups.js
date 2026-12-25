@@ -1,4 +1,6 @@
 import { t } from './i18n.js';
+import { shownError } from './shown-error.js';
+import { uiText } from './ui-text.js';
 import { callGenericPopup, Popup, POPUP_TYPE } from './popup.js';
 import { clamp, escapeHtml, getFileExtension, sortMoments, timestampToMoment } from './utils.js';
 import { captureChatImportTarget, displayPastChats, getRequestHeaders, importCharacterChat, isCurrentChatImportTarget, refreshCsrfToken } from '/script.js';
@@ -19,7 +21,7 @@ const BACKUPS_LIST_ID = 'chat_backups_list';
  */
 function fetchBackupApi(resource, init = {}, stamp = roleplayAccountStamp()) {
     return fetchWithCsrfRetry(resource, () => {
-        if (roleplayAccountStamp() !== stamp) throw new Error('The account changed before downloading the backup.');
+        if (roleplayAccountStamp() !== stamp) throw new Error(uiText('The account changed before downloading the backup.'));
         return { ...init, headers: { ...getRequestHeaders(), 'X-Neconyan-Account': stamp.owner } };
     }, { refreshCsrfToken });
 }
@@ -168,7 +170,7 @@ class BackupsBrowser {
         const characterName = context.name2;
         let target;
         try { target = await captureChatImportTarget(); } catch (error) {
-            toastr.error(String(error?.message || error));
+            toastr.error(shownError(error));
             return;
         }
         let response;
@@ -212,7 +214,7 @@ class BackupsBrowser {
         const importFn = target.groupId ? importGroupChat : importCharacterChat;
         let result;
         try { result = await importFn(formData, { refresh: false, target }); } catch (error) {
-            toastr.error(String(error?.message || error));
+            toastr.error(shownError(error));
             return;
         }
         if (!isCurrentChatImportTarget(target)) return;
@@ -248,7 +250,7 @@ class BackupsBrowser {
             if (error?.name === 'AbortError') {
                 return false;
             }
-            toastr.error(String(error?.message || t`Could not delete the backup. Try again in a moment.`));
+            toastr.error(error?.message ? shownError(error) : t`Could not delete the backup. Try again in a moment.`);
             console.error('Failed to delete chat backup:', error);
             return false;
         }
@@ -391,8 +393,8 @@ class BackupsBrowser {
             toastr.success(`${deleted} ${t`old backup(s) deleted.`}`);
         } catch (error) {
             // The server keeps the accepted cleanup; closing or reopening the page does not repeat it.
-            toastr.error(String(error?.message || error));
-            this.setCleanupStatus(String(error?.message || error));
+            toastr.error(shownError(error));
+            this.setCleanupStatus(shownError(error));
             await this.reloadBackupsList();
             return;
         }

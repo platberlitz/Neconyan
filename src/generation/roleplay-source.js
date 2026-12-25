@@ -14,8 +14,8 @@ import { roleplayChatFollowHash } from './roleplay-chat-follow.js';
 import { inspectRoleplayFileStat, readRoleplayFile, roleplayAvatarOwner, validRoleplayAvatar, roleplayError, roleplayHash, roleplayLease, roleplayPathKey, saveRoleplayAccount, withRoleplayAccountLock } from '../roleplay-store.js';
 
 export { roleplayPathKey } from '../roleplay-store.js';
-import { uiText } from '../../public/scripts/ui-text.js';
 import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const ROLEPLAY_METADATA_KEY = 'neconyan_roleplay';
 
@@ -248,18 +248,18 @@ export function assertRoleplayGroupData(data, id, { storage = false } = {}) {
 /** Parses saved character or group bytes and returns the content hash protected resources record. */
 export function roleplayEntityContent(kind, id, bytes, { storage = false } = {}) {
     const filename = kind === 'character' ? `characters/${id}` : `groups/${id}.json`;
-    const damaged = (reason, cause) => Object.assign(roleplayError('ROLEPLAY_SOURCE_DAMAGED', `Cannot read '${filename}': ${reason}`), { cause, reason });
+    const damaged = (reason, cause) => Object.assign(roleplayError('ROLEPLAY_SOURCE_DAMAGED', formatLocaleSlots(uiText('Cannot read \'${0}\': ${1}'), filename, reason)), { cause, reason });
     let text;
     try {
         text = kind === 'character' ? readCharacterCard(bytes) : new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     } catch (cause) {
         let reason = 'The group file is not valid UTF-8 text.';
         if (kind === 'character') {
-            reason = 'The PNG image could not be read.';
-            if (cause.message === 'No PNG metadata.') reason = 'The PNG image has no embedded character data. An ordinary portrait cannot be used as a character card.';
-            else if (/Truncated PNG|ended prematurely/.test(cause.message)) reason = 'The PNG image is incomplete or cut off.';
-            else if (/Invalid .png file header|IHDR header missing/.test(cause.message)) reason = 'The file is not a valid PNG image.';
-            else if (/CRC values/.test(cause.message)) reason = 'The PNG image failed its corruption check.';
+            reason = uiText('The PNG image could not be read.');
+            if (cause.message === 'No PNG metadata.') reason = uiText('The PNG image has no embedded character data. An ordinary portrait cannot be used as a character card.');
+            else if (/Truncated PNG|ended prematurely/.test(cause.message)) reason = uiText('The PNG image is incomplete or cut off.');
+            else if (/Invalid .png file header|IHDR header missing/.test(cause.message)) reason = uiText('The file is not a valid PNG image.');
+            else if (/CRC values/.test(cause.message)) reason = uiText('The PNG image failed its corruption check.');
         }
         throw damaged(reason, cause);
     }

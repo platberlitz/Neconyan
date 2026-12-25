@@ -11,7 +11,7 @@ import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.j
 import { SlashCommandParserError } from '../../../slash-commands/SlashCommandParserError.js';
 import { SlashCommandScope } from '../../../slash-commands/SlashCommandScope.js';
 import { accountStorage } from '../../../util/AccountStorage.js';
-import { translate } from '../../../i18n.js';
+import { localizeMessage, translate } from '../../../i18n.js';
 import { uiText } from '../../../ui-text.js';
 import { debounce, delay, getSortableDelay, showFontAwesomePicker } from '../../../utils.js';
 import { log, warn } from './shared.js';
@@ -1755,7 +1755,7 @@ export class QuickReply {
             this.editorExecuteProgress.classList.remove('qr--paused');
             if (ex instanceof SlashCommandParserError) {
                 const message = document.createElement('div');
-                message.textContent = ex.message;
+                message.textContent = localizeMessage(ex.message);
                 const position = document.createElement('div');
                 position.textContent = `Line: ${ex.line} Column: ${ex.column}`;
                 const hint = document.createElement('pre');

@@ -69,7 +69,7 @@ const startButtonPlacementObserver = () => {
 SlashCommandParser.addCommandObject(SlashCommand.fromProps({ name: 'inputhistory-config',
     callback: ({ key, get }, value) => {
         if (!key) {
-            toastr.error('The /inputhistory-conf command needs a "key" value.');
+            toastr.error(t`The /inputhistory-config command needs a "key" value.`);
             return;
         }
         const keys = Object.keys(settings);
@@ -80,7 +80,7 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({ name: 'inputhistory
             showHistoryButton: isTrueBoolean,
         };
         if (!keys.includes(key)) {
-            toastr.error(`"${key}" is not a valid key for /inputhistory-conf.`);
+            toastr.error(t`"${key}" is not a valid key for /inputhistory-config.`);
             return;
         }
         if (isTrueBoolean(get)) {

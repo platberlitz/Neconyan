@@ -12,6 +12,8 @@ import { getConfigValue, isValidUrl } from '../util.js';
 // Namespace import: test mocks of this module may provide only createGitClient.
 import * as gitClient from '../git/client.js';
 import { getNativeExtension, getNativeExtensionAliases, getNativeExtensionIds, isNativeExtension } from '../neconyan-native-extensions.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const gitBackend = getConfigValue('git.backend', 'auto');
 const execFileAsync = promisify(execFile);
@@ -224,7 +226,7 @@ async function getRemoteDefaultBranch(git) {
 const extensionRepoBootstraps = new Map();
 const EXTENSION_REPO_STAGING_PREFIX = '.neconyan-ext-';
 const EXISTING_METADATA_ERROR = 'The extension has existing Git metadata that could not be opened.';
-const NOT_MANAGED_WITH_GIT = 'This extension is not managed with Git.';
+const NOT_MANAGED_WITH_GIT = uiText('This extension is not managed with Git.');
 
 /**
  * An error whose message can be shown to the user with the given HTTP status.
@@ -250,7 +252,7 @@ async function readClonedExtensionManifest(extensionPath) {
         if (error?.code) {
             throw error;
         }
-        throw publicGitError(422, 'The extension contains symbolic links or special files, so it was not installed.', error);
+        throw publicGitError(422, uiText('The extension contains symbolic links or special files, so it was not installed.'), error);
     }
 
     let manifest;
@@ -261,12 +263,12 @@ async function readClonedExtensionManifest(extensionPath) {
             throw error;
         }
         if (error instanceof SyntaxError) {
-            throw publicGitError(422, 'The extension\'s manifest.json is not valid JSON, so it was not installed.', error);
+            throw publicGitError(422, uiText('The extension\'s manifest.json is not valid JSON, so it was not installed.'), error);
         }
-        throw publicGitError(422, 'That repository has no manifest.json in its top folder, so it is not an extension that can be installed.', error);
+        throw publicGitError(422, uiText('That repository has no manifest.json in its top folder, so it is not an extension that can be installed.'), error);
     }
     if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
-        throw publicGitError(422, 'The extension\'s manifest.json is not a JSON object, so it was not installed.');
+        throw publicGitError(422, uiText('The extension\'s manifest.json is not a JSON object, so it was not installed.'));
     }
     return manifest;
 }
@@ -286,13 +288,13 @@ export function describeCloneFailure(cloneError) {
         return cloneError;
     }
     if (cloneError?.status === 413) {
-        return publicGitError(413, 'That repository is too large to install.', cloneError);
+        return publicGitError(413, uiText('That repository is too large to install.'), cloneError);
     }
     // The install passes no abort signal, so an aborted download is the built-in Git's time limit.
     if (['TimeoutError', 'AbortError'].includes(cloneError?.name) || /block timeout reached/i.test(String(cloneError?.message ?? ''))) {
-        return publicGitError(504, 'The download took too long and was stopped. Try again, or check the address if it keeps happening.', cloneError);
+        return publicGitError(504, uiText('The download took too long and was stopped. Try again, or check the address if it keeps happening.'), cloneError);
     }
-    return publicGitError(502, 'Could not download the extension. Check the address, and the branch or tag name if you gave one, then try again.', cloneError);
+    return publicGitError(502, uiText('Could not download the extension. Check the address, and the branch or tag name if you gave one, then try again.'), cloneError);
 }
 
 /**
@@ -337,7 +339,7 @@ async function validateExtensionRemote(remoteUrl, { allowPrivate = false } = {})
         return await gitClient.validateGitRemote(remoteUrl, { allowPrivate });
     } catch (error) {
         const status = error?.status === 403 ? 403 : 400;
-        throw publicGitError(status, error?.message || 'That extension address is not allowed.', error);
+        throw publicGitError(status, error?.message || uiText('That extension address is not allowed.'), error);
     }
 }
 
@@ -354,7 +356,7 @@ async function openExtensionRemote(git, extensionPath, { allowPrivate = false } 
         .map(value => value.trim())
         .filter(Boolean);
     if (remoteUrls.length !== 1) {
-        throw publicGitError(400, 'The extension must have one http:// or https:// Git address.');
+        throw publicGitError(400, uiText('The extension must have one http:// or https:// Git address.'));
     }
 
     const target = await validateExtensionRemote(remoteUrls[0], { allowPrivate });
@@ -497,12 +499,12 @@ function getBuiltInExtensionType(extensionName) {
  * @type {Readonly<Record<'installed'|'updated'|'managed'|'switched'|'moved'|'deleted', (extensionName: string) => string>>}
  */
 const BUNDLED_EXTENSION_REFUSALS = Object.freeze({
-    installed: extensionName => `${extensionName} comes with Neconyan, so it cannot be installed from the extension updater.`,
-    updated: extensionName => `${extensionName} comes with Neconyan, so it cannot be updated from the extension updater.`,
-    managed: extensionName => `${extensionName} comes with Neconyan, so it cannot be managed from the extension updater.`,
-    switched: extensionName => `${extensionName} comes with Neconyan, so it cannot be switched from the extension updater.`,
-    moved: extensionName => `${extensionName} comes with Neconyan, so it cannot be moved from the extension updater.`,
-    deleted: extensionName => `${extensionName} comes with Neconyan, so it cannot be deleted from the extension updater.`,
+    installed: extensionName => formatLocaleSlots(uiText('${0} comes with Neconyan, so it cannot be installed from the extension updater.'), extensionName),
+    updated: extensionName => formatLocaleSlots(uiText('${0} comes with Neconyan, so it cannot be updated from the extension updater.'), extensionName),
+    managed: extensionName => formatLocaleSlots(uiText('${0} comes with Neconyan, so it cannot be managed from the extension updater.'), extensionName),
+    switched: extensionName => formatLocaleSlots(uiText('${0} comes with Neconyan, so it cannot be switched from the extension updater.'), extensionName),
+    moved: extensionName => formatLocaleSlots(uiText('${0} comes with Neconyan, so it cannot be moved from the extension updater.'), extensionName),
+    deleted: extensionName => formatLocaleSlots(uiText('${0} comes with Neconyan, so it cannot be deleted from the extension updater.'), extensionName),
 });
 
 /**
@@ -618,16 +620,16 @@ router.post('/install', async (request, response) => {
 
         if (global && !request.user.profile.admin) {
             console.error(`User ${request.user.profile.handle} does not have permission to install global extensions.`);
-            return response.status(403).send('You do not have permission to install extensions for all users.');
+            return response.status(403).send(uiText('You do not have permission to install extensions for all users.'));
         }
 
         if (!isValidUrl(url)) {
-            return response.status(400).send('Enter the web address of the extension first.');
+            return response.status(400).send(uiText('Enter the web address of the extension first.'));
         }
 
         const parsedUrl = new URL(url);
         if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
-            return response.status(400).send('Extension addresses must start with http:// or https://.');
+            return response.status(400).send(uiText('Extension addresses must start with http:// or https://.'));
         }
 
         const git = gitClient.createGitClient({ backend: gitBackend });
@@ -643,13 +645,13 @@ router.post('/install', async (request, response) => {
         }
 
         if (branch !== undefined && branch !== '' && !isValidGitRefName(branch)) {
-            return response.status(400).send('That extension version name is not valid.');
+            return response.status(400).send(uiText('That extension version name is not valid.'));
         }
 
         const basePath = global ? PUBLIC_DIRECTORIES.globalExtensions : request.user.directories.extensions;
         const extensionNameSanitized = sanitize(path.basename(parsedUrl.pathname, '.git'));
         if (!extensionNameSanitized) {
-            return response.status(400).send('Could not work out the extension name from that address. Check that it points to a Git repository.');
+            return response.status(400).send(uiText('Could not work out the extension name from that address. Check that it points to a Git repository.'));
         }
 
         if (rejectBundledThirdPartyExtension(extensionNameSanitized, response, 'installed')) {
@@ -661,7 +663,7 @@ router.post('/install', async (request, response) => {
             await validateOutboundTarget(parsedUrl, { allowPrivate });
         } catch (urlError) {
             const status = urlError?.status === 403 ? 403 : 400;
-            return response.status(status).send(urlError.message || 'That extension address is not allowed.');
+            return response.status(status).send(urlError.message || uiText('That extension address is not allowed.'));
         }
 
         const extensionPath = path.join(basePath, extensionNameSanitized);
@@ -672,7 +674,7 @@ router.post('/install', async (request, response) => {
             await fs.promises.mkdir(extensionPath);
         } catch (claimError) {
             if (claimError?.code === 'EEXIST') {
-                return response.status(409).send('An extension with that name already exists.');
+                return response.status(409).send(uiText('An extension with that name already exists.'));
             }
             throw claimError;
         }
@@ -705,7 +707,7 @@ router.post('/install', async (request, response) => {
         if (error?.publicStatus) {
             return response.status(error.publicStatus).send(error.message);
         }
-        return response.status(500).send('Could not install the extension. Try again in a moment.');
+        return response.status(500).send(uiText('Could not install the extension. Try again in a moment.'));
     }
 });
 
@@ -723,13 +725,13 @@ router.post('/install', async (request, response) => {
 router.post('/update', async (request, response) => {
     try {
         if (typeof request.body.extensionName !== 'string') {
-            return response.status(400).send('Choose an extension first.');
+            return response.status(400).send(uiText('Choose an extension first.'));
         }
 
         const { extensionName, global } = request.body;
         const extensionNameSanitized = sanitize(extensionName);
         if (!extensionNameSanitized) {
-            return response.status(400).send('Choose an extension first.');
+            return response.status(400).send(uiText('Choose an extension first.'));
         }
         if (rejectBundledThirdPartyExtension(extensionNameSanitized, response, 'updated')) {
             return;
@@ -737,14 +739,14 @@ router.post('/update', async (request, response) => {
 
         if (global && !request.user.profile.admin) {
             console.error(`User ${request.user.profile.handle} does not have permission to update global extensions.`);
-            return response.status(403).send('You do not have permission to update extensions for all users.');
+            return response.status(403).send(uiText('You do not have permission to update extensions for all users.'));
         }
 
         const basePath = global ? PUBLIC_DIRECTORIES.globalExtensions : request.user.directories.extensions;
         const extensionPath = path.join(basePath, extensionNameSanitized);
 
         if (!fs.existsSync(extensionPath)) {
-            return response.status(404).send('That extension folder is missing.');
+            return response.status(404).send(uiText('That extension folder is missing.'));
         }
 
         const allowPrivate = request.user?.profile?.admin === true;
@@ -842,22 +844,22 @@ router.post('/update', async (request, response) => {
             return response.status(error.publicStatus).send(error.message);
         }
         if (error?.rollbackFailed) {
-            return response.status(500).send('Could not safely roll back the rejected extension update without overwriting local changes. Local edits and stashes were preserved.');
+            return response.status(500).send(uiText('Could not safely roll back the rejected extension update without overwriting local changes. Local edits and stashes were preserved.'));
         }
-        return response.status(500).send('Could not update the extension. Try again in a moment.');
+        return response.status(500).send(uiText('Could not update the extension. Try again in a moment.'));
     }
 });
 
 router.post('/branches', async (request, response) => {
     try {
         if (typeof request.body.extensionName !== 'string') {
-            return response.status(400).send('Choose an extension first.');
+            return response.status(400).send(uiText('Choose an extension first.'));
         }
 
         const { extensionName, global } = request.body;
         const extensionNameSanitized = sanitize(extensionName);
         if (!extensionNameSanitized) {
-            return response.status(400).send('Choose an extension first.');
+            return response.status(400).send(uiText('Choose an extension first.'));
         }
         if (rejectBundledThirdPartyExtension(extensionNameSanitized, response, 'managed')) {
             return;
@@ -865,14 +867,14 @@ router.post('/branches', async (request, response) => {
 
         if (global && !request.user.profile.admin) {
             console.error(`User ${request.user.profile.handle} does not have permission to list branches of global extensions.`);
-            return response.status(403).send('You do not have permission to see the versions of extensions for all users.');
+            return response.status(403).send(uiText('You do not have permission to see the versions of extensions for all users.'));
         }
 
         const basePath = global ? PUBLIC_DIRECTORIES.globalExtensions : request.user.directories.extensions;
         const extensionPath = path.join(basePath, extensionNameSanitized);
 
         if (!fs.existsSync(extensionPath)) {
-            return response.status(404).send('That extension folder is missing.');
+            return response.status(404).send(uiText('That extension folder is missing.'));
         }
 
         const allowPrivate = request.user?.profile?.admin === true;
@@ -905,38 +907,38 @@ router.post('/branches', async (request, response) => {
         if (error?.publicStatus) {
             return response.status(error.publicStatus).send(error.message);
         }
-        return response.status(500).send('Could not load the extension versions. Try again in a moment.');
+        return response.status(500).send(uiText('Could not load the extension versions. Try again in a moment.'));
     }
 });
 
 router.post('/switch', async (request, response) => {
     try {
         if (typeof request.body.extensionName !== 'string') {
-            return response.status(400).send('Choose an extension first.');
+            return response.status(400).send(uiText('Choose an extension first.'));
         }
 
         const { extensionName, branch, global } = request.body;
         const extensionNameSanitized = sanitize(extensionName);
         if (!extensionNameSanitized || typeof branch !== 'string' || !branch) {
-            return response.status(400).send('Choose an extension and a version first.');
+            return response.status(400).send(uiText('Choose an extension and a version first.'));
         }
         if (rejectBundledThirdPartyExtension(extensionNameSanitized, response, 'switched')) {
             return;
         }
         if (!isValidGitRefName(branch)) {
-            return response.status(400).send('That extension version name is not valid.');
+            return response.status(400).send(uiText('That extension version name is not valid.'));
         }
 
         if (global && !request.user.profile.admin) {
             console.error(`User ${request.user.profile.handle} does not have permission to switch branches of global extensions.`);
-            return response.status(403).send('You do not have permission to change the version of extensions for all users.');
+            return response.status(403).send(uiText('You do not have permission to change the version of extensions for all users.'));
         }
 
         const basePath = global ? PUBLIC_DIRECTORIES.globalExtensions : request.user.directories.extensions;
         const extensionPath = path.join(basePath, extensionNameSanitized);
 
         if (!fs.existsSync(extensionPath)) {
-            return response.status(404).send('That extension folder is missing.');
+            return response.status(404).send(uiText('That extension folder is missing.'));
         }
 
         const allowPrivate = request.user?.profile?.admin === true;
@@ -952,7 +954,7 @@ router.post('/switch', async (request, response) => {
         if (branch.startsWith('origin/')) {
             const localBranch = branch.slice('origin/'.length);
             if (!isValidGitRefName(localBranch)) {
-                return response.status(400).send('That extension version name is not valid.');
+                return response.status(400).send(uiText('That extension version name is not valid.'));
             }
             if (branches.all.includes(localBranch)) {
                 console.info(`Branch ${localBranch} already exists locally, checking it out`);
@@ -969,7 +971,7 @@ router.post('/switch', async (request, response) => {
             const remoteBranches = await git.branch(['-r', '--list', 'origin/*']);
             if (!remoteBranches.all.includes(branch)) {
                 console.error(`Remote branch ${branch} does not exist`);
-                return response.status(404).send(`That version (${branch}) is not on this server.`);
+                return response.status(404).send(formatLocaleSlots(uiText('That version (${0}) is not on this server.'), branch));
             }
 
             console.info(`Branch ${localBranch} does not exist locally, creating it from ${branch}`);
@@ -985,7 +987,7 @@ router.post('/switch', async (request, response) => {
 
         if (!branches.all.includes(branch)) {
             console.error(`Branch ${branch} does not exist locally`);
-            return response.status(404).send(`That version (${branch}) is not on this server.`);
+            return response.status(404).send(formatLocaleSlots(uiText('That version (${0}) is not on this server.'), branch));
         }
 
         // Check if the branch is already checked out
@@ -1010,20 +1012,20 @@ router.post('/switch', async (request, response) => {
         if (error?.publicStatus) {
             return response.status(error.publicStatus).send(error.message);
         }
-        return response.status(500).send('Could not change the extension version. Try again in a moment.');
+        return response.status(500).send(uiText('Could not change the extension version. Try again in a moment.'));
     }
 });
 
 router.post('/move', async (request, response) => {
     try {
         if (typeof request.body.extensionName !== 'string') {
-            return response.status(400).send('Choose an extension first.');
+            return response.status(400).send(uiText('Choose an extension first.'));
         }
 
         const { extensionName, source, destination } = request.body;
         const extensionNameSanitized = sanitize(extensionName);
         if (!extensionNameSanitized || !source || !destination) {
-            return response.status(400).send('Choose the extension and both folder locations first.');
+            return response.status(400).send(uiText('Choose the extension and both folder locations first.'));
         }
         if (rejectBundledThirdPartyExtension(extensionNameSanitized, response, 'moved')) {
             return;
@@ -1031,7 +1033,7 @@ router.post('/move', async (request, response) => {
 
         if (!request.user.profile.admin) {
             console.error(`User ${request.user.profile.handle} does not have permission to move extensions.`);
-            return response.status(403).send('You do not have permission to move extensions.');
+            return response.status(403).send(uiText('You do not have permission to move extensions.'));
         }
 
         const sourceDirectory = source === 'global' ? PUBLIC_DIRECTORIES.globalExtensions : request.user.directories.extensions;
@@ -1041,17 +1043,17 @@ router.post('/move', async (request, response) => {
 
         if (!fs.existsSync(sourcePath) || !fs.statSync(sourcePath).isDirectory()) {
             console.error(`Source directory does not exist at ${sourcePath}`);
-            return response.status(404).send('The extension to move could not be found.');
+            return response.status(404).send(uiText('The extension to move could not be found.'));
         }
 
         if (fs.existsSync(destinationPath)) {
             console.error(`Destination directory already exists at ${destinationPath}`);
-            return response.status(409).send('Something already exists at the new location. Choose a different place.');
+            return response.status(409).send(uiText('Something already exists at the new location. Choose a different place.'));
         }
 
         if (source === destination) {
             console.error('Source and destination directories are the same');
-            return response.status(409).send('The new location is the same as the current one.');
+            return response.status(409).send(uiText('The new location is the same as the current one.'));
         }
 
         fs.cpSync(sourcePath, destinationPath, { recursive: true, force: true });
@@ -1061,7 +1063,7 @@ router.post('/move', async (request, response) => {
         return response.sendStatus(204);
     } catch (error) {
         console.error('Moving extension failed', error);
-        return response.status(500).send('Could not move the extension. Try again in a moment.');
+        return response.status(500).send(uiText('Could not move the extension. Try again in a moment.'));
     }
 });
 
@@ -1078,13 +1080,13 @@ router.post('/move', async (request, response) => {
 router.post('/version', async (request, response) => {
     try {
         if (typeof request.body.extensionName !== 'string') {
-            return response.status(400).send('Choose an extension first.');
+            return response.status(400).send(uiText('Choose an extension first.'));
         }
 
         const { extensionName, global } = request.body;
         const extensionNameSanitized = sanitize(extensionName);
         if (!extensionNameSanitized) {
-            return response.status(400).send('Choose an extension first.');
+            return response.status(400).send(uiText('Choose an extension first.'));
         }
         if (isBundledThirdPartyExtension(extensionNameSanitized)) {
             return response.send({ currentBranchName: '', currentCommitHash: '', isUpToDate: true, remoteUrl: '' });
@@ -1099,7 +1101,7 @@ router.post('/version', async (request, response) => {
         const extensionPath = path.join(basePath, extensionNameSanitized);
 
         if (!fs.existsSync(extensionPath)) {
-            return response.status(404).send('That extension folder is missing.');
+            return response.status(404).send(uiText('That extension folder is missing.'));
         }
 
         const allowPrivate = request.user?.profile?.admin === true;
@@ -1140,33 +1142,33 @@ router.post('/version', async (request, response) => {
 router.post('/sync', async (request, response) => {
     try {
         if (typeof request.body.extensionName !== 'string') {
-            return response.status(400).send('Choose an extension first.');
+            return response.status(400).send(uiText('Choose an extension first.'));
         }
 
         const extensionNameSanitized = sanitize(request.body.extensionName);
         if (!extensionNameSanitized) {
-            return response.status(400).send('Choose an extension first.');
+            return response.status(400).send(uiText('Choose an extension first.'));
         }
 
         if (!request.user.profile.admin) {
             console.error(`User ${request.user.profile.handle} does not have permission to sync bundled extensions.`);
-            return response.status(403).send('You do not have permission to sync extensions that come with Neconyan.');
+            return response.status(403).send(uiText('You do not have permission to sync extensions that come with Neconyan.'));
         }
 
         const syncConfig = MANUAL_SYNC_EXTENSIONS.get(extensionNameSanitized);
         if (!syncConfig) {
-            return response.status(400).send(`${extensionNameSanitized} cannot be synced by hand.`);
+            return response.status(400).send(formatLocaleSlots(uiText('${0} cannot be synced by hand.'), extensionNameSanitized));
         }
 
         const extensionPath = path.join(PUBLIC_DIRECTORIES.extensions, extensionNameSanitized);
         const manifest = await getManifest(extensionPath);
         if (manifest.auto_update !== true) {
-            return response.status(400).send(`${extensionNameSanitized} is not set up to be synced by hand.`);
+            return response.status(400).send(formatLocaleSlots(uiText('${0} is not set up to be synced by hand.'), extensionNameSanitized));
         }
 
         const repoUrl = getManifestRepoUrl(manifest).replace(/\/$/, '');
         if (repoUrl !== syncConfig.repo) {
-            return response.status(400).send(`${extensionNameSanitized} can only be synced from ${syncConfig.repo}.`);
+            return response.status(400).send(formatLocaleSlots(uiText('${0} can only be synced from ${1}.'), extensionNameSanitized, syncConfig.repo));
         }
 
         const metadataPath = path.join(os.tmpdir(), `neconyan-${extensionNameSanitized}-${Date.now()}.env`);
@@ -1201,13 +1203,13 @@ router.post('/sync', async (request, response) => {
 router.post('/delete', async (request, response) => {
     try {
         if (typeof request.body.extensionName !== 'string') {
-            return response.status(400).send('Choose an extension first.');
+            return response.status(400).send(uiText('Choose an extension first.'));
         }
 
         const { extensionName, global } = request.body;
         const extensionNameSanitized = sanitize(extensionName);
         if (!extensionNameSanitized) {
-            return response.status(400).send('Choose an extension first.');
+            return response.status(400).send(uiText('Choose an extension first.'));
         }
         if (rejectBundledThirdPartyExtension(extensionNameSanitized, response, 'deleted')) {
             return;
@@ -1215,14 +1217,14 @@ router.post('/delete', async (request, response) => {
 
         if (global && !request.user.profile.admin) {
             console.error(`User ${request.user.profile.handle} does not have permission to delete global extensions.`);
-            return response.status(403).send('You do not have permission to delete extensions for all users.');
+            return response.status(403).send(uiText('You do not have permission to delete extensions for all users.'));
         }
 
         const basePath = global ? PUBLIC_DIRECTORIES.globalExtensions : request.user.directories.extensions;
         const extensionPath = path.join(basePath, extensionNameSanitized);
 
         if (!fs.existsSync(extensionPath)) {
-            return response.status(404).send('That extension folder is missing.');
+            return response.status(404).send(uiText('That extension folder is missing.'));
         }
 
         await fs.promises.rm(extensionPath, { recursive: true });
@@ -1231,7 +1233,7 @@ router.post('/delete', async (request, response) => {
         return response.send('The extension has been deleted.');
     } catch (error) {
         console.error('Deleting extension failed', error);
-        return response.status(500).send('Could not delete the extension. Try again in a moment.');
+        return response.status(500).send(uiText('Could not delete the extension. Try again in a moment.'));
     }
 });
 

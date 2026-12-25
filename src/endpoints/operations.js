@@ -22,6 +22,7 @@ import '../operations/time-machine.js';
 import { hasUploadedArchiveRecord, pruneUploadedArchives, readUploadedArchive, releaseUploadedArchive, retainUploadedArchive } from '../operations/input-files.js';
 import { roleplayStoreDirectory } from '../roleplay-store.js';
 import { beginServerWork } from '../android-wake.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const router = express.Router();
 export const publicRecord = value => value && ({ key: value.key, kind: value.kind, label: value.label, state: value.state,
@@ -73,7 +74,7 @@ async function looksLikeZip(filename) {
 async function assertRetainableUpload(base, filename) {
     if (!await looksLikeZip(filename)) {
         await fs.promises.rm(filename, { force: true });
-        throw Object.assign(operationError('The selected file is not a ZIP archive.', 400), { code: 'IMPORT_NOT_ZIP' });
+        throw Object.assign(operationError(uiText('The selected file is not a ZIP archive.'), 400), { code: 'IMPORT_NOT_ZIP' });
     }
     const { size } = await fs.promises.stat(filename);
     let free;
@@ -85,7 +86,7 @@ async function assertRetainableUpload(base, filename) {
         return;
     }
     if (Number.isFinite(free) && free < size + IMPORT_FREE_SPACE_HEADROOM) {
-        throw Object.assign(operationError('There is not enough free storage space to keep this ZIP for import.', 507), { code: 'IMPORT_STORAGE_FULL' });
+        throw Object.assign(operationError(uiText('There is not enough free storage space to keep this ZIP for import.'), 507), { code: 'IMPORT_STORAGE_FULL' });
     }
 }
 
@@ -115,7 +116,7 @@ router.post('/import-input-local', route(async (request, response) => {
     }
     if (submission !== undefined && (submission?.kind !== 'account-import' || typeof submission.key !== 'string' || !submission.key
         || submission.key.length > 200 || !submission.input || typeof submission.input !== 'object' || Array.isArray(submission.input))) {
-        return response.status(400).json({ error: 'The planned import is unreadable.' });
+        return response.status(400).json({ error: uiText('The planned import is unreadable.') });
     }
     // The page can be paused, and its connection dropped, long before this finishes.
     const endWork = beginServerWork();
@@ -150,7 +151,7 @@ router.get('/import-input/:key', route((request, response) => {
     const { base, account } = operationAccount(request);
     pruneUploadedArchives(base, account, request.params.key);
     const saved = readUploadedArchive(base, account, request.params.key);
-    if (!saved) return response.status(404).json({ error: 'The ZIP upload has not finished.' });
+    if (!saved) return response.status(404).json({ error: uiText('The ZIP upload has not finished.') });
     return response.json({ inputId: saved.id, size: saved.size });
 }));
 

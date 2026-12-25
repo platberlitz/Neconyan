@@ -10850,7 +10850,7 @@ function registerChatCompletionProfileSlashCommand({ name, callback, description
                 forceEnum,
             }),
         ],
-        helpString: `Sets the Chat Completion ${description}. Gets the current value if no argument is provided.`,
+        helpString: t`Sets the Chat Completion ${translate(description)}. Gets the current value if no argument is provided.`,
     }));
 }
 

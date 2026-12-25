@@ -1,5 +1,6 @@
 import { MacroRegistry, MacroCategory, MacroValueType } from '../engine/MacroRegistry.js';
 import { getCastMacroValue } from '../../character-cast.js';
+import { uiText } from '../../ui-text.js';
 
 /** @typedef {import('../engine/MacroEnv.types.js').MacroEnv} MacroEnv */
 
@@ -258,7 +259,7 @@ export function registerEnvMacros() {
 
     MacroRegistry.registerMacro('original', {
         category: MacroCategory.CHARACTER,
-        description: 'Original message content for {{original}} substitution in in character prompt overrides.',
+        description: uiText('Original message content for {{original}} substitution in in character prompt overrides.'),
         returns: 'Original message content.',
         handler: ({ env }) => {
             const value = env.functions.original();

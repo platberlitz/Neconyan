@@ -49,7 +49,7 @@ import { bindClearJobHistoryButton } from './job-history-cleanup.js';
 import { getAssistantIconSrc } from './neconyan-assistant-art.js';
 import { isSimpleModeEnabled, setSimpleModeEnabled, SIMPLE_MODE_EVENT, SIMPLE_MODE_HIDDEN_PAGE_TABS } from './neconyan-simple-mode.js';
 import { getSleeperCoat, getSleeperCoatPair, setSleeperCoat, setSleeperCoatPair, SLEEPER_COAT_CHANGE_EVENT, SLEEPER_COAT_GROUPS, SLEEPER_COAT_PAIRS, SLEEPER_COATS, sleeperCoatArt } from './neconyan-sleeper-coats.js';
-import { getCurrentLocale, localeReady, t, translate } from './i18n.js';
+import { getCurrentLocale, localeReady, localizeMessage, t, translate } from './i18n.js';
 import { confirmDelete, isLitterboxOn } from './litterbox-policy.js';
 import { formatInterfaceCount, formatLocaleSlots } from './localization-format.js';
 import { shownError } from './shown-error.js';
@@ -612,7 +612,7 @@ const NN_MESSAGE_STYLES = Object.freeze([
     { id: '2', label: 'Document', icon: 'fa-file-lines' },
 ]);
 
-const NN_WORLD_INFO_SUBTITLE_HTML = 'Edit lorebooks for character cards here. Read the guide <a class="notes-link" href="https://platberlitz.github.io/neconyan-docs/workspace/lorebooks/" target="_blank" rel="noopener noreferrer">here</a>.';
+const getWorldInfoSubtitleHtml = () => `${t`Edit lorebooks for character cards here. Read the guide`} <a class="notes-link" href="https://platberlitz.github.io/neconyan-docs/workspace/lorebooks/" target="_blank" rel="noopener noreferrer">${t`here`}</a>.`;
 const NN_SAMPLING_SUBTITLE_HTML = 'Adjust randomness, reply length and other generation settings.';
 
 /*
@@ -1232,7 +1232,7 @@ const NN_CHARACTER_TAB_COPY = Object.freeze({
     },
     'world-info': {
         title: 'Lorebooks',
-        subtitle: NN_WORLD_INFO_SUBTITLE_HTML,
+        get subtitle() { return getWorldInfoSubtitleHtml(); },
         subtitleIsHtml: true,
         description: 'Create, edit, import, and activate lorebook entries without leaving Characters.',
     },
@@ -3299,7 +3299,7 @@ function buildIncludedToolPanel() {
         }, '[Neconyan] Could not load the tool page tour:');
         if (!mounted) {
             const message = createElement('p', { className: 'neconyan-included-tool-unavailable', text: tool.requires
-                ? `${tool.label} needs ${getNeconyanNativeManageLabel(tool)}. Turn it on in Manage extensions, then try again.`
+                ? t`${translate(tool.label)} needs ${translate(getNeconyanNativeManageLabel(tool))}. Turn it on in Manage extensions, then try again.`
                 : `No settings are available for ${tool.label}. Use Manage extensions to install or enable it.` });
             const manage = createElement('button', { className: 'menu_button', text: 'Manage extensions', attrs: { type: 'button' } });
             manage.addEventListener('click', () => { void openNeconyanNativeManage(getNeconyanNativeManageLabel(tool)); });
@@ -6780,7 +6780,7 @@ async function confirmClearCookiesAndCache() {
 
     const result = await context?.Popup?.show?.confirm?.(
         'Clear cookies & cache?',
-        'This removes browser-accessible Neconyan cookies, browser cache, temporary session data, and IndexedDB cache stores, then reloads the page. Saved settings and account data stay intact, but you may need to sign in again if your setup uses browser cookies.',
+        t`This removes browser-accessible Neconyan cookies, browser cache, temporary session data, and IndexedDB cache stores, then reloads the page. Saved settings and account data stay intact, but you may need to sign in again if your setup uses browser cookies.`,
         {
             okButton: 'Clear cookies & cache',
             cancelButton: 'Cancel',
@@ -6835,7 +6835,7 @@ async function handleClearCookiesAndCacheClick(event) {
 
         const clearFrontendCache = window.NeconyanClearFrontendCache;
         if (typeof clearFrontendCache !== 'function') {
-            throw new Error('Cache clear helper is not available yet. Reload the page and try again.');
+            throw new Error(uiText('Cache clear helper is not available yet. Reload the page and try again.'));
         }
 
         const didClear = await clearFrontendCache({ skipConfirmation: true });
@@ -6856,7 +6856,7 @@ async function handleClearCookiesAndCacheClick(event) {
         }, 1000);
     } catch (error) {
         console.error('Failed to clear cookies and cache', error);
-        globalThis.toastr?.error?.(String(error?.message || error), 'Clear failed');
+        globalThis.toastr?.error?.(shownError(error), 'Clear failed');
         button.disabled = false;
         button.classList.remove('disabled');
         button.removeAttribute('aria-busy');
@@ -13990,10 +13990,10 @@ async function toggleConsoleLogsVerboseLogging() {
     } catch (error) {
         console.error('Failed to save logging config for Console Logs.', error);
         if (refs?.verboseLoggingStatus instanceof HTMLElement) {
-            refs.verboseLoggingStatus.textContent = error?.message || 'Failed to save logging config.';
+            refs.verboseLoggingStatus.textContent = shownServerMessage(error?.message || 'Failed to save logging config.');
             refs.verboseLoggingStatus.dataset.state = 'danger';
         }
-        globalThis.toastr?.error?.(error?.message || 'Failed to save logging config.', 'Console logs');
+        globalThis.toastr?.error?.(shownServerMessage(error?.message || 'Failed to save logging config.'), 'Console logs');
     } finally {
         state.configBusy = false;
         updateConsoleLogsInteractivity();
@@ -14058,7 +14058,7 @@ function renderConsoleLogsStatus() {
         : `Refreshes every ${(NN_CONSOLE_LOG_REFRESH_MS / 1000).toFixed(1).replace(/\.0$/, '')} seconds while this tab is open.`);
 
     setServerAdminPill(refs.statusPill, state.paused ? 'Paused' : 'Live', state.paused ? 'warn' : 'good');
-    setServerAdminMessage(refs.statusNote, noteParts.join(' '), state.paused ? 'warn' : 'neutral');
+    setServerAdminMessage(refs.statusNote, noteParts, state.paused ? 'warn' : 'neutral', ' ');
 }
 
 function renderConsoleLogsOutput({ preserveScroll = true } = {}) {
@@ -14440,14 +14440,23 @@ function setServerAdminPill(element, label, tone = 'neutral') {
     element.dataset.tone = tone;
 }
 
-function setServerAdminMessage(element, message, tone = 'neutral') {
+/** A setting refused on a phone comes with its reason: two sentences, each with its own translation. */
+function shownServerMessage(message) {
+    const text = String(message ?? '').trim();
+    const [, refused, reason] = text.match(/^(Cannot use .+? in the (?:Android|iPhone) app\.) (.+)$/s) ?? [];
+    return refused ? `${localizeMessage(refused)} ${localizeMessage(reason)}` : text;
+}
+
+/** Several sentences come as a list: each gets a text node of its own, so that each can be matched against its key. */
+function setServerAdminMessage(element, message, tone = 'neutral', separator = '\n') {
     if (!(element instanceof HTMLElement)) {
         return;
     }
 
-    element.textContent = String(message ?? '').trim();
+    const texts = [message].flat().map(shownServerMessage).filter(Boolean);
+    element.replaceChildren(...texts.flatMap((text, index) => index ? [separator, text] : [text]));
     element.dataset.tone = tone;
-    element.hidden = !element.textContent;
+    element.hidden = !texts.length;
 }
 
 function setServerAdminButtonLabel(button, isBusy, busyLabel) {
@@ -14878,7 +14887,7 @@ function renderServerAdminStatus(data) {
         }
     }
 
-    setServerAdminMessage(refs.statusNote, noteParts.join('\n'), pillTone);
+    setServerAdminMessage(refs.statusNote, noteParts, pillTone);
 
     if (refs.autoStashCheckbox) {
         refs.autoStashCheckbox.checked = Boolean(repository?.autoStash);
@@ -15261,7 +15270,7 @@ async function handleServerAdminSaveConfig({ restart = false } = {}) {
     } catch (error) {
         console.error('Failed to save config.yaml.', error);
         setServerAdminMessage(refs.configNote, error.message || 'Could not save config.yaml.', 'danger');
-        toastr.error(error.message || 'Could not save config.yaml.', 'Server config');
+        toastr.error(shownServerMessage(error.message || 'Could not save config.yaml.'), 'Server config');
     } finally {
         if (!state.restarting) {
             state.busy = false;
@@ -15583,7 +15592,7 @@ async function handleServerAdminUpdate() {
         if (!result?.updated) {
             renderServerAdminStatus(nextStatus);
             const stashMessage = describeAutoStashState(result);
-            setServerAdminMessage(refs.updateNote, [result?.message || 'Already up to date.', stashMessage].filter(Boolean).join('\n'), stashMessage ? 'warn' : 'good');
+            setServerAdminMessage(refs.updateNote, [result?.message || 'Already up to date.', stashMessage], stashMessage ? 'warn' : 'good');
             if (stashMessage) {
                 toastr.info(stashMessage, 'Auto-stash');
             }
@@ -16459,7 +16468,7 @@ function showImportProgress({ percent, phase }) {
     refs.progress.hidden = false;
     if (percent === null) refs.progress.removeAttribute('value');
     else refs.progress.value = percent;
-    refs.progressLabel.textContent = `${phase}${percent === null ? '' : `: ${percent}%`}`;
+    refs.progressLabel.textContent = percent === null ? phase : formatLocaleSlots(translate('${0}: ${1}%', 'scoped.import.progress'), phase, percent);
 }
 
 function getExtensionSyncStatusTone(status) {
@@ -16494,8 +16503,8 @@ function getExtensionSyncActivationMessage(result) {
     const shadowedCount = Number(result?.shadowedCount ?? 0) || 0;
     const syncedCount = (Number(result?.readyCount ?? 0) || 0) + (Number(result?.warningCount ?? 0) || 0);
     return [
-        syncedCount > 0 ? 'Reload when you are ready to activate the synced custom extensions.' : '',
-        shadowedCount > 0 ? `${shadowedCount} retained ${shadowedCount === 1 ? 'copy stays' : 'copies stay'} inactive because Neconyan includes these features.` : '',
+        syncedCount > 0 ? t`Reload when you are ready to activate the synced custom extensions.` : '',
+        shadowedCount > 0 ? formatInterfaceCount('import_retained', shadowedCount, { translate, getCurrentLocale }) : '',
     ].filter(Boolean).join(' ');
 }
 
@@ -16509,18 +16518,18 @@ function getExtensionSyncCheckSummary(result) {
     const gitMetadataSkipped = result?.checks?.gitMetadataSkipped === true;
 
     checks.push(!manifestFound
-        ? 'manifest missing'
+        ? translate('manifest missing', 'scoped.import.manifest_missing')
         : manifestValid
-            ? 'manifest OK'
-            : 'manifest invalid');
+            ? translate('manifest OK', 'scoped.import.manifest_ok')
+            : translate('manifest invalid', 'scoped.import.manifest_invalid'));
     checks.push(jsEntry
         ? jsEntryExists
-            ? `JS entry: ${jsEntry}`
-            : `JS missing: ${jsEntry}`
-        : 'no JS entry');
+            ? formatLocaleSlots(translate('JS entry: ${0}', 'scoped.import.js_entry'), jsEntry)
+            : formatLocaleSlots(translate('JS missing: ${0}', 'scoped.import.js_missing'), jsEntry)
+        : translate('no JS entry', 'scoped.import.no_js'));
 
     if (gitMetadataSkipped) {
-        checks.push('git metadata skipped');
+        checks.push(translate('git metadata skipped', 'scoped.import.git_skipped'));
     }
 
     return checks.join(' · ');
@@ -16558,11 +16567,12 @@ function renderSillyTavernExtensionSyncReport(reportData = null) {
         || results.filter(result => result?.checks?.gitMetadataSkipped === true).length;
 
     summary.textContent = reportData.message
-        || `Synced ${syncedCount} of ${results.length} third-party extensions.`;
+        ? localizeMessage(reportData.message)
+        : t`Synced ${syncedCount} of ${results.length} third-party extensions.`;
     help.textContent = [
         getExtensionSyncActivationMessage(reportData),
-        needsAttention ? 'Review the warnings below before reloading.' : '',
-        gitMetadataSkippedCount > 0 ? `Git metadata was skipped on ${gitMetadataSkippedCount} imported folders; custom extensions may need reinstalling to use Git updates.` : '',
+        needsAttention ? t`Review the warnings below before reloading.` : '',
+        gitMetadataSkippedCount > 0 ? formatInterfaceCount('import_git_folders', gitMetadataSkippedCount, { translate, getCurrentLocale }) : '',
     ].filter(Boolean).join(' ');
 
     const items = results.map(result => {
@@ -16602,9 +16612,7 @@ function renderSillyTavernExtensionSyncReport(reportData = null) {
             className: 'sb-import-report-item-copy',
             text: result?.status === 'failed'
                 ? (result?.error || 'This extension could not be synced.')
-                : (copiedFiles === 1
-                    ? `Copied ${copiedFiles} file into ${extensionName}.`
-                    : `Copied ${copiedFiles} files into ${extensionName}.`),
+                : formatInterfaceCount('import_copied', copiedFiles, { translate, getCurrentLocale }, extensionName),
         });
         const checksLine = createElement('p', {
             className: 'sb-import-report-item-checks',
@@ -16703,7 +16711,7 @@ async function handleSillyTavernFolderImport() {
         const { importAccountData, describeAccountImportSkips, mountAccountImportReportDownload } = await import('./account-import.js');
         const { result } = await importAccountData({ mode: 'folder', content: 'core', parts, path: sourcePath }, { onProgress: showNativeImportProgress });
 
-        if (showSkippedImportFiles(refs, 'Folder import finished.', describeAccountImportSkips(result), result, mountAccountImportReportDownload)) {
+        if (showSkippedImportFiles(refs, t`Folder import finished.`, describeAccountImportSkips(result), result, mountAccountImportReportDownload)) {
             return;
         }
 
@@ -16754,11 +16762,16 @@ async function handleSillyTavernExtensionSync() {
         const needsAttention = warningCount + failedCount > 0;
         const gitMetadataSkippedCount = Number(result?.gitMetadataSkippedCount ?? 0) || 0;
         const gitMetadataNote = gitMetadataSkippedCount > 0
-            ? ` ${gitMetadataSkippedCount === 1 ? t`Git metadata was skipped on ${gitMetadataSkippedCount} extension to avoid permission issues, so built-in update tooling may need a reinstall later.` : t`Git metadata was skipped on ${gitMetadataSkippedCount} extensions to avoid permission issues, so built-in update tooling may need a reinstall later.`}`
+            ? formatInterfaceCount('import_git_extensions', gitMetadataSkippedCount, { translate, getCurrentLocale })
             : '';
-        const message = needsAttention
-            ? `${result?.message || 'Extension sync finished with warnings.'} ${getExtensionSyncActivationMessage(result)} Review the report below before reloading.`
-            : `${result?.message || 'Extension sync finished.'} ${getExtensionSyncActivationMessage(result)}${gitMetadataNote}`;
+        const finished = result?.message
+            ? localizeMessage(result.message)
+            : needsAttention ? t`Extension sync finished with warnings.` : t`Extension sync finished.`;
+        const message = [
+            finished,
+            getExtensionSyncActivationMessage(result),
+            needsAttention ? t`Review the report below before reloading.` : gitMetadataNote,
+        ].filter(Boolean).join(' ');
         const tone = failedCount > 0 ? 'danger' : warningCount > 0 ? 'warn' : 'good';
 
         renderSillyTavernExtensionSyncReport(result);
@@ -16807,7 +16820,7 @@ async function handleSillyTavernZipImport(file) {
         const { importAccountData, describeAccountImportSkips, mountAccountImportReportDownload } = await import('./account-import.js');
         const { result } = await importAccountData({ mode: 'zip', content: 'core', parts }, { file, onProgress: showNativeImportProgress });
 
-        if (showSkippedImportFiles(refs, 'Backup ZIP imported.', describeAccountImportSkips(result), result, mountAccountImportReportDownload)) {
+        if (showSkippedImportFiles(refs, t`Backup ZIP imported.`, describeAccountImportSkips(result), result, mountAccountImportReportDownload)) {
             return;
         }
 
@@ -16845,13 +16858,14 @@ function showSkippedImportFiles(refs, heading, skips, result, mountReportDownloa
     reload.type = 'button';
     reload.className = 'menu_button';
     reload.textContent = 'Reload to use the imported data';
+    reload.style.whiteSpace = 'normal'; // Longer languages need a second line on a phone.
     reload.addEventListener('click', () => {
         globalThis.NeconyanCrashDiagnostics?.noteReload?.({ reason: 'import-finished' });
         location.reload();
     });
     refs.note.append('\n', reload);
     mountReportDownload(refs.note, result);
-    if (count) toastr.warning(`${count === 1 ? '1 file could' : `${count} files could`} not be imported. Review the report before reloading.`, 'Import SillyTavern');
+    if (count) toastr.warning(formatInterfaceCount('import_failed_toast', count, { translate, getCurrentLocale }), 'Import SillyTavern');
     else toastr.success('Selected libraries imported. Review the files left out before reloading.', 'Import SillyTavern');
     return true;
 }
@@ -16859,8 +16873,8 @@ function showSkippedImportFiles(refs, heading, skips, result, mountReportDownloa
 function showNativeImportProgress(progress) {
     const total = Number(progress?.total) || 0;
     const completed = Math.min(total, Math.max(0, Number(progress?.completed) || 0));
-    const stage = progress?.stage || 'Preparing account import';
-    showImportProgress({ percent: null, phase: `${stage}${total ? ` (${completed} of ${total})` : ''}` });
+    const stage = progress?.stage ? localizeMessage(progress.stage) : t`Preparing account import`;
+    showImportProgress({ percent: null, phase: total ? formatLocaleSlots(translate('${0} (${1} of ${2})', 'scoped.import.stage_count'), stage, completed, total) : stage });
 }
 
 function injectSillyTavernImportCard() {
@@ -16900,7 +16914,9 @@ function injectSillyTavernImportCard() {
         label.append(input, createElement('span', { text }));
         hintRow.appendChild(label);
     }
-    const storiesNote = createElement('small', { className: 'sb-import-file-name', text: 'Blank stories come from a Neconyan backup, with their cast, ideas and own lorebook. Ones already here are kept.' });
+    // The class only lends its look: it marks file names, which are never translated, so the sentence names its own key.
+    const storiesCaption = 'Blank stories come from a Neconyan backup, with their cast, ideas and own lorebook. Ones already here are kept.';
+    const storiesNote = createElement('small', { className: 'sb-import-file-name', text: storiesCaption, attrs: { 'data-i18n': storiesCaption } });
 
     const grid = createElement('div', { className: 'sb-import-grid' });
     const folderPane = createElement('div', { className: 'sb-import-pane' });
@@ -22786,6 +22802,7 @@ function getActivePersonaAppendicesFromContext(context, avatarId) {
 }
 
 function getPersonaDisplayNameWithAppendices(context, avatarId, name) {
+    if (name === '[Unnamed Persona]') name = t`[Unnamed Persona]`;
     const appendices = getActivePersonaAppendicesFromContext(context, avatarId);
     if (!appendices.length) {
         return name;

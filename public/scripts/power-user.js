@@ -83,7 +83,7 @@ import { extractDominantColor, generateThemePalette, deriveBackgroundName } from
 import { DEFAULT_REASONING_TEMPLATE, loadReasoningTemplates } from './reasoning.js';
 import { bindModelTemplates } from './chat-templates.js';
 import { IMAGE_OVERSWIPE, MEDIA_DISPLAY } from './constants.js';
-import { t, translate } from './i18n.js';
+import { localizeMessage, t, translate } from './i18n.js';
 import { formatLocaleSlots } from './localization-format.js';
 import { getBackgroundPath, isCustomBackgroundUrl } from './backgrounds.js';
 import { setSlashCommandParserSettingsGetter } from './slash-commands/SlashCommandParserConfig.js';
@@ -2640,7 +2640,9 @@ async function handleCustomCssAiWandClick() {
     } catch (error) {
         globalThis.toastr?.clear?.();
         if (!String(error?.message ?? error ?? '').match(/abort|cancel/i)) {
-            globalThis.toastr?.error?.(`Custom CSS generation failed: ${error?.message ?? error}. Any accepted job stays in Jobs and is never re-sent automatically.`);
+            // The reason is usually a whole sentence and is translated as one, full stop included. Then the notice adds its own.
+            const reason = localizeMessage(String(error?.message ?? error)).replace(/[.。]+$/, '');
+            globalThis.toastr?.error?.(`Custom CSS generation failed: ${reason}. Any accepted job stays in Jobs and is never re-sent automatically.`);
         }
     } finally {
         activateSendButtons();

@@ -4,6 +4,8 @@ import { checkStandaloneMemory, STANDALONE_ARCHIVE, STANDALONE_RECOVERY } from '
 import { assertStoryFile, manuscriptIsSaved } from '../story-studio/manuscripts.js';
 import { captureImportTarget } from './import-publication.js';
 import { storyImportFile } from './import-content-policy.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 // The text comes after its notes, lorebook and memories: until it is there, the story is not in the list.
 const MEMORIES = [STANDALONE_ARCHIVE, STANDALONE_RECOVERY];
@@ -30,14 +32,14 @@ export function arrangeStoryImports(lease, directories, files, { lorebooks }) {
         const id = item.id ?? notes.get(file.relative);
         const book = item.kind === 'lorebook';
         const leaveOut = reason => excluded.push({ file: file.relative, reason });
-        if (id && here.has(id)) leaveOut('This story is already in this account. The copy here was kept.');
+        if (id && here.has(id)) leaveOut(uiText('This story is already in this account. The copy here was kept.'));
         else if (book && !texts.has(id)) {
             if (lorebooks) others.push(file);
-            else leaveOut('Lorebooks were not selected for this import.');
-        } else if (!id || !texts.has(id)) leaveOut('The story this belongs to is not in the backup.');
+            else leaveOut(uiText('Lorebooks were not selected for this import.'));
+        } else if (!id || !texts.has(id)) leaveOut(uiText('The story this belongs to is not in the backup.'));
         else if (MEMORIES.includes(item.kind) && !MEMORIES.every(name => names.has(file.relative.slice(0, -item.kind.length) + name))) {
-            leaveOut('One of the two memory files of this story is missing from the backup, so its memories were left out.');
-        } else if (book && !lorebooks && captureImportTarget(lease, file.relative).evidence) leaveOut('A lorebook with this name is already here and was kept.');
+            leaveOut(uiText('One of the two memory files of this story is missing from the backup, so its memories were left out.'));
+        } else if (book && !lorebooks && captureImportTarget(lease, file.relative).evidence) leaveOut(uiText('A lorebook with this name is already here and was kept.'));
         else stories.push({ ...file, story: id });
     }
     const rank = file => ORDER.indexOf(storyImportFile(file.relative).kind);
@@ -60,9 +62,9 @@ export function checkStoryImport(file, bytes) {
             normalizeStoryStudioState(value, file.story);
         }
     } catch (error) {
-        const reason = { 'meta.json': 'The story details are not valid. They are worked out from the story instead.', notes: 'The story notes are not valid.' };
-        const memories = MEMORIES.includes(kind) && 'The memories of this story cannot be read, so the story comes without them.';
-        throw Object.assign(error, { importDamage: memories || reason[kind] || 'The story file is damaged or too large.' });
+        const reason = { 'meta.json': uiText('The story details are not valid. They are worked out from the story instead.'), notes: uiText('The story notes are not valid.') };
+        const memories = MEMORIES.includes(kind) && uiText('The memories of this story cannot be read, so the story comes without them.');
+        throw Object.assign(error, { importDamage: memories || reason[kind] || uiText('The story file is damaged or too large.') });
     }
 }
 
@@ -76,5 +78,6 @@ export function storyFilesLeftOut(plan, skipped) {
         .filter(([index, file]) => file.story && !known.has(index) && (isMemory(file.relative) && forgotten.has(file.story) || unread.has(file.story)
             && !(storyImportFile(file.relative).kind === 'lorebook' && plan.parts.includes('lorebooks'))))
         .map(([index, file]) => ({ index, relative: file.relative, reason: unread.has(file.story)
-            ? `Left out '${file.relative}': its story could not be read.` : `Left out '${file.relative}': the memories of this story could not be read.` }));
+            ? formatLocaleSlots(uiText('Left out \'${0}\': its story could not be read.'), file.relative)
+            : formatLocaleSlots(uiText('Left out \'${0}\': the memories of this story could not be read.'), file.relative) }));
 }

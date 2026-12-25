@@ -1,5 +1,5 @@
 /** Retained reports are readable without application startup, Debugger or a server. */
-import { formatLocaleNumber, formatLocaleSlots, formatLocalizedList } from './localization-format.js';
+import { formatInterfaceCount, formatLocaleNumber, formatLocaleSlots, formatLocalizedList } from './localization-format.js';
 
 const redact = text => globalThis.NeconyanCrashDiagnostics?.redact?.(text, 60000) ?? text.slice(0, 60000);
 // Theme tokens are black until the saved theme loads. A reader opened from the
@@ -94,7 +94,8 @@ function serverMemoryLine(report, translate, locale) {
     const fatal = report?.child?.fatal ?? report?.fatal;
     const samples = report?.child?.memory?.samples;
     const parts = [];
-    if (fatal?.outOfMemory) parts.push(`Node reported an out-of-memory stop with the JavaScript heap at ${megabytes(fatal.heap?.used)} of a ${megabytes(fatal.heap?.limit)} limit.`);
+    if (fatal?.outOfMemory) parts.push(formatLocaleSlots(translate('Node reported an out-of-memory stop with the JavaScript heap at ${0} of a ${1} limit.'),
+        megabytes(fatal.heap?.used), megabytes(fatal.heap?.limit)));
     if (Array.isArray(samples) && samples.length) {
         const last = samples.at(-1);
         const when = Number.isFinite(Date.parse(last?.at)) ? new Date(last.at).toLocaleString(locale) : translate('Time unavailable');
@@ -127,6 +128,9 @@ export function openCrashReportReader({ browserReports = globalThis.NeconyanCras
     const actions = element('div', '', 'sbdbg-actions');
     let selected = null;
     let selectionTouched = false;
+    // The report stores the mode as a plain word. Other languages show its caption; English keeps the word as it is.
+    const modeCaptions = { roleplay: 'Roleplay', conversation: 'Conversation', meower: 'Meower', story: 'Story Mode', unknown: 'unknown' };
+    const modeName = mode => /^en(?:-|$)/i.test(locale) ? mode : translate(modeCaptions[mode] ?? mode);
     const render = () => {
         selected = reports[Number(select.value)] ?? null;
         textarea.value = selected ? redact(JSON.stringify(selected, null, 2)) : 'No saved browser crash reports.';
@@ -139,8 +143,8 @@ export function openCrashReportReader({ browserReports = globalThis.NeconyanCras
             safe.chat.messageCount !== null
                 ? formatLocaleSlots(translate('Last known activity: ${0}. Message count: ${1}.', 'scoped.crash_report.activity_count', {
                     fallbackKey: 'Last known activity: ${0}, ${1} messages.',
-                }), safe.mode, formatLocaleNumber(safe.chat.messageCount, locale))
-                : formatLocaleSlots(translate('Last known activity: ${0}.'), safe.mode),
+                }), modeName(safe.mode), formatLocaleNumber(safe.chat.messageCount, locale))
+                : formatLocaleSlots(translate('Last known activity: ${0}.'), modeName(safe.mode)),
             safe.agents.running.length
                 ? formatLocaleSlots(translate('Running ${0}.'), formatLocalizedList(safe.agents.running.map(agent => agent.label), locale, 'conjunction', conjunction)) : '',
             safe.chat.agentHistoryEntries !== null
@@ -183,7 +187,7 @@ export function openCrashReportReader({ browserReports = globalThis.NeconyanCras
                 for (let index = reports.length - 1; index >= 0; index--) if (reports[index].runtime === 'server') reports.splice(index, 1);
                 reports.push(...unique.values());
                 if (selectionTouched && oldId) selected = reports.find(report => report.id === oldId) || selected;
-                serverStatus.textContent = `${unique.size} saved server reports`;
+                serverStatus.textContent = formatInterfaceCount('crash_server_reports', unique.size, { translate, getCurrentLocale: () => locale });
                 populate();
             }
         } catch { serverStatus.textContent = 'The server could not be reached. Saved browser reports are still available.'; } finally { loading = false; }

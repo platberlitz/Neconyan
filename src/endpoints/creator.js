@@ -10,6 +10,7 @@ import { creatorWebPlan, creatorWebMaterial, creatorWebResult, creatorWebState, 
 import { readWebSearchLocked, updateWebSearchLocked, webSearchState, webSearchStateLocked } from '../scratchpad/web-search.js';
 import { researchPlannerMessages } from '../scratchpad/web-research.js';
 import { webSearchQuery } from '../scratchpad/web-search-record.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const router = express.Router();
 
@@ -20,7 +21,7 @@ for (const [path, handler] of [['/generate', acceptCreatorGeneration], ['/genera
             if (!base || base.owner !== request.user?.profile?.handle || request.get('X-Neconyan-Account') !== base.owner) throw roleplayError('CREATOR_ACCOUNT', 'The account changed. Reopen Catelier.', 409);
             response.json({ owner: base.owner, ...handler(base, request.body ?? {}) });
         } catch (error) {
-            response.status(error.status || 500).json({ code: error.code || 'CREATOR_FAILED', message: error.status ? error.message : 'Catelier could not save this server request.' });
+            response.status(error.status || 500).json({ code: error.code || 'CREATOR_FAILED', message: error.status ? error.message : uiText('Catelier could not save this server request.') });
         }
     });
 }
@@ -28,13 +29,13 @@ for (const [path, handler] of [['/generate', acceptCreatorGeneration], ['/genera
 function requestBase(request) {
     const base = roleplayAccountBase(request.user?.directories);
     const owner = request.get('X-Neconyan-Account');
-    if (!base || base.owner !== request.user?.profile?.handle || (owner !== undefined && owner !== base.owner)) throw roleplayError('CREATOR_ACCOUNT', 'The account changed. Reload Creator before continuing.', 409);
+    if (!base || base.owner !== request.user?.profile?.handle || (owner !== undefined && owner !== base.owner)) throw roleplayError('CREATOR_ACCOUNT', uiText('The account changed. Reload Catelier before continuing.'), 409);
     return base;
 }
 
 function failRequest(response, error) {
     const status = error.status || 500;
-    response.status(status).json({ code: error.code || 'CREATOR_FAILED', message: status >= 500 ? 'Creator could not finish this request. Your local draft is still available.' : error.message });
+    response.status(status).json({ code: error.code || 'CREATOR_FAILED', message: status >= 500 ? uiText('Catelier could not finish this request. Your local draft is still available.') : error.message });
 }
 
 function route(handler) {
@@ -95,7 +96,7 @@ router.post('/web-search/round', async (request, response) => {
         const text = String(body.text ?? '');
         const owner = { owner: base.owner };
         if (!webSearchQuery(text)) {
-            response.json({ ...owner, stop: true, ok: false, error: 'Nothing to search for.', searched: [], results: [], sources: [] });
+            response.json({ ...owner, stop: true, ok: false, error: uiText('Nothing to search for.'), searched: [], results: [], sources: [] });
             return;
         }
         let prepared;
@@ -103,7 +104,7 @@ router.post('/web-search/round', async (request, response) => {
             prepared = withRoleplayAccount(base, roleplayAccountStamp(base), lease => creatorWebPlan(lease, { text, brief: body.brief }));
         } catch (error) {
             if (error?.code !== 'SCRATCHPAD_WEB_SEARCH_UNCONFIGURED') throw error;
-            throw roleplayError(error.code, 'Set up web search first. The provider is shared with Scratchpad.', error.status);
+            throw roleplayError(error.code, uiText('Set up web search first. The provider is shared with Scratchpad.'), error.status);
         }
         const state = creatorWebState(body);
         if (typeof body.reply !== 'string') {
@@ -121,10 +122,10 @@ router.post('/web-search/round', async (request, response) => {
 router.post('/macro-preview', async (request, response) => {
     try {
         const owner = request.user?.profile?.handle;
-        if (!owner || request.get('X-Neconyan-Account') !== owner) throw roleplayError('CREATOR_ACCOUNT', 'The account changed. Reopen Creator.', 409);
+        if (!owner || request.get('X-Neconyan-Account') !== owner) throw roleplayError('CREATOR_ACCOUNT', uiText('The account changed. Reopen Catelier.'), 409);
         const result = await previewCreatorMacros(request.body ?? {});
         response.json({ owner, ...result });
     } catch (error) {
-        response.status(error.status || 500).json({ code: error.code || 'CREATOR_FAILED', message: error.status ? error.message : 'The macro preview could not finish.' });
+        response.status(error.status || 500).json({ code: error.code || 'CREATOR_FAILED', message: error.status ? error.message : uiText('The macro preview could not finish.') });
     }
 });

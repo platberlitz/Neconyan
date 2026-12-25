@@ -199,9 +199,9 @@ describe('frontend XSS hardening: popups and macro autocomplete', () => {
             const unsafe = source.split('\n').filter(line => line.includes('innerHTML') && line.includes(field));
             expect([field, unsafe]).toEqual([field, []]);
         }
-        expect(source).toContain('header.append(\'Close \', createCodeElement(`{{${this.#macroName}}}`));');
+        expect(source).toContain('appendLocaleSlots(header, translate(\'Close ${0}\', \'scoped.macro_help.close\'), createCodeElement(`{{${this.#macroName}}}`));');
         expect(source).toContain('currentNote.append(label, \' \', createCodeElement(this.#currentValue));');
-        expect(source).toContain('warningText.append(\'The name \', createCodeElement(this.#varName), \' cannot be used with variable shorthand syntax.\');');
+        expect(source).toContain('appendLocaleSlots(warningText, translate(\'The name ${0} cannot be used with variable shorthand syntax.\'), createCodeElement(this.#varName));');
     });
 });
 // END SECTION A

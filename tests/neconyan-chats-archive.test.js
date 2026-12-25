@@ -6,6 +6,10 @@ import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 const nativeClient = { run: jest.fn(), request: jest.fn() };
+jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    t: (strings, ...values) => String.raw({ raw: strings }, ...values), translate: text => text,
+    localizeMessage: text => String(text ?? ''), getCurrentLocale: () => 'en',
+}));
 jest.unstable_mockModule('../public/scripts/operations-client.js', () => ({
     getOperationClient: async () => nativeClient, mountOperationRecovery: () => {},
 }));

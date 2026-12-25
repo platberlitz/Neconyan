@@ -105,7 +105,7 @@ import { accountStorage } from './util/AccountStorage.js';
 import { SlashCommandDebugController } from './slash-commands/SlashCommandDebugController.js';
 import { SlashCommandScope } from './slash-commands/SlashCommandScope.js';
 import { delayWithAbort, isSlashCommandText } from './slash-commands/SlashCommandRuntimeUtils.js';
-import { t, translate } from './i18n.js';
+import { localizeMessage, t, translate } from './i18n.js';
 import { confirmDelete } from './litterbox-policy.js';
 import { shownError } from './shown-error.js';
 import { kai_settings } from './kai-settings.js';
@@ -2431,7 +2431,7 @@ export function initDefaultSlashCommands() {
             name: 'timeout', typeList: [ARGUMENT_TYPE.NUMBER], defaultValue: '0',
             description: t`Maximum wait in milliseconds. 0 waits until generation ends.`,
         })],
-        helpString: t`Waits for the current chat reply before continuing the script. Stop script cancels the wait. Example: /wait-generation timeout=60000 | /echo`,
+        helpString: t`Waits for the current chat reply before continuing the script. Abort script execution cancels the wait. Example: /wait-generation timeout=60000 | /echo`,
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'abort',
@@ -7200,7 +7200,7 @@ async function executeSlashCommandsWithOptions(text, options = {}) {
             /**@type {SlashCommandParserError}*/
             const ex = e;
             const toast = `
-                <div>${escapeHtml(ex.message)}</div>
+                <div>${escapeHtml(localizeMessage(ex.message))}</div>
                 <div>${t`Line`}: ${ex.line} ${t`Column`}: ${ex.column}</div>
                 <pre style="text-align:left;">${escapeHtml(ex.hint)}</pre>
                 `;

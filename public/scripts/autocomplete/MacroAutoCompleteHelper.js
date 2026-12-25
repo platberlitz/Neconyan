@@ -28,6 +28,7 @@ import { MacroCstWalker } from '../macros/engine/MacroCstWalker.js';
 import { onboardingExperimentalMacroEngine } from '../macros/engine/MacroDiagnostics.js';
 import { chat_metadata } from '/script.js';
 import { extension_settings } from '../extensions.js';
+import { t, translate } from '../i18n.js';
 
 /** @typedef {import('./EnhancedMacroAutoCompleteOption.js').MacroAutoCompleteContext} MacroAutoCompleteContext */
 /** @typedef {import('./EnhancedMacroAutoCompleteOption.js').EnhancedMacroAutoCompleteOptions} EnhancedMacroAutoCompleteOptions */
@@ -654,12 +655,13 @@ export function buildEnhancedMacroOptions(context, textUpToCursor, { isForced = 
             const noMatchOption = new SimpleAutoCompleteOption({
                 name: context.identifier,
                 symbol: '❌',
-                description: `No macro found: "${context.identifier}"`,
+                description: t`No macro found: "${context.identifier}"`,
                 detailedDescription: () => {
                     const detail = document.createDocumentFragment();
                     const code = document.createElement('code');
                     code.textContent = context.identifier;
-                    detail.append('The macro name ', code, ' does not exist.', document.createElement('br'), document.createElement('br'), 'Check spelling or use a different macro name.');
+                    const [before, after = ''] = translate('The macro name ${0} does not exist.').split('${0}');
+                    detail.append(before, code, after, document.createElement('br'), document.createElement('br'), t`Check spelling or use a different macro name.`);
                     return detail;
                 },
                 type: 'error',
@@ -702,7 +704,7 @@ export function buildIfConditionOptions(context, allMacros, macroInnerText) {
         name: '!',
         symbol: '🔁',
         description: 'Invert condition (NOT)',
-        detailedDescription: 'Inverts the condition result. If the condition is truthy, it becomes falsy, and vice versa.<br><br>Example: <code>{{if !myVar}}</code> executes when <code>myVar</code> is empty or zero.',
+        detailedDescription: t`Inverts the condition result. If the condition is truthy, it becomes falsy, and vice versa.<br><br>Example: <code>{{if !myVar}}</code> executes when <code>myVar</code> is empty or zero.`,
         type: 'inverse',
     });
 
@@ -1120,10 +1122,10 @@ export async function buildMacroAutoCompleteResult(text, cursorPos, {
             false,
             () => isTypingVarShorthand
                 ? 'Enter a variable name for the condition'
-                : 'Use {{macro}} syntax for dynamic conditions',
+                : t`Use {{macro}} syntax for dynamic conditions`,
             () => isTypingVarShorthand
                 ? 'Enter a variable name or select from the list'
-                : 'Enter a macro name or {{macro}} for the condition',
+                : t`Enter a macro name or {{macro}} for the condition`,
         );
     }
 
@@ -1177,8 +1179,10 @@ export async function buildMacroAutoCompleteResult(text, cursorPos, {
                 resultStart++;
             }
 
-            makeNoMatchText = () => `Type any value you want to ${context.variableOperator == '+=' ? `add to the variable '${context.variableName}'` : `set the variable '${context.variableName}' to`}.`;
-            makeNoOptionsText = () => 'Enter a variable value';
+            makeNoMatchText = () => context.variableOperator == '+='
+                ? t`Type any value you want to add to the variable '${context.variableName}'.`
+                : t`Type any value you want to set the variable '${context.variableName}' to.`;
+            makeNoOptionsText = () => t`Enter a variable value`;
         } else if (context.isTypingClosingBrace) {
             // Typing closing brace on variable shorthand - show context, no replacement needed
             resultIdentifier = '';
@@ -1192,7 +1196,7 @@ export async function buildMacroAutoCompleteResult(text, cursorPos, {
         }
 
         if (!makeNoMatchText && !makeNoOptionsText) {
-            makeNoMatchText = () => 'Invalid syntax or variable name (must be alphanumeric, not ending in hyphen or underscore). Use a valid macro name or syntax.';
+            makeNoMatchText = () => t`Invalid syntax or variable name. Names start with a letter, use only letters, numbers, underscores or hyphens, and do not end with a hyphen. Use a valid macro name or syntax.`;
             makeNoOptionsText = () => 'Enter a variable name to create or use a new variable';
         }
     }

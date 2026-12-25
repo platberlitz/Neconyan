@@ -1,4 +1,5 @@
 import { MacroRegistry, MacroCategory } from '../engine/MacroRegistry.js';
+import { uiText } from '../../ui-text.js';
 
 /**
  * Registers macros that depend on runtime application state rather than
@@ -36,7 +37,7 @@ export function registerStateMacros() {
             description: 'The name of the extension to check',
         }],
         description: 'Checks if a specific extension is enabled. If the extension does not exist, returns false.',
-        returns: 'true if the extension is enabled, false otherwise.',
+        returns: uiText('true if the extension is enabled, false otherwise.'),
         handler: ({ unnamedArgs: [extensionName], env }) => {
             const extra = getExtra(env);
             const extension = extra?.findExtension?.(extensionName);

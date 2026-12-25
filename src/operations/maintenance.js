@@ -5,6 +5,7 @@ import { captureMaintenanceFiles, captureMaintenancePlan, maintenanceReport, MAI
 import { publishFileDeletions } from './file-deletion.js';
 import { registerOperation } from './jobs.js';
 import { operationError, readOperation } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 function selectedReport(base, key, hash) {
     const record = readOperation(base, key);
@@ -25,7 +26,7 @@ export function captureMaintenanceDeletion(base, account, input) {
         const files = input.hashes.map(hash => {
             const original = record.plan.files.find(file => roleplayHash(file.relative) === hash);
             const latest = current.files.find(file => file.relative === original.relative);
-            if (!unused.has(hash) || !latest || roleplayHash(latest.evidence) !== roleplayHash(original.evidence)) throw operationError('A reviewed file changed or is now in use. Start a new maintenance scan.');
+            if (!unused.has(hash) || !latest || roleplayHash(latest.evidence) !== roleplayHash(original.evidence)) throw operationError(uiText('A reviewed file changed or is now in use. Start a new maintenance scan.'));
             return original;
         });
         return { files, manifest: { files: current.files, directories: current.directories }, reportKey: record.key };
@@ -39,7 +40,7 @@ export function readMaintenanceView(base, key, hash) {
     return withRoleplayAccount(base, record.account, () => {
         const selected = record.plan.files.find(file => roleplayHash(file.relative) === hash);
         const file = readRoleplayFile(path.join(base.directories.root, selected.relative), MAINTENANCE_FILE_LIMIT);
-        if (!file || roleplayHash(authoringEvidence(file)) !== roleplayHash(selected.evidence)) throw operationError('This file changed after the report. Start a new scan to view it.');
+        if (!file || roleplayHash(authoringEvidence(file)) !== roleplayHash(selected.evidence)) throw operationError(uiText('This file changed after the report. Start a new scan to view it.'));
         return { bytes: file.bytes, name: path.basename(selected.relative) };
     });
 }
@@ -53,7 +54,7 @@ registerOperation('maintenance-delete', { label: 'Delete reviewed unused files',
     run: (context, plan, dependencies) => publishFileDeletions(context, plan.files, { removed: plan.files.length, reportKey: plan.reportKey }, {
         ...dependencies, verify: lease => {
             if (roleplayHash(captureMaintenanceFiles(roleplayLease(lease).scope)) !== roleplayHash(plan.manifest)) {
-                throw operationError('The account files changed after deletion was accepted. No new deletion was started.');
+                throw operationError(uiText('The account files changed after deletion was accepted. No new deletion was started.'));
             }
         },
     }) });

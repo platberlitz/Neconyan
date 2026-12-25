@@ -1,7 +1,9 @@
 import { getOperationClient, mountOperationRecovery } from './operations-client.js';
 import { VIDEO_EXTENSIONS } from './constants.js';
-import { t } from './i18n.js';
+import { t, translate } from './i18n.js';
+import { labRecordCaption } from './labs-client.js';
 import { callGenericPopup, Popup, POPUP_TYPE } from './popup.js';
+import { shownError } from './shown-error.js';
 import { renderTemplateAsync } from './templates.js';
 import { humanFileSize, timestampToMoment } from './utils.js';
 
@@ -99,10 +101,10 @@ class DataMaidDialog {
             const records = await this.client.list('maintenance-report');
             const selected = saved.value;
             saved.replaceChildren(new Option('Choose a saved maintenance report', ''), ...records.map(record =>
-                new Option(`${new Date(record.createdAt).toLocaleString()} · ${record.state}`, record.key)));
+                new Option(`${new Date(record.createdAt).toLocaleString()} · ${labRecordCaption(record, translate).state}`, record.key)));
             if (records.some(record => record.key === selected)) saved.value = selected;
         };
-        saved.addEventListener('focus', () => { void refresh().catch(error => toastr.error(error.message)); });
+        saved.addEventListener('focus', () => { void refresh().catch(error => toastr.error(shownError(error))); });
         saved.addEventListener('change', async () => {
             if (!saved.value || this.isScanning) return;
             this.isScanning = true;
@@ -112,7 +114,7 @@ class DataMaidDialog {
                 const list = this.container.querySelector('.dataMaidResultsList');
                 list.replaceChildren();
                 await this.renderReport({ report: this.record.result.report, token: this.token }, list);
-            } catch (error) { if (!this.controller.signal.aborted) toastr.error(error.message); } finally { this.isScanning = false; }
+            } catch (error) { if (!this.controller.signal.aborted) toastr.error(shownError(error)); } finally { this.isScanning = false; }
         });
         this.container.prepend(saved);
         mountOperationRecovery(this.container, { signal: this.controller.signal });
@@ -328,9 +330,16 @@ class DataMaidDialog {
     async view(prop, hash, name) {
         const url = this.getViewUrl(hash);
         const isImage = ['images', 'avatarThumbnails', 'backgroundThumbnails'].includes(prop);
-        const element = isImage
-            ? await this.getViewElement(url, name)
-            : await this.getTextViewElement(url);
+        let element;
+        try {
+            element = isImage
+                ? await this.getViewElement(url, name)
+                : await this.getTextViewElement(url);
+        } catch (error) {
+            console.error('Error viewing item:', error);
+            if (!this.controller.signal.aborted) toastr.error(shownError(error));
+            return;
+        }
         await callGenericPopup(element, POPUP_TYPE.DISPLAY, '', { large: true, wide: true });
     }
 
@@ -347,7 +356,7 @@ class DataMaidDialog {
             return true;
         } catch (error) {
             console.error('Error deleting item:', error);
-            if (!this.controller.signal.aborted) toastr.error(error.message, 'Saved maintenance work');
+            if (!this.controller.signal.aborted) toastr.error(shownError(error), 'Saved maintenance work');
             return false;
         }
     }
@@ -374,10 +383,15 @@ class DataMaidDialog {
      * Gets an iframe element for viewing text content.
      * @param {string} url View URL
      * @returns {Promise<HTMLTextAreaElement>} Frame element
+     * @throws {Error} With the server's reason when it refuses to show the file.
      * @private
      */
     async getTextViewElement(url) {
         const response = await fetch(url);
+        if (!response.ok) {
+            const reason = (await response.json().catch(() => null))?.error;
+            throw new Error(typeof reason === 'string' && reason ? reason : t`The file could not be read.`);
+        }
         const text = await response.text();
         const element = document.createElement('textarea');
         element.classList.add('dataMaidTextView');

@@ -17,6 +17,8 @@ import { SlashCommandBreakPoint } from './SlashCommandBreakPoint.js';
 import { SlashCommandDebugController } from './SlashCommandDebugController.js';
 import { SlashCommandBreak } from './SlashCommandBreak.js';
 import { getSlashCommandParserSettings } from './SlashCommandParserConfig.js';
+import { formatLocaleSlots } from '../localization-format.js';
+import { uiText } from '../ui-text.js';
 
 /** @typedef {import('./SlashCommand.js').NamedArgumentsCapture} NamedArgumentsCapture */
 /** @typedef {import('./SlashCommand.js').NamedArguments} NamedArguments */
@@ -807,7 +809,7 @@ export class SlashCommandParser {
         if (!this.verifyCommandNames) {
             if (this.index >= this.text.length) return true;
         } else {
-            if (this.ahead.length < 1) throw new SlashCommandParserError(`Unclosed closure at position ${this.userIndex}`, this.text, this.index);
+            if (this.ahead.length < 1) throw new SlashCommandParserError(formatLocaleSlots(uiText('Unclosed closure at position ${0}'), this.userIndex), this.text, this.index);
         }
         return this.testSymbol(':}');
     }
@@ -924,7 +926,7 @@ export class SlashCommandParser {
         if (!this.verifyCommandNames) {
             if (this.index >= this.text.length) return true;
         } else {
-            if (this.ahead.length < 1) throw new SlashCommandParserError(`Unclosed block comment at position ${this.userIndex}`, this.text, this.index);
+            if (this.ahead.length < 1) throw new SlashCommandParserError(formatLocaleSlots(uiText('Unclosed block comment at position ${0}'), this.userIndex), this.text, this.index);
         }
         return this.testSymbol('*|');
     }
@@ -953,7 +955,7 @@ export class SlashCommandParser {
         if (!this.verifyCommandNames) {
             if (this.index >= this.text.length) return true;
         } else {
-            if (this.endOfText) throw new SlashCommandParserError(`Unclosed comment at position ${this.userIndex}`, this.text, this.index);
+            if (this.endOfText) throw new SlashCommandParserError(formatLocaleSlots(uiText('Unclosed comment at position ${0}'), this.userIndex), this.text, this.index);
         }
         return this.testSymbol('|');
     }
@@ -1030,7 +1032,7 @@ export class SlashCommandParser {
             return cmd;
         } else {
             console.warn(this.behind, this.char, this.ahead);
-            throw new SlashCommandParserError(`Unexpected end of command at position ${this.userIndex}: "/${cmd.name}"`, this.text, this.index);
+            throw new SlashCommandParserError(formatLocaleSlots(uiText('Unexpected text after "/${1}" at position ${0}'), this.userIndex, cmd.name), this.text, this.index);
         }
     }
 
@@ -1075,7 +1077,7 @@ export class SlashCommandParser {
         this.take(); // discard "/"
         while (!/\s/.test(this.char) && !this.testCommandEnd()) cmd.name += this.take(); // take chars until whitespace or end
         this.discardWhitespace();
-        if (this.verifyCommandNames && !this.commands[cmd.name]) throw new SlashCommandParserError(`Unknown command at position ${this.index - cmd.name.length}: "/${cmd.name}"`, this.text, this.index - cmd.name.length);
+        if (this.verifyCommandNames && !this.commands[cmd.name]) throw new SlashCommandParserError(formatLocaleSlots(uiText('Unknown command at position ${0}: "/${1}"'), this.index - cmd.name.length, cmd.name), this.text, this.index - cmd.name.length);
         cmd.command = this.commands[cmd.name];
         cmd.startNamedArgs = this.index;
         cmd.endNamedArgs = this.index;
@@ -1118,7 +1120,7 @@ export class SlashCommandParser {
             return cmd;
         } else {
             console.warn(this.behind, this.char, this.ahead);
-            throw new SlashCommandParserError(`Unexpected end of command at position ${this.userIndex}: "/${cmd.name}"`, this.text, this.index);
+            throw new SlashCommandParserError(formatLocaleSlots(uiText('Unexpected text after "/${1}" at position ${0}'), this.userIndex, cmd.name), this.text, this.index);
         }
     }
 
@@ -1236,7 +1238,7 @@ export class SlashCommandParser {
                     listQuoted.push(false);
                     assignment = new SlashCommandUnnamedArgumentAssignment();
                 } else {
-                    throw new SlashCommandParserError(`Unexpected end of unnamed argument at index ${this.userIndex}.`);
+                    throw new SlashCommandParserError(formatLocaleSlots(uiText('Unexpected end of unnamed argument at index ${0}.'), this.userIndex), this.text, this.index);
                 }
                 this.discardWhitespace();
             } else {
@@ -1305,12 +1307,12 @@ export class SlashCommandParser {
     }
     testQuotedValueEnd() {
         if (this.endOfText) {
-            if (this.verifyCommandNames) throw new SlashCommandParserError(`Unexpected end of quoted value at position ${this.index}`, this.text, this.index);
+            if (this.verifyCommandNames) throw new SlashCommandParserError(formatLocaleSlots(uiText('Unexpected end of quoted value at position ${0}'), this.index), this.text, this.index);
             else return true;
         }
         if (!this.verifyCommandNames && this.testClosureEnd()) return true;
         if (this.verifyCommandNames && !this.flags[PARSER_FLAG.STRICT_ESCAPING] && this.testCommandEnd()) {
-            throw new SlashCommandParserError(`Unexpected end of quoted value at position ${this.index}`, this.text, this.index);
+            throw new SlashCommandParserError(formatLocaleSlots(uiText('Unexpected end of quoted value at position ${0}'), this.index), this.text, this.index);
         }
         return this.testSymbol('"') || (!this.flags[PARSER_FLAG.STRICT_ESCAPING] && this.testCommandEnd());
     }
@@ -1330,7 +1332,7 @@ export class SlashCommandParser {
         return this.testSymbol('[');
     }
     testListValueEnd() {
-        if (this.endOfText) throw new SlashCommandParserError(`Unexpected end of list value at position ${this.index}`, this.text, this.index);
+        if (this.endOfText) throw new SlashCommandParserError(formatLocaleSlots(uiText('Unexpected end of list value at position ${0}'), this.index), this.text, this.index);
         return this.testSymbol(']');
     }
     parseListValue() {

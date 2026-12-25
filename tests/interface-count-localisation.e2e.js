@@ -123,6 +123,8 @@ test('macro details keep both literal code elements and reordered emphasis for r
         class AutoCompleteOption {}
         const MACRO_VARIABLE_SHORTHAND_PATTERN = /\\w+/;
         const enumIcons = { macro: '' };
+        const uiText = text => text;
+        const MacroFlagType = {};
         const renderMacroDetails = () => document.createElement('div');` });
     const rendered = await page.evaluate(() => [false, true].map(optional => {
         const name = 'x$&<i>';

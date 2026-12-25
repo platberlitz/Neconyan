@@ -55,6 +55,7 @@ import {
     SUPERVISOR_RELOAD_EXIT_CODE,
     SUPERVISED_ENV as RESTART_SUPERVISED_ENV,
 } from '../server-supervisor.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const GIT_OPTIONS = Object.freeze({
     timeout: { block: 10 * 60 * 1000 },
@@ -210,7 +211,7 @@ function readConfigDocument() {
     const configPath = getConfigFilePath();
 
     if (!fs.existsSync(configPath)) {
-        throw createHttpError(404, `Config file not found at ${configPath}`);
+        throw createHttpError(404, formatLocaleSlots(uiText('Config file not found at ${0}'), configPath));
     }
 
     const stat = fs.statSync(configPath);
@@ -218,7 +219,7 @@ function readConfigDocument() {
     const document = yaml.parseDocument(content, { prettyErrors: true });
 
     if (document.errors.length > 0) {
-        if (process.env.NECONYAN_ANDROID_APP === '1') throw createHttpError(400, 'The Android configuration contains invalid YAML. Correct its syntax before saving.');
+        if (process.env.NECONYAN_ANDROID_APP === '1') throw createHttpError(400, uiText('The Android configuration contains invalid YAML. Correct its syntax before saving.'));
         throw createHttpError(400, document.errors.map(error => error.message).join('\n\n'));
     }
 
@@ -232,7 +233,7 @@ function readConfigDocument() {
 
 function ensureExpectedConfigMtime(stat, expectedLastModifiedMs) {
     if (Number.isFinite(expectedLastModifiedMs) && Math.trunc(stat.mtimeMs) !== Math.trunc(expectedLastModifiedMs)) {
-        throw createHttpError(409, 'config.yaml changed on disk. Reload it before saving again.');
+        throw createHttpError(409, uiText('config.yaml changed on disk. Reload it before saving again.'));
     }
 }
 
@@ -466,7 +467,7 @@ function canRestartItself() {
     return appHost() !== 'ios';
 }
 
-const IOS_RESTART_MESSAGE = 'The iPhone app cannot restart its own server. Close Neconyan from the app switcher and open it again to apply changes.';
+const IOS_RESTART_MESSAGE = uiText('The iPhone app cannot restart its own server. Close Neconyan from the app switcher and open it again to apply changes.');
 
 function rejectInAppRestart(response) {
     if (canRestartItself()) return false;
@@ -687,9 +688,8 @@ async function restoreAutoStash(git, { reason = 'after update failure' } = {}) {
         console.info(`Auto-stashed changes restored ${reason}.`);
         return null;
     } catch (error) {
-        const warning = `Auto-stashed changes could not be restored ${reason}: ${error.message}. Your changes remain in git stash.`;
-        console.warn(warning);
-        return warning;
+        console.warn(`Auto-stashed changes could not be restored ${reason}: ${error.message}. Your changes remain in git stash.`);
+        return formatLocaleSlots(uiText('Auto-stashed changes could not be restored: ${0}. Your changes remain in git stash.'), error.message);
     }
 }
 
@@ -772,7 +772,7 @@ async function getRepositoryStatus({ refresh = false, autoStash = getConfigValue
     };
 
     if (!commandExistsSync('git')) {
-        status.message = 'Git is not available in this environment.';
+        status.message = uiText('Git is not available in this environment.');
         return status;
     }
 
@@ -804,7 +804,7 @@ async function getRepositoryStatus({ refresh = false, autoStash = getConfigValue
     status.displayBranch = getStatusDisplayBranch(status.branch, trackingBranch);
 
     if (!trackingBranch) {
-        status.message = 'This branch is not tracking an upstream remote.';
+        status.message = uiText('This branch is not tracking an upstream remote.');
         return status;
     }
 
@@ -820,15 +820,18 @@ async function getRepositoryStatus({ refresh = false, autoStash = getConfigValue
     status.canUpdate = status.behind > 0 && status.ahead === 0 && (!status.hasLocalChanges || autoStash);
 
     if (status.behind > 0 && status.ahead > 0) {
-        status.message = 'This branch has diverged from upstream and needs manual Git resolution.';
+        status.message = uiText('This branch has diverged from upstream and needs manual Git resolution.');
     } else if (status.hasLocalChanges && !autoStash) {
-        status.message = 'Local changes are present, so auto-update is blocked to protect your work.';
+        status.message = uiText('Local changes are present, so auto-update is blocked to protect your work.');
     } else if (status.hasLocalChanges && autoStash) {
-        status.message = `Local changes will be auto-stashed before updating. ${status.behind} upstream commit${status.behind === 1 ? '' : 's'} available.`;
+        status.message = formatLocaleSlots(status.behind === 1
+            ? uiText('Local changes will be auto-stashed before updating. ${0} upstream commit available.')
+            : uiText('Local changes will be auto-stashed before updating. ${0} upstream commits available.'), status.behind);
     } else if (status.behind > 0) {
-        status.message = `${status.behind} upstream commit${status.behind === 1 ? '' : 's'} available.`;
+        status.message = formatLocaleSlots(status.behind === 1
+            ? uiText('${0} upstream commit available.') : uiText('${0} upstream commits available.'), status.behind);
     } else if (status.ahead > 0) {
-        status.message = 'This branch is ahead of upstream, likely because of local bundle patches.';
+        status.message = uiText('This branch is ahead of upstream, likely because of local bundle patches.');
     } else {
         status.message = 'Already up to date.';
     }
@@ -862,7 +865,7 @@ router.post('/status', requireAdminMiddleware, async (request, response) => {
         });
     } catch (error) {
         console.error('Failed to get server admin status.', error);
-        response.status(500).json({ error: error.message || 'Could not load the server status.' });
+        response.status(500).json({ error: error.message || uiText('Could not load the server status.') });
     }
 });
 
@@ -877,7 +880,7 @@ router.post('/config/get', requireAdminMiddleware, async (_request, response) =>
         });
     } catch (error) {
         console.error('Failed to read config.yaml.', error);
-        response.status(error.status || 500).json({ error: error.message || 'Could not read config.yaml.' });
+        response.status(error.status || 500).json({ error: error.message || uiText('Could not read config.yaml.') });
     }
 });
 
@@ -888,7 +891,7 @@ router.post('/config/save', requireAdminMiddleware, async (request, response) =>
         const expectedLastModifiedMs = Number(request.body?.expectedLastModifiedMs);
 
         if (!content.trim()) {
-            return response.status(400).json({ error: 'The config file cannot be saved empty.' });
+            return response.status(400).json({ error: uiText('The config file cannot be saved empty.') });
         }
 
         const { configPath, stat } = readConfigDocument();
@@ -897,7 +900,7 @@ router.post('/config/save', requireAdminMiddleware, async (request, response) =>
         const parsed = yaml.parseDocument(content, { prettyErrors: true });
         if (parsed.errors.length > 0) {
             return response.status(400).json({
-                error: process.env.NECONYAN_ANDROID_APP === '1' ? 'The Android configuration contains invalid YAML. Correct its syntax before saving.' : parsed.errors.map(error => error.message).join('\n\n'),
+                error: process.env.NECONYAN_ANDROID_APP === '1' ? uiText('The Android configuration contains invalid YAML. Correct its syntax before saving.') : parsed.errors.map(error => error.message).join('\n\n'),
             });
         }
 
@@ -921,7 +924,7 @@ router.post('/config/save', requireAdminMiddleware, async (request, response) =>
                 restarting: true,
                 path: configPath,
                 lastModifiedMs: nextStat.mtimeMs,
-                message: 'Config saved. Restarting Neconyan now.',
+                message: uiText('Config saved. Restarting Neconyan now.'),
             });
         }
 
@@ -930,7 +933,7 @@ router.post('/config/save', requireAdminMiddleware, async (request, response) =>
             restarting: false,
             path: configPath,
             lastModifiedMs: nextStat.mtimeMs,
-            message: canRestartItself() ? 'Config saved. Restart the server to apply changes.' : 'Config saved. Close Neconyan from the app switcher and open it again to apply changes.',
+            message: canRestartItself() ? uiText('Config saved. Restart the server to apply changes.') : uiText('Config saved. Close Neconyan from the app switcher and open it again to apply changes.'),
         });
     } catch (error) {
         console.error('Failed to save config.yaml.', error);
@@ -949,7 +952,7 @@ router.post('/config/chat-completions/get', requireAdminMiddleware, async (_requ
         });
     } catch (error) {
         console.error('Failed to read chat completions config settings.', error);
-        response.status(error.status || 500).json({ error: error.message || 'Could not read the chat completion settings.' });
+        response.status(error.status || 500).json({ error: error.message || uiText('Could not read the chat completion settings.') });
     }
 });
 
@@ -974,7 +977,7 @@ router.post('/config/chat-completions/save', requireAdminMiddleware, async (requ
                 path: configPath,
                 lastModifiedMs: nextStat.mtimeMs,
                 settings: nextSettings,
-                message: 'Chat completion server config saved. Restarting Neconyan now.',
+                message: uiText('Chat completion server config saved. Restarting Neconyan now.'),
             });
         }
 
@@ -985,12 +988,12 @@ router.post('/config/chat-completions/save', requireAdminMiddleware, async (requ
             lastModifiedMs: nextStat.mtimeMs,
             settings: nextSettings,
             message: canRestartItself()
-                ? 'Chat completion server config saved. Restart the server to apply changes.'
-                : 'Chat completion server config saved. Close Neconyan from the app switcher and open it again to apply changes.',
+                ? uiText('Chat completion server config saved. Restart the server to apply changes.')
+                : uiText('Chat completion server config saved. Close Neconyan from the app switcher and open it again to apply changes.'),
         });
     } catch (error) {
         console.error('Failed to save chat completions config settings.', error);
-        response.status(error.status || 500).json({ error: error.message || 'Could not save the chat completion settings.' });
+        response.status(error.status || 500).json({ error: error.message || uiText('Could not save the chat completion settings.') });
     }
 });
 
@@ -1020,7 +1023,7 @@ router.post('/config/thumbnail-settings/get', requireAdminMiddleware, async (_re
         });
     } catch (error) {
         console.error('Failed to read thumbnail config settings.', error);
-        response.status(error.status || 500).json({ error: error.message || 'Could not read the thumbnail settings.' });
+        response.status(error.status || 500).json({ error: error.message || uiText('Could not read the thumbnail settings.') });
     }
 });
 
@@ -1051,12 +1054,14 @@ router.post('/config/thumbnail-settings/save', requireAdminMiddleware, async (re
             mobileSettings: normalizedMobileSettings,
             cleared: clearResult,
             message: clearResult
-                ? `Thumbnail settings saved and ${clearResult.filesDeleted} cached file${clearResult.filesDeleted === 1 ? '' : 's'} cleared.`
-                : 'Thumbnail settings saved. New thumbnails will use these values.',
+                ? formatLocaleSlots(clearResult.filesDeleted === 1
+                    ? uiText('Thumbnail settings saved and ${0} cached file cleared.')
+                    : uiText('Thumbnail settings saved and ${0} cached files cleared.'), clearResult.filesDeleted)
+                : uiText('Thumbnail settings saved. New thumbnails will use these values.'),
         });
     } catch (error) {
         console.error('Failed to save thumbnail config settings.', error);
-        response.status(error.status || 500).json({ error: error.message || 'Could not save the thumbnail settings.' });
+        response.status(error.status || 500).json({ error: error.message || uiText('Could not save the thumbnail settings.') });
     }
 });
 
@@ -1127,11 +1132,12 @@ router.post('/thumbnails/clear-cache', requireAdminMiddleware, async (request, r
         response.json({
             ok: true,
             cleared: result,
-            message: `Cleared ${result.filesDeleted} cached thumbnail file${result.filesDeleted === 1 ? '' : 's'}.`,
+            message: formatLocaleSlots(result.filesDeleted === 1
+                ? uiText('Cleared ${0} cached thumbnail file.') : uiText('Cleared ${0} cached thumbnail files.'), result.filesDeleted),
         });
     } catch (error) {
         console.error('Failed to clear thumbnail cache.', error);
-        response.status(error.status || 500).json({ error: error.message || 'Could not clear the thumbnail cache.' });
+        response.status(error.status || 500).json({ error: error.message || uiText('Could not clear the thumbnail cache.') });
     }
 });
 
@@ -1153,7 +1159,7 @@ router.post('/logs', requireAdminMiddleware, async (request, response) => {
         response.json(getServerLogSnapshot({ limit, afterId }));
     } catch (error) {
         console.error('Failed to read server console logs.', error);
-        response.status(500).json({ error: error.message || 'Could not read the server log.' });
+        response.status(500).json({ error: error.message || uiText('Could not read the server log.') });
     }
 });
 
@@ -1246,19 +1252,19 @@ router.post('/restart', requireAdminMiddleware, async (_request, response) => {
             ok: true,
             restarting: true,
             serverBootId: getServerBootId(),
-            message: `${APP_NAME} is restarting.`,
+            message: formatLocaleSlots(uiText('${0} is restarting.'), APP_NAME),
         });
     } catch (error) {
         console.error('Failed to restart server.', error);
-        response.status(500).json({ error: error.message || 'Could not restart the server. Try again in a moment.' });
+        response.status(500).json({ error: error.message || uiText('Could not restart the server. Try again in a moment.') });
     }
 });
 
 router.post('/zip-update', requireAdminMiddleware, async (_request, response) => {
     if (process.env.NECONYAN_ANDROID_APP === '1' || process.env.NECONYAN_IOS_APP === '1') {
-        return response.status(400).json({ error: 'Update the installed phone app instead of replacing its bundled server files.' });
+        return response.status(400).json({ error: uiText('Update the installed phone app instead of replacing its bundled server files.') });
     }
-    if (zipUpdatePending) return response.status(409).json({ error: 'A ZIP update is already being prepared.' });
+    if (zipUpdatePending) return response.status(409).json({ error: uiText('A ZIP update is already being prepared.') });
     zipUpdatePending = true;
     let stagedUpdate = null;
     let handedOff = false;
@@ -1268,14 +1274,14 @@ router.post('/zip-update', requireAdminMiddleware, async (_request, response) =>
         const repository = await getRepositoryStatus();
 
         if (repository.isRepo) {
-            return response.status(400).json({ error: 'This copy of Neconyan was set up with Git (a tool that tracks code changes), so update it through Git.', repository });
+            return response.status(400).json({ error: uiText('This copy of Neconyan was set up with Git (a tool that tracks code changes), so update it through Git.'), repository });
         }
 
         const release = await getLatestZipReleaseStatus(version.pkgVersion, { force: true });
 
         if (!release.supported) {
             return response.status(400).json({
-                error: release.message || 'ZIP updates are unavailable for this installation.',
+                error: release.message || uiText('ZIP updates are unavailable for this installation.'),
                 version,
                 repository,
                 release,
@@ -1283,7 +1289,7 @@ router.post('/zip-update', requireAdminMiddleware, async (_request, response) =>
         }
 
         if (!release.checked) {
-            return response.status(502).json({ error: release.message || 'Could not check GitHub for new releases. Try again later.', release });
+            return response.status(502).json({ error: release.message || uiText('Could not check GitHub for new releases. Try again later.'), release });
         }
 
         if (!release.canUpdate) {
@@ -1304,7 +1310,7 @@ router.post('/zip-update', requireAdminMiddleware, async (_request, response) =>
         response.status(202).json({
             updated: true,
             restarting: true,
-            message: `ZIP release v${release.latestVersion} downloaded. Restarting Neconyan to replace app files safely.`,
+            message: formatLocaleSlots(uiText('ZIP release v${0} downloaded. Restarting Neconyan to replace app files safely.'), release.latestVersion),
             version,
             repository,
             release: {
@@ -1319,7 +1325,7 @@ router.post('/zip-update', requireAdminMiddleware, async (_request, response) =>
             fs.rmSync(stagedUpdate.stagingRoot, { recursive: true, force: true });
         }
         console.error('Failed to start ZIP update.', error);
-        response.status(500).json({ error: error.message || 'Could not start the ZIP update.' });
+        response.status(500).json({ error: error.message || uiText('Could not start the ZIP update.') });
     } finally {
         if (!handedOff) zipUpdatePending = false;
     }
@@ -1337,7 +1343,7 @@ router.post('/update', requireAdminMiddleware, async (request, response) => {
         const repository = await getRepositoryStatus({ refresh: true, autoStash });
 
         if (!repository.supported) {
-            return response.status(400).json({ error: repository.message || 'Git updates are not available on this server.' });
+            return response.status(400).json({ error: repository.message || uiText('Git updates are not available on this server.') });
         }
 
         if (!repository.isRepo) {
@@ -1345,14 +1351,14 @@ router.post('/update', requireAdminMiddleware, async (request, response) => {
         }
 
         if (!repository.trackingBranch) {
-            return response.status(409).json({ error: repository.message || 'This branch is not linked to a remote copy of the code, so it cannot be updated automatically.', repository });
+            return response.status(409).json({ error: repository.message || uiText('This branch is not linked to a remote copy of the code, so it cannot be updated automatically.'), repository });
         }
 
         git = simpleGit({ baseDir: serverDirectory, ...GIT_OPTIONS });
 
         if (repository.hasLocalChanges) {
             if (!autoStash) {
-                return response.status(409).json({ error: repository.message || 'This copy has local changes, so the automatic update was stopped.', repository });
+                return response.status(409).json({ error: repository.message || uiText('This copy has local changes, so the automatic update was stopped.'), repository });
             }
             try {
                 await git.stash(['push', '-u', '-m', 'Neconyan auto-stash before update']);
@@ -1361,7 +1367,7 @@ router.post('/update', requireAdminMiddleware, async (request, response) => {
                 console.info('Local changes, including untracked files, stashed before update.');
             } catch (stashError) {
                 console.error('Failed to stash local changes.', stashError);
-                return response.status(500).json({ error: 'Could not set aside your local changes. The update was not started.' });
+                return response.status(500).json({ error: uiText('Could not set aside your local changes. The update was not started.') });
             }
         }
 
@@ -1370,7 +1376,7 @@ router.post('/update', requireAdminMiddleware, async (request, response) => {
                 restorePending = false;
                 stashPopWarning = await restoreAutoStash(git, { reason: 'after diverged-branch update stop' });
             }
-            return response.status(409).json({ error: repository.message || 'This copy and the remote copy have different changes, so it cannot be updated automatically.', repository, stashed, stashPopWarning });
+            return response.status(409).json({ error: repository.message || uiText('This copy and the remote copy have different changes, so it cannot be updated automatically.'), repository, stashed, stashPopWarning });
         }
 
         if (repository.behind === 0) {
@@ -1383,7 +1389,7 @@ router.post('/update', requireAdminMiddleware, async (request, response) => {
                 restarting: false,
                 stashed,
                 stashPopWarning,
-                message: `Already up to date on ${repository.branch || 'current branch'} tracking ${repository.trackingBranch}.`,
+                message: formatLocaleSlots(uiText('Already up to date on ${0} tracking ${1}.'), repository.branch || 'current branch', repository.trackingBranch),
                 repository,
             });
         }
@@ -1422,7 +1428,7 @@ router.post('/update', requireAdminMiddleware, async (request, response) => {
             restarting: true,
             stashed,
             stashPopWarning,
-            message: stashPopWarning || `Update applied from ${repository.trackingBranch}. Restarting Neconyan now.`,
+            message: stashPopWarning || formatLocaleSlots(uiText('Update applied from ${0}. Restarting Neconyan now.'), repository.trackingBranch),
             version: nextVersion,
             repository: nextRepository,
             install: installResult ? {
@@ -1447,7 +1453,7 @@ router.post('/update', requireAdminMiddleware, async (request, response) => {
 router.post('/branches', requireAdminMiddleware, async (_request, response) => {
     try {
         if (!commandExistsSync('git')) {
-            return response.status(400).json({ error: 'Git (a tool that tracks code changes) is not installed on this server.' });
+            return response.status(400).json({ error: uiText('Git (a tool that tracks code changes) is not installed on this server.') });
         }
 
         const git = simpleGit({ baseDir: serverDirectory, ...GIT_OPTIONS });
@@ -1474,7 +1480,7 @@ router.post('/branches', requireAdminMiddleware, async (_request, response) => {
         });
     } catch (error) {
         console.error('Failed to list branches.', error);
-        response.status(500).json({ error: error.message || 'Could not load the branch list.' });
+        response.status(500).json({ error: error.message || uiText('Could not load the branch list.') });
     }
 });
 
@@ -1482,24 +1488,24 @@ router.post('/switch-branch', requireAdminMiddleware, async (request, response) 
     if (rejectInAppRestart(response)) return;
     try {
         if (typeof request.body?.branch !== 'string') {
-            return response.status(400).json({ error: 'Choose a branch first.' });
+            return response.status(400).json({ error: uiText('Choose a branch first.') });
         }
         const branch = request.body.branch.trim();
         const autoStash = Boolean(request.body?.autoStash);
 
         if (!branch) {
-            return response.status(400).json({ error: 'Choose a branch first.' });
+            return response.status(400).json({ error: uiText('Choose a branch first.') });
         }
 
         if (branch.startsWith('-') || branch.startsWith('/') || branch.endsWith('/') || branch.endsWith('.lock')
             || branch.includes('..') || branch.includes('@{') || branch.includes('\\')
             || /[\x00-\x20\x7f~^:?*[]/.test(branch)
             || branch.split('/').some(part => !part || part.startsWith('.') || part.startsWith('-'))) {
-            return response.status(400).json({ error: 'That branch name is not valid.' });
+            return response.status(400).json({ error: uiText('That branch name is not valid.') });
         }
 
         if (!commandExistsSync('git')) {
-            return response.status(400).json({ error: 'Git (a tool that tracks code changes) is not installed on this server.' });
+            return response.status(400).json({ error: uiText('Git (a tool that tracks code changes) is not installed on this server.') });
         }
 
         const git = simpleGit({ baseDir: serverDirectory, ...GIT_OPTIONS });
@@ -1515,7 +1521,7 @@ router.post('/switch-branch', requireAdminMiddleware, async (request, response) 
 
         if (hasLocalChanges && !autoStash) {
             return response.status(400).json({
-                error: 'You have local changes. Turn on auto-stash (sets them aside during the switch), or save or discard them first.',
+                error: uiText('You have local changes. Turn on auto-stash (sets them aside during the switch), or save or discard them first.'),
                 hasLocalChanges: true,
                 changedFiles: gitStatus.files.slice(0, 10).map(f => f.path),
             });
@@ -1536,7 +1542,7 @@ router.post('/switch-branch', requireAdminMiddleware, async (request, response) 
         const isLocalBranch = localBranches.all.includes(branch);
 
         if (!remoteBranch && !isLocalBranch) {
-            return response.status(404).json({ error: `Branch "${branch}" was not found.` });
+            return response.status(404).json({ error: formatLocaleSlots(uiText('Branch "${0}" was not found.'), branch) });
         }
 
         // Stash if needed
@@ -1580,10 +1586,10 @@ router.post('/switch-branch', requireAdminMiddleware, async (request, response) 
             stashed: hasLocalChanges && autoStash,
             stashRestored,
             restarting: true,
-            message: `Switched to branch "${branch}". Restarting Neconyan now.`,
+            message: formatLocaleSlots(uiText('Switched to branch "${0}". Restarting Neconyan now.'), branch),
         });
     } catch (error) {
         console.error('Failed to switch branch.', error);
-        response.status(500).json({ error: error.message || 'Could not switch branch.' });
+        response.status(500).json({ error: error.message || uiText('Could not switch branch.') });
     }
 });

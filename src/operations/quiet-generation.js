@@ -16,6 +16,7 @@ import { resolveGenerationProfile, withBindingTemperature } from '../generation/
 import { matchesRewriteKey, rewriteControlEvidence, rewriteDigest } from '../../public/scripts/story-rewrite-evidence.js';
 import { registerOperation } from './jobs.js';
 import { operationError, withOperation } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const PROMPT_LIMIT = 256 * 1024;
 
@@ -31,7 +32,7 @@ function confirmedStory(base, account, locator, rewrite) {
             || !Number.isSafeInteger(index) || index < 0 || message?.is_system || message?.extra?.mewmoryKeepHidden
             || typeof message?.mes !== 'string' || !Number.isSafeInteger(start) || !Number.isSafeInteger(end)
             || start < 0 || end <= start || end > message.mes.length || (message.swipe_id ?? 0) !== swipe
-            || message.mes.slice(start, end) !== selected) throw operationError('The saved passage changed. Select it again.', 409);
+            || message.mes.slice(start, end) !== selected) throw operationError(uiText('The saved passage changed. Select it again.'), 409);
         return saved;
     });
 }
@@ -43,25 +44,25 @@ function confirmedStory(base, account, locator, rewrite) {
 export async function captureQuietGeneration(base, account, input = {}) {
     const prompt = typeof input.prompt === 'string' ? input.prompt : '';
     if (!prompt.trim()) throw operationError('Write the background prompt first.', 400);
-    if (Buffer.byteLength(prompt) > PROMPT_LIMIT) throw operationError('The background prompt is too long.', 413);
+    if (Buffer.byteLength(prompt) > PROMPT_LIMIT) throw operationError(uiText('The background prompt is too long.'), 413);
     const maxTokens = input.maxTokens ?? 300;
     if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 32768) throw operationError('The reply limit is invalid.', 400);
     const locator = input.locator;
     if (!locator || locator.group || typeof locator.avatar !== 'string' || typeof locator.chat !== 'string'
         || path.basename(locator.avatar) !== locator.avatar || path.basename(locator.chat) !== locator.chat) {
-        throw operationError('Background prompts need an open solo chat.', 409);
+        throw operationError(uiText('Background prompts need an open solo chat.'), 409);
     }
     const profileId = typeof input.profileId === 'string' ? input.profileId : '';
     const rewrite = input.storyRewrite;
     const pins = { characterAvatar: locator.avatar, connectionProfileId: profileId || undefined, presets: [] };
     let savedChat, profile, page;
     if (rewrite !== undefined) {
-        if (!rewrite || !profileId || !['openai', 'textgenerationwebui'].includes(rewrite.backend)) throw operationError('Choose a supported saved Selection connection.', 409);
+        if (!rewrite || !profileId || !['openai', 'textgenerationwebui'].includes(rewrite.backend)) throw operationError('Choose a supported saved Selection Tools connection.', 409);
         const settings = readLabSettings(base);
         profile = settings.extension_settings?.connectionManager?.profiles?.find(item => item.id === profileId);
-        if (!profile || rewrite.owner !== base.owner || input.acknowledgement?.account !== base.owner) throw operationError('The saved Selection connection or account changed.', 409);
+        if (!profile || rewrite.owner !== base.owner || input.acknowledgement?.account !== base.owner) throw operationError(uiText('The saved Selection Tools connection or account changed.'), 409);
         if (getSettingsRevision(settings) !== input.acknowledgement?.settingsRevision) {
-            throw Object.assign(operationError('Refresh the saved connection settings.', 409), { code: 'active_settings_ack_required', notAccepted: true });
+            throw Object.assign(operationError(uiText('Refresh the saved connection settings.'), 409), { code: 'active_settings_ack_required', notAccepted: true });
         }
         if (rewrite.presetName) pins.presets.push({ apiId: rewrite.backend, name: rewrite.presetName });
         if (rewrite.backend === 'textgenerationwebui' && profile.instruct && !profile.exclude?.includes('instruct')) pins.presets.push({ apiId: 'instruct', name: profile.instruct });

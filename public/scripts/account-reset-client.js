@@ -1,3 +1,5 @@
+import { uiText } from './ui-text.js';
+
 /** Only the operation key is retained. Passwords and confirmation codes stay in this invocation. */
 export function createAccountResetClient({ client, owner, storage, uuid = () => crypto.randomUUID() }) {
     const storageKey = `neconyan-account-reset:${owner}`;
@@ -5,7 +7,7 @@ export function createAccountResetClient({ client, owner, storage, uuid = () => 
         options.signal?.throwIfAborted();
         const retained = storage.getItem(storageKey);
         const key = retained || uuid();
-        if (typeof key !== 'string' || !key || key.length > 200) throw new Error('The saved reset request needs recovery.');
+        if (typeof key !== 'string' || !key || key.length > 200) throw new Error(uiText('The saved reset request needs recovery.'));
         let record;
         if (retained) {
             try { record = await client.read(key); } catch (error) { if (error.status !== 404) throw error; }

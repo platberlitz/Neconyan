@@ -6,6 +6,8 @@ const { SlashCommandParser } = await import('../public/scripts/slash-commands/Sl
 const { setSlashCommandParserSettingsGetter } = await import('../public/scripts/slash-commands/SlashCommandParserConfig.js');
 const policy = createDefaultPolicy({ mode: POLICY_MODES.ALLOWLIST });
 const { SlashCommand } = await import('../public/scripts/slash-commands/SlashCommand.js');
+const { SlashCommandArgument } = await import('../public/scripts/slash-commands/SlashCommandArgument.js');
+const { SlashCommandParserError } = await import('../public/scripts/slash-commands/SlashCommandParserError.js');
 for (const name of ['getchatname', 'audioselect', 'audiomode', 'audioplay', 'send']) SlashCommandParser.addCommand(name, jest.fn(), [], 'Test');
 SlashCommandParser.addCommandObject(SlashCommand.fromProps({ name: 'echo', rawQuotes: true, callback: jest.fn(), helpString: 'Test' }));
 
@@ -32,4 +34,18 @@ test('no accepted request makes the full parser run a command the allowlist did 
         expect(names).toEqual(checked.commands.map(command => command.match(/^\/\w+/)[0]));
     }
     expect(inputs.every(raw => !parseSlashCommandRequest(raw, policy).ok)).toBe(true);
+});
+
+test('an unnamed argument that ends early names its line and column', () => {
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({ name: 'splitargs', splitUnnamedArgument: true, callback: jest.fn(), helpString: 'Test',
+        unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'Test', acceptsMultiple: true })] }));
+    const text = '/echo first |\n/splitargs \\| rest';
+    let error;
+    try { new SlashCommandParser().parse(text, true, { 1: true, 2: false }); } catch (thrown) { error = thrown; }
+    expect(error).toBeInstanceOf(SlashCommandParserError);
+    expect(error.message).toMatch(/^Unexpected end of unnamed argument at index \d+\.$/);
+    expect(error.text).toBe(text);
+    expect(error.line).toBe(1);
+    expect(error.column).toBeGreaterThan(0);
+    expect(error.hint).toContain('/splitargs');
 });

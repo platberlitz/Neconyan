@@ -11,6 +11,8 @@ import { findMatchingSnippetInJsonl, parseJsonl, recordsToText, normalizeOrganiz
 import { registerOperation } from './jobs.js';
 import { operationError, readOperation, withOperation } from './store.js';
 import { publishAccountFile } from './file-publication.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const FILE_LIMIT = 32 * 1024 * 1024;
 const ORGANIZATION_LIMIT = 8 * 1024 * 1024;
@@ -23,13 +25,13 @@ function cachedMetadata(base, account, filename) {
     // Revalidate ancestors and link counts even on a hit. Nanosecond timestamps
     // catch same-size rewrites; the saved content hash still guards later reads.
     const stat = inspectRoleplayFileStat(filename, FILE_LIMIT);
-    if (!stat) throw operationError('An archive file disappeared during capture. Start another scan.');
+    if (!stat) throw operationError(uiText('An archive file disappeared during capture. Start another scan.'));
     const identity = { dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeNs, ctimeMs: stat.ctimeNs };
     const cacheKey = JSON.stringify([base.owner, account.accountId, account.dataEpoch, filename]);
     const cached = metadataCache.get(cacheKey, identity);
     if (cached) return cached;
     const file = readRoleplayFile(filename, FILE_LIMIT);
-    if (!file) throw operationError('An archive file disappeared during capture. Start another scan.');
+    if (!file) throw operationError(uiText('An archive file disappeared during capture. Start another scan.'));
     const value = { evidence: authoringEvidence(file), metadata: metadata(file.bytes, Number(stat.mtimeMs)) };
     const after = inspectRoleplayFileStat(filename, FILE_LIMIT);
     if (after && ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'birthtimeNs'].every(field => stat[field] === after[field])) {
@@ -47,7 +49,7 @@ function directoryEntries(directory) {
     readRoleplayFile(path.join(directory, '.archive-path-check'), 1, { allowMissingParent: true });
     try {
         const entries = fs.readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
-        if (entries.some(entry => !entry.isFile() && !entry.isDirectory())) throw operationError('An archive path is not a regular file or directory. Resolve it before scanning.');
+        if (entries.some(entry => !entry.isFile() && !entry.isDirectory())) throw operationError(uiText('An archive path is not a regular file or directory. Resolve it before scanning.'));
         return entries;
     } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
 }
@@ -71,7 +73,7 @@ function archiveRow(file) {
 /** Capture both ownership and file identities once; pagination never advances a mutable cursor. */
 export async function captureArchive(base, account, input = {}) {
     if (!['archive', 'orphans', 'all'].includes(input.scope || 'archive')) throw operationError('Choose a valid archive scope.', 400);
-    if (input.query !== undefined && (typeof input.query !== 'string' || input.query.length > 10000)) throw operationError('The archive search text is too large.', 400);
+    if (input.query !== undefined && (typeof input.query !== 'string' || input.query.length > 10000)) throw operationError(uiText('The archive search text is too large.'), 400);
     // Files in the Litterbox are not part of the library until they are restored.
     const heldFiles = new Map();
     const files = withRoleplayAccount(base, account, () => {
@@ -94,12 +96,12 @@ export async function captureArchive(base, account, input = {}) {
         const groups = new Map();
         for (const entry of directoryEntries(dirs.groups).filter(entry => entry.isFile() && entry.name.endsWith('.json'))) {
             const file = readRoleplayFile(path.join(dirs.groups, entry.name), 8 * 1024 * 1024);
-            let group; try { group = JSON.parse(file.bytes); } catch { throw operationError('A group definition could not be read. No archive ownership was guessed.'); }
+            let group; try { group = JSON.parse(file.bytes); } catch { throw operationError(uiText('A group definition could not be read. No archive ownership was guessed.')); }
             if (!group || !['number', 'string'].includes(typeof group.id) || !Array.isArray(group.chats ?? [])) throw operationError('A saved group definition is invalid.');
             for (const chat of new Set([...(group.chats || []), group.chat_id].filter(value => value !== undefined && value !== null && value !== ''))) {
                 const name = `${chat}.jsonl`;
                 if (sanitize(name) !== name) throw operationError('A saved group chat name is invalid.');
-                if (groups.has(name) && String(groups.get(name)) !== String(group.id)) throw operationError('More than one group owns this saved chat.');
+                if (groups.has(name) && String(groups.get(name)) !== String(group.id)) throw operationError(uiText('More than one group owns this saved chat.'));
                 groups.set(name, group.id);
             }
         }
@@ -107,7 +109,7 @@ export async function captureArchive(base, account, input = {}) {
         const add = (filename, identity, linked) => {
             if (input.scope !== 'all' && (input.scope === 'orphans') === linked) return;
             files.push({ relative: path.relative(dirs.root, filename).split(path.sep).join('/'), row: identity });
-            if (files.length > 100000) throw operationError('This archive exceeds the saved inventory capacity.', 413);
+            if (files.length > 100000) throw operationError(uiText('This archive exceeds the saved inventory capacity.'), 413);
         };
         for (const entry of directoryEntries(dirs.chats)) {
             if (entry.isFile() && entry.name.endsWith('.jsonl')) add(path.join(dirs.chats, entry.name), { orphan_type: 'root' }, true);
@@ -148,7 +150,7 @@ export async function captureArchive(base, account, input = {}) {
 
 function readCaptured(base, file) {
     const current = readRoleplayFile(path.join(base.directories.root, file.relative), FILE_LIMIT);
-    if (!current || roleplayHash(authoringEvidence(current)) !== roleplayHash(file.evidence)) throw operationError('This archive file changed after the saved scan. Refresh the archive before reading it.');
+    if (!current || roleplayHash(authoringEvidence(current)) !== roleplayHash(file.evidence)) throw operationError(uiText('This archive file changed after the saved scan. Refresh the archive before reading it.'));
     return current.bytes;
 }
 
@@ -208,13 +210,13 @@ registerOperation('archive-export', { label: 'Export a saved chat', resultInReco
         if (path.dirname(path.resolve(directory, input.file)) !== path.resolve(directory)) throw operationError('Choose a saved chat and export format.', 400);
         return withRoleplayAccount(base, account, () => {
             const file = readRoleplayFile(path.join(directory, input.file), FILE_LIMIT);
-            if (!file) throw operationError('The selected chat was not found.', 404);
+            if (!file) throw operationError(uiText('The selected chat was not found.'), 404);
             return { text: file.bytes.toString('utf8'), format: input.format || 'jsonl', name: input.file };
         });
     }, run: (_context, plan) => {
         const text = plan.format === 'jsonl' ? plan.text : recordsToText(parseJsonl(plan.text));
         return { result: plan.format === 'txt' && text ? text + '\n\n' : text,
-            fileName: plan.name.replace(/\.jsonl$/, `.${plan.format}`), message: `Chat saved to ${plan.name}` };
+            fileName: plan.name.replace(/\.jsonl$/, `.${plan.format}`), message: formatLocaleSlots(uiText('Chat saved to ${0}'), plan.name) };
     } });
 registerOperation('archive-organization', { label: 'Save chat archive organisation', target: () => ({ kind: 'file', id: ORGANIZATION_FILE }),
     canRecover: value => Boolean(value.effects.file), capture: (base, account, input) => {

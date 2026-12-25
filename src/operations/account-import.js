@@ -19,6 +19,7 @@ import { publishFileDeletions } from './file-deletion.js';
 import { BINARY_FILE_LIMIT } from './binary-files.js';
 import { registerOperation } from './jobs.js';
 import { operationError, withOperation } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const BATCHED_PIPELINE = 2;
 const MAX_AUTOMATIC_ATTEMPTS = 6;
@@ -39,11 +40,11 @@ function extensionRemovals(lease, files) {
     const folders = new Set(files.map(file => file.relative.split('/')).filter(parts => parts[0] === prefix && parts.length > 2).map(parts => `${prefix}/${parts[1]}`));
     const result = [];
     const visit = (relative, depth = 0) => {
-        if (depth > 32 || result.length > 100000) throw operationError('The extension replacement exceeds its file capacity.', 413);
+        if (depth > 32 || result.length > 100000) throw operationError(uiText('The extension replacement exceeds its file capacity.'), 413);
         const filename = path.join(root, relative);
         const stat = fs.lstatSync(filename, { throwIfNoEntry: false });
         if (!stat) return;
-        if (stat.isSymbolicLink()) throw operationError('A linked extension destination cannot be replaced.');
+        if (stat.isSymbolicLink()) throw operationError(uiText('A linked extension destination cannot be replaced.'));
         if (stat.isDirectory()) {
             inspectRoleplayFile(path.join(filename, '.import-directory-check'), 1, { allowMissingParent: true });
             for (const entry of fs.readdirSync(filename).sort()) if (entry !== '.git') visit(`${relative}/${entry}`, depth + 1);
@@ -170,7 +171,7 @@ async function runBatchedImport(context, plan, dependencies) {
     await setJobResume(context.directories, context.job.id, attempts <= MAX_AUTOMATIC_ATTEMPTS ? 'account-import' : null);
     const report = progressReporter(context);
     let record = withOperation(context, ({ value }) => value);
-    await report('Opening saved backup', 0, plan.files.length);
+    await report(uiText('Opening saved backup'), 0, plan.files.length);
     const archive = plan.archive && plan.files.some(file => file.zip) ? await openImportArchive(plan.archive) : null;
     try {
         let managed;
@@ -178,11 +179,11 @@ async function runBatchedImport(context, plan, dependencies) {
             const retained = [...plan.files.entries()].filter(([index, file]) => !(archive && file.zip)
                 // Finish a single in-flight copy from an older interrupted import, preserving its evidence.
                 || record.effects[`binary:import:${index}`] && record.effects[`binary:import:${index}`].state !== 'done');
-            if (retained.length) await report('Copying import files', 0, retained.length);
+            if (retained.length) await report(uiText('Copying import files'), 0, retained.length);
             for (const [position, [index, file]] of retained.entries()) {
                 context.signal.throwIfAborted();
                 await captureImportInput(context, plan, file, index);
-                await report('Copying import files', position + 1, retained.length);
+                await report(uiText('Copying import files'), position + 1, retained.length);
             }
             dependencies.afterImportInputs?.();
             managed = await prepareManagedImageImport(context, plan, (file, index) => readPlannedInput(context, archive, file, index));
@@ -190,7 +191,7 @@ async function runBatchedImport(context, plan, dependencies) {
             const prepared = {};
             // Damaged files are listed and left out; every healthy file still imports.
             const skipped = [];
-            if (checked.length) await report('Checking chats, characters, lorebooks and settings', 0, checked.length);
+            if (checked.length) await report(uiText('Checking chats, characters, lorebooks and settings'), 0, checked.length);
             for (const [position, [index, file]] of checked.entries()) {
                 context.signal.throwIfAborted();
                 try {
@@ -203,7 +204,7 @@ async function runBatchedImport(context, plan, dependencies) {
                     if (!reason) throw error;
                     skipped.push({ index, relative: file.relative, reason });
                 }
-                await report('Checking chats, characters, lorebooks and settings', position + 1, checked.length);
+                await report(uiText('Checking chats, characters, lorebooks and settings'), position + 1, checked.length);
             }
             skipped.push(...storyFilesLeftOut(plan, skipped));
             const assertTargets = lease => {
@@ -220,11 +221,11 @@ async function runBatchedImport(context, plan, dependencies) {
             const unchecked = new Set(skipped.map(item => item.index));
             const staged = [...plan.files.entries()].filter(([index, file]) => !file.target.resource && !file.personaSettings && !managed.has(index) && !unchecked.has(index)).map(([index, file]) => ({ file, index }));
             let done = 0;
-            if (staged.length) await report('Preparing imported files', 0, staged.length);
+            if (staged.length) await report(uiText('Preparing imported files'), 0, staged.length);
             for (const batch of importBatches(staged, item => item.file.size)) {
                 skipped.push(...await stageImportBatch(context, batch, { archive, prepared }));
                 done += batch.length;
-                await report('Preparing imported files', done, staged.length);
+                await report(uiText('Preparing imported files'), done, staged.length);
             }
             record = withOperation(context, ({ lease, value, save }) => {
                 context.signal.throwIfAborted();
@@ -239,7 +240,7 @@ async function runBatchedImport(context, plan, dependencies) {
             dependencies.afterImportStaged?.();
         }
         managed ??= await prepareManagedImageImport(context, plan, (file, index) => readPlannedInput(context, archive, file, index));
-        await report('Saving imported files', record.effects['import-publish']?.next ?? 0, plan.files.length);
+        await report(uiText('Saving imported files'), record.effects['import-publish']?.next ?? 0, plan.files.length);
         await publishImportBatches(context, plan, { archive, managed, afterImportPublication: dependencies.afterImportPublication,
             afterPersonaSettingsPrepared: dependencies.afterPersonaSettingsPrepared, afterPersonaSettingsPublication: dependencies.afterPersonaSettingsPublication,
             skipped: new Set((record.importSkipped ?? []).map(item => item.index)),
@@ -247,7 +248,7 @@ async function runBatchedImport(context, plan, dependencies) {
                 value.importSkipped = [...(value.importSkipped ?? []), item];
                 value.importResult = importReport(plan, value.importSkipped);
             },
-            onProgress: (completed, total) => report('Saving imported files', completed, total) });
+            onProgress: (completed, total) => report(uiText('Saving imported files'), completed, total) });
         record = withOperation(context, ({ value }) => value);
     } finally { archive?.close(); }
     if (plan.removals.length) publishFileDeletions(context, plan.removals, record.importResult, dependencies);
@@ -261,7 +262,7 @@ async function runCapturedImport(context, plan, dependencies) {
         for (const [index, file] of plan.files.entries()) {
             context.signal.throwIfAborted();
             await captureImportInput(context, plan, file, index);
-            await context.progress({ stage: 'Retaining import sources', completed: index + 1, total: plan.files.length });
+            await context.progress({ stage: uiText('Retaining import sources'), completed: index + 1, total: plan.files.length });
         }
         dependencies.afterImportInputs?.();
         const prepared = [];
@@ -299,7 +300,7 @@ async function runCapturedImport(context, plan, dependencies) {
     }
     for (const [index, file] of plan.files.entries()) {
         publishImportFile(context, file, index, record.importPrepared[index], dependencies);
-        await context.progress({ stage: 'Publishing retained import files', completed: index + 1, total: plan.files.length });
+        await context.progress({ stage: uiText('Publishing retained import files'), completed: index + 1, total: plan.files.length });
     }
     if (plan.removals.length) publishFileDeletions(context, plan.removals, record.importResult, dependencies);
     return record.importResult;
@@ -308,7 +309,7 @@ async function runCapturedImport(context, plan, dependencies) {
 registerOperation('account-import', { label: 'Import saved account data', capture: captureAccountImport, run: runAccountImport,
     authorize: (request, input) => {
         if (['folder', 'extensions'].includes(input?.mode) && request.user?.profile?.admin !== true) {
-            throw operationError('Only an administrator can import from a server folder path.', 403);
+            throw operationError(uiText('Only an administrator can import from a server folder path.'), 403);
         }
     },
     target: () => ({ kind: 'account', id: 'import' }), canRecover: () => true,

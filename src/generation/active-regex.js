@@ -1,5 +1,6 @@
 import { fail, hash } from '../mewmory/core.js';
 import { applyRegexScriptList, AGENT_REGEX_PLACEMENT } from '../../public/scripts/extensions/in-chat-agents/regex-scripts.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const NAME_MACROS = /{{\s*(user|char)\s*}}|<(USER|BOT|CHAR)>/gi;
 
@@ -42,7 +43,7 @@ export function prepareActiveRegex(material, macroEnvironment, fillRuleNames = B
             if (fields.some(value => value.includes('{{') || /<(?:USER|BOT|CHAR|GROUP|CHARIFNOTGROUP)>/i.test(value))) {
                 // Conversation keeps the reply and leaves this rule out.
                 if (macroEnvironment?.asTyped) continue;
-                fail('Server-side text rules for AI replies cannot run some macros, such as {{random}} or, outside Conversation and Roleplay, {{user}}. Remove them or use a rule that only changes the prompt.', 409);
+                fail(uiText('Server-side text rules for AI replies cannot run some macros, such as {{random}} or, outside Conversation and Roleplay, {{user}}. Remove them or use a rule that only changes the prompt.'), 409);
             }
             scripts.push({ ...script, markdownOnly: false, promptOnly: false });
         }

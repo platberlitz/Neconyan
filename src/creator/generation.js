@@ -19,6 +19,7 @@ import { applyCreatorLorePull, applyCreatorPlanLore, applyCreatorPlanWeb, creato
 import { creatorWebMessages } from '../../public/scripts/creator/web-search.js';
 import { loadCreatorReferenceBooks } from './lore.js';
 import { creatorWebMaterial, creatorWebPlan, resolveCreatorWebSearch } from './web-search.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const CREATOR_JOB_TYPE = 'creator.reply';
 const fail = message => roleplayError('CREATOR_GENERATION', message, 409);
@@ -67,9 +68,9 @@ export function acceptCreatorGeneration(base, body) {
             return { job: prior };
         }
         // A request the author already cancelled is only winding down, so it does not block a fresh one.
-        if (listJobs(base.directories, { owner: base.owner }).some(job => job.type === CREATOR_JOB_TYPE && job.intent.draftId === body.id && !terminal(job) && !job.cancellation?.requested)) throw fail('This draft already has a server request. Open Server requests to check it before starting another.');
+        if (listJobs(base.directories, { owner: base.owner }).some(job => job.type === CREATOR_JOB_TYPE && job.intent.draftId === body.id && !terminal(job) && !job.cancellation?.requested)) throw fail(uiText('This draft already has a server request. Open Server requests to check it before starting another.'));
         const saved = getCreatorDraft(lease, body.id);
-        if (saved.revision !== body.expectedRevision) throw fail('Save the current draft before asking the server to write.');
+        if (saved.revision !== body.expectedRevision) throw fail(uiText('Save the current draft before asking the server to write.'));
         // Authoring history, images and lorebooks never enter the generation snapshot.
         const draft = creatorGenerationSource(saved.draft, body.recovery);
         const found = body.proposalId ? saved.draft.proposals.find(item => item.id === body.proposalId) : null;
@@ -87,7 +88,7 @@ export function acceptCreatorGeneration(base, body) {
         }
         if (body.recovery && !['field', 'interview', 'lore'].includes(body.recovery.kind)) throw fail('The saved result type is invalid.');
         const input = { account, draftId: draft.id, revision: saved.revision, draft, proposal, reviseField: body.reviseField, messages: body.messages, connection, bindings, recovery: body.recovery, lore: augment.lore, web: augment.web };
-        if (Buffer.byteLength(JSON.stringify(input)) > 8 * 1024 * 1024) throw fail('This writing request is too large. Split it into smaller requests.');
+        if (Buffer.byteLength(JSON.stringify(input)) > 8 * 1024 * 1024) throw fail(uiText('This writing request is too large. Split it into smaller requests.'));
         const { job } = acceptJob(base.directories, { owner: base.owner, type: CREATOR_JOB_TYPE, submissionKey: body.submissionKey,
             intent: { draftId: draft.id, requestHash }, target: { kind: 'creator', id: draft.id }, paused: true,
             label: `Catelier: ${proposal?.label || 'writing request'}`, credentialRef: bindings });
@@ -111,7 +112,7 @@ export function creatorGenerationStatus(base, { id, jobId, cancel = false }) {
 export async function runCreatorGeneration(context, { generate = runChatProfile, searchFetch } = {}) {
     const { directories, job, signal } = context;
     const input = readArtifact(directories, job.id, 'creator-input');
-    if (!input) throw fail('The saved writing request is incomplete. Start a new request.');
+    if (!input) throw fail(uiText('The saved writing request is incomplete. Start a new request.'));
     const base = { directories, owner: job.owner };
     const check = () => {
         signal.throwIfAborted();
@@ -149,8 +150,8 @@ export async function runCreatorGeneration(context, { generate = runChatProfile,
                     onStream: value => { prefillSkipped ||= Boolean(value.assistant_prefill_skipped); if (Date.now() - previewAt >= 250 || !previewAt || (!previewText && value.text)) preview(value); },
                 });
                 check();
-                if (result.outcome || isGenerationLengthFinish(result.response)) throw fail('The model did not return a complete reply. Try a smaller request.');
-                if (!result.text?.trim()) throw fail('The model returned no text.');
+                if (result.outcome || isGenerationLengthFinish(result.response)) throw fail(uiText('The model did not return a complete reply. Try a smaller request.'));
+                if (!result.text?.trim()) throw fail(uiText('The model returned no text.'));
                 // Decided before the preview, so the skipped prefill never shows as part of the reply.
                 prefillSkipped ||= assistantPrefillWasSkipped(result.response);
                 preview(result);

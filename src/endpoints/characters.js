@@ -68,6 +68,8 @@ import {
     installBundledHomeCharacter,
     loadHomeCharacterManifest,
 } from '../home-characters.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 /**
  * Imports embedded Risu sprites without letting a bad sprite block the character itself.
@@ -663,7 +665,7 @@ async function updateBundledAssistantCopy(request, assistant, installedAvatar) {
             throw error;
         }
         if (Number(installedMetadata.version) >= assistant.bundledVersion) {
-            const error = new Error('This assistant copy is already up to date.');
+            const error = new Error(uiText('This assistant copy is already up to date.'));
             error.code = 'ASSISTANT_UPDATE_NOT_AVAILABLE';
             throw error;
         }
@@ -953,7 +955,7 @@ function assertExpectedCardRevision(request, filename) {
         if (error?.code !== 'ENOENT') throw error;
     }
     if (!bytes || createHash('sha256').update(bytes).digest('hex') !== expected) {
-        throw roleplayError('ROLEPLAY_CHARACTER_CHANGED', 'The character changed after it was checked.', 409);
+        throw roleplayError('ROLEPLAY_CHARACTER_CHANGED', uiText('The character changed after it was checked.'), 409);
     }
 }
 
@@ -2285,7 +2287,7 @@ router.post('/assistants/install', async function (request, response) {
         return response.json(result);
     } catch (error) {
         console.error(`Failed to install Neconyan assistant ${assistantId}.`, error);
-        return response.status(500).json({ error: 'Assistant could not be installed.' });
+        return response.status(500).json({ error: uiText('Assistant could not be installed.') });
     }
 });
 
@@ -2306,7 +2308,7 @@ router.post('/assistants/update-copy', async function (request, response) {
             return response.status(409).json({ error: error.message });
         }
         console.error(`Failed to update Neconyan assistant ${assistantId}.`, error);
-        return response.status(500).json({ error: 'Assistant copy could not be updated.' });
+        return response.status(500).json({ error: uiText('Assistant copy could not be updated.') });
     }
 });
 
@@ -2355,7 +2357,7 @@ router.post('/home/install', async function (request, response) {
             return response.status(400).json({ error: 'Unknown Home character.' });
         }
         console.error(`Failed to install bundled Home character ${characterId}.`, error);
-        return response.status(500).json({ error: 'Character could not be opened.' });
+        return response.status(500).json({ error: uiText('Character could not be opened.') });
     }
 });
 
@@ -2691,7 +2693,7 @@ router.post('/edit-avatar', validateAvatarUrlMiddleware, async function (request
             const bytes = withScratchpad(scratchpadAccountBase(request), lease =>
                 assertScratchpadAvatarWriteLocked(lease, review, request.body.avatar_url, request.body.expected_revision));
             try { await decodeServerImage(bytes); } catch {
-                return response.status(409).json({ message: 'The saved avatar picture could not be used. Review it again.' });
+                return response.status(409).json({ message: uiText('The saved avatar picture could not be used. Review it again.') });
             }
             sourceInput = bytes;
         } else if (!request.file) {
@@ -2722,7 +2724,7 @@ router.post('/edit-avatar', validateAvatarUrlMiddleware, async function (request
     } catch (err) {
         console.error('An error occurred while editing avatar', err);
         const status = [400, 409].includes(err?.status) ? err.status : 500;
-        return response.status(status).json({ message: status === 500 ? 'The character avatar could not be saved.' : err.message });
+        return response.status(status).json({ message: status === 500 ? uiText('The character avatar could not be saved.') : err.message });
     } finally {
         if (uploadPath) {
             try { fs.unlinkSync(uploadPath); } catch (error) {
@@ -2875,7 +2877,7 @@ router.post('/merge-attributes', getFileNameValidationFunction('avatar'), async 
             response.sendStatus(200);
         } else {
             console.warn(result.error);
-            response.status(400).send({ message: `Validation failed for ${update.avatar}`, error: result.error });
+            response.status(400).send({ message: formatLocaleSlots(uiText('Validation failed for ${0}'), String(update.avatar)), error: result.error });
         }
     } catch (exception) {
         if (exception?.roleplayWritePending || String(exception?.code).startsWith('ROLEPLAY_')) return sendCharacterRoleplayError(response, exception);
