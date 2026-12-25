@@ -162,5 +162,14 @@ export function kamigeReviseModule(part, step) {
             'Keep to the slots listed and their lengths, and say what changed under "coverage".',
             errors.length ? `Problems: ${errors.slice(0, 8).join(', ')}.` : '',
         ].filter(Boolean).join('\n'),
+        ...(typeof drafted.combineSoft === 'function' ? {
+            combineSoft: (prev, next, ctx) => {
+                const merged = drafted.combineSoft(prev, next, ctx);
+                if (merged?.ok && !merged.value?.coverage) {
+                    return { ...merged, ok: false, soft: true, errors: ['coverage:missing'] };
+                }
+                return merged;
+            },
+        } : {}),
     });
 }

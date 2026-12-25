@@ -892,8 +892,31 @@ export async function runBkModelStep(jobContext, {
                 });
             }
             candidateErrors = verdict.errors;
-            if (verdict.soft) soft = { ...verdict, model: first.model, source: 'model', attemptNum, candidate, usedFallback };
-            else lastDetail = failureDetail({ kind: 'unreadable', errors: verdict.errors });
+            if (verdict.soft) {
+                const nextSoft = { ...verdict, model: first.model, source: 'model', attemptNum, candidate, usedFallback };
+                const merged = soft && typeof module.combineSoft === 'function' ? module.combineSoft(soft, nextSoft, ctx) : null;
+                if (merged?.ok) {
+                    const routeMeta = {
+                        attempt: attemptNum,
+                        label: candidate.label,
+                        profileId: candidate.profileId,
+                        usedFallback,
+                        model: first.model,
+                        repaired: false,
+                        attempts: [...attempts, { attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: true }],
+                        ...(usedFallback ? { fallbackReason: lastSkipReason } : {}),
+                    };
+                    return save({
+                        value: merged.value,
+                        source: 'model',
+                        model: first.model,
+                        errors: [],
+                        advisories: merged.advisories ?? [],
+                        route: routeMeta,
+                    });
+                }
+                soft = merged ? { ...nextSoft, ...merged } : fullerSoft(soft, nextSoft);
+            } else lastDetail = failureDetail({ kind: 'unreadable', errors: verdict.errors });
         }
 
         onStreamReset?.('retry');
@@ -993,8 +1016,31 @@ export async function runBkModelStep(jobContext, {
                 });
             }
             candidateErrors = [...new Set([...candidateErrors, ...verdict.errors])];
-            if (verdict.soft) soft = fullerSoft(soft, { ...verdict, model: second.model, source: 'repair', attemptNum, candidate, usedFallback });
-            else lastDetail = failureDetail({ kind: 'unreadable', errors: verdict.errors });
+            if (verdict.soft) {
+                const nextSoft = { ...verdict, model: second.model, source: 'repair', attemptNum, candidate, usedFallback };
+                const merged = soft && typeof module.combineSoft === 'function' ? module.combineSoft(soft, nextSoft, ctx) : null;
+                if (merged?.ok) {
+                    const routeMeta = {
+                        attempt: attemptNum,
+                        label: candidate.label,
+                        profileId: candidate.profileId,
+                        usedFallback,
+                        model: second.model,
+                        repaired: true,
+                        attempts: [...attempts, { attempt: attemptNum, label: candidate.label, profileId: candidate.profileId, ok: true, repaired: true }],
+                        ...(usedFallback ? { fallbackReason: lastSkipReason } : {}),
+                    };
+                    return save({
+                        value: merged.value,
+                        source: 'repair',
+                        model: second.model,
+                        errors: candidateErrors,
+                        advisories: merged.advisories ?? [],
+                        route: routeMeta,
+                    });
+                }
+                soft = merged ? { ...nextSoft, ...merged } : fullerSoft(soft, nextSoft);
+            } else lastDetail = failureDetail({ kind: 'unreadable', errors: verdict.errors });
         } else {
             lastDetail = second.detail || lastDetail;
             if (second.failureReason === 'context_too_small') candidateErrors = [...new Set([...candidateErrors, 'context_too_small'])];

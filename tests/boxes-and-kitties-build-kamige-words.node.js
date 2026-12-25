@@ -242,4 +242,19 @@ describe('The words of a kamige', () => {
         assert.equal(read.value.value.direction, 'Start on the rain-slick porch at dusk.');
         assert.equal(read.value.value.pinned?.text, pinned.text);
     });
+
+    it('treats manual press text and deduction hints as non-empty in wordless()', () => {
+        const build = worldOnly('short', { focus: 'mystery', script: 'live' });
+        for (const part of ['places', 'finale', 'facts']) write(build, part);
+        layOut(build);
+        assert.equal(wordless('testimonies', build), true, 'fresh blank hearings and deductions are wordless');
+
+        const withPress = structuredClone(build);
+        withPress.parts.testimonies.value.testimonies[0].statements[0].press = { gist: 'She insists the pantry key never left her apron.' };
+        assert.equal(wordless('testimonies', withPress), false, 'manual press text is recognised as authored content');
+
+        const withHint = structuredClone(build);
+        withHint.parts.testimonies.value.deductions[0].hints[0] = 'Check the grease smudge beside the second chime.';
+        assert.equal(wordless('testimonies', withHint), false, 'manual deduction hint is recognised as authored content');
+    });
 });

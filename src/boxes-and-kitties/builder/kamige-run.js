@@ -82,7 +82,7 @@ function needsLayout(build) {
 }
 
 function layOut(current, at) {
-    if (!LAID_OUT.every(part => wordless(part, current))) {
+    if (!LAID_OUT.every(part => wordless(part, current) && !current.parts[part].locked)) {
         throw new StoreError(409, 'frame_not_empty', 'The scenes, routes or endings already hold something. Empty them first, then lay out the chapters again.');
     }
     const { parts, brief } = draftFrame(emptied(current));

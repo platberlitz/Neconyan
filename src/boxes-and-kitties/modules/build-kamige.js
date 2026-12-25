@@ -444,18 +444,47 @@ const layout = (part, ctx, step) => WORDS[part].lay(ctx, storyOf(ctx.build), ste
 /** The blanks a step asks for: {key, about, max | from | speakers}. */
 export const slotsFor = (part, ctx, step) => layout(part, ctx, step).slots;
 
+const anyText = value => {
+    if (typeof value === 'string') return value.trim().length > 0;
+    if (Array.isArray(value)) return value.some(anyText);
+    if (value && typeof value === 'object') return Object.values(value).some(anyText);
+    return false;
+};
+
 /** True while a part holds no word: nobody has written in it, however much of it is laid out. */
 export function wordless(part, build) {
     const { value } = build.parts[part];
     if (isEmptyPartValue(part, value)) return true;
     const words = {
-        scenes: () => value.scenes.flatMap(scene => [scene.title, scene.goal, ...(scene.decisions ?? []).flatMap(decision => [decision.prompt?.includes(ROUTE_WARNING) ? '' : decision.prompt, ...decision.options.map(option => option.label)])]),
-        endings: () => value.flatMap(ending => [ending.title, ending.epilogue]),
-        routes: () => [...value.routes.map(route => route.title), ...(value.lock?.ask?.options ?? []).map(option => option.label)],
-        talks: () => Object.values(value).flat().flatMap(line => [line.label, line.gist]),
+        scenes: () => value.scenes.flatMap(scene => [
+            scene.title,
+            scene.goal,
+            scene.notes,
+            ...(scene.decisions ?? []).flatMap(decision => [
+                decision.prompt?.includes(ROUTE_WARNING) ? '' : decision.prompt,
+                ...decision.options.flatMap(option => [option.label, option.say]),
+            ]),
+            scene.hour?.prompt,
+            ...(scene.hour?.options ?? []).flatMap(option => [option.label, option.say]),
+        ]),
+        endings: () => value.flatMap(ending => [ending.title, ending.epilogue, ending.summary, ...(ending.epilogueFacts ?? [])]),
+        routes: () => [
+            ...value.routes.map(route => route.title),
+            value.lock?.ask?.prompt?.includes(ROUTE_WARNING) ? '' : value.lock?.ask?.prompt,
+            ...(value.lock?.ask?.options ?? []).map(option => option.label),
+            ...(anyText(value.lock?.said) ? ['x'] : []),
+        ],
+        talks: () => Object.values(value).flat().flatMap(line => [line.label, line.gist, line.say]),
         testimonies: () => [
-            ...value.testimonies.flatMap(hearing => [hearing.title, ...hearing.statements.map(statement => statement.text)]),
-            ...value.deductions.flatMap(asked => [asked.question, asked.reveal]),
+            ...value.testimonies.flatMap(hearing => [
+                hearing.title,
+                ...hearing.statements.flatMap(statement => [statement.text, anyText(statement.press) ? 'x' : '']),
+                ...(hearing.contradictions ?? []).flatMap(item => [item.reveal, anyText(item.hints) ? 'x' : '']),
+                hearing.routes?.skill?.text,
+                hearing.routes?.costly?.text,
+                hearing.routes?.costly?.says,
+            ]),
+            ...value.deductions.flatMap(asked => [asked.question, asked.reveal, anyText(asked.hints) ? 'x' : '', anyText(asked.missed) ? 'x' : '']),
         ],
     }[part];
     return Boolean(words) && words().every(isBlank);
@@ -650,6 +679,37 @@ function wordsModule(part, step) {
             // A step of several gives back only its own share.
             return step === undefined || part === 'talks' ? kept : value;
         },
+        ...(part === 'script' && Array.isArray(step) && step.length > 1 ? {
+            combineSoft(prev, next) {
+                const prevVal = prev?.value?.value;
+                const nextVal = next?.value?.value;
+                if (!prevVal || !nextVal) return null;
+                const scenes = { ...(prevVal.scenes ?? {}), ...(nextVal.scenes ?? {}) };
+                const earlyEndings = { ...(prevVal.earlyEndings ?? {}), ...(nextVal.earlyEndings ?? {}) };
+                const hearts = { ...(prevVal.hearts ?? {}), ...(nextVal.hearts ?? {}) };
+                const stillMissing = step.filter(id => !scenes[id]);
+                const mergedValue = {
+                    value: { scenes, earlyEndings, hearts },
+                    coverage: next.value.coverage || prev.value.coverage || '',
+                    questions: [...(prev.value.questions ?? []), ...(next.value.questions ?? [])],
+                    characterChecks: [...(prev.value.characterChecks ?? []), ...(next.value.characterChecks ?? [])],
+                };
+                const advisories = [...new Set([...(prev.advisories ?? []), ...(next.advisories ?? [])])];
+                if (!stillMissing.length) {
+                    return { ok: true, value: mergedValue, advisories, errors: [], missing: [] };
+                }
+                const keptErrors = (next.errors ?? []).filter(err => stillMissing.some(id => String(err).startsWith(`${id}.`)));
+                return {
+                    ok: false,
+                    soft: true,
+                    value: mergedValue,
+                    advisories,
+                    errors: keptErrors.length ? keptErrors : (next.errors ?? prev.errors ?? []),
+                    missing: stillMissing,
+                    shortfall: null,
+                };
+            },
+        } : {}),
     });
 }
 

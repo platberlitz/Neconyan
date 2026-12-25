@@ -207,7 +207,7 @@ function shaped(ctx, raw) {
  * and what a refused one is told. `task(ctx)` words the request; `read(raw, ctx, clean)`
  * turns the reply's value into the part's own shape and notes its faults in `clean`.
  */
-export function partStep({ id, part, maxTokens, prose = false, task, read }) {
+export function partStep({ id, part, maxTokens, prose = false, task, read, combineSoft = null }) {
     const layer = prose ? 'build-prose' : 'build';
     return Object.freeze({
         id,
@@ -267,6 +267,7 @@ export function partStep({ id, part, maxTokens, prose = false, task, read }) {
         toDiff(value) {
             return value;
         },
+        ...(typeof combineSoft === 'function' ? { combineSoft } : {}),
     });
 }
 

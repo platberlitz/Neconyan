@@ -3,7 +3,7 @@
 // slots as a revision, so ids, points, conditions and speakers cannot change.
 
 import { dataBlock } from '../prompts/sanitise.js';
-import { kamigeProse, kamigeSpec, kamigeWords, slotsFor } from './build-kamige.js';
+import { kamigeModule, kamigeProse, kamigeSpec, kamigeWords, slotsFor } from './build-kamige.js';
 import { kamigeReviseModule, reviseMessages } from './build-revise.js';
 import { HUMANISER_RULES, PROOFREADER_RULES } from './prose-polish.js';
 
@@ -43,8 +43,10 @@ function task(ctx, pass, part, step) {
 
 export function kamigePolishModule(pass, part, step) {
     const revise = kamigeReviseModule(part, step);
+    const drafted = kamigeModule(part, step);
     return Object.freeze({
         ...revise,
+        ...(typeof drafted.combineSoft === 'function' ? { combineSoft: drafted.combineSoft } : {}),
         id: pass,
         sourceTemplateId: `bk-build-${pass}`,
         buildMessages: ctx => reviseMessages(ctx, task({ ...ctx, again: true }, pass, part, step), kamigeProse(part)),

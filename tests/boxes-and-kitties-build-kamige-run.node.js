@@ -926,6 +926,85 @@ describe('A kamige run that is disturbed', () => {
         assert.equal(after.revisionRun, undefined, 'revision checkpoint cleared cleanly after lock');
     });
 
+    it('combines complementary scenes across first reply (A,B) and repair (B,C) into complete A,B,C', async t => {
+        const { server, id, answer } = await begun(t, { focus: 'romance', script: 'ahead' });
+        let targetIds = null;
+        let attempts = 0;
+        server.model.answers.set('build-script', async request => {
+            const ids = stepOf(request);
+            const raw = await answer(request);
+            if (!targetIds && Array.isArray(ids) && ids.length === 3) targetIds = ids;
+            if (targetIds && Array.isArray(ids) && targetIds.every(sid => ids.includes(sid))) {
+                attempts += 1;
+                const parsed = JSON.parse(raw.text);
+                // First attempt drops scene C (keeps A and B valid); repair drops scene A (keeps B and C valid).
+                const badId = attempts === 1 ? targetIds[2] : targetIds[0];
+                delete parsed.value[`${badId}.lines`];
+                return { text: JSON.stringify(parsed), model: 'mock' };
+            }
+            return raw;
+        });
+        const done = await write(server, id);
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+        assert.equal(attempts, 2, 'one initial attempt plus one repair combined into a complete step');
+        assert.deepEqual(done.result.failed, [], 'no scene failed after combining complementary replies');
+        const after = await readBuild(server, id);
+        for (const sid of targetIds) {
+            assert.ok(after.parts.script.value.scenes[sid]?.lines?.length > 0, `scene ${sid} preserved in combined result`);
+        }
+        assert.equal((await call(server, 'POST', '/drafts', { buildId: id })).status, 201);
+    });
+
+    it('never discards manual press text or deduction hints during automatic chapter layout', async t => {
+        const manualPress = 'She swears the pantry key stayed in her apron pocket all evening.';
+        const manualHint = 'Compare the soot on the candlestick with the cellar grate.';
+        const manual = {
+            testimonies: [{
+                id: 'hearing-1',
+                title: '',
+                witness: 'bryony-sallow',
+                scene: 'c1s3',
+                statements: [{ id: 's1', text: '', press: { gist: manualPress } }],
+                contradictions: [],
+                routes: { skill: { text: '' }, costly: { text: '', says: '' } },
+            }],
+            deductions: [{
+                id: 'deduction-1',
+                scene: 'c1s4',
+                question: '',
+                answer: '',
+                hints: [manualHint, '', ''],
+                reveal: '',
+                missed: '',
+            }],
+        };
+
+        // Case A: player lays out chapters, adds only manual press text and a deduction hint, then writes the rest.
+        const { server, id } = await begun(t, { focus: 'mystery', script: 'live' });
+        const worldStart = await run(server, await readBuild(server, id), { action: 'write', parts: ['premise', 'core', 'cast', 'places', 'facts', 'loot'] });
+        assert.equal(worldStart.status, 202, JSON.stringify(worldStart.data));
+        const worldDone = await settled(server, worldStart.data.generation.operationId);
+        assert.equal(worldDone.status, 'completed', JSON.stringify(worldDone));
+        const laid = await call(server, 'POST', `/builds/${id}/frame`, { revision: (await readBuild(server, id)).revision });
+        assert.equal(laid.status, 200, JSON.stringify(laid.data));
+        await save(server, id, { parts: { testimonies: { value: manual } } });
+        const keptOnFrame = await write(server, id);
+        assert.equal(keptOnFrame.status, 'completed', JSON.stringify(keptOnFrame));
+        const afterFrame = await readBuild(server, id);
+        assert.equal(afterFrame.parts.testimonies.value.testimonies[0].statements[0].press.gist, manualPress, 'manual press text survived write over blank-titled frame');
+        assert.equal(afterFrame.parts.testimonies.value.deductions[0].hints[0], manualHint, 'manual deduction hint survived write over blank-titled frame');
+
+        // Case B: scenes is still empty while testimonies holds manual press & hint -> automatic layout refuses to wipe testimonies.
+        const fresh = await begun(t, { focus: 'mystery', script: 'live' });
+        await save(fresh.server, fresh.id, { parts: { testimonies: { value: manual } } });
+        const refused = await write(fresh.server, fresh.id);
+        assert.equal(refused.status, 'failed', JSON.stringify(refused));
+        assert.ok(refused.result.failed.some(item => item.reason === 'frame_not_empty'), JSON.stringify(refused.result));
+        const afterRefused = await readBuild(fresh.server, fresh.id);
+        assert.equal(afterRefused.parts.testimonies.value.testimonies[0].statements[0].press.gist, manualPress, 'manual press text not discarded when layout runs');
+        assert.equal(afterRefused.parts.testimonies.value.deductions[0].hints[0], manualHint, 'manual deduction hint not discarded when layout runs');
+    });
+
     it('names a part once when the chapters cannot be laid out', async t => {
         const { server, id } = await begun(t, { focus: 'romance' });
         server.model.answers.set('build-premise', () => ({ text: '{ "value": {} }', model: 'm' }));
