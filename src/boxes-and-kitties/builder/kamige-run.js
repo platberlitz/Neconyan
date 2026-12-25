@@ -1010,7 +1010,7 @@ export function planKamigeReview(build) {
 
 /** 'Check the kamige': the game's own checks, then a model's yes or no. The build is not touched. */
 export async function reviewKamige(run) {
-    const { id, job, build, report, progress, runStep, failureOf, stopIfAbandoned, touch, prose, concurrency } = run;
+    const { root, id, store, job, build, report, progress, runStep, failureOf, stopIfAbandoned, touch, prose, concurrency } = run;
     const steps = checkQuestions(build);
     const found = exactFindings(build);
     progress.total = steps.length;
@@ -1040,6 +1040,11 @@ export async function reviewKamige(run) {
             touch();
         }
     }
-    report.findings = found.map((finding, at) => ({ id: `finding-${at + 1}`, ...finding }));
+    const latest = store.requireBuild(root, id).build;
     report.reviewedRevision = build.revision;
+    report.complete = !report.failed.length && !job.signal.aborted;
+    report.stale = latest.revision !== build.revision;
+    if (found.length || report.complete) {
+        report.findings = found.map((finding, at) => ({ id: `finding-${at + 1}`, ...finding }));
+    }
 }

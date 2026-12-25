@@ -871,7 +871,7 @@ export async function executeBuildJob(job, deps) {
         progress.running = ['review'];
         const build = store.requireBuild(root, id).build;
         if (build.kind === 'kamige') {
-            await reviewKamige({ id, job, build, report, progress, runStep, failureOf: stepFailureOf, stopIfAbandoned, touch, prose: deps.prose ?? null, concurrency: deps.concurrency });
+            await reviewKamige({ root, id, store, job, build, report, progress, runStep, failureOf: stepFailureOf, stopIfAbandoned, touch, prose: deps.prose ?? null, concurrency: deps.concurrency });
             progress.running = [];
             return finish(job, report);
         }
@@ -885,12 +885,16 @@ export async function executeBuildJob(job, deps) {
         stopIfAbandoned();
         progress.running = [];
         progress.done = 1;
+        report.reviewedRevision = build.revision;
         if (result.source === 'fallback' || !result.value) {
+            report.complete = false;
             report.failed.push({ part: 'review', ...stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }) });
             return finish(job, report);
         }
+        const latest = store.requireBuild(root, id).build;
+        report.complete = true;
+        report.stale = latest.revision !== build.revision;
         report.findings = result.value.findings;
-        report.reviewedRevision = build.revision;
         return finish(job, report);
     }
 }

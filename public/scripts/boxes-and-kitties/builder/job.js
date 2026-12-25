@@ -59,10 +59,13 @@ export function resultLine({ result = {}, status, run } = {}, say) {
     if (status === 'cancelled') return 'Stopped. Everything already written stays.';
     if (status === 'interrupted') return 'The server restarted while writing. What was finished is kept.';
     const [written, found] = [result.written?.length ?? 0, result.findings?.length];
+    const review = status === 'completed' && result.complete !== false && result.findings && (found
+        ? `The check found ${found === 1 ? '1 thing' : `${found} things`} to look at${result.stale ? ' from an earlier draft' : ''}.`
+        : result.stale ? 'The draft changed while the check ran. Check again to be sure.' : 'The check found nothing that needs a change.');
     return [{
         write: status === 'failed' && !written && (result.failed ?? []).some(f => f.phase === 'polish') ? '' : written === 1 ? 'Wrote 1 part.' : `Wrote ${written} parts.`,
         questions: result.questions && `${result.questions} questions are waiting on the Questions tab.`,
-        review: result.findings && (!found ? 'The check found nothing that needs a change.' : found === 1 ? 'The check found 1 thing to look at.' : `The check found ${found} things to look at.`),
+        review,
         revise: result.proposal && 'A suggestion is waiting on the part.',
         'sample-opening': result.proposal && (say?.sampleDone || 'A sample opening is waiting on the Opening card.'),
     }[run?.action], result.polished?.length && 'The polished wording is waiting as a suggestion on each part.', result.round && run?.action !== 'questions' && 'New questions are waiting on the Questions tab.'].filter(Boolean).join(' ');
@@ -93,7 +96,7 @@ export function attachJobs(ctx, { root, bar }) {
         const timer = setTimeout(end, ms);
         signal.addEventListener('abort', end);
     });
-    let ticket = null, job = null, carry = null, busy = false, findings = null, plan = null, planKey = '';
+    let ticket = null, job = null, carry = null, busy = false, findings = null, findingsRev = null, findingsIncomplete = false, plan = null, planKey = '';
     const failures = {};
     const watchers = new Set();
     try { ctx.askFirst ??= globalThis.localStorage?.getItem(ASK_FIRST_KEY) !== 'off'; } catch { ctx.askFirst = true; }
@@ -153,24 +156,41 @@ export function attachJobs(ctx, { root, bar }) {
         });
     }
 
-    function changed() {
-        draw();
+    const clearFindings = () => {
+        findings = findingsRev = null;
+        findingsIncomplete = false;
+        if (note.textContent === 'The check found nothing that needs a change.') note.textContent = '';
+    };
+    function drawFindings() {
+        const outdated = findingsRev !== null && (findingsRev !== state.build.revision || state.dirty);
+        if (findings && !findings.length && (outdated || findingsIncomplete)) clearFindings();
         box.hidden = !findings;
         if (ctx.shell) box.setAttribute('aria-label', 'What the check found');
-        if (findings) box.replaceChildren(h('div', { class: 'bk-bld-findings-head' }, [
-            h('h3', { class: 'bk-bld-card-title', text: 'What the check found' }),
-            button('Close', { iconName: 'fa-xmark', className: 'bk-bld-findings-close', onclick: () => { findings = null; changed(); } }),
-        ]), findings.length ? h('ul', { class: 'bk-bld-findings-list' }, findings.map(item => h('li', { class: 'bk-bld-finding', dataset: { bkFinding: item.part } }, [
-            h('p', { class: 'bk-bld-item-title', text: (names[item.part] || item.part).replace(/^t/, 'T') }),
-            h('p', { 'data-i18n-ignore': 'true', text: item.issue }),
-            h('p', { class: 'bk-quiet', 'data-i18n-ignore': 'true', text: item.suggestion }),
-            // 'Ask for this change': the part's tab, its card, the change box filled in.
-            // What the game itself found is put right by hand, at its place.
-            item.exact ? shell.lead(ctx, { part: item.part, id: item.at }) : button('Ask for this change', { iconName: 'fa-pen', className: 'bk-bld-finding-ask', onclick: () => {
-                ctx.pendingChange = { part: item.part, instruction: item.suggestion || item.issue };
-                void ctx.select(Object.keys(ctx.tabParts).find(id => ctx.tabParts[id].includes(item.part)));
-            } }),
-        ]))) : h('p', { class: 'bk-quiet', text: 'Everything fits together. Nothing was changed.' }));
+        if (!findings) return;
+        const qual = findingsIncomplete ? 'Incomplete check; some parts were not checked.' : outdated ? 'From an earlier draft; check again when ready.' : '';
+        box.replaceChildren(
+            h('div', { class: 'bk-bld-findings-head' }, [
+                h('h3', { class: 'bk-bld-card-title', text: 'What the check found' }),
+                button('Close', { iconName: 'fa-xmark', className: 'bk-bld-findings-close', onclick: () => { clearFindings(); changed(); } }),
+            ]),
+            ...(qual ? [h('p', { class: 'bk-quiet', text: qual })] : []),
+            findings.length ? h('ul', { class: 'bk-bld-findings-list' }, findings.map(item => h('li', { class: 'bk-bld-finding', dataset: { bkFinding: item.part } }, [
+                h('p', { class: 'bk-bld-item-title', text: (names[item.part] || item.part).replace(/^t/, 'T') }),
+                h('p', { 'data-i18n-ignore': 'true', text: item.issue }),
+                h('p', { class: 'bk-quiet', 'data-i18n-ignore': 'true', text: item.suggestion }),
+                // 'Ask for this change': the part's tab, its card, the change box filled in.
+                // What the game itself found is put right by hand, at its place.
+                item.exact ? shell.lead(ctx, { part: item.part, id: item.at }) : button('Ask for this change', { iconName: 'fa-pen', className: 'bk-bld-finding-ask', onclick: () => {
+                    ctx.pendingChange = { part: item.part, instruction: item.suggestion || item.issue };
+                    void ctx.select(Object.keys(ctx.tabParts).find(id => ctx.tabParts[id].includes(item.part)));
+                } }),
+            ]))) : h('p', { class: 'bk-quiet', text: 'Everything fits together. Nothing was changed.' }),
+        );
+    }
+
+    function changed() {
+        draw();
+        drawFindings();
         watchers.forEach(watcher => watcher());
     }
 
@@ -226,10 +246,17 @@ export function attachJobs(ctx, { root, bar }) {
         for (const item of [...(result.failed ?? []), ...(result.waiting ?? []).map(part => ({ part, reason: 'waiting' }))]) {
             if (fresh || !names[item.part] || (shell ? shell.toWrite(state).includes(item.part) : state.chip(item.part) === 'empty') || (item.phase === 'polish' && state.build.polish?.parts?.[item.part])) failures[item.part] = { ...item, action: run?.action };
         }
-        if (result.findings && (fresh || result.reviewedRevision === state.build.revision)) findings = result.findings;
-        const failedPolish = done?.status === 'failed' && done.retryable && (result.failed ?? []).some(item => item.phase === 'polish');
+        if (run?.action === 'review') {
+            const ok = done?.status === 'completed' && result.complete !== false && !result.failed?.length;
+            const rev = result.reviewedRevision ?? null;
+            const cur = !result.stale && rev === state.build.revision && !state.dirty;
+            if (result.findings && (result.findings.length || (ok && cur))) [findings, findingsRev, findingsIncomplete] = [result.findings, rev, !ok];
+            else clearFindings();
+        } else if (findings && !findings.length) clearFindings();
+        const failedPolish = done?.status === 'failed' && done.retryable && (result.failed ?? []).some(f => f.phase === 'polish');
         carry = (['cancelled', 'interrupted'].includes(done?.status) || failedPolish) && done.retryable ? done : null;
-        if (fresh || carry) note.textContent = resultLine(done, say);
+        const shown = run?.action === 'review' ? { ...done, result: { ...result, stale: Boolean(result.stale || result.reviewedRevision !== state.build.revision || state.dirty) } } : done;
+        if (fresh || carry) note.textContent = resultLine(shown, say);
         if (fresh || failedPolish) [alert.textContent, ctx.jobs.arrived] = [failLine(done, say, names), result.proposal?.id];
         changed();
     }
@@ -243,7 +270,7 @@ export function attachJobs(ctx, { root, bar }) {
             if (!state.id) throw new Error('Write a brief first, then try again.');
             const clearKeys = action === 'write' ? (extra.parts ?? Object.keys(failures)) : action === 'sample-opening' ? ['sample-opening', 'opening'] : [extra.parts?.[0] ?? action];
             for (const key of clearKeys) delete failures[key];
-            if (action === 'review') findings = null;
+            if (action === 'review' || (findings && !findings.length)) clearFindings();
             const body = { revision: state.build.revision, action, ...extra };
             const key = `bk.build.${Date.now().toString(36)}.${Math.round(performance.now() * 1e3).toString(36)}`;
             for (let tries = 0; ; tries += 1) {
@@ -345,7 +372,7 @@ export function attachJobs(ctx, { root, bar }) {
         },
         watch: watcher => watchers.add(watcher) && (() => watchers.delete(watcher)),
     };
-    state.subscribe(draw);
+    state.subscribe(() => { draw(); if (findings) drawFindings(); });
     draw();
     // Play in Mine found something to put right.
     showProblems(ctx.target?.problems);

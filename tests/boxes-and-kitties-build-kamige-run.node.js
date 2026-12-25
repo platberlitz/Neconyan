@@ -1832,8 +1832,45 @@ describe('Checking a kamige', () => {
         const { server, id } = await written(t, { focus: 'both', script: 'ahead' });
         const { done } = await check(server, id, (key, text) => (text.includes('Can both be true?') ? null : text.includes('this clue') ? { answer: 'yes', why: 'It points at a thing they dislike.', suggestion: '' } : no));
         assert.equal(done.status, 'failed', JSON.stringify(done));
+        assert.equal(done.result.complete, false, 'a failed check is never marked complete');
         assert.ok(done.result.findings.length > 0 && done.result.findings.every(finding => finding.part === 'bonds'));
         assert.equal(done.result.failed[0].part, 'review');
+    });
+
+    it('never reports a clean empty findings list when a check fails or the build changes mid-check', async t => {
+        const { server, id } = await written(t, { focus: 'mystery', bonds: false });
+        const failed = await check(server, id, () => null);
+        assert.equal(failed.done.status, 'failed', JSON.stringify(failed.done));
+        assert.equal(failed.done.result.complete, false);
+        assert.equal(failed.done.result.findings, undefined, 'failed check with no findings must not return an empty clean list');
+
+        const asked = Promise.withResolvers();
+        const gate = Promise.withResolvers();
+        server.model.answers.set('build-review', async request => {
+            asked.resolve();
+            await gate.promise;
+            const raw = request.messages.map(m => m.content).join('\n');
+            const keys = [...raw.matchAll(/<data[^>]*key="(q\d+)"/g)].map(m => m[1]);
+            return { text: JSON.stringify({ answers: Object.fromEntries(keys.map(k => [k, no])) }), model: 'mock' };
+        });
+        const before = await readBuild(server, id);
+        const started = await run(server, before, { action: 'review' });
+        assert.equal(started.status, 202, JSON.stringify(started.data));
+        await asked.promise;
+        try {
+            const edited = await call(server, 'PUT', `/builds/${id}`, {
+                revision: before.revision,
+                parts: { premise: { value: { ...before.parts.premise.value, title: 'Edited During Check' } } },
+            });
+            assert.equal(edited.status, 200, JSON.stringify(edited.data));
+        } finally {
+            gate.resolve();
+        }
+        const raced = await settled(server, started.data.generation.operationId);
+        assert.equal(raced.status, 'completed', JSON.stringify(raced));
+        assert.equal(raced.result.reviewedRevision, before.revision);
+        assert.equal(raced.result.stale, true, 'check started before an edit is flagged stale');
+        assert.notEqual(raced.result.reviewedRevision, (await readBuild(server, id)).revision);
     });
 });
 

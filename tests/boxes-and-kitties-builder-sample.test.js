@@ -249,4 +249,102 @@ describe('human failure lines, resumed progress and failed-save guards', () => {
         expect(calls.some(c => c.method === 'POST' && c.path.includes('/generations/op-polish-fail/retry'))).toBe(true);
         controller.abort();
     });
+
+    it('never shows clean on failed or outdated checks, clears clean on edit or failed revision, and labels older findings', async () => {
+        const root = document.createElement('div');
+        const bar = document.createElement('div');
+        root.appendChild(bar);
+        let revision = 5;
+        let dirty = false;
+        const listeners = new Set();
+        const notify = () => { for (const fn of listeners) fn(); };
+        let nextJob = null;
+        const state = {
+            id: 'dddddddddddddddddddd',
+            get build() { return { id: 'dddddddddddddddddddd', kind: 'kamige', revision, parts: { premise: { status: 'drafted' } }, brief: { text: 'A brief' }, proposals: [] }; },
+            get dirty() { return dirty; },
+            conflict: false,
+            flush: async () => true,
+            chip: () => 'drafted',
+            interview: () => ({ rounds: [] }),
+            adopt: () => {},
+            subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); },
+        };
+        const api = {
+            call: async (method, path) => {
+                if (method === 'GET' && path.includes('/generations/')) return { generation: { ...nextJob, operationId: nextJob.id } };
+                if (method === 'GET') return { job: null, plan: { requests: 1, thinking: false } };
+                return { job: { jobId: nextJob.id }, generation: { ...nextJob, operationId: nextJob.id } };
+            },
+        };
+        const builderApi = { read: async () => ({ build: state.build }) };
+        const controller = new AbortController();
+        const ctx = {
+            state, api, builderApi, signal: controller.signal,
+            settings: () => ({ values: {}, storyteller: { active: { label: 'Mock' } } }),
+            askFirst: false, render: () => {}, announce: () => {},
+            shell: { NAMES: { premise: 'the premise' }, toWrite: () => [], needsWords: () => [], tell() {}, problems: () => null },
+        };
+        const panel = document.createElement('div');
+        panel.className = 'bk-bld-panel';
+        root.appendChild(panel);
+        root.appendChild(bar);
+        const tick = () => new Promise(resolve => setTimeout(resolve, 15));
+        const jobs = job.attachJobs(ctx, { root, bar });
+        const box = root.querySelector('.bk-bld-findings');
+
+        // 1. Failed check with zero findings must NOT show clean.
+        nextJob = { id: 'op-fail', status: 'failed', run: { action: 'review' }, result: { complete: false, reviewedRevision: 5, failed: [{ part: 'review', reason: 'model_error' }] } };
+        await jobs.run('review');
+        await tick();
+        expect(box.hidden).toBe(true);
+        expect(root.textContent).not.toContain('Everything fits together');
+
+        // 2. Outdated clean check (stale: true) must NOT show clean.
+        nextJob = { id: 'op-stale', status: 'completed', run: { action: 'review' }, result: { complete: true, stale: true, reviewedRevision: 4, findings: [] } };
+        await jobs.run('review');
+        await tick();
+        expect(box.hidden).toBe(true);
+        expect(root.querySelector('.bk-bld-bar-note.bk-quiet').textContent).toBe('The draft changed while the check ran. Check again to be sure.');
+
+        // 3. Complete current clean check shows clean, then clears immediately when edited.
+        nextJob = { id: 'op-clean', status: 'completed', run: { action: 'review' }, result: { complete: true, stale: false, reviewedRevision: 5, findings: [] } };
+        await jobs.run('review');
+        await tick();
+        expect(box.hidden).toBe(false);
+        expect(box.textContent).toContain('Everything fits together. Nothing was changed.');
+        dirty = true;
+        notify();
+        expect(box.hidden).toBe(true);
+        expect(root.querySelector('.bk-bld-bar-note.bk-quiet').textContent).toBe('');
+
+        // 4. Clean check also clears after an attempted failed revision (even with unchanged revision).
+        dirty = false;
+        await jobs.run('review');
+        await tick();
+        expect(box.hidden).toBe(false);
+        nextJob = { id: 'op-rev-fail', status: 'failed', run: { action: 'revise', parts: ['premise'] }, result: { failed: [{ part: 'premise', reason: 'checks_failed' }] } };
+        await jobs.run('revise', { parts: ['premise'], instruction: 'Tighten it.' });
+        await tick();
+        expect(box.hidden).toBe(true);
+
+        // 5. Real findings from an earlier draft stay visible with a clear qualification after an edit.
+        nextJob = { id: 'op-found', status: 'completed', run: { action: 'review' }, result: { complete: true, stale: false, reviewedRevision: 5, findings: [{ part: 'premise', issue: 'A date clashes.', suggestion: 'Match Tuesday.' }] } };
+        await jobs.run('review');
+        await tick();
+        expect(box.textContent).toContain('A date clashes.');
+        revision = 6;
+        notify();
+        expect(box.hidden).toBe(false);
+        expect(box.textContent).toContain('From an earlier draft; check again when ready.');
+        expect(box.textContent).toContain('A date clashes.');
+
+        // 6. Partial findings from an incomplete check stay visible with an incomplete qualification.
+        nextJob = { id: 'op-partial', status: 'failed', run: { action: 'review' }, result: { complete: false, reviewedRevision: 6, findings: [{ part: 'premise', issue: 'A date clashes.', suggestion: 'Match Tuesday.' }], failed: [{ part: 'review', reason: 'timeout' }] } };
+        await jobs.run('review');
+        await tick();
+        expect(box.hidden).toBe(false);
+        expect(box.textContent).toContain('Incomplete check; some parts were not checked.');
+        controller.abort();
+    });
 });
