@@ -724,21 +724,111 @@ describe('A kamige run that is disturbed', () => {
         assert.equal(finalBuild.polish, undefined, 'polish queue cleared after every pending part finished');
     });
 
-    it('keeps progress.total non-decreasing across drafting and polishing', async t => {
-        const { server, id } = await begun(t, { focus: 'romance', script: 'ahead', polish: true });
-        const totals = [];
-        const origAnswer = server.model.answers.get(null);
-        server.model.answers.set(null, async request => {
-            const job = (await call(server, 'GET', `/builds/${id}/job`)).data.job;
-            if (job?.progress?.total) totals.push(job.progress.total);
-            return origAnswer ? origAnswer(request) : { text: JSON.stringify({ value: {} }), model: 'mock' };
-        });
-        const done = await write(server, id);
-        assert.equal(done.status, 'completed', JSON.stringify(done));
-        assert.ok(totals.length > 0, 'observed progress totals during run');
-        for (let i = 1; i < totals.length; i++) {
-            assert.ok(totals[i] >= totals[i - 1], `progress.total must not dip (${totals.join(' -> ')})`);
+    it('keeps progress.total steady across initial layout, writing, Stop, Carry on and polish', async t => {
+        const { server, id, answer } = await begun(t, { focus: 'both', script: 'ahead', polish: true });
+        await updateBuild(server.root, id, {}, current => ({
+            ...current,
+            parts: { ...current.parts, premise: { ...current.parts.premise, value: { ...current.parts.premise.value, length: 'short' } } },
+        }));
+        const firstRunTotals = [];
+        const secondRunTotals = [];
+        const stopAt = Promise.withResolvers();
+        let activeTotals = firstRunTotals;
+        let activeOp = null;
+        let scriptDraftCalls = 0;
+        let resumed = false;
+        let polishCalls = 0;
+
+        const recordTotal = async () => {
+            const snap = (await call(server, 'GET', `/builds/${id}/job`)).data?.job?.progress;
+            if (snap?.total) activeTotals.push({ done: snap.done, total: snap.total, running: [...(snap.running ?? [])] });
+        };
+
+        const namedModules = [
+            'build-premise', 'build-core', 'build-cast', 'build-places', 'build-facts',
+            'build-loot', 'build-keepsakes', 'build-bible', 'build-opening', 'build-scenes',
+            'build-bonds', 'build-testimonies', 'build-talks', 'build-routes', 'build-endings',
+            'build-loops', 'build-script',
+        ];
+        for (const mod of namedModules) {
+            server.model.answers.set(mod, async request => {
+                await recordTotal();
+                if (mod === 'build-script' && !resumed) {
+                    scriptDraftCalls += 1;
+                    if (scriptDraftCalls === 1) {
+                        const out = await answer(request);
+                        stopAt.resolve();
+                        return out;
+                    }
+                    return new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(new Error('Stopped')), { once: true }));
+                }
+                return answer(request);
+            });
         }
+        server.model.answers.set(null, async request => {
+            await recordTotal();
+            const prompt = request.messages.map(m => m.content).join('\n');
+            if (/kamige build: (scenes|testimonies|script)\./.test(prompt)) {
+                polishCalls += 1;
+                const part = /kamige build: (scenes|testimonies|script)\./.exec(prompt)[1];
+                const current = await readBuild(server, id);
+                const label = String(request.stepNamespace).split(':').at(-2);
+                const rawStep = part === 'script'
+                    ? (label === 'polish-script-early' ? 'early' : label.replace(/^polish-script-/, '').split('-'))
+                    : undefined;
+                const slots = slotsFor(part, { ...contextOf(current), again: true }, rawStep);
+                const value = Object.fromEntries(slots.map(slot => [
+                    slot.key,
+                    Array.isArray(slot.now)
+                        ? slot.now.map((line, idx) => idx === 0 ? { ...line, text: `${line.text} (polished)` } : line)
+                        : `${slot.now} (polished)`,
+                ]));
+                return { text: JSON.stringify({ value }), model: 'mock' };
+            }
+            return { text: JSON.stringify({ value: {} }), model: 'mock' };
+        });
+
+        activeOp = await start(server, id);
+        await recordTotal();
+        await stopAt.promise;
+        await new Promise(resolve => setTimeout(resolve, 150));
+        await recordTotal();
+        assert.equal((await call(server, 'POST', `/generations/${activeOp}/stop`, {})).status, 200);
+        const stopped = await settled(server, activeOp);
+        assert.equal(stopped.status, 'cancelled', JSON.stringify(stopped));
+        resumed = true;
+        if (stopped.progress?.total) firstRunTotals.push({ done: stopped.progress.done, total: stopped.progress.total });
+
+        assert.ok(firstRunTotals.length >= 6, `expected multiple progress samples before Stop, saw ${firstRunTotals.length}`);
+        for (let i = 1; i < firstRunTotals.length; i++) {
+            assert.ok(
+                firstRunTotals[i].total >= firstRunTotals[i - 1].total,
+                `first run total dipped from ${firstRunTotals[i - 1].total} to ${firstRunTotals[i].total}: ${JSON.stringify(firstRunTotals)}`,
+            );
+        }
+        const initialTotal = firstRunTotals[0].total;
+        assert.equal(firstRunTotals.at(-1).total, initialTotal, `initial total stayed steady at ${initialTotal} across layout and writing: ${JSON.stringify(firstRunTotals)}`);
+
+        activeTotals = secondRunTotals;
+        const retried = await call(server, 'POST', `/generations/${activeOp}/retry`, {});
+        assert.equal(retried.status, 202, JSON.stringify(retried.data));
+        activeOp = retried.data.generation.operationId;
+        await recordTotal();
+        const finished = await settled(server, activeOp);
+        assert.equal(finished.status, 'completed', JSON.stringify(finished));
+        if (finished.progress?.total) secondRunTotals.push({ done: finished.progress.done, total: finished.progress.total });
+
+        assert.ok(secondRunTotals.length >= 6, `expected multiple progress samples on Carry on, saw ${secondRunTotals.length}`);
+        for (let i = 1; i < secondRunTotals.length; i++) {
+            assert.ok(
+                secondRunTotals[i].total >= secondRunTotals[i - 1].total,
+                `resumed run total dipped from ${secondRunTotals[i - 1].total} to ${secondRunTotals[i].total}: ${JSON.stringify(secondRunTotals)}`,
+            );
+        }
+        assert.equal(secondRunTotals.at(-1).total, secondRunTotals[0].total, `resumed total stayed steady through writing and polish: ${JSON.stringify(secondRunTotals)}`);
+        assert.equal(polishCalls, 19, 'all 19 polish calls ran (1 scenes + 2 testimonies + 16 script steps across proofread and humanise)');
+        assert.equal(secondRunTotals[0].total, 7 + 3 + 19, 'resumed total matches 7 remaining script steps + 3 post-script parts + 19 polish calls');
+        assert.deepEqual(finished.result.polished, ['scenes', 'testimonies', 'script']);
     });
 
     it('saves finished parallel revision steps immediately before Stop', async t => {

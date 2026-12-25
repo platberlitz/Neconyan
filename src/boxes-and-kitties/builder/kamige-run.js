@@ -101,7 +101,7 @@ function stepsOf(part, build, laidOut) {
     if (!MANY_STEPS.includes(part) || laidOut) return kamigeSteps(part, build);
     if (part === 'talks') return [1, 2, 3];
     const { bonds, bonded } = kamigeSettings(build);
-    const perChapter = KAMIGE_TABLES.scenes[build.parts.premise.value.length] ?? KAMIGE_TABLES.scenes.standard;
+    const perChapter = KAMIGE_TABLES.scenes[build.parts.premise.value.length || build.brief?.length] ?? KAMIGE_TABLES.scenes.standard;
     const routes = bonds ? Math.max(bonded?.length ?? 0, KAMIGE_TABLES.bonded.min) + 1 : 1;
     return Array.from({ length: Math.ceil(perChapter * (2 + routes) / SCRIPT_SCENES_PER_STEP) + 1 });
 }
@@ -133,7 +133,7 @@ function serializeQueue() {
 
 /** Steps a polish pass will cover for `part`: whole part once laid out, estimated count before layout. */
 function polishStepsOf(part, build, laidOut) {
-    return laidOut ? kamigeSteps(part, build, true) : stepsOf(part, build, false);
+    return laidOut ? kamigeSteps(part, build, true, { all: true }) : stepsOf(part, build, false);
 }
 
 /** All per-item polish keys expected for `part` across its editors. */
@@ -221,7 +221,7 @@ export function planKamigeWrite(build, asked = null) {
         parts: [...written, ...resumedParts],
         groups: [
             ...groups.map(group => group.map(({ part }) => `build-${part}`)),
-            ...polishGroups(written, build, part => polishStepsOf(part, build, laidOut)).map(group => group.map(({ pass }) => pass)),
+            ...polishGroups(written, build, part => polishStepsOf(part, build, laidOut), new Set(build.polish?.done ?? [])).map(group => group.map(({ pass }) => pass)),
             ...resumed.groups.map(group => group.map(({ pass }) => pass)),
         ],
     };
@@ -499,7 +499,7 @@ export async function writeKamige(run) {
         const later = laterStages.flatMap(next => groupsOf(next, start, laidOut)).flat().length;
         const polishFresh = [...new Set([...parted, ...laterStages.flat(), ...written].filter(part => !blocked.has(part)))];
         const polishPending = pendingPolishOf(start, parts, new Set(polishFresh));
-        const polish = polishGroups(polishFresh, start, part => polishStepsOf(part, start, laidOut)).flat().length
+        const polish = polishGroups(polishFresh, start, part => polishStepsOf(part, start, laidOut), new Set(start.polish?.done ?? [])).flat().length
             + polishPending.groups.flat().length;
         progress.total = progress.done + groups.flat().length + later + polish;
 

@@ -788,18 +788,18 @@ export function kamigeWords(part, ctx, step) {
 }
 
 /** The steps a part is written in: talk by chapter, a script by three scenes and its early endings. */
-export function kamigeSteps(part, build, again = false) {
+export function kamigeSteps(part, build, again = false, { all = false } = {}) {
     if (part === 'talks') {
         const talks = build.parts.talks.value;
-        return [1, 2, 3].filter(act => scenesIn(build).some(scene => scene.act === act && talks[scene.id]?.some(line => again || isBlank(line.label) || isBlank(line.gist))));
+        return [1, 2, 3].filter(act => scenesIn(build).some(scene => scene.act === act && talks[scene.id]?.some(line => again || all || isBlank(line.label) || isBlank(line.gist))));
     }
     if (part !== 'script') return [undefined];
     const { scenes, earlyEndings } = build.parts.script.value;
-    const open = scenesIn(build).filter(scene => Boolean(scenes[scene.id]?.lines?.length) === again).map(scene => scene.id);
+    const open = scenesIn(build).filter(scene => all || Boolean(scenes[scene.id]?.lines?.length) === again).map(scene => scene.id);
     const steps = [];
     for (let at = 0; at < open.length; at += SCRIPT_SCENES_PER_STEP) steps.push(open.slice(at, at + SCRIPT_SCENES_PER_STEP));
     const whole = Object.keys(EARLY).every(how => earlyEndings?.[how]?.lines?.length);
-    return whole === again ? [...steps, 'early'] : steps;
+    return (all || whole === again) ? [...steps, 'early'] : steps;
 }
 
 /** One step's share put beside what its part already holds. */
