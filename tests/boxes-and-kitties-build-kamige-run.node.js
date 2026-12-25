@@ -1026,6 +1026,66 @@ describe('A kamige run that is disturbed', () => {
         assert.equal(after.revisionRun, undefined, 'revision checkpoint cleared cleanly after lock');
     });
 
+    it('keeps a revision suggestion stale when script is locked then unlocked unchanged between parallel responses', async t => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'ahead' });
+        assert.equal((await write(server, id)).status, 'completed');
+
+        const bothArrived = Promise.withResolvers();
+        const gate1 = Promise.withResolvers();
+        const gate2 = Promise.withResolvers();
+        let arrived = 0;
+        let firstLabel = null;
+        let secondLabel = null;
+        server.model.answers.set('build-revise', async request => {
+            const label = String(request.stepNamespace).split(':').at(-2);
+            const step = label === 'early' ? label : label.split('-');
+            arrived += 1;
+            const slotIndex = arrived;
+            if (slotIndex === 1) firstLabel = label;
+            if (slotIndex === 2) secondLabel = label;
+            if (arrived >= 2) bothArrived.resolve();
+            if (slotIndex === 1) await gate1.promise;
+            else await gate2.promise;
+            const build = await readBuild(server, id);
+            const value = Object.fromEntries(slotsFor('script', { ...contextOf(build), again: true }, step).map(slot => [
+                slot.key,
+                slot.speakers
+                    ? [{ tag: 'narrate', text: `Candlelight shifts across ${label}.` }, ...slot.speakers.slice(0, 1).map(speaker => ({ tag: 'say', speaker, expression: 'thinking', text: 'Wait.' }))]
+                    : 'An Early Silence',
+            ]));
+            return { text: JSON.stringify({ value, coverage: 'Revised.', questions: [], characterChecks: [] }), model: 'mock' };
+        });
+
+        const started = await run(server, await readBuild(server, id), { action: 'revise', parts: ['script'], instruction: 'Add candlelight.' });
+        assert.equal(started.status, 202, JSON.stringify(started.data));
+        try {
+            await bothArrived.promise;
+            assert.ok(firstLabel && secondLabel);
+            // Lock script without editing it, let step 1 save while locked, then unlock unchanged before step 2 saves.
+            await save(server, id, { parts: { script: { locked: true } } });
+            gate1.resolve();
+            for (let wait = 0; wait < 40; wait++) {
+                const mid = await readBuild(server, id);
+                if (mid.proposals.some(item => item.part === 'script')) break;
+                await new Promise(resolve => setTimeout(resolve, 25));
+            }
+            const mid = await readBuild(server, id);
+            assert.equal(mid.proposals.filter(item => item.part === 'script')[0]?.stale, true, 'first response saved stale while locked');
+            await save(server, id, { parts: { script: { locked: false } } });
+        } finally {
+            gate1.resolve();
+            gate2.resolve();
+        }
+        const done = await settled(server, started.data.generation.operationId);
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+        const after = await readBuild(server, id);
+        assert.equal(after.parts.script.locked, false, 'script stays unlocked and unchanged');
+        const late = after.proposals.filter(item => item.part === 'script');
+        assert.equal(late.length, 1, 'both parallel responses merged into one suggestion');
+        assert.equal(late[0].stale, true, 'unlocking unchanged between parallel responses cannot make a stale suggestion fresh again');
+        assert.equal(late[0].before, '0'.repeat(64), 'stale marker hash is preserved');
+    });
+
     it('combines complementary scenes across first reply (A,B) and repair (B,C) into complete A,B,C', async t => {
         const { server, id, answer } = await begun(t, { focus: 'romance', script: 'ahead' });
         let targetIds = null;

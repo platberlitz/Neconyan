@@ -703,7 +703,8 @@ async function polishKamige(run, wrote, askedParts = null) {
                                         if (!changed) return base;
                                         const upstreamChanged = basisFor(current, part) !== entry.basis
                                             || Boolean(entry.sceneBasis && Object.entries(entry.sceneBasis).some(([sceneId, sceneHash]) => sceneBasisFor(current, sceneId) !== sceneHash));
-                                        const stale = current.parts[part].locked || valueHash(current.parts[part].value) !== entry.hash || upstreamChanged;
+                                        const stale = existing?.before === STALE_BEFORE || Boolean(existing?.stale)
+                                            || current.parts[part].locked || valueHash(current.parts[part].value) !== entry.hash || upstreamChanged;
                                         return makeProposal({ ...base, proposals: others }, {
                                             id: entry.proposalId, part,
                                             after: part === 'script' ? mergedScript.after : nextAfter,
@@ -828,6 +829,7 @@ export async function reviseKamige(run) {
     let outcome = existingProposal ? 'suggested' : 'failed';
     let lastProposal = existingProposal;
     let lockedMidRun = false;
+    let wasStale = Boolean(existingProposal?.before === STALE_BEFORE || existingProposal?.stale);
     const enqueue = serializeQueue();
     progress.total = groups.flat().length;
     const buildRunRecord = () => ({
@@ -897,13 +899,17 @@ export async function reviseKamige(run) {
                                         } else {
                                             outcome = 'suggested';
                                             proposalStored = true;
+                                            const existing = next.proposals.find(item => item.id === proposalId);
                                             const upstreamChanged = basisFor(next, part) !== beforeBasis
                                                 || Boolean(beforeSceneBasis && Object.entries(beforeSceneBasis).some(([sceneId, sceneHash]) => sceneBasisFor(next, sceneId) !== sceneHash));
                                             const partChanged = valueHash(next.parts[part].value) !== before;
+                                            const stale = wasStale || lockedMidRun || existing?.before === STALE_BEFORE || Boolean(existing?.stale)
+                                                || next.parts[part].locked || upstreamChanged || partChanged;
+                                            if (stale) wasStale = true;
                                             let proposedAfter = after;
                                             let only;
                                             if (part === 'script') {
-                                                const merged = mergeScriptProposal(next.parts[part].value, next.proposals.find(item => item.id === proposalId), onlyDelta);
+                                                const merged = mergeScriptProposal(next.parts[part].value, existing, onlyDelta);
                                                 proposedAfter = merged.after;
                                                 only = merged.only;
                                             }
@@ -913,7 +919,7 @@ export async function reviseKamige(run) {
                                                 coverage: [...new Set(coverage)].join(' ').slice(0, 600),
                                                 questions: savedQuestions.map(question => question.plain).slice(0, 8),
                                                 by, at: now(), jobId: job.id, late: true,
-                                                before: next.parts[part].locked || upstreamChanged || partChanged ? STALE_BEFORE : before,
+                                                before: stale ? STALE_BEFORE : before,
                                             });
                                         }
                                     }
