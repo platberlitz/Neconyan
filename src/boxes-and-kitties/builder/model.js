@@ -722,7 +722,13 @@ function sanitiseSetup(ctx, raw) {
     const persona = isObject(r.persona) ? r.persona : {};
     known(ctx, r.persona, ['id', 'noteIds'], 'setup.persona');
     const cast = isObject(r.castSelection) && typeof r.castSelection.id === 'string' && ID_PATTERN.test(r.castSelection.id) ? r.castSelection : null;
-    if (cast) known(ctx, cast, ['id', 'revision', 'manifestHash'], 'setup.castSelection');
+    if (cast) known(ctx, cast, ['id', 'revision', 'manifestHash', 'people'], 'setup.castSelection');
+    // Who was invited, as the server last saw the selection: the build names them once the selection is gone.
+    const people = cast && Array.isArray(cast.people) ? cast.people
+        .filter(person => isObject(person) && typeof person.id === 'string' && CAST_ID.test(person.id))
+        .slice(0, 100)
+        .map(person => ({ id: person.id, name: line(ctx, person.name, 100, 'setup.castSelection.people.name'), role: person.role === 'starter' ? 'starter' : 'guest' }))
+        .filter(person => person.name) : [];
     const castFit = {};
     if (isObject(r.castFit)) {
         for (const [key, note] of Object.entries(r.castFit).slice(0, 16)) {
@@ -744,6 +750,7 @@ function sanitiseSetup(ctx, raw) {
             id: cast.id,
             revision: int(cast.revision, 0, Number.MAX_SAFE_INTEGER, null),
             manifestHash: hash(cast.manifestHash),
+            ...(people.length ? { people } : {}),
         } : null,
         castFit,
         lore: {

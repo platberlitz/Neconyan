@@ -110,3 +110,14 @@ export function kamigeFrame(build, { gm = null, invited = [] } = {}) {
         brief: settings.bonds ? { bonded: wanted.map(person => person.id) } : {},
     };
 }
+
+/**
+ * The Brief once a frame has been laid out. A Game Master chosen as a bond but no longer in the
+ * story stays chosen, so they count again as soon as they are put back; the chapters themselves
+ * are laid out for the people who are in the story.
+ */
+export function framedBrief(build, brief) {
+    const kamige = build.brief?.kamige ?? {};
+    if (!brief.bonded || build.setup?.gmInStory === true || !kamige.bonded?.includes(GM_AVATAR_ID)) return { ...kamige, ...brief };
+    return { ...kamige, ...brief, bonded: [...brief.bonded, GM_AVATAR_ID].slice(0, KAMIGE_TABLES.bonded.max) };
+}

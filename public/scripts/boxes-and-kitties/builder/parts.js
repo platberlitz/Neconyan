@@ -206,7 +206,7 @@ function invitedCard(ctx) {
         label: 'Main characters and guests',
         parts: [],
         none: 'Nobody invited yet.',
-        sum: () => joined((invited ?? []).map(item => item.name)),
+        sum: () => state.answer?.castMissingNote ? 'Somebody invited can no longer be found.' : joined((invited ?? []).map(item => item.name)),
         prepare: load,
         // The Chatroom's extra characters have their own row on the Party tab.
         body: () => [
@@ -221,7 +221,8 @@ function invitedCard(ctx) {
                     onInput: value => state.editSetup({ castFit: { ...state.setup().castFit, [item.key]: value } }),
                 }).element,
             ])),
-            invited?.length ? null : note('Invite characters on the Brief tab, under Bring along.'),
+            // Who was invited and can no longer be found, in the server's words, so nobody is quietly left out.
+            invited?.length ? null : state.answer?.castMissingNote ? h('p', { class: 'bk-bld-note bk-error', role: 'alert', text: state.answer.castMissingNote }) : note('Invite characters on the Brief tab, under Bring along.'),
             waiting().length ? note(`Named in an imported file and not matched to a card yet: ${joined(waiting().map(item => item.name))}`) : null,
         ].filter(Boolean),
     };

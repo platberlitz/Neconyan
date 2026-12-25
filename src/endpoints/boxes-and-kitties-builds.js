@@ -235,7 +235,7 @@ router.get('/:id', route(async (request, response) => {
 
 router.put('/:id', route(async (request, response) => {
     const body = SCHEMAS.put(request.body);
-    response.json(await builds.putBuild(await featureRoot(request), request.params.id, body));
+    response.json(await builds.putBuild(await featureRoot(request), request.params.id, body, { directories: request.user.directories }));
 }));
 
 router.delete('/:id', route(async (request, response) => {

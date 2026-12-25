@@ -64,7 +64,11 @@ export function kamigeBrief(ctx) {
         };
         return h('div', { class: 'bk-bld-list', role: 'group', 'aria-label': 'Who can be bonded with' }, [
             note('Two to five people. One is enough when the story has a single route.'),
-            ...cast.map(person => check(`bonded.${person.id}`, person.label, chosen.includes(person.id), on => set(person.id, on), !chosen.includes(person.id) && chosen.length >= 5)),
+            ...cast.flatMap(person => [
+                check(`bonded.${person.id}`, person.label, chosen.includes(person.id), on => set(person.id, on), !chosen.includes(person.id) && chosen.length >= 5),
+                // Listed from what the build remembers, so a bond chosen before is not lost without a word.
+                state.answer?.castMissing?.some(gone => gone.id === person.id) ? note('No longer invited.') : null,
+            ]),
         ]);
     }
 

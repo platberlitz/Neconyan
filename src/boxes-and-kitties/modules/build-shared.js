@@ -156,13 +156,20 @@ export function readCharacterChecks(raw, material, advisories, where = 'characte
     return out;
 }
 
-const RELATIONSHIP_WORDS = /\b(relationships?|romance|romantic|love|lovers?|partners?|married|marriage|wife|husband|spouse|single|dating|attracted|attraction|friends?|family)\b/i;
+const RELATIONSHIP_WORDS = /\b(relationships?|romance|romantic|love|lovers?|partners?|betrothed|engaged|courting|suitor|suitors?|widow|widower|divorced|married|marriage|wife|husband|spouse|single|dating|attracted|attraction|sweetheart|darling|friends?|family|kin|relatives?|siblings?|brothers?|sisters?|sons?|daughters?|mothers?|fathers?|parents?|children)\b/i;
 
-/** The source's own relationship wording, or an honest statement that it has none. */
+/**
+ * The source's own words about relationships, quoted exactly. The words
+ * above only choose which lines to quote. A card that never uses them can
+ * still say who somebody is to somebody ('She is betrothed to Rowan'), so
+ * when no line matches the card's opening line is quoted as it stands. This
+ * is never a statement about what the card does or does not say.
+ */
 function relationshipSource(text) {
     const lines = String(text ?? '').split(/\n+|(?<=[.!?])\s+/).map(line => line.trim()).filter(Boolean);
+    if (!lines.length) return '';
     const relevant = lines.filter(line => RELATIONSHIP_WORDS.test(line));
-    return relevant.length ? clean(relevant.join(' '), CHECK_TEXT_MAX) : 'No relationship preference is written on this card.';
+    return clean(relevant.length ? relevant.join(' ') : lines[0], CHECK_TEXT_MAX);
 }
 
 /**

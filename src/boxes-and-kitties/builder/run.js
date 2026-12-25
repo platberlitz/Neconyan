@@ -29,7 +29,7 @@ import { buildFrozenCast, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { checkVoicedRound, knownNames, namesIn, resolveAsker, withRoundWording } from './ask.js';
 import { buildSkeleton, missingParts } from './compile.js';
-import { invitedKamigeCast, kamigeCast } from './kamige-cast.js';
+import { castMissingMessage, invitedKamigeCast, kamigeCast } from './kamige-cast.js';
 import { kamigeSettings } from './kamige-parts.js';
 import { planKamigeReview, planKamigeRevision, planKamigeWrite, reviewKamige, reviseKamige, writeKamige } from './kamige-run.js';
 import { checkSampleOpening, sampleCoverage } from './sample.js';
@@ -181,7 +181,7 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
         answers: build.interview.rounds.flatMap(round => round.questions.map(question => ({ plain: question.plain, answer: question.answer, skipped: question.skipped }))),
         checks: [],
         cards: [],
-        invited: build.kind === 'kamige' ? invitedKamigeCast(root, build) : [],
+        invited: build.kind === 'kamige' ? invitedKamigeCast(root, build) : [], castMissing: build.kind === 'kamige' ? kamigeCast(root, build, { gm: null }).missing : [],
         castFit: build.setup.castFit,
         persona: null,
         lore: [],
@@ -218,7 +218,7 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
             material.notes.push('persona_unavailable');
         }
     }
-    if (build.setup.lore.books.length && directories) {
+    if (build.setup.lore?.books?.length && directories) {
         const { entries } = await loadLorebookEntries(directories, build.setup.lore.books);
         const lore = entries.map(entry => sanitiseText(entry.content ?? '', { max: Infinity, stripInstructions: true })).filter(Boolean);
         material.lore = lore.map((text, index) => ({ text, score: lore.length - index }));
@@ -368,6 +368,76 @@ export function withInterview(build, { step, questions = [], characterChecks = [
     return { build: next, round, checks, dropped };
 }
 
+const sameCheck = (a, b) => a.subject.key === b.subject.key && a.trait === b.trait;
+
+/**
+ * Brings a kamige's character checks in line with who can be bonded now. A
+ * custom Game Master who no longer takes part loses their check, and a card
+ * changed since its check was written gets a fresh one in its place, 'Keep
+ * as written' until the player says otherwise. A check for somebody who is
+ * no longer bondable stays as history. Cards are only ever quoted.
+ */
+export function reconcileChecks(build, material) {
+    const stored = build.interview.characterChecks;
+    const required = kamigeRelationshipChecks(material);
+    const gmBonded = material.kamige?.bonded.includes(GM_AVATAR_ID) ?? false;
+    const stale = check => (check.subject?.kind === 'gm' && !gmBonded)
+        || required.some(need => sameCheck(need, check) && Boolean(need.subject.cardHash && check.subject.cardHash) && need.subject.cardHash !== check.subject.cardHash);
+    const ids = stored.map(check => check.id);
+    const fresh = (check) => {
+        const n = nextNumber(ids, 'check');
+        ids.push(`check-${n}`);
+        return { id: `check-${n}`, ...check, decision: 'keep' };
+    };
+    const taken = new Set();
+    const settled = stored.map((check) => {
+        if (!stale(check)) return check;
+        const at = required.findIndex((need, index) => !taken.has(index) && sameCheck(need, check));
+        if (at < 0) return null;
+        taken.add(at);
+        return fresh(required[at]);
+    });
+    const covered = new Set(settled.filter(Boolean).map(check => `${check.subject.key}|${check.trait}`));
+    required.forEach((need, index) => {
+        if (taken.has(index)) return;
+        const key = `${need.subject.key}|${need.trait}`;
+        if (covered.has(key)) return;
+        covered.add(key);
+        settled.push(fresh(need));
+    });
+    const checks = settled.filter(Boolean);
+    const changed = checks.length !== stored.length || checks.some((check, index) => check !== stored[index]);
+    return changed ? { build: { ...build, interview: { ...build.interview, characterChecks: checks } }, added: true } : { build, added: false };
+}
+
+/**
+ * A premise's own character checks beside the ones the plan requires. A
+ * model's check for the same person takes the place of a required one that
+ * is still waiting for a decision; one the player has already decided about
+ * is kept, and the model's is left out. Returns the checks to land and the
+ * ids of the required ones to retire.
+ */
+export function landedChecks(stored, required, landed) {
+    const retired = [];
+    const checks = [];
+    for (const check of landed) {
+        const need = required.find(item => sameCheck(item, check));
+        const placeholder = need ? stored.find(item => sameCheck(item, need) && item.proposed === need.proposed) : null;
+        if (!placeholder) {
+            checks.push(check);
+        } else if (placeholder.decision === 'keep') {
+            retired.push(placeholder.id);
+            checks.push(check);
+        }
+    }
+    return { checks, retired };
+}
+
+/** Settles the required checks of a kamige a save just changed. */
+export async function reconcileRelationshipChecks(root, build, directories, { at } = {}) {
+    return reconcileChecks(build, await gatherMaterial(root, build, directories, { at: at ?? new Date().toISOString() }));
+}
+
 /**
  * Runs one accepted build job.
  * @param {object} job runner job: { id, root, buildId, action, parts, instruction, snapshot, signal, deadlineAt }
@@ -392,11 +462,24 @@ export async function executeBuildJob(job, deps) {
         if (job.abandoned || job.signal?.aborted) throw abortError(job.abortReason ?? 'stopped');
     };
 
-    const found = store.requireBuild(root, id);
+    let found = store.requireBuild(root, id);
     if (found.readOnly) throw new StoreError(409, 'build_newer', `${found.notice}. Update Neconyan to change it.`);
-    const material = await gatherMaterial(root, found.build, deps.directories ?? null, { at: now() });
+    let material = await gatherMaterial(root, found.build, deps.directories ?? null, { at: now() });
     report.notes.push(...material.notes);
+    if (material.castMissing.length) throw new StoreError(409, 'cast_selection_missing', castMissingMessage(material.castMissing));
     stopIfAbandoned();
+    // Who can be bonded may have changed since a job last read this build: a
+    // save made before checks were raised, a card edited on disk. The plan's
+    // required checks are settled before any step reads them.
+    const settled = found.build.kind === 'kamige' ? reconcileChecks(found.build, material) : null;
+    if (settled?.added) {
+        const saved = await checkpoint(root, id, () => settled.build, now());
+        if (saved) {
+            found = store.requireBuild(root, id);
+            material = await gatherMaterial(root, found.build, deps.directories ?? null, { at: now() });
+            report.revision = saved.revision;
+        }
+    }
 
     const runStep = async (moduleId, part, module, makeCtx, signal, { withLore = true, label = '' } = {}) => {
         const timing = stepTiming(moduleId, { thinking, part });
@@ -421,9 +504,24 @@ export async function executeBuildJob(job, deps) {
             think,
         });
         if (moduleId === 'build-premise' && result.value && typeof result.value === 'object') {
-            const raised = result.value.characterChecks ?? [];
-            const required = kamigeRelationshipChecks(material).filter(check => !raised.some(item => item.subject?.key === check.subject.key && item.trait === check.trait));
-            if (required.length) result.value = { ...result.value, characterChecks: [...raised, ...required] };
+            // The player may have changed who takes part or who can be bonded
+            // while the premise was being written. The live build decides.
+            const live = store.requireBuild(root, id).build;
+            material.kamige = kamigeSettings(live);
+            if (!material.kamige.bonded.includes(GM_AVATAR_ID)) material.gm = null;
+            const settled = reconcileChecks(live, material);
+            if (settled.added) await checkpoint(root, id, () => settled.build, now());
+            const required = kamigeRelationshipChecks(material);
+            const landed = result.value.characterChecks ?? [];
+            const { checks, retired } = landedChecks(settled.added ? settled.build : live, required, landed.filter(check => material.kamige.bonded.includes(GM_AVATAR_ID) || check.subject?.kind !== 'gm'));
+            if (retired.length) {
+                await checkpoint(root, id, current => ({
+                    ...current,
+                    interview: { ...current.interview, characterChecks: current.interview.characterChecks.filter(check => !retired.includes(check.id)) },
+                }), now());
+            }
+            const missing = required.filter(check => !checks.some(item => sameCheck(item, check)));
+            if (missing.length || checks.length !== landed.length) result.value = { ...result.value, characterChecks: [...checks, ...missing] };
         }
         touch();
         return { result, think, resolved };

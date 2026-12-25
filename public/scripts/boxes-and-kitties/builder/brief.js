@@ -92,7 +92,9 @@ export function renderBrief(ctx) {
     }).catch(() => failed(gmHost));
 
     const cast = drawer('Invite characters from your library (optional)', 'cast', (body, badge) => {
-        body.append(h('p', { class: 'bk-quiet', text: 'Opening your library.' }));
+        // Kept above the picker, in the server's words, where the person is invited again.
+        const missing = state.answer?.castMissingNote ? h('p', { class: 'bk-error', role: 'alert', text: state.answer.castMissingNote }) : null;
+        body.append(missing, h('p', { class: 'bk-quiet', text: 'Opening your library.' }));
         import('../components/cast-picker.js').then(({ createCastPicker }) => {
             if (signal?.aborted) return;
             const picker = createCastPicker({
@@ -106,7 +108,7 @@ export function renderBrief(ctx) {
                     if (!sameRef(ref, state.setup().castSelection)) state.editSetup({ castSelection: ref });
                 },
             });
-            body.replaceChildren(picker.element);
+            body.replaceChildren(missing, picker.element);
         }).catch(() => failed(body));
     });
 

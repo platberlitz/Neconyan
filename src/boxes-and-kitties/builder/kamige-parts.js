@@ -4,6 +4,7 @@
 // checked once, by checkKamige, when the build is compiled. Rules data is never cut to
 // fit, because half a condition is a different condition: what does not fit is refused.
 
+import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 
 export const KAMIGE_PART_IDS = Object.freeze(['scenes', 'talks', 'script', 'testimonies', 'bonds', 'routes', 'loops']);
@@ -236,12 +237,16 @@ const brief = record({
 /** The Brief's kamige settings as saved: only what was chosen. */
 export const sanitiseKamigeBrief = (ctx, value) => brief(ctx, value, 'brief.kamige');
 
-/** The same settings with every default filled in. Romance and Both always have bonds. */
+/**
+ * The same settings with every default filled in. Romance and Both always have bonds.
+ * The Game Master is one of the bondable people only while they take part in the story: a choice
+ * kept from before stays in the Brief and counts again when they are put back.
+ */
 export function kamigeSettings(build) {
     const saved = build.brief?.kamige ?? {};
     const focus = saved.focus ?? 'both';
     const bonds = focus !== 'mystery' || saved.bonds === true;
-    return {
+    const settings = {
         script: 'live',
         meters: structuredClone(bonds ? METERS.romance : METERS.mystery),
         bonded: [],
@@ -254,4 +259,19 @@ export function kamigeSettings(build) {
         bonds,
         systems: { fights: false, trading: false, calamities: false, levels: false, ...saved.systems },
     };
+    if (build.setup?.gmInStory !== true) settings.bonded = settings.bonded.filter(id => id !== GM_AVATAR_ID);
+    return settings;
+}
+
+/** What a save must not change for the required character checks to stay as they are. */
+export function checkSignature(build) {
+    const cast = build.setup?.castSelection;
+    return JSON.stringify([
+        kamigeSettings(build).bonded,
+        build.setup?.gm ?? null,
+        build.setup?.gmInStory === true,
+        cast?.id ?? null,
+        cast?.revision ?? null,
+        cast?.manifestHash ?? null,
+    ]);
 }

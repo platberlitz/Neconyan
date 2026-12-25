@@ -19,7 +19,7 @@ import { createCastSelection, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { compileBuild, layoutCast } from './compile.js';
 import { labelsOf } from './kamige-names.js';
-import { kamigeCast } from './kamige-cast.js';
+import { kamigeCast, castMissingMessage, missingInvited } from './kamige-cast.js';
 import { bondsClash } from './kamige-meters.js';
 import { kamigeSettings } from './kamige-parts.js';
 import { kamigeProblems, kamigeReasons, missingProblems } from './kamige-reasons.js';
@@ -166,6 +166,8 @@ export function chatroomTerms(_root, room) {
 export function playPlanFor(root, id) {
     const found = store.requireBuild(root, id);
     if (found.readOnly) throw new StoreError(409, 'build_newer', `${found.notice}. Update Neconyan to play it.`);
+    const missing = missingInvited(root, found.build);
+    if (missing.length) throw new StoreError(409, 'cast_selection_missing', castMissingMessage(missing));
     const { castSelection, sheet, levels, persona, chatroom, invited } = found.build.setup;
     const gm = resolveAsker(root, found.build)?.gm ?? null;
     return { ...playPlan(found.build, kamigeCast(root, found.build, { gm })), castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };

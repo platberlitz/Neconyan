@@ -20,11 +20,12 @@ import { readUserScenario } from '../store/user-scenarios.js';
 import { worldgenInput } from '../worldgen/run.js';
 import { buildSkeleton, compileBuild } from './compile.js';
 import { buildFromKamige } from './kamige-compile.js';
-import { kamigeCast } from './kamige-cast.js';
+import { castMissingMessage, invitedPerson, kamigeCast, missingInvited } from './kamige-cast.js';
 import { conditionsOf } from './kamige-conditions.js';
-import { kamigeFrame } from './kamige-frame.js';
+import { framedBrief, kamigeFrame } from './kamige-frame.js';
 import { withMeters, withPrices } from './kamige-meters.js';
 import { namesOf, renamedSince, withKeys, withRenames } from './kamige-names.js';
+import { checkSignature } from './kamige-parts.js';
 import { planKamigeWrite } from './kamige-run.js';
 import {
     emptyPartValue,
@@ -77,6 +78,36 @@ function assertLockedUnchanged(before, after) {
  * genre and length, the brief, the answers and the setup choices, and each
  * part's status, never a part's words.
  */
+// A sealed build never tells who was invited: those names belong to the words it hides.
+function publicSetup(setup) {
+  const shown = clone(setup);
+  delete shown?.castSelection?.people;
+  return shown;
+}
+
+// Who was invited, kept with the build so it can still name them when the selection is gone.
+function withCastPeople(root, setup, build, earlier) {
+  const ref = setup?.castSelection;
+  if (!ref || typeof ref !== 'object') return setup;
+  const people = [];
+  if (ref.id) {
+    try {
+      people.push(...(getCastSelection(root, ref.id).items ?? []).flatMap(item => invitedPerson(item) ?? []));
+    } catch (error) {
+      if (!(error instanceof StoreError) || error.status !== 404) throw error;
+    }
+  }
+  const words = JSON.stringify(build?.parts ?? {}) + JSON.stringify(build?.brief?.kamige?.bonded ?? []);
+  const kept = (earlier?.castSelection?.people ?? []).filter(person => typeof person?.id === 'string' && typeof person?.name === 'string' && !people.some(live => live.id === person.id) && words.includes(person.id));
+  return { ...setup, castSelection: { ...ref, people: [...people, ...kept].slice(0, 100) } };
+}
+
+// A kamige waits to be written, laid out or played until everybody it invited is back in the library.
+function assertCastPresent(root, build) {
+  const missing = missingInvited(root, build);
+  if (missing.length) throw new StoreError(409, 'cast_selection_missing', castMissingMessage(missing));
+}
+
 export function buildView(build) {
     if (!build.sealed) return clone(build);
     const premise = build.parts.premise.value;
@@ -102,7 +133,7 @@ export function buildView(build) {
             return [part, shown];
         })),
         proposals: [],
-        setup: clone(build.setup),
+        setup: publicSetup(build.setup),
         plays: clone(build.plays),
     };
 }
@@ -114,7 +145,8 @@ function slotsOf(build) {
 }
 
 function answerOf(root, build) {
-    const cast = !build.sealed && build.kind === 'kamige' ? kamigeCast(root, build) : { gm: null, invited: [] };
+    const cast = !build.sealed && build.kind === 'kamige' ? kamigeCast(root, build) : { gm: null, invited: [], missing: [] };
+    const castMissing = build.kind === 'kamige' ? (build.sealed ? missingInvited(root, build) : cast.missing) : [];
     return {
         build: buildView(build.sealed ? build : withKeys(build)),
         progress: buildProgress(build),
@@ -122,6 +154,9 @@ function answerOf(root, build) {
         ...(!build.sealed && staleScenes(build).length ? { staleScenes: staleScenes(build) } : {}),
         // The ids the scenes, bonds and routes name people and places by.
         ...(!build.sealed && build.kind === 'kamige' ? { names: namesOf(build, cast), slots: slotsOf(build), conditions: conditionsOf(build), toWrite: planKamigeWrite(build, null, cast.gm, cast.invited).parts } : {}),
+        // Who was invited and can no longer be found, and the words the maker shows for it.
+        // A sealed build says that somebody is missing, never who.
+        ...(build.kind === 'kamige' ? { castMissing, ...(castMissing.length ? { castMissingNote: castMissingMessage(castMissing) } : {}) } : {}),
         // The build keeps the id of a Chatroom style this account no longer has, and runs on In-World until another is picked.
         ...(resolveStyle(readStyles(root), build.setup.chatroom.style).missing ? { chatroomStyleMissing: true } : {}),
     };
@@ -206,6 +241,7 @@ export async function createBuild(root, body = {}, { at = nowIso() } = {}) {
         init.sealed = body.sealed === true;
         // The build keeps its own copy of the main characters, so starting the drawn surprise never takes them away.
         init.setup.castSelection = copiedSelection(root, body.setup?.castSelection);
+        init.setup = withCastPeople(root, init.setup, init);
     }
     return { status: 201, body: { ...answerOf(root, await createOwned(root, init, { at })), ...(notices.length ? { notices } : {}) } };
 }
@@ -225,6 +261,7 @@ async function createKamige(root, body, at) {
     // Off until somebody asks for it. A build saved without a choice still counts as on.
     brief.kamige = { decisive: false, ...brief.kamige };
     const made = { ...init, title: body.title || init.title || '', brief, setup: { ...body.setup } };
+    made.setup = withCastPeople(root, made.setup, made);
     return { status: 201, body: answerOf(root, await store.createBuild(root, made, { at })) };
 }
 
@@ -359,6 +396,7 @@ export async function keepSurprise(root, { draft, world, input }, { at = nowIso(
         },
         parts: kept.parts,
     };
+    init.setup = withCastPeople(root, init.setup, init);
     return { status: 201, body: { ...answerOf(root, await createOwned(root, init, { at })), notices: kept.notices } };
 }
 
@@ -445,9 +483,10 @@ export async function layFrame(root, id, body, { at = nowIso() } = {}) {
     const saved = await store.updateBuild(root, id, { revision: body.revision, at }, current => {
         notices = [];
         if (current.kind !== 'kamige' || current.sealed) throw new StoreError(409, 'no_frame', 'Only an open kamige has chapters to lay out.');
+        assertCastPresent(root, current);
         const { parts, brief } = kamigeFrame(current, kamigeCast(root, current));
         let next = clone(current);
-        next.brief.kamige = { ...next.brief.kamige, ...brief };
+        next.brief.kamige = framedBrief(current, brief);
         for (const part of ['scenes', 'endings', 'routes'].filter(name => parts[name])) {
             next = setPart(next, part, parts[part], { by: { kind: 'player', label: '' }, at, basis: basisFor(next, part) });
         }
@@ -458,14 +497,28 @@ export async function layFrame(root, id, body, { at = nowIso() } = {}) {
     return { ...answerOf(root, saved), ...(notices.length ? { notices } : {}) };
 }
 
-export async function putBuild(root, id, body, { at = nowIso() } = {}) {
+export async function putBuild(root, id, body, { at = nowIso(), directories = null } = {}) {
     if (!Number.isInteger(body?.revision)) throw new StoreError(400, 'bad_revision', 'A save needs the revision it was made against.');
     let advisories = [];
     let renamed = null;
     let notices = [];
-    const saved = await store.updateBuild(root, id, { revision: body.revision, at, saveId: body.saveId ?? null }, current => {
+    const saved = await store.updateBuild(root, id, { revision: body.revision, at, saveId: body.saveId ?? null }, async current => {
         notices = [];
-        const next = current.sealed ? sealedPatch(current, body) : openPatch(current, body, at, notices);
+        let next = current.sealed ? sealedPatch(current, body) : openPatch(current, body, at, notices);
+        if (next.setup?.castSelection) next = { ...next, setup: withCastPeople(root, next.setup, next, current.setup) };
+        // Making somebody bondable raises the plan's relationship check at
+        // once, whenever that choice is made, and turning the Game Master out
+        // of the story takes theirs away.
+        if (next.kind === 'kamige' && directories && checkSignature(next) !== checkSignature(current)) {
+            // Loaded here rather than beside the other imports: the job
+            // runner's own imports read the server config as they load, which
+            // a test of these commands has not set.
+            // Read from the checked build: a save may hold only the setup
+            // fields it changed, and the checks need the whole setup.
+            const { reconcileRelationshipChecks } = await import('./run.js');
+            const checked = await reconcileRelationshipChecks(root, sanitiseBuild(next).build, directories, { at });
+            if (checked.added) next = { ...next, interview: checked.build.interview };
+        }
         renamed = current.sealed ? null : renamedSince(next, withKeys(current));
         advisories = sanitiseBuild(next).advisories;
         return next;
@@ -480,6 +533,7 @@ export async function duplicateBuild(root, id, { at = nowIso() } = {}) {
     const setup = clone(source.setup);
     // The copy gets its own cast selection, so changing one build's cast never changes the other's.
     setup.castSelection = copiedSelection(root, source.setup.castSelection);
+    setup.castSelection = withCastPeople(root, setup, source).castSelection;
     try {
         const build = await store.createBuild(root, {
             kind: source.kind,
@@ -536,6 +590,7 @@ function isKamige(root, id) {
 export function assertModelWork(root, id, { action, parts = null }) {
     const kamige = isKamige(root, id);
     if (!kamige && parts?.some(part => !PART_IDS.includes(part))) throw new StoreError(400, 'bad_part', 'A campaign does not have that part.');
+    if (kamige) assertCastPresent(root, store.requireBuild(root, id).build);
     return kamige ? 'kamige' : 'campaign';
 }
 

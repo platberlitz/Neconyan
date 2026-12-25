@@ -15,7 +15,7 @@ import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { StoreError } from '../store/paths.js';
 import { buildSkeleton, missingParts } from './compile.js';
 import { draftFrame, puzzleCounts, withFactIds } from './kamige-draft.js';
-import { kamigeFrame } from './kamige-frame.js';
+import { framedBrief, kamigeFrame } from './kamige-frame.js';
 import { kamigeSettings } from './kamige-parts.js';
 import { BUILD_COUNTS, emptyPartValue, makeProposal, partIdsOf, setPart, valueHash } from './model.js';
 import { STALE_BEFORE, basisFor, dependenciesOf, markStale, sceneBasisFor, stepOrder, withSceneBasis } from './plan.js';
@@ -87,7 +87,7 @@ function layOut(current, at, gm = null, invited = []) {
     }
     const { parts, brief } = draftFrame(emptied(current), { gm, invited });
     let next = structuredClone(current);
-    next.brief.kamige = { ...next.brief.kamige, ...brief };
+    next.brief.kamige = framedBrief(current, brief);
     for (const part of ['facts', ...LAID_OUT].filter(name => parts[name])) {
         if (valueHash(parts[part]) === valueHash(next.parts[part].value)) continue;
         const by = part === 'facts' && next.parts.facts.by ? next.parts.facts.by : { kind: 'model', label: '' };

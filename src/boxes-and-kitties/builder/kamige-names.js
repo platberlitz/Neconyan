@@ -62,7 +62,8 @@ export function namesOf(build, { gm = null, invited = [] } = {}) {
 export function labelsOf(build, gm = null, invited = []) {
     const people = Object.fromEntries(namesOf(build, { gm, invited }).people.filter(person => person.name).map(person => [person.id, person.name]));
     const pickedGm = gm ?? (build.setup?.gm ? housePackFor(build.setup.gm) : null);
-    if (kamigeSettings(build).bonded.includes(GM_AVATAR_ID) && (pickedGm?.displayName || pickedGm?.name)) {
+    // Named whenever a Game Master is picked, so a route left behind after they were turned out of the story can still be named.
+    if (pickedGm?.displayName || pickedGm?.name) {
         people[GM_AVATAR_ID] = pickedGm.displayName || pickedGm.name;
     }
     const routes = build.parts.routes.value.routes.map(route => [route.id, route.title || (route.npc === 'solo' ? 'Your own way' : people[route.npc])]);
@@ -157,7 +158,8 @@ const renamedKeys = (map, { people: names, gone }) => Object.fromEntries(Object.
 /** What changed its id since `before`, or null. A kept world's people keep the ids they had. */
 export function renamedSince(build, before) {
     if (build.kind !== 'kamige') return null;
-    const [old, now] = [namesOf(before), namesOf(build)];
+    // A Game Master has one fixed id, so they never rename and never count as gone when they leave or change.
+    const [old, now] = [namesOf(before), namesOf(build)].map(names => ({ ...names, people: names.people.filter(person => person.id !== GM_AVATAR_ID) }));
     const keyed = (list, keys) => list.map((entry, index) => ({ ...entry, key: keys[index]?.key }));
     const [were, are] = [keyed(old.people, before.parts.cast.value), keyed(now.people, build.parts.cast.value)];
     const kept = Boolean(build.origin?.layout?.cast?.length);
