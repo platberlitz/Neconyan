@@ -1040,12 +1040,52 @@ export function hearingFaults(hearing, { requireContradiction = true } = {}) {
     return faults;
 }
 
+/** What stands before the fault in one of the game's codes: the part of the story it is in. */
+const FAULT_PLACE = /^(?:(?:scene|line|decision|deduction|meter|people|event|bonded|route|ending|talks|finale|action|early-endings|loops|chapter)\..*|chapter-\d+|meters|bonded|routes|lock|chart|early-endings)$/s;
+
+/**
+ * The faults of worldgen/kamige.js, rules/script.js and builder/kamige-compile.js that say nothing about a hearing.
+ * Everything else counts as one, so a fault the game learns later stops a run until it is written down here.
+ */
+const STORY_FAULTS = new Set([
+    // Conditions, effects and rolls, wherever they stand.
+    'condition', 'flag-unknown', 'choice-unknown', 'meter-unknown', 'meter-person', 'person-unknown', 'stage-without-meter', 'route-unknown', 'deduction-unknown', 'scene-unknown', 'seen-unknown',
+    'fact-unknown', 'item-unknown', 'item', 'effect', 'person-not-bonded', 'meter-amount', 'bond-word', 'tag-unknown', 'check-skills', 'check-band', 'check-risk',
+    // Scenes, their lines, decisions and questions.
+    'id', 'kind', 'chapter', 'title', 'goal', 'place-unknown', 'present', 'checked', 'action-unknown', 'line-missing', 'line-repeated', 'repeated', 'order', 'decisions', 'decision-first-order', 'finale-asks',
+    'points', 'no-ending', 'unreachable', 'evidence-unreachable', 'label', 'gist', 'speaker-absent', 'speaker-will-not-talk', 'prompt', 'answers', 'person', 'tags',
+    'in-finale', 'question', 'reveal', 'missed', 'hints', 'evidence',
+    // Meters and people.
+    'count', 'closeness', 'safety', 'name', 'role', 'never-moves', 'top-stage-too-early', 'likes', 'dislikes', 'tag-both', 'start', 'clue', 'words', 'route-type',
+    'events', 'events-not-bonded', 'events-never-open', 'stage', 'effects', 'worth-less-than-the-hour',
+    // Routes and endings.
+    'scene', 'mode', 'earned-without-meter', 'lock-skipped', 'lock-late', 'lock-not-announced', 'lock-says-nothing', 'decision-id-taken', 'lock-asks-twice', 'lock-question', 'lock-label', 'lock-options',
+    'lock-asks-a-word', 'route-before-lock', 'too-many', 'solo', 'none-in-first-telling', 'finale', 'free-time', 'solo-not-always-open', 'opens-after', 'too-few-scenes', 'too-many-scenes', 'too-many-deductions',
+    'never-opens', 'no-good-ending', 'only-good-endings', 'dead-end', 'comfort-before-lock', 'comfort-before-finale', 'stage-too-high', 'not-one-route', 'reserved-id', 'unknown-fact',
+    'too-many-paths', 'too-many-replays', 'results', 'missing', 'keys',
+    // The script.
+    'schema', 'too-long', 'unknown', 'may-be-unheard', 'too-many-lines', 'may-be-empty', 'tag', 'text', 'not-present', 'expression',
+]);
+const LISTS = /^(?!testimonies)[a-z]+-not-a-list$/;
+
+/** True when one of the game's fault codes is known to have nothing to do with a hearing. */
+export function apartFromHearings(code) {
+    const steps = String(code).split(':');
+    if (steps[0] === 'kamige') return steps.length === 2 && steps[1] !== 'schema' && LISTS.test(steps[1]);
+    if (steps[0] === 'loops') return steps[1] === 'off' && steps.length === 3 && steps[2] !== 'testimonies';
+    const known = step => STORY_FAULTS.has(step) || LISTS.test(step);
+    // A script's code holds the key of an answer or a line, which has a colon of its own.
+    if (/^script(?:\.|$)/.test(steps[0])) return !steps.includes('testimony-unknown') && steps.slice(1).some(known);
+    const fault = steps.find(step => !FAULT_PLACE.test(step));
+    return fault !== undefined && known(fault);
+}
+
 /**
  * What the game itself holds against the hearings of a build: the check every story passes before it can be played.
  * Only the hearings are asked about, so the rest of the story may still be unfinished.
- * @returns {{of: (id: unknown) => string[], unplaced: string[], reachable: boolean}} the faults of one hearing, the
- *   hearing faults that belong to none of them, and whether the game got as far as looking for a way to the evidence,
- *   which it only does once nothing else in the whole story is wrong
+ * @returns {{of: (id: unknown) => string[], unplaced: string[], reachable: boolean, total: number}} the faults of one
+ *   hearing, the hearing faults that belong to none of them, whether the game got as far as looking for a way to the
+ *   evidence, which it only does once nothing else in the whole story is wrong, and how many faults it found in all
  */
 export function gameHearingFaults(build) {
     const value = build?.parts?.testimonies?.value;
@@ -1053,9 +1093,10 @@ export function gameHearingFaults(build) {
     const [hearings, deductions] = [idsOf(value?.testimonies), idsOf(value?.deductions)];
     const faults = new Map();
     const unplaced = [];
-    const result = reachable => ({ of: id => faults.get(String(id)) ?? [], unplaced, reachable });
+    const result = (reachable, total) => ({ of: id => faults.get(String(id)) ?? [], unplaced, reachable, total });
     let codes;
     let reachable;
+    let unheard;
     try {
         const { written: { facts: _facts, flags, endings, ...story }, errors } = kamigeWritten(build);
         const moods = new Map(build.parts.cast.value.map(person => [person.name, person.disposition]));
@@ -1065,14 +1106,15 @@ export function gameHearingFaults(build) {
             facts: factsOf(build), flags, endings,
             kamige: { schema: KAMIGE_SCHEMA, ...story },
         } }, { lengthId: build.parts.premise.value.length });
-        codes = [...errors, ...verdict.errors];
-        // Routes are only told once every telling was played through, and a scene nobody reaches says nothing of its evidence.
-        reachable = Object.keys(verdict.routes).length > 0
-            && !story.chart.scenes.some(scene => scene.testimony && codes.includes(`scene.${scene.id}:unreachable`));
+        codes = [...new Set([...errors, ...verdict.errors])];
+        // Routes are only told once every telling was played through.
+        reachable = Object.keys(verdict.routes).length > 0;
+        // Nobody can hear what is said in a scene no player comes to.
+        unheard = new Set(story.chart.scenes.filter(scene => scene.testimony !== undefined).map(scene => `scene.${scene.id}:unreachable`));
     } catch {
         // A story too broken for the game to read holds no hearing that can be trusted.
         unplaced.push('the story could not be read by the game\'s own check');
-        return result(false);
+        return result(false, 0);
     }
     for (const code of codes) {
         const faultOf = id => {
@@ -1082,9 +1124,9 @@ export function gameHearingFaults(build) {
         const id = hearings.find(entry => faultOf(entry) !== null);
         if (id !== undefined) faults.set(id, [...(faults.get(id) ?? []), faultOf(id)]);
         // A deduction is written with the same word, and is no hearing.
-        else if (/(?:^|:)testimony\./.test(code) ? !deductions.some(entry => faultOf(entry) !== null) : /^kamige:(?:schema|length|testimonies-)/.test(code)) unplaced.push(code);
+        else if (!deductions.some(entry => faultOf(entry) !== null) && (unheard.has(code) || !apartFromHearings(code))) unplaced.push(code);
     }
-    return result(reachable);
+    return result(reachable, codes.length);
 }
 
 /** The faults of one row of a testimony record, with its hearing put back into the story it was written for. */
@@ -1101,6 +1143,7 @@ function recordedHearing({ hearing, facts }) {
 }
 
 const REACHED = 'checked';
+const STAND_IN = 'in a stand-in story built around each hearing, not in the story its record came from';
 const notReached = names => `NOT CHECKED for ${names.join(', ')}: the game only looks for a way to the evidence once nothing else in the story is wrong`;
 
 /** True when two hearings are one hearing told twice: the same false statement, or half of their statements in common. */
@@ -1678,7 +1721,7 @@ export const CASES = {
             completeRecord: true,
             // Hearings the testimony judge found fault with. They are whole, so they can still be typed against.
             ...(sourceFailures.length ? { sourceFailures } : {}),
-            evidenceReachability: unreached.length ? notReached(unreached) : REACHED,
+            evidenceReachability: unreached.length ? `${notReached(unreached)} (asked ${STAND_IN})` : `${REACHED} ${STAND_IN}`,
         };
         return rows;
     },
@@ -1743,6 +1786,12 @@ export const CASES = {
         const unfit = [...heard, ...apart].filter(({ id }) => faultsIn(id).length);
         if (unfit.length) throw new Error(`This build holds missing or incomplete hearings, so nothing was sent. ${unfit.map(({ id, at }) => `${at}testimony ${id} ${faultsIn(id).join('; ')}`).join('. ')}.`);
         if (game.unplaced.length) throw new Error(`The game's own check does not clear the hearings of this build, so nothing was sent: ${game.unplaced.join('; ')}.`);
+        // Known before anything is asked, so a run that stops early says it too.
+        live.about = {
+            ...live.about,
+            storyFaults: game.total,
+            ...(hearingOf.size ? { evidenceReachability: game.reachable ? REACHED : notReached([...hearingOf.keys()]) } : {}),
+        };
         let asked = 0;
         let unanswered = 0;
         let faults = [];
@@ -1838,7 +1887,6 @@ export const CASES = {
                 provenance: recordData.provenance ?? recordData.writtenBy ?? null,
                 writtenBy: 'a separate authorised job; this runner only reads it',
             },
-            ...(hearingOf.size ? { evidenceReachability: game.reachable ? REACHED : notReached([...hearingOf.keys()]) } : {}),
             subset: only,
             judge: { asked, unanswered },
         };
@@ -2060,6 +2108,10 @@ export function summaryLines(report) {
         const hash = s.sha256 ? `, sha256 ${s.sha256.slice(0, 12)}` : '';
         const prov = s.provenance ? `, provenance ${s.provenance}` : ', provenance unlabelled';
         lines.push(`sample: ${s.title} (${s.created}), ${s.written} of ${s.scenes} scenes written${hash}${prov}${report.about.subset ? `; only ${report.about.subset.join(', ')}` : ''}`);
+    }
+    if (report.about?.storyFaults !== undefined) {
+        const count = report.about.storyFaults;
+        lines.push(`the game's own check of the whole story: ${count ? `${count} ${count === 1 ? 'fault' : 'faults'} outside the hearings checked here, so the game would not accept this story as it stands` : 'no fault'}`);
     }
     if (report.about?.evidenceReachability) lines.push(`whether a player can find the evidence of each hearing: ${report.about.evidenceReachability}`);
     if (report.controls.of) lines.push(`controls: ${report.controls.passed} of ${report.controls.of} held${report.controls.missed ? `; missed ${report.controls.missed.join(', ')}` : ''}`);

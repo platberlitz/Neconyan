@@ -13,6 +13,7 @@ import {
     reportOf, reusedEvidence, runCli, scriptCheckBuild, scriptRules, scrub, secretsOf, shortfall, storyBuild, summaryLines,
     topLevelJsonKeys, validateCheckReply, writeExclusive,
 } from '../scripts/boxes-and-kitties-eval-kamige.js';
+import * as runner from '../scripts/boxes-and-kitties-eval-kamige.js';
 import { PATTERNS } from '../src/boxes-and-kitties/builder/kamige-draft.js';
 import { labelsOf, namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
 import { hasKaomoji } from '../src/boxes-and-kitties/prompts/house-voice.js';
@@ -267,6 +268,52 @@ const typedRecord = (name = 'full-typed.json', change = () => {}) => {
     change(data);
     return record(name, data);
 };
+const STAND_IN = 'checked in a stand-in story built around each hearing, not in the story its record came from';
+
+// Every kind of fault worldgen/kamige.js, rules/script.js and builder/kamige-compile.js can raise, by whether it is about a hearing.
+const CONDITIONS = ['condition', 'flag-unknown:x', 'choice-unknown:x:y', 'meter-unknown:x', 'meter-person:x', 'person-unknown:x', 'stage-without-meter', 'route-unknown:x', 'deduction-unknown:x', 'scene-unknown:x', 'seen-unknown:x', 'fact-unknown:x', 'item-unknown:x'];
+const EFFECTS = ['fact-unknown:x', 'flag-unknown:x', 'item', 'effect:x', 'meter-unknown:x', 'meter-person:x', 'person-not-bonded:x', 'meter-amount:x', 'bond-word', 'tag-unknown:x'];
+const CHECKER_CODES = {
+    hearing: [
+        'kamige:schema', 'kamige:length', 'kamige:testimonies-not-a-list', 'loops:off:testimonies',
+        ...['id', 'repeated', 'needs-one-scene', 'decisive-off', 'results'].map(word => `testimony.h:${word}`),
+        ...['scene.s', 'scene.s:line.l', 'scene.s:decision.d.o', 'route.r', 'ending.e', 'script.s.opening.1', 'script.s.line:l.1'].map(at => `${at}:testimony-unknown:h`),
+        'scene.s:testimony-missing', 'route.r:too-many-testimonies', 'scene.s:testimony.h:evidence-unreachable',
+        ...[
+            'statements-not-a-list', 'title', 'speaker-absent:x', 'speaker-will-not-talk:x', 'decisive-outside-finale', 'finale-not-decisive', 'statements', 'repeated:x',
+            'statement.a:id', 'statement.a:text', 'statement.a:press', 'statement.a:fact-unknown:x', 'statement.a:statement-unknown:x', 'statement.a:never-said', 'never-starts',
+            'contradictions', 'contradiction.1:statement-unknown:x', 'contradiction.1:next', 'contradiction.1:reveal', 'contradiction.1:hints', 'contradiction.1:evidence',
+            'contradiction-repeated:x', 'rewards:item', 'no-skill-way', 'skill-way:check-skills', 'skill-way:stakes', 'no-costly-way', 'costly-way:no-price',
+            'costly-way:cost-not-always-payable:doom', 'costly-way:says',
+        ].map(fault => `scene.s:testimony.h:${fault}`),
+    ],
+    story: [
+        'kamige:deductions-not-a-list', 'loops.opens.r:unknown', 'loops.learned.e:unknown', ...['scenes', 'talks', 'script', 'bonds', 'routes', 'endings'].map(part => `loops:off:${part}`),
+        'meters:count', 'meters:closeness', 'meters:safety', ...['repeated', 'id', 'name', 'role', 'never-moves'].map(word => `meter.m:${word}`),
+        'bonded:count', 'bonded.x:repeated', 'bonded.x:person-unknown', 'bonded.x:top-stage-too-early', 'event.x:repeated',
+        ...['person-unknown', 'likes-not-a-list', 'likes', 'dislikes', 'tag-unknown:x', 'tag-both:x', 'start:m', 'clue:close', 'words:want', 'route-type', 'events', 'events-not-bonded', 'events-never-open',
+            'event.x:id', 'event.x:title', 'event.x:goal', 'event.x:stage', 'event.x:effects', 'event.x:points:m', 'event.x:worth-less-than-the-hour'].map(fault => `people.x:${fault}`),
+        ...['present-not-a-list', 'lines-not-a-list', 'id', 'kind', 'chapter', 'title', 'goal', 'route-unknown:x', 'place-unknown:x', 'present', 'person-unknown:x', 'checked', 'action-unknown:x',
+            'line-missing:x', 'line-repeated:x', 'repeated', 'order', 'decisions', 'decision-first-order', 'deduction-unknown:x', 'finale-asks', 'points:m', 'points:x:m', 'no-ending', 'unreachable',
+            'lock-skipped', 'lock-late', 'lock-not-announced', 'lock-says-nothing', 'decision-id-taken', 'lock-asks-twice', 'lock-question', 'lock-label', 'lock-options', 'lock-asks-a-word', 'route-before-lock',
+            ...CONDITIONS].map(fault => `scene.s:${fault}`),
+        ...['id', 'kind', 'label', 'gist', 'speaker-absent:x', 'speaker-will-not-talk:x', 'effects-not-a-list', 'check-skills', 'check-band', 'check-risk', 'unreachable', 'tags', 'tag-unknown:x', ...CONDITIONS, ...EFFECTS].map(fault => `scene.s:line.l:${fault}`),
+        ...['options-not-a-list', 'id', 'prompt', 'answers', 'repeated:x'].map(fault => `scene.s:decision.d:${fault}`), 'decision.d:repeated',
+        ...['id', 'label', 'person', 'effects-not-a-list', 'unreachable', 'tags', ...CONDITIONS, ...EFFECTS].map(fault => `scene.s:decision.d.o:${fault}`),
+        ...['effects-not-a-list', 'in-finale', 'question', 'reveal', 'missed', 'hints', 'evidence', 'person-unknown:x', 'evidence-unreachable', ...EFFECTS].map(fault => `scene.s:deduction.q:${fault}`),
+        'talks.s:scene-unknown', 'lock:scene', 'lock:mode', 'lock:stage', 'lock:earned-without-meter', 'routes:too-many', 'routes:solo', 'routes:none-in-first-telling',
+        ...['repeated', 'id', 'title', 'finale', 'solo-not-always-open', 'person-not-bonded:x', 'opens-after', 'opens-after:x', 'chapter-1:free-time', 'chapter-1:too-few-scenes', 'chapter-1:too-many-deductions',
+            'never-opens', 'no-good-ending', 'only-good-endings', 'dead-end', 'comfort-before-lock:points', 'comfort-before-finale:safety', ...CONDITIONS].map(fault => `route.r:${fault}`),
+        ...['stage-too-high:close', 'not-one-route', 'reserved-id', 'unknown-fact', 'unreachable', ...CONDITIONS].map(fault => `ending.e:${fault}`),
+        'chapter.1:too-many-scenes', 'chart:too-many-paths', 'chart:too-many-replays', 'finale.a:results', 'action.a:results', 'early-endings:missing', 'early-endings:keys', 'early-endings.doom:words',
+        'script:schema', 'script:too-long', 'script.s:scene-unknown', 'script.s.recalls:l:may-be-unheard', 'script.s.d:o:unknown', 'script.heart.x:unknown', 'script.heart.x:missing',
+        ...['missing', 'too-many-lines', 'may-be-empty'].flatMap(fault => ['script.s.opening', 'script.s.closing', 'script.s.d:o', 'script.s.line:l'].map(at => `${at}:${fault}`)),
+        ...['tag', 'text', 'not-present', 'expression', ...CONDITIONS].flatMap(fault => ['script.s.opening.1', 'script.s.d:o.1'].map(at => `${at}:${fault}`)),
+    ],
+};
+// Words with a hyphen that the checker's source holds and never raises: two kinds of scene, an origin and the start of a fault's name.
+const NOT_CODES = ['route-lock', 'free-action'];
+
 const goodLines = text => JSON.stringify(Object.values(HEARINGS).find(({ said }) => text.includes(said[0])).lines);
 // Nothing may be asked before the input is known to be whole.
 const refusesUnsent = async (name, from, reason, options = {}) => {
@@ -487,7 +534,7 @@ describe('The live cases of a kamige', () => {
             hearings: 5,
             statements: 15,
             completeRecord: true,
-            evidenceReachability: 'checked',
+            evidenceReachability: STAND_IN,
         });
         assert.equal(budgetOf({ case: 'typed', from: full }), 5);
 
@@ -1659,7 +1706,7 @@ describe('Each provider through its own door', () => {
             ...templateScene,
             id: `c1s${i + 1}`,
             title: `Scene ${i + 1}`,
-            testimony: null,
+            testimony: undefined,
         }));
         bigBuild.parts.script.value.scenes = Object.fromEntries(
             bigBuild.parts.scenes.value.scenes.map(scene => [scene.id, templateLines]),
@@ -1879,7 +1926,7 @@ describe('Each provider through its own door', () => {
             ...template,
             id: `e${i + 1}`,
             title: `Epic Scene ${i + 1}`,
-            testimony: i < 4 ? `empty-h${i + 1}` : null,
+            testimony: i < 4 ? `empty-h${i + 1}` : undefined,
             decisions: i < 34 ? [{ id: `d${i + 1}`, options: [{ id: 'o1', label: 'A' }, { id: 'o2', label: 'B' }, { id: 'o3', label: 'C' }] }] : [],
         }));
         epicBuild.parts.testimonies.value.testimonies = Array.from({ length: 4 }, (_, i) => ({
@@ -1897,7 +1944,7 @@ describe('Each provider through its own door', () => {
         const emptiedFile = record('ahead-epic-emptied.json', { build: epicBuild, provenance: 'synthetic-epic' });
         await refusesUnsent('script', emptiedFile, error => [1, 2, 3, 4].every(n => error.message.includes(`testimony empty-h${n} has no statements`)));
         epicBuild.parts.testimonies.value.testimonies = [];
-        for (const scene of epicBuild.parts.scenes.value.scenes) scene.testimony = null;
+        for (const scene of epicBuild.parts.scenes.value.scenes) delete scene.testimony;
         const epicFile = record('ahead-epic-incomplete.json', { build: epicBuild, provenance: 'synthetic-epic' });
         const epicLive = chatWith(async text => answer(scriptJudge()(text)), { budget: 20 });
         const epicRows = await CASES.script(epicLive, { from: epicFile });
@@ -2130,6 +2177,115 @@ describe('Each provider through its own door', () => {
         }
         const typed = chat(goodLines, { budget: 5 });
         await CASES.typed(typed, { from: typedRecord() });
-        assert.equal(typed.about.evidenceReachability, 'checked');
+        assert.equal(typed.about.evidenceReachability, STAND_IN);
+        const told = reportOf(parseArgs(['--case', 'typed', '--from', typedRecord()]), typed, []);
+        assert.ok(summaryLines(told).includes(`whether a player can find the evidence of each hearing: ${STAND_IN}`));
+    });
+
+    it('refuse a hearing scene without its hearing, however the link is broken', async () => {
+        const finished = buildFromKamige(JSON.parse(fs.readFileSync(STORY_FILE, 'utf8')));
+        for (const [name, whole] of [['finished', finished], ['unfinished', writtenAhead()]]) {
+            const scenesOf = build => build.parts.scenes.value.scenes;
+            const heard = scenesOf(whole).find(scene => scene.testimony).id;
+            const other = scenesOf(whole).find(scene => !scene.testimony && scene.kind === 'story').id;
+            const without = structuredClone(whole);
+            const scene = scenesOf(without).find(entry => entry.id === heard);
+            scene.kind = 'testimony';
+            delete scene.testimony;
+            without.parts.testimonies.value.testimonies = [];
+            await refusesUnsent('script', record(`${name}-gone.json`, { build: without }), /testimony-missing/);
+
+            for (const link of [7, true, {}, [], [whole.parts.testimonies.value.testimonies[0].id], null, '']) {
+                for (const at of [heard, other]) {
+                    const build = structuredClone(whole);
+                    scenesOf(build).find(entry => entry.id === at).testimony = link;
+                    const from = record(`${name}-link.json`, { build });
+                    await refusesUnsent('script', from, /nothing was sent/);
+                    await refusesUnsent('script', from, /nothing was sent/, { scenes: at });
+                }
+            }
+        }
+    });
+
+    it('refuse too many hearings on one route, a condition on a hearing nobody wrote, and one nobody can reach', async () => {
+        const finished = buildFromKamige(JSON.parse(fs.readFileSync(STORY_FILE, 'utf8')));
+        const scenes = finished.parts.scenes.value.scenes;
+        const at = scenes.findIndex(scene => scene.testimony);
+
+        const asks = structuredClone(finished);
+        asks.parts.scenes.value.scenes.find(scene => !scene.testimony && scene.kind === 'story').when = { testimony: 'never-written' };
+        await refusesUnsent('script', record('asks.json', { build: asks }), /testimony-unknown:never-written/);
+
+        // A second whole hearing in a short story, giving no points of its own, so that its number is all that is wrong.
+        const crowded = structuredClone(finished);
+        const spare = crowded.parts.scenes.value.scenes.find(scene => scene.kind === 'story' && scene.route === 'common' && !scene.deduction);
+        const extra = { ...structuredClone(finished.parts.testimonies.value.testimonies[0]), id: 'one-too-many', rewards: [] };
+        for (const entry of extra.contradictions) entry.effects = [];
+        Object.assign(spare, { testimony: extra.id, present: [...new Set([...spare.present, extra.npc])] });
+        crowded.parts.testimonies.value.testimonies.push(extra);
+        assert.ok(runner.gameHearingFaults(crowded).unplaced.some(code => /^route\.[^:]+:too-many-testimonies$/.test(code)), JSON.stringify(runner.gameHearingFaults(crowded)));
+        await refusesUnsent('script', record('crowded.json', { build: crowded }), /nothing was sent/);
+
+        const unreached = structuredClone(finished);
+        const from = unreached.parts.scenes.value.scenes[at];
+        const [hidden] = unreached.parts.scenes.value.scenes;
+        Object.assign(hidden, { testimony: from.testimony, present: [...new Set([...hidden.present, ...from.present])], when: { meter: 'dread', op: '>=', value: 99 } });
+        from.kind = 'story';
+        delete from.testimony;
+        // Nobody may recall what was said in a scene that can be missed.
+        for (const line of Object.values(unreached.parts.script.value.scenes).flatMap(script => [script.lines, script.closing, ...Object.values(script.after ?? {})]).flat()) delete line?.recalls;
+        assert.ok(runner.gameHearingFaults(unreached).unplaced.includes(`scene.${hidden.id}:unreachable`), JSON.stringify(runner.gameHearingFaults(unreached)));
+        await refusesUnsent('script', record('unreached.json', { build: unreached }), /nothing was sent/);
+    });
+
+    it('place every code the game\'s checker can raise, and refuse one it has never seen', () => {
+        const { apartFromHearings } = runner;
+        for (const code of CHECKER_CODES.hearing) assert.equal(apartFromHearings(code), false, code);
+        for (const code of CHECKER_CODES.story) assert.equal(apartFromHearings(code), true, code);
+        // Whatever is written on the checker later is taken for a hearing fault until somebody says otherwise.
+        for (const code of ['scene.c1s1:hearing-lost', 'route.ada:never-heard-of', 'something', 'scene.c1s1', '', 'script.c1s1.opening.1:sung']) assert.equal(apartFromHearings(code), false, code);
+        // A name in the story that reads like a hearing is still only a name.
+        for (const code of ['scene.testimony-night:title', 'scene.c1s1:flag-unknown:testimony-box', 'route.ada:person-unknown:hearing-aid']) assert.equal(apartFromHearings(code), true, code);
+
+        // Every hyphenated word of the checker's own source stands in the lists above, so a new code cannot go unnoticed.
+        const code = file => fs.readFileSync(new URL(file, import.meta.url), 'utf8').split('// Stock pieces')[0].replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, '');
+        const source = ['../src/boxes-and-kitties/worldgen/kamige.js', '../src/boxes-and-kitties/rules/script.js'].map(code).join('\n');
+        const words = new Set([...source.matchAll(/['`:.}]([a-z]+(?:-[a-z]+)+)(?=['`:$])/g)].map(match => match[1]));
+        const listed = [...CHECKER_CODES.hearing, ...CHECKER_CODES.story].join(' ');
+        const unlisted = [...words].filter(word => !NOT_CODES.includes(word) && !listed.includes(word));
+        assert.ok(words.size > 90, 'the scan reads the checker');
+        assert.deepEqual(unlisted, []);
+        for (const word of words) if (/testimon|hearing/.test(word)) assert.ok(CHECKER_CODES.hearing.some(entry => entry.includes(word)), word);
+    });
+
+    it('say how much else the game holds against a story, without refusing it', async () => {
+        const finished = record('whole-story.json', { build: buildFromKamige(JSON.parse(fs.readFileSync(STORY_FILE, 'utf8'))) });
+        const unfinished = record('rough-story.json', { build: writtenAhead() });
+        for (const from of [finished, unfinished]) {
+            const live = chat(scriptJudge(), { budget: 20 });
+            const rows = await CASES.script(live, { from });
+            const report = reportOf(parseArgs(['--case', 'script', '--from', from]), live, rows);
+            assert.equal(report.complete, true);
+            const count = report.about.storyFaults;
+            assert.ok(Number.isInteger(count));
+            const [line, ...more] = summaryLines(report).filter(entry => entry.startsWith('the game\'s own check of the whole story: '));
+            assert.deepEqual(more, []);
+            if (from === unfinished) {
+                assert.ok(count > 50, String(count));
+                assert.ok(line.includes(`${count} faults`) && line.endsWith('so the game would not accept this story as it stands'), line);
+            } else assert.equal(line.includes('would not accept'), count > 0, line);
+        }
+    });
+
+    it('say what was not checked in a run that stops early too', async () => {
+        const from = record('stopped-story.json', { build: writtenAhead() });
+        let sent = 0;
+        const live = chatWith(async text => (++sent > 2 ? refusal(429) : answer(scriptJudge()(text))), { budget: 20 });
+        const rows = await CASES.script(live, { from });
+        const report = reportOf(parseArgs(['--case', 'script', '--from', from]), live, rows);
+        assert.equal(report.complete, false);
+        const lines = summaryLines(report);
+        assert.equal(lines.filter(line => /evidence of each hearing: NOT CHECKED for hearing-1: /.test(line)).length, 1);
+        assert.equal(lines.filter(line => /the game's own check of the whole story: \d+ faults/.test(line)).length, 1);
     });
 });
