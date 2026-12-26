@@ -23,6 +23,7 @@ import { kamigeSettings } from './kamige-parts.js';
 const UNNAMED = { id: null, name: null, role: null };
 const GUEST_ID = /c-[0-9a-f]{20}/g;
 const PEOPLE_KEPT = 100;
+const EARLIER_KEPT = 20;
 const CARDS_KEPT = 1000;
 const CARD_SETTLED_MS = 20;
 /** Names and fingerprints of cards already read, by full path, the longest unused first. Never the picture. */
@@ -55,6 +56,7 @@ function remembered(build) {
             role: roleOf(person.role),
             ...(person.key ? { key: person.key } : {}),
             ...(person.cardHash ? { cardHash: person.cardHash } : {}),
+            ...(person.was?.length ? { was: person.was } : {}),
             ...(person.away ? { away: person.away } : {}),
         }];
     });
@@ -147,6 +149,7 @@ function livePeople(items, saved, build) {
             // Somebody who had gone missing comes back as who they were; otherwise the player's choice stands.
             role: prev?.away === 'gone' && prev.role === 'starter' ? 'starter' : live.role,
             ...(cardHash ? { cardHash } : {}),
+            ...(prev?.was ? { was: prev.was } : {}),
             sure: Boolean(prev?.cardHash),
             // A person the story has never named may be anybody; so may one the player took out
             // and picked again, when nothing but a file name was ever known of them.
@@ -209,10 +212,42 @@ async function withCard(person, directories) {
     return { ...person, name: card.name, cardHash: card.cardHash };
 }
 
+/** The very card a person had when last saved, or else the latest earlier one that is among these. */
+function sameCard(person, cards, except = null) {
+    const hashes = [person.cardHash, ...(person.was ?? []).map(entry => entry.cardHash).reverse()];
+    const hash = hashes.find(entry => entry && entry !== except && cards.some(card => card.cardHash === entry));
+    return hash ? cards.filter(card => card.cardHash === hash) : [];
+}
+
 /** The cards that could be this person: the very same card, or else every one with their name. */
 function matching(person, cards) {
-    const same = cards.filter(card => person.cardHash && card.cardHash === person.cardHash);
+    const same = sameCard(person, cards);
     return same.length ? same : cards.filter(card => sameName(card, person));
+}
+
+/** Whether a changed card is somebody else's in spite of its name: people of one name can have each other's files. */
+function traded(person, held, others) {
+    if (!person.cardHash || held === person.cardHash) return false;
+    return others.some(other => other.id !== person.id && other.cardHash
+        && (other.cardHash === held || (other.held === person.cardHash && other.held !== other.cardHash)));
+}
+
+/**
+ * A card that kept its name is taken for an edited one, unless the cards themselves say otherwise:
+ * it is the very card of somebody else, or the person's own is in a file invited beside it.
+ */
+function withoutMixUps(live, saved, named) {
+    const heldOf = person => (person.reason ? person.there?.cardHash : person.cardHash);
+    const files = new Map(live.map(person => [person.id, heldOf(person)]));
+    const others = saved.map(person => ({ ...person, held: files.get(person.id) }));
+    const strangers = live.filter(person => !person.reason && !named.has(person.id));
+    return live.map(person => {
+        const { prev } = person;
+        if (person.reason || !prev?.cardHash) return person;
+        const reason = traded(prev, person.cardHash, others) ? 'replaced'
+            : named.has(person.id) && sameCard(prev, strangers, person.cardHash).length ? 'several' : null;
+        return reason ? { ...person, name: prev.name, cardHash: prev.cardHash, reason, there: { name: person.name, cardHash: person.cardHash } } : person;
+    });
 }
 
 /**
@@ -243,34 +278,46 @@ function withoutFile(live, named, touched) {
 /**
  * Renaming a character, or importing them again, gives their card another file. When the player has
  * taken somebody the story needs out of the invitation, or lost it, and their own card is gone or
- * holds somebody else, the one newly invited card with their fingerprint or their name is them.
+ * holds somebody else, the one newly invited card with their fingerprint or their name is them. The
+ * very card they had is them even when a namesake's card is in their old file.
  * Two that could be are never chosen between, and a namesake beside the original is somebody new.
- * @returns {Promise<{moved: Map<string, object>, lost: Set<string>, unclear: Set<string>}>} the remembered person each
- *   new card file belongs to, the ids of those whose own card is no longer theirs, and the files that could be somebody's
+ * @returns {Promise<{moved: Map<string, object>, lost: Set<string>, other: Set<string>, unclear: Set<string>}>} the
+ *   remembered person each new card file belongs to, the ids of those whose own card is no longer theirs, the ids of
+ *   those whose file holds any other card than the one they had, and the files that could be somebody's
  */
 async function movedPeople(live, saved, named, traces, directories) {
     const here = new Set(live.map(person => person.id));
     const newcomers = live.filter(person => !person.known && !person.reason);
+    const strangers = live.filter(person => !person.reason && !named.has(person.id));
+    const could = (person, except) => {
+        const same = sameCard(person, strangers, except);
+        return { exact: same.length > 0, found: same.length ? same : newcomers.filter(card => sameName(card, person)) };
+    };
     const claims = [];
     const lost = new Set();
+    const other = new Set();
     for (const person of saved.filter(entry => !here.has(entry.id) && named.has(entry.id))) {
         const key = person.key ?? traces.get(person.id)?.key;
         if (!key) continue;
         const own = await cardOf(directories, key);
         const changed = own.reason ? null : cardChanged({ ...person, key, sure: Boolean(person.cardHash) }, own);
-        if (own.reason ? own.reason !== 'card' : !changed) continue;
+        if (own.cardHash && person.cardHash && own.cardHash !== person.cardHash) other.add(person.id);
+        const { exact, found } = could(person, own.cardHash);
+        if (own.reason ? own.reason !== 'card' : !changed && !exact) continue;
         // One that was only ever doubtful can still be taken out and invited again as it is.
         if (changed !== 'unsure') lost.add(person.id);
-        const found = matching(person, newcomers);
-        claims.push(...found.map(card => ({ file: card.key, person: { ...person, key }, only: found.length === 1 })));
+        claims.push(...found.map(card => ({ file: card.key, person: { ...person, key }, exact, only: found.length === 1 })));
     }
     // A new file invited before the old one is taken out waits, and is them once it is.
-    for (const person of live.filter(entry => ['card', 'replaced'].includes(entry.reason) && named.has(entry.id))) {
-        claims.push(...matching(person, newcomers).map(card => ({ file: card.key, person, only: false })));
+    for (const person of live.filter(entry => ['card', 'replaced', 'several'].includes(entry.reason) && named.has(entry.id))) {
+        const { exact, found } = could(person);
+        claims.push(...found.map(card => ({ file: card.key, person, exact, only: false })));
     }
-    const certain = claims.filter(claim => claim.only && claims.filter(other => other.file === claim.file).length === 1);
+    // Somebody's very card is theirs before it is anybody's by name.
+    const rivals = claim => claims.filter(other => other !== claim && other.file === claim.file && (other.exact || !claim.exact));
+    const certain = claims.filter(claim => claim.only && !rivals(claim).length);
     const moved = new Map(certain.map(({ file, person }) => [file, person]));
-    return { moved, lost, unclear: new Set(claims.map(claim => claim.file).filter(file => !moved.has(file))) };
+    return { moved, lost, other, unclear: new Set(claims.map(claim => claim.file).filter(file => !moved.has(file))) };
 }
 
 /** The build with a moved card's notes, checks and keepsakes under its new file. The answers stay as they were. */
@@ -292,10 +339,44 @@ function withMovedCards(build, moved) {
     };
 }
 
+/** A person's earlier fingerprints and the one they have now, each with what the player allowed on it. */
+function notedCards(build, person) {
+    const was = person.was ?? [];
+    if (!person.cardHash || was.some(entry => entry.cardHash === person.cardHash)) return was;
+    const checks = (build.interview?.characterChecks ?? []).filter(check => check?.decision === 'allow' && check.subject?.kind === 'card'
+        && check.subject.key === person.key && check.subject.cardHash === person.cardHash);
+    return [...was, { cardHash: person.cardHash, ...(checks.length ? { checks } : {}) }].slice(-EARLIER_KEPT);
+}
+
+/** The fingerprints a person had before this card. */
+function earlierCards(build, person, cardHash) {
+    const was = person.was ?? [];
+    const at = was.findIndex(entry => entry.cardHash === cardHash);
+    if (at >= 0) return was.slice(0, at);
+    return !cardHash || person.cardHash === cardHash ? was : notedCards(build, person);
+}
+
+/** What was allowed on a person's very card, once that card is theirs again. Each answer is still held against the card. */
+function withEarlierAnswers(build, live) {
+    let checks = build.interview?.characterChecks;
+    if (!Array.isArray(checks)) return build;
+    for (const { key, cardHash, reason, prev } of live) {
+        const entry = reason ? null : prev?.was?.find(item => item.cardHash === cardHash);
+        for (const check of entry?.checks ?? []) {
+            const next = Math.max(0, ...checks.map(item => Number(/^check-(\d+)$/.exec(item?.id)?.[1] ?? 0))) + 1;
+            checks = [
+                ...checks.filter(item => item?.subject?.kind !== 'card' || item.subject.key !== key || item.trait !== check.trait),
+                { ...check, id: `check-${next}`, subject: { ...check.subject, key } },
+            ];
+        }
+    }
+    return checks === build.interview.characterChecks ? build : { ...build, interview: { ...build.interview, characterChecks: checks } };
+}
+
 /** The invited people, and everybody the story needs who is not among them. */
 function readInvited(root, build) {
     const id = build.kind === 'kamige' ? build.setup?.castSelection?.id : null;
-    if (!root || !id) return { people: [], absent: [] };
+    if (!root || !id) return { people: [], absent: [], saved: [], named: new Set() };
     const saved = remembered(build);
     const named = storyPeople(build, saved);
     const traces = cardTraces(build, saved);
@@ -305,12 +386,12 @@ function readInvited(root, build) {
     const nameless = [...named].filter(guest => !here.has(guest)).map(guest => ({ ...UNNAMED, ...traces.get(guest), id: guest }));
     if (!selection) {
         const gone = saved.filter(person => person.away !== 'left').map(person => ({ ...person, key: person.key ?? traces.get(person.id)?.key }));
-        return { people: [], absent: gone.length || nameless.length ? [...gone, ...nameless] : [UNNAMED] };
+        return { people: [], absent: gone.length || nameless.length ? [...gone, ...nameless] : [UNNAMED], saved, named };
     }
     const live = new Set(people.map(person => person.id));
     const missing = saved.filter(person => person.away === 'gone' && named.has(person.id) && !live.has(person.id))
         .map(person => (people.filter(card => !card.known && sameName(card, person)).length > 1 ? { ...person, reason: 'several' } : person));
-    return { people, absent: [...missing, ...nameless] };
+    return { people, absent: [...missing, ...nameless], saved, named };
 }
 
 const publicPerson = ({ id, name, role }) => ({ id, name, role });
@@ -331,7 +412,7 @@ function castOf(people, absent) {
  *   `people` carry file names and fingerprints, and never leave the server
  */
 export async function verifyInvitedCast(root, build, directories = null) {
-    const { people, absent } = readInvited(root, build);
+    const { people, absent, saved, named: needed } = readInvited(root, build);
     if (!directories) return castOf(people, absent);
     // An older build never wrote down a name, but the very card its character check was made on still says it.
     const named = async person => {
@@ -339,7 +420,7 @@ export async function verifyInvitedCast(root, build, directories = null) {
         const card = await cardOf(directories, person.key);
         return card.cardHash === person.cardHash ? { ...person, name: card.name } : person;
     };
-    return castOf(await inTurn(people, person => withCard(person, directories)), await inTurn(absent, named));
+    return castOf(withoutMixUps(await inTurn(people, person => withCard(person, directories)), saved, needed), await inTurn(absent, named));
 }
 
 /** The people Play hands to Begin, and whether the story cannot do without them. */
@@ -369,9 +450,11 @@ export function kamigeCast(root, build, { gm } = {}) {
  */
 export async function withInvitedCast(root, build, earlier, directories = null, { copy = false } = {}) {
     const { setup } = build;
-    const ref = setup?.castSelection;
-    if (!ref?.id) return build;
     const before = earlier?.setup?.castSelection ?? null;
+    // The picker names no selection once nobody is left in it. The people the story needs are still remembered there.
+    const emptied = !setup?.castSelection?.id && before?.id && !copy ? readSelection(root, before.id) : null;
+    const ref = emptied && !emptied.items?.length ? before : setup?.castSelection;
+    if (!ref?.id) return build;
     // The picker keeps one selection for a build and makes another only when that is gone. A new one knows nobody's part.
     const swapped = Boolean(before?.id) && before.id !== ref.id && !copy;
     let saved = remembered(earlier).map(person => (swapped ? { away: 'gone', ...person } : person));
@@ -380,9 +463,9 @@ export async function withInvitedCast(root, build, earlier, directories = null, 
 
     const named = storyPeople(build, saved);
     let source = earlier ?? build;
-    const look = () => {
+    const look = async () => {
         const found = livePeople(selection.items ?? [], saved, source);
-        return directories ? inTurn(found, person => withCard(person, directories)) : found;
+        return directories ? withoutMixUps(await inTurn(found, person => withCard(person, directories)), saved, named) : found;
     };
     let read = await look();
     const without = new Map(withoutFile(read, named, selection.revision !== before?.revision).map(person => [person.id, person]));
@@ -394,9 +477,9 @@ export async function withInvitedCast(root, build, earlier, directories = null, 
             .map(person => (without.has(person.id) ? { ...person, key: noFile(person.id), away: 'gone' } : person));
         read = await look();
     }
-    const { moved, lost, unclear } = directories
+    const { moved, lost, other, unclear } = directories
         ? await movedPeople(read, saved, named, cardTraces(source, saved), directories)
-        : { moved: new Map(), lost: new Set(), unclear: new Set() };
+        : { moved: new Map(), lost: new Set(), other: new Set(), unclear: new Set() };
     const live = read.map(person => {
         const was = moved.get(person.key);
         return was ? { ...person, id: was.id, role: was.role === 'starter' ? 'starter' : person.role, prev: was } : person;
@@ -404,19 +487,48 @@ export async function withInvitedCast(root, build, earlier, directories = null, 
     // Cards that could each be the same missing person stay unwritten, so the one the player keeps can still be them.
     const people = live.filter(person => !unclear.has(person.key)).map(person => {
         if (person.reason && person.prev) return { ...person.prev, key: person.key, role: person.role };
-        const { id, key, name, role, cardHash } = person;
-        return { id, name, role, key, ...(cardHash && !person.reason ? { cardHash } : {}) };
+        const { id, key, name, role, cardHash, prev } = person;
+        const was = prev ? earlierCards(source, prev, cardHash) : [];
+        return { id, name, role, key, ...(cardHash && !person.reason ? { cardHash } : {}), ...(was.length ? { was } : {}) };
     });
     const put = live.filter(person => !person.reason && (person.name !== person.item.name || person.role !== person.item.role));
     const settled = put.length ? correctCastItems(root, ref.id, put) : selection;
 
     const here = new Set(people.map(person => person.id));
     const kept = saved.filter(person => !here.has(person.id) && named.has(person.id))
+        // Taken out while another card is in their file: what was allowed comes back with their own card.
+        .map(person => (other.has(person.id) ? { ...person, was: notedCards(source, person) } : person))
         .map(person => ({ ...person, away: person.away ?? (lost.has(person.id) ? 'gone' : 'left') }));
     const all = [...people, ...kept];
     if (all.length > PEOPLE_KEPT) all.sort((a, b) => Number(named.has(b.id)) - Number(named.has(a.id)));
-    const next = withMovedCards(build, moved);
+    const next = withEarlierAnswers(withMovedCards(build, moved), live);
     return { ...next, setup: { ...next.setup, castSelection: { id: ref.id, revision: settled.revision, manifestHash: settled.manifestHash, people: all.slice(0, PEOPLE_KEPT) } } };
+}
+
+/**
+ * A restored version whose people are looked for where the build has them now. When a card in a version's file is no
+ * longer the one it recorded, and the build knows that very card under another file, the present invitation stays:
+ * the version's own would invite whoever is in the old file.
+ */
+export async function withCardsMovedSince(restored, current, directories) {
+    const ref = current?.setup?.castSelection;
+    if (!ref?.id || !restored.setup?.castSelection?.id) return restored;
+    const then = remembered(restored);
+    const now = new Map(remembered(current).filter(person => !person.away).map(person => [person.id, person]));
+    const moved = new Map();
+    let gone = false;
+    for (const person of then) {
+        const key = now.get(person.id)?.key;
+        if (!key || !person.key || !person.cardHash || key === person.key) continue;
+        if ((await cardOf(directories, key)).cardHash !== person.cardHash) continue;
+        moved.set(key, person);
+        gone ||= (await cardOf(directories, person.key)).cardHash !== person.cardHash;
+    }
+    if (!gone) return restored;
+    const next = withMovedCards(restored, moved);
+    const people = [...(ref.people ?? []), ...then.filter(person => !now.has(person.id)).map(person => ({ ...person, away: person.away ?? 'left' }))];
+    const once = people.filter((person, at) => people.findLastIndex(other => other.id === person.id) === at);
+    return { ...next, setup: { ...next.setup, castSelection: { ...ref, people: once } } };
 }
 
 /** What is wrong with an invited person and what puts it right: about one, about several, and when nobody may be named. */
@@ -585,11 +697,12 @@ export function assertBeginCast(expected, { selection, manifest, copyId = null, 
     if (left.length) {
         throw castError([castSentence(CAST_LEFT, sealed ? [] : left.map(person => person.name)), PLAY_AGAIN]);
     }
+    const held = expected.map(person => ({ ...person, held: members.get(person.id)?.cardHash }));
     const problems = items.flatMap(item => {
         const person = people.get(item.id);
         const member = members.get(item.id);
         if (!member) return [{ ...item, name: person?.name ?? item.name, reason: 'card' }];
-        const changed = person && cardChanged({ ...person, sure: true }, member);
+        const changed = person && (cardChanged({ ...person, sure: true }, member) ?? (traded(person, member.cardHash, held) ? 'replaced' : null));
         return changed ? [{ ...person, reason: changed }] : [];
     });
     if (problems.length) {

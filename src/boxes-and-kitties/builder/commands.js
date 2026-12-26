@@ -21,7 +21,7 @@ import { readUserScenario } from '../store/user-scenarios.js';
 import { worldgenInput } from '../worldgen/run.js';
 import { buildSkeleton, compileBuild } from './compile.js';
 import { buildFromKamige } from './kamige-compile.js';
-import { castMissingError, castMissingMessage, kamigeCast, publicMissing, verifyInvitedCast, withInvitedCast } from './kamige-cast.js';
+import { castMissingError, castMissingMessage, kamigeCast, publicMissing, verifyInvitedCast, withCardsMovedSince, withInvitedCast } from './kamige-cast.js';
 import { conditionsOf } from './kamige-conditions.js';
 import { framedBrief, kamigeFrame } from './kamige-frame.js';
 import { withMeters, withPrices } from './kamige-meters.js';
@@ -756,8 +756,9 @@ export async function saveVersion(root, id, { name = '' } = {}, { at = nowIso() 
 /** Restore saves the current state as a version first, so it can be undone. */
 export async function restoreVersion(root, id, n, { revision } = {}, { at = nowIso(), directories = null } = {}) {
     // A version remembers the cards as they were then, so its people are looked for again as on a save.
-    const settle = async restored => {
-        if (restored.kind !== 'kamige' || !directories) return restored;
+    const settle = async (version, current) => {
+        if (version.kind !== 'kamige' || !directories) return version;
+        const restored = await withCardsMovedSince(version, current, directories);
         const next = await withInvitedCast(root, restored, restored, directories);
         const { reconcileRelationshipChecks } = await import('./run.js');
         const checked = await reconcileRelationshipChecks(root, sanitiseBuild(next).build, directories, { at });

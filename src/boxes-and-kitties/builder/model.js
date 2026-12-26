@@ -556,6 +556,27 @@ function sealedRounds(ctx, rounds) {
     return kept;
 }
 
+function sanitiseCheck(ctx, check, i, where, kamige) {
+    known(ctx, check, ['id', 'subject', 'trait', 'asWritten', ...(kamige ? ['passages'] : []), 'proposed', 'decision'], where);
+    const subject = isObject(check?.subject) ? check.subject : {};
+    // The separate stretches a quote is made of, kept only when there is more than one.
+    const passages = kamige && Array.isArray(check?.passages) ? check.passages.slice(0, CAPS.trait).map((item, n) => text(ctx, item, CAPS.trait, `${where}.passages.${n}`)).filter(Boolean) : [];
+    known(ctx, check?.subject, ['kind', 'key', 'cardHash'], `${where}.subject`);
+    return {
+        id: smallId(check?.id) ?? `check-${i + 1}`,
+        subject: {
+            kind: oneOf(subject.kind, ['card', 'persona', 'gm'], 'card'),
+            key: line(ctx, subject.key, 200, `${where}.subject.key`),
+            cardHash: hash(subject.cardHash),
+        },
+        trait: oneOf(check?.trait, CHECK_TRAITS, 'personality'),
+        asWritten: text(ctx, check?.asWritten, CAPS.trait, `${where}.asWritten`),
+        ...(passages.length > 1 ? { passages } : {}),
+        proposed: text(ctx, check?.proposed, CAPS.trait, `${where}.proposed`),
+        decision: oneOf(check?.decision, CHECK_DECISIONS, null),
+    };
+}
+
 function sanitiseInterview(ctx, raw, build) {
     const kamige = build.kind === 'kamige';
     const sealed = isSealedKamige(build);
@@ -589,27 +610,7 @@ function sanitiseInterview(ctx, raw, build) {
             }),
         };
     });
-    const characterChecks = list(ctx, r.characterChecks, BUILD_COUNTS.characterChecks, 'interview.characterChecks').map((check, i) => {
-        const where = `interview.characterChecks.${i}`;
-        known(ctx, check, ['id', 'subject', 'trait', 'asWritten', ...(kamige ? ['passages'] : []), 'proposed', 'decision'], where);
-        const subject = isObject(check?.subject) ? check.subject : {};
-        // The separate stretches a quote is made of, kept only when there is more than one.
-        const passages = kamige && Array.isArray(check?.passages) ? check.passages.slice(0, CAPS.trait).map((item, n) => text(ctx, item, CAPS.trait, `${where}.passages.${n}`)).filter(Boolean) : [];
-        known(ctx, check?.subject, ['kind', 'key', 'cardHash'], `${where}.subject`);
-        return {
-            id: smallId(check?.id) ?? `check-${i + 1}`,
-            subject: {
-                kind: oneOf(subject.kind, ['card', 'persona', 'gm'], 'card'),
-                key: line(ctx, subject.key, 200, `${where}.subject.key`),
-                cardHash: hash(subject.cardHash),
-            },
-            trait: oneOf(check?.trait, CHECK_TRAITS, 'personality'),
-            asWritten: text(ctx, check?.asWritten, CAPS.trait, `${where}.asWritten`),
-            ...(passages.length > 1 ? { passages } : {}),
-            proposed: text(ctx, check?.proposed, CAPS.trait, `${where}.proposed`),
-            decision: oneOf(check?.decision, CHECK_DECISIONS, null),
-        };
-    });
+    const characterChecks = list(ctx, r.characterChecks, BUILD_COUNTS.characterChecks, 'interview.characterChecks').map((check, i) => sanitiseCheck(ctx, check, i, `interview.characterChecks.${i}`, kamige));
     return { rounds, characterChecks };
 }
 
@@ -757,6 +758,11 @@ function sanitiseSetup(ctx, raw, kind) {
             role: person.role === 'starter' ? 'starter' : 'guest',
             ...(CARD_KEY.test(person.key ?? '') ? { key: person.key } : {}),
             ...(hash(person.cardHash) ? { cardHash: person.cardHash } : {}),
+            // Cards this person had before, oldest first, with what the player allowed on each.
+            ...(Array.isArray(person.was) && person.was.length ? { was: person.was.slice(-20).filter(entry => isObject(entry) && hash(entry.cardHash)).map(({ cardHash, checks }) => ({
+                cardHash,
+                ...(Array.isArray(checks) && checks.length ? { checks: checks.slice(0, BUILD_COUNTS.characterChecks).map((check, i) => sanitiseCheck(ctx, check, i, `setup.castSelection.people.was.${i}`, true)) } : {}),
+            })) } : {}),
             // Not invited at the moment: taken out by the player, or lost with their card or the selection.
             ...(['left', 'gone'].includes(person.away) ? { away: person.away } : {}),
         }))

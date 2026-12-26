@@ -318,6 +318,10 @@ export function sealedSecrets(build, extra = {}) {
     for (const person of setup.castSelection?.people ?? []) {
         addIdentity(person?.name);
         addCardKey(person?.key);
+        for (const entry of person?.was ?? []) {
+            addHash(entry?.cardHash);
+            for (const check of entry?.checks ?? []) for (const words of [check?.asWritten, check?.proposed, ...(check?.passages ?? [])]) addShortPrivate(words);
+        }
     }
     for (const [key, fit] of Object.entries(setup.castFit ?? {})) {
         addCardKey(key);

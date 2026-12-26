@@ -299,7 +299,7 @@ export async function restoreBuildVersion(root, id, n, { revision, at = nowIso()
         if (versionNumbers(root, id).length >= BUILD_LIMITS.versions) {
             throw versionLimit(`Restoring first saves the current build as a version, and this build already keeps ${BUILD_LIMITS.versions}. Delete one, then try again.`);
         }
-        const restored = await settle(restoredBuild(current, version.build, { at }));
+        const restored = await settle(restoredBuild(current, version.build, { at }), current);
         const before = writeVersion(root, id, current, { name: `Before restoring ${version.name}`.slice(0, 80), at });
         const build = writeChecked(root, id, { ...restored, revision: current.revision + 1, updatedAt: at });
         return { build, snapshot: before };
