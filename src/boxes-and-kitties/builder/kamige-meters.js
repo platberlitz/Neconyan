@@ -93,7 +93,16 @@ function reprice(value, saved, { meters, bonded, bonds }, charged) {
 const chargedIn = (build, notices, castOf) => (hearing, { meter, npc }) => {
     const { gm = null, invited = [] } = castOf();
     const names = labelsOf(build, gm, invited);
-    notices.push(formatLocaleSlots(uiText('The costly way in \'${0}\' now takes points of ${1} from ${2}, because the person in that hearing is nobody to bond with. You can change the price on the Puzzles tab.'), hearing.title || build.parts.scenes.value.scenes.find(scene => scene.id === hearing.scene)?.title || 'a testimony without a title', names[meter] ?? meter, names[npc] ?? 'somebody who is no longer invited'));
+    const title = hearing.title || build.parts.scenes.value.scenes.find(scene => scene.id === hearing.scene)?.title;
+    // Only names may fill a gap: a page in another language keeps those as they are.
+    const told = title
+        ? names[npc]
+            ? uiText('The costly way in \'${0}\' now takes points of ${1} from ${2}, because the person in that hearing is nobody to bond with. You can change the price on the Puzzles tab.')
+            : uiText('The costly way in \'${0}\' now takes points of ${1} from somebody who is no longer invited, because the person in that hearing is nobody to bond with. You can change the price on the Puzzles tab.')
+        : names[npc]
+            ? uiText('The costly way in a testimony without a title now takes points of ${0} from ${1}, because the person in that hearing is nobody to bond with. You can change the price on the Puzzles tab.')
+            : uiText('The costly way in a testimony without a title now takes points of ${0} from somebody who is no longer invited, because the person in that hearing is nobody to bond with. You can change the price on the Puzzles tab.');
+    notices.push(formatLocaleSlots(told, ...[title, names[meter] ?? meter, names[npc]].filter(Boolean)));
 };
 
 const quoted = names => names.map(name => `'${name}'`).join(', ');

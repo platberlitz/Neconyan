@@ -356,11 +356,20 @@ describe('What a change of meters does unasked', () => {
         Object.assign(hearing, { npc: people.find(person => !build.brief.kamige.bonded.includes(person.id)).id, title: '' });
         priceOf(build)[0].npc = first;
         const scene = build.parts.scenes.value.scenes.find(one => one.id === hearing.scene);
-        for (const [title, called] of [['The Cellar Stairs', 'The Cellar Stairs'], ['', 'a testimony without a title']]) {
+        // Whatever is no name has to change with the language, so nothing of it may stand in a gap of the sentence.
+        const shouted = Object.fromEntries(Object.keys(MARKED).map(key => [key, key.toUpperCase()]));
+        const second = build.brief.kamige.bonded[1];
+        const { name } = people.find(person => person.id === second);
+        for (const [title, called] of [['The Cellar Stairs', '\'The Cellar Stairs\''], ['', 'a testimony without a title']]) {
             scene.title = title;
-            const { notices } = changed(build, { bonded: ['guest-0123456789ab'] });
-            assert.equal(notices.length, 1);
-            assert.ok(notices[0].startsWith(`The costly way in '${called}' now takes points of Trust from somebody who is no longer invited, because `), notices[0]);
+            for (const [npc, who] of [['guest-0123456789ab', 'somebody who is no longer invited'], [second, name]]) {
+                const { notices } = changed(build, { bonded: [npc] });
+                assert.equal(notices.length, 1);
+                const told = `The costly way in ${called} now takes points of Trust from ${who}, because the person in that hearing is nobody to bond with. You can change the price on the Puzzles tab.`;
+                assert.equal(notices[0], told);
+                const names = [title, 'Trust', npc === second ? name : ''].filter(Boolean);
+                assert.equal(localizeString(told, shouted), names.reduce((text, one) => text.replace(one.toUpperCase(), one), told.toUpperCase()));
+            }
         }
     });
 
