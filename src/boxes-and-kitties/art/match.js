@@ -344,7 +344,7 @@ export function getArtSearchIndex(manifest = ART_MANIFEST) {
         byId.set(entry.id, entry);
         if (entry.asset?.subkind === 'genre-outfit') continue;
         if (entry.kind === 'scenario-sprite-expression') {
-            const baseId = entry.asset?.baseId || '';
+            const baseId = entry.asset?.baseAssetId || '';
             const expr = entry.asset?.expression || '';
             if (baseId && expr) {
                 if (!scenarioExpressionsByBase.has(baseId)) scenarioExpressionsByBase.set(baseId, new Map());
@@ -840,6 +840,18 @@ function actorFocusEntry(focus, framing = 'standing') {
     return entry;
 }
 
+/** Combat poses whose raised weapon pushes the face out of the battle frame; these keep the neutral picture. */
+const OFF_FRAME_POSES = /\/sc-crown-of-thistles-hill-troll-combat-ready$/;
+
+/** The combat face for someone in the current battle: struck by the same rule the battle screen uses. */
+function combatFace(fighter, expressions) {
+    if (!fighter || !expressions) return null;
+    const struck = fighter.alive === false || Boolean(fighter.downed)
+        || (Number(fighter.hpMax) > 0 && Number(fighter.hp) <= Number(fighter.hpMax) * 0.4);
+    const url = expressions[struck ? 'combat-struck' : 'combat-ready'] ?? null;
+    return url && !OFF_FRAME_POSES.test(url) ? url : null;
+}
+
 /**
  * A bundled scenario's own sprite for one of its people, matched by the
  * scenario id and the person's exact in-game name. Nothing else can use it.
@@ -1065,6 +1077,7 @@ export function matchCampaignArt({
             if (entry === undefined) return null;
             return entry ? { url: `api/boxes-and-kitties/art/asset/${entry.id}`, focus: entry.focus ?? { x: 50, y: 20 } } : {};
         };
+        const fighters = Object.values((battle || state?.current?.battleClose?.snapshot)?.actors ?? {});
         for (const [kind, actors, allowBestEffort] of groups) {
             for (const actor of actors) {
                 if (hasRealActorArt(actor)) continue;
@@ -1078,6 +1091,15 @@ export function matchCampaignArt({
                     if (match.expressions) {
                         for (const [expr, exprUrl] of Object.entries(match.expressions)) {
                             actorSprites[`${slot}:${expr}`] = exprUrl;
+                            actorFocus[`${slot}:${expr}`] = actorFocus[slot];
+                        }
+                        // The battle screen asks for the plain slot, so that slot wears the combat face meanwhile.
+                        const fighter = kind === 'enemy' ? actor : kind === 'party' && fighters.find(entry => entry?.id === actor.id);
+                        const face = combatFace(fighter, match.expressions);
+                        if (face) {
+                            actorSprites[`${slot}:neutral`] = match.url;
+                            actorFocus[`${slot}:neutral`] = actorFocus[slot];
+                            actorSprites[slot] = face;
                         }
                     }
                 }

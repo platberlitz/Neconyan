@@ -28,9 +28,8 @@ function figureOf(slot, img, url, art) {
     const core = coreHeadFor(url);
     const bounds = info.failed ? core?.bounds : info.bounds;
     const manual = savedHead(art, img.getAttribute('src'));
-    if (manual) return { info, head: manual, bounds };
     // Home bust fallback when gm pack is absent.
-    if (core === CORE_HEADS['mecha-kris'] && info.lowerFill > 0.55) return { info, head: { top: 0.026, h: 0.323, cx: 0.49 }, bounds };
+    if (!manual && core === CORE_HEADS['mecha-kris'] && info.lowerFill > 0.55) return { info, head: { top: 0.026, h: 0.323, cx: 0.49 }, bounds };
     const key = `${slot.dataset.bkSpeaker}|${outfitKey(url)}`;
     let figure = HEADS.get(key);
     if (!figure) {
@@ -38,7 +37,7 @@ function figureOf(slot, img, url, art) {
         if (HEADS.size >= 64) HEADS.delete(HEADS.keys().next().value);
         HEADS.set(key, figure);
     }
-    return { info, ...figure };
+    return { info, ...figure, head: manual || figure.head };
 }
 
 /** New art stays hidden until its fit is written. */

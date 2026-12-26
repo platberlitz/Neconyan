@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { describe, it } from 'node:test';
 
-import { matchCampaignArt, matchScenarioSprite } from '../src/boxes-and-kitties/art/match.js';
+import { ART_MANIFEST } from '../src/boxes-and-kitties/art/manifest.js';
+import { getArtSearchIndex, matchCampaignArt, matchScenarioSprite } from '../src/boxes-and-kitties/art/match.js';
 import { resolveActorArt } from '../public/scripts/boxes-and-kitties/shared/actor-art.js';
 
 function syntheticIndex() {
@@ -16,11 +18,9 @@ function syntheticIndex() {
     };
     const pleased = {
         id: 'sc-crown-of-thistles-wil-harrow-pleased',
-        baseId: base.id,
-        expression: 'pleased',
         chapter: 'genre-high-fantasy',
         kind: 'scenario-sprite-expression',
-        asset: { id: 'sc-crown-of-thistles-wil-harrow-pleased', chapter: 'genre-high-fantasy' },
+        asset: { id: 'sc-crown-of-thistles-wil-harrow-pleased', chapter: 'genre-high-fantasy', baseAssetId: base.id, expression: 'pleased' },
     };
     const foe = {
         id: 'sc-crown-of-thistles-hill-troll',
@@ -33,11 +33,9 @@ function syntheticIndex() {
     };
     const foeStruck = {
         id: 'sc-crown-of-thistles-hill-troll-combat-struck',
-        baseId: foe.id,
-        expression: 'combat-struck',
         chapter: 'genre-high-fantasy',
         kind: 'scenario-sprite-expression',
-        asset: { id: 'sc-crown-of-thistles-hill-troll-combat-struck', chapter: 'genre-high-fantasy' },
+        asset: { id: 'sc-crown-of-thistles-hill-troll-combat-struck', chapter: 'genre-high-fantasy', baseAssetId: foe.id, expression: 'combat-struck' },
     };
     const byKind = new Map([['scenario-sprite', [base, foe]]]);
     const scenarioExpressionsByBase = new Map([
@@ -47,7 +45,74 @@ function syntheticIndex() {
     return { byKind, scenarioExpressionsByBase };
 }
 
+const EXPRESSIONS = [
+    'pleased', 'smug', 'flustered', 'worried', 'shocked', 'wince', 'grim', 'thinking', 'laughing', 'proud', 'mourning',
+    'combat-ready', 'combat-struck',
+].sort();
+const ASSET = 'api/boxes-and-kitties/art/asset/';
+const WIL = 'sc-crown-of-thistles-wil-harrow';
+const TROLL = 'sc-crown-of-thistles-hill-troll';
+const PACK = new Set(['genre-high-fantasy']);
+const CROWN = { id: 'camp-1', frozen: { genre: 'high-fantasy', scenario: { id: 'crown-of-thistles' }, gm: { id: 'beau', kind: 'bundled' } } };
+
 describe('Boxes & Kitties prebuilt NPC expressions', () => {
+    it('finds all 13 pictures of each of the 94 characters in the shipped manifest', () => {
+        const cast = JSON.parse(fs.readFileSync(new URL('./fixtures/boxes-and-kitties/prebuilt-scenario-cast-94.json', import.meta.url), 'utf8'));
+        const people = [...cast.preservedCrownOfThistles8, ...cast.newScenario86];
+        const installedChapters = new Set(ART_MANIFEST.chapters.map(chapter => chapter.id));
+        assert.equal(people.length, 94);
+        assert.equal(getArtSearchIndex().scenarioExpressionsByBase.size, 94);
+        for (const { name, scenarioId } of people) {
+            const hit = matchScenarioSprite({ actor: { name }, scenarioId, installedChapters });
+            assert.deepEqual(Object.keys(hit.expressions ?? {}).sort(), EXPRESSIONS, `${scenarioId}: ${name}`);
+            for (const [expression, url] of Object.entries(hit.expressions)) assert.equal(url, `${ASSET}${hit.assetId}-${expression}`);
+        }
+    });
+
+    it('gives every face the same saved head box, so a figure keeps its size and place', () => {
+        const { actorSprites, actorFocus } = matchCampaignArt({
+            campaign: CROWN, state: { cast: { wil: { id: 'wil', name: 'Wil Harrow' } } }, installedChapters: PACK,
+        });
+        assert.equal(actorSprites['cast:wil'], `${ASSET}${WIL}`);
+        assert.ok(actorFocus['cast:wil'].headH > 0);
+        for (const expression of EXPRESSIONS) {
+            assert.equal(actorSprites[`cast:wil:${expression}`], `${ASSET}${WIL}-${expression}`);
+            assert.deepEqual(actorFocus[`cast:wil:${expression}`], actorFocus['cast:wil'], expression);
+        }
+    });
+
+    it('shows combat faces in battle by health, and the neutral face again afterwards', () => {
+        const face = (troll, wil, { closing = false, installedChapters = PACK } = {}) => {
+            const battle = {
+                actors: {
+                    troll: { id: 'troll', name: 'Hill Troll', side: 'foe', kind: 'enemy', hpMax: 10, ...troll },
+                    wil: { id: 'wil', name: 'Wil Harrow', side: 'party', kind: 'member', hpMax: 10, ...wil },
+                },
+            };
+            const art = matchCampaignArt({
+                campaign: CROWN,
+                state: {
+                    party: { active: ['wil'], members: { wil: { id: 'wil', name: 'Wil Harrow' } } },
+                    ...(closing ? { current: { battleClose: { snapshot: battle } } } : { battle }),
+                },
+                installedChapters,
+            });
+            const view = { art, state: { party: { members: [{ id: 'wil', name: 'Wil Harrow' }] } } };
+            const show = (actor, expression = '') => resolveActorArt(view, actor, { battle: true, expression }).url.split('/').pop();
+            return { troll: show(battle.actors.troll), wil: show(battle.actors.wil), says: show(battle.actors.wil, 'neutral'), smug: show(battle.actors.troll, 'smug') };
+        };
+        // The healthy troll's raised club pushes its face out of the battle frame, so it keeps the neutral picture.
+        assert.deepEqual(face({ hp: 10 }, { hp: 5 }), { troll: TROLL, wil: `${WIL}-combat-ready`, says: WIL, smug: `${TROLL}-smug` });
+        assert.deepEqual(face({ hp: 4 }, { hp: 9, downed: { dying: 1 } }), { troll: `${TROLL}-combat-struck`, wil: `${WIL}-combat-struck`, says: WIL, smug: `${TROLL}-smug` });
+        assert.equal(face({ hp: 0 }, { hp: 9 }, { closing: true }).troll, `${TROLL}-combat-struck`);
+        assert.equal(face({ hp: 9 }, { hp: 9 }, { installedChapters: new Set() }).wil, '');
+
+        const after = matchCampaignArt({
+            campaign: CROWN, state: { party: { active: ['wil'], members: { wil: { id: 'wil', name: 'Wil Harrow' } } } }, installedChapters: PACK,
+        });
+        assert.equal(after.actorSprites['party:wil'], `${ASSET}${WIL}`);
+    });
+
     it('attaches installed expression variants without altering base neutral matching', () => {
         const index = syntheticIndex();
         const hit = matchScenarioSprite({
