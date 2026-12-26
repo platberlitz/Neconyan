@@ -11,7 +11,7 @@ import { castGuestIdForAvatar } from '../src/boxes-and-kitties/cast-library.js';
 import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { valueHash } from '../src/boxes-and-kitties/builder/model.js';
-import { kamigeCast } from '../src/boxes-and-kitties/builder/kamige-cast.js';
+import { kamigeCast, verifyInvitedCast } from '../src/boxes-and-kitties/builder/kamige-cast.js';
 import { KAMIGE_WORD_PARTS, kamigeSteps, mergeKamigeStep, slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
 import { exactFindings } from '../src/boxes-and-kitties/modules/build-kamige-check.js';
 import { kamigePolishModule } from '../src/boxes-and-kitties/modules/build-polish.js';
@@ -4521,6 +4521,85 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
         const { campaignId } = ok(await begin(server, again, { gmInStory: false }), 201);
         assert.equal(readCampaignMeta(campaignDir(server.root, campaignId)).frozen.cast, undefined, 'somebody without a card is left out, as before');
         await testing.idle();
+    });
+
+    /** How many times card files are read whole while this runs. Only the count is kept, never a picture. */
+    async function cardReads(work) {
+        const real = fs.readFileSync;
+        let count = 0;
+        fs.readFileSync = function (file, ...rest) {
+            if (typeof file === 'string' && file.endsWith('.png')) count++;
+            return real.call(this, file, ...rest);
+        };
+        try {
+            await work();
+        } finally {
+            fs.readFileSync = real;
+        }
+        return count;
+    }
+    const settledDisk = () => new Promise(resolve => setTimeout(resolve, 40));
+
+    it('reads a card again only when its file changed, and notices every change at once', async (t) => {
+        const { server, id } = await written(t, { 'mira.png': MIRA, 'jade.png': JADE });
+        const file = fileOf(server, 'mira.png');
+        const reasons = async () => (await open(server, id)).castMissing.map(person => [person.name, person.reason]);
+        await settledDisk();
+        await open(server, id);
+        assert.equal(await cardReads(() => open(server, id)), 0, 'a second open reads no card');
+        await save(server, id, { title: 'Once' });
+        assert.equal(await cardReads(() => save(server, id, { title: 'Twice' })), 0, 'nor does a second save');
+
+        // The same size, with its modified time put back.
+        const original = fs.readFileSync(file);
+        const mtime = new Date(1_700_000_000_000);
+        fs.utimesSync(file, mtime, mtime);
+        await settledDisk();
+        await open(server, id);
+        assert.equal(await cardReads(reasons), 0);
+        const other = makeCharacterPng({ ...MIRA, name: 'Evie' });
+        assert.equal(other.length, original.length);
+        fs.writeFileSync(file, other);
+        fs.utimesSync(file, mtime, mtime);
+        assert.equal(fs.statSync(file).mtimeMs, mtime.getTime());
+        assert.deepEqual(await reasons(), [['Mira', 'replaced']]);
+
+        fs.unlinkSync(file);
+        assert.deepEqual(await reasons(), [['Mira', 'card']]);
+        assert.deepEqual(await reasons(), [['Mira', 'card']]);
+        fs.writeFileSync(file, 'not a picture');
+        await settledDisk();
+        assert.deepEqual(await reasons(), [['Mira', 'unreadable']]);
+        assert.equal(await cardReads(reasons), 1, 'a read that failed is tried again');
+        fs.writeFileSync(file, original);
+        assert.deepEqual(await reasons(), []);
+        await settledDisk();
+        await open(server, id);
+        assert.equal(await cardReads(reasons), 0);
+    });
+
+    it('never shares what it read between two accounts with the same file name', async (t) => {
+        const one = await written(t);
+        await settledDisk();
+        await open(one.server, one.id);
+        const { build } = requireBuild(one.server.root, one.id);
+        const characters = fs.mkdtempSync(path.join(one.server.directories.characters, '..', 'other-'));
+        fs.writeFileSync(path.join(characters, 'mira.png'), makeCharacterPng(EVE));
+        await settledDisk();
+        const reasonsIn = async directories => (await verifyInvitedCast(one.server.root, build, directories)).problems.map(person => person.reason);
+        for (let turn = 0; turn < 2; turn++) {
+            assert.deepEqual(await reasonsIn({ ...one.server.directories, characters }), ['replaced']);
+            assert.deepEqual(await reasonsIn(one.server.directories), []);
+        }
+    });
+
+    it('reads only the new card for itself when the guest list changes, beside the one look the character checks take', async (t) => {
+        const { server, id } = await written(t);
+        const { castSelection } = (await readBuild(server, id)).setup;
+        put(server, 'jade.png', JADE);
+        await settledDisk();
+        const more = await pick(server, castSelection.id, 'add', ['jade.png']);
+        assert.equal(await cardReads(() => invite(server, id, more)), 3, 'both for the checks, and Jade once to know her');
     });
 
     it('drops words an edited card no longer holds, and leaves what the player was never shown on disk', () => {

@@ -5,6 +5,9 @@
 // card put under that name would take over their bonds, scenes and keepsakes. The build therefore
 // remembers who each person was, and every step that reads the cast checks the card against that.
 
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { formatLocaleSlots } from '../../../public/scripts/localization-format.js';
 import { uiText } from '../../../public/scripts/ui-text.js';
 import { castGuestIdForAvatar } from '../cast-library.js';
@@ -17,6 +20,10 @@ import { resolveAsker } from './ask.js';
 const UNNAMED = { id: null, name: null, role: null };
 const GUEST_ID = /c-[0-9a-f]{20}/g;
 const PEOPLE_KEPT = 100;
+const CARDS_KEPT = 1000;
+const CARD_SETTLED_MS = 20;
+/** Names and fingerprints of cards already read, by full path, the longest unused first. Never the picture. */
+const cardsRead = new Map();
 
 const roleOf = role => (role === 'starter' ? 'starter' : 'guest');
 const stemOf = key => String(key ?? '').replace(/\.png$/i, '');
@@ -143,11 +150,36 @@ function livePeople(items, saved, build) {
     });
 }
 
+/** Which file this is and when it last changed, or null when it cannot be looked at. */
+function markOf(file) {
+    try {
+        const { dev, ino, size, mtimeNs, ctimeNs } = fs.statSync(file, { bigint: true });
+        return { text: [dev, ino, size, mtimeNs, ctimeNs].join(':'), changed: Number(ctimeNs / 1_000_000n) };
+    } catch {
+        return null;
+    }
+}
+
 /** The name on a card and its fingerprint, as the frozen cast has them, or why there is none. */
 async function cardOf(directories, key) {
+    const file = path.resolve(String(directories?.characters ?? ''), String(key ?? ''));
+    const mark = markOf(file);
+    const known = cardsRead.get(file);
+    cardsRead.delete(file);
+    if (known && known.mark === mark?.text) {
+        cardsRead.set(file, known);
+        return { name: known.name, cardHash: known.cardHash };
+    }
     try {
         const { fields, cardHash } = await readCard(directories, key);
-        return { name: cleanField(fields.name, 100) || 'Invited Guest', cardHash };
+        const card = { name: cleanField(fields.name, 100) || 'Invited Guest', cardHash };
+        // A second change within one tick of the disk's clock would look the same, so a card that
+        // has only just changed is read again next time.
+        if (mark && markOf(file)?.text === mark.text && Date.now() - mark.changed >= CARD_SETTLED_MS) {
+            cardsRead.set(file, { ...card, mark: mark.text });
+            if (cardsRead.size > CARDS_KEPT) cardsRead.delete(cardsRead.keys().next().value);
+        }
+        return card;
     } catch (error) {
         if (!(error instanceof StoreError)) throw error;
         return { reason: error.code === 'no_character' ? 'card' : 'unreadable' };
