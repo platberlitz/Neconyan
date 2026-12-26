@@ -50,8 +50,8 @@ export async function openBuilder(options) {
     else answer = { build: (await import('./blank.js')).emptyBuild() };
     const shell = (target.kind || answer.build?.kind) === 'kamige' ? await import('./kamige-shell.js') : null;
     if (target.kind) answer.build = shell.emptyKamige(answer.build);
-    const [jobs, { translate }] = await ready;
-    return renderBuilder({ translate, ...options, builderApi, answer: await legible(answer), jobs, shell });
+    const [jobs, { translate, localizeMessage }] = await ready;
+    return renderBuilder({ translate, localizeMessage, ...options, builderApi, answer: await legible(answer), jobs, shell });
 }
 
 export function renderBuilder(options) {

@@ -6,6 +6,7 @@
 // A step is saved only while the part still holds what this run last saw or
 // wrote. Otherwise its words wait in one suggestion beside the player's own.
 
+import { uiText } from '../../../public/scripts/ui-text.js';
 import { runParallelSteps } from '../concurrency.js';
 import { kamigeModule, kamigeSteps, mergeKamigeStep, SCRIPT_SCENES_PER_STEP, wordless } from '../modules/build-kamige.js';
 import { checkQuestions, exactFindings, kamigeCheckModule } from '../modules/build-kamige-check.js';
@@ -18,11 +19,14 @@ import { draftFrame, puzzleCounts, withFactIds } from './kamige-draft.js';
 import { framedBrief, kamigeFrame } from './kamige-frame.js';
 import { kamigeSettings } from './kamige-parts.js';
 import { BUILD_COUNTS, emptyPartValue, makeProposal, partIdsOf, setPart, valueHash } from './model.js';
-import { STALE_BEFORE, basisFor, dependenciesOf, markStale, sceneBasisFor, stepOrder, withSceneBasis } from './plan.js';
+import { STALE_BEFORE, basisFor, dependenciesOf, lateBefore, markStale, sceneBasisFor, stepOrder, withSceneBasis } from './plan.js';
 
 export const NEEDS_HEARING_MESSAGE = 'No scene has a hearing yet. Add a testimony on the Puzzles tab first.';
 
 export const NOTHING_CHANGED_MESSAGE = 'The model changed nothing in this part. Say more plainly what should change, then ask again.';
+
+const POLISHED = uiText('The Proofreader went over the wording. Ids, points and outcomes are untouched.');
+const POLISHED_LINES = uiText('The Proofreader and the Dialogue Humaniser went over the wording. Ids, points and outcomes are untouched.');
 
 /** What the layout of the chapters fills with blanks. */
 const LAID_OUT = Object.freeze(['scenes', 'endings', 'routes', 'talks', 'testimonies']);
@@ -83,7 +87,7 @@ function needsLayout(build, gm = null, invited = []) {
 
 function layOut(current, at, gm = null, invited = []) {
     if (!LAID_OUT.every(part => wordless(part, current) && !current.parts[part].locked)) {
-        throw new StoreError(409, 'frame_not_empty', 'The scenes, routes or endings already hold something. Empty them first, then lay out the chapters again.');
+        throw new StoreError(409, 'frame_not_empty', uiText('The scenes, routes or endings already hold something. Empty them first, then lay out the chapters again.'));
     }
     const { parts, brief } = draftFrame(emptied(current), { gm, invited });
     let next = structuredClone(current);
@@ -443,12 +447,11 @@ export async function writeKamige(run) {
             suggested = true;
             const merged = part === 'script' ? mergeScriptProposal(record.value, existing, share) : null;
             nextSuggestedValue = merged ? merged.after : mergeKamigeStep(part, seen.value, share);
-            const forceStale = locked || upstreamChanged || valueHash(record.value) === seen.hash || Boolean(existing?.before === STALE_BEFORE);
             return withRaised(makeProposal({ ...current, proposals: others }, {
                 id: proposalId, part, after: nextSuggestedValue, ...(merged ? { only: merged.only } : {}),
                 coverage, by, at, jobId: job.id, late: true,
                 // A locked part or changed dependency may leave this part's own value untouched; its suggestion is stale all the same.
-                before: forceStale ? STALE_BEFORE : seen.hash,
+                before: lateBefore(seen.hash, valueHash(record.value), { moved: upstreamChanged || existing?.before === STALE_BEFORE, touched: true }),
                 questions: [...new Set([...(existing?.questions ?? []), ...questions.map(question => question.plain)])],
             }));
         }, at);
@@ -660,7 +663,6 @@ async function polishKamige(run, wrote, askedParts = null) {
         stopIfAbandoned();
         const { part, pass } = group[0];
         const seen = { ...build, parts: { ...build.parts, [part]: { ...build.parts[part], value: after[part] } } };
-        const editors = POLISH_PASSES[part].length > 1 ? 'The Proofreader and the Dialogue Humaniser' : 'The Proofreader';
         const batch = await runParallelSteps({ concurrency, signal: job.signal }, group.map(({ step }) => {
             const label = `polish-${part}-${labelOf(step)}`;
             return {
@@ -709,8 +711,6 @@ async function polishKamige(run, wrote, askedParts = null) {
                                         if (!changed) return base;
                                         const upstreamChanged = basisFor(current, part) !== entry.basis
                                             || Boolean(entry.sceneBasis && Object.entries(entry.sceneBasis).some(([sceneId, sceneHash]) => sceneBasisFor(current, sceneId) !== sceneHash));
-                                        const stale = existing?.before === STALE_BEFORE || Boolean(existing?.stale)
-                                            || current.parts[part].locked || valueHash(current.parts[part].value) !== entry.hash || upstreamChanged;
                                         const proposalSceneBasis = part === 'script' && entry.sceneBasis
                                             ? Object.fromEntries((mergedScript.only?.scenes ?? Object.keys(entry.sceneBasis))
                                                 .filter(sceneId => entry.sceneBasis[sceneId])
@@ -722,9 +722,12 @@ async function polishKamige(run, wrote, askedParts = null) {
                                             ...(part === 'script' ? { only: mergedScript.only } : {}),
                                             basis: entry.basis,
                                             ...(proposalSceneBasis && Object.keys(proposalSceneBasis).length ? { sceneBasis: proposalSceneBasis } : {}),
-                                            coverage: `${editors} went over the wording. Ids, points and outcomes are untouched.`,
+                                            coverage: POLISH_PASSES[part].length > 1 ? POLISHED_LINES : POLISHED,
                                             questions: [], by, at: now(), jobId: job.id, late: true,
-                                            before: stale ? STALE_BEFORE : entry.hash,
+                                            before: lateBefore(entry.hash, valueHash(current.parts[part].value), {
+                                                moved: upstreamChanged || existing?.before === STALE_BEFORE,
+                                                touched: current.parts[part].locked || Boolean(existing?.stale),
+                                            }),
                                         });
                                     }, now());
                                     if (saved) {
@@ -943,7 +946,10 @@ export async function reviseKamige(run) {
                                                 coverage: [...new Set(coverage)].join(' ').slice(0, 600),
                                                 questions: savedQuestions.map(question => question.plain).slice(0, 8),
                                                 by, at: now(), jobId: job.id, late: true,
-                                                before: stale ? STALE_BEFORE : before,
+                                                before: lateBefore(before, valueHash(next.parts[part].value), {
+                                                    moved: upstreamChanged || existing?.before === STALE_BEFORE,
+                                                    touched: stale,
+                                                }),
                                             });
                                         }
                                     }
@@ -1007,7 +1013,7 @@ export async function reviseKamige(run) {
     } else if (outcome === 'too_many_suggestions') {
         report.skipped.push({ part, reason: outcome });
     } else if (!report.failed.length) {
-        report.failed.push({ part, reason: 'checks_failed', detail: NOTHING_CHANGED_MESSAGE });
+        report.failed.push({ part, reason: 'unchanged', detail: NOTHING_CHANGED_MESSAGE });
     }
     progress.parts[part] = outcome === 'suggested' ? 'done' : outcome;
 }

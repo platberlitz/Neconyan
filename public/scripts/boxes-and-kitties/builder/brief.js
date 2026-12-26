@@ -5,7 +5,7 @@
 
 import { createLorebookPicker } from '../components/lore-picker.js';
 import { button, h, icon, sectionTitle } from '../ui.js';
-import { checkField, textField } from './fields.js';
+import { checkField, note, textField } from './fields.js';
 import { changeButton, fallbacks, jobLines, modelChoice, settingsLink, writerLabel } from './models.js';
 import { BRIEF_MAX } from './state.js';
 
@@ -143,7 +143,7 @@ export function renderBrief(ctx) {
             sectionTitle('Written by'),
             h('div', { class: 'bk-bld-writer-row' }, [h('p', { class: 'bk-bld-writer-name', 'data-i18n-ignore': 'true', text: writerLabel(snap) }), change]),
             ...jobLines(snap, ctx.shell?.models(state).jobs).map(text => h('p', { class: 'bk-quiet bk-bld-note', 'data-i18n-ignore': 'true', text })),
-            snap?.values?.builder?.primary ? null : h('p', { class: 'bk-quiet bk-bld-note', text: 'Same as scenario prep model.' }),
+            snap?.values?.builder?.primary ? null : note('Same as scenario prep model.'),
         ].filter(Boolean));
     }
     const fine = drawer('Fine-tuning', '', body => {
@@ -158,7 +158,7 @@ export function renderBrief(ctx) {
         wait();
         body.append(tuning.element, h('div', { class: 'bk-bld-section' }, [
             sectionTitle(check),
-            h('p', { class: 'bk-quiet bk-bld-note', text: 'Reads every written part and lists what does not fit together. It changes nothing by itself.' }),
+            note('Reads every written part and lists what does not fit together. It changes nothing by itself.'),
             review,
         ]), versions);
         import('./versions.js').then(({ renderVersions }) => {
@@ -176,7 +176,7 @@ export function renderBrief(ctx) {
         ctx.shell ? own : null,
         h('div', { class: 'bk-bld-section' }, [
             sectionTitle('Who runs the table?'),
-            h('p', { class: 'bk-quiet bk-bld-note', text: 'Optional. Your pick is filled in when you play, and you can still change it then.' }),
+            note('Optional. Your pick is filled in when you play, and you can still change it then.'),
             gmHost,
         ]),
         h('div', { class: 'bk-bld-section' }, [

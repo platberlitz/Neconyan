@@ -1,6 +1,8 @@
 // What a kamige's answers pay goes into its meters, so when somebody adds, swaps or removes
 // a meter the points follow. Nothing is left pointing at a meter that the page cannot show.
 
+import { formatLocaleSlots } from '../../../public/scripts/localization-format.js';
+import { uiText } from '../../../public/scripts/ui-text.js';
 import { ROUTE_WARNING } from '../rules/routes.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { crowdedPoints, sceneOffers } from '../worldgen/kamige.js';
@@ -90,16 +92,18 @@ function reprice(value, saved, { meters, bonded, bonds }, charged) {
 /** Says when a hearing is paid by somebody other than the person it is with. */
 const chargedIn = (build, notices) => (hearing, { meter, npc }) => {
     const names = labelsOf(build);
-    notices.push(`The costly way in '${hearing.title || hearing.id}' now takes points of ${names[meter] ?? meter} from ${names[npc] ?? npc}, because the person in that hearing is nobody to bond with. You can change the price on the Puzzles tab.`);
+    notices.push(formatLocaleSlots(uiText('The costly way in \'${0}\' now takes points of ${1} from ${2}, because the person in that hearing is nobody to bond with. You can change the price on the Puzzles tab.'), hearing.title || hearing.id, names[meter] ?? meter, names[npc] ?? npc));
 };
+
+const quoted = names => names.map(name => `'${name}'`).join(', ');
 
 /** Says how many points were taken off, and in which scenes. */
 function loweredNotice({ points, titles }) {
-    const named = titles.slice(0, 3).map(title => `'${title}'`);
-    const rest = titles.length - named.length;
-    if (rest) named.push(rest === 1 ? '1 more scene' : `${rest} more scenes`);
-    const where = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)}` : named[0];
-    return `Some answers or lines paid more than the changed meters allow, so ${points === 1 ? '1 point was' : `${points} points were`} taken off in ${where}. Look at them on the Scenes tab.`;
+    const named = quoted(titles.slice(0, 3));
+    if (points === 1) return formatLocaleSlots(uiText('Some answers or lines paid more than the changed meters allow, so 1 point was taken off in ${0}. Look at them on the Scenes tab.'), named);
+    if (titles.length === 1) return formatLocaleSlots(uiText('Some answers or lines paid more than the changed meters allow, so ${0} points were taken off in ${1}. Look at them on the Scenes tab.'), points, named);
+    if (titles.length <= 3) return formatLocaleSlots(uiText('Some answers or lines paid more than the changed meters allow, so ${0} points were taken off in these scenes: ${1}. Look at them on the Scenes tab.'), points, named);
+    return formatLocaleSlots(uiText('Some answers or lines paid more than the changed meters allow, so ${0} points were taken off in ${1} scenes, such as ${2}. Look at them on the Scenes tab.'), points, titles.length, named);
 }
 
 /** The build with a price on every hearing whose way out is written. */
@@ -120,7 +124,20 @@ export function bondsClash(build) {
     return routed === bonds ? null : bonds ? 'bonds:on' : 'bonds:off';
 }
 
-const listed = names => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+/** Says which meters have to make room, and which come back with bonds. */
+function fullNotices(over, meters, waiting) {
+    const has = quoted(meters.map(meter => meter.name));
+    return [
+        !meters.every(meter => meter.name)
+            ? over === 1 ? uiText('Bonds stay off until you take out one meter.') : uiText('Bonds stay off until you take out two meters.')
+            : over === 1
+                ? formatLocaleSlots(uiText('Bonds stay off until you take out one of these meters: ${0}.'), has)
+                : formatLocaleSlots(uiText('Bonds stay off until you take out two of these meters: ${0}.'), has),
+        waiting.every(meter => meter.name)
+            ? formatLocaleSlots(uiText('Bonds bring back these meters: ${0}. A kamige holds four meters at most.'), quoted(waiting.map(meter => meter.name)))
+            : uiText('Bonds bring back the meters for people. A kamige holds four meters at most.'),
+    ];
+}
 
 /** Without bonds a story counts no meter for people: they wait in `kept` until bonds are on again. */
 function keepMeters(build, before, notices) {
@@ -138,7 +155,7 @@ function keepMeters(build, before, notices) {
             const rest = { ...saved };
             delete rest.focus;
             delete rest.bonds;
-            notices.push(`Bonds stay off until you take out ${over === 1 ? 'one' : 'two'} of the meters ${listed(meters.map(meter => `'${meter.name || 'without a name'}'`))}, because ${listed(waiting.map(meter => meter.name || 'the meters for people'))} come back with bonds and a kamige holds four meters at most.`);
+            notices.push(...fullNotices(over, meters, waiting));
             return put({ ...rest, ...(focus === undefined ? {} : { focus }), ...(bonds === undefined ? {} : { bonds }), kept: waiting });
         }
         return put({ ...saved, ...(!meters.some(bondOf) && waiting.length ? { meters: [...waiting, ...meters].slice(0, KAMIGE_TABLES.meters.max) } : {}) });

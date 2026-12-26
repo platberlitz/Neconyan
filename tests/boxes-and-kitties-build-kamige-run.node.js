@@ -10,6 +10,7 @@ import { castGuestIdForAvatar } from '../src/boxes-and-kitties/cast-library.js';
 
 import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
+import { valueHash } from '../src/boxes-and-kitties/builder/model.js';
 import { kamigeCast } from '../src/boxes-and-kitties/builder/kamige-cast.js';
 import { KAMIGE_WORD_PARTS, kamigeSteps, mergeKamigeStep, slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
 import { exactFindings } from '../src/boxes-and-kitties/modules/build-kamige-check.js';
@@ -393,10 +394,12 @@ describe('A kamige run that is disturbed', () => {
         const afterUpstream = await readBuild(server, id);
         const staleWaiting = afterUpstream.proposals.find(entry => entry.id === waiting[0].id);
         assert.equal(staleWaiting.stale, true, 'waiting script suggestion turns stale when upstream pinned sample changes');
+        assert.equal(staleWaiting.moved, true, 'and says that its own part did not change');
 
         const refused = await call(server, 'POST', `/builds/${id}/proposals/${staleWaiting.id}/accept`, { revision: afterUpstream.revision });
         assert.equal(refused.status, 409, JSON.stringify(refused.data));
         assert.equal(refused.data.error, 'suggestion_stale');
+        assert.match(refused.data.message, /^Something this suggestion was written from has changed\./);
         const afterRefusal = await readBuild(server, id);
         assert.equal(afterRefusal.revision, afterUpstream.revision, 'refusing a dependency-stale suggestion preserves the revision');
         assert.deepEqual(afterRefusal.parts.script.value, afterUpstream.parts.script.value, 'refusal preserves the current script words');
@@ -1246,7 +1249,8 @@ describe('A kamige run that is disturbed', () => {
         const late = after.proposals.filter(item => item.part === 'script');
         assert.equal(late.length, 1, 'both parallel responses merged into one suggestion');
         assert.equal(late[0].stale, true, 'unlocking unchanged between parallel responses cannot make a stale suggestion fresh again');
-        assert.equal(late[0].before, '0'.repeat(64), 'stale marker hash is preserved');
+        assert.notEqual(late[0].before, valueHash(after.parts.script.value), 'the marker that keeps it stale is preserved');
+        assert.equal(late[0].moved, undefined, 'nothing it was written from changed');
     });
 
     it('combines complementary scenes across first reply (A,B) and repair (B,C) into complete A,B,C', async t => {
@@ -1968,7 +1972,7 @@ describe('A sample scene of a kamige', () => {
         const parts = ['premise', 'core', 'cast', 'places', 'finale', 'facts', 'scenes', 'endings', 'bonds', 'routes', 'talks'];
         const early = await run(server, await readBuild(server, id), { action: 'sample-opening' });
         assert.equal(early.status, 409);
-        assert.match(early.data.message, /^Write the rest of the kamige first: /);
+        assert.match(early.data.message, /^Write the rest of the kamige first, starting with the .+\.$/);
         const wrote = await run(server, await readBuild(server, id), { action: 'write', parts });
         assert.equal(wrote.status, 202, JSON.stringify(wrote.data));
         assert.equal((await settled(server, wrote.data.generation.operationId)).status, 'completed');

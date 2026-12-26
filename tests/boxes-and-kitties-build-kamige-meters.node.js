@@ -10,6 +10,7 @@ import { namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
 import { emptyPartValue, newBuild } from '../src/boxes-and-kitties/builder/model.js';
 import { KAMIGE_TABLES } from '../src/boxes-and-kitties/rules/tables/kamige-v1.js';
 import { crowdedPoints } from '../src/boxes-and-kitties/worldgen/kamige.js';
+import { localizeString } from '../public/scripts/ui-localization.js';
 import { AT, ID } from './boxes-and-kitties-build-fixture.js';
 
 // A kamige whose chapters are laid out must stay playable while its meters come, go and change,
@@ -25,6 +26,10 @@ const LENGTHS = ['short', 'standard', 'long', 'epic'];
 const KINDS = { romance: { focus: 'romance' }, mystery: { focus: 'mystery', bonds: true }, both: { focus: 'both' }, plain: { focus: 'mystery', bonds: false } };
 const BONDED = Object.keys(KINDS).filter(kind => kind !== 'plain');
 const TAGS = { likes: ['honest', 'gentle', 'playful', 'curious'], dislikes: ['pushy', 'blunt', 'secretive', 'reckless'] };
+
+// Every key marked, so a notice that finds its key shows the marks.
+const MARKED = Object.fromEntries(Object.keys(JSON.parse(fs.readFileSync(new URL('../public/locales/neconyan/en.json', import.meta.url), 'utf8'))).map(key => [key, `[${key}]`]));
+const translates = notices => notices.forEach(text => assert.equal(localizeString(text, MARKED), `[${text}]`));
 
 /** Every blank gets words of its own, so that two texts that change places are noticed. */
 function worded(value, path = '') {
@@ -264,14 +269,18 @@ describe('What a change of meters does unasked', () => {
         assert.ok(lost > 1);
         assert.equal(after.notices.length, 1);
         assert.ok(after.notices[0].includes(`${lost} points were taken off in 'The long wait'`), after.notices[0]);
+        translates(after.notices);
         assert.deepEqual(changed(after.build, { meters: SETS.both }).notices, [], 'nothing is left to take off');
     });
 
     it('takes nothing off that could have stayed', () => {
         const build = laidOut({ length: 'epic', kind: 'romance', people: 5, meters: SETS.both });
         payingLines(build, readingsOf(build).filter(scene => scene.act < 3), 2, 10);
-        const after = changed(build, { meters: SETS['another and trust'] }).build;
+        const { build: after, notices } = changed(build, { meters: SETS['another and trust'] });
         assert.deepEqual(faults(after), []);
+        assert.equal(notices.length, 1);
+        assert.match(notices[0], / points were taken off in \d+ scenes, such as '/);
+        translates(notices);
         const { written } = kamigeWritten(after);
         const now = payers({ parts: { scenes: { value: written.chart }, talks: { value: written.talks } } });
         let lowered = 0;
@@ -350,9 +359,11 @@ describe('Bonds turned on while there is no room for their meters', () => {
                 const notices = [];
                 const after = withMeters(brief(full, change), full, notices);
                 assert.deepEqual(after.brief.kamige, full.brief.kamige);
-                assert.equal(notices.length, 1);
-                assert.match(notices[0], new RegExp(`^Bonds stay off until you take out ${how} of the meters 'Dread', 'Fog'`));
-                assert.match(notices[0], /because Heart and Trust come back with bonds and a kamige holds four meters at most\.$/);
+                assert.deepEqual(notices, [
+                    `Bonds stay off until you take out ${how} of these meters: ${own.map(meter => `'${meter.name}'`).join(', ')}.`,
+                    'Bonds bring back these meters: \'Heart\', \'Trust\'. A kamige holds four meters at most.',
+                ]);
+                translates(notices);
             }
             const roomy = withMeters(brief(full, { meters: own.slice(0, 2) }), full);
             const notices = [];

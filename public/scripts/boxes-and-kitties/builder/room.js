@@ -4,9 +4,9 @@
 
 import { button, h } from '../ui.js';
 import { createCastPicker } from '../components/cast-picker.js';
+import { note } from './fields.js';
 
 export const MAX_EXTRAS = 12;
-const note = text => h('p', { class: 'bk-quiet bk-bld-note', text });
 
 /** The cast picker's selection calls, answered from the build itself: nothing is saved on the server until the build is. */
 export function localSelection(api, { read, write }) {

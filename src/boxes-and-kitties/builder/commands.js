@@ -5,6 +5,7 @@
 // is in run.js and jobs.js, playing a build in begin.js; 'Keep this surprise'
 // and 'Keep as a build' read their world through keep.js.
 
+import { uiText } from '../../../public/scripts/ui-text.js';
 import { listAllMatchingKeys, readSafeCastCard } from '../cast-library.js';
 import { readCard, readGmSource } from '../gms.js';
 import { listAvailableLorebooks } from '../lore.js';
@@ -38,6 +39,7 @@ import {
     newBuild,
     PART_IDS,
     partIdsOf,
+    partMoved,
     sanitiseBuild,
     sanitisePartValue,
     setLock,
@@ -219,12 +221,18 @@ function slotsOf(build) {
     return skeleton && { places: skeleton.places.map(place => place.actions.length), loot: skeleton.loot.length };
 }
 
+/** Says which outdated suggestions are so because something they were written from changed, not their own part. */
+const withMoved = (build, view) => ({
+    ...view,
+    proposals: view.proposals.map(proposal => (proposal.stale && !partMoved(build, proposal) ? { ...proposal, moved: true } : proposal)),
+});
+
 function answerOf(root, build, extra = null, verified = null) {
     const cast = build.kind === 'kamige' ? { ...kamigeCast(root, build, build.sealed ? { gm: null } : {}), ...verified } : { gm: null, invited: [], missing: [], problems: [] };
     const castMissing = publicMissing(build, cast.missing);
     const viewExtra = isSealedKamige(build) ? (extra ?? syncSealedExtra(root, build)) : null;
     return {
-        build: buildView(build.sealed ? build : withKeys(build), viewExtra ?? {}),
+        build: withMoved(build, buildView(build.sealed ? build : withKeys(build), viewExtra ?? {})),
         progress: buildProgress(build),
         readOnly: false,
         ...(!build.sealed && staleScenes(build).length ? { staleScenes: staleScenes(build) } : {}),
@@ -731,7 +739,7 @@ function isKamige(root, id) {
 /** Refuses work a model cannot do for this kind of build, and parts the build does not have. */
 export async function assertModelWork(root, id, { action, parts = null }, { directories = null } = {}) {
     const kamige = isKamige(root, id);
-    if (!kamige && parts?.some(part => !PART_IDS.includes(part))) throw new StoreError(400, 'bad_part', 'A campaign does not have that part.');
+    if (!kamige && parts?.some(part => !PART_IDS.includes(part))) throw new StoreError(400, 'bad_part', uiText('A campaign does not have that part.'));
     if (kamige) await assertCastPresent(root, store.requireBuild(root, id).build, directories);
     return kamige ? 'kamige' : 'campaign';
 }

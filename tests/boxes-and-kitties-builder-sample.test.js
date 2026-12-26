@@ -1,4 +1,7 @@
+import fs from 'node:fs';
+
 import { afterEach, beforeAll, describe, expect, test } from '@jest/globals';
+import { localizeString } from '../public/scripts/ui-localization.js';
 import { installMiniDom } from './boxes-and-kitties-mini-dom.js';
 
 // 'Write a sample opening' on the builder screen (plan 1.6): the bar's progress, result and failure
@@ -26,13 +29,13 @@ const SCENE = 'Dusk settles over the hedge gate.\n\nSir Hesketh Marr waits besid
 describe('the bar names the sample opening', () => {
     test('progress, result and failure lines', () => {
         expect(job.progressLine({ action: 'sample-opening', parts: ['opening'], progress: { running: ['sample'], done: 0, total: 1 } })).toBe('Writing a sample opening...');
-        expect(job.resultLine({ status: 'completed', run: { action: 'sample-opening' }, result: { proposal: { id: 'sample-x', part: 'opening' } } })).toBe('A sample opening is waiting on the Opening card.');
+        expect(job.resultLine({ status: 'completed', run: { action: 'sample-opening' }, result: { proposal: { id: 'sample-x', part: 'opening' } } }).join('')).toBe('A sample opening is waiting on the Opening card.');
         const failed = { status: 'failed', run: { action: 'sample-opening' }, result: { failed: [{ part: 'opening', reason: 'checks_failed', detail: 'left out Mira, so it could not be kept' }] } };
         expect(job.failLine(failed)).toBe('The sample opening was not written: the reply did not follow the table rules (left out Mira, so it could not be kept).');
-        expect(job.failText({ part: 'opening', action: 'sample-opening', reason: 'timeout' })).toBe('No sample opening: the model took too long.');
+        expect(job.failText({ part: 'opening', action: 'sample-opening', reason: 'timeout' }).join('')).toBe('No sample opening: the model took too long.');
         // The other actions keep their own words.
-        expect(job.failText({ part: 'facts', action: 'revise', reason: 'timeout' })).toBe('No suggestion: the model took too long.');
-        expect(job.failText({ part: 'facts', action: 'write', reason: 'no_connection' })).toBe('Not written: no model is connected. Connect a model, then try again.');
+        expect(job.failText({ part: 'facts', action: 'revise', reason: 'timeout' }).join('')).toBe('No suggestion: the model took too long.');
+        expect(job.failText({ part: 'facts', action: 'write', reason: 'no_connection' }).join('')).toBe('Not written: no model is connected. Connect a model, then try again.');
     });
 });
 
@@ -59,15 +62,81 @@ describe('the sample in the suggestion box', () => {
     });
 });
 
+describe('what the bar and the cards say can be translated', () => {
+    const EN = JSON.parse(fs.readFileSync(new URL('../public/locales/neconyan/en.json', import.meta.url), 'utf8'));
+    // Every key marked, so a sentence that finds its key shows the marks.
+    const marked = Object.fromEntries(Object.keys(EN).map(key => [key, `[${key}]`]));
+    const translated = text => expect(localizeString(text.trim(), marked)).toBe(`[${text.trim()}]`);
+
+    test('each sentence of a result or failure finds its key by itself', () => {
+        expect.hasAssertions();
+        const kinds = [[undefined, undefined], [kamigeShell.SAY, kamigeShell.NAMES]];
+        for (const [say, names] of kinds) {
+            for (const failed of [
+                [{ part: 'opening', reason: 'timeout' }],
+                [{ part: 'opening', reason: 'timeout' }, { part: 'opening', reason: 'timeout' }],
+                [{ part: 'opening', reason: 'timeout' }, { part: 'facts', reason: 'waiting' }],
+                [{ part: 'unknown', reason: 'timeout' }],
+                [{ part: 'unknown', reason: 'timeout' }, { part: 'unknown', reason: 'timeout' }],
+            ]) {
+                for (const phase of [undefined, 'polish']) {
+                    for (const action of ['write', 'questions', 'review', 'revise', 'sample-opening']) {
+                        const list = failed.map(item => ({ ...item, phase }));
+                        translated(job.failLine({ status: 'failed', run: { action }, result: { failed: list } }, say, names && { opening: 'the opening', facts: 'the facts', ...names }));
+                    }
+                }
+            }
+            for (const action of ['write', 'revise', 'sample-opening']) for (const reason of ['needs_hearing', 'too_many_suggestions', 'unchanged']) job.failText({ action, reason }, say).forEach(translated);
+            for (const [stale, count] of [[true, 0], [true, 1], [true, 3], [false, 0], [false, 1], [false, 3]]) {
+                job.resultLine({ status: 'completed', run: { action: 'review' }, result: { complete: true, stale, findings: Array(count).fill({}) } }, say).forEach(translated);
+            }
+            job.resultLine({ status: 'completed', run: { action: 'write' }, result: { written: ['scenes', 'script'], polished: ['script'], round: 1 } }, say).forEach(translated);
+        }
+    });
+
+    test('an outdated check keeps its English words', () => {
+        const line = count => job.resultLine({ status: 'completed', run: { action: 'review' }, result: { complete: true, stale: true, findings: Array(count).fill({}) } }).join('');
+        expect(line(1)).toBe('The check found 1 thing to look at from an earlier draft.');
+        expect(line(2)).toBe('The check found 2 things to look at from an earlier draft.');
+    });
+
+    test('every name a sentence can hold has a key', () => {
+        for (const name of Object.values({ ...job.PART_NAMES, ...kamigeShell.NAMES })) expect(EN).toHaveProperty([name], name);
+        for (const reason of ['needs_premise', 'needs_facts', 'waiting', 'needs_hearing', 'too_many_suggestions', 'unchanged', 'no_connection', 'timeout', 'checks_failed', 'context_too_small']) {
+            const clause = job.failText({ action: 'write', reason })[0].slice('Not written: '.length, -1);
+            expect(EN).toHaveProperty([clause], clause);
+        }
+    });
+
+    test('the line under a suggestion is kept as written only when a model wrote it', () => {
+        const box = (id, extra) => revise.suggestionBox({}, { id, part: 'facts', after: ['A fact.'], coverage: 'Words.', stale: false, ...extra }, { locked: false, after: () => {} });
+        const kept = id => box(id).querySelector('.bk-bld-note').querySelector('span').hasAttribute('data-i18n-ignore');
+        expect(kept('polish-bkjob-1-script')).toBe(false);
+        expect(kept('facts-bkjob-1-1')).toBe(true);
+    });
+
+    test('an outdated suggestion says whether the part or something before it changed', () => {
+        const box = moved => revise.suggestionBox({}, { id: 'facts-1', part: 'facts', after: ['A fact.'], coverage: '', stale: true, ...(moved && { moved }) }, { locked: false, after: () => {} });
+        const press = node => {
+            const use = node.querySelector('.bk-bld-use');
+            use.click();
+            return [node.querySelector('.bk-bld-stale').textContent, use.textContent];
+        };
+        expect(press(box(true))).toEqual(['Something this suggestion was written from has changed. Check the suggestion, then use it again.', 'Use it anyway']);
+        expect(press(box(false))).toEqual(['You changed this part while it was being written', 'Replace my changes']);
+        for (const text of press(box(true))) translated(text);
+    });
+});
+
 describe('human failure lines, resumed progress and failed-save guards', () => {
     test('strips raw machine codes while naming failed parts and resumed progress', () => {
-        expect(job.failText({ part: 'opening', action: 'write', reason: 'checks_failed', detail: 'the reply could not be used: value:missing' }))
+        expect(job.failText({ part: 'opening', action: 'write', reason: 'checks_failed', detail: 'the reply could not be used: value:missing' }).join(''))
             .toBe('Not written: the reply did not follow the table rules.');
         expect(job.failLine({
             status: 'failed',
             run: { action: 'write' },
             result: { failed: [{ part: 'opening', reason: 'checks_failed', detail: 'the reply could not be used: value:missing' }] },
-        })).toBe('The opening was not written: the reply did not follow the table rules.');
+        })).toBe('Writing the opening did not finish: the reply did not follow the table rules.');
         expect(job.failLine({
             status: 'failed',
             run: { action: 'write' },
@@ -77,7 +146,7 @@ describe('human failure lines, resumed progress and failed-save guards', () => {
                     { part: 'script', reason: 'needs_facts' },
                 ],
             },
-        }, {}, kamigeShell.NAMES)).toBe('2 parts were not written: the scenes and the script; the facts have to be written first.');
+        }, {}, kamigeShell.NAMES)).toBe('Writing 2 parts did not finish: the scenes and the script; the facts have to be written first.');
         expect(job.progressLine({ action: 'write', progress: { running: ['opening'], done: 0, total: 3, resumed: true } }))
             .toBe('Carrying on with the opening: 0 of 3 remaining parts done');
         expect(kamigeShell.progress({ action: 'write', progress: { running: ['scenes'], done: 2, total: 21, resumed: true } }, 'the scenes'))
@@ -241,7 +310,7 @@ describe('human failure lines, resumed progress and failed-save guards', () => {
         await jobs.run('write');
         expect(root.querySelector('.bk-bld-job-alert').textContent).toBe('Polishing the scenes did not finish: there are already too many waiting suggestions.');
         expect(root.querySelector('.bk-bld-bar-note.bk-quiet').textContent).not.toContain('Wrote 0 parts');
-        expect(job.failText(jobs.failure('scenes'))).toBe('Not polished: there are already too many waiting suggestions. Use or discard a waiting suggestion, then try again.');
+        expect(job.failText(jobs.failure('scenes')).join('')).toBe('Not polished: there are already too many waiting suggestions. Use or discard a waiting suggestion, then try again.');
         const primary = bar.querySelector('.bk-bld-primary');
         expect(primary.textContent).toBe('Carry on');
         primary.click();
@@ -329,10 +398,15 @@ describe('human failure lines, resumed progress and failed-save guards', () => {
         expect(box.hidden).toBe(true);
 
         // 5. Real findings from an earlier draft stay visible with a clear qualification after an edit.
-        nextJob = { id: 'op-found', status: 'completed', run: { action: 'review' }, result: { complete: true, stale: false, reviewedRevision: 5, findings: [{ part: 'premise', issue: 'A date clashes.', suggestion: 'Match Tuesday.' }] } };
+        nextJob = { id: 'op-found', status: 'completed', run: { action: 'review' }, result: { complete: true, stale: false, reviewedRevision: 5, findings: [{ part: 'premise', issue: 'A date clashes.', suggestion: 'Match Tuesday.' }, { part: 'premise', issue: 'The lamp: It cannot be true.', suggestion: 'The lamp: Say less.', fixed: { issue: 'It cannot be true.' } }] } };
         await jobs.run('review');
         await tick();
         expect(box.textContent).toContain('A date clashes.');
+        // The game's own sentence is open to translation; names and a model's words are not.
+        const [issue, suggestion] = box.querySelectorAll('.bk-bld-finding')[1].querySelectorAll('span');
+        expect([issue.textContent, issue.parentNode.textContent]).toEqual(['The lamp: ', 'The lamp: It cannot be true.']);
+        expect(suggestion.textContent).toBe('The lamp: Say less.');
+        for (const span of [issue, suggestion]) expect(span.hasAttribute('data-i18n-ignore')).toBe(true);
         revision = 6;
         notify();
         expect(box.hidden).toBe(false);
