@@ -1,6 +1,7 @@
 // Mock answers for the kamige quality runner and its set. Nothing here reaches a network.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createGeminiRecorder, createRecorder, expectedScriptBranches, storyBuild } from '../scripts/boxes-and-kitties-eval-kamige.js';
 import { buildSkeleton } from '../src/boxes-and-kitties/builder/compile.js';
@@ -91,7 +92,7 @@ export const TOLD_ABSENT = '@narrate: The lamp is set down, and a stranger reads
 export const narrator = (told, judge) => async text => (text.startsWith('Read only this:') ? judge(text) : (/where the scene now stands/.test(text) ? EXTRACT : told));
 
 export const record = (name, data) => {
-    const file = path.join(fs.mkdtempSync('/tmp/opencode/bk-eval-'), name);
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bk-eval-')), name);
     fs.writeFileSync(file, JSON.stringify(data));
     return file;
 };
@@ -104,7 +105,7 @@ export const wordHearing = hearing => {
         statement.press.gist ||= 'They keep to their story.';
     }
     for (const entry of hearing.contradictions) {
-        entry.reveal ||= 'The ledger proves otherwise.';
+        entry.reveal ||= 'The register proves otherwise.';
         entry.hints = entry.hints.map((hint, index) => hint || `Look again, hint ${index + 1}.`);
     }
     hearing.routes.skill.text ||= 'Coax the truth out';

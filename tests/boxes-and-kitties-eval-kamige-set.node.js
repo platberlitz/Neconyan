@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fittingBuild, FRESH_SCENES, OLD_FAULTS, storyBuild } from '../scripts/boxes-and-kitties-eval-kamige.js';
@@ -27,7 +28,7 @@ for (const id of FRESH_SCENES) delete freshBuild.parts.script.value.scenes[id];
 
 /** A folder with inputs of its own: a story to take scenes from and one older record of each kind. */
 function place(t) {
-    const folder = fs.mkdtempSync('/tmp/opencode/bk-eval-set-');
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-eval-set-'));
     t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
     const input = (id, kind, title, data) => {
         const file = path.join(folder, `${id}.json`);
