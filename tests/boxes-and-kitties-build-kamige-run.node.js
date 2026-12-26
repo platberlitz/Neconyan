@@ -2,10 +2,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setConfigFilePath } from '../src/util.js';
-import { GM_SOURCE_SCHEMA, gmDir, writeGmPack } from '../src/boxes-and-kitties/gms.js';
+import { GM_SOURCE_SCHEMA, gmDir, readCard, writeGmPack } from '../src/boxes-and-kitties/gms.js';
 import { castGuestIdForAvatar } from '../src/boxes-and-kitties/cast-library.js';
 
 import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
@@ -23,7 +24,7 @@ import { testing } from '../src/boxes-and-kitties/service.js';
 import { campaignDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { readCampaignMeta, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { requireBuild, updateBuild } from '../src/boxes-and-kitties/store/builds.js';
-import { createCastSelection, deleteCastSelection } from '../src/boxes-and-kitties/store/cast.js';
+import { createCastSelection, deleteCastSelection, getCastSelection } from '../src/boxes-and-kitties/store/cast.js';
 import { readDraftWorld } from '../src/boxes-and-kitties/store/drafts.js';
 import { selectJobs } from '../src/jobs/store.js';
 import { briefBlocks, kamigeRelationshipChecks } from '../src/boxes-and-kitties/modules/build-shared.js';
@@ -5001,6 +5002,385 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
             carried: [['Jade', 'Compass'], ['Mira', 'Lantern']],
         });
     });
+
+    /** Her card is under another file name and edited as well, so nothing but her name says who she is. */
+    const EDITED = { ...MIRA, description: 'Mira keeps the harbour Lantern lit. She is engaged to Rowan.' };
+    const movedAndEdited = server => {
+        namesake(server);
+        put(server, 'mira2.png', EDITED);
+    };
+    const saveVersion = async (server, id) => ok(await call(server, 'POST', `/builds/${id}/versions`, { name: 'Before' }), 201).version.n;
+    const restoreVersion = async (server, id, n) => ok(await call(server, 'POST', `/builds/${id}/versions/${n}/restore`, { revision: (await readBuild(server, id)).revision }));
+
+    for (const order of [['remove', 'add'], ['add', 'remove']]) {
+        it(`takes the one Mira the player invited, moved and edited, over another Mira in her old file: ${order.join(' first, then ')}`, async (t) => {
+            const { server, id } = await written(t);
+            await allow(server, id);
+            movedAndEdited(server);
+            for (const [n, op] of order.entries()) {
+                await change(server, id, op, op === 'add' ? 'mira2.png' : 'mira.png');
+                if (n === 0 && op === 'add') refusal(await play(server, id), several);
+            }
+            await settledAs(server, id, [['mira2.png', 'keep']], MOVED);
+        });
+    }
+
+    it('takes the one Mira the player invited with a fresh list, and after a restore', async (t) => {
+        const { server, id } = await written(t);
+        await allow(server, id);
+        const before = await saveVersion(server, id);
+        namesake(server);
+        await change(server, id, 'remove', 'mira.png');
+        await change(server, id, 'add', 'mira2.png');
+        put(server, 'mira2.png', EDITED);
+        await save(server, id, { title: 'Edited' });
+        await restoreVersion(server, id, before);
+        await settledAs(server, id, [['mira2.png', 'keep']], MOVED);
+        await invite(server, id, await picked(server, ['mira2.png']));
+        await settledAs(server, id, [['mira2.png', 'keep']], { ...MOVED, people: [[miraId, 'mira2.png', 'Mira', 'starter']] });
+        await restoreVersion(server, id, before);
+        await settledAs(server, id, [['mira2.png', 'keep']], MOVED);
+    });
+
+    it('takes the one Mira the player invited when her old card cannot be read', async (t) => {
+        const { server, id } = await written(t);
+        fs.renameSync(fileOf(server, 'mira.png'), fileOf(server, 'mira2.png'));
+        fs.writeFileSync(fileOf(server, 'mira.png'), 'not a picture');
+        await change(server, id, 'remove', 'mira.png');
+        put(server, 'mira2.png', EDITED);
+        await change(server, id, 'add', 'mira2.png');
+        await settledAs(server, id, [['mira2.png', 'keep']], MOVED);
+    });
+
+    it('never chooses between two Miras invited after she was taken out', async (t) => {
+        const { server, id } = await written(t);
+        movedAndEdited(server);
+        put(server, 'mira3.png', { ...OTHER, personality: 'Quiet.' });
+        await change(server, id, 'remove', 'mira.png');
+        await change(server, id, 'add', 'mira2.png', 'mira3.png');
+        refusal(await play(server, id), several);
+        await change(server, id, 'remove', 'mira3.png');
+        await settledAs(server, id, [['mira2.png', 'keep']], MOVED);
+    });
+
+    it('says which Mira to invite while her own card is still in its place', async (t) => {
+        const { server, id } = await written(t);
+        await allow(server, id);
+        put(server, 'other-mira.png', OTHER);
+        await change(server, id, 'remove', 'mira.png');
+        await change(server, id, 'add', 'other-mira.png');
+        refusal(await play(server, id), /^Mira is part of this story but is no longer invited, .* until you invite Mira \(mira\.png\) again on the Brief tab/);
+        await change(server, id, 'add', 'mira.png');
+        await change(server, id, 'remove', 'other-mira.png');
+        await settledAs(server, id, [['mira.png', 'allow']], { people: [[miraId, 'mira.png', 'Mira', 'starter']], carried: [['Mira', 'Lantern']] });
+    });
+
+    it('gives an allowed card its permission back after a restore and a new invitation', async (t) => {
+        const { server, id } = await written(t, TWO);
+        await allow(server, id);
+        const before = await saveVersion(server, id);
+        await change(server, id, 'remove', 'jade.png');
+        await restoreVersion(server, id, before);
+        await change(server, id, 'add', 'jade.png');
+        assert.deepEqual(checksOf(await readBuild(server, id)).sort(), [['jade.png', 'allow'], ['mira.png', 'allow']]);
+        assert.deepEqual(await game(server, id), AT_HOME);
+
+        // Only for that very card: other words are asked about.
+        await change(server, id, 'remove', 'jade.png');
+        put(server, 'jade.png', { ...JADE, description: 'Jade maps the sea caves with a silver Compass. She is divorced.' });
+        await change(server, id, 'add', 'jade.png');
+        assert.deepEqual(checksOf(await readBuild(server, id)).sort(), [['jade.png', 'keep'], ['mira.png', 'allow']]);
+    });
+
+    it('keeps the permission on one card while another cannot be read', async (t) => {
+        const { server, id } = await written(t, TWO);
+        await allow(server, id);
+        const jade = fs.readFileSync(fileOf(server, 'jade.png'));
+        fs.writeFileSync(fileOf(server, 'jade.png'), 'not a picture');
+        await change(server, id, 'roles', 'mira.png');
+        await pick(server, (await readBuild(server, id)).setup.castSelection.id, 'remove', ['mira.png']);
+        await change(server, id, 'add', 'mira.png');
+        fs.writeFileSync(fileOf(server, 'jade.png'), jade);
+        await save(server, id, { title: 'Both again' });
+        assert.deepEqual(checksOf(await readBuild(server, id)).sort(), [['jade.png', 'allow'], ['mira.png', 'allow']]);
+        assert.deepEqual(await game(server, id), AT_HOME);
+    });
+
+    it('brings somebody who moved to another file back to their first one with all that is theirs', async (t) => {
+        const { server, id } = await written(t);
+        const own = fs.readFileSync(fileOf(server, 'mira.png'));
+        fs.renameSync(fileOf(server, 'mira.png'), fileOf(server, 'mira2.png'));
+        await change(server, id, 'remove', 'mira.png');
+        await change(server, id, 'add', 'mira2.png');
+        fs.rmSync(fileOf(server, 'mira2.png'));
+        await change(server, id, 'remove', 'mira2.png');
+        fs.writeFileSync(fileOf(server, 'mira.png'), own);
+        await change(server, id, 'add', 'mira.png');
+        assert.deepEqual((await open(server, id)).castMissing, []);
+        assert.deepEqual(await game(server, id), { people: [[miraId, 'mira.png', 'Mira', 'starter']], carried: [['Mira', 'Lantern']] });
+    });
+
+    it('does not take another Mira in the first file for one who moved and still has her card', async (t) => {
+        const { server, id } = await written(t);
+        fs.renameSync(fileOf(server, 'mira.png'), fileOf(server, 'mira2.png'));
+        await change(server, id, 'remove', 'mira.png');
+        await change(server, id, 'add', 'mira2.png');
+        await put(server, 'mira.png', OTHER);
+        await change(server, id, 'remove', 'mira2.png');
+        await change(server, id, 'add', 'mira.png');
+        refusal(await play(server, id), /invite Mira \(mira2\.png\) again/);
+        await change(server, id, 'add', 'mira2.png');
+        await change(server, id, 'remove', 'mira.png');
+        assert.deepEqual(await game(server, id), MOVED);
+    });
+
+    /**
+     * One player at random: a few steps with the cards, the invitation and the saves, then Play, and whatever Play says
+     * to do until a game begins. The walk knows which card is really whose; the player and the build do not.
+     */
+    async function walk(server, id, base, random) {
+        const under = limit => Math.floor(random() * limit);
+        const oneOf = list => list[under(list.length)];
+        const cards = { mira: MIRA, jade: JADE, other: OTHER };
+        const [ids, trace, versions] = [{ mira: miraId, jade: jadeId }, [], []];
+        let made = 0;
+        const files = new Map(base.map(who => [`${who}.png`, { who, v: 0, png: fs.readFileSync(fileOf(server, `${who}.png`)) }]));
+        const first = new Map([...files.values()].map(card => [card.who, card]));
+        const lay = (key, card) => {
+            fs.writeFileSync(fileOf(server, key), card.png);
+            files.set(key, card);
+        };
+        const again = who => ({ who, v: ++made, png: makeCharacterPng({ ...cards[who], personality: `Changed ${made} times.` }) });
+        const lift = key => {
+            fs.rmSync(fileOf(server, key));
+            files.delete(key);
+        };
+        const selectionOf = async () => (await readBuild(server, id)).setup.castSelection;
+        const invited = async () => getCastSelection(server.root, (await selectionOf()).id).items.map(item => item.key);
+        const change = async (op, keys) => {
+            trace.push(`${op} ${keys}`);
+            const { setup } = await readBuild(server, id);
+            const chosen = await pick(server, setup.castSelection.id, op, keys, 'starter');
+            await save(server, id, { setup: { ...setup, castSelection: chosen.items.length ? refOf(chosen) : null } });
+        };
+        const called = (key, who) => files.get(key)?.png && cards[files.get(key).who].name === cards[who].name;
+        const free = () => ['mira.png', 'mira2.png', 'mira3.png'].filter(key => !files.has(key));
+
+        const steps = {
+            save: () => save(server, id, { title: `Supper ${++made}` }),
+            invite: async () => {
+                const here = await invited();
+                const out = [...files.keys()].filter(key => files.get(key).png && !here.includes(key));
+                return out.length && change('add', [oneOf(out)]);
+            },
+            'take out': async () => {
+                const here = await invited();
+                return here.length && change('remove', [oneOf(here)]);
+            },
+            'take out and invite in one save': async () => {
+                const here = (await invited()).filter(key => files.get(key)?.png);
+                if (!here.length) return null;
+                const key = oneOf(here);
+                await pick(server, (await selectionOf()).id, 'remove', [key], 'starter');
+                return change('add', [key]);
+            },
+            'fresh list': async () => {
+                const keys = [...files.keys()].filter(key => files.get(key).png);
+                return keys.length && invite(server, id, await picked(server, [oneOf(keys)]));
+            },
+            rename: () => {
+                const [from, to] = [oneOf([...files.keys()]), oneOf(free())];
+                if (!from || !to) return;
+                const card = files.get(from);
+                fs.renameSync(fileOf(server, from), fileOf(server, to));
+                files.delete(from);
+                files.set(to, card);
+                trace.push(`  ${from} is ${to}`);
+            },
+            edit: () => {
+                const key = oneOf([...files.keys()]);
+                if (key) lay(key, again(files.get(key).who));
+                trace.push(`  ${key}`);
+            },
+            namesake: () => {
+                const key = free()[0];
+                if (key) lay(key, again('other'));
+                trace.push(`  ${key}`);
+            },
+            delete: () => {
+                const key = oneOf([...files.keys()]);
+                if (key) lift(key);
+                trace.push(`  ${key}`);
+            },
+            spoil: () => {
+                const key = oneOf([...files.keys()]);
+                if (!key) return;
+                fs.writeFileSync(fileOf(server, key), 'not a picture');
+                files.set(key, { ...files.get(key), png: null });
+                trace.push(`  ${key}`);
+            },
+            version: async () => versions.push(await saveVersion(server, id)),
+            restore: () => versions.length && restoreVersion(server, id, oneOf(versions)),
+        };
+        const show = () => `${trace.join('; ')} | library ${[...files].map(([key, card]) => `${key}=${card.who}${card.v}${card.png ? '' : '!'}`)}`;
+
+        /** The step a refusal asks for, done as it says. Where it leaves a choice, either one is taken. */
+        const obey = async message => {
+            const whom = [...message.matchAll(/\b(Mira|Jade)\b(?:'s card)?(?: \(([^)]+\.png)\))?/g)].map(([, name, key]) => ({ who: name.toLowerCase(), key }));
+            const here = await invited();
+            // The one refusal that is about the number of people, and names nobody.
+            if (/^A kamige has room for/.test(message)) {
+                const { people } = await selectionOf();
+                const extra = here.filter(key => !base.some(name => people.find(person => person.key === key)?.id === ids[name]));
+                return change('remove', [oneOf(extra)]);
+            }
+            assert.ok(whom.length, `nobody is named in: ${message} | ${show()}`);
+            const [{ who }] = whom;
+            const file = whom.find(item => item.who === who && item.key)?.key;
+            const likely = () => [...files.keys()].filter(key => called(key, who));
+            /** Somebody of that name out of the library, or her own card put back into it when nobody is. */
+            const ask = async () => {
+                const there = likely();
+                const out = there.filter(key => !here.includes(key));
+                if (!there.length) {
+                    const key = [`${who}.png`, ...free()].find(name => !files.has(name) || !files.get(name).png);
+                    trace.push(`  ${key} is put back`);
+                    lay(key, first.get(who));
+                    return key;
+                }
+                const ticked = there.filter(key => here.includes(key));
+                if (ticked.length) await change('remove', [oneOf(ticked)]);
+                return ticked.length ? /^remove (.*)/.exec(trace.at(-1))[1] : oneOf(out);
+            };
+            if (/^More than one invited card could be/.test(message)) {
+                const same = here.filter(key => called(key, who));
+                const kept = oneOf(same);
+                return change('remove', same.filter(key => key !== kept));
+            }
+            if (/cannot be read/.test(message)) return lay(file, again(files.get(file).who));
+            const lost = /no longer in your library/.test(message);
+            if (lost || /different characters?,/.test(message)) {
+                const key = file ?? /\(([^)]+\.png)\)/.exec(message)[1];
+                if (random() < 0.5) {
+                    const aside = free()[0];
+                    if (files.has(key) && !aside) lift(key);
+                    else if (files.has(key)) {
+                        const card = files.get(key);
+                        lift(key);
+                        lay(aside, card);
+                    }
+                    trace.push(`  ${key} holds the original again`);
+                    const { people } = await selectionOf();
+                    const then = people.find(person => person.key === key);
+                    return lay(key, seen.get(then?.cardHash) ?? first.get(who));
+                }
+                await change('remove', [key]);
+                const beside = likely();
+                return beside.some(name => here.includes(name) && name !== key) ? null : change('add', [beside.length ? oneOf(beside) : await ask()]);
+            }
+            if (/ again on the Brief tab, under Bring along/.test(message)) {
+                if (!file) return change('add', [await ask()]);
+                if (here.includes(file)) await change('remove', [file]);
+                return change('add', [file]);
+            }
+            throw new Error(`no step in: ${message}`);
+        };
+
+        /** Every card by its fingerprint, for putting the very card back that a file held. */
+        const seen = { get: hash => (hash ? prints.get(hash) : null) };
+        const prints = new Map();
+        const note = async () => {
+            for (const [key, card] of files) {
+                if (!card.png || card.noted) continue;
+                card.noted = true;
+                prints.set((await readCard(server.directories, key)).cardHash, card);
+            }
+        };
+
+        const count = 2 + under(6);
+        for (let n = 0; n < count; n++) {
+            const step = oneOf(Object.keys(steps));
+            trace.push(step);
+            await note();
+            await steps[step]();
+        }
+        for (let asked = 0; ; asked++) {
+            await note();
+            const played = await play(server, id);
+            if (played.status === 201) {
+                const begun = await begin(server, played.data.draft);
+                assert.equal(begun.status, 201, `${JSON.stringify(begun.data).slice(0, 300)} | ${show()}`);
+                const { members } = JSON.parse(fs.readFileSync(path.join(campaignDir(server.root, begun.data.campaignId), 'cast.json'), 'utf8'));
+                await testing.idle();
+                const build = await readBuild(server, id);
+                let kept = 0;
+                // A permission stands only for the very card it was given on; one for an older card is asked again before it is used.
+                const permits = [];
+                for (const { subject, decision } of build.interview.characterChecks) {
+                    if (decision === 'allow' && files.get(subject.key)?.png && (await readCard(server.directories, subject.key)).cardHash === subject.cardHash) permits.push(subject.key);
+                }
+                for (const who of base) {
+                    const member = members.find(item => item.id === ids[who]);
+                    assert.ok(member, `${who} is in the game | ${show()}`);
+                    // Two files can hold the very same card; then either of them is hers.
+                    const same = members.filter(item => files.get(item.key) === first.get(who) || (files.get(item.key).who === who && files.get(item.key).v === 0));
+                    const exact = same.includes(member) ? member : same[0];
+                    assert.ok(!exact || exact === member, `${who} is ${member.key} while her own card is ${exact?.key} | ${show()}`);
+                    assert.equal(build.parts.keepsakes.value.find(item => item.name === KEEPSAKES[`${who}.png`]).owner, member.key, `${who}'s keepsake | ${show()}`);
+                    const allowed = permits.includes(member.key);
+                    assert.ok(!allowed || exact === member, `${who} keeps a permission given for another card | ${show()}`);
+                    if (exact && !allowed) kept++;
+                }
+                for (const key of permits) assert.equal(files.get(key).v, 0, `${key} has a permission of somebody else | ${show()}`);
+                return { asked, kept, trace: show() };
+            }
+            assert.equal(played.data.error, 'cast_selection_missing', `${JSON.stringify(played.data).slice(0, 400)} | ${show()}`);
+            const [message] = played.data.message.split('\n');
+            trace.push(`PLAY: ${message.slice(0, 110)}`);
+            assert.ok(asked < 6, `doing what Play says does not lead to a game | ${show()}`);
+            await obey(message);
+        }
+    }
+
+    for (const base of [['mira'], ['mira', 'jade']]) {
+        it(`always leads to a game when Play's advice is followed: ${base.length === 1 ? 'one' : 'two'} invited`, async (t) => {
+            // A wide search sets these; what is kept here is a short walk with a fixed seed.
+            const [walks, seed, from] = [Number(process.env.BK_CAST_WALKS ?? 8), Number(process.env.BK_CAST_SEED ?? 1), Number(process.env.BK_CAST_FROM ?? 0)];
+            const { server, id } = await written(t, Object.fromEntries(base.map(who => [`${who}.png`, TWO[`${who}.png`]])));
+            await allow(server, id);
+            const start = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-cast-walk-'));
+            t.after(() => fs.rmSync(start, { recursive: true, force: true }));
+            const places = [[server.root, path.join(start, 'root')], [server.directories.characters, path.join(start, 'cards')]];
+            for (const [from, to] of places) fs.cpSync(from, to, { recursive: true });
+            const failed = [];
+            let [longest, kept] = [0, 0];
+            for (let n = from; n < from + walks; n++) {
+                for (const [to, copy] of places) {
+                    fs.rmSync(to, { recursive: true, force: true });
+                    fs.cpSync(copy, to, { recursive: true });
+                }
+                // mulberry32: the same walks on every machine.
+                let state = (seed * 100_003 + n) >>> 0;
+                const random = () => {
+                    state = (state + 0x6D2B79F5) >>> 0;
+                    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+                    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+                    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+                };
+                try {
+                    const done = await walk(server, id, base, random);
+                    longest = Math.max(longest, done.asked);
+                    kept += done.kept;
+                    if (done.kept && process.env.BK_CAST_WALKS) console.log('WALK asked again', n, done.trace);
+                } catch (error) {
+                    failed.push(`${n}: ${error.message}`);
+                    if (process.env.BK_CAST_WALKS) console.log('WALK failed', n, (error.code === 'ERR_ASSERTION' ? error.message : error.stack).slice(0, 1800));
+                }
+            }
+            if (process.env.BK_CAST_WALKS) console.log(`WALK ${base}: seed ${seed}, ${walks} walks from ${from}, ${failed.length} failed, at most ${longest} refusals before a game, ${kept} permissions asked again`);
+            assert.deepEqual(failed, []);
+        });
+    }
 
     it('drops words an edited card no longer holds, and leaves what the player was never shown on disk', () => {
         const before = { literals: ['the drowned bell'] };

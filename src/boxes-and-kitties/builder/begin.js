@@ -180,7 +180,7 @@ export async function playPlanFor(root, id, directories = null) {
         plan = playPlan(found.build, { gm, invited: cast.invited });
     } catch (error) {
         if (!people || error?.code !== 'build_invalid') throw error;
-        throw crowdedError(found.build, cast.invited) ?? leftOutError(found.build, cast.invited) ?? error;
+        throw crowdedError(found.build, cast.invited) ?? await leftOutError(found.build, cast.invited, directories) ?? error;
     }
     return { ...plan, people, castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };
 }

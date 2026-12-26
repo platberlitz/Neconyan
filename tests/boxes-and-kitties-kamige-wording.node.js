@@ -132,8 +132,8 @@ describe('What is said about an invited character who is missing', () => {
         for (const many of [1, 2]) {
             const build = { ...story(), setup: { castSelection: { id: 's', people: saved.slice(0, many) } } };
             build.brief = { ...build.brief, kamige: { bonded: ids.slice(0, many) } };
-            translated(leftOutError(build, []).message, people.slice(0, many).map(person => person.name));
-            const sealed = leftOutError({ ...build, sealed: true }, []).message;
+            translated((await leftOutError(build, [])).message, people.slice(0, many).map(person => person.name));
+            const sealed = (await leftOutError({ ...build, sealed: true }, [])).message;
             translated(sealed, []);
             assert.doesNotMatch(sealed, /mira|jade/i);
         }
