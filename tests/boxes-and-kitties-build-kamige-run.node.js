@@ -10,6 +10,7 @@ import { castGuestIdForAvatar } from '../src/boxes-and-kitties/cast-library.js';
 
 import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
+import { namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
 import { valueHash } from '../src/boxes-and-kitties/builder/model.js';
 import { crowdedError, kamigeCast, verifyInvitedCast } from '../src/boxes-and-kitties/builder/kamige-cast.js';
 import { KAMIGE_WORD_PARTS, kamigeSteps, mergeKamigeStep, slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
@@ -1814,6 +1815,8 @@ describe('Checking a kamige', () => {
         assert.equal(count('Check this scene part by part'), build.parts.scenes.value.scenes.length);
         const contradiction = requests.find(request => JSON.stringify(request.messages).includes('Can both be true?'));
         assert.match(JSON.stringify(contradiction.messages), /when they cannot both be true, nothing is wrong and the answer is no/);
+        const speaker = namesOf(build).people.find(person => person.id === testimonies[0].npc).name;
+        assert.ok(contradiction.messages.at(-1).content.includes(`"speaker":${JSON.stringify(speaker)}`), 'the judge is told who says it');
         assert.ok(!JSON.stringify(contradiction.messages).includes(testimonies[0].statements[1].text), 'only the one statement is shown');
     });
 

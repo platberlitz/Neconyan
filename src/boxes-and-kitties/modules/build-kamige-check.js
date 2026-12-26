@@ -45,7 +45,13 @@ function itemNames(build) {
     return id => names.get(id) ?? String(id).replace(/-/g, ' ');
 }
 
-function contradictionQuestions(build, factText) {
+/** Whether a statement and its evidence can both be true. A yes is the trouble. */
+export const CONTRADICTION_ASK = 'Read only this statement, who says it and this evidence. "I" in the statement is the speaker. Can both be true? The statement is meant to be false and the evidence is meant to show it. When they can both be true, that is the trouble and the answer is yes; when they cannot both be true, nothing is wrong and the answer is no.';
+
+function contradictionQuestions(build, factText, { gm, invited }) {
+    // By name and not by label: a route may share its person's id, and its label is its title.
+    const { people } = namesOf({ ...build, setup: { ...build.setup, gmInStory: true } }, { gm, invited });
+    const speakerOf = id => people.find(person => person.id === id && said(person.name))?.name ?? 'the witness';
     const itemName = itemNames(build);
     return build.parts.testimonies.value.testimonies.flatMap(hearing => (hearing.contradictions ?? []).map(entry => {
         const statement = hearing.statements?.find(one => one.id === entry.statement)?.text;
@@ -54,8 +60,8 @@ function contradictionQuestions(build, factText) {
         if (!said(statement) || !proof) return null;
         return {
             part: 'testimonies', where: hearing.title,
-            ask: 'Read only this statement and this evidence. Can both be true? The statement is meant to be false and the evidence is meant to show it: when they cannot both be true, nothing is wrong and the answer is no.',
-            show: { statement, evidence: proof },
+            ask: CONTRADICTION_ASK,
+            show: { speaker: speakerOf(hearing.npc), statement, evidence: proof },
             issue: uiText('The statement and what breaks it can both be true.'),
             suggestion: uiText('Change the false statement so that the evidence shows it cannot be true.'),
         };
@@ -208,7 +214,7 @@ export function checkQuestions(build, { gm = null, invited = [] } = {}) {
     const facts = factsOf(build);
     const factText = id => facts.find(fact => id && fact.id === id)?.text ?? '';
     return [
-        ...(settings.focus === 'romance' ? [] : contradictionQuestions(build, factText)),
+        ...(settings.focus === 'romance' ? [] : contradictionQuestions(build, factText, { gm, invited })),
         ...clueQuestions(build, settings, names),
         ...sceneQuestions(build, settings, names, invited),
     ].map(step => step.map((question, at) => ({ key: `q${at + 1}`, ...question })));
