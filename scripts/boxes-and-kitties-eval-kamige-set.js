@@ -9,7 +9,8 @@
 // What it holds to, besides what scripts/boxes-and-kitties-eval-kamige.js holds every case to:
 // - The journal and the count file must agree. When either is missing or cannot be read, nothing is sent.
 // - A saved answer is used again and never asked for again. A request without a usable answer is never sent again on
-//   its own: --resend N sends it once more and counts it again, --miss N keeps it as a miss.
+//   its own: --resend N sends it once more and counts it again, --miss N keeps it as a miss. An empty or broken-off
+//   answer is a miss already, and only a control may be sent again after one.
 // - One model writes, another judges, and an answer that names neither or the wrong one stops the run.
 // - Older results are listed apart and never join the new pass rates.
 import fs from 'node:fs';
@@ -98,7 +99,7 @@ function replaceFile(file, text) {
 const filesOf = out => ({ journal: path.join(out, 'journal.jsonl'), count: `${out}.count.json`, lock: `${out}.lock` });
 
 /** One run at a time: two would each believe the other's requests were never sent. */
-function takeLock(file) {
+export function takeLock(file) {
     const take = () => {
         const handle = fs.openSync(file, 'wx', 0o600);
         try {
@@ -120,8 +121,20 @@ function takeLock(file) {
             alive = gone.code !== 'ESRCH';
         }
         if (alive) throw new Error(`Nothing was sent. Another run of this set is going (process ${pid}).`);
-        fs.unlinkSync(file);
-        take();
+        // Only one start may replace an old lock, and only the very lock it looked at.
+        const taking = `${file}.taking`;
+        try {
+            fs.closeSync(fs.openSync(taking, 'wx', 0o600));
+        } catch (busy) {
+            if (busy.code !== 'EEXIST') throw busy;
+            throw new Error(`Nothing was sent. ${file} is being taken over by another start. When no run is going, remove ${taking} by hand.`);
+        }
+        try {
+            if (fs.readFileSync(file, 'utf8').trim() !== String(pid)) throw new Error('Nothing was sent. Another start of this set was quicker.');
+            replaceFile(file, `${process.pid}\n`);
+        } finally {
+            fs.rmSync(taking, { force: true });
+        }
     }
     return () => fs.rmSync(file, { force: true });
 }
@@ -220,6 +233,8 @@ function openJournal(out, limit) {
 
 /** Whether a request still waits for somebody to say what becomes of it. */
 const openAsk = ask => Boolean(ask) && !ask.answer && !ask.failed?.sampleOnly && !ask.decision;
+/** A control whose answer was empty or broke off before its yes or no. An answer that can be read is never asked for again. */
+const silentControl = ask => Boolean(ask?.control && ask.failed?.sampleOnly) && !ask.failed.verdictSeen && !ask.decision;
 const howTo = ask => `Request ${ask.n} (${ask.case}, ${ask.step}) has no usable answer: ${ask.failed?.message ?? 'the run ended before it came'} It is not sent again on its own. --resend ${ask.n} sends it once more and counts it again; --miss ${ask.n} keeps it as a miss.`;
 
 /** Stands around every sending of one case: gives back what is saved, counts what is new and keeps what comes back. */
@@ -227,7 +242,7 @@ function keeperFor(entry, journal, { left }) {
     let at = -1;
     return send => async request => {
         at += 1;
-        const { stepNamespace: step = '', role = 'writer', messages } = request;
+        const { stepNamespace: step = '', role = 'writer', control = false, messages } = request;
         const hash = markOf(step, role, messages);
         const saved = journal.latest(entry.id, at);
         if (saved) {
@@ -236,14 +251,14 @@ function keeperFor(entry, journal, { left }) {
                 const { text, finish, usage, answered } = saved.answer;
                 return { text, finish, usage, model: saved.model, answered };
             }
-            if (saved.failed?.sampleOnly) throw sampleMiss(saved.failed.message);
+            if (saved.failed?.sampleOnly && saved.decision !== 'resend') throw sampleMiss(saved.failed.message);
             if (saved.decision === 'miss') throw sampleMiss('This request got no usable answer and was kept as a miss.');
             if (openAsk(saved)) throw left ? unsent('left', 'The case was left here.') : unsent('unanswered', howTo(saved));
         }
         if (left) throw unsent('left', 'The case was left here.');
         let n;
         try {
-            n = journal.spend({ case: entry.id, at, step, role, model: role === 'judge' ? JUDGE : WRITER, hash, messages });
+            n = journal.spend({ case: entry.id, at, step, role, ...(control ? { control } : {}), model: role === 'judge' ? JUDGE : WRITER, hash, messages });
         } catch (error) {
             throw error.stop ? error : unsent('count', error.message);
         }
@@ -258,7 +273,7 @@ function keeperFor(entry, journal, { left }) {
         } catch (error) {
             // Counted all the same: what left the machine may have been charged.
             outcome = Object.assign(error, { unsent: false });
-            line = { kind: 'failed', n, message: error.message, ...(error.sampleOnly ? { sampleOnly: true } : { stop: error.stop ?? 'malformed' }), ...(error.answered !== undefined ? { answered: error.answered } : {}), seconds: seconds() };
+            line = { kind: 'failed', n, message: error.message, ...(error.sampleOnly ? { sampleOnly: true, ...(error.verdictSeen ? { verdictSeen: true } : {}) } : { stop: error.stop ?? 'malformed' }), ...(error.answered !== undefined ? { answered: error.answered } : {}), seconds: seconds() };
         }
         try {
             journal.append(line);
@@ -377,7 +392,8 @@ export function parseSetArgs(argv) {
 function decide(options, journal) {
     const n = options.resend ?? options.miss;
     if (n !== null) {
-        if (!openAsk(journal.asks[n - 1])) throw new Error(`Nothing was sent. Request ${n} does not wait for a decision: only one without a usable answer does, and only once.`);
+        const ask = journal.asks[n - 1];
+        if (!openAsk(ask) && !(options.resend !== null && silentControl(ask))) throw new Error(`Nothing was sent. Request ${n} does not wait for a decision: only one without a usable answer does, and only once.`);
         journal.append({ kind: options.resend !== null ? 'resend' : 'miss', n });
     }
     if (options.leave) {
@@ -451,7 +467,9 @@ export async function runSet(argv = process.argv.slice(2), { env = process.env, 
             const last = live.requests.findLast(request => request.error)?.error;
             say(`STOPPED in ${entry.id}: ${STOP_WORDS[report.stop] ?? report.stop}.${last ? ` ${live.clean(last)}` : ''}`);
             if (waiting) say(howTo(waiting));
-            else if (report.stop === 'control' || report.stop === 'judge') say(`--leave ${entry.id} keeps it as not measured in full and goes on with the next case.`);
+            const silent = report.stop === 'control' ? mine.findLast(silentControl) : null;
+            if (silent) say(`Request ${silent.n} was a control and got no readable answer. --resend ${silent.n} sends it once more and counts it again.`);
+            if (!waiting && ['control', 'judge'].includes(report.stop)) say(`--leave ${entry.id} keeps it as not measured in full and goes on with the next case.`);
             break;
         }
         save('results.md', resultsText({ reports, journal, inputs, limit: asked }));

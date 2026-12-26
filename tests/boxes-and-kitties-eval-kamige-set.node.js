@@ -1,10 +1,14 @@
 // The bounded set of live quality checks, asked nothing real: every model answer is a mock, and nothing reaches a network.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { fittingBuild, FRESH_SCENES, OLD_FAULTS, storyBuild } from '../scripts/boxes-and-kitties-eval-kamige.js';
-import { INPUTS, JUDGE, runSet, SET, SET_LIMIT, WRITER } from '../scripts/boxes-and-kitties-eval-kamige-set.js';
+import { INPUTS, JUDGE, runSet, SET, SET_LIMIT, takeLock, WRITER } from '../scripts/boxes-and-kitties-eval-kamige-set.js';
 import { PATTERNS } from '../src/boxes-and-kitties/builder/kamige-draft.js';
 import {
     echo, EXTRACT, houseJudge, KEY, own, OWN_VOICE, refusal, scriptJudge, sha, SHOWN_VOICE, smart, testimonyCheckJudge, testimonyJudge,
@@ -78,7 +82,7 @@ function models(spoil = () => null) {
         },
     };
 }
-const said = (content, model) => ({ ok: true, status: 200, text: async () => JSON.stringify({ ...(model ? { model } : {}), choices: [{ message: { content }, finish_reason: 'stop' }], usage: { prompt_tokens: 3 } }) });
+const said = (content, model, finish = 'stop') => ({ ok: true, status: 200, text: async () => JSON.stringify({ ...(model ? { model } : {}), choices: [{ message: { content }, finish_reason: finish }], usage: { prompt_tokens: 3 } }) });
 
 describe('The bounded set of kamige quality checks', () => {
     it('says what it would send, and sends nothing', async t => {
@@ -289,5 +293,118 @@ describe('The bounded set of kamige quality checks', () => {
         fs.rmSync(set.inputs[1].path);
         await assert.rejects(set.go(null), /missing or cannot be read/);
         assert.equal(set.count(), 0);
+    });
+
+    for (const status of [307, 308]) {
+        it(`counts what really arrives: a ${status} answer is not followed`, async t => {
+            const set = place(t);
+            await set.go(null, ['--prepare']);
+            let arrived = 0;
+            const server = http.createServer((request, response) => {
+                arrived += 1;
+                request.resume();
+                response.writeHead(status, { Location: `/v1/again/${arrived}` }).end();
+            }).listen(0, '127.0.0.1');
+            t.after(() => server.close());
+            await once(server, 'listening');
+            const options = { fetchImpl: fetch, env: { ...ENV, BK_EVAL_URL: `http://127.0.0.1:${server.address().port}/v1` } };
+            const first = await set.go(null, [], options);
+            assert.deepEqual([arrived, set.count(), first.exitCode, first.reports.testimony.stop], [1, 1, 1, 'uncertain']);
+            const second = await set.go(null, [], options);
+            assert.deepEqual([arrived, set.count(), second.reports.testimony.stop], [1, 1, 'unanswered']);
+        });
+    }
+
+    it('never lets the judge see that a question is a control, or what its answer should be', async t => {
+        const set = place(t);
+        await set.go(null, ['--prepare']);
+        const model = models();
+        const { reports } = await set.go(model);
+        const names = SET.flatMap(({ id }) => (reports[id].about?.controls ?? []).map(control => control.name));
+        assert.equal(names.length, 11 + 6 + 9 + 5);
+        assert.ok(names.includes('absent-action'), 'our own records keep the readable names');
+        const steps = set.asks().map(ask => ask.step);
+        const prompts = set.asks().filter(ask => ask.role === 'judge').map(ask => ({ step: ask.step, text: ask.messages.map(message => message.content).join('\n') }));
+        assert.equal(prompts.length, 193 - 63);
+        for (const { step, text } of prompts) {
+            const told = [/control/i, /probe/i, /\beval\b/i, /\bidle\b/i, /expected/i].filter(word => word.test(text)).map(String);
+            told.push(...[...names, ...steps].filter(name => text.includes(name)));
+            for (const [, id] of text.matchAll(/"sceneId":\s*"([^"]*)"/g)) if (!/^[cr]\d+s\d+$/.test(id)) told.push(id);
+            assert.deepEqual(told, [], step);
+        }
+        assert.ok(prompts.filter(({ step, text }) => step.includes('control') && text.includes('"sceneId"')).length === 5);
+        // What was sent is what was kept: nothing else of ours goes along.
+        assert.deepEqual(model.seen.map(({ text }) => text), set.asks().map(ask => ask.messages.at(-1).content));
+    });
+
+    for (const [name, at, content, finish] of [
+        ['an empty', 1, '', 'stop'],
+        ['a cut-off', 3, '{"answer', 'length'],
+        ['a cut-off', 9, '{"answers":{"q1":{', 'length'],
+    ]) {
+        it(`may ask a control again after ${name} answer (request ${at}), only when told to, and counts it`, async t => {
+            const set = place(t);
+            await set.go(null, ['--prepare']);
+            const model = models(n => (n === at ? said(content, 'claude-sonnet-5-6', finish) : null));
+            const first = await set.go(model);
+            assert.deepEqual([first.halted, first.reports.testimony.stop, set.count()], ['testimony', 'control', at]);
+            assert.match(first.lines.join('\n'), new RegExp(`--resend ${at} `));
+            await set.go(null);
+            await assert.rejects(set.go(null, ['--miss', String(at)]), /Nothing was sent/);
+            assert.equal(set.count(), at);
+            // At the limit it stays unsent, however it was decided.
+            const full = await set.go(null, ['--resend', String(at)], { limit: at });
+            assert.deepEqual([full.reports.testimony.stop, set.count()], ['budget', at]);
+            const next = await set.go(model);
+            assert.deepEqual([next.exitCode, next.reports.testimony.controls.passed, set.count(), model.seen.length], [0, 11, 194, 194]);
+            assert.equal(set.asks()[at].hash, set.asks()[at - 1].hash);
+            await assert.rejects(set.go(null, ['--resend', String(at)]), /Nothing was sent/);
+        });
+    }
+
+    for (const [name, at, content, finish] of [
+        ['a readable wrong answer', 1, '{"answers":{"q1":{"answer":"yes","why":"\\"I never lit the lamp that night.\\" agrees.","suggestion":""}}}', 'stop'],
+        ['a wrong answer that broke off after its yes or no', 1, '{"answers":{"q1":{"answer":"yes","why":"It', 'length'],
+        ['a cut-off answer about a sample', 10, '{"answer', 'length'],
+    ]) {
+        it(`never asks the judge again after ${name}`, async t => {
+            const set = place(t);
+            await set.go(null, ['--prepare']);
+            const first = await set.go(models(n => (n === at ? said(content, 'claude-sonnet-5-6', finish) : null)), [], { limit: 12 });
+            assert.doesNotMatch(first.lines.join('\n'), new RegExp(`--resend ${at} `));
+            const before = set.journal();
+            await assert.rejects(set.go(null, ['--resend', String(at)]), /Nothing was sent/);
+            assert.deepEqual(set.journal(), before);
+        });
+    }
+
+    it('lets only one of several new starts take over an old lock', async t => {
+        const { out } = place(t);
+        const rounds = 20;
+        for (let n = 0; n < rounds; n++) fs.writeFileSync(`${out}-${n}.lock`, '4194304\n');
+        const start = Date.now() + 4000;
+        const code = `
+            import { takeLock } from ${JSON.stringify(new URL('../scripts/boxes-and-kitties-eval-kamige-set.js', import.meta.url).href)};
+            const won = [];
+            for (let n = 0; n < ${rounds}; n++) {
+                while (Date.now() < ${start} + n * 40);
+                try { takeLock(${JSON.stringify(out)} + '-' + n + '.lock'); won.push(n); } catch {}
+            }
+            console.log(JSON.stringify(won));
+            // Alive until every other start has tried, as a real run would be.
+            while (Date.now() < ${start} + ${rounds} * 40 + 500);
+        `;
+        const run = promisify(execFile);
+        const wins = await Promise.all(Array.from({ length: 3 }, () => run(process.execPath, ['--input-type=module', '-e', code])));
+        assert.deepEqual(wins.flatMap(({ stdout }) => JSON.parse(stdout)).sort((a, b) => a - b), Array.from({ length: rounds }, (_, n) => n));
+
+        // A takeover that was cut off is not guessed about.
+        const lock = `${out}.lock`;
+        fs.writeFileSync(lock, '4194304\n');
+        fs.writeFileSync(`${lock}.taking`, '');
+        assert.throws(() => takeLock(lock), /Nothing was sent.*being taken over/);
+        fs.rmSync(`${lock}.taking`);
+        takeLock(lock)();
+        assert.equal(fs.existsSync(lock) || fs.existsSync(`${lock}.taking`), false);
     });
 });
