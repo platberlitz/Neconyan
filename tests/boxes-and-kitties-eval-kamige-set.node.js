@@ -8,7 +8,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fittingBuild, FRESH_SCENES, OLD_FAULTS, storyBuild } from '../scripts/boxes-and-kitties-eval-kamige.js';
-import { INPUTS, JUDGE, runSet, SET, SET_LIMIT, takeLock, WRITER } from '../scripts/boxes-and-kitties-eval-kamige-set.js';
+import { EARLIER, INPUTS, JUDGE, parseSetArgs, runSet, SET, SET_LIMIT, takeLock, WRITER } from '../scripts/boxes-and-kitties-eval-kamige-set.js';
 import { PATTERNS } from '../src/boxes-and-kitties/builder/kamige-draft.js';
 import {
     echo, EXTRACT, houseJudge, KEY, own, OWN_VOICE, refusal, scriptJudge, sha, SHOWN_VOICE, smart, testimonyCheckJudge, testimonyJudge,
@@ -46,7 +46,7 @@ function place(t) {
         asks: () => journal().filter(line => line.kind === 'ask'),
         count: () => JSON.parse(fs.readFileSync(files.count, 'utf8')).count,
         read: name => fs.readFileSync(path.join(out, name), 'utf8'),
-        go: (model, args = [], options = {}) => runSet(['--out', out, ...args], { env: ENV, log: () => {}, inputs, fetchImpl: model?.fetchImpl ?? (() => assert.fail('nothing may be sent')), ...options }),
+        go: (model, args = [], options = {}) => runSet(['--out', out, ...args], { env: ENV, log: () => {}, inputs, earlier: null, fetchImpl: model?.fetchImpl ?? (() => assert.fail('nothing may be sent')), ...options }),
     };
 }
 
@@ -55,7 +55,7 @@ function models(spoil = () => null) {
     const seen = [];
     let written = 0;
     const judge = text => {
-        if (!text.startsWith('Read only this:')) return (text.includes('bus leaves') || text.includes('Ada lit the lamp at six.') ? testimonyCheckJudge() : scriptJudge())(text);
+        if (!text.startsWith('Read only this:')) return (text.includes('Copper turns green') || text.includes('Ada lit the lamp at six') ? testimonyCheckJudge() : scriptJudge())(text);
         return smart((show, question) => {
             if ([VOICE, OWN_VOICE, SHOWN_VOICE].some(start => question.startsWith(start))) return houseJudge(show, question);
             return show.statements ? testimonyJudge(show, question) : warmthJudge(show, question);
@@ -406,5 +406,60 @@ describe('The bounded set of kamige quality checks', () => {
         fs.rmSync(`${lock}.taking`);
         takeLock(lock)();
         assert.equal(fs.existsSync(lock) || fs.existsSync(`${lock}.taking`), false);
+    });
+
+    describe('after an earlier run', () => {
+        /** A first run that stopped after two requests, kept as it was. */
+        const first = set => {
+            const out = `${set.out}-first`;
+            fs.mkdirSync(out);
+            const lines = [{ kind: 'set' }, ...[1, 2].flatMap(n => [{ kind: 'ask', n }, { kind: 'answer', n }]), { kind: 'stop' }];
+            fs.writeFileSync(path.join(out, 'journal.jsonl'), `${lines.map(line => JSON.stringify(line)).join('\n')}\n`);
+            fs.writeFileSync(`${out}.count.json`, '{"count":2}\n');
+            return { out, requests: 2, sha256: sha(path.join(out, 'journal.jsonl')), about: 'It stopped at the control agreement.' };
+        };
+
+        it('is the run of today: a folder of its own, and the first two requests counted', () => {
+            assert.deepEqual([EARLIER.out, EARLIER.requests], ['/tmp/opencode/kit/live/quality-set', 2]);
+            assert.equal(parseSetArgs([]).out, '/tmp/opencode/kit/live/quality-set-2');
+        });
+
+        it('counts what that run sent towards the same limit, and says so', async t => {
+            const set = place(t);
+            const earlier = first(set);
+            const before = [path.join(earlier.out, 'journal.jsonl'), `${earlier.out}.count.json`].map(sha);
+            const { lines: dry } = await set.go(null, ['--dry-run'], { earlier });
+            assert.match(dry.join('\n'), /sent 2 already, so 225 are left/);
+            assert.match(dry.join('\n'), /maximum does not fit/);
+            await set.go(null, ['--prepare'], { earlier });
+            const model = models();
+            const short = await set.go(model, [], { earlier, limit: 50 });
+            assert.deepEqual([model.seen.length, set.count(), short.halted], [48, 48, 'charts-both']);
+            assert.match(short.lines.join('\n'), /50 of 50 requests used/);
+            const whole = await set.go(model, [], { earlier });
+            assert.deepEqual([whole.exitCode, model.seen.length, set.count()], [0, 193, 193]);
+            const results = set.read('results.md');
+            assert.match(results, /195 of 227 requests used: 2 by the first run and 193 here/);
+            assert.match(results, /## The first run\n\nIt stopped at the control agreement\./);
+            assert.ok(results.includes(earlier.out));
+            assert.deepEqual([path.join(earlier.out, 'journal.jsonl'), `${earlier.out}.count.json`].map(sha), before, 'the first run is history');
+        });
+
+        it('sends nothing when that run cannot be counted or its folder is asked for again', async t => {
+            const set = place(t);
+            const earlier = first(set);
+            await set.go(null, ['--prepare'], { earlier });
+            await assert.rejects(set.go(null, [], { earlier: null }), /another set/);
+            await assert.rejects(set.go(null, ['--out', earlier.out], { earlier }), /another set/);
+            const [journal, count] = [path.join(earlier.out, 'journal.jsonl'), `${earlier.out}.count.json`];
+            for (const [file, text] of [[count, '{"count":3}'], [count, 'two'], [count, null], [journal, '{"kind":"set"}\n'], [journal, null]]) {
+                const kept = fs.readFileSync(file);
+                if (text === null) fs.rmSync(file);
+                else fs.writeFileSync(file, text);
+                await assert.rejects(set.go(null, [], { earlier }), /Nothing was sent.*first run/);
+                fs.writeFileSync(file, kept);
+            }
+            assert.equal(set.count(), 0);
+        });
     });
 });

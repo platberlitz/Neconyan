@@ -25,6 +25,11 @@ export const JUDGE = 'claude-code/claude-sonnet-5-6';
 /** The most requests the whole set may ever send, over every case, stop and new start. */
 export const SET_LIMIT = 227;
 const LIVE = '/tmp/opencode/kit/live';
+/** The run before this one. It is only read, and what it sent counts towards the same limit. */
+export const EARLIER = Object.freeze({
+    out: path.join(LIVE, 'quality-set'), requests: 2, sha256: '72a25d800fa046d888973b7f79ad68f44ce1ae02ed9f9c2c3df3a72871739786',
+    about: 'It stopped in testimony, before any sample: the judge missed the control \'agreement\' (\'I lit the lamp at six.\' beside \'Ada lit the lamp at six.\'), answered no where yes was expected and gave no reason. The question did not say who was speaking. The game\'s own check and this control now both do.',
+});
 const EPIC = 'epic';
 
 /** In the order they run. `least` is what a case sends when every sample is written and each hearing has one false statement. */
@@ -96,6 +101,23 @@ function replaceFile(file, text) {
     syncFolder(path.dirname(file));
 }
 
+/** How much the run before this one sent. When that cannot be known for certain, nothing more is sent. */
+function readEarlier(earlier) {
+    if (!earlier) return 0;
+    const files = filesOf(earlier.out);
+    let journal;
+    let count;
+    try {
+        journal = fs.readFileSync(files.journal, 'utf8');
+        ({ count } = JSON.parse(fs.readFileSync(files.count, 'utf8')));
+    } catch {
+        throw new Error(`Nothing was sent. The journal or the count of the first run (${earlier.out}) is missing or cannot be read.`);
+    }
+    if (sha(journal) !== earlier.sha256 || count !== earlier.requests || journal.split('\n').filter(line => line && JSON.parse(line).kind === 'ask').length !== count) throw new Error(`Nothing was sent. The first run (${earlier.out}) is no longer as it was left, so what it spent cannot be known.`);
+    return count;
+}
+const earlierMark = earlier => (earlier ? { requests: earlier.requests, sha256: earlier.sha256 } : null);
+
 const filesOf = out => ({ journal: path.join(out, 'journal.jsonl'), count: `${out}.count.json`, lock: `${out}.lock` });
 
 /** One run at a time: two would each believe the other's requests were never sent. */
@@ -140,12 +162,12 @@ export function takeLock(file) {
 }
 
 /** Makes the folder, its journal and its count. Only this ever starts a count, so a lost one is never taken for zero. */
-export function prepareSet(out, inputs) {
+export function prepareSet(out, inputs, earlier = null) {
     const files = filesOf(out);
     for (const file of [out, files.count]) if (fs.existsSync(file)) throw new Error(`${file} exists already, so nothing was made. A set is prepared once.`);
     fs.mkdirSync(path.dirname(out), { recursive: true, mode: 0o700 });
     fs.mkdirSync(out, { mode: 0o700 });
-    const head = { kind: 'set', writer: WRITER, judge: JUDGE, limit: SET_LIMIT, cases: SET.map(entry => entry.id), inputs: inputs.map(({ id, sha256 }) => ({ id, sha256 })) };
+    const head = { kind: 'set', writer: WRITER, judge: JUDGE, limit: SET_LIMIT, ...(earlier ? { earlier: earlierMark(earlier) } : {}), cases: SET.map(entry => entry.id), inputs: inputs.map(({ id, sha256 }) => ({ id, sha256 })) };
     replaceFile(files.journal, `${JSON.stringify(head)}\n`);
     replaceFile(files.count, `${JSON.stringify({ count: 0 })}\n`);
 }
@@ -154,7 +176,7 @@ export function prepareSet(out, inputs) {
  * The journal of a set and its count, read and checked together. Every request is written to both before it leaves,
  * the journal first: a count that is one behind can only mean that the run ended between the two.
  */
-function openJournal(out, limit) {
+function openJournal(out, limit, earlier) {
     const files = filesOf(out);
     const stop = why => new Error(`Nothing was sent. ${why}`);
     const readCount = () => {
@@ -177,6 +199,8 @@ function openJournal(out, limit) {
     }
     const [head, ...rest] = lines;
     if (head?.kind !== 'set' || head.writer !== WRITER || head.judge !== JUDGE || head.limit !== SET_LIMIT) throw stop('The journal belongs to another set of models or another limit.');
+    if (JSON.stringify(head.earlier ?? null) !== JSON.stringify(earlierMark(earlier))) throw stop('The journal belongs to another set, which counted from somewhere else.');
+    const before = earlier?.requests ?? 0;
     const asks = [];
     const ends = [];
     const settle = line => {
@@ -222,7 +246,7 @@ function openJournal(out, limit) {
         /** Counts a request on disk before it is sent. Whatever goes wrong here, it is not sent. */
         spend(line) {
             if (readCount() !== asks.length) throw stop('The count file no longer agrees with the journal.');
-            if (asks.length >= limit) throw unsent('budget', `The whole set may send ${limit} requests and has sent ${asks.length}, so it stops here.`);
+            if (before + asks.length >= limit) throw unsent('budget', `The whole set may send ${limit} requests and has sent ${before + asks.length}, so it stops here.`);
             const n = asks.length + 1;
             append({ kind: 'ask', n, ...line });
             replaceFile(files.count, `${JSON.stringify({ count: n })}\n`);
@@ -328,9 +352,10 @@ function olderText(inputs) {
     return parts.join('\n\n');
 }
 
-function resultsText({ reports, journal, inputs, limit }) {
+function resultsText({ reports, journal, inputs, limit, earlier }) {
     const asks = journal.asks;
-    const parts = ['# Kamige quality set', `Written by ${WRITER}, judged by ${JUDGE}. ${asks.length} of ${limit} requests used, requests sent twice and requests without an answer included.`];
+    const parts = ['# Kamige quality set', `Written by ${WRITER}, judged by ${JUDGE}. ${asks.length + (earlier?.requests ?? 0)} of ${limit} requests used${earlier ? `: ${earlier.requests} by the first run and ${asks.length} here` : ''}, requests sent twice and requests without an answer included.`];
+    if (earlier) parts.push(`## The first run\n\n${earlier.about}\n\n${earlier.requests} requests, kept in ${earlier.out}. It is not part of any rate below.`);
     for (const entry of SET) {
         const report = reports[entry.id];
         if (!report) {
@@ -356,7 +381,7 @@ function resultsText({ reports, journal, inputs, limit }) {
     return `${parts.join('\n\n')}\n`;
 }
 
-export function dryRunLines(paths, limit = SET_LIMIT) {
+export function dryRunLines(paths, limit = SET_LIMIT, sent = 0) {
     const rows = SET.map(entry => ({ ...entry, most: budgetOf(caseOptions(entry, paths)) }));
     const sum = key => rows.reduce((total, row) => total + row[key], 0);
     const cells = (title, ...numbers) => `${title.padEnd(40)}${numbers.map(number => String(number).padStart(9)).join('')}`;
@@ -365,12 +390,13 @@ export function dryRunLines(paths, limit = SET_LIMIT) {
         cells('Case', 'minimum', 'typical', 'maximum'),
         ...rows.map(row => cells(row.title, row.least, row.typical, row.most)),
         cells('Total', sum('least'), sum('typical'), sum('most')),
+        ...(sent ? [`The first run sent ${sent} already, so ${limit - sent} are left.${sum('most') > limit - sent ? ' The maximum does not fit any more: a set that needs more stops at the limit, unfinished.' : ''}`] : []),
         `The whole set stops at ${limit}, over every case and every new start. The minimum is for samples that all hold up: one that cannot be used is not judged and sends less.`,
     ];
 }
 
 export function parseSetArgs(argv) {
-    const options = { out: path.join(LIVE, 'quality-set'), dryRun: false, prepare: false, resend: null, miss: null, leave: '' };
+    const options = { out: path.join(LIVE, 'quality-set-2'), dryRun: false, prepare: false, resend: null, miss: null, leave: '' };
     for (let at = 0; at < argv.length; at += 1) {
         const name = argv[at];
         if (name === '--dry-run') options.dryRun = true;
@@ -403,17 +429,18 @@ function decide(options, journal) {
 }
 
 /** Runs the set or goes on with it. Tests pass their own transport, inputs and a lower limit; the limit never goes up. */
-export async function runSet(argv = process.argv.slice(2), { env = process.env, fetchImpl = fetch, log = console.log, inputs = INPUTS, limit: asked = SET_LIMIT } = {}) {
+export async function runSet(argv = process.argv.slice(2), { env = process.env, fetchImpl = fetch, log = console.log, inputs = INPUTS, earlier = EARLIER, limit: asked = SET_LIMIT } = {}) {
     const options = parseSetArgs(argv);
     if (!Number.isInteger(asked) || asked < 0 || asked > SET_LIMIT) throw new Error(`The limit is ${SET_LIMIT} and can only be lowered.`);
     const paths = readInputs(inputs);
+    const sentBefore = readEarlier(earlier);
     if (options.dryRun) {
-        const lines = dryRunLines(paths, asked);
+        const lines = dryRunLines(paths, asked, sentBefore);
         lines.forEach(line => log(line));
         return { exitCode: 0, lines, reports: {} };
     }
     if (options.prepare) {
-        prepareSet(options.out, inputs);
+        prepareSet(options.out, inputs, earlier);
         log(`${options.out} is ready and its count stands at 0. Nothing was sent.`);
         return { exitCode: 0, lines: [], reports: {} };
     }
@@ -422,7 +449,7 @@ export async function runSet(argv = process.argv.slice(2), { env = process.env, 
     if (!fs.existsSync(options.out)) throw new Error(`Nothing was sent. ${options.out} does not exist. A new set is made with --prepare; if this one ran before, its folder is lost and has to be found first.`);
     const release = takeLock(filesOf(options.out).lock);
     try {
-        const journal = openJournal(options.out, asked);
+        const journal = openJournal(options.out, asked, earlier);
         decide(options, journal);
         const reports = {};
         const lines = [];
@@ -472,8 +499,8 @@ export async function runSet(argv = process.argv.slice(2), { env = process.env, 
             if (!waiting && ['control', 'judge'].includes(report.stop)) say(`--leave ${entry.id} keeps it as not measured in full and goes on with the next case.`);
             break;
         }
-        save('results.md', resultsText({ reports, journal, inputs, limit: asked }));
-        say(`${journal.count} of ${asked} requests used. Results: ${path.join(options.out, 'results.md')}`);
+        save('results.md', resultsText({ reports, journal, inputs, limit: asked, earlier }));
+        say(`${sentBefore + journal.count} of ${asked} requests used${sentBefore ? `, ${sentBefore} of them by the first run` : ''}. Results: ${path.join(options.out, 'results.md')}`);
         const complete = !halted && SET.every(entry => reports[entry.id]?.complete);
         return { exitCode: complete ? 0 : 1, lines, reports, halted, count: journal.count };
     } finally {
