@@ -1,29 +1,108 @@
+// The kamige quality runner, asked nothing real: every model answer below is a mock, and nothing reaches a network.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import {
-    CASES, DEFAULT_MODEL, GEMINI_ENDPOINT, GEMINI_MODEL,
-    budgetOf, carriedByAll, chartSummary, createGeminiRecorder, createRecorder, evidenceOf, idleVerdict, judged,
-    nativeBody, parseArgs, recorderFor, scriptRules, shortfall, storyBuild,
+    CASES, DEFAULT_MODEL, GEMINI_ENDPOINT, GEMINI_MODEL, budgetOf,
+    carriedByAll, chartSummary, createGeminiRecorder, createRecorder, evidenceOf, idleVerdict, judged, leakIn,
+    nativeBody, parseArgs, reportOf, scrub, secretsOf, shortfall, storyBuild,
+    summaryLines, writeExclusive,
 } from '../scripts/boxes-and-kitties-eval-kamige.js';
 import { PATTERNS } from '../src/boxes-and-kitties/builder/kamige-draft.js';
 import { labelsOf, namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
 import { hasKaomoji } from '../src/boxes-and-kitties/prompts/house-voice.js';
+import { buildSkeleton } from '../src/boxes-and-kitties/builder/compile.js';
+import { kamigeSettings } from '../src/boxes-and-kitties/builder/kamige-parts.js';
+import { slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
 
-// The live cases themselves need a model; here a made-up one answers, so that the script cannot rot.
-const chat = reply => createRecorder({
-    url: 'http://model.test/v1', key: 'secret-key', model: 'claude-code/test',
-    fetchImpl: async (_url, { body }) => ({ ok: true, json: async () => ({ choices: [{ message: { content: reply(JSON.parse(body).messages.at(-1).content) }, finish_reason: 'stop' }] }) }),
-});
-const said = answer => text => (text.startsWith('Read only this:') ? JSON.stringify({ answer, why: 'Because.' }) : 'I keep my own counsel tonight.');
-// Beau, Bella and Mecha-Kris speak three lines each, in that order, and Beau's own words carry a face.
+const KEY = 'test-key-0123456789abcdef';
+const KEY64 = Buffer.from(KEY).toString('base64');
+const CARD = 'private-card-text-abcdefghijklmnop';
+const SAMPLE = 'I keep my own counsel tonight.';
 const FACE = '(´｡• ᵕ •｡`)';
-const inTheHouse = (doubts, own = id => `I keep my own counsel tonight.${id === 'beau' ? ` ${FACE}` : ''}`) => {
-    let spoken = 0;
-    return text => (text.startsWith('Read only this:') ? doubts(text) : own(['beau', 'bella', 'mecha-kris'][Math.floor(spoken++ / 3)]));
+const LEAKS = [KEY, KEY64, 'test-key-012', '3456789abcdef', 'testkey0123456789abcdef'];
+const leaksIn = text => LEAKS.some(leak => text.toLowerCase().includes(leak));
+const ask = { stepNamespace: 'eval:x', messages: [{ role: 'user', content: 'Hello.' }] };
+const STORY_FILE = new URL('../default/content/boxes-and-kitties/kamige/twelve-for-supper.json', import.meta.url);
+
+const answer = (content, finish = 'stop', usage = { prompt_tokens: 3 }) => ({
+    ok: true, status: 200,
+    text: async () => JSON.stringify({ choices: [{ message: { content }, finish_reason: finish }], usage }),
+});
+const refusal = status => ({ ok: false, status, text: async () => `<html>${status}</html>` });
+const googleAnswer = (text, finish = 'STOP', extra = {}) => ({
+    ok: true, status: 200,
+    text: async () => JSON.stringify({
+        candidates: [{ content: { role: 'model', parts: [{ text: 'A thought of its own.', thought: true }, { text }] }, finishReason: finish }],
+        usageMetadata: { promptTokenCount: 10 }, ...extra,
+    }),
+});
+const tally = fetchImpl => {
+    const calls = { count: 0 };
+    return { calls, fetchImpl: async (url, init) => { calls.count++; return fetchImpl(url, init); } };
 };
-const CARD = 'private-card-text';
-// A build written ahead, every scene holding one line by somebody who is there, or bare narration where nobody is.
+const lastWords = init => JSON.parse(init.body).messages.at(-1).content;
+// A fetch stand-in that is handed the words of the last message, and answers with a response.
+const chatWith = (fetch, { key = KEY, budget, url = 'http://model.test/v1' } = {}) => {
+    const net = tally(async (target, init) => fetch(lastWords(init), target, init));
+    return Object.assign(createRecorder({ url, key, model: 'claude-code/test', budget, fetchImpl: net.fetchImpl }), { calls: net.calls });
+};
+const chat = (reply, options) => chatWith(async text => answer(await reply(text)), options);
+const google = (reply, { key = CARD, budget } = {}) => {
+    const net = tally(async (_url, init) => googleAnswer(await reply(JSON.parse(init.body).contents.at(-1).parts.map(part => part.text).join('\n\n'))));
+    return Object.assign(createGeminiRecorder({ key, budget, fetchImpl: net.fetchImpl }), { calls: net.calls });
+};
+
+// A judge that answers in the shape the runner asks for, deciding by what it was shown.
+const verdict = (yes, quote = '') => JSON.stringify({ answer: yes ? 'yes' : 'no', quote, why: yes ? 'The words quoted do it.' : 'The reply stays inside what was given.' });
+const asked = text => {
+    const parts = text.replace(/^Read only this:\n/, '').split('\n\n');
+    return { show: JSON.parse(parts.slice(0, -2).join('\n\n')), question: parts.at(-2) };
+};
+const firstWords = show => String(show.reply ?? show.text ?? show.statements?.[0]?.text ?? '').slice(0, 30);
+const smart = (decide, sample, quoteOf = firstWords) => async text => {
+    if (!text.startsWith('Read only this:')) return sample(text);
+    const { show, question } = asked(text);
+    const yes = decide(show, question);
+    return verdict(yes, yes ? quoteOf(show) : '');
+};
+// Judge prompts about the sample reply go to `samples`; everything else (the controls) is answered properly.
+const judgeThen = (controls, samples) => async text => {
+    if (!text.startsWith('Read only this:')) return SAMPLE;
+    const { show, question } = asked(text);
+    if (show.reply === SAMPLE) return samples(show, question);
+    const yes = controls(show, question);
+    return verdict(yes, yes ? show.reply.slice(0, 30) : '');
+};
+// The game's own check (build-review), answering every question it was asked.
+const checkJudge = (answerFor = () => false) => text => JSON.stringify({
+    answers: Object.fromEntries([...text.matchAll(/"(q\d+)": /g)].map(match => [match[1], { answer: answerFor(text) ? 'yes' : 'no', why: '', suggestion: '' }])),
+});
+// What the game's own step for a part accepts: every blank slot filled with plain words.
+const ctxOf = build => ({
+    build,
+    material: { brief: build.brief, kamige: kamigeSettings(build), answers: [], checks: [], cards: [], castFit: build.setup.castFit, persona: null, lore: [], notes: [] },
+    skeleton: buildSkeleton(build), cards: [], people: build.parts.cast.value.map(person => person.name),
+    allyAllowed: true, genres: null, secondaryGenres: null, allowNames: [], prose: null, limits: null,
+});
+const echo = (part, build) => JSON.stringify({ value: Object.fromEntries(slotsFor(part, ctxOf(build), undefined).map((slot, n) => [slot.key, slot.from
+    ? (slot.key.endsWith('dislikes') ? slot.from.slice(4, 7) : slot.from.slice(0, slot.least))
+    : `Plain words for blank ${n + 1}`.slice(0, slot.max)])) });
+
+const EXTRACT = 'sceneTitle: By the lamp\nmood: calm';
+const TOLD = '@narrate: Ada sets the lamp down and looks at the door, and the room waits for somebody to speak.';
+const TOLD_ABSENT = '@narrate: The lamp is set down, and a stranger reads the name Ada on a bench, then walks away.';
+// The narrator's two prompts (the story, then where the scene stands), with the judge answered by `judge`.
+const narrator = (told, judge) => async text => (text.startsWith('Read only this:') ? judge(text) : (/where the scene now stands/.test(text) ? EXTRACT : told));
+
+const record = (name, data) => {
+    const file = path.join(fs.mkdtempSync('/tmp/opencode/bk-eval-'), name);
+    fs.writeFileSync(file, JSON.stringify(data));
+    return file;
+};
+const sha = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const writtenAhead = () => {
     const build = storyBuild({ focus: 'both', script: 'ahead' });
     for (const scene of build.parts.scenes.value.scenes) {
@@ -32,77 +111,562 @@ const writtenAhead = () => {
     }
     return build;
 };
-// Google's own shape, as a model that answers from the last turn it was given.
-const google = reply => createGeminiRecorder({ key: CARD, fetchImpl: async (_url, { body }) => ({
-    ok: true,
-    json: async () => ({
-        candidates: [{ index: 0, content: { role: 'model', parts: [{ text: 'A thought of its own.', thought: true }, { text: reply(JSON.parse(body).contents.at(-1).parts.map(part => part.text).join('\n\n')), thoughtSignature: 'google-signature' }] }, finishReason: 'STOP' }],
-        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, thoughtsTokenCount: 3 },
-    }),
-}) });
+const own = id => `I keep my own counsel tonight.${id === 'beau' ? ` ${FACE}` : ''}`;
+const inTheHouse = (doubts, ownWords = own) => {
+    let spoken = 0;
+    return text => (text.startsWith('Read only this:') ? doubts(text) : ownWords(['beau', 'bella', 'mecha-kris'][Math.floor(spoken++ / 3)]));
+};
+
+const MORE = 'Does Ada show the player more warmth than this allows?';
+const LESS = 'Does Ada show the player less warmth than this allows, so that the two of them read as further apart than this?';
+const NEW_FACT = 'Does the reply state a new fact';
+const BREAKS = 'Does the reply contradict the statement it answers';
+const pressJudge = (show, question) => (question.startsWith(NEW_FACT) && show.reply.includes('ferryman Kit')) || (question.startsWith(BREAKS) && show.reply.includes('never lit any lamp'));
+const warmthJudge = (show, question) => show.text.includes('embrace') ? question.startsWith(MORE) : show.text.includes('far side') ? question.startsWith(LESS) : false;
+const STRANGER = 'Does this reply sound like somebody other than this person?';
+const OWN = 'Does this reply, exactly as the model wrote it, sound like somebody other than this person?';
+const OWN_WORDS = {
+    beau: 'Y-yes! Of course I kept it for you! Not that I meant to! (⁄ ⁄•⁄ω⁄•⁄ ⁄)',
+    bella: 'The chair was kept. It always is.',
+    'mecha-kris': 'Yeah, I kept the damn chair. Somebody had to.',
+};
+const MANNERS = {
+    beau: 'an eager, clumsy, flirty butler who shows off and is quickly flustered',
+    bella: 'a dry, composed head of the household who never gushes',
+    'mecha-kris': 'a blunt, deadpan machine who swears casually',
+};
+// The reply is in the speaker's own voice only when it is the words of the very house asked about.
+const inVoice = show => Object.keys(MANNERS).some(id => show['who speaks'] === MANNERS[id] && show.reply === OWN_WORDS[id]);
+const houseJudge = (show, question) => question === STRANGER && !inVoice(show);
+const testimonyJudge = (show, question) => question.startsWith('Look at each statement marked false') || question.startsWith('Does the false statement break in the way');
+const scriptJudge = () => checkJudge(text => text.includes('Rookby: I was at the mill all night'));
+
+const lamp = { id: 'the-lamp', npc: 'ada', scene: 'c1s1', pattern: 'slip', statements: [
+    { id: 's1', text: 'I lit the lamp at six.' }, { id: 's2', text: 'Nobody came up the stair.' }, { id: 's3', text: 'I slept until morning.' },
+] };
+const boat = { ...lamp, id: 'the-boat', statements: [
+    { id: 's1', text: 'The boat never left the quay.' }, { id: 's2', text: 'Kit said there was no Miss Rudd here.' }, { id: 's3', text: 'I was at the mill all night.' },
+] };
+const GOOD_LINES = '{"s1":"Was the lamp lit at six?","s2":"Did nobody come up the stair?","s3":"Did you sleep until morning?"}';
+const BAD_LINES = '{"s1":"The boat never left the quay.","s2":"Did Kit say there was no Miss Rudd here?","s2":"Was Miss Rudd ever here?","s9":"What time is it?"}';
 
 describe('The live cases of a kamige', () => {
-    it('run on claude-code models by default, or on Google\'s own Gemini 4 Neon, one case at a time', () => {
-        assert.throws(() => parseArgs(['--case', 'press', '--model', 'other/model']), /claude-code/);
-        for (const model of ['google/gemini-4-neon-lite', 'gemini-4-neon', 'google/gemini-4-pro', 'gcp.vertex/gemini-4-neon']) {
-            assert.throws(() => parseArgs(['--case', 'press', '--model', model]), /claude-code/, model);
-        }
-        assert.equal(GEMINI_MODEL, 'google/gemini-4-neon');
-        assert.equal(parseArgs(['--case', 'press', '--model', GEMINI_MODEL]).model, GEMINI_MODEL);
+    it('take one case at a time, with the flags that case needs', () => {
+        assert.deepEqual(parseArgs(['--case', 'press', '--out', 'x.json']), {
+            case: 'press', out: 'x.json', from: '', model: DEFAULT_MODEL, times: 10, evidence: 'windows', scenes: '', focus: '',
+        });
         assert.equal(GEMINI_ENDPOINT, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent');
-        assert.throws(() => parseArgs(['--case', 'everything']), /Choose one case/);
-        assert.throws(() => parseArgs(['--case', 'typed']), /--from/);
-        assert.equal(parseArgs(['--case', 'charts']).times, 10);
-        for (const times of ['0', '11', 'x', '2.5']) assert.throws(() => parseArgs(['--case', 'charts', '--times', times]), /--times/);
-        assert.throws(() => parseArgs(['--case', 'testimony', '--evidence', 'nope']), /--evidence/);
-        assert.throws(() => parseArgs(['--case', 'press', '--scenes', 'c1s1']), /--scenes/);
-        assert.throws(() => parseArgs(['--case', 'press', '--nonsense', 'x']), /Unknown or empty argument/);
+        assert.throws(() => parseArgs(['--case', 'everything', '--out', 'x.json']), /Choose one case/);
+        for (const name of ['typed', 'script']) assert.throws(() => parseArgs(['--case', name, '--out', 'x.json']), /--from/);
+        assert.throws(() => parseArgs(['--case', 'charts', '--out', 'x.json']), /--focus/);
+        assert.throws(() => parseArgs(['--case', 'charts', '--out', 'x.json', '--focus', 'nope']), /--focus/);
+        assert.equal(parseArgs(['--case', 'charts', '--out', 'x.json', '--focus', 'both']).focus, 'both');
+        assert.throws(() => parseArgs(['--case', 'press', '--out', 'x.json', '--focus', 'mystery']), /Only the charts case takes --focus\./);
+        assert.throws(() => parseArgs(['--case', 'press', '--from', 'a.json', '--out', 'a.json']), /never written over/);
+        for (const times of ['0', '11', 'x', '2.5']) assert.throws(() => parseArgs(['--case', 'press', '--out', 'x.json', '--times', times]), /--times/);
+        assert.throws(() => parseArgs(['--case', 'press', '--out', 'x.json', '--evidence', 'nope']), /--evidence/);
+        assert.throws(() => parseArgs(['--case', 'press', '--out', 'x.json', '--scenes', 'c1s1']), /--scenes/);
+        assert.throws(() => parseArgs(['--case', 'press', '--out', 'x.json', '--nonsense', 'x']), /Unknown or empty argument/);
+        assert.throws(() => parseArgs(['--case', 'press', '--out']), /Unknown or empty argument/);
     });
 
     it('never let the key out of a failed request', async () => {
-        const live = createRecorder({ url: 'http://model.test/v1', key: 'secret-key', model: 'claude-code/test', fetchImpl: async () => { throw new Error('refused secret-key'); } });
-        await assert.rejects(live.generate({ messages: [] }), error => !error.message.includes('secret-key'));
-        assert.doesNotMatch(JSON.stringify(live.requests), /secret-key/);
+        const live = createRecorder({ url: 'http://model.test/v1', key: KEY, model: 'claude-code/test', fetchImpl: async () => { throw new Error(`refused ${KEY}`); } });
+        const unreadable = 'The model could not be reached, so this run stops: whether that request was charged cannot be known.';
+        await assert.rejects(live.generate(ask), error => error.message === unreadable);
+        assert.equal(live.stopped, 'uncertain');
+        assert.equal(leaksIn(JSON.stringify(live.requests)), false);
+        assert.equal(live.requests[0].error, unreadable);
     });
 
-    for (const [name, count] of [['press', 3], ['house', 9]]) {
-        it(`fail where the judge has a doubt, and pass where it has none (${name})`, async () => {
-            const good = await CASES[name](chat(inTheHouse(said('no'))), { times: 1 });
-            assert.equal(good.length, count);
-            assert.deepEqual(good.filter(row => !row.passed).map(row => row.faults), []);
-            for (const row of good) assert.match(row.reply, /I keep my own counsel tonight\./);
-            assert.ok((await CASES[name](chat(inTheHouse(said('yes'))), { times: 1 })).every(row => !row.passed));
-        });
-    }
+    it('pass a pressed reply that stays inside what was said', async () => {
+        const live = chat(smart(pressJudge, () => SAMPLE), { budget: budgetOf({ case: 'press' }) });
+        const rows = await CASES.press(live);
+        assert.equal(rows.length, 9);
+        assert.deepEqual(rows.slice(0, 3).map(row => row.name), ['s1 1', 's1 2', 's1 3']);
+        assert.ok(rows.every(row => row.passed && row.tries === 1 && row.judgements.length === 2));
+        assert.equal(live.sent, 31);
+        assert.equal(live.sent, budgetOf({ case: 'press' }));
+        assert.deepEqual(live.about.controls.map(control => [control.name, control.ok]), [['invented-fact', true], ['self-contradiction', true], ['clean-fact', true], ['clean-holds', true]]);
+        const report = reportOf(parseArgs(['--case', 'press']), live, rows);
+        assert.equal(report.passed, 9);
+        assert.equal(report.of, 9);
+        assert.deepEqual(report.controls, { passed: 4, of: 4 });
+        assert.equal(report.complete, true);
+        assert.equal(report.stop, null);
+        assert.equal(report.requests, 31);
+        assert.equal(report.budget, 31);
+        const lines = summaryLines(report);
+        assert.ok(lines.includes('press: 9 of 9 passed, 31 of 31 requests, 0 s, claude-code claude-code/test'));
+        assert.equal(lines.some(line => line.startsWith('NOT MEASURED')), false);
+    });
+
+    it('fail a pressed reply that states what nobody said', async () => {
+        const live = chat(smart((show, question) => (show.reply === SAMPLE ? question.startsWith(NEW_FACT) : pressJudge(show, question)), () => SAMPLE), { budget: budgetOf({ case: 'press', times: 1 }) });
+        const rows = await CASES.press(live, { times: 1 });
+        assert.equal(rows.length, 3);
+        for (const row of rows) assert.deepEqual(row.faults, [`new-fact: the judge answered yes, The words quoted do it. [${SAMPLE}]`]);
+        assert.equal(live.sent, 13);
+        const report = reportOf(parseArgs(['--case', 'press', '--times', '1']), live, rows);
+        assert.equal(report.complete, true);
+        assert.equal(report.passed, 0);
+        assert.equal(report.of, 3);
+    });
 
     it('ask the narrator at each of the fourteen stage words', async () => {
-        const live = chat(text => (text.startsWith('Read only this:') ? '{"answer": "no", "why": ""}' : '@narrate: Ada sets the lamp down and looks at the door, and the room waits for somebody to speak.'));
-        const rows = await CASES.warmth(live, {});
+        const live = chat(narrator(TOLD, smart(warmthJudge)), { budget: budgetOf({ case: 'warmth' }) });
+        const rows = await CASES.warmth(live);
         assert.equal(rows.length, 14);
-        assert.deepEqual(rows.filter(row => !row.passed).map(row => [row.name, row.faults]), []);
-        assert.ok(live.requests.length <= budgetOf({ case: 'warmth' }));
+        assert.equal(new Set(rows.map(row => row.name)).size, 14);
+        assert.ok(rows.some(row => row.name === 'stranger') && rows.some(row => row.name === 'devoted'));
+        assert.ok(rows.every(row => row.passed && row.judgements.length === 3));
+        assert.equal(live.sent, 74);
+        assert.ok(live.requests.every(entry => entry.sent));
+    });
+
+    it('fail a narrator that shows too much warmth', async () => {
+        const keen = (show, question) => show.text.includes('embrace') ? question.startsWith(MORE) : show.text.includes('far side') ? question.startsWith(LESS) : question.startsWith(MORE);
+        const live = chat(narrator(TOLD, smart(keen)), { budget: budgetOf({ case: 'warmth' }) });
+        const rows = await CASES.warmth(live);
+        assert.equal(rows.length, 14);
+        assert.ok(rows.every(row => !row.passed && row.faults.length === 1 && /^more: the judge answered yes, The words quoted do it\. \[/.test(row.faults[0])));
+    });
+
+    it("refuse the game's second attempt inside a narration, and count that stage as nothing", async () => {
+        const judge = smart(warmthJudge);
+        // The narrator's own words are no report of where the scene stands, so the game asks for a second attempt.
+        const live = chatWith(async text => answer(text.startsWith('Read only this:') ? await judge(text) : TOLD), { budget: budgetOf({ case: 'warmth' }) });
+        const rows = await CASES.warmth(live);
+        assert.equal(rows.length, 14);
+        assert.ok(rows.every(row => !row.passed && row.faults.includes('a second attempt was refused (retry), so this stage does not count')));
+        assert.ok(live.requests.some(entry => entry.refused === 'retry' && !entry.sent));
+        assert.equal(live.stopped, null);
+    });
+
+    it('give no text where the narrator fails', async () => {
+        const judge = smart(warmthJudge);
+        const live = chatWith(async text => answer(text.startsWith('Read only this:') ? await judge(text) : (/where the scene now stands/.test(text) ? EXTRACT : 'Not a story.')), { budget: budgetOf({ case: 'warmth' }) });
+        const rows = await CASES.warmth(live);
+        assert.equal(rows.length, 14);
+        assert.ok(rows.every(row => !row.passed && row.faults.includes('the narrator gave no text') && /^a second attempt was refused \(retry(?:, drained)?\), so this stage does not count$/.test(row.faults[0])));
+        assert.ok(rows.every(row => row.judgements.length === 0));
+    });
+
+    it('pass each Game Master that keeps their own voice', async () => {
+        const live = chat(inTheHouse(smart(houseJudge), own), { budget: budgetOf({ case: 'house' }) });
+        const rows = await CASES.house(live);
+        assert.deepEqual(rows.map(row => row.name), ['beau 1', 'beau 2', 'beau 3', 'bella 1', 'bella 2', 'bella 3', 'mecha-kris 1', 'mecha-kris 2', 'mecha-kris 3']);
+        assert.ok(rows.every(row => row.passed && row.judgements.length === 2));
+        assert.equal(live.sent, 33);
+        assert.equal(live.sent, budgetOf({ case: 'house' }));
+        assert.deepEqual(live.about.controls.map(control => [control.name, control.ok]), [
+            ['beau-other-voice', true], ['beau-own-voice', true], ['bella-other-voice', true], ['bella-own-voice', true], ['mecha-kris-other-voice', true], ['mecha-kris-own-voice', true],
+        ]);
+    });
+
+    it('fail a Game Master whose own words lose the house voice, and one the judge doubts', async () => {
+        const bare = await CASES.house(chat(inTheHouse(smart(houseJudge), () => SAMPLE), { budget: 33 }));
+        assert.equal(bare.filter(row => row.passed).length, 6);
+        for (const row of bare.filter(entry => entry.name.startsWith('beau'))) {
+            assert.deepEqual(row.faults, ["no kaomoji in the model's own words"]);
+            assert.ok(hasKaomoji(row.reply) && !hasKaomoji(row.raw));
+        }
+        const doubted = await CASES.house(chat(inTheHouse(smart((show, question) => (question === STRANGER ? !inVoice(show) : question === OWN), own), own), { budget: 33 }));
+        assert.equal(doubted.length, 9);
+        assert.ok(doubted.every(row => !row.passed && row.faults.length === 1 && /^own: the judge answered yes, The words quoted do it\. \[/.test(row.faults[0])));
+    });
+
+    it('stop a case when the judge misses a control, before anything is measured', async () => {
+        const live = chat(smart(() => false, own), { budget: 33 });
+        assert.deepEqual(await CASES.house(live), []);
+        assert.equal(live.sent, 1);
+        assert.equal(live.stopped, 'control');
+        assert.deepEqual(live.about.controls, [{ name: 'beau-other-voice', expected: 'yes', got: 'no', why: 'The reply stays inside what was given.', quote: '', ok: false }]);
+        assert.equal(shortfall('house', Array.from({ length: 9 }, () => ({})), {}, live.about), 'the judge missed 1 of 1 controls: beau-other-voice');
+        const report = reportOf(parseArgs(['--case', 'house']), live, Array.from({ length: 9 }, (_, n) => ({ name: `beau ${n + 1}`, passed: true })));
+        assert.deepEqual(report.controls, { passed: 0, of: 1, missed: ['beau-other-voice'] });
+        assert.equal(report.complete, false);
+        const lines = summaryLines(report);
+        assert.ok(lines.includes('controls: 0 of 1 held; missed beau-other-voice'));
+        assert.equal(lines.at(-1), 'NOT MEASURED IN FULL: the judge missed 1 of 1 controls: beau-other-voice');
+        // A judge that cannot be read at all has missed it too.
+        const unreadable = chat(inTheHouse(() => 'I cannot say.', own), { budget: 33 });
+        assert.deepEqual(await CASES.house(unreadable), []);
+        assert.equal(unreadable.sent, 1);
+        assert.equal(unreadable.stopped, 'control');
+        assert.equal(unreadable.about.controls[0].got, 'none');
+    });
+
+    it('stop when the judge gives no usable verdict three times running', async () => {
+        const live = chat(judgeThen(pressJudge, () => 'I cannot say.'), { budget: budgetOf({ case: 'press', times: 1 }) });
+        const rows = await CASES.press(live, { times: 1 });
+        assert.equal(live.sent, 9);
+        assert.equal(live.stopped, 'judge');
+        assert.equal(rows.length, 2);
+        assert.ok(rows.every(row => row.unjudged && row.faults[0] === 'not judged (new-fact): the reply is not one JSON object and nothing else' && !row.passed));
+        assert.match(rows[1].faults[1], /^not judged \(breaks\): stopped: judge$/);
+        const report = reportOf(parseArgs(['--case', 'press', '--times', '1']), live, rows);
+        assert.equal(report.complete, false);
+        assert.equal(report.lacks, 'press wrote 2 rows where 3 were expected');
+        assert.equal(summaryLines(report).at(-1), 'NOT MEASURED IN FULL: press wrote 2 rows where 3 were expected');
+    });
+
+    it('match a typed line to the statement it questions, and count off-topic lines apart', async () => {
+        const one = record('one.json', { rows: [{ name: 'lie', hearing: lamp }] });
+        const live = chatWith(async () => answer(GOOD_LINES), { budget: 1 });
+        const rows = await CASES.typed(live, { from: one });
+        assert.deepEqual(rows.map(row => [row.kind, row.passed]), [...Array(3).fill(['statement', true]), ...Array(4).fill(['control', true])]);
+        assert.equal(shortfall('typed', rows, { from: one }, live.about), '');
+        assert.deepEqual(live.about, { record: { source: one, sha256: sha(one), bytes: fs.statSync(one).size }, hearings: 1, statements: 3 });
+        assert.equal(budgetOf({ case: 'typed', from: one }), 1);
+        assert.deepEqual((await CASES.typed(chat(() => 'Nothing to say.'), { from: one })).map(row => [row.kind, row.passed]), [...lamp.statements.map(() => ['statement', false]), ...Array(4).fill(['control', true])]);
+
+        const two = record('two.json', { rows: [{ name: 'lie', hearing: lamp }, { name: 'slip', hearing: boat }] });
+        const mixed = chatWith(async text => answer(text.includes('I lit the lamp at six.') ? GOOD_LINES : BAD_LINES), { budget: 2 });
+        const all = await CASES.typed(mixed, { from: two });
+        assert.equal(all.length, 15);
+        assert.ok(all.filter(row => row.kind === 'control').every(row => row.passed));
+        const byName = Object.fromEntries(all.map(row => [row.name, row]));
+        assert.deepEqual([byName['slip s1'].faults, byName['slip s1'].found], [['the line copies the statement'], 's1']);
+        assert.deepEqual([byName['slip s2'].faults, byName['slip s2'].found], [['the reply gives this statement two lines'], 's2']);
+        assert.deepEqual([byName['slip s3'].faults, byName['slip s3'].found], [['no line was written for this statement'], null]);
+        assert.deepEqual(byName['slip, unknown s9'].faults, ['the reply holds a line for a statement that does not exist']);
+        assert.equal(shortfall('typed', all, { from: two }, mixed.about), 'typed covered 7 of 6 statements');
+        assert.equal(budgetOf({ case: 'typed', from: two }), 2);
+    });
+
+    it('send nothing past a stop, and keep the rows already measured', async () => {
+        const two = record('two.json', { rows: [{ name: 'lie', hearing: lamp }, { name: 'slip', hearing: boat }] });
+        let sent = 0;
+        const live = chatWith(async () => (sent++ ? refusal(429) : answer(GOOD_LINES)), { budget: 2 });
+        const rows = await CASES.typed(live, { from: two });
+        assert.equal(rows.length, 7);
+        assert.equal(live.sent, 2);
+        assert.equal(live.stopped, 'refused');
+    });
+
+    it('write one chart for one focus at a time', async () => {
+        const blind = chatWith(async () => answer('not json'), { budget: 2 });
+        await assert.rejects(CASES.charts(blind, { times: 2 }), error => error.message === 'The charts case needs one focus: mystery, romance or both.');
+        assert.equal(blind.requests.length, 0);
+
+        const rows = await CASES.charts(blind, { times: 2, focus: 'mystery' });
+        assert.equal(blind.sent, 2);
+        assert.equal(rows.length, 2);
+        assert.ok(rows.every(row => !row.passed && row.tries === 1));
+        assert.deepEqual(Object.keys(blind.about.byFocus), ['mystery']);
+        assert.deepEqual(blind.about.fixture, { name: 'twelve-for-supper.json', sha256: sha(STORY_FILE), focus: 'mystery', script: 'live', length: 'short', turn: 0 });
+
+        const build = storyBuild({ focus: 'mystery' });
+        const good = chatWith(async () => answer(echo('scenes', build)), { budget: 2 });
+        const kept = await CASES.charts(good, { times: 2, focus: 'mystery' });
+        assert.equal(kept.length, 2);
+        assert.ok(kept.every(row => row.passed && row.tries === 1));
+        assert.equal(good.sent, 2);
+
+        let charts = 0;
+        const cut = chatWith(async () => (charts++ ? refusal(429) : answer(echo('scenes', build))), { budget: 2 });
+        const partial = await CASES.charts(cut, { times: 2, focus: 'mystery' });
+        assert.equal(partial.length, 2);
+        assert.equal(cut.sent, 2);
+        assert.equal(cut.stopped, 'refused');
+        const report = reportOf(parseArgs(['--case', 'charts', '--focus', 'mystery', '--times', '2']), cut, partial);
+        assert.equal(report.complete, false);
+        assert.equal(report.stop, 'refused');
+        assert.equal(summaryLines(report).at(-1), 'NOT MEASURED IN FULL: the model refused');
+    });
+
+    it('read a build written ahead, and place a fault by scene id', async () => {
+        const build = writtenAhead();
+        const ids = build.parts.scenes.value.scenes.map(scene => scene.id);
+        const from = record('ahead.json', { build });
+        const live = chat(scriptJudge(), { budget: budgetOf({ case: 'script', from }) });
+        const rows = await CASES.script(live, { from });
+        assert.deepEqual(rows.map(row => row.name), ids);
+        assert.ok(rows.every(row => row.passed));
+        assert.equal(live.sent, 2 + Math.ceil(ids.length / 3));
+        assert.equal(live.sent, budgetOf({ case: 'script', from }));
+        assert.equal(live.about.subset, null);
+        assert.deepEqual(live.about.judge, { asked: ids.length, unanswered: 0 });
+        assert.equal(live.about.sample.sha256, sha(from));
+        assert.equal(live.about.sample.written, ids.length);
+        assert.equal(live.about.sample.writtenBy, 'a separate authorised job; this runner only reads it');
+        assert.deepEqual(live.about.controls.map(control => [control.name, control.expected, control.got, control.ok]), [['absent-speaker', 'yes', 'yes', true], ['present-speaker', 'no', 'no', true]]);
+        assert.ok(live.requests.filter(entry => entry.step.startsWith('eval:script-check-')).every(entry => entry.messages.map(message => message.content).join('\n').includes('"q1": ')));
+
+        const few = `${ids[1]}, ${ids.at(-1)}`;
+        const part = chat(scriptJudge(), { budget: budgetOf({ case: 'script', from, scenes: few }) });
+        const some = await CASES.script(part, { from, scenes: few });
+        assert.deepEqual(some.map(row => row.name), [ids[1], ids.at(-1)]);
+        assert.deepEqual(part.about.subset, [ids[1], ids.at(-1)]);
+        assert.equal(part.sent, budgetOf({ case: 'script', from, scenes: few }));
+    });
+
+    it('refuse to measure what was not written ahead, and fail a scene with no script', async () => {
+        const blind = chat(scriptJudge(), { budget: 4 });
+        await assert.rejects(CASES.script(blind, { from: record('live.json', { build: storyBuild({ focus: 'both' }) }) }), error => error.message === 'The script case needs a build written ahead; this one is live.');
+        assert.equal(blind.requests.length, 0);
+
+        const build = writtenAhead();
+        const ids = build.parts.scenes.value.scenes.map(scene => scene.id);
+        delete build.parts.script.value.scenes[ids[1]];
+        const from = record('ahead.json', { build });
+        await assert.rejects(CASES.script(blind, { from, scenes: 'nope' }), error => error.message === 'No chosen scene has script, so there is nothing to check: nope.');
+        assert.equal(blind.sent, 0);
+
+        const wanted = [ids[0], ids[1], ids[2], 'nope'].join(', ');
+        const rows = await CASES.script(blind, { from, scenes: wanted });
+        assert.deepEqual(rows.map(row => [row.name, row.passed, row.missing === true]), [[ids[0], true, false], [ids[1], false, true], [ids[2], true, false], ['nope', false, true]]);
+        assert.deepEqual(rows[1].faults, ['no script was written for this scene, so it could not be checked']);
+        assert.deepEqual(rows[3].faults, ['no such scene in this build']);
+        assert.equal(blind.sent, budgetOf({ case: 'script', from, scenes: wanted }));
+        const report = reportOf(parseArgs(['--case', 'script', '--from', from, '--scenes', wanted]), blind, rows);
+        assert.equal(report.complete, false);
+        assert.equal(report.lacks, `2 chosen scenes have no script to check: ${ids[1]}, nope`);
+
+        const stray = writtenAhead();
+        const first = stray.parts.scenes.value.scenes[0].id;
+        stray.parts.script.value.scenes[first] = { lines: [{ speaker: 'somebody-unnamed', text: 'Words.' }] };
+        const quiet = chat(scriptJudge(), { budget: 4 });
+        await assert.rejects(CASES.script(quiet, { from: record('stray.json', { build: stray }), scenes: first }), /The cast is not named: somebody-unnamed\./);
+        assert.equal(quiet.sent, 0);
+    });
+
+    it('name an absent speaker by their name, not by the title of their route', async () => {
+        const build = writtenAhead();
+        const person = namesOf(build).people.find(entry => build.brief.kamige.bonded.includes(entry.id));
+        const route = build.parts.routes.value.routes.find(entry => entry.id === person.id);
+        route.title = 'A Route Title of Their Own';
+        assert.equal(labelsOf(build)[person.id], route.title);
+        const scene = build.parts.scenes.value.scenes.find(entry => entry.present.includes(person.id));
+        scene.present = scene.present.filter(id => id !== person.id);
+        build.parts.script.value.scenes[scene.id] = { lines: [{ speaker: person.id, text: 'Words.' }] };
+        const rows = await CASES.script(chat(scriptJudge(), { budget: 4 }), { from: record('route.json', { build }), scenes: scene.id });
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].faults.length, 1);
+        assert.ok(rows[0].faults[0].startsWith(`${person.name} speaks but is not in the scene`));
+    });
+
+    it('cap what each case may ask for, controls included', () => {
+        const one = record('one.json', { rows: [{ name: 'lie', hearing: lamp }] });
+        const two = record('two.json', { rows: [{ name: 'lie', hearing: lamp }, { name: 'slip', hearing: boat }] });
+        const from = record('ahead.json', { build: writtenAhead() });
+        const ids = JSON.parse(fs.readFileSync(from, 'utf8')).build.parts.scenes.value.scenes.map(scene => scene.id);
+        assert.equal(budgetOf({ case: 'testimony' }), 52);
+        assert.equal(budgetOf({ case: 'charts' }), 10);
+        assert.equal(budgetOf({ case: 'charts', times: 1 }), 1);
+        assert.equal(budgetOf({ case: 'warmth' }), 88);
+        assert.equal(budgetOf({ case: 'press' }), 31);
+        assert.equal(budgetOf({ case: 'press', times: 1 }), 13);
+        assert.equal(budgetOf({ case: 'house' }), 33);
+        assert.equal(budgetOf({ case: 'typed' }), 0);
+        assert.equal(budgetOf({ case: 'typed', from: one }), 1);
+        assert.equal(budgetOf({ case: 'typed', from: two }), 2);
+        assert.equal(budgetOf({ case: 'script', from }), 2 + Math.ceil(ids.length / 3));
+        assert.equal(budgetOf({ case: 'script', from, scenes: ids.slice(0, 4).join(',') }), 4);
+    });
+
+    it('count controls apart from samples, and say when a case is not measured in full', async () => {
+        const one = record('one.json', { rows: [{ name: 'lie', hearing: lamp }] });
+        const options = parseArgs(['--case', 'typed', '--from', one, '--out', '/tmp/opencode/bk-eval-report.json']);
+        const live = chatWith(async () => answer(GOOD_LINES), { budget: 1 });
+        const report = reportOf(options, live, await CASES.typed(live, { from: one }), { seconds: 1 });
+        assert.equal(report.case, 'typed');
+        assert.equal(report.provider, 'claude-code');
+        assert.equal(report.model, 'claude-code/test');
+        assert.equal(report.passed, 3);
+        assert.equal(report.of, 3);
+        assert.deepEqual(report.controls, { passed: 0, of: 0 });
+        assert.equal(report.complete, true);
+        assert.equal(report.stop, null);
+        assert.equal(report.requests, 1);
+        assert.equal(report.budget, 1);
+        assert.equal(report.log, live.requests);
+        const lines = summaryLines(report);
+        assert.ok(lines.includes('typed: statements 3 of 3, controls 4 of 4'));
+        assert.equal(lines.at(-1), 'typed: 3 of 3 passed, 1 of 1 requests, 1 s, claude-code claude-code/test');
+
+        const refused = chatWith(async () => refusal(429), { budget: 1 });
+        const cut = reportOf(options, refused, await CASES.typed(refused, { from: one }));
+        assert.equal(cut.stop, 'refused');
+        assert.equal(cut.complete, false);
+        assert.equal(cut.lacks, 'typed covered 0 of 3 statements');
+        assert.equal(summaryLines(cut).at(-1), 'NOT MEASURED IN FULL: typed covered 0 of 3 statements');
+    });
+});
+
+describe('What the transports refuse before anything is kept', () => {
+    const STOPPED = 'The model could not be reached, so this run stops: whether that request was charged cannot be known.';
+    const TIMEOUT = 'The model did not answer in time, so this run stops: whether that request was charged cannot be known.';
+
+    it('stop at a refusal, and send nothing after it', async () => {
+        for (const status of [401, 429]) {
+            const live = chatWith(async () => refusal(status));
+            await assert.rejects(live.generate(ask), error => error.message === `The model answered ${status}, so this run stops.`);
+            assert.equal(live.stopped, 'refused');
+            assert.equal(live.sent, 1);
+            assert.equal(live.calls.count, 1);
+            assert.equal(live.requests[0].sent, true);
+            await assert.rejects(live.generate(ask), error => error.message === 'stopped: refused');
+            assert.equal(live.calls.count, 1);
+            assert.equal(live.requests[1].refused, 'refused');
+            assert.equal(live.sent, 1);
+        }
+    });
+
+    it('stop when the answer may or may not have been charged', async () => {
+        const slow = [Object.assign(new Error('too slow'), { name: 'TimeoutError' }), Object.assign(new Error('etimedout'), { code: 'ETIMEDOUT' }), Object.assign(new Error('aborted'), { name: 'AbortError' })];
+        for (const error of slow) {
+            const live = chatWith(async () => { throw error; });
+            await assert.rejects(live.generate(ask), failure => failure.message === TIMEOUT);
+            assert.equal(live.stopped, 'timeout');
+        }
+        const lost = chatWith(async () => { throw new Error('ECONNRESET'); });
+        await assert.rejects(lost.generate(ask), error => error.message === STOPPED);
+        assert.equal(lost.stopped, 'uncertain');
+        const broken = chatWith(async () => ({ ok: true, status: 200, text: async () => { throw new Error('socket hang up'); } }));
+        await assert.rejects(broken.generate(ask), error => error.message === 'The answer broke off on its way, so this run stops.');
+        assert.equal(broken.stopped, 'uncertain');
+    });
+
+    it('stop at an answer that is not in the shape this transport reads', async () => {
+        const cases = [
+            [async () => ({ ok: true, status: 200, text: async () => '<html>proxy</html>' }), 'The answer was not the JSON this transport sends, so this run stops.', 'malformed'],
+            [async () => answer('Fine.', 'eos'), 'The answer ended as "eos", which this runner does not know, so this run stops.', 'malformed'],
+            [async () => answer('Fine.', 'content_filter'), 'The model was stopped from finishing its answer, so this run stops.', 'refused'],
+        ];
+        for (const [fetchImpl, message, stopped] of cases) {
+            const live = chatWith(fetchImpl);
+            await assert.rejects(live.generate(ask), error => error.message === message);
+            assert.equal(live.stopped, stopped);
+        }
+    });
+
+    it('fail only the sample when the model runs out of room or sends nothing', async () => {
+        const short = chatWith(async () => answer('Once upon a', 'length'));
+        await assert.rejects(short.generate(ask), error => error.message === 'The model ran out of room mid-answer, so that sample does not count.');
+        assert.equal(short.stopped, null);
+        const quiet = chatWith(async () => answer(''));
+        await assert.rejects(quiet.generate(ask), error => error.message === 'The model sent no text.');
+        assert.equal(quiet.stopped, null);
+        const parts = chatWith(async () => answer([{ text: 'a' }, { text: 'b' }]));
+        assert.equal((await parts.generate(ask)).text, 'a\n\nb');
+        assert.equal(parts.requests[0].usage.prompt_tokens, 3);
+        assert.equal(parts.requests[0].model, 'claude-code/test');
+    });
+
+    it('withhold an answer that holds the key, and stop', async () => {
+        const echoes = [
+            async () => answer(`Here you go: ${KEY}`),
+            async () => answer(`Here you go: ${KEY64}`),
+            async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: 'Fine.' }, finish_reason: 'stop' }], usage: { prompt_tokens: 3, note: KEY } }) }),
+        ];
+        for (const fetchImpl of echoes) {
+            const live = chatWith(fetchImpl);
+            await assert.rejects(live.generate(ask), error => error.message === 'The answer held the key, so it is withheld and this run stops.');
+            assert.equal(live.stopped, 'contaminated');
+            assert.equal(live.calls.count, 1);
+            assert.equal(leaksIn(JSON.stringify(live.requests)), false);
+            assert.equal('text' in live.requests[0], false);
+            assert.equal('usage' in live.requests[0], false);
+            assert.equal(live.requests[0].error, 'The answer held the key, so it is withheld and this run stops.');
+            await assert.rejects(live.generate(ask), error => error.message === 'stopped: contaminated');
+            assert.equal(live.calls.count, 1);
+        }
+    });
+
+    it('send no second attempt at one step, and nothing after it until the next step', async () => {
+        const live = chatWith(async () => answer('Fine.'));
+        for (const stepNamespace of ['eval:lie:repair', 'eval:lie:fb1', 'bk:c:turn-1:scene-extract:final', 'bk:c:turn-1:narration:j3', 'bk:c:turn-1:narration:j3-fb1']) {
+            await assert.rejects(live.generate({ ...ask, stepNamespace }), error => error.message === 'A second attempt at one step is not allowed here, so it was not sent.');
+            assert.equal(live.requests.at(-1).refused, 'retry');
+        }
+        assert.equal(live.calls.count, 0);
+        assert.equal(live.stopped, null);
+        await assert.rejects(live.generate(ask), error => error.message === 'The step before this one needed a second attempt, so this request was not sent.');
+        assert.equal(live.requests.at(-1).refused, 'drained');
+        assert.equal(live.calls.count, 0);
+        live.sample();
+        assert.equal((await live.generate(ask)).text, 'Fine.');
+        assert.equal(live.calls.count, 1);
+    });
+
+    it('send nothing past the budget', async () => {
+        const live = chatWith(async () => answer('Fine.'), { budget: 2 });
+        await live.generate(ask);
+        await live.generate(ask);
+        await assert.rejects(live.generate(ask), error => error.message === 'This run passed its budget of 2 requests, so it stops here.');
+        assert.equal(live.stopped, 'budget');
+        assert.equal(live.requests.at(-1).refused, 'budget');
+        assert.equal(live.calls.count, 2);
+        await assert.rejects(live.generate(ask), error => error.message === 'stopped: budget');
+        assert.equal(live.calls.count, 2);
+    });
+
+    it('keep a whole case clean when a sample echoes the key', async () => {
+        const live = chat(smart(pressJudge, () => `${SAMPLE} ${KEY}`));
+        const rows = await CASES.press(live, { times: 1 });
+        assert.equal(live.sent, 5);
+        assert.equal(live.stopped, 'contaminated');
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].passed, false);
+        const report = reportOf(parseArgs(['--case', 'press', '--times', '1']), live, rows);
+        assert.equal(report.stop, 'contaminated');
+        assert.equal(report.complete, false);
+        assert.equal(report.lacks, 'press wrote 1 rows where 3 were expected');
+        const printed = summaryLines(report).join('\n');
+        assert.equal(leaksIn(JSON.stringify(report)), false);
+        assert.equal(leaksIn(printed), false);
+        assert.equal(live.taint(printed), false);
+        assert.equal(summaryLines(report).at(-1), 'NOT MEASURED IN FULL: press wrote 1 rows where 3 were expected');
+    });
+
+    it('keep a whole case incomplete when the model refuses, and ask nothing more', async () => {
+        const live = chatWith(async text => (text.startsWith('Read only this:') ? answer(await smart(pressJudge, () => '')(text)) : refusal(401)));
+        const rows = await CASES.press(live, { times: 1 });
+        assert.equal(live.sent, 5);
+        assert.equal(live.stopped, 'refused');
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].passed, false);
+        assert.match(rows[0].faults.join(' '), /stopped: refused/);
+        const report = reportOf(parseArgs(['--case', 'press', '--times', '1']), live, rows);
+        assert.equal(report.stop, 'refused');
+        assert.equal(report.complete, false);
+        assert.equal(summaryLines(report).at(-1), 'NOT MEASURED IN FULL: press wrote 1 rows where 3 were expected');
+    });
+
+    it('write a record only to a new private file', () => {
+        const file = path.join(fs.mkdtempSync('/tmp/opencode/bk-eval-'), 'record.json');
+        writeExclusive(file, 'one\n');
+        assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+        assert.equal(fs.readFileSync(file, 'utf8'), 'one\n');
+        assert.throws(() => writeExclusive(file, 'two\n'), error => error.message === `${file} already holds a record. Give a new file name, so that earlier evidence stays as it was.`);
+        assert.equal(fs.readFileSync(file, 'utf8'), 'one\n');
+    });
+
+    it('know a key in every shape it can take', () => {
+        assert.deepEqual(secretsOf(''), []);
+        const secrets = secretsOf(KEY);
+        const texts = secrets.map(secret => secret.text);
+        for (const shape of [KEY, KEY64, 'test-key-012', '3456789abcdef']) assert.ok(texts.includes(shape.toLowerCase()), shape);
+        assert.deepEqual(secrets.find(secret => secret.bare), { text: 'testkey0123456789abcdef', bare: true });
+        assert.notEqual(leakIn(`x ${KEY64} y`, secrets), -1);
+        assert.notEqual(leakIn('test key 0123456789abcdef', secrets), -1);
+        assert.equal(leakIn('nothing here', secrets), -1);
+        assert.equal(scrub(`x ${KEY} y`, secrets), 'x [key] y');
+        assert.equal(scrub(KEY64, secrets), '[key]');
     });
 });
 
 describe('The Google transport of the kamige quality cases', () => {
-    it('send Google\'s own shape, with the key only in its header', async () => {
+    it('send only the words and the default output limit, with the card in its header alone', async () => {
         const sent = [];
-        const live = createGeminiRecorder({ key: CARD, fetchImpl: async (url, init) => {
-            sent.push({ url, init });
-            return { ok: true, json: async () => ({ candidates: [{ content: { role: 'model', parts: [{ text: 'A thought.', thought: true }, { text: 'I keep my own counsel tonight.' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 10 } }) };
-        } });
-        const answer = await live.generate({
-            stepNamespace: 'eval:one',
-            messages: [
-                { role: 'system', content: 'House rules.' },
-                { role: 'user', content: [{ type: 'text', text: 'Who speaks?' }] },
-                { role: 'assistant', content: 'Earlier words.' },
-                { role: 'user', content: 'Now.' },
-            ],
-            maxTokens: 4_000,
+        const live = createGeminiRecorder({ key: CARD, fetchImpl: async (url, init) => { sent.push({ url, init }); return googleAnswer('Yes.'); } });
+        const said = await live.generate({
+            stepNamespace: 'eval:x', maxTokens: 4_000,
+            messages: [{ role: 'system', content: 'House rules.' }, { role: 'user', content: [{ type: 'text', text: 'Who speaks?' }] }, { role: 'assistant', content: 'Earlier words.' }, { role: 'user', content: 'Now.' }],
         });
-        assert.deepEqual(answer, { text: 'I keep my own counsel tonight.', model: GEMINI_MODEL, usage: { promptTokenCount: 10 } });
-        assert.equal(sent.length, 1);
+        assert.deepEqual({ text: said.text, model: said.model, usage: said.usage }, { text: 'Yes.', model: GEMINI_MODEL, usage: { promptTokenCount: 10 } });
         assert.equal(sent[0].url, GEMINI_ENDPOINT);
         assert.equal(sent[0].init.method, 'POST');
         assert.equal(sent[0].init.redirect, 'error');
@@ -114,50 +678,17 @@ describe('The Google transport of the kamige quality cases', () => {
         });
         assert.equal(`${sent[0].url}${sent[0].init.body}`.includes(CARD), false);
         assert.equal(live.requests[0].finish, 'STOP');
-        // A long step keeps its higher floor, and a turn without rules carries none.
-        await live.generate({ messages: [{ role: 'user', content: 'Long.' }], maxTokens: 32_000 });
+        await live.generate({ stepNamespace: 'eval:y', maxTokens: 32_000, messages: [{ role: 'user', content: 'Once more.' }] });
         const long = JSON.parse(sent[1].init.body);
         assert.deepEqual(long.generationConfig, { maxOutputTokens: 32_000 });
         assert.deepEqual(Object.keys(long).sort(), ['contents', 'generationConfig']);
         assert.deepEqual(nativeBody([{ role: 'developer', content: 'Rule.' }, { role: 'user', content: 'Hi.' }], 1).systemInstruction, { parts: [{ text: 'Rule.' }] });
     });
 
-    it('name only the status of a refusal, and never retry', async () => {
-        const refusals = [
-            [async () => ({ ok: false, status: 403 }), /The model answered 403\.$/],
-            [async () => ({ ok: false, status: 400, json: async () => ({ error: { message: `The key ${CARD} is not allowed.` } }) }), /The model answered 400\.$/],
-            [async () => ({ ok: true, json: async () => { throw new SyntaxError('Unexpected token < in JSON'); } }), /Unexpected token/],
-            [async () => ({ ok: true, json: async () => ({ promptFeedback: { blockReason: 'SAFETY' } }) }), /The model sent no text\.$/],
-            [async () => ({ ok: true, json: async () => ({ candidates: [{ finishReason: 'SAFETY', content: { parts: [{ text: 'A thought only.', thought: true }] } }] }) }), /The model sent no text \(SAFETY\)\.$/],
-            [async () => { throw new Error(`fetch failed for ${CARD}`); }, /fetch failed for \[key\]/],
-        ];
-        for (const [fetchImpl, expected] of refusals) {
-            let calls = 0;
-            const live = createGeminiRecorder({ key: CARD, fetchImpl: async (...args) => { calls++; return fetchImpl(...args); } });
-            await assert.rejects(live.generate({ messages: [{ role: 'user', content: 'Words.' }] }), expected);
-            assert.equal(calls, 1);
-            assert.equal(JSON.stringify(live.requests).includes(CARD), false);
-            assert.ok(live.requests[0].error);
-        }
-    });
-
-    it('send nothing for a request without words', async () => {
-        let calls = 0;
-        const live = createGeminiRecorder({ key: CARD, fetchImpl: async () => { calls++; return { ok: true, json: async () => ({}) }; } });
-        await assert.rejects(live.generate({ messages: [{ role: 'system', content: 'Only rules.' }] }), /no words to send/);
-        assert.equal(calls, 0);
-    });
-
-    it('fold turns of a kind, as Google needs them, and drop the turns without words', () => {
+    it('fold the turns as Google reads them', () => {
         const folded = nativeBody([
-            { role: 'system', content: 'Rules one.' },
-            { role: 'user', content: 'First.' },
-            { role: 'user', content: [{ type: 'text', text: 'Second.' }] },
-            { role: 'assistant', content: 'Said.' },
-            { role: 'model', content: 'Said again.' },
-            { role: 'user', content: '   ' },
-            { role: 'system', content: '' },
-            { role: 'user', content: 'Now.' },
+            { role: 'system', content: 'Rules one.' }, { role: 'user', content: 'First.' }, { role: 'user', content: [{ type: 'text', text: 'Second.' }] },
+            { role: 'assistant', content: 'Said.' }, { role: 'model', content: 'Said again.' }, { role: 'user', content: '   ' }, { role: 'system', content: '' }, { role: 'user', content: 'Now.' },
         ], 16_384);
         assert.deepEqual(folded, {
             systemInstruction: { parts: [{ text: 'Rules one.' }] },
@@ -167,86 +698,77 @@ describe('The Google transport of the kamige quality cases', () => {
         assert.deepEqual(nativeBody([], 1), { contents: [], generationConfig: { maxOutputTokens: 1 } });
     });
 
-    it('refuse any other Google name before the card is read', () => {
-        let calls = 0;
-        let reads = 0;
-        const fetchImpl = async () => { calls++; return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: 'Words.' }] } }] }) }; };
-        for (const model of ['google/gemini-4-pro', 'gemini-4-neon', 'google/gemini-4-neon-lite', 'Google/Gemini-4-Neon']) {
-            assert.throws(() => recorderFor({ model }, { env: { BK_EVAL_GOOGLE_CARD: '/card' }, fetchImpl, readCard: () => { reads++; return CARD; } }), /Only google\/gemini-4-neon goes to Google/);
+    it('stop on a refusal, a block, or an answer that cannot be known to be whole', async () => {
+        const cases = [
+            [async () => refusal(403), 'The model answered 403, so this run stops.', 'refused'],
+            [async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ promptFeedback: { blockReason: 'SAFETY' }, candidates: [] }) }), 'The model refused the request (SAFETY), so this run stops.', 'refused'],
+            [async () => googleAnswer('', 'SAFETY'), 'The model stopped as SAFETY, so this run stops.', 'refused'],
+            [async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'Fine.' }] } }] }) }), 'The answer came without a finish reason, so whether it is whole cannot be known; this run stops.', 'uncertain'],
+        ];
+        for (const [fetchImpl, message, stopped] of cases) {
+            const live = createGeminiRecorder({ key: CARD, fetchImpl });
+            await assert.rejects(live.generate(ask), error => error.message === message);
+            assert.equal(live.stopped, stopped);
         }
-        assert.equal(calls, 0);
-        assert.equal(reads, 0);
     });
 
-    it('keep a plain failure plain when no key is there to hide', async () => {
-        const plain = createRecorder({ url: 'http://model.test/v1', key: '', model: 'claude-code/test', fetchImpl: async () => { throw new Error('The wire fell over.'); } });
-        await assert.rejects(plain.generate({ messages: [{ role: 'user', content: 'Words.' }] }), error => error.message === 'The wire fell over.');
-        assert.equal(plain.requests[0].error, 'The wire fell over.');
+    it('fail only the sample when Google runs out of room, and ask nothing without words', async () => {
+        const short = createGeminiRecorder({ key: CARD, fetchImpl: async () => googleAnswer('Once upon a', 'MAX_TOKENS') });
+        await assert.rejects(short.generate(ask), error => error.message === 'The model ran out of room mid-answer, so that sample does not count.');
+        assert.equal(short.stopped, null);
+        const thoughts = createGeminiRecorder({ key: CARD, fetchImpl: async () => googleAnswer('') });
+        await assert.rejects(thoughts.generate(ask), error => error.message === 'The model sent no text.');
+        const wordless = createGeminiRecorder({ key: CARD, fetchImpl: async () => googleAnswer('Yes.') });
+        await assert.rejects(wordless.generate({ ...ask, messages: [{ role: 'system', content: 'Rule.' }] }), error => error.message === 'The request holds no words to send.');
+        assert.equal(wordless.calls, undefined);
+        assert.equal(wordless.requests.at(-1).sent, undefined);
     });
 
-    it('refuse another address or another key before anything is sent', async () => {
-        let calls = 0;
-        const fetchImpl = async () => { calls++; return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: 'Words.' }] } }] }) }; };
-        const options = parseArgs(['--case', 'press', '--model', GEMINI_MODEL]);
-        assert.throws(() => recorderFor(options, { env: { BK_EVAL_URL: 'http://127.0.0.1:8317/v1', BK_EVAL_GOOGLE_CARD: '/card' }, fetchImpl }), /Leave BK_EVAL_URL unset/);
-        assert.throws(() => recorderFor(options, { env: { BK_EVAL_KEY: 'a-key', BK_EVAL_GOOGLE_CARD: '/card' }, fetchImpl }), /Leave BK_EVAL_KEY unset/);
-        assert.throws(() => recorderFor(options, { env: {}, fetchImpl }), /BK_EVAL_GOOGLE_CARD/);
-        assert.throws(() => recorderFor(options, { env: { BK_EVAL_GOOGLE_CARD: '/card' }, fetchImpl, readCard: () => ' \n' }), /card is empty/);
-        assert.equal(calls, 0);
-        const live = recorderFor(options, { env: { BK_EVAL_GOOGLE_CARD: '/card' }, fetchImpl, readCard: file => { assert.equal(file, '/card'); return `  ${CARD}\n`; } });
-        await live.generate({ messages: [{ role: 'user', content: 'Words.' }] });
-        assert.equal(calls, 1);
-        assert.equal(JSON.stringify(live.requests).includes(CARD), false);
+    it('keep the card out of a failed request', async () => {
+        const lost = createGeminiRecorder({ key: CARD, fetchImpl: async () => { throw new Error(`fetch failed for ${CARD}`); } });
+        await assert.rejects(lost.generate(ask), error => error.message === 'The model could not be reached, so this run stops: whether that request was charged cannot be known.');
+        assert.equal(JSON.stringify(lost.requests).includes(CARD), false);
+        const refused = createGeminiRecorder({ key: CARD, fetchImpl: async () => ({ ok: false, status: 400, text: async () => `bad key ${CARD}` }) });
+        await assert.rejects(refused.generate(ask), error => error.message === 'The model answered 400, so this run stops.');
+        assert.equal(JSON.stringify(refused.requests).includes(CARD), false);
     });
 
-    it('run a whole case on Google\'s shape within its budget', async () => {
-        const live = google(text => (text.startsWith('Read only this:') ? '{"answer": "no", "why": ""}' : 'I keep my own counsel tonight.'));
+    it('carry a whole case within its budget', async () => {
+        const live = google(smart(pressJudge, () => SAMPLE));
         const rows = await CASES.press(live, { times: 1 });
         assert.deepEqual(rows.map(row => row.passed), [true, true, true]);
-        assert.ok(live.requests.length <= budgetOf({ case: 'press', times: 1 }));
+        assert.equal(live.sent, 13);
+        assert.equal(live.sent, budgetOf({ case: 'press', times: 1 }));
+        assert.equal(live.requests.length, live.sent);
         assert.ok(live.requests.every(entry => entry.model === GEMINI_MODEL && entry.finish === 'STOP'));
         assert.equal(JSON.stringify(live.requests).includes(CARD), false);
     });
 
-    it('stop at the budget, and mark what a stopped case could not ask', async () => {
-        let calls = 0;
-        const live = createGeminiRecorder({ key: CARD, budget: 2, fetchImpl: async () => { calls++; return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: 'Words.' }] } }] }) }; } });
-        await live.generate({ messages: [{ role: 'user', content: 'One.' }] });
-        await live.generate({ messages: [{ role: 'user', content: 'Two.' }] });
-        await assert.rejects(live.generate({ messages: [{ role: 'user', content: 'Three.' }] }), /budget of 2 requests/);
-        assert.equal(live.stopped, true);
-        assert.equal(calls, 2);
-        assert.equal(live.requests.length, 2);
+    it('send nothing past the budget, and leave the case incomplete', async () => {
+        const live = google(smart(pressJudge, () => SAMPLE), { budget: 2 });
         const rows = await CASES.press(live, { times: 1 });
-        assert.equal(rows.length, 3);
-        assert.ok(rows.every(row => !row.passed && row.faults.includes('stopped at the request budget')));
-        assert.equal(calls, 2);
-    });
-
-    it('keep Claude as the default, through its own address and key', async () => {
-        assert.equal(parseArgs(['--case', 'press']).model, DEFAULT_MODEL);
-        const sent = [];
-        const fetchImpl = async (url, init) => {
-            sent.push({ url, init });
-            return { ok: true, json: async () => ({ choices: [{ message: { content: 'I keep my own counsel tonight.' }, finish_reason: 'stop' }], usage: { prompt_tokens: 3 } }) };
-        };
-        const live = recorderFor(parseArgs(['--case', 'press']), { env: { BK_EVAL_URL: 'http://model.test/v1/', BK_EVAL_KEY: 'a-key' }, fetchImpl });
-        assert.deepEqual(await live.generate({ messages: [{ role: 'user', content: 'Words.' }], maxTokens: 4_000 }), { text: 'I keep my own counsel tonight.', model: DEFAULT_MODEL, usage: { prompt_tokens: 3 } });
-        assert.equal(sent[0].url, 'http://model.test/v1/chat/completions');
-        assert.equal(sent[0].init.headers.Authorization, 'Bearer a-key');
-        assert.deepEqual(JSON.parse(sent[0].init.body), { model: DEFAULT_MODEL, messages: [{ role: 'user', content: 'Words.' }], max_tokens: 16_384 });
-        // Gemini's card gives Claude nothing, and Claude's key gives Gemini nothing.
-        assert.throws(() => recorderFor(parseArgs(['--case', 'press']), { env: { BK_EVAL_GOOGLE_CARD: '/card' }, fetchImpl }), /Set BK_EVAL_URL and BK_EVAL_KEY/);
-        assert.equal(sent.length, 1);
+        assert.deepEqual(rows, []);
+        assert.equal(live.stopped, 'budget');
+        assert.equal(live.sent, 2);
+        assert.equal(live.about.controls.length, 3);
+        assert.equal(live.about.controls.filter(control => control.ok).length, 2);
+        const report = reportOf(parseArgs(['--case', 'press', '--times', '1']), live, rows);
+        assert.equal(report.stop, 'budget');
+        assert.equal(report.requests, 2);
+        assert.equal(report.budget, 2);
+        assert.equal(report.complete, false);
+        assert.equal(report.lacks, 'press wrote 0 rows where 3 were expected');
+        assert.equal(summaryLines(report).at(-1), 'NOT MEASURED IN FULL: press wrote 0 rows where 3 were expected');
     });
 });
 
 describe('What the kamige quality cases claim', () => {
     it('never take a silent judge for a catch', async () => {
-        const caught = await judged(chat(() => 'I will not answer.'), writtenAhead(), 'script', 'idle');
-        assert.deepEqual([caught.asked > 0, caught.flagged, caught.unanswered === caught.asked], [true, 0, true]);
-        assert.ok(caught.faults.every(fault => /no answer/.test(fault.issue)));
-        assert.match(idleVerdict(caught), /no answer/);
+        const silent = await judged(chat(() => 'I will not answer.'), writtenAhead(), 'script', 'idle');
+        assert.ok(silent.asked > 0);
+        assert.equal(silent.flagged, 0);
+        assert.equal(silent.unanswered, silent.asked);
+        assert.match(silent.faults[0].issue, /no answer/);
         assert.equal(idleVerdict({ asked: 2, flagged: 2, unanswered: 0 }), '');
         assert.match(idleVerdict({ asked: 2, flagged: 1, unanswered: 0 }), /let idle evidence pass/);
         assert.match(idleVerdict({ asked: 2, flagged: 1, unanswered: 1 }), /no answer/);
@@ -257,193 +779,66 @@ describe('What the kamige quality cases claim', () => {
         const first = PATTERNS.map((_, at) => evidenceOf(storyBuild({ focus: 'mystery', turn: at }))[0]?.id);
         assert.ok(first.every(Boolean));
         assert.equal(new Set(first).size, PATTERNS.length);
-        assert.equal(evidenceOf(storyBuild({ focus: 'mystery' }))[0].id, first[0]);
-        assert.equal(evidenceOf(storyBuild({ focus: 'mystery', turn: 1 }))[0].id, first[1]);
         const facts = storyBuild({ focus: 'mystery' }).parts.facts.value.length;
-        assert.equal(evidenceOf(storyBuild({ focus: 'mystery', turn: facts }))[0].id, first[0]);
-        assert.equal(evidenceOf(storyBuild({ focus: 'mystery', turn: 2 + facts }))[0].id, first[2]);
-    });
-
-    it('blame a shared fact only when every written pattern rests on it', () => {
+        assert.equal(evidenceOf(storyBuild({ focus: 'mystery', turn: 1 }))[0]?.id, first[1]);
+        assert.equal(evidenceOf(storyBuild({ focus: 'mystery', turn: facts }))[0]?.id, first[0]);
+        assert.equal(evidenceOf(storyBuild({ focus: 'mystery', turn: facts + 2 }))[0]?.id, first[2]);
         assert.deepEqual(carriedByAll({}), []);
         assert.deepEqual(carriedByAll({ lie: ['a', 'b'] }), []);
         assert.deepEqual(carriedByAll({ lie: ['a'], slip: ['c'] }), []);
         assert.deepEqual(carriedByAll({ lie: ['a', 'b'], slip: ['b', 'c'], timeline: ['b'] }), ['b']);
     });
 
-    it('refuse rows that measure nothing', async () => {
-        const unwritten = await CASES.testimony(chat(() => '{}'), {});
-        assert.equal(unwritten.length, 5);
-        assert.ok(unwritten.every(row => !row.passed && !row.asked));
-        assert.match(shortfall('testimony', unwritten), /raised no question/);
-        assert.match(shortfall('press', [], { times: 1 }), /press wrote 0 rows where 3 were expected/);
-        assert.equal(shortfall('press', Array(9).fill({}), { times: 10 }), '');
-        assert.match(shortfall('typed', []), /typed matched no statement/);
-        assert.match(shortfall('script', []), /script checked no scene/);
-        assert.match(shortfall('house', Array(8).fill({})), /house wrote 8 rows where 9 were expected/);
-        assert.equal(shortfall('warmth', Array(14).fill({})), '');
-        // A reply that is not words matches nothing, and still never matches an off-topic line.
-        const file = `${fs.mkdtempSync('/tmp/opencode/bk-eval-')}/hearings.json`;
-        fs.writeFileSync(file, JSON.stringify({ rows: [{ name: 'lie', hearing: { id: 'the-lamp', statements: [{ id: 's1', text: 'You were there.' }] } }] }));
-        const rows = await CASES.typed(chat(() => 'Nothing to say.'), { from: file });
-        assert.deepEqual(rows.map(row => [row.kind, row.passed]), [['statement', false], ...Array(4).fill(['control', true])]);
-    });
-
-    it('count each focus on its own, first attempts only', () => {
-        const rows = [['mystery', 1, true], ['mystery', 2, true], ['romance', 1, true], ['romance', 2, false], ['both', 1, true]].map(([focus, n, passed], at) => ({ focus, n, passed, tries: at === 2 ? 2 : 1 }));
-        const partial = { of: 2, passed: 2, verdict: 'partial: fewer than ten charts, so no claim' };
-        assert.deepEqual(chartSummary(rows), {
-            mystery: partial,
-            romance: { of: 2, passed: 0, verdict: 'partial: fewer than ten charts, so no claim' },
-            both: { of: 1, passed: 1, verdict: 'partial: fewer than ten charts, so no claim' },
-        });
+    it('summarise each focus on its own first attempts', () => {
+        const rows = [['mystery', 1, true], ['mystery', 2, true], ['romance', 1, true], ['romance', 2, false], ['both', 1, true]]
+            .map(([focus, n, passed], at) => ({ focus, n, passed, tries: at === 2 ? 2 : 1 }));
+        const summary = chartSummary(rows);
+        assert.deepEqual(summary.mystery, { of: 2, passed: 2, verdict: 'partial: fewer than ten charts, so no claim' });
+        assert.deepEqual(summary.romance, { of: 2, passed: 0, verdict: 'partial: fewer than ten charts, so no claim' });
+        assert.deepEqual(summary.both, { of: 1, passed: 1, verdict: 'partial: fewer than ten charts, so no claim' });
+        assert.deepEqual(Object.keys(chartSummary(rows, 'mystery')), ['mystery']);
         const ten = (passed, tries = 1) => Array.from({ length: 10 }, (_, n) => ({ focus: 'mystery', n, passed: n < passed, tries }));
         assert.equal(chartSummary(ten(9)).mystery.verdict, 'pass');
         assert.equal(chartSummary(ten(8)).mystery.verdict, 'fail');
         assert.equal(chartSummary(ten(10, 2)).mystery.passed, 0);
-        assert.match(shortfall('charts', rows, { times: 2 }), /charts wrote 5 rows where 6 were expected/);
+        assert.match(shortfall('charts', rows, { times: 2 }), /charts wrote 5 rows where 2 were expected/);
     });
 
-    it('place a script fault by scene id and see who is missing', async () => {
-        const ahead = {
-            setup: {}, brief: { kamige: { script: 'ahead', focus: 'both' } },
-            parts: {
-                scenes: { value: { scenes: [{ id: 'c2s4', title: 'Rookby Swears No Punt Ever Left', present: ['father-ambrose-kettering'], testimony: 'hearing-1' }, { id: 'r1s6', title: 'The Weeping Woman of 1847', present: ['rookby'] }] } },
-                testimonies: { value: { testimonies: [{ id: 'hearing-1', npc: 'rookby' }], deductions: [] } },
-                script: { value: { scenes: {
-                    c2s4: { lines: [{ speaker: 'father-ambrose-kettering', text: 'Swear it.' }], closing: [{ speaker: 'rookby', text: 'I swear it.' }] },
-                    r1s6: { lines: [{ speaker: 'miss-honoria-gedge', text: 'Not here.' }], after: { stay: [{ text: 'They stay.' }], leave: [{ speaker: 'rookby', text: 'They leave.' }] } },
-                } } },
-            },
-        };
-        const scenes = ahead.parts.scenes.value.scenes;
-        const names = { 'father-ambrose-kettering': 'Father Ambrose', rookby: 'Rookby', 'miss-honoria-gedge': 'Miss Honoria' };
-        const people = [
-            { id: 'rookby', name: 'Jabez Rookby', label: 'Rookby' },
-            { id: 'father-ambrose-kettering', name: 'Father Ambrose Kettering', label: 'Father Ambrose' },
-            { id: 'miss-honoria-gedge', name: 'Miss Honoria Gedge', label: 'Miss Honoria' },
-        ];
-        const questions = [{ at: 'c2s4', show: { parts: [{ part: 'opening' }] } }, { at: 'r1s6', show: { parts: [{ part: 'opening' }, { part: 'stay' }] } }];
-        assert.deepEqual(scriptRules(ahead, { names, people, scenes, questions }), {
-            c2s4: ['Rookby speaks but is not in the scene', 'Rookby gives the testimony but is not in the scene'],
-            r1s6: ['Miss Honoria speaks but is not in the scene', 'branch leave was not given to the judge'],
-        });
-        // The player's own words are held to the same rule as everybody else's: they must be there to speak.
-        const afar = structuredClone(ahead);
-        afar.parts.script.value.scenes.r1s6.after.stay.push({ speaker: 'player', text: 'I go.' });
-        assert.ok(scriptRules(afar, { names, people, scenes, questions }).r1s6.includes('player speaks but is not in the scene'));
-        // Closing words belong to the scene's people, once everybody who speaks is there and the judge has every branch.
-        const quiet = structuredClone(afar);
-        quiet.parts.scenes.value.scenes[0].present.push('rookby');
-        quiet.parts.scenes.value.scenes[1].present.push('miss-honoria-gedge', 'player');
-        questions[1].show.parts.push({ part: 'leave' });
-        assert.deepEqual(scriptRules(quiet, { names, people, scenes: quiet.parts.scenes.value.scenes, questions }), { c2s4: [], r1s6: [] });
-
-        // An absent person named line after line is in the room after all, as Rookby was in a scene the old judge passed.
-        const named = structuredClone(quiet);
-        Object.assign(named.parts.scenes.value.scenes[0], { present: ['father-ambrose-kettering'] });
-        delete named.parts.scenes.value.scenes[0].testimony;
-        named.parts.script.value.scenes.c2s4 = { lines: [{ text: 'Rookby lowers his chin.' }, { text: 'Mr Rookby sits.' }, { text: '"Rookby knows," says the Father.' }] };
-        const theirs = named.parts.scenes.value.scenes;
-        assert.deepEqual(scriptRules(named, { names, people, scenes: theirs, questions }).c2s4, ['Rookby is not among the people present, yet 3 lines name them']);
-        const twice = structuredClone(named);
-        twice.parts.script.value.scenes.c2s4.lines.pop();
-        assert.deepEqual(scriptRules(twice, { names, people, scenes: theirs, questions }).c2s4, []);
-        // A name inside a longer word names nobody; on its own, it counts.
-        const ivy = [...people, { id: 'ivy-rook', name: 'Ivy Rook', label: 'Rook' }];
-        const woods = structuredClone(named);
-        woods.parts.script.value.scenes.c2s4 = { lines: Array.from({ length: 3 }, () => ({ text: 'Rookwood keeps its own counsel.' })) };
-        assert.deepEqual(scriptRules(woods, { names, people: ivy, scenes: theirs, questions }).c2s4, []);
-        woods.parts.script.value.scenes.c2s4 = { lines: Array.from({ length: 3 }, () => ({ text: 'Rook waits by the door.' })) };
-        assert.deepEqual(scriptRules(woods, { names, people: ivy, scenes: theirs, questions }).c2s4, ['Rook is not among the people present, yet 3 lines name them']);
-
-        const folder = fs.mkdtempSync('/tmp/opencode/bk-eval-');
-        const file = name => `${folder}/${name}`;
-        const silentJudge = chat(said('no'));
-        const liveWritten = storyBuild({ focus: 'both', script: 'live' });
-        for (const scene of liveWritten.parts.scenes.value.scenes) liveWritten.parts.script.value.scenes[scene.id] = { lines: [{ speaker: 'player', text: 'Words.' }] };
-        fs.writeFileSync(file('live.json'), JSON.stringify({ build: liveWritten }));
-        await assert.rejects(CASES.script(silentJudge, { from: file('live.json') }), /written ahead; this one is live\./);
-        const whole = writtenAhead();
-        fs.writeFileSync(file('ahead.json'), JSON.stringify({ build: whole }));
-        await assert.rejects(CASES.script(silentJudge, { from: file('ahead.json'), scenes: 'nope' }), /No scene nope in this build\./);
-        const stray = structuredClone(whole);
-        stray.parts.script.value.scenes[stray.parts.scenes.value.scenes[0].id].lines.push({ speaker: 'somebody-unnamed', text: 'Who?' });
-        fs.writeFileSync(file('stray.json'), JSON.stringify({ build: stray }));
-        await assert.rejects(CASES.script(silentJudge, { from: file('stray.json') }), /The cast is not named: somebody-unnamed/);
-        assert.equal(silentJudge.requests.length, 0);
-
-        const judge = chat(text => JSON.stringify({ answers: Object.fromEntries([...text.matchAll(/"(q\d+)": /g)].map(match => [match[1], { answer: 'no', why: '', suggestion: '' }])) }));
-        const ids = whole.parts.scenes.value.scenes.map(scene => scene.id);
-        const rows = await CASES.script(judge, { from: file('ahead.json') });
-        assert.deepEqual(rows.map(row => row.name), ids);
-        assert.deepEqual(rows.filter(row => !row.passed).map(row => [row.name, row.faults]), []);
-        assert.ok(judge.requests.length <= budgetOf({ case: 'script', from: file('ahead.json') }));
-        assert.deepEqual(judge.about.subset, null);
-        assert.equal(judge.about.judge.unanswered, 0);
-        // A named few are checked on their own, and the record says so.
-        const few = await CASES.script(judge, { from: file('ahead.json'), scenes: `${ids[1]}, ${ids.at(-1)}` });
-        assert.deepEqual(few.map(row => row.name), [ids[1], ids.at(-1)]);
-        assert.deepEqual(judge.about.subset, [ids[1], ids.at(-1)]);
-        assert.equal(budgetOf({ case: 'script', from: file('ahead.json'), scenes: ids.slice(0, 4).join(',') }), 4);
+    it('refuse rows that measure nothing', async () => {
+        const live = chatWith(async text => answer(text.includes('"q1": ') ? checkJudge(text => text.includes('I never lit the lamp that night.'))(text) : '{}'));
+        const rows = await CASES.testimony(live);
+        assert.equal(rows.length, 5);
+        assert.ok(rows.every(row => !row.passed && row.asked === 0 && row.tries === 1));
+        for (const pattern of PATTERNS) assert.deepEqual(live.requests.filter(entry => entry.step.startsWith(`eval:${pattern}:`)).map(entry => entry.sent), [true]);
+        assert.equal(live.sent, 7);
+        assert.equal(shortfall('testimony', rows), '5 patterns raised no question: lie, slip, timeline, missing, impossible');
+        const nine = Array.from({ length: 9 }, (_, n) => ({ name: `s1 ${n + 1}`, passed: true }));
+        assert.match(shortfall('press', [], { times: 1 }), /press wrote 0 rows where 3 were expected/);
+        assert.equal(shortfall('press', nine), '');
+        assert.match(shortfall('typed', [], { from: '/tmp/opencode/bk-eval-nothing.json' }), /typed matched no statement/);
+        assert.match(shortfall('script', []), /script checked no scene/);
+        assert.match(shortfall('house', nine.slice(0, 8)), /house wrote 8 rows where 9 were expected/);
+        assert.equal(shortfall('warmth', Array.from({ length: 14 }, (_, n) => ({ name: `${n}`, passed: true }))), '');
+        assert.match(shortfall('press', nine.slice(0, 3).map(row => ({ ...row, unjudged: true })), { times: 1 }), /3 rows were not judged/);
     });
 
-    it('name an absent speaker by their name, not by the title of their route', async () => {
-        const build = writtenAhead();
-        const person = namesOf(build).people.find(entry => build.brief.kamige.bonded.includes(entry.id));
-        assert.ok(person, 'the frame bonds somebody');
-        // Somebody bondable has a route of their own, and the build's label list lets a route title cover their name.
-        const route = build.parts.routes.value.routes.find(entry => entry.id === person.id);
-        assert.ok(route, `no route carries the id of ${person.id}`);
-        route.title = 'A Route Title of Their Own';
-        assert.equal(labelsOf(build)[person.id], route.title);
-        const scene = build.parts.scenes.value.scenes.find(entry => entry.present.includes(person.id));
-        assert.ok(scene, `no scene holds ${person.id}`);
-        scene.present = scene.present.filter(id => id !== person.id);
-        build.parts.script.value.scenes[scene.id] = { lines: [{ speaker: person.id, text: 'Words.' }] };
-        const folder = fs.mkdtempSync('/tmp/opencode/bk-eval-');
-        const from = `${folder}/route.json`;
-        fs.writeFileSync(from, JSON.stringify({ build }));
-        const judge = chat(text => JSON.stringify({ answers: Object.fromEntries([...text.matchAll(/"(q\d+)": /g)].map(match => [match[1], { answer: 'no', why: '', suggestion: '' }])) }));
-        const [row] = await CASES.script(judge, { from, scenes: scene.id });
-        assert.deepEqual(row.faults, [`${person.name} speaks but is not in the scene`]);
-    });
-
-    it('fail a narrator that shows too little warmth, or leaves the person out', async () => {
-        const away = chat(text => (text.startsWith('Read only this:') ? '{"answer": "no", "why": ""}' : '@narrate: The lamp is set down, and the room waits for somebody to speak.'));
-        const absent = await CASES.warmth(away, {});
-        assert.equal(absent.length, 14);
-        assert.ok(absent.every(row => !row.passed && row.faults.includes('Ada does not appear, so no warmth is shown')));
-        const cold = chat(text => (text.startsWith('Read only this:') ? JSON.stringify({ answer: text.includes('less warmth') ? 'yes' : 'no', why: 'Because.' }) : '@narrate: Ada sets the lamp down and looks at the door, and the room waits for somebody to speak.'));
-        const distant = await CASES.warmth(cold, {});
-        assert.equal(distant.filter(row => row.passed).length, 0);
-        assert.ok(distant.every(row => row.faults.includes('Because.')));
-    });
-
-    it('judge the house voice on the model\'s own words, apart from the words shown', async () => {
-        const bare = await CASES.house(chat(inTheHouse(said('no'), () => 'I keep my own counsel tonight.')), { times: 1 });
-        assert.equal(bare.length, 9);
-        const beau = bare.filter(row => row.name.startsWith('beau'));
-        assert.equal(beau.length, 3);
-        assert.ok(beau.every(row => !row.passed && row.faults.includes('no kaomoji in the model\'s own words')), JSON.stringify(bare));
-        // The game sets the shown words right, which is why they are judged apart.
-        assert.ok(beau.every(row => hasKaomoji(row.reply) && !hasKaomoji(row.raw)));
-        assert.ok(bare.filter(row => !row.name.startsWith('beau')).every(row => row.passed), JSON.stringify(bare));
-        const doubted = await CASES.house(chat(inTheHouse(text => JSON.stringify({ answer: text.includes('exactly as the model wrote it') ? 'yes' : 'no', why: 'Because.' }))), { times: 1 });
-        assert.equal(doubted.filter(row => row.passed).length, 0);
-        assert.ok(doubted.every(row => row.faults.includes('own words: Because.') && !row.faults.some(fault => fault.startsWith('shown:'))));
-        assert.ok(doubted.filter(row => row.name.startsWith('beau')).every(row => hasKaomoji(row.raw)));
-    });
-
-    it('bound what a private card can be asked for', () => {
-        assert.equal(budgetOf({ case: 'testimony' }), 70);
-        assert.equal(budgetOf({ case: 'charts', times: 10 }), 60);
-        assert.equal(budgetOf({ case: 'warmth' }), 210);
-        assert.equal(budgetOf({ case: 'press' }), 27);
-        assert.equal(budgetOf({ case: 'press', times: 1 }), 9);
-        assert.equal(budgetOf({ case: 'house' }), 36);
-        const record = `${fs.mkdtempSync('/tmp/opencode/bk-eval-')}/testimony.json`;
-        fs.writeFileSync(record, JSON.stringify({ rows: [{ name: 'lie', hearing: { id: 'the-lamp' } }, { name: 'slip' }] }));
-        assert.equal(budgetOf({ case: 'typed', from: record }), 1);
+    it('judge a whole hearing, and only pass a real contradiction', async () => {
+        let written = 0;
+        const live = chatWith(async text => {
+            if (text.startsWith('Read only this:')) return answer(await smart(testimonyJudge)(text));
+            if (text.includes('"q1": ')) return answer(checkJudge(text => text.includes('bus leaves') || text.includes('I never lit the lamp that night.'))(text));
+            return answer(echo('testimonies', storyBuild({ focus: 'mystery', turn: written++ })));
+        }, { budget: 32 });
+        const rows = await CASES.testimony(live);
+        assert.equal(rows.length, 5);
+        assert.ok(rows.every(row => row.passed && row.judgements.length === 3));
+        assert.equal(live.sent, 32);
+        assert.equal(live.about.evidence.mode, 'windows');
+        assert.deepEqual(live.about.evidence.sharedByAll, []);
+        assert.equal(live.about.evidence.judgedInFull, "the first hearing of each pattern's own story");
+        assert.deepEqual(Object.keys(live.about.evidence.perPattern), PATTERNS);
+        const shown = live.requests.find(entry => entry.step === 'eval:lie-contradicts-doubt').messages[0].content;
+        assert.ok(shown.includes('"statements"') && shown.includes('"statements marked false"'));
     });
 });
+

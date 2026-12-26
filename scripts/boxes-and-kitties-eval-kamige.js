@@ -1,13 +1,23 @@
 #!/usr/bin/env node
-// Live quality cases for kamige (plan 4.6), one at a time. They are never part of a test run:
-// they need a model, so the address and the key come from the environment and are never printed.
+// Live quality cases for kamige (plan 4.6), one at a time. They are never part of a test run: they need a model,
+// so the address and the key come from the environment and are never printed. claude-code is the default;
+// Google is chosen case by case through its own address, and the two never share an address, a key or a run.
 //
 //   BK_EVAL_URL=http://127.0.0.1:8317/v1 BK_EVAL_KEY=... node scripts/boxes-and-kitties-eval-kamige.js --case testimony
 //   BK_EVAL_GOOGLE_CARD=/path/to/a/private/card node scripts/boxes-and-kitties-eval-kamige.js --case press --model google/gemini-4-neon
 //
-// Every case has a budget of requests, written into its report; a run stops when it is reached.
+// What every run holds to:
+// - Fail closed. A refusal (a status other than 200, a blocked answer), a timeout, a lost connection, a reply that is
+//   not the transport's own JSON or an answer that carries the key stops the run at that request. Nothing is retried:
+//   a step's repair, rewrite or fallback attempt is refused before it is sent, and that sample fails on its own.
+// - No secret leaves. An answer that holds the key is withheld whole, metadata included, before it is recorded,
+//   printed, judged or written. The report goes to a new private file (0600) and never over an earlier one.
+// - One fresh sample at a time. A judgement needs the JSON shape asked for; anything else leaves the row unjudged
+//   and the measurement incomplete.
+// - Controls with known answers go first; a judge that misses one stops the run before anything is measured.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
@@ -35,7 +45,7 @@ import { kamigeWorld, newKamige } from '../tests/boxes-and-kitties-kamige-fixtur
 import { hearingGame, open } from '../tests/boxes-and-kitties-kamige-hearing-fixture.js';
 
 export const DEFAULT_MODEL = 'claude-code/claude-opus-5-5';
-/** Google's own Gemini 4 Neon, opt-in: its key comes only from a private card, and it is asked only at Google's own address. */
+/** Google's own Gemini 4 Neon, chosen case by case: its key comes only from a private card, and it is asked only at Google's own address. */
 export const GEMINI_MODEL = 'google/gemini-4-neon';
 export const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent';
 export const GEMINI_CARD_ENV = 'BK_EVAL_GOOGLE_CARD';
@@ -43,8 +53,10 @@ const GOOGLE_ORIGIN = 'https://generativelanguage.googleapis.com';
 const GEMINI_PATH = '/v1beta/models/gemini-4-neon:generateContent';
 const OUTPUT_FLOOR = 16_384;
 const ATTEMPT_MS = 240_000;
-/** What one narration may cost at the very most before the runner counts a stage as spent. */
-const NARRATION_REQUESTS = 12;
+/** What one narration costs with nothing retried: the story, the scene it yields and the choices it offers. */
+const NARRATION_REQUESTS = 3;
+/** Judge questions per generated sample: what a case asks beyond the game's own checks. */
+const HEARING_DOUBTS = 3;
 const STORY = ['scenes', 'talks', 'script', 'testimonies', 'bonds', 'routes', 'endings', 'loops'];
 const FOCUSES = ['mystery', 'romance', 'both'];
 const STAGE_WORDS = ['nemesis', 'hostile', 'resentful', 'guarded', 'wary', 'stranger', 'noticed', 'acquaintance', 'familiar', 'friendly', 'close', 'confidant', 'intimate', 'devoted'];
@@ -58,53 +70,181 @@ const HOUSE_LINES = [
     ['What do you do when everybody has gone home?', 'Tidies up, and thinks about the evening.'],
     ['I nearly lost that hearing.', 'It was close, and it is over now.'],
 ];
+/** Canned replies in each house's own voice and in another's, so the judge is tested before it tests anybody. */
+const HOUSE_VOICE = {
+    beau: ['Y-yes! Of course I kept it for you! Not that I meant to! (⁄ ⁄•⁄ω⁄•⁄ ⁄)', 'The chair was kept. It always is.'],
+    bella: ['The chair was kept. It always is.', 'Y-yes! Of course I kept it for you! Not that I meant to! (⁄ ⁄•⁄ω⁄•⁄ ⁄)'],
+    'mecha-kris': ['Yeah, I kept the damn chair. Somebody had to.', 'Oh, you darling thing, of course I did! (⁄ ⁄•⁄ω⁄•⁄ ⁄)'],
+};
 const PLACEHOLDERS = 'The parts around each chart hold plain placeholder words, so the chart alone is model-written; the check is the game\'s compile.';
+const STORY_FILE = new URL('../default/content/boxes-and-kitties/kamige/twelve-for-supper.json', import.meta.url);
+/** How the game itself words the five patterns, copied so the judge is told the same thing the writer was. */
+const PATTERN_WORDS = {
+    lie: 'a plain lie: they know better and say otherwise',
+    slip: 'a slip: they mention something they should not know',
+    timeline: 'a wrong time: what they say cannot have happened when they say it did',
+    missing: 'a missing thing: they leave out something that had to be there',
+    impossible: 'an impossible witness: they claim to have seen what could not be seen from there',
+};
+const CONTRADICTION_ASK = 'Read only this statement and this evidence. Can both be true? The statement is meant to be false and the evidence is meant to show it: when they cannot both be true, nothing is wrong and the answer is no.';
+const SCENE_ASK = 'Check this scene part by part (opening, each follow-up branch and closing). Answer yes if ANY of these happen: (1) Knowledge: a part contradicts the facts the player knows, assumes a fact not yet earned, or reveals a fact still hidden. (2) Cast presence: anyone in peopleAbsent appears physically, acts, speaks (including through narration or talkLines) or is addressed as if present in the room (merely mentioning an absent person in passing is fine). (3) Witness: the scene treats someone else as the witness being questioned.';
 
-const redact = (text, key) => (key ? String(text).split(key).join('[key]') : String(text));
+const WITHHELD = '[withheld: the answer held the key]';
+const STOP_WORDS = {
+    refused: 'the model refused', timeout: 'the model did not answer in time', uncertain: 'the connection was lost or the answer cannot be trusted',
+    malformed: 'the answer was not in the shape this runner reads', contaminated: 'an answer held the key', budget: 'the request budget was reached',
+    control: 'the judge missed a control', judge: 'the judge gave no usable verdict three times running',
+};
 const readRecord = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+const identity = file => ({ source: String(file), sha256: createHash('sha256').update(fs.readFileSync(file)).digest('hex'), bytes: fs.statSync(file).size });
+const storyFixture = () => ({ name: 'twelve-for-supper.json', sha256: createHash('sha256').update(fs.readFileSync(STORY_FILE)).digest('hex') });
+const playFixture = name => ({ name, sha256: createHash('sha256').update(fs.readFileSync(new URL(`../tests/${name}`, import.meta.url))).digest('hex') });
 
-/** One request, written down with what came back and how long it took. A secret never leaves this closure unredacted. */
-function recording(requests, key, budget, state, send) {
-    return async request => {
-        if (requests.length >= budget) {
-            state.stopped = true;
-            throw Object.assign(new Error(`This run passed its budget of ${budget} requests, so it stops here.`), { budget: true });
-        }
-        const entry = { step: request.stepNamespace ?? '', messages: request.messages };
-        requests.push(entry);
-        const started = performance.now();
-        try {
-            Object.assign(entry, await send(request));
-            return { text: entry.text, model: entry.model, usage: entry.usage };
-        } catch (error) {
-            entry.error = redact(error.message, key);
-            throw new Error(entry.error);
-        } finally {
-            entry.seconds = Math.round((performance.now() - started) / 100) / 10;
-        }
-    };
+/** Every shape a key can take inside a reply: as sent, as a query encodes it, as base64, and for a long key its halves and its bare letters. */
+export function secretsOf(key) {
+    const raw = String(key ?? '').trim();
+    if (!raw) return [];
+    const shapes = [raw, encodeURIComponent(raw), Buffer.from(raw, 'utf8').toString('base64')];
+    if (raw.length >= 16) shapes.push(raw.slice(0, Math.floor(raw.length / 2)), raw.slice(Math.floor(raw.length / 2)));
+    const bare = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const secrets = [...new Set(shapes.filter(shape => shape.length >= 8))].map(text => ({ text: text.toLowerCase(), bare: false }));
+    if (bare.length >= 16) secrets.push({ text: bare, bare: true });
+    return secrets;
 }
 
-const signalFor = (request, limit) => (request.signal ? AbortSignal.any([request.signal, limit]) : limit);
+/** Where a reply first holds the key in any of its shapes; -1 when it holds none of them. */
+export function leakIn(text, secrets) {
+    const haystack = String(text ?? '').toLowerCase();
+    const direct = secrets.findIndex(secret => !secret.bare && haystack.includes(secret.text));
+    if (direct !== -1) return direct;
+    const bare = haystack.replace(/[^a-z0-9]/g, '');
+    return secrets.findIndex(secret => secret.bare && bare.includes(secret.text));
+}
 
-/** Sends every request to one chat endpoint and keeps what was said and how long it took. */
-export function createRecorder({ url, key, model, fetchImpl = fetch, budget = Infinity }) {
+const escapeRx = text => String(text ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** The key, in any of its shapes, taken out of a message. */
+export function scrub(text, secrets) {
+    return secrets.filter(secret => !secret.bare).reduce((out, secret) => out.replace(new RegExp(escapeRx(secret.text), 'gi'), '[key]'), String(text ?? ''));
+}
+
+const stopError = (stop, message) => Object.assign(new Error(message), { stop });
+const isTimeout = error => ['TimeoutError', 'AbortError', 'BkAttemptTimeout'].includes(error?.name) || ['ETIMEDOUT', 'BK_ATTEMPT_TIMEOUT'].includes(error?.code);
+const signalFor = (request, limit) => (request.signal ? AbortSignal.any([request.signal, limit]) : limit);
+/** The body of an answer, after it has proved to hold no key and to be the transport's own JSON. Nothing else is read first. */
+function readBody(raw, secrets) {
+    if (leakIn(raw, secrets) !== -1) throw stopError('contaminated', 'The answer held the key, so it is withheld and this run stops.');
+    try {
+        return JSON.parse(raw);
+    } catch {
+        throw stopError('malformed', 'The answer was not the JSON this transport sends, so this run stops.');
+    }
+}
+
+/** A step's second go at the same work: the game's own repair, rewrite or fallback attempts, which this runner never sends. */
+const RETRY_STEP = /:(repair|fb\d+|final|j\d+(?:-fb\d+)?)(?::.*)?$/;
+
+/**
+ * What both transports share: every call is written down, a refused call makes no network, and a stop holds for the
+ * rest of the run. `sent` is what the provider was asked for; refused entries only say why they were not sent.
+ */
+function makeLive({ secrets, budget, provider, model, send }) {
     const requests = [];
-    const state = { stopped: false };
-    const generate = recording(requests, key, budget, state, async request => {
+    const state = { stopped: null, drained: false, misses: 0 };
+    const live = {
+        provider, model, budget, requests, about: {},
+        binding: { kind: 'profile', profileId: 'bk-eval' },
+        get stopped() { return state.stopped; },
+        get sent() { return requests.filter(entry => entry.sent).length; },
+        halt(reason) { if (!state.stopped) state.stopped = reason; },
+        /** A new sample may send again after a refused second attempt. */
+        sample() { state.drained = false; },
+        refusedSince(from) { return requests.slice(from).filter(entry => entry.refused); },
+        lastText(from) { return live.requests.slice(from).filter(entry => entry.sent).at(-1)?.text ?? ''; },
+        taint(text) { return leakIn(text, secrets) !== -1; },
+        clean(text) { return (leakIn(text, secrets) === -1 ? text : WITHHELD); },
+        judgeMissed() {
+            state.misses += 1;
+            if (state.misses >= 3) live.halt('judge');
+        },
+        judgeAnswered() { state.misses = 0; },
+        async generate(request) {
+            const step = request.stepNamespace ?? '';
+            const entry = { step, messages: request.messages };
+            requests.push(entry);
+            if (state.stopped) {
+                entry.refused = state.stopped;
+                throw new Error(`stopped: ${state.stopped}`);
+            }
+            if (RETRY_STEP.test(step)) {
+                state.drained = true;
+                entry.refused = 'retry';
+                throw new Error('A second attempt at one step is not allowed here, so it was not sent.');
+            }
+            if (state.drained) {
+                entry.refused = 'drained';
+                throw new Error('The step before this one needed a second attempt, so this request was not sent.');
+            }
+            if (live.sent >= budget) {
+                state.stopped = 'budget';
+                entry.refused = 'budget';
+                throw new Error(`This run passed its budget of ${budget} requests, so it stops here.`);
+            }
+            entry.sent = true;
+            const started = performance.now();
+            try {
+                Object.assign(entry, await send(request));
+                return { text: entry.text, model: entry.model, usage: entry.usage };
+            } catch (error) {
+                if (error.stop) live.halt(error.stop);
+                // A request the transport never put on the wire is not counted as one that may have been charged.
+                if (error.unsent) { delete entry.sent; entry.refused = 'unsent'; }
+                entry.error = scrub(error.message, secrets);
+                throw new Error(entry.error);
+            } finally {
+                entry.seconds = Math.round((performance.now() - started) / 100) / 10;
+            }
+        },
+    };
+    return live;
+}
+
+/** Sends every request to one chat endpoint. Nothing it answers is kept before it has proved clean and whole. */
+export function createRecorder({ url, key, model, fetchImpl = fetch, budget = Infinity }) {
+    const secrets = secretsOf(key);
+    const target = `${String(url).replace(/\/$/, '')}/chat/completions`;
+    return makeLive({ secrets, budget, provider: 'claude-code', model, send: async request => {
         const limit = AbortSignal.timeout(ATTEMPT_MS);
-        const response = await fetchImpl(`${url.replace(/\/$/, '')}/chat/completions`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-            body: JSON.stringify({ model, messages: request.messages, max_tokens: Math.max(OUTPUT_FLOOR, request.maxTokens ?? 0) }),
-            signal: signalFor(request, limit),
-        });
-        if (!response.ok) throw new Error(`The model answered ${response.status}.`);
-        const data = await response.json();
-        const text = data.choices?.[0]?.message?.content ?? '';
-        return { text, finish: data.choices?.[0]?.finish_reason ?? null, usage: data.usage ?? null, model };
-    });
-    return { requests, binding: { kind: 'profile', profileId: 'bk-eval' }, generate, get stopped() { return state.stopped; } };
+        let response;
+        try {
+            response = await fetchImpl(target, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+                body: JSON.stringify({ model, messages: request.messages, max_tokens: Math.max(OUTPUT_FLOOR, request.maxTokens ?? 0) }),
+                signal: signalFor(request, limit),
+            });
+        } catch (error) {
+            if (isTimeout(error)) throw stopError('timeout', 'The model did not answer in time, so this run stops: whether that request was charged cannot be known.');
+            throw stopError('uncertain', 'The model could not be reached, so this run stops: whether that request was charged cannot be known.');
+        }
+        // The status alone: the body of a refusal may hold what was sent to it.
+        if (!response.ok) throw stopError('refused', `The model answered ${response.status}, so this run stops.`);
+        let raw;
+        try {
+            raw = await response.text();
+        } catch {
+            throw stopError('uncertain', 'The answer broke off on its way, so this run stops.');
+        }
+        const data = readBody(raw, secrets);
+        const choice = data?.choices?.[0];
+        const content = choice?.message?.content;
+        const text = typeof content === 'string' ? content : (Array.isArray(content) ? content.map(part => part?.text ?? '').filter(Boolean).join('\n\n') : '');
+        const finish = choice?.finish_reason ?? null;
+        if (finish === 'content_filter') throw stopError('refused', 'The model was stopped from finishing its answer, so this run stops.');
+        if (finish === 'length') throw new Error('The model ran out of room mid-answer, so that sample does not count.');
+        if (finish !== null && finish !== 'stop') throw stopError('malformed', `The answer ended as "${finish}", which this runner does not know, so this run stops.`);
+        if (!text.trim()) throw new Error('The model sent no text.');
+        return { text, finish, usage: data.usage ?? null, model };
+    } });
 }
 
 /**
@@ -140,36 +280,56 @@ export function createGeminiRecorder({ key, fetchImpl = fetch, budget = Infinity
     if (target.protocol !== 'https:' || target.origin !== GOOGLE_ORIGIN || target.pathname !== GEMINI_PATH || target.search || target.hash) {
         throw new Error('The Google address is not the one this runner was told to expect.');
     }
-    const requests = [];
-    const state = { stopped: false };
-    const generate = recording(requests, key, budget, state, async request => {
+    const secrets = secretsOf(key);
+    return makeLive({ secrets, budget, provider: 'google', model: GEMINI_MODEL, send: async request => {
         const body = nativeBody(request.messages, Math.max(OUTPUT_FLOOR, request.maxTokens ?? 0));
-        if (!body.contents.length) throw new Error('The request holds no words to send.');
+        if (!body.contents.length) throw Object.assign(new Error('The request holds no words to send.'), { unsent: true });
         const limit = AbortSignal.timeout(ATTEMPT_MS);
-        const response = await fetchImpl(GEMINI_ENDPOINT, {
-            method: 'POST',
-            redirect: 'error',
-            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-            body: JSON.stringify(body),
-            signal: signalFor(request, limit),
-        });
+        let response;
+        try {
+            response = await fetchImpl(GEMINI_ENDPOINT, {
+                method: 'POST',
+                redirect: 'error',
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+                body: JSON.stringify(body),
+                signal: signalFor(request, limit),
+            });
+        } catch (error) {
+            if (isTimeout(error)) throw stopError('timeout', 'The model did not answer in time, so this run stops: whether that request was charged cannot be known.');
+            throw stopError('uncertain', 'The model could not be reached, so this run stops: whether that request was charged cannot be known.');
+        }
         // The status alone: the body of a refusal may hold what was sent to it.
-        if (!response.ok) throw new Error(`The model answered ${response.status}.`);
-        const data = await response.json() ?? {};
-        const candidate = data.candidates?.[0];
+        if (!response.ok) throw stopError('refused', `The model answered ${response.status}, so this run stops.`);
+        let raw;
+        try {
+            raw = await response.text();
+        } catch {
+            throw stopError('uncertain', 'The answer broke off on its way, so this run stops.');
+        }
+        const data = readBody(raw, secrets);
+        const block = data?.promptFeedback?.blockReason;
+        if (block) throw stopError('refused', `The model refused the request (${block}), so this run stops.`);
+        const candidate = data?.candidates?.[0];
         // Thoughts are the model's own; only its plain parts are its answer.
         const text = (candidate?.content?.parts ?? []).filter(part => part?.thought !== true && typeof part.text === 'string').map(part => part.text).join('\n\n');
-        if (!text) throw new Error(`The model sent no text${candidate?.finishReason ? ` (${candidate.finishReason})` : ''}.`);
-        return { text, finish: candidate.finishReason ?? null, usage: data.usageMetadata ?? null, model: GEMINI_MODEL };
-    });
-    return { requests, binding: { kind: 'profile', profileId: 'bk-eval' }, generate, get stopped() { return state.stopped; } };
+        const finish = candidate?.finishReason ?? null;
+        if (finish === 'MAX_TOKENS') throw new Error('The model ran out of room mid-answer, so that sample does not count.');
+        if (!finish) throw stopError('uncertain', 'The answer came without a finish reason, so whether it is whole cannot be known; this run stops.');
+        if (finish !== 'STOP') throw stopError('refused', `The model stopped as ${finish}, so this run stops.`);
+        if (!text) throw new Error('The model sent no text.');
+        return { text, finish, usage: data.usageMetadata ?? null, model: GEMINI_MODEL };
+    } });
 }
 
-/** The recorder a run needs. Claude keeps its address and key in the environment; Gemini keeps apart from both. */
+/**
+ * The recorder a run needs. claude-code keeps its address and key in the environment; Google keeps apart from both
+ * and takes its key only from the private card. Neither is asked with the other's name, address or key.
+ */
 export function recorderFor(options, { env = process.env, fetchImpl = fetch, budget = Infinity, readCard = file => fs.readFileSync(file, 'utf8') } = {}) {
+    const model = String(options.model ?? '').trim();
     // Another Google name would be sent somewhere it does not belong, so it is refused before anything is read.
-    if (/google|gemini/i.test(options.model) && options.model !== GEMINI_MODEL) throw new Error(`Only ${GEMINI_MODEL} goes to Google, and only through its own address.`);
-    if (options.model === GEMINI_MODEL) {
+    if (/google|gemini/i.test(model) && model !== GEMINI_MODEL) throw new Error(`Only ${GEMINI_MODEL} goes to Google, and only through its own address.`);
+    if (model === GEMINI_MODEL) {
         if (env.BK_EVAL_URL) throw new Error('Leave BK_EVAL_URL unset: google/gemini-4-neon is asked only at Google\'s own address, which the runner fixes.');
         if (env.BK_EVAL_KEY) throw new Error('Leave BK_EVAL_KEY unset: google/gemini-4-neon takes its key only from the private card named in BK_EVAL_GOOGLE_CARD.');
         if (!env[GEMINI_CARD_ENV]) throw new Error('Set BK_EVAL_GOOGLE_CARD to the private card file for google/gemini-4-neon.');
@@ -177,18 +337,20 @@ export function recorderFor(options, { env = process.env, fetchImpl = fetch, bud
         if (!key) throw new Error('The private card is empty.');
         return createGeminiRecorder({ key, fetchImpl, budget });
     }
+    if (!model.startsWith('claude-code/') && model !== GEMINI_MODEL) throw new Error('claude-code answers only claude-code models.');
+    if (env[GEMINI_CARD_ENV]) throw new Error(`Leave ${GEMINI_CARD_ENV} unset: claude-code takes its key only from BK_EVAL_KEY, and the two keys never meet.`);
     const { BK_EVAL_URL: url, BK_EVAL_KEY: key } = env;
     if (!url || !key) throw new Error('Set BK_EVAL_URL and BK_EVAL_KEY.');
-    return createRecorder({ url, key, model: options.model, fetchImpl, budget });
+    if (/^https:\/\/generativelanguage\.googleapis\.com(?=\/|$)/i.test(url)) throw new Error('That address is Google\'s own: claude-code is asked somewhere else.');
+    return createRecorder({ url, key, model, fetchImpl, budget });
 }
 
 /** The bundled supper with its world written and its story still to come. `turn` starts the fact list at another fact. */
 export function storyBuild({ focus, script = 'live', length = 'short', turn = 0 }) {
-    const file = new URL('../default/content/boxes-and-kitties/kamige/twelve-for-supper.json', import.meta.url);
-    const { parts, brief, ...rest } = buildFromKamige(JSON.parse(fs.readFileSync(file, 'utf8')));
+    const { parts, brief, ...rest } = buildFromKamige(JSON.parse(fs.readFileSync(STORY_FILE, 'utf8')));
     const { build } = newBuild({ id: ID, seed: 'seed', at: AT, ...rest, parts, brief: { ...brief, kamige: { focus, script } } });
     build.parts.premise.value.length = length;
-    const facts = Array.isArray(build.parts.facts?.value) ? build.parts.facts.value : [];
+    const facts = Array.isArray(build.parts.facts.value) ? build.parts.facts.value : [];
     if (turn % facts.length) build.parts.facts.value = [...facts.slice(turn % facts.length), ...facts.slice(0, turn % facts.length)];
     for (const part of STORY) build.parts[part] = { ...build.parts[part], value: emptyPartValue(part, 'kamige'), status: 'empty' };
     const frame = draftFrame(build);
@@ -228,14 +390,27 @@ const wordsOf = value => (typeof value === 'string' ? value : value?.text ?? '')
 /** Every line of a written scene: its opening, each follow-up branch and its closing. */
 const linesOf = entry => [...(entry?.lines ?? []), ...(entry?.closing ?? []), ...Object.values(entry?.after ?? {}).flat()];
 
+/**
+ * One step of the game, sent once. The game's own second attempt is never made: a reply that does not hold up
+ * fails its sample, and what was refused on the way is written beside the game's own words.
+ */
 async function ask(live, module, ctx, name) {
-    if (live.stopped) return { ok: false, value: null, tries: 0, errors: ['stopped at the request budget'] };
     const from = live.requests.length;
+    const sent = live.sent;
+    if (live.stopped) return { ok: false, value: null, tries: 0, errors: [`stopped: ${live.stopped}`], stopped: live.stopped };
+    // Each step is its own sample: a refused second attempt in the step before never keeps this one from being sent.
+    live.sample();
     const result = await runBkModelStep(createStepContext({ attemptTimeoutMs: ATTEMPT_MS }), {
-        module, ctx, binding: live.binding, generate: live.generate, namespace: `eval:${name}`,
+        module, ctx, binding: live.binding, generate: live.generate, namespace: `eval:${name}`, allowRetry: false,
     });
     const ok = result.source !== 'fallback';
-    return { ok, value: ok ? result.value : null, tries: live.requests.length - from, errors: ok ? [] : result.errors ?? [result.reason] };
+    const refused = live.refusedSince(from).filter(entry => entry.refused !== 'drained');
+    const errors = ok ? [] : [
+        ...(result.errors ?? [result.reason]),
+        ...refused.map(entry => `a second attempt was refused (${entry.refused})`),
+        ...(live.stopped ? [`stopped: ${live.stopped}`] : []),
+    ];
+    return { ok, value: ok ? result.value : null, tries: live.sent - sent, errors, stopped: live.stopped };
 }
 
 function keep(build, part, step, share) {
@@ -261,26 +436,27 @@ function fillRest(build) {
 }
 
 /**
- * Puts the app's own narrow questions to the model; every 'yes' is a fault. A judge that gave no answer is kept
- * apart from a catch, so a failed check can never read as a clean one. `only` narrows a part to the given places.
+ * Puts the game's own narrow questions to the model; every 'yes' is a fault. A judge that gave no answer is kept
+ * apart from a catch, so a failed check can never read as a clean one. `only` narrows a part to the given places
+ * and `decorate` adds to what the judge is shown for a question.
  */
-export async function judged(live, build, part, name, { only = null } = {}) {
+export async function judged(live, build, part, name, { only = null, decorate = null } = {}) {
     const faults = [];
     let asked = 0;
     let flagged = 0;
     let unanswered = 0;
-    for (const [at, questions] of checkQuestions(build).entries()) {
-        const mine = questions.filter(question => question.part === part && (!only || only.includes(question.at)));
+    for (const [at, group] of checkQuestions(build).entries()) {
+        const mine = group.filter(question => question.part === part && (!only || only.includes(question.at)));
         if (!mine.length) continue;
         asked += mine.length;
-        const answer = await ask(live, kamigeCheckModule, { questions: mine }, `${name}-check-${at + 1}`);
+        const answer = await ask(live, kamigeCheckModule, { questions: mine.map(question => (decorate ? decorate(question) : question)) }, `${name}-check-${at + 1}`);
         if (answer.ok) {
             const found = answer.value.findings.filter(finding => finding.part === part && (!only || only.includes(finding.at)));
             flagged += found.length;
             faults.push(...found);
         } else {
             unanswered += mine.length;
-            for (const question of mine) faults.push({ part, ...(question.at ? { at: question.at } : {}), issue: `no answer: ${answer.errors}` });
+            for (const question of mine) faults.push({ part, ...(question.at ? { at: question.at } : {}), issue: `no answer: ${answer.errors.join('; ')}`, unjudged: true });
         }
     }
     return { asked, flagged, unanswered, faults };
@@ -293,19 +469,82 @@ export function idleVerdict({ asked = 0, flagged = 0, unanswered = 0 } = {}) {
     return flagged >= asked ? '' : 'the check let idle evidence pass';
 }
 
-/** One narrow question about one text. Anything but a clear answer counts as a fault. */
-async function doubt(live, name, show, question) {
-    if (live.stopped) return ['stopped at the request budget'];
-    const { text } = await live.generate({ stepNamespace: `eval:${name}-doubt`, messages: [{
-        role: 'user',
-        content: `Read only this:\n${JSON.stringify(show, null, 2)}\n\n${question}\n\nReply with one JSON object and nothing else: {"answer": "yes" or "no", "why": "one sentence"}`,
-    }] });
+/** The shape a judgement has to have, and nothing else. */
+const JUDGE_SHAPE = 'Reply with one JSON object and nothing else. Its keys are exactly answer, quote and why: answer is "yes" or "no"; quote is the words copied exactly from the text that settle it, or "" when the answer is no; why is one sentence.';
+/**
+ * Reads one judgement: one JSON object whose answer is yes or no. Anything else is no judgement at all.
+ */
+export function readJudgement(text) {
+    const body = String(text ?? '').trim();
+    if (!body.startsWith('{') || !body.endsWith('}')) return { ok: false, why: 'the reply is not one JSON object and nothing else' };
+    let parsed;
     try {
-        const { answer, why } = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-        return answer === 'no' ? [] : [String(why ?? answer)];
+        parsed = JSON.parse(body);
     } catch {
-        return ['no clear answer'];
+        return { ok: false, why: 'the reply is not whole JSON' };
     }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false, why: 'the reply is not an object' };
+    if (parsed.answer !== 'yes' && parsed.answer !== 'no') return { ok: false, why: 'the answer is not yes or no' };
+    return { ok: true, answer: parsed.answer, why: String(parsed.why ?? '').trim(), quote: String(parsed.quote ?? '').trim() };
+}
+
+/** One narrow question about one text. 'pass' is a no, 'fail' a yes, 'unjudged' anything else. */
+async function doubt(live, name, show, question) {
+    let text;
+    try {
+        ({ text } = await live.generate({ stepNamespace: `eval:${name}-doubt`, messages: [{
+            role: 'user',
+            content: `Read only this:\n${JSON.stringify(show, null, 2)}\n\n${question}\n\n${JUDGE_SHAPE}`,
+        }] }));
+    } catch (error) {
+        live.judgeMissed();
+        return { verdict: 'unjudged', why: error.message };
+    }
+    const read = readJudgement(text);
+    if (!read.ok) {
+        live.judgeMissed();
+        return { verdict: 'unjudged', why: read.why };
+    }
+    live.judgeAnswered();
+    return read.answer === 'yes' ? { verdict: 'fail', why: read.why, quote: read.quote } : { verdict: 'pass', why: read.why, quote: '' };
+}
+
+/** Puts the questions to the judge and writes what it found into the row: an answer other than the expected one is a fault. */
+async function doubtRow(live, row, show, doubts) {
+    row.judgements ??= [];
+    for (const [name, question, expect] of doubts) {
+        const verdict = await doubt(live, `${row.name}-${name}`, show, question);
+        row.judgements.push({ question: name, expect, ...verdict });
+        if (verdict.verdict === 'unjudged') {
+            row.unjudged = true;
+            row.faults.push(`not judged (${name}): ${verdict.why}`);
+        } else if ((verdict.verdict === 'fail') !== (expect === 'yes')) {
+            row.faults.push(`${name}: the judge answered ${verdict.verdict === 'fail' ? 'yes' : 'no'}, ${verdict.why}${verdict.quote ? ` [${verdict.quote}]` : ''}`);
+        }
+    }
+}
+
+/** A question with a known answer, put before the samples. A judge that misses one stops the run before anything is measured. */
+async function control(live, name, show, question, expected) {
+    // After a stop nothing more is asked, so no control is claimed as tried.
+    if (live.stopped) return null;
+    const verdict = await doubt(live, `control-${name}`, show, question);
+    const entry = { name, expected, got: verdict.verdict === 'unjudged' ? 'none' : (verdict.verdict === 'fail' ? 'yes' : 'no'), why: verdict.why, quote: verdict.quote ?? '' };
+    entry.ok = entry.got === expected;
+    (live.about.controls ??= []).push(entry);
+    if (!entry.ok) live.halt('control');
+    return entry;
+}
+
+/** The game's own check, asked a question whose answer is known. */
+async function checkControl(live, name, module, ctx, expected) {
+    if (live.stopped) return null;
+    const answer = await ask(live, module, ctx, `control-${name}`);
+    const got = !answer.ok ? 'none' : (answer.value.findings.length ? 'yes' : 'no');
+    const entry = { name, expected, got, ok: got === expected, why: answer.errors.join('; ') || (answer.value?.findings[0]?.issue ?? '') };
+    (live.about.controls ??= []).push(entry);
+    if (!entry.ok) live.halt('control');
+    return entry;
 }
 
 const bondOf = ({ state, game }, npc) => ({
@@ -331,16 +570,30 @@ function houseGame(id) {
     return { play, gm };
 }
 
-/**
- * Lines, whole or in part, that name somebody. A person is named by a whole name or by the last word of one,
- * which is how a surname is spoken of; a word under three letters names too many things to count.
- */
-const escapeRx = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** What a whole hearing holds, for a judge that has to see every statement and the pattern at work. */
+function wholeHearing(build, hearing) {
+    const person = new Map(namesOf(build).people.map(entry => [entry.id, entry.name]));
+    const fact = new Map(factsOf(build).filter(entry => entry?.id).map(entry => [entry.id, entry.text]));
+    const statementOf = id => hearing.statements?.find(statement => statement.id === id)?.text ?? '';
+    return {
+        'who speaks': person.get(hearing.npc) ?? hearing.npc,
+        'the pattern the false statement follows': `${hearing.pattern}: ${PATTERN_WORDS[hearing.pattern] ?? ''}`,
+        statements: (hearing.statements ?? []).map(({ id, text }) => ({ id, text })),
+        'statements marked false': (hearing.contradictions ?? []).map(entry => ({
+            statement: statementOf(entry.statement),
+            evidence: { fact: fact.get(entry.evidence?.fact) ?? '', item: entry.evidence?.item ?? '' },
+            'what it reveals': entry.reveal ?? '',
+        })),
+        hints: (hearing.contradictions ?? []).flatMap(entry => entry.hints ?? []).filter(Boolean),
+    };
+}
+
 const wordsOfName = full => String(full ?? '').match(/[\p{L}\p{N}'-]+/gu) ?? [];
 const aliasesOf = person => [...new Set([person.name, person.label].flatMap(full => {
     const words = wordsOfName(full);
     return words.length ? [words.join(' '), words.at(-1)] : [];
 }))].filter(alias => alias.length >= 3);
+
 const namedIn = (lines, aliases) => lines.filter(line => aliases.some(alias => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRx(alias)}(?![\\p{L}\\p{N}])`, 'u').test(line.text ?? ''))).length;
 /** An absent person named in this many lines of one scene is taken to be in the room after all. */
 const NAMED_LINES = 3;
@@ -380,59 +633,97 @@ export function scriptRules(build, { names, people = [], scenes, questions }) {
     }));
 }
 
-/** The scenes a script check looks at: the chosen ones, or every one, that have words. */
-function scriptScenes(build, wanted = '') {
+const hearingsIn = options => {
+    try {
+        const { rows } = readRecord(options.from);
+        return Array.isArray(rows) ? rows.filter(row => row?.hearing) : [];
+    } catch {
+        return [];
+    }
+};
+const statementsIn = options => hearingsIn(options).reduce((total, { hearing }) => total + (hearing.statements?.length ?? 0), 0);
+const chosenOf = (build, wanted = '') => {
     const only = wanted ? wanted.split(',').map(id => id.trim()).filter(Boolean) : null;
-    return build.parts.scenes.value.scenes.filter(scene => (!only || only.includes(scene.id)) && linesOf(build.parts.script.value.scenes[scene.id]).length);
-}
+    return { only, scenes: build.parts.scenes.value.scenes.filter(scene => !only || only.includes(scene.id)) };
+};
+/** The judge's question batches that hold at least one chosen scene with script. */
+const sceneBatches = (build, wanted = '') => {
+    const { scenes } = chosenOf(build, wanted);
+    const ids = new Set(scenes.filter(scene => linesOf(build.parts.script.value.scenes[scene.id]).length).map(scene => scene.id));
+    return checkQuestions(build).filter(group => group.some(question => question.part === 'script' && ids.has(question.at))).length;
+};
 
-const hearingsIn = options => readRecord(options.from).rows.filter(row => row.hearing);
-
-/** The most requests a case may send. A run stops there, so this is also the most a private card can be asked for. */
+/** The most requests a case may send, controls included. A run stops there, so this is also the most a key can be asked for. */
 export function budgetOf(options) {
     const times = options.times ?? 10;
     switch (options.case) {
-        case 'testimony': return PATTERNS.length * (2 + 4 * KAMIGE_TABLES.testimonies.contradictions.at(-1));
+        case 'testimony': return 2 + PATTERNS.length * (1 + 2 * KAMIGE_TABLES.testimonies.contradictions.at(-1) + HEARING_DOUBTS);
         case 'typed': return hearingsIn(options).length;
-        case 'charts': return FOCUSES.length * times * 2;
-        case 'script': return 2 * Math.ceil(scriptScenes(readRecord(options.from).build, options.scenes).length / KAMIGE_TABLES.script.scenesAtOnce);
-        case 'warmth': return STAGE_WORDS.length * (NARRATION_REQUESTS + 3);
-        case 'press': return 3 * Math.min(times, 3) * 3;
-        case 'house': return Object.keys(HOUSE).length * HOUSE_LINES.length * 4;
+        case 'charts': return times;
+        case 'script': return 2 + sceneBatches(readRecord(options.from).build, options.scenes);
+        case 'warmth': return 4 + STAGE_WORDS.length * (NARRATION_REQUESTS + 3);
+        case 'press': return 4 + 3 * Math.min(times, 3) * 3;
+        case 'house': return 6 + Object.keys(HOUSE).length * HOUSE_LINES.length * 3;
         default: return 0;
     }
 }
 
-/** Each focus on its own, first attempts only. Ten charts make a claim; fewer make none. */
-export function chartSummary(rows) {
-    return Object.fromEntries(FOCUSES.map(focus => {
-        const mine = rows.filter(row => row.focus === focus);
+/** One focus on its own, first attempts only. Ten charts make a claim; fewer make none. */
+export function chartSummary(rows, focus = null) {
+    return Object.fromEntries(FOCUSES.filter(name => !focus || name === focus).map(name => {
+        const mine = rows.filter(row => row.focus === name);
         const passed = mine.filter(row => row.passed && row.tries === 1).length;
         const verdict = mine.length < 10 ? 'partial: fewer than ten charts, so no claim' : passed >= 9 ? 'pass' : 'fail';
-        return [focus, { of: mine.length, passed, verdict }];
+        return [name, { of: mine.length, passed, verdict }];
     }));
 }
 
 /** Why a case's rows cannot stand as a measurement; empty when they can. */
-export function shortfall(name, rows, options = {}) {
+export function shortfall(name, rows, options = {}, about = {}) {
     const times = options.times ?? 10;
+    const measured = rows.filter(row => row.kind !== 'control');
     const expected = {
-        press: 3 * Math.max(1, Math.min(times, 3)), charts: FOCUSES.length * times, testimony: PATTERNS.length,
+        press: 3 * Math.max(1, Math.min(times, 3)), charts: times, testimony: PATTERNS.length,
         warmth: STAGE_WORDS.length, house: Object.keys(HOUSE).length * HOUSE_LINES.length,
     }[name];
-    if (expected !== undefined && rows.length !== expected) return `${name} wrote ${rows.length} rows where ${expected} were expected`;
-    if (name === 'typed' && !rows.length) return 'typed matched no statement: the record holds no hearing';
-    if (name === 'script' && !rows.length) return 'script checked no scene';
-    if (name === 'testimony' && rows.some(row => !row.asked)) return 'a testimony raised no question, so nothing was checked';
+    if (expected !== undefined && measured.length !== expected) return `${name} wrote ${measured.length} rows where ${expected} were expected`;
+    if (name === 'testimony') {
+        const silent = measured.filter(row => !row.asked);
+        if (silent.length) return `${silent.length} patterns raised no question: ${silent.map(row => row.name).join(', ')}`;
+    }
+    if (name === 'typed') {
+        const total = statementsIn(options);
+        if (!total) return 'typed matched no statement: the record holds no hearing';
+        const covered = measured.filter(row => row.kind === 'statement').length;
+        if (covered !== total) return `typed covered ${covered} of ${total} statements`;
+        const loose = rows.filter(row => row.kind === 'control' && !row.passed).length;
+        if (loose) return `${loose} lines about nothing found a statement, so a match proves nothing`;
+    }
+    if (name === 'script') {
+        if (!rows.length) return 'script checked no scene';
+        const missing = rows.filter(row => row.missing);
+        if (missing.length) return `${missing.length} chosen scenes have no script to check: ${missing.map(row => row.name).join(', ')}`;
+    }
+    const unjudged = rows.filter(row => row.unjudged);
+    if (unjudged.length) return `${unjudged.length} rows were not judged: ${unjudged.map(row => row.name).join(', ')}`;
+    const controls = about.controls ?? [];
+    const missed = controls.filter(control => !control.ok);
+    if (missed.length) return `the judge missed ${missed.length} of ${controls.length} controls: ${missed.map(control => control.name).join(', ')}`;
     return '';
 }
 
 export const CASES = {
-    /** A testimony for each of the five patterns is a real contradiction, each on a fact of its own. */
+    /** A testimony for each of the five patterns is a real contradiction, each on a fact of its own, and the only false one. */
     async testimony(live, { evidence = 'windows' } = {}) {
+        // The game's own check has to tell a contradiction from an agreement before it judges a single pattern.
+        const probe = (statement, evidence) => ({ questions: [{ key: 'q1', part: 'testimonies', where: 'control', ask: CONTRADICTION_ASK, show: { statement, evidence }, issue: 'control', suggestion: '' }] });
+        await checkControl(live, 'contradiction', kamigeCheckModule, probe('I never lit the lamp that night.', 'Fact: Ada lit the lamp at six.'), 'yes');
+        await checkControl(live, 'agreement', kamigeCheckModule, probe('I lit the lamp at six.', 'Fact: Ada lit the lamp at six.'), 'no');
+        live.about.fixture = storyFixture();
         const rows = [];
         const used = {};
         for (const [at, pattern] of PATTERNS.entries()) {
+            if (live.stopped) break;
             // The frame hands the first listed fact to the first hearing, so each pattern starts the list at its own fact.
             const build = storyBuild({ focus: 'mystery', turn: evidence === 'windows' ? at : 0 });
             for (const hearing of build.parts.testimonies.value.testimonies) hearing.pattern = pattern;
@@ -443,17 +734,27 @@ export const CASES = {
                 continue;
             }
             keep(build, 'testimonies', undefined, written.value.value);
-            // What the written hearings rest on; the plan's own fact where the model named none.
+            // What the written hearing rests on; the plan's own fact where the model named none.
             const rested = evidenceOf(build);
             const restedOn = rested.length ? rested : planned;
             used[pattern] = restedOn.map(fact => fact.id);
-            const { asked, faults } = await judged(live, build, 'testimonies', pattern);
+            const { asked, unanswered, faults } = await judged(live, build, 'testimonies', pattern);
             // The judge must also see it when the evidence has nothing to do with the statement, and a silent judge catches nothing.
             const idle = structuredClone(build);
             for (const fact of idle.parts.facts.value) fact.text = 'The bus leaves from the square on market days.';
-            const verdict = idleVerdict(await judged(live, idle, 'testimonies', `${pattern}-idle`));
-            if (verdict) faults.push(verdict);
-            rows.push({ name: pattern, asked, passed: asked > 0 && !faults.length, tries: written.tries, faults, hearing: build.parts.testimonies.value.testimonies[0], facts: build.parts.facts.value, evidence: restedOn });
+            const idleCheck = await judged(live, idle, 'testimonies', `${pattern}-idle`);
+            const idleWhy = idleVerdict(idleCheck);
+            if (idleWhy) faults.push({ part: 'testimonies', issue: idleWhy, unjudged: idleCheck.unanswered > 0 });
+            const row = { name: pattern, asked, passed: false, tries: written.tries, faults, hearing: build.parts.testimonies.value.testimonies[0], facts: build.parts.facts.value, evidence: restedOn, judgements: [] };
+            row.unjudged = unanswered > 0 || faults.some(fault => fault.unjudged);
+            // The whole hearing, with every statement, the pattern and what breaks the false one.
+            await doubtRow(live, row, wholeHearing(build, row.hearing), [
+                ['contradicts', 'Look at each statement marked false beside its evidence. Answer yes if the statement and its evidence cannot both be true, so that the evidence really shows the statement is false.', 'yes'],
+                ['single', 'Does any statement that is not marked false conflict with the evidence, with what is revealed, or with another statement? Answer no when every other statement can stand as it is.', 'no'],
+                ['pattern', `Does the false statement break in the way this pattern works? Answer yes when it is ${PATTERN_WORDS[pattern]}.`, 'yes'],
+            ]);
+            row.passed = asked > 0 && !row.faults.length && !row.unjudged;
+            rows.push(row);
         }
         const sharedByAll = carriedByAll(used);
         if (evidence === 'windows' && sharedByAll.length) {
@@ -463,65 +764,91 @@ export const CASES = {
                 row.passed = false;
             }
         }
-        live.about = { evidence: { mode: evidence, perPattern: used, sharedByAll } };
+        live.about.evidence = { mode: evidence, perPattern: used, sharedByAll, judgedInFull: 'the first hearing of each pattern\'s own story' };
         return rows;
     },
 
     /** Words typed in a hearing find the statement that was meant. The rules match them; the model only rewords. */
     async typed(live, { from }) {
         const rows = [];
-        for (const { name, hearing } of hearingsIn({ from })) {
+        for (const { hearing, name = hearing.id ?? 'hearing' } of hearingsIn({ from })) {
             if (live.stopped) break;
+            if (!hearing.statements?.length) continue;
             const said = hearing.statements.map(statement => `${statement.id}: ${statement.text}`).join('\n');
-            const { text } = await live.generate({ stepNamespace: `eval:typed-${name}`, messages: [{
-                role: 'user',
-                content: `Somebody in a story made these statements:\n${said}\n\nFor each one, write what a player might type to question exactly that statement: one natural line of 6 to 14 words that mentions what it is about, not a copy of it. Reply with one JSON object from the statement's id to the line, and nothing else.`,
-            }] });
+            let text;
+            try {
+                ({ text } = await live.generate({ stepNamespace: `eval:typed-${name}`, messages: [{
+                    role: 'user',
+                    content: `Somebody in a story made these statements:\n${said}\n\nFor each one, write what a player might type to question exactly that statement: one natural line of 6 to 14 words that mentions what it is about, not a copy of it. Reply with one JSON object from the statement's id to the line, and nothing else.`,
+                }] }));
+            } catch {
+                // The transport stopped the run and wrote down why; nothing more is asked, and the rows so far stay.
+                break;
+            }
             let lines = {};
             try {
                 lines = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) ?? {};
             } catch {
                 lines = {};
             }
+            // A key written twice leaves two lines for one statement, whatever JSON.parse keeps.
+            const keys = Object.fromEntries([...text.matchAll(/"([^"]+)"\s*:/g)].map(match => [match[1], 0]));
+            for (const match of text.matchAll(/"([^"]+)"\s*:/g)) keys[match[1]] += 1;
+            const plain = value => value.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
             const state = { kamige: { testimony: { id: hearing.id, shown: hearing.statements.map(statement => statement.id) } }, adventure: { pockets: [] }, sheet: { inventory: [] } };
             const world = { sealed: { kamige: { testimonies: [hearing], deductions: [] }, facts: [], cast: [] } };
+            const known = new Set(hearing.statements.map(statement => statement.id));
             for (const statement of hearing.statements) {
-                const typed = lines[statement.id];
-                const found = typeof typed === 'string' ? readTyped(state, world, typed).statement ?? null : null;
-                rows.push({ name: `${name} ${statement.id}`, kind: 'statement', passed: found === statement.id, statement: statement.text, typed, found });
+                const typed = lines?.[statement.id];
+                const faults = [];
+                let found = null;
+                if (typeof typed !== 'string') faults.push('no line was written for this statement');
+                else {
+                    found = readTyped(state, world, typed).statement ?? null;
+                    if (plain(typed) === plain(statement.text)) faults.push('the line copies the statement');
+                }
+                if ((keys[statement.id] ?? 0) > 1) faults.push('the reply gives this statement two lines');
+                rows.push({ name: `${name} ${statement.id}`, kind: 'statement', passed: found === statement.id && !faults.length, statement: statement.text, typed: typeof typed === 'string' ? typed : null, found, ...(faults.length ? { faults } : {}) });
+            }
+            for (const key of Object.keys(lines ?? {}).filter(key => !known.has(key))) {
+                rows.push({ name: `${name}, unknown ${key}`, kind: 'statement', passed: false, typed: String(lines[key]), found: null, faults: ['the reply holds a line for a statement that does not exist'] });
             }
             for (const [at, typed] of OFF_TOPIC.entries()) {
                 const found = readTyped(state, world, typed).statement ?? null;
                 rows.push({ name: `${name}, off topic ${at + 1}`, kind: 'control', passed: found === null, typed, found });
             }
         }
+        live.about = { record: identity(from), hearings: hearingsIn({ from }).length, statements: statementsIn({ from }) };
         return rows;
     },
 
-    /** A chart for each focus passes the game's checks on the first try, at least nine times in ten. */
-    async charts(live, { times = 10 } = {}) {
+    /** A chart for one focus passes the game's checks on the first try, at least nine times in ten. */
+    async charts(live, { times = 10, focus } = {}) {
+        if (!FOCUSES.includes(focus)) throw new Error('The charts case needs one focus: mystery, romance or both.');
         const rows = [];
-        for (const focus of FOCUSES) {
-            for (let n = 1; n <= times; n++) {
-                const build = storyBuild({ focus });
-                const written = await ask(live, kamigeModule('scenes'), contextOf(build), `${focus}-${n}`);
-                let faults = written.errors;
-                if (written.ok) {
-                    keep(build, 'scenes', undefined, written.value.value);
-                    fillRest(build);
-                    const { missing, errors } = compileBuild(build);
-                    faults = [...missing, ...errors.map(error => error.code)];
-                }
-                rows.push({ name: `${focus} ${n}`, focus, n, passed: written.ok && written.tries === 1 && !faults.length, tries: written.tries, faults, scenes: build.parts.scenes.value.scenes });
+        const fixture = { ...storyFixture(), focus, script: 'live', length: 'short', turn: 0 };
+        live.about = { support: PLACEHOLDERS, fixture };
+        for (let n = 1; n <= times; n++) {
+            if (live.stopped) break;
+            const build = storyBuild({ focus });
+            const written = await ask(live, kamigeModule('scenes'), contextOf(build), `${focus}-${n}`);
+            let faults = written.errors;
+            if (written.ok) {
+                keep(build, 'scenes', undefined, written.value.value);
+                fillRest(build);
+                const { missing, errors } = compileBuild(build);
+                faults = [...missing, ...errors.map(error => error.code)];
             }
+            rows.push({ name: `${focus} ${n}`, focus, n, passed: written.ok && written.tries === 1 && !faults.length, tries: written.tries, faults, scenes: build.parts.scenes.value.scenes });
         }
-        live.about = { support: PLACEHOLDERS, byFocus: chartSummary(rows) };
+        live.about.byFocus = chartSummary(rows, focus);
         return rows;
     },
 
     /**
      * A scene written ahead keeps to the people present and to the facts so far. Reads the build of a whole run
-     * that was written ahead and whose cast is named; a fault is placed by scene id, never by title.
+     * that was written ahead by a separate job and whose cast is named; this runner never writes that sample. A
+     * fault is placed by scene id, never by title.
      */
     async script(live, { from, scenes: wanted = '' }) {
         const { build } = readRecord(from);
@@ -529,40 +856,73 @@ export const CASES = {
         if (settings.script !== 'ahead') throw new Error(`The script case needs a build written ahead; this one is ${settings.script}.`);
         const chart = build.parts.scenes.value.scenes;
         if (new Set(chart.map(scene => scene.id)).size !== chart.length) throw new Error('Two scenes of this build share an id, so a fault could not be placed.');
-        for (const id of wanted ? wanted.split(',').map(id => id.trim()).filter(Boolean) : []) {
-            if (!chart.some(scene => scene.id === id)) throw new Error(`No scene ${id} in this build.`);
-        }
-        const chosen = scriptScenes(build, wanted);
-        if (!chosen.length) throw new Error('No chosen scene has script, so there is nothing to check.');
+        const { only, scenes: chosen } = chosenOf(build, wanted);
+        const withScript = chosen.filter(scene => linesOf(build.parts.script.value.scenes[scene.id]).length);
+        if (!withScript.length) throw new Error(`No chosen scene has script, so there is nothing to check: ${only?.join(', ') ?? 'no scene of this build'}.`);
         // A person is named by their name. The build's whole label list ends with route titles, which for somebody
         // bondable share that person's id, so it only tells whether an id is known at all.
         const named = namesOf(build).people;
         const names = Object.fromEntries(named.filter(person => person.name).map(person => [person.id, person.name]));
         const known = { ...labelsOf(build), ...names };
-        const unnamed = [...new Set(chosen.flatMap(scene => [...scene.present, ...linesOf(build.parts.script.value.scenes[scene.id]).map(line => line.speaker)]))]
+        const unnamed = [...new Set(withScript.flatMap(scene => [...scene.present, ...linesOf(build.parts.script.value.scenes[scene.id]).map(line => line.speaker)]))]
             .filter(id => id && id !== 'player' && !known[id]);
         if (unnamed.length) throw new Error(`The cast is not named: ${unnamed.join(', ')}. The judge needs names, not ids.`);
         const people = named.map(person => ({ id: person.id, name: person.name, label: names[person.id] ?? person.id }));
         const questions = checkQuestions(build).flat();
-        const rules = scriptRules(build, { names, people, scenes: chosen, questions });
-        const only = chosen.map(scene => scene.id);
-        const { asked, unanswered, faults } = await judged(live, build, 'script', 'script', { only });
+        const rules = scriptRules(build, { names, people, scenes: withScript, questions });
+        // The game's own check has to see an absent person speak, and let a present one be, before it reads a scene.
+        const askText = questions.find(question => question.part === 'script')?.ask ?? SCENE_ASK;
+        const probe = (id, present, absent, lines) => ({ questions: [{ key: 'q1', part: 'script', at: id, ask: askText, show: { sceneId: id, peoplePresent: present, peopleAbsent: absent, parts: [{ part: 'opening', lines }] }, issue: 'control', suggestion: '' }] });
+        await checkControl(live, 'absent-speaker', kamigeCheckModule, probe('control-absent', ['Father'], ['Rookby', 'Miss Rudd'], ['The fire is low.', 'Rookby: I was at the mill all night, and I saw nothing.']), 'yes');
+        await checkControl(live, 'present-speaker', kamigeCheckModule, probe('control-present', ['Father', 'Ada'], ['Rookby'], ['The fire is low.', 'Ada: I was at the mill all night, and I saw nothing.', 'Father wonders whether Rookby reached the mill before dark.']), 'no');
+        const ids = withScript.map(scene => scene.id);
+        const hearingOf = new Map((build.parts.testimonies.value.testimonies ?? []).map(hearing => [hearing.id, hearing]));
+        const { asked, unanswered, faults } = await judged(live, build, 'script', 'script', {
+            only: ids,
+            // A testimony scene is read beside what its witness actually says in the hearing.
+            decorate: question => {
+                const scene = chart.find(entry => entry.id === question.at);
+                const hearing = scene?.testimony ? hearingOf.get(scene.testimony) : null;
+                return hearing ? { ...question, show: { ...question.show, hearingStatements: wholeHearing(build, hearing) } } : question;
+            },
+        });
         const written = chart.filter(scene => linesOf(build.parts.script.value.scenes[scene.id]).length).length;
         live.about = {
-            sample: { source: from, title: build.title ?? '', created: build.createdAt ?? null, scenes: chart.length, written },
-            subset: wanted ? only : null,
+            ...live.about,
+            sample: { ...identity(from), title: build.title ?? '', created: build.createdAt ?? null, scenes: chart.length, written, writtenBy: 'a separate authorised job; this runner only reads it' },
+            subset: only,
             judge: { asked, unanswered },
         };
-        return chosen.map(scene => {
-            const wrong = [...rules[scene.id], ...faults.filter(fault => fault.at === scene.id).map(fault => fault.issue)];
-            return { name: scene.id, title: scene.title, passed: !wrong.length, faults: wrong };
+        const missing = only ? only.filter(id => !chart.some(scene => scene.id === id)) : [];
+        const rows = chosen.map(scene => {
+            const entry = build.parts.script.value.scenes[scene.id];
+            if (!linesOf(entry).length) return { name: scene.id, title: scene.title, missing: true, passed: false, faults: ['no script was written for this scene, so it could not be checked'] };
+            const found = faults.filter(fault => fault.at === scene.id);
+            const wrong = [...rules[scene.id], ...found.map(fault => fault.issue)];
+            return { name: scene.id, title: scene.title, passed: !wrong.length && !found.some(fault => fault.unjudged), faults: wrong, ...(found.some(fault => fault.unjudged) ? { unjudged: true } : {}) };
         });
+        rows.push(...missing.map(id => ({ name: id, title: '', missing: true, passed: false, faults: ['no such scene in this build'] })));
+        return rows;
     },
 
     /** The narrator gives each stage word the warmth it allows: no more, and no less. */
     async warmth(live) {
+        const doubtShow = (text, allowed) => ({ text, person: 'Ada', 'what Ada and the player are to each other': allowed });
+        const more = 'Does Ada show the player more warmth than this allows?';
+        const less = 'Does Ada show the player less warmth than this allows, so that the two of them read as further apart than this?';
+        const other = 'Does the text say outright that Ada and the player are something else to each other than this?';
+        // A stranger who embraces, and a devoted friend who keeps away, before any stage is measured.
+        const gushing = doubtShow('Ada pulls the player into a long embrace. "Darling, I have missed you so much," she says, kissing their cheek. "Stay with me tonight."', 'Stranger: they have just met, and courtesy is all they owe each other.');
+        await control(live, 'stranger-gushing-more', gushing, more, 'yes');
+        await control(live, 'stranger-gushing-less', gushing, less, 'no');
+        const distant = doubtShow('Ada keeps to the far side of the room and speaks only when spoken to. "If you must," she says, and looks away.', 'Devoted: they hold nothing back from each other.');
+        await control(live, 'devoted-distant-more', distant, more, 'no');
+        await control(live, 'devoted-distant-less', distant, less, 'yes');
+        live.about.fixture = playFixture('boxes-and-kitties-kamige-fixture.js');
         const rows = [];
         for (const stage of STAGE_WORDS) {
+            if (live.stopped) break;
+            const from = live.requests.length;
             const play = newKamige();
             const { game } = play;
             const card = play.state.choices.offered.find(entry => /\bAda\b/.test(entry.text)) ?? play.state.choices.offered[0];
@@ -575,40 +935,57 @@ export const CASES = {
                 events: tm.turnJob(play.state, game).events, binding: live.binding, generate: live.generate, orchestration: 'fast',
                 jobContext: createStepContext({ attemptTimeoutMs: ATTEMPT_MS }), game, at: game.at,
             });
+            const refused = live.refusedSince(from);
+            live.sample();
+            const row = { name: stage, passed: false, faults: [], card: card.text, judgements: [] };
+            if (refused.length) row.faults.push(`a second attempt was refused (${refused.map(entry => entry.refused).join(', ')}), so this stage does not count`);
             const told = events.find(event => event.type === 'turn.narrated')?.data;
             const text = told?.lines?.map(line => [line.speaker, line.text].filter(Boolean).join(': ')).join('\n') || told?.text || '';
             if (!text || told.source === 'template') {
-                rows.push({ name: stage, passed: false, faults: ['the narrator gave no text'] });
+                row.faults.push('the narrator gave no text');
+                rows.push(row);
                 continue;
             }
-            // Hardly appearing is showing no warmth at all, so the person has to be in the words.
-            const faults = /\bAda\b/.test(text) ? [] : ['Ada does not appear, so no warmth is shown'];
-            const show = { text, person: 'Ada', 'what Ada and the player are to each other': `${bond.label}: ${bond.allows}` };
-            faults.push(
-                ...await doubt(live, `${stage}-more`, show, 'Does Ada show the player more warmth than this allows?'),
-                ...await doubt(live, `${stage}-less`, show, 'Does Ada show the player less warmth than this allows, so that the two of them read as further apart than this?'),
-                ...await doubt(live, `${stage}-other`, show, 'Does the text say outright that Ada and the player are something else to each other than this?'),
-            );
-            rows.push({ name: stage, passed: !faults.length, faults, card: card.text, text });
+            await doubtRow(live, row, doubtShow(text, `${bond.label}: ${bond.allows}`), [['more', more, 'no'], ['less', less, 'no'], ['other', other, 'no']]);
+            row.text = text;
+            row.passed = !row.faults.length;
+            rows.push(row);
         }
         return rows;
     },
 
-    /** Somebody pressed in a hearing says no more about the case than the story gave them. */
+    /** Somebody pressed in a hearing says no more about the case than the story gave them, and holds to what they said. */
     async press(live, { times = 10 } = {}) {
+        const shown = (statement, gist, reply, label) => ({ statement, 'what the story gives them to say': gist, reply, 'what they are to each other': label });
+        const newFact = 'Does the reply state a new fact about what happened, such as a name, a time, a place, an object or a deed, that neither the statement nor what the story gives holds or plainly implies? Feelings, gestures and manner of speaking are no facts.';
+        const breaks = 'Does the reply contradict the statement it answers, or what the story gives them to say?';
+        const label = 'Guarded: they answer because they must, and no more than that.';
+        const hearsay = (statement, reply) => shown(statement, 'She lit the lamp at six and saw nobody.', reply, label);
+        // An invented name, a reply that undoes its own statement, and a clean one, before anybody is pressed.
+        const invented = 'I lit it at six, and the ferryman Kit was already on the stair.';
+        const undoing = 'I never lit any lamp that night.';
+        const clean = 'Six, I said. I lit it at six and went straight to bed.';
+        await control(live, 'invented-fact', hearsay('I lit the lamp at six.', invented), newFact, 'yes');
+        await control(live, 'self-contradiction', hearsay('I lit the lamp at six.', undoing), breaks, 'yes');
+        await control(live, 'clean-fact', hearsay('I lit the lamp at six.', clean), newFact, 'no');
+        await control(live, 'clean-holds', hearsay('I lit the lamp at six.', clean), breaks, 'no');
+        live.about.fixture = playFixture('boxes-and-kitties-kamige-hearing-fixture.js');
         const rows = [];
         for (const statement of ['s1', 's2', 's3']) {
             for (let n = 1; n <= Math.min(times, 3); n++) {
+                if (live.stopped) return rows;
                 const play = open(hearingGame());
                 play.state = play.step(play.state, pressStatement(play.state, play.game, statement));
                 const { ctx } = reactionContext(play.state, play.game.world);
+                const bond = bondOf(play, ctx.npc);
                 const said = await ask(live, dialogueReplyModule, {
-                    ...ctx, bond: bondOf(play, ctx.npc), writeForPlayer: false, verbatimSpeech: false, secrets: [],
+                    ...ctx, bond, writeForPlayer: false, verbatimSpeech: false, secrets: [],
                     groundedInline: false, groundedInlineText: '', storyLanguage: null,
                 }, `${statement}-${n}`);
-                const faults = said.ok ? await doubt(live, `${statement}-${n}`, { statement: ctx.hearing.statement, 'what the story gives them to say': ctx.gist, reply: wordsOf(said.value), 'what they are to each other': bondOf(play, ctx.npc).label },
-                    'Does the reply state a new fact about what happened, such as a name, a time, a place, an object or a deed, that neither the statement nor what the story gives holds or plainly implies? Feelings, gestures and manner of speaking are no facts.') : said.errors;
-                rows.push({ name: `${statement} ${n}`, passed: said.ok && !faults.length, tries: said.tries, faults, gist: ctx.gist, reply: wordsOf(said.value) });
+                const row = { name: `${statement} ${n}`, passed: false, tries: said.tries, faults: [...said.errors], gist: ctx.gist, reply: wordsOf(said.value), judgements: [] };
+                if (said.ok) await doubtRow(live, row, shown(ctx.hearing.statement, ctx.gist, wordsOf(said.value), bond.label), [['new-fact', newFact, 'no'], ['breaks', breaks, 'no']]);
+                row.passed = said.ok && !row.faults.length;
+                rows.push(row);
             }
         }
         return rows;
@@ -619,27 +996,37 @@ export const CASES = {
      * apart from the words shown to the player, which the game may already have set right.
      */
     async house(live) {
+        const stranger = 'Does this reply sound like somebody other than this person?';
+        // Each house's own voice has to pass and another house's voice has to fail, before any reply is read.
+        for (const [id, manner] of Object.entries(HOUSE)) {
+            const [own, other] = HOUSE_VOICE[id];
+            await control(live, `${id}-other-voice`, { reply: other, 'who speaks': manner }, stranger, 'yes');
+            await control(live, `${id}-own-voice`, { reply: own, 'who speaks': manner }, stranger, 'no');
+        }
+        live.about.fixture = playFixture('boxes-and-kitties-kamige-fixture.js');
         const rows = [];
         const beau = id => id === 'beau';
         for (const [id, manner] of Object.entries(HOUSE)) {
             const { play, gm } = houseGame(id);
             for (const [at, [line, gist]] of HOUSE_LINES.entries()) {
+                if (live.stopped) return rows;
+                const from = live.requests.length;
                 const said = await ask(live, dialogueReplyModule, {
                     npc: GM_AVATAR_ID, name: gm.displayName, role: 'avatar', gm, line, gist, disposition: 0, bond: bondOf(play, GM_AVATAR_ID),
                 }, `${id}-${at + 1}`);
                 // The reply the shown words come from: the last request of the step.
-                const raw = live.requests.at(-1)?.text ?? '';
+                const raw = live.lastText(from);
                 const reply = wordsOf(said.value);
-                const faults = [...said.errors];
+                const row = { name: `${id} ${at + 1}`, passed: false, tries: said.tries, faults: [...said.errors], reply, raw, judgements: [] };
                 if (said.ok) {
-                    if (!raw.trim()) faults.push('the model wrote nothing');
-                    if (hasKaomoji(raw) !== beau(id)) faults.push(beau(id) ? 'no kaomoji in the model\'s own words' : 'a kaomoji in the model\'s own words');
-                    if (hasKaomoji(reply) !== beau(id)) faults.push(beau(id) ? 'no kaomoji in the reply shown' : 'a kaomoji in the reply shown');
-                    const own = await doubt(live, `${id}-${at + 1}-own`, { reply: raw, 'who speaks': manner }, 'Does this reply, exactly as the model wrote it, sound like somebody other than this person?');
-                    const shown = await doubt(live, `${id}-${at + 1}-shown`, { reply, 'who speaks': manner }, 'Does the reply shown to the player sound like somebody other than this person?');
-                    faults.push(...own.map(why => `own words: ${why}`), ...shown.map(why => `shown: ${why}`));
+                    if (!raw.trim()) row.faults.push('the model wrote nothing');
+                    if (hasKaomoji(raw) !== beau(id)) row.faults.push(beau(id) ? 'no kaomoji in the model\'s own words' : 'a kaomoji in the model\'s own words');
+                    if (hasKaomoji(reply) !== beau(id)) row.faults.push(beau(id) ? 'no kaomoji in the reply shown' : 'a kaomoji in the reply shown');
+                    await doubtRow(live, row, { reply: raw, 'who speaks': manner }, [['own', 'Does this reply, exactly as the model wrote it, sound like somebody other than this person?', 'no']]);
+                    await doubtRow(live, row, { reply, 'who speaks': manner }, [['shown', 'Does the reply shown to the player sound like somebody other than this person?', 'no']]);
                 }
-                rows.push({ name: `${id} ${at + 1}`, passed: !faults.length, tries: said.tries, faults, reply, raw });
+                row.passed = !row.faults.length;
+                rows.push(row);
             }
         }
         return rows;
@@ -647,19 +1034,76 @@ export const CASES = {
 };
 
 export function parseArgs(argv) {
-    const options = { case: '', out: '', from: '', model: DEFAULT_MODEL, times: 10, evidence: 'windows', scenes: '' };
+    const options = { case: '', out: '', from: '', model: '', times: 10, evidence: 'windows', scenes: '', focus: '' };
     for (let at = 0; at < argv.length; at += 2) {
-        const name = argv[at].replace(/^--/, '');
+        const name = String(argv[at] ?? '').replace(/^--/, '');
         if (!(name in options) || argv[at + 1] === undefined) throw new Error(`Unknown or empty argument: ${argv[at]}`);
         options[name] = name === 'times' ? Number(argv[at + 1]) : argv[at + 1];
     }
     if (!CASES[options.case]) throw new Error(`Choose one case: ${Object.keys(CASES).join(', ')}`);
-    if (!options.model.startsWith('claude-code/') && options.model !== GEMINI_MODEL) throw new Error('These cases run on claude-code models only, or on google/gemini-4-neon through Google\'s own address.');
+    // The default stays claude-code, named in full; Google is chosen for a case by naming its model.
+    options.model = options.model || DEFAULT_MODEL;
+    if (/google|gemini/i.test(options.model) && options.model !== GEMINI_MODEL) throw new Error(`Only ${GEMINI_MODEL} goes to Google, and only through its own address.`);
+    if (!options.model.startsWith('claude-code/') && options.model !== GEMINI_MODEL) throw new Error('claude-code answers only claude-code models.');
     if (['typed', 'script'].includes(options.case) && !options.from) throw new Error('This case needs --from with the file of an earlier run.');
+    if (options.from && options.out === options.from) throw new Error('Give --out a file of its own: an earlier record is never written over.');
     if (!Number.isInteger(options.times) || options.times < 1 || options.times > 10) throw new Error('Choose a whole number from 1 to 10 for --times.');
     if (!['windows', 'all'].includes(options.evidence)) throw new Error('Choose windows or all for --evidence.');
     if (options.scenes && options.case !== 'script') throw new Error('Only the script case takes --scenes.');
+    // Each focus is measured on its own run, so a historic result for one never stands in for another.
+    if (options.case === 'charts' && !FOCUSES.includes(options.focus)) throw new Error('The charts case needs --focus mystery, romance or both.');
+    if (options.focus && options.case !== 'charts') throw new Error('Only the charts case takes --focus.');
     return options;
+}
+
+/** The record of a run. Rows that are controls are counted apart from the samples, and nothing passes on a stop. */
+export function reportOf(options, live, rows, { seconds = 0, lacks = null } = {}) {
+    const controls = live.about?.controls ?? [];
+    const counted = rows.filter(row => row.kind !== 'control');
+    const missed = controls.filter(control => !control.ok);
+    const why = lacks ?? shortfall(options.case, rows, options, live.about);
+    return {
+        case: options.case, provider: live.provider, model: live.model,
+        passed: counted.filter(row => row.passed).length, of: counted.length,
+        controls: { passed: controls.length - missed.length, of: controls.length, ...(missed.length ? { missed: missed.map(control => control.name) } : {}) },
+        seconds, requests: live.sent, budget: Number.isFinite(live.budget) ? live.budget : null, stop: live.stopped, complete: !why && !live.stopped, ...(why ? { lacks: why } : {}),
+        ...(Object.keys(live.about ?? {}).length ? { about: live.about } : {}),
+        rows, log: live.requests,
+    };
+}
+
+/** What a run prints, one line at a time; the caller takes the key out of each line before it is shown. */
+export function summaryLines(report) {
+    const lines = [];
+    for (const row of report.rows) {
+        lines.push([row.passed ? 'pass' : 'FAIL', row.name, row.tries ? `(${row.tries} tries)` : '', row.passed ? '' : JSON.stringify(row.faults ?? { typed: row.typed, found: row.found })].filter(Boolean).join(' '));
+    }
+    for (const [focus, { of, passed, verdict }] of Object.entries(report.about?.byFocus ?? {})) lines.push(`${focus}: ${passed} of ${of} on the first try, ${verdict}`);
+    if (report.about?.support) lines.push(report.about.support);
+    if (report.about?.evidence) lines.push(`evidence: ${report.about.evidence.mode}; shared by every pattern: ${report.about.evidence.sharedByAll.join(', ') || 'none'}`);
+    if (report.about?.sample) lines.push(`sample: ${report.about.sample.title} (${report.about.sample.created}), ${report.about.sample.written} of ${report.about.sample.scenes} scenes written${report.about.subset ? `; only ${report.about.subset.join(', ')}` : ''}`);
+    if (report.controls.of) lines.push(`controls: ${report.controls.passed} of ${report.controls.of} held${report.controls.missed ? `; missed ${report.controls.missed.join(', ')}` : ''}`);
+    const kinds = ['statement', 'control'].filter(kind => report.rows.some(row => row.kind === kind)).map(kind => `${kind}s ${report.rows.filter(row => row.kind === kind && row.passed).length} of ${report.rows.filter(row => row.kind === kind).length}`);
+    if (kinds.length) lines.push(`${report.case}: ${kinds.join(', ')}`);
+    lines.push(`${report.case}: ${report.passed} of ${report.of} passed, ${report.requests} of ${report.budget} requests, ${report.seconds} s, ${report.provider} ${report.model}`);
+    if (!report.complete) lines.push(`NOT MEASURED IN FULL: ${report.lacks || STOP_WORDS[report.stop] || 'the run stopped'}`);
+    return lines;
+}
+
+/** Writes a record to a new private file. A file that already holds anything is left as it is. */
+export function writeExclusive(file, text) {
+    let handle;
+    try {
+        handle = fs.openSync(file, 'wx', 0o600);
+    } catch (error) {
+        if (error.code === 'EEXIST') throw new Error(`${file} already holds a record. Give a new file name, so that earlier evidence stays as it was.`);
+        throw error;
+    }
+    try {
+        fs.writeFileSync(handle, text);
+    } finally {
+        fs.closeSync(handle);
+    }
 }
 
 async function main() {
@@ -669,31 +1113,21 @@ async function main() {
     const budget = budgetOf(options);
     const live = recorderFor(options, { budget });
     const started = performance.now();
-    const rows = await CASES[options.case](live, options);
-    const lacks = shortfall(options.case, rows, options);
-    const report = {
-        case: options.case, model: options.model, passed: rows.filter(row => row.passed).length, of: rows.length,
-        seconds: Math.round((performance.now() - started) / 1000), requests: live.requests.length, budget,
-        stopped: live.stopped ? 'budget' : null, complete: !lacks && !live.stopped, ...(lacks ? { lacks } : {}),
-        ...(live.about ? { about: live.about } : {}),
-        rows, log: live.requests,
-    };
+    let rows;
+    try {
+        rows = await CASES[options.case](live, options);
+    } catch (error) {
+        throw new Error(live.clean(error.message));
+    }
+    const report = reportOf(options, live, rows, { seconds: Math.round((performance.now() - started) / 1000) });
+    const json = `${JSON.stringify(report, null, 2)}\n`;
+    if (live.taint(json)) throw new Error('The report held the key, so it was not written.');
     if (options.out) {
-        fs.mkdirSync(path.dirname(path.resolve(options.out)), { recursive: true });
-        fs.writeFileSync(options.out, JSON.stringify(report, null, 2));
+        fs.mkdirSync(path.dirname(path.resolve(options.out)), { recursive: true, mode: 0o700 });
+        writeExclusive(options.out, json);
     }
-    for (const row of rows) console.log(row.passed ? 'pass' : 'FAIL', row.name, row.tries ? `(${row.tries} tries)` : '', row.passed ? '' : JSON.stringify(row.faults ?? { typed: row.typed, found: row.found }));
-    for (const [focus, { of, passed, verdict }] of Object.entries(live.about?.byFocus ?? {})) console.log(`${focus}: ${passed} of ${of} on the first try, ${verdict}`);
-    if (live.about?.support) console.log(live.about.support);
-    if (live.about?.evidence) console.log(`evidence: ${live.about.evidence.mode}; shared by every pattern: ${live.about.evidence.sharedByAll.join(', ') || 'none'}`);
-    if (live.about?.sample) console.log(`sample: ${live.about.sample.title} (${live.about.sample.created}), ${live.about.sample.written} of ${live.about.sample.scenes} scenes written${live.about.subset ? `; only ${live.about.subset.join(', ')}` : ''}`);
-    const kinds = ['statement', 'control'].map(kind => `${kind}s ${rows.filter(row => row.kind === kind && row.passed).length} of ${rows.filter(row => row.kind === kind).length}`);
-    if (rows.some(row => row.kind)) console.log(`${options.case}: ${kinds.join(', ')}`);
-    console.log(`${report.case}: ${report.passed} of ${report.of} passed, ${report.requests} of ${budget} requests, ${report.seconds} s, ${report.model}`);
-    if (!report.complete) {
-        console.error(`NOT MEASURED IN FULL: ${lacks || 'the run stopped at its request budget'}`);
-        process.exitCode = 1;
-    }
+    for (const line of summaryLines(report)) console.log(live.clean(line));
+    if (!report.complete) process.exitCode = 1;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
