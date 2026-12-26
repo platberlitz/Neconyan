@@ -201,9 +201,12 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
     };
     if (build.setup.castSelection && directories) {
         try {
-            const { manifest } = await buildFrozenCast(getCastSelection(root, build.setup.castSelection.id), directories, { at });
             const people = new Map(cast.people.map(person => [person.key, person]));
-            material.cards = (manifest?.members ?? []).filter(member => !people.get(member.key)?.reason).map(member => ({
+            const selection = getCastSelection(root, build.setup.castSelection.id);
+            // One card that cannot be read must not take the others with it.
+            const items = selection.items.filter(item => !people.get(item.key)?.reason);
+            const { manifest } = await buildFrozenCast({ ...selection, items }, directories, { at });
+            material.cards = (manifest?.members ?? []).map(member => ({
                 id: people.get(member.key)?.id ?? member.id,
                 key: member.key,
                 name: member.name,
