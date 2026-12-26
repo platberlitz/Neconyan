@@ -647,22 +647,23 @@ The figures after V10 include the corrections from its review and 2,194 bytes th
 
 ## V11: how well a real model writes a kamige
 
-Measured on 26 and 27 December 2026 with real models. Claude Opus 5.6 wrote and Claude Sonnet 5.6 judged, so no model judged its own work. Before each kind of sample the judge answers questions whose right answer is known, here called controls. When it misses one, that kind is not measured. The runs so far used 159 of at most 227 requests, 2 of them in a first run that stopped before any sample.
+Measured on 26 and 27 December 2026 with real models. Claude Opus 5.6 wrote and Claude Sonnet 5.6 judged, so no model judged its own work. Before each kind of sample the judge answers questions whose right answer is known, here called controls. When it misses one, that kind is not measured. All runs together used 178 of at most 227 requests: 2 in a first run that stopped before any sample, 157 in the main run and 19 in a small extra run without a judge.
 
 | What was checked | Result | Judge's controls |
 | --- | --- | --- |
 | Testimony, one for each of the five patterns | 4 of 5 passed; the fifth (an impossible witness) was not judged | 10 of 11 |
-| Scene charts, Romance, first try | 7 of 10, below the mark of 9 | none needed: the game's own rules decide |
+| Scene charts, Romance, first try, old wording for goals | 7 of 10, below the mark of 9 | none needed: the game's own rules decide |
+| Scene charts, Romance, first try, new wording for goals | 10 of 10 | none needed |
 | Scene charts, Mystery and romance, first try | 10 of 10 | none needed |
 | Warmth, all 14 stages | 14 of 14 | 6 of 6 |
-| House voices of Beau, Bella and Mecha-Kris | Not judged | 2 of 3, then stopped |
+| House voices of Beau, Bella and Mecha-Kris | Read by a person, not judged. The kaomoji rules held in 9 of 9 replies | 2 of 3, then stopped |
 | Two fresh scenes of a story written ahead, first try | 1 of 2 | 5 of 5 |
 
 **What the misses were**
 
-- All three Romance charts failed for one reason only: 11 scene goals of 201 to 205 characters, where the game takes 200. The Maker now asks for about 170, still takes 200, and tells the model the length of each goal that was too long when it asks again.
+- The three Romance charts that failed with the old wording did so for one reason only: 11 scene goals of 201 to 205 characters, where the game takes 200. The Maker now asks for about 170, still takes 200, and tells the model the length of each goal that was too long when it asks again. All ten charts written with the new wording passed.
 - One fresh scene (c1s5) lets two absent people be heard in the passage outside the room.
-- The house voices were not judged because the judge did not recognise Beau's own sample line as his. It called the line generic.
+- The house voices were not judged because the judge did not recognise Beau's own sample line as his. It called the line generic. That miss stands. The nine replies were written later and read by a person instead, as described below.
 
 **What the story check does not catch**
 
@@ -672,11 +673,13 @@ Measured on 26 and 27 December 2026 with real models. Claude Opus 5.6 wrote and 
 - The check therefore does not reliably catch contradictions of place and time. A person has to read for those.
 - Evidence that disproves nothing can pass without a warning. The judge missed this twice, with the same question the Maker's own check asks: once in the first run, before the question named the speaker, and once after, when copper turning green was offered against a statement about a signpost.
 
-**Still to come: 19 requests**
+**The extra run: 19 requests, no judge**
 
-<!-- V11-EXTRA: fill in after the extra run. -->
-
-NOT RUN YET. Ten Romance charts with the new wording for goals, first tries only, against the same mark of 9; the 7 of 10 above stays beside them. Nine house replies, three for each Game Master, to be read by a person and not judged.
+- Ten Romance charts with the new wording for goals: 10 of 10 on the first try, against the same mark of 9, in 415 seconds. The 7 of 10 above is the result with the old wording and stays beside it.
+- The margin is small. The 200 goals in those charts have 164 to 197 characters, with a median of 181. 187 of them are longer than the 170 asked for, and 24 are longer than 190. None is over 200. The model still writes above what it is asked for, so a goal can still come out too long now and then.
+- Nine house replies, three for each Game Master: read by a person, not judged. Beau used kaomojis in all three of his, and Bella and Mecha-Kris used none, both in the model's own words and in the words shown.
+- What the reader found: the three are clearly different people. Beau is eager and clumsy and admits what he knocked over. Bella is dry and brisk, about chairs, cups and mud. Mecha-Kris is blunt and swears casually.
+- This is a reading, not a pass by the judge: nine short replies on one occasion, one reader and no independent judge.
 
 ### Steps and time
 
@@ -706,8 +709,8 @@ These come from Claude Opus 5.5, which judged its own work, so they are weaker e
 **Not proven**
 
 - One small sample of each kind. The figures say what happened once, not how often it will.
-- The new wording for goals has not been tried on a real model yet.
-- Whether the three house voices hold with a real model.
+- Whether goals stay under 200 characters with other models, or over many more charts. The retry that names each goal's length was never needed in the extra run, so no real model has answered it.
+- Whether an independent judge would tell the three house voices apart, and whether they hold over a whole story.
 - Whether a real model keeps absent people out of scenes over a whole story.
 
 ## Repeating the shell measurement
