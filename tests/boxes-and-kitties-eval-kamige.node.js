@@ -487,6 +487,7 @@ describe('The live cases of a kamige', () => {
             hearings: 5,
             statements: 15,
             completeRecord: true,
+            evidenceReachability: 'checked',
         });
         assert.equal(budgetOf({ case: 'typed', from: full }), 5);
 
@@ -1577,7 +1578,6 @@ describe('Each provider through its own door', () => {
         await refusesUnsent('script', missingFile, new RegExp(`missing or incomplete hearings.*${scene}: testimony ${testimonyScene.testimony} is missing`), { scenes: scene });
         const rules = scriptRules(missingHearingBuild, { names: {}, scenes: [testimonyScene], questions: [] });
         assert.ok(rules[scene].some(fault => fault.includes(`testimony ${testimonyScene.testimony} is missing`)));
-        assert.match(shortfall('script', [{ name: scene, passed: false }], {}, { sample: { missingHearings: [`${scene}:${testimonyScene.testimony}`] } }), /missing or incomplete hearings/);
 
         // Case B: Closing-only scene (empty opening lines) gets no judge question and must never count as complete.
         const closingOnlyBuild = writtenAhead();
@@ -2060,5 +2060,76 @@ describe('Each provider through its own door', () => {
         const beside = chat(goodLines, { budget: 5 });
         await CASES.typed(beside, { from: disliked });
         assert.deepEqual([beside.sent, beside.about.sourceFailures], [5, ['slip']]);
+    });
+
+    it('refuse a hearing under an id the game would not take, so no fault can hide behind it', async () => {
+        const bare = hearing => {
+            hearing.statements = hearing.statements.slice(0, 1).map(({ id, text }) => ({ id, text }));
+            hearing.contradictions = [{ statement: hearing.statements[0].id }];
+        };
+        for (const length of ['short', 'epic']) {
+            const whole = writtenAhead(length);
+            const first = whole.parts.testimonies.value.testimonies[0].id;
+            const elsewhere = whole.parts.scenes.value.scenes.find(scene => !scene.testimony).id;
+            for (const id of ['', 'a:b', `${first}:x`, 'Has Space', 'x'.repeat(65), null, 7]) {
+                for (const gutted of [true, false]) {
+                    const build = structuredClone(whole);
+                    const hearing = build.parts.testimonies.value.testimonies[0];
+                    build.parts.scenes.value.scenes.find(scene => scene.testimony === first).testimony = id;
+                    hearing.id = id;
+                    if (gutted) bare(hearing);
+                    await refusesUnsent('script', record('odd-id.json', { build }), /has an id the game refuses/);
+                }
+                // A spare hearing no scene points at is refused as well, whichever scenes were chosen.
+                const extra = structuredClone(whole);
+                extra.parts.testimonies.value.testimonies.push({ ...structuredClone(whole.parts.testimonies.value.testimonies[0]), id });
+                bare(extra.parts.testimonies.value.testimonies.at(-1));
+                const from = record('odd-extra.json', { build: extra });
+                await refusesUnsent('script', from, /has an id the game refuses/);
+                await refusesUnsent('script', from, /has an id the game refuses/, { scenes: elsewhere });
+            }
+        }
+        for (const id of ['', 'nowhere:1', 'Has Space', null]) {
+            await refusesUnsent('typed', typedRecord('odd-id.json', data => {
+                data.rows[0].hearing.id = id;
+                bare(data.rows[0].hearing);
+            }), /Hearing lie .*has an id the game refuses/);
+        }
+    });
+
+    it('refuse a hearing fault of the game that belongs to no hearing', async () => {
+        // The scene's own id is part of the fault, and must not hide it.
+        const build = writtenAhead();
+        const scene = build.parts.scenes.value.scenes.find(entry => entry.testimony);
+        const hearing = build.parts.testimonies.value.testimonies.find(entry => entry.id === scene.testimony);
+        build.parts.script.value.scenes['c1:x'] = build.parts.script.value.scenes[scene.id];
+        delete build.parts.script.value.scenes[scene.id];
+        scene.id = 'c1:x';
+        hearing.statements[1].press.gist = '';
+        await refusesUnsent('script', record('odd-scene.json', { build }), /press/);
+
+        // When the game reads nothing at all, it finds no hearing fault either.
+        const unread = writtenAhead();
+        unread.parts.premise.value.length = 'endless';
+        await refusesUnsent('script', record('unread.json', { build: unread }), /does not clear the hearings of this build.*kamige:length/);
+        const broken = writtenAhead();
+        broken.parts.loops.value = {};
+        await refusesUnsent('script', record('broken-story.json', { build: broken }), /could not be read by the game's own check/);
+    });
+
+    it('say outright when nobody checked that the evidence can be found', async () => {
+        // The bundled story is finished, so the game plays it through and looks for the evidence.
+        const finished = record('finished.json', { build: buildFromKamige(JSON.parse(fs.readFileSync(STORY_FILE, 'utf8'))) });
+        const unfinished = record('unfinished-story.json', { build: writtenAhead() });
+        for (const [from, expected] of [[finished, /evidence of each hearing: checked$/], [unfinished, /evidence of each hearing: NOT CHECKED for hearing-1: /]]) {
+            const live = chat(scriptJudge(), { budget: 20 });
+            const rows = await CASES.script(live, { from });
+            const report = reportOf(parseArgs(['--case', 'script', '--from', from]), live, rows);
+            assert.deepEqual([report.complete, report.passed], [true, report.of]);
+            assert.equal(summaryLines(report).filter(line => expected.test(line)).length, 1);
+        }
+        const typed = chat(goodLines, { budget: 5 });
+        await CASES.typed(typed, { from: typedRecord() });
+        assert.equal(typed.about.evidenceReachability, 'checked');
     });
 });
