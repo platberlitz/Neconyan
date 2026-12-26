@@ -84,7 +84,7 @@ function filled(prompt, polished = false) {
     const value = {};
     let turn = 0;
     let goal = 0;
-    for (const [, key, size, unit, rest] of prompt.matchAll(/^- "([^"]+)" \(([^)]*?) (characters|lines[^)]*|of the list)\): (.*)$/gm)) {
+    for (const [, key, size, unit, rest] of prompt.matchAll(/^- "([^"]+)" \(([^)]*?) (characters|lines[^)]*|of the list)(?:, never more than \d+)?\): (.*)$/gm)) {
         const [least, most] = size.match(/\d+/g).map(Number);
         const cap = text => {
             const cut = text.slice(0, most ?? least);
@@ -196,6 +196,75 @@ async function expectSingleLineTouchable(locator, label) {
     expect(metrics.lineRows, `${label} stays on one line (${JSON.stringify(metrics)})`).toBe(1);
     expect(metrics.scrollWidth, `${label} does not clip horizontally (${JSON.stringify(metrics)})`).toBeLessThanOrEqual(Math.ceil(metrics.width) + 2);
 }
+
+// Chromium with a hidden page and no connection stands in for a sleeping phone here. It does not freeze the page as a phone can.
+test('a run finishes while the page is hidden and offline, and the page catches up on phone', async ({ app }, info) => {
+    test.setTimeout(240000);
+    const model = script();
+    app.provider.mode.reply = model.reply;
+    const { page } = await openAccount(app, { phone: true, activeConnection: true, configureSettings: LIVE_SETTINGS });
+    const { build } = (await createBuild(featureRoot(path.join(app.dataRoot, 'default-user')), {
+        kind: 'kamige', title: 'The Sleeping Supper',
+        brief: { text: 'A supper for twelve in a house nobody leaves.', genres: ['gothic-horror'], mode: 'guided', kamige: { focus: 'both', script: 'ahead', polish: false } },
+    })).body;
+    const at = selector => page.locator(`${BUILDER} ${selector}`);
+    const server = async () => (await page.request.get(`/api/boxes-and-kitties/builds/${build.id}`)).json();
+    const runs = async () => (await (await page.request.get(`/api/boxes-and-kitties/generations?buildId=${build.id}`)).json()).generations;
+    const show = hidden => page.evaluate(value => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (value ? 'hidden' : 'visible') });
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+        document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+    let started = 0;
+    let lost = 0;
+    page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith(`/builds/${build.id}/run`)) started += 1; });
+    page.on('requestfailed', request => { if (request.url().includes(`/builds/${build.id}/job`)) lost += 1; });
+
+    await openKamige(page);
+    await press(page, page.locator(`${ROOT} .bk-new-game`), true);
+    await press(page, page.locator(`${GALLERY} [data-bk-scn-tab="mine"]`), true);
+    await press(page, page.locator(`${GALLERY} .bk-scn-card[data-build-id="${build.id}"] [data-bk-build-edit]`), true);
+    await expect(page.locator(BUILDER)).toBeVisible({ timeout: 30000 });
+    await at('[data-bk-bld-field="askFirst"]').uncheck();
+    await expect(at('.bk-bld-primary')).toHaveText('Write the kamige');
+    await page.evaluate(() => { globalThis.samePage = true; });
+    const scenes = model.hold('scenes');
+    await press(page, at('.bk-bld-primary'), true);
+    await scenes.reached();
+    await expect(at('.bk-bld-progress')).toHaveText(/^Writing .+: \d+ of \d+ steps done$/, { timeout: 30000 });
+
+    // The connection goes, some words are typed, and the screen goes dark. The run goes on without the page.
+    await page.context().setOffline(true);
+    const words = 'A supper for twelve, and the thirteenth guest arrives soaked at midnight.';
+    const brief = page.locator(`${PANEL} textarea`).first();
+    await brief.fill(words);
+    await show(true);
+    scenes.release();
+    await expect.poll(async () => (await runs()).map(run => [run.status, run.result?.failed ?? []]), { timeout: 120000 }).toEqual([['completed', []]]);
+    expect((await server()).toWrite, 'every part is finished on the server').toEqual([]);
+    await expect.poll(() => lost, { message: 'the page asked and was not answered', timeout: 15000 }).toBeGreaterThan(0);
+    await expect(at('.bk-bld-primary'), 'the page knows nothing of it yet').toHaveText('Stop');
+    expect((await server()).build.brief.text, 'nor has the server the new words').not.toBe(words);
+
+    await page.context().setOffline(false);
+    await show(false);
+    await expect(at('.bk-bld-primary')).toHaveText('Play', { timeout: 30000 });
+    await expect(at('.bk-bld-bar-note').first()).toHaveText(/^Wrote \d+ parts\.$/);
+    await expect(brief).toHaveValue(words);
+    await expect(at('.bk-bld-save')).toHaveText('Saved', { timeout: 15000 });
+    const { build: saved, toWrite } = await server();
+    expect([saved.brief.text, toWrite], 'the words are saved beside the finished parts').toEqual([words, []]);
+    await settle(page);
+    await screenshot(page, info, 'draft-after-sleep-phone');
+    await press(page, at('.bk-bld-tab[data-bk-bld-tab="premise"]'), true);
+    await expect(page.locator(PANEL)).toHaveAttribute('data-bk-bld-tab', 'premise');
+    await expect(page.locator(`${PANEL} [data-bk-bld-card="premise"]`)).toContainText('Drafted');
+    await press(page, page.locator(`${PANEL} [data-bk-bld-card="premise"]`).getByRole('button', { name: 'Open', exact: true }), true);
+    await expect.poll(() => page.locator(`${PANEL} :is(input, textarea)`).evaluateAll(fields => fields.map(field => field.value))).toContain(saved.parts.premise.value.title);
+    expect(await page.evaluate(() => globalThis.samePage), 'without a reload').toBe(true);
+    expect([started, (await runs()).length], 'one run, asked for once').toEqual([1, 1]);
+    expect(model.seen.filter(id => id === 'premise')).toHaveLength(1);
+});
 
 for (const phone of [true, false]) {
     const size = phone ? 'phone' : 'desktop';
