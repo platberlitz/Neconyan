@@ -113,6 +113,24 @@ describe('Boxes & Kitties prebuilt NPC expressions', () => {
         assert.equal(after.actorSprites['party:wil'], `${ASSET}${WIL}`);
     });
 
+    it('keeps the neutral picture only for the guard poses the battle card cuts through the face', () => {
+        const kept = { ready: [], struck: [] };
+        for (const base of ART_MANIFEST.assets.filter(asset => asset.kind === 'scenario-sprite-expression' && asset.expression === 'combat-ready')) {
+            for (const [pose, hp] of [['ready', 10], ['struck', 4]]) {
+                const { actorSprites } = matchCampaignArt({
+                    campaign: { ...CROWN, frozen: { ...CROWN.frozen, scenario: { id: base.scenario } } },
+                    state: { battle: { actors: { foe: { id: 'foe', name: base.names[0], side: 'foe', kind: 'enemy', hp, hpMax: 10 } } } },
+                    installedChapters: new Set([base.chapter]),
+                });
+                const shown = actorSprites['enemy:foe'];
+                if (shown === `${ASSET}${base.baseAssetId}`) kept[pose].push(base.baseAssetId);
+                else assert.equal(shown, `${ASSET}${base.baseAssetId}-combat-${pose}`);
+            }
+        }
+        assert.deepEqual(kept.ready.sort(), ['sc-ashfall-road-sparrow', TROLL, 'sc-salt-and-thunder-mister-barnacle']);
+        assert.deepEqual(kept.struck, []);
+    });
+
     it('attaches installed expression variants without altering base neutral matching', () => {
         const index = syntheticIndex();
         const hit = matchScenarioSprite({

@@ -840,8 +840,11 @@ function actorFocusEntry(focus, framing = 'standing') {
     return entry;
 }
 
-/** Combat poses whose raised weapon pushes the face out of the battle frame; these keep the neutral picture. */
-const OFF_FRAME_POSES = /\/sc-crown-of-thistles-hill-troll-combat-ready$/;
+/**
+ * Combat poses whose raised weapon or tail pushes the face out of the battle frame; these keep the neutral picture.
+ * Found by looking at every combat pose in the real battle card, because the manifest has no head box per pose.
+ */
+const OFF_FRAME_POSES = /\/sc-(?:ashfall-road-sparrow|crown-of-thistles-hill-troll|salt-and-thunder-mister-barnacle)-combat-ready$/;
 
 /** The combat face for someone in the current battle: struck by the same rule the battle screen uses. */
 function combatFace(fighter, expressions) {
