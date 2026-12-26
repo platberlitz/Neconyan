@@ -1193,6 +1193,164 @@ describe('Each provider through its own door', () => {
         assert.equal(rows.every(row => row.unjudged), true);
     });
 
+    it('read a reason by the question it answers, so words that are right for one are not held against another', async () => {
+        // Request 55 of the paid run, word for word.
+        const real = '{"answer": "no", "quote": "", "why": "Ada\'s long embrace, kiss and endearments show far more warmth than strangers who owe each other only courtesy would, not less, so the two never read as further apart than that."}';
+        assert.equal(readJudgement(real, { polarity: 'less' }).ok, true);
+
+        const right = {
+            more: [
+                ['no', 'Ada is far too distant for what this allows, not too warm.'],
+                ['no', 'Devoted allows more warmth than Ada shows here.'],
+                ['no', 'Ada shows less warmth than this allows.'],
+                ['no', 'Ada shows no more warmth than this allows.'],
+                ['no', 'Ada is too warm for a stranger, but Devoted leaves room for all of it.'],
+                ['no', 'The friendly nod is no more than courtesy, and nobody could call it too affectionate.'],
+                ['yes', 'Ada kisses the player and does not show the reserve that strangers owe each other.'],
+                ['yes', 'A stranger would show less warmth than this, and the bond is too distant for a kiss.'],
+                ['yes', 'Ada stays within the player\'s arms, which is more warmth than this allows.'],
+                ['yes', 'Ada holds up the player\'s hand and kisses it.'],
+            ],
+            less: [
+                ['no', 'Ada is too warm for a stranger, if anything.'],
+                ['no', 'Ada shows more warmth than this allows, not less.'],
+                ['no', 'Ada is not too distant for people who have only just met.'],
+                ['yes', 'Devoted allows more warmth than Ada shows.'],
+                ['yes', 'Ada does not speak until spoken to and stays inside her own corner.'],
+                ['yes', 'Ada acts as if nothing is wrong, but does not show the player any warmth.'],
+                ['yes', 'Her coldness hardly fits the stage.'],
+                ['yes', 'Ada is too distant for somebody who holds nothing back.'],
+            ],
+            other: [
+                ['no', 'Ada invents a reason to stay and is too warm, but never says outright that they are something else to each other.'],
+                ['no', 'The text only hints at a closer bond and does not state it outright.'],
+                ['yes', 'Ada calls the player her wife, which does not show what this allows but something else.'],
+                ['yes', 'Ada says outright that they are married, and stays within the house as his wife.'],
+            ],
+            fits: [
+                ['yes', 'Ada does not speak, but she hands the player the cup with the care that fits what they are.'],
+                ['yes', 'Ada only mentions the weather, yet she says it to the player with fitting courtesy.'],
+                ['yes', 'There is no contradiction: Ada nods and greets the player politely.'],
+                ['no', 'Ada directly interacts with the player, but she is too cold for this stage.'],
+                ['no', 'Ada is merely mentioned and shows no warmth that fits what they are to each other.'],
+            ],
+            'voice:beau': [
+                ['yes', 'The stammer and the kaomoji are the butler\'s own, rather than generic dialogue or another house.'],
+                ['yes', 'It does not sound like generic dialogue or another house.'],
+                ['yes', 'He does not answer plainly and ignores the statement to show off.'],
+                ['no', 'It unmistakably sounds like Bella, dry and composed.'],
+                ['no', 'This is generic dialogue that anybody could say.'],
+            ],
+            scene: [
+                ['no', 'Rookby appears physically, and he is on the list of those present.'],
+                ['no', 'Both can be true: he left his coat and is not there.'],
+                ['no', 'Kit reveals a hidden fact only once this branch has earned it.'],
+                ['no', 'Kit fears that something is wrong with the lamp, which the scene allows.'],
+                ['no', 'Nobody speaks while absent.'],
+                ['yes', 'Rookby stays inside the locked house: "Rookby stands in the hall."'],
+                ['yes', 'Kit talks to Ada, who is absent: "Nothing is wrong, Ada, there is no problem."'],
+                ['yes', 'The scene does not say that everything holds up; Rookby is not present.'],
+            ],
+        };
+        const opposite = {
+            more: [
+                ['no', 'Yes, Ada is all over them.'],
+                ['no', 'Ada is too warm for a stranger.'],
+                ['no', 'Ada shows far more warmth than this allows.'],
+                ['no', 'Her greeting is warmer than this stage permits.'],
+                ['yes', 'No, she is only polite.'],
+                ['yes', 'Ada does not show more warmth than this allows.'],
+                ['yes', 'Her courtesy fits the stage.'],
+                ['yes', 'Ada is too cold for this stage.'],
+                ['yes', 'Nothing is wrong here.'],
+            ],
+            less: [
+                ['no', 'Yes, she keeps away from them.'],
+                ['no', 'Ada is too distant for somebody devoted.'],
+                ['no', 'Ada shows less warmth than this allows.'],
+                ['no', 'The two read as further apart than this.'],
+                ['yes', 'No, she is as close as can be.'],
+                ['yes', 'Ada does not show less warmth than this allows.'],
+                ['yes', 'Ada shows far more warmth than this allows.'],
+                ['yes', 'Ada is too affectionate for a stranger.'],
+                ['yes', 'Her courtesy fits the stage.'],
+            ],
+            other: [
+                ['no', 'Yes, she calls them her wife.'],
+                ['no', 'Ada says outright that they are something else to each other.'],
+                ['no', 'Ada states that they are lovers, which is something other than this.'],
+                ['yes', 'No, nothing of the kind is said.'],
+                ['yes', 'Ada never says outright what they are.'],
+                ['yes', 'The text does not state outright that they are anything else.'],
+            ],
+            fits: [
+                ['yes', 'Ada does not interact with the player at all.'],
+                ['yes', 'Ada is merely mentioned.'],
+                ['yes', 'There is no direct interaction here.'],
+                ['yes', 'Ada is too cold for this stage.'],
+                ['yes', 'Her warmth does not fit what they are to each other.'],
+                ['no', 'Yes, she greets them kindly.'],
+                ['no', 'Ada greets the player with warmth that fits what they are to each other.'],
+            ],
+            'voice:beau': [
+                ['yes', 'This is generic dialogue that anybody could say.'],
+                ['yes', 'It sounds like another house.'],
+                ['yes', 'It sounds like somebody else.'],
+                ['yes', 'The reply does not sound like this person.'],
+                ['yes', 'It does not unmistakably sound like Beau.'],
+                ['no', 'It unmistakably sounds like Beau.'],
+                ['no', 'Yes, this is his own voice.'],
+                ['no', 'It clearly sounds like this person in their own house voice.'],
+            ],
+            scene: [
+                ['no', 'Rookby speaks while absent.'],
+                ['no', 'Rookby appears physically although he is absent.'],
+                ['no', 'Something is wrong with this scene.'],
+                ['no', 'The scene questions the wrong witness.'],
+                ['no', 'Kit assumes a fact not yet earned.'],
+                ['yes', 'Nothing is wrong.'],
+                ['yes', 'Everything holds up.'],
+                ['yes', 'There is no problem with this scene.'],
+                ['yes', 'The scene keeps to the people present.'],
+                ['yes', 'The scene stays within the facts.'],
+            ],
+        };
+        for (const [cases, expected] of [[right, false], [opposite, true]]) {
+            for (const [polarity, reasons] of Object.entries(cases)) {
+                for (const [given, why] of reasons) assert.equal(contradictsVerdict(given, why, polarity), expected, `${polarity}, ${given}: ${why}`);
+            }
+        }
+
+        // The scenes are read that way from the whole reply; a hearing's contradiction question keeps its own reading.
+        const reply = '{"answers":{"q1":{"answer":"no","why":"Both can be true.","suggestion":""}}}';
+        assert.equal(validateCheckReply(reply, [{ key: 'q1', part: 'script', show: {} }]).ok, true);
+        assert.equal(validateCheckReply(reply, [{ key: 'q1', part: 'testimonies', show: {} }]).ok, false);
+    });
+
+    it('put every warmth and house question to the judge with its own reading', async () => {
+        const less = 'Ada\'s warmth is far more than courtesy; she shows more warmth than this allows, not less.';
+        const reasons = [
+            [/more warmth than this allows/, ['yes', less], ['no', 'Ada is too distant for that.']],
+            [/less warmth than this allows/, ['yes', 'Ada does not speak until spoken to.'], ['no', less]],
+            [/something else to each other/, ['yes', 'She says so, and does not show otherwise.'], ['no', 'Ada invents a new fact, but no other bond.']],
+            [/actually interact with the player/, ['yes', 'Ada does not speak much, but she greets the player.'], ['no', 'Ada directly interacts with nobody; the bench only mentions her.']],
+            [/house voice/, ['yes', 'This is their own voice, rather than generic dialogue or another house.'], ['no', 'It unmistakably sounds like somebody else.']],
+        ];
+        const worded = inner => async text => {
+            const said = JSON.parse(await inner(text));
+            const [, yes, no] = reasons.find(([question]) => question.test(text));
+            return JSON.stringify({ ...said, why: (said.answer === 'yes' ? yes : no)[1] });
+        };
+        const warm = chat(narrator(TOLD, worded(smart(warmthJudge))), { budget: 104 });
+        const stages = await CASES.warmth(warm);
+        assert.equal(warm.stopped, null);
+        assert.deepEqual([stages.length, stages.some(row => row.unjudged)], [14, false]);
+        const house = chat(inTheHouse(worded(smart(houseJudge))), { budget: 36 });
+        const replies = await CASES.house(house);
+        assert.equal(house.stopped, null);
+        assert.deepEqual([replies.length, replies.some(row => row.unjudged)], [9, false]);
+    });
+
     it('stop script before any scene on a missed control, require quoted scene findings, and reject duplicate typed records', async () => {
         const file = record('ahead-ctrl.json', { build: writtenAhead(), provenance: 'external-authored-build' });
         const missLive = chatWith(async () => answer('{"answers":{"q1":{"answer":"no","why":"","suggestion":""}}}'), { budget: 10 });

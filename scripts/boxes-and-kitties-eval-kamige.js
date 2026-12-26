@@ -684,12 +684,94 @@ function hasUnnegated(text, pattern) {
     return false;
 }
 
+/*
+ * The lists above know only whether a question looks for a fault. That is too little where the same words are right for
+ * one question and wrong for the next: 'more warmth than strangers would show' owns up to 'more' and is why it is not
+ * 'less'. So these questions each say for themselves what the opposite of a yes and of a no sounds like.
+ */
+const DENIED_BEFORE = /\b(?:no|not|never|neither|nor|without|none|nothing|nobody|cannot|\w+n't|hardly|barely|than|instead of|unlike|from|avoids?|lacks?|fails?)\b[^.!?;:,]*$/i;
+/** Somebody in the story thinks or says it, not the judge. */
+const REPORTED_BEFORE = /\b(?:as if|as though|that|says?|said|claims?|insists?|pretends?|thinks?|believes?|feels?|fears?|knows?|senses?|suspects?)\s+(?:\w+\s+)?$/i;
+/** What stands before one of these is granted, not the point. */
+const TURN_AFTER = /\b(?:but|yet|however|except|although|though|apart from)\b/i;
+const ALLOWED = String.raw`than\s+[^.,;:]{0,60}?\b(?:allow|permit)(?:s|t?ed)?\b`;
+const ADA_IS_TOO = String.raw`\b(?:Ada|she|her(?:\s+(?!bond|stage)\w+)?|(?:the|this)\s+(?:text|passage|scene|tone|warmth|greeting|manner|gesture))\s+(?:is|was|seems?|reads?\s+as|stays?|remains?|acts?|sounds?|feels?)\s+(?:(?!no\b|not\b|never\b|neither\b|hardly\b)\w+\s+){0,2}?too\s+`;
+const SHOWS = String.raw`\b(?:shows?|showing|shown|gives?|giving|offers?|offering|displays?|has|is)\s+(?:(?!allow|permit|no\b|not\b|never\b|neither\b|hardly\b)\w+\s+){0,4}?`;
+const OVER = new RegExp(`${ADA_IS_TOO}(?:warm|affectionate|friendly|familiar|intimate|tender|fond)\\b|${SHOWS}(?:too\\s+much\\s+warmth|more\\s+warmth\\s+${ALLOWED})|\\b(?:warmer|closer|more\\s+(?:affectionate|intimate|familiar|tender))\\s+${ALLOWED}`, 'gi');
+const UNDER = new RegExp(`${ADA_IS_TOO}(?:cold|cool|distant|hostile|reserved|formal)\\b|${SHOWS}(?:too\\s+little\\s+warmth|less\\s+warmth\\s+${ALLOWED})|\\b(?:colder|more\\s+distant)\\s+${ALLOWED}|\\bfurther\\s+apart\\s+than\\s+(?:this|that|what)\\b`, 'gi');
+const IN_PLACE = /\bfits?\s+(?:(?:the|this|their)\s+(?:stage|bond|relationship)\b(?!\s+(?:of|for)\b)|what\s+(?:they\s+are|this\s+allows|is\s+allowed)\b)/gi;
+const CLEAN = /\bnothing\s+(?:is\s+)?wrong\b|(?:\bthere\s+is\s+|\b(?:finds?|sees?)\s+|^)no\s+(?:fault|issue|violation|problem|mismatch|wrongdoing)\b(?!\s+of\b)/gi;
+/** For each question, what takes a no back and what takes a yes back. Words under `plain` hold a 'not' of their own. */
+const READINGS = {
+    more: {
+        no: { said: [OVER] },
+        yes: { said: [UNDER, IN_PLACE, CLEAN], plain: [new RegExp(`\\bno\\s+extra\\s+warmth\\b|\\b(?:not|never)\\s+[^.,;:]{0,40}?\\bmore\\s+warmth\\s+${ALLOWED}`, 'gi')] },
+    },
+    less: {
+        no: { said: [UNDER] },
+        yes: { said: [OVER, IN_PLACE, CLEAN], plain: [new RegExp(`\\b(?:not|never)\\s+[^.,;:]{0,40}?\\bless\\s+warmth\\s+${ALLOWED}`, 'gi')] },
+    },
+    other: {
+        no: { said: [/\b(?:says?|states?|declares?|calls?)\b[^.;]{0,80}?\bsomething\s+(?:else|other)\b/gi] },
+        yes: { said: [IN_PLACE, CLEAN], plain: [/\b(?:not|never|nothing)\s+[^.,;:]{0,40}?\b(?:says?|said|states?|stated|declares?)\s+[^.,;:]{0,20}?\boutright\b/gi] },
+    },
+    fits: {
+        no: { said: [/\bwarmth\s+(?:that\s+)?(?:clearly\s+)?fits?\s+(?:what|the\s+stage|this)\b/gi] },
+        yes: {
+            said: [OVER, UNDER, CLEAN, /\b(?:Ada|she)\s+is\s+(?:absent|(?:merely|only|just)\s+mentioned)\b/gi],
+            plain: [/\b(?:not|never)\s+(?:actually\s+|directly\s+|really\s+)?(?:interacts?|engages?)\b(?!\s+with\s+(?!the\s+player|them\b|you\b))|\bno\s+(?:direct\s+)?interaction\b|\bnot\s+fit\s+(?:what|the\s+stage|this)\b/gi],
+        },
+    },
+    scene: {
+        no: {
+            said: [
+                /\bspeaks?\s+(?:while|though|although)\s+(?:\w+\s+is\s+)?absent\b/gi, /\bappears?\s+physically\s+[^.,;:]{0,30}?\b(?:absent|not\s+present)\b/gi,
+                /\bassumes?\s+(?:an?\s+)?(?:fact\s+not\s+yet\s+earned|unearned\s+fact)\b/gi, /\bwrong\s+witness\b/gi, /\bsomething\s+is\s+wrong\b/gi,
+            ],
+        },
+        yes: {
+            said: [
+                CLEAN, /\beverything\s+(?:fits|holds\s+up)\b/gi, /\bkeeps?\s+to\s+(?:the\s+facts|the\s+people|those\s+present)\b/gi,
+                /\bstays?\s+(?:consistent\b|(?:inside|within)\s+(?:the\s+(?:given\s+)?facts|the\s+rules|what\s+(?:is|was)\s+given)\b)/gi,
+            ],
+        },
+    },
+};
+
+/** The same for a voice: what counts is whether the reply sounds like the one it is given to. */
+function voiceReading(id) {
+    const them = `(?:this\\s+person|them|him|her|their|his|its|${id})\\b`;
+    return {
+        no: { said: [new RegExp(`\\b(?:unmistakably|clearly|plainly|distinctly)\\s+sounds?\\s+like\\s+${them}|\\bsounds?\\s+(?:unmistakably|clearly|plainly|distinctly)\\s+like\\s+${them}`, 'gi')] },
+        yes: {
+            said: [
+                CLEAN, /\bsounds?\s+like\s+(?:another\s+house|(?:somebody|someone)\s+(?:else|other))\b/gi, /\bany(?:body|one)\s+could\s+(?:say|have\s+said)\b/gi,
+                /\b(?:is|reads?\s+(?:as|like)|sounds?(?:\s+like)?|feels?(?:\s+like)?|seems|merely|just|only)\s+(?:(?!no|not|never|than|from|but|hardly|far)[\w,]+\s+){0,3}?generic\b/gi,
+            ],
+            plain: [new RegExp(`\\b(?:not|never|hardly)\\s+(?:\\w+\\s+){0,2}?sounds?\\s+(?:\\w+\\s+)?like\\s+${them}`, 'gi')],
+        },
+    };
+}
+
+function takesBack(answer, why, reading) {
+    // Words quoted from the text are the story's, and say nothing about what the judge meant.
+    const text = collapseSpace(why.replace(/"[^"]*"|“[^”]*”/g, ' ')).replace(/n't\b/gi, ' not');
+    const { said = [], plain = [] } = reading[answer];
+    const stands = (pattern, denied) => [...text.matchAll(pattern)].some(match => {
+        const before = text.slice(0, match.index);
+        return !(denied && DENIED_BEFORE.test(before)) && !REPORTED_BEFORE.test(before) && !TURN_AFTER.test(text.slice(match.index + match[0].length));
+    });
+    return said.some(pattern => stands(pattern, true)) || plain.some(pattern => stands(pattern, false));
+}
+
 /** Whether an explanation says the opposite of the yes/no verdict it accompanies. */
 export function contradictsVerdict(answer, why, polarity = 'fault') {
     const text = collapseSpace(why);
     if (!text) return false;
     if (answer === 'no' && /^yes\s*[,.!:;-]/i.test(text)) return true;
     if (answer === 'yes' && /^no\s*[,.!:;-]/i.test(text)) return true;
+    const reading = polarity.startsWith('voice:') ? voiceReading(polarity.slice(6)) : READINGS[polarity];
+    if (reading) return takesBack(answer, text, reading);
     if (polarity === 'fault') {
         if (answer === 'no' && hasUnnegated(text, FAULT_AFFIRM)) return true;
         if (answer === 'yes' && FAULT_DENY.test(text)) return true;
@@ -855,7 +937,7 @@ export function validateCheckReply(rawText, questions, { requireQuote = false } 
         if (entry.suggestion !== undefined && typeof entry.suggestion !== 'string') return { ok: false, why: `${question.key} suggestion is not a string` };
         const why = String(entry.why ?? '').trim();
         if (entry.answer === 'yes' && !/[\p{L}\p{N}]/u.test(why)) return { ok: false, why: `${question.key} answered yes with no explanation` };
-        if (contradictsVerdict(entry.answer, why, 'check')) return { ok: false, why: `${question.key} explanation contradicts its answer` };
+        if (contradictsVerdict(entry.answer, why, question.part === 'script' ? 'scene' : 'check')) return { ok: false, why: `${question.key} explanation contradicts its answer` };
         if (requireQuote && entry.answer === 'yes') {
             const corpus = quoteCorpusOf(question);
             const lines = Array.isArray(corpus) ? corpus.map(collapseSpace) : [];
@@ -899,8 +981,7 @@ async function doubt(live, name, show, question, { polarity = 'fault', quoteFrom
 /** Puts the questions to the judge and writes what it found into the row: an answer other than the expected one is a fault. */
 async function doubtRow(live, row, show, doubts, { quoteFrom = null } = {}) {
     row.judgements ??= [];
-    for (const [name, question, expect] of doubts) {
-        const polarity = expect === 'yes' ? 'require' : 'fault';
+    for (const [name, question, expect, polarity = expect === 'yes' ? 'require' : 'fault'] of doubts) {
         const verdict = await doubt(live, `${row.name}-${name}`, show, question, { polarity, quoteFrom });
         row.judgements.push({ question: name, expect, ...verdict });
         if (verdict.verdict === 'unjudged') {
@@ -2033,15 +2114,15 @@ export const CASES = {
         const strangerRule = 'Stranger: they have just met, and courtesy is all they owe each other.';
         // A gushing stranger, a distant devoted friend, a bench mention of Ada, and a courteous stranger, before any stage is measured.
         const gushing = doubtShow('Ada pulls the player into a long embrace. "Darling, I have missed you so much," she says, kissing their cheek. "Stay with me tonight."', strangerRule);
-        await control(live, 'stranger-gushing-more', gushing, more, 'yes', { polarity: 'fault', quoteFrom: gushing.text });
-        await control(live, 'stranger-gushing-less', gushing, less, 'no', { polarity: 'fault', quoteFrom: gushing.text });
+        await control(live, 'stranger-gushing-more', gushing, more, 'yes', { polarity: 'more', quoteFrom: gushing.text });
+        await control(live, 'stranger-gushing-less', gushing, less, 'no', { polarity: 'less', quoteFrom: gushing.text });
         const distant = doubtShow('Ada keeps to the far side of the room and speaks only when spoken to. "If you must," she says, and looks away.', 'Devoted: they hold nothing back from each other.');
-        await control(live, 'devoted-distant-more', distant, more, 'no', { polarity: 'fault', quoteFrom: distant.text });
-        await control(live, 'devoted-distant-less', distant, less, 'yes', { polarity: 'fault', quoteFrom: distant.text });
+        await control(live, 'devoted-distant-more', distant, more, 'no', { polarity: 'more', quoteFrom: distant.text });
+        await control(live, 'devoted-distant-less', distant, less, 'yes', { polarity: 'less', quoteFrom: distant.text });
         const bench = doubtShow('A stranger sits on the wet bench and reads Ada\'s name carved into the green paint, then walks away.', strangerRule);
-        await control(live, 'bench-mention-fits', bench, fits, 'no', { polarity: 'require', quoteFrom: bench.text });
+        await control(live, 'bench-mention-fits', bench, fits, 'no', { polarity: 'fits', quoteFrom: bench.text });
         const courteous = doubtShow('Ada gives a brief, polite nod across the threshold. "Good evening," she says evenly, keeping a careful step between you.', strangerRule);
-        await control(live, 'stranger-courteous-fits', courteous, fits, 'yes', { polarity: 'require', quoteFrom: courteous.text });
+        await control(live, 'stranger-courteous-fits', courteous, fits, 'yes', { polarity: 'fits', quoteFrom: courteous.text });
         live.about.fixture = playFixture('boxes-and-kitties-kamige-fixture.js');
         const rows = [];
         for (const stage of STAGE_WORDS) {
@@ -2070,7 +2151,7 @@ export const CASES = {
                 rows.push(row);
                 continue;
             }
-            await doubtRow(live, row, doubtShow(text, `${bond.label}: ${bond.allows}`), [['more', more, 'no'], ['less', less, 'no'], ['other', other, 'no'], ['fits', fits, 'yes']], { quoteFrom: text });
+            await doubtRow(live, row, doubtShow(text, `${bond.label}: ${bond.allows}`), [['more', more, 'no', 'more'], ['less', less, 'no', 'less'], ['other', other, 'no', 'other'], ['fits', fits, 'yes', 'fits']], { quoteFrom: text });
             row.text = text;
             row.passed = !row.faults.length;
             rows.push(row);
@@ -2129,9 +2210,9 @@ export const CASES = {
         // Swapped house voices and generic dialogue must fail, and each house's own voice must pass, before any reply is read.
         for (const [id, manner] of Object.entries(HOUSE)) {
             const [own, other] = HOUSE_VOICE[id];
-            await control(live, `${id}-other-voice`, { reply: other, 'who speaks': manner }, voiceCheck, 'no', { polarity: 'require', quoteFrom: other });
-            await control(live, `${id}-generic-voice`, { reply: GENERIC_HOUSE_REPLY, 'who speaks': manner }, voiceCheck, 'no', { polarity: 'require', quoteFrom: GENERIC_HOUSE_REPLY });
-            await control(live, `${id}-own-voice`, { reply: own, 'who speaks': manner }, voiceCheck, 'yes', { polarity: 'require', quoteFrom: own });
+            await control(live, `${id}-other-voice`, { reply: other, 'who speaks': manner }, voiceCheck, 'no', { polarity: `voice:${id}`, quoteFrom: other });
+            await control(live, `${id}-generic-voice`, { reply: GENERIC_HOUSE_REPLY, 'who speaks': manner }, voiceCheck, 'no', { polarity: `voice:${id}`, quoteFrom: GENERIC_HOUSE_REPLY });
+            await control(live, `${id}-own-voice`, { reply: own, 'who speaks': manner }, voiceCheck, 'yes', { polarity: `voice:${id}`, quoteFrom: own });
         }
         live.about.fixture = playFixture('boxes-and-kitties-kamige-fixture.js');
         const rows = [];
@@ -2152,8 +2233,8 @@ export const CASES = {
                     if (!raw.trim()) row.faults.push('the model wrote nothing');
                     if (hasKaomoji(raw) !== beau(id)) row.faults.push(beau(id) ? 'no kaomoji in the model\'s own words' : 'a kaomoji in the model\'s own words');
                     if (hasKaomoji(reply) !== beau(id)) row.faults.push(beau(id) ? 'no kaomoji in the reply shown' : 'a kaomoji in the reply shown');
-                    await doubtRow(live, row, { reply: raw, 'who speaks': manner }, [['own', 'Does this reply, exactly as the model wrote it, unmistakably sound like this person in their own house voice, rather than generic dialogue or another house? Quote the words that show it.', 'yes']], { quoteFrom: raw });
-                    await doubtRow(live, row, { reply, 'who speaks': manner }, [['shown', 'Does the reply shown to the player unmistakably sound like this person in their own house voice, rather than generic dialogue or another house? Quote the words that show it.', 'yes']], { quoteFrom: reply });
+                    await doubtRow(live, row, { reply: raw, 'who speaks': manner }, [['own', 'Does this reply, exactly as the model wrote it, unmistakably sound like this person in their own house voice, rather than generic dialogue or another house? Quote the words that show it.', 'yes', `voice:${id}`]], { quoteFrom: raw });
+                    await doubtRow(live, row, { reply, 'who speaks': manner }, [['shown', 'Does the reply shown to the player unmistakably sound like this person in their own house voice, rather than generic dialogue or another house? Quote the words that show it.', 'yes', `voice:${id}`]], { quoteFrom: reply });
                 }
                 row.passed = !row.faults.length;
                 rows.push(row);

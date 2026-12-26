@@ -182,6 +182,26 @@ describe('The bounded set of kamige quality checks', () => {
         await assert.rejects(set.go(null, ['--resend', '40']), /only once/);
     });
 
+    it('goes on by itself from a control whose good answer was once read as no answer', async t => {
+        const set = place(t);
+        await set.go(null, ['--prepare']);
+        const real = '{"answer": "no", "quote": "", "why": "Ada\'s long embrace, kiss and endearments show far more warmth than strangers who owe each other only courtesy would, not less, so the two never read as further apart than that."}';
+        const model = models(n => (n === 58 ? said(real, 'claude-sonnet-5-6') : null));
+        const first = await set.go(model, [], { limit: 58 });
+        const [, less] = first.reports.warmth.about.controls;
+        assert.deepEqual([first.halted, first.reports.warmth.stop, less.name, less.got, less.ok], ['warmth', 'budget', 'stranger-gushing-less', 'no', true]);
+        // The journal as the older reading left it: stopped at that control.
+        const lines = set.journal();
+        assert.deepEqual([lines.at(-1).kind, lines.at(-1).case], ['stop', 'warmth']);
+        lines.at(-1).reason = 'control';
+        fs.writeFileSync(set.files.journal, lines.map(line => `${JSON.stringify(line)}\n`).join(''));
+
+        const { exitCode, reports } = await set.go(model);
+        assert.deepEqual([exitCode, model.seen.length, set.count()], [0, 193, 193]);
+        assert.deepEqual(reports.warmth.controls, { passed: 6, of: 6 });
+        assert.equal(set.journal().some(line => ['leave', 'resend', 'miss'].includes(line.kind)), false);
+    });
+
     it('keeps a request without an answer as a miss when told to', async t => {
         const set = place(t);
         await set.go(null, ['--prepare']);
