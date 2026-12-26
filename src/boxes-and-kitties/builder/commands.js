@@ -643,7 +643,11 @@ export async function putBuild(root, id, body, { at = nowIso(), directories = nu
         notices = [];
         let next = current.sealed
             ? sealedPatch(current, body, isSealedKamige(current) ? sealedExtra ?? syncSealedExtra(root, current) : {})
-            : openPatch(current, body, at, notices, () => kamigeCast(root, { ...current, setup: { ...current.setup, ...body.setup } }));
+            : openPatch(current, body, at, notices, () => {
+                const now = kamigeCast(root, { ...current, setup: { ...current.setup, ...body.setup } });
+                // Somebody taken out by this very save can still be named by it: the build remembers who was invited.
+                return { gm: now.gm ?? kamigeCast(root, current).gm, invited: [...now.invited, ...(current.setup?.castSelection?.people ?? [])] };
+            });
         if (next.kind === 'kamige') next = await withInvitedCast(root, next, current, directories);
         // A card that was edited, came back or moved is asked about again.
         const castChanged = JSON.stringify(next.setup?.castSelection ?? null) !== JSON.stringify(current.setup?.castSelection ?? null);

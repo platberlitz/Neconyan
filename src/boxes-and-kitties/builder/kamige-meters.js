@@ -93,7 +93,7 @@ function reprice(value, saved, { meters, bonded, bonds }, charged) {
 const chargedIn = (build, notices, castOf) => (hearing, { meter, npc }) => {
     const { gm = null, invited = [] } = castOf();
     const names = labelsOf(build, gm, invited);
-    notices.push(formatLocaleSlots(uiText('The costly way in \'${0}\' now takes points of ${1} from ${2}, because the person in that hearing is nobody to bond with. You can change the price on the Puzzles tab.'), hearing.title || hearing.id, names[meter] ?? meter, names[npc] ?? npc));
+    notices.push(formatLocaleSlots(uiText('The costly way in \'${0}\' now takes points of ${1} from ${2}, because the person in that hearing is nobody to bond with. You can change the price on the Puzzles tab.'), hearing.title || build.parts.scenes.value.scenes.find(scene => scene.id === hearing.scene)?.title || 'a testimony without a title', names[meter] ?? meter, names[npc] ?? 'somebody who is no longer invited'));
 };
 
 const quoted = names => names.map(name => `'${name}'`).join(', ');

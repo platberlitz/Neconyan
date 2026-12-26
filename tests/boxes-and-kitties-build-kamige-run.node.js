@@ -11,6 +11,7 @@ import { castGuestIdForAvatar } from '../src/boxes-and-kitties/cast-library.js';
 import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
+import { kamigeSettings } from '../src/boxes-and-kitties/builder/kamige-parts.js';
 import { valueHash } from '../src/boxes-and-kitties/builder/model.js';
 import { crowdedError, kamigeCast, verifyInvitedCast } from '../src/boxes-and-kitties/builder/kamige-cast.js';
 import { KAMIGE_WORD_PARTS, kamigeSteps, mergeKamigeStep, slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
@@ -4253,6 +4254,43 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
             carried: keepsakes.map(item => [item.owner, item.name]).sort(),
         };
     }
+
+    it('names who pays now by name, also when they are taken out in the same save that changes the meters', async (t) => {
+        const DREAD = { id: 'dread', name: 'Dread', icon: 'eye' };
+        for (const [who, key, leave] of [
+            ['Mira', miraId, async (server, build) => ({ castSelection: refOf(await pick(server, build.setup.castSelection.id, 'remove', ['mira.png'])) })],
+            ['Mira', miraId, async () => ({ castSelection: null })],
+            ['Beau', GM_AVATAR_ID, async () => ({ gm: null })],
+        ]) {
+            const { server, id } = await begun(t, { focus: 'both', script: 'live' });
+            put(server, 'mira.png', MIRA);
+            const selection = createCastSelection(server.root, { items: [{ key: 'mira.png', name: 'Mira', role: 'starter' }] });
+            const init = await readBuild(server, id);
+            const { meters } = kamigeSettings(init);
+            await save(server, id, {
+                setup: { ...init.setup, gm: 'beau', gmInStory: true, castSelection: refOf(selection) },
+                brief: { ...init.brief, kamige: { ...init.brief.kamige, bonded: [key], meters: [...meters, DREAD] } },
+            });
+            assert.equal((await write(server, id)).status, 'completed');
+            await updateBuild(server.root, id, {}, build => {
+                const [hearing] = build.parts.testimonies.value.testimonies;
+                hearing.npc = namesOf(build).people.find(person => ![miraId, GM_AVATAR_ID].includes(person.id)).id;
+                hearing.routes.costly.effects = [{ type: 'meter.add', meter: 'dread', amount: 1 }];
+                return build;
+            });
+            const build = await readBuild(server, id);
+            const { notices = [] } = await save(server, id, {
+                setup: { ...build.setup, ...await leave(server, build) },
+                brief: { ...build.brief, kamige: { ...build.brief.kamige, meters } },
+            });
+            const said = notices.filter(notice => notice.startsWith('The costly way in '));
+            for (const notice of said) {
+                assert.ok(notice.includes(` from ${who}, because`), notice);
+                assert.ok(!notice.includes(key), notice);
+            }
+            if (who === 'Mira') assert.ok(said.length > 0, 'somebody else pays now, and that is said');
+        }
+    });
 
     it('blocks missing or replaced invited cards and deleted Play copies while allowing genuine same-card edits', async (t) => {
         const { server, id } = await written(t);

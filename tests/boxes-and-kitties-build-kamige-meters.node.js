@@ -348,6 +348,22 @@ describe('What a change of meters does unasked', () => {
         }
     });
 
+    it('never shows an id for a hearing or a person whose name is not known', () => {
+        const build = laidOut({ length: 'short', kind: 'both', meters: SETS.both });
+        const [hearing] = build.parts.testimonies.value.testimonies;
+        const { people } = namesOf(build);
+        const [first] = build.brief.kamige.bonded;
+        Object.assign(hearing, { npc: people.find(person => !build.brief.kamige.bonded.includes(person.id)).id, title: '' });
+        priceOf(build)[0].npc = first;
+        const scene = build.parts.scenes.value.scenes.find(one => one.id === hearing.scene);
+        for (const [title, called] of [['The Cellar Stairs', 'The Cellar Stairs'], ['', 'a testimony without a title']]) {
+            scene.title = title;
+            const { notices } = changed(build, { bonded: ['guest-0123456789ab'] });
+            assert.equal(notices.length, 1);
+            assert.ok(notices[0].startsWith(`The costly way in '${called}' now takes points of Trust from somebody who is no longer invited, because `), notices[0]);
+        }
+    });
+
     it('saves a half-written story whose points cannot be counted', () => {
         const story = JSON.parse(fs.readFileSync(new URL('../default/content/boxes-and-kitties/kamige/kneading-you.json', import.meta.url), 'utf8'));
         const { build } = newBuild({ id: ID, seed: 'seed', at: AT, ...buildFromKamige(story) });
