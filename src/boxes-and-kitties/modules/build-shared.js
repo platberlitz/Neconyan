@@ -4,6 +4,7 @@
 // reply may carry. The invited cards and the persona are read-only data: no
 // reply field reaches a card, a persona or a pack.
 
+import crypto from 'node:crypto';
 import { CHECK_TRAITS } from '../builder/model.js';
 import { dataBlock, sanitiseText } from '../prompts/sanitise.js';
 import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
@@ -114,7 +115,14 @@ export function readQuestions(raw, errors, where = 'questions') {
     return out;
 }
 
-const flat = text => String(text ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+/** Words as they are compared: one spacing, one case, nothing else changed. */
+export const flatWords = text => String(text ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+const flat = flatWords;
+
+/** A server-side fingerprint of the exact words a persona shows the model, so an Allow is carried only while they stay the same. */
+export function textFingerprint(text) {
+    return crypto.createHash('sha256').update(String(text ?? '')).digest('hex');
+}
 
 /** The card, persona or custom Game Master a check names, by key, by name, as 'persona' or as 'gm'. */
 function subjectOf(material, subject) {
@@ -123,7 +131,7 @@ function subjectOf(material, subject) {
     if (!value) return null;
     const persona = material?.persona;
     if (persona && (value === 'persona' || value === flat(persona.name) || value === flat(persona.key))) {
-        return { kind: 'persona', key: persona.key ?? 'persona', name: persona.name, cardHash: null, text: persona.text };
+        return { kind: 'persona', key: persona.key ?? 'persona', name: persona.name, cardHash: persona.cardHash ?? textFingerprint(persona.text), text: persona.text };
     }
     const gm = material?.gm;
     if (gm?.text && (value === 'gm' || value === 'npc-gm-avatar' || value === flat(gm.key) || value === flat(gm.name))) {

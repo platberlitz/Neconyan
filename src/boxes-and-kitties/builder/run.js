@@ -17,7 +17,7 @@ import { buildAskModule } from '../modules/build-ask.js';
 import { buildQuestionsModule } from '../modules/build-questions.js';
 import { buildReviseModule } from '../modules/build-revise.js';
 import { buildReviewModule } from '../modules/build-review.js';
-import { kamigeRelationshipChecks } from '../modules/build-shared.js';
+import { flatWords, kamigeRelationshipChecks, textFingerprint } from '../modules/build-shared.js';
 import { snapshotPersona } from '../personas.js';
 import { resolveProsePlan } from '../prompts/prose-craft.js';
 import { sanitiseText } from '../prompts/sanitise.js';
@@ -206,13 +206,17 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
     if (persona?.id && directories?.root) {
         try {
             const { persona: snapshot } = await snapshotPersona(directories, { personaId: persona.id, noteIds: persona.noteIds }, at);
+            // Known by a fingerprint of its own words, as a card is, so an
+            // Allow given on it is carried only while they stay the same.
+            const text = personaText(snapshot);
             material.persona = {
                 key: persona.id,
                 name: snapshot.name,
                 pronouns: snapshot.pronouns,
                 description: [snapshot.description, snapshot.campaignNotes].filter(Boolean).join('\n'),
                 notes: snapshot.notes.map(note => ({ name: note.name, text: note.description })).filter(note => note.text),
-                text: personaText(snapshot),
+                text,
+                cardHash: textFingerprint(text),
             };
         } catch {
             material.notes.push('persona_unavailable');
@@ -380,31 +384,54 @@ export function withInterview(build, { step, questions = [], characterChecks = [
 const sameCheck = (a, b) => a.subject.key === b.subject.key && a.trait === b.trait;
 
 /**
- * Brings a kamige's character checks in line with who can be bonded now. A
- * custom Game Master who no longer takes part loses their check, and a card
- * changed since its check was written gets a fresh one in its place, 'Keep
- * as written' until the player says otherwise. A check for somebody who is
- * no longer bondable stays as history. Cards are only ever quoted.
+ * Brings a kamige's character checks in line with what the build holds now.
+ * A custom Game Master who no longer takes part loses their check, and a
+ * required check whose card, Game Master or persona changed gets a fresh one
+ * in its place, 'Keep as written' until the player says otherwise. An Allow
+ * is carried only while its card, Game Master or persona is in the build with
+ * the fingerprint it was given on; one that lost either is asked again under
+ * a new id, so no editor lays the old answer back on it. A check for somebody
+ * who is no longer bondable, or whose card keeps the words it quotes, stays
+ * as history. Cards are only ever quoted.
  */
 export function reconcileChecks(build, material) {
     const stored = build.interview.characterChecks;
     const required = kamigeRelationshipChecks(material);
     const gmBonded = material.kamige?.bonded.includes(GM_AVATAR_ID) ?? false;
-    const stale = check => (check.subject?.kind === 'gm' && !gmBonded)
-        || required.some(need => sameCheck(need, check) && Boolean(need.subject.cardHash && check.subject.cardHash) && need.subject.cardHash !== check.subject.cardHash);
+    // The server's own copy of who a check is about, never the check's word for it.
+    const heldOf = (check) => {
+        if (check.subject?.kind === 'gm') return gmBonded && material.gm?.key === check.subject.key ? material.gm : null;
+        if (check.subject?.kind === 'persona') return material.persona?.key === check.subject.key ? material.persona : null;
+        return material.cards?.find(card => card.key === check.subject?.key) ?? null;
+    };
+    const current = (check, held) => Boolean(held?.cardHash) && check.subject?.cardHash === held.cardHash;
     const ids = stored.map(check => check.id);
-    const fresh = (check) => {
+    const reissue = (check) => {
         const n = nextNumber(ids, 'check');
         ids.push(`check-${n}`);
-        return { id: `check-${n}`, ...check, decision: 'keep' };
+        return { ...check, id: `check-${n}`, decision: 'keep' };
+    };
+    // Consent given on words the build no longer holds as they were.
+    const consentLost = (check, held) => {
+        if (!held) return check.decision === 'allow' ? reissue(check) : check;
+        if (!flatWords(held.text).includes(flatWords(check.asWritten))) return null;
+        const stamped = { ...check, subject: { ...check.subject, cardHash: held.cardHash ?? null } };
+        if (check.decision === 'allow') return reissue(stamped);
+        return stamped.subject.cardHash === check.subject.cardHash ? check : stamped;
     };
     const taken = new Set();
     const settled = stored.map((check) => {
-        if (!stale(check)) return check;
-        const at = required.findIndex((need, index) => !taken.has(index) && sameCheck(need, check));
+        const need = required.find(item => sameCheck(item, check));
+        const held = heldOf(check);
+        const valid = current(check, held);
+        // A required check is asked again whenever its card cannot be shown to be the one it was written on.
+        const orphan = (check.subject?.kind === 'gm' && !gmBonded)
+            || (Boolean(need) && check.proposed === need.proposed && !valid && Boolean(held?.cardHash));
+        if (!orphan) return valid ? check : consentLost(check, held);
+        const at = required.findIndex((item, index) => !taken.has(index) && sameCheck(item, check));
         if (at < 0) return null;
         taken.add(at);
-        return fresh(required[at]);
+        return reissue(required[at]);
     });
     const covered = new Set(settled.filter(Boolean).map(check => `${check.subject.key}|${check.trait}`));
     required.forEach((need, index) => {
@@ -412,7 +439,7 @@ export function reconcileChecks(build, material) {
         const key = `${need.subject.key}|${need.trait}`;
         if (covered.has(key)) return;
         covered.add(key);
-        settled.push(fresh(need));
+        settled.push(reissue(need));
     });
     const checks = settled.filter(Boolean);
     const changed = checks.length !== stored.length || checks.some((check, index) => check !== stored[index]);
@@ -480,9 +507,10 @@ export async function executeBuildJob(job, deps) {
     if (material.castMissing.length) throw new StoreError(409, 'cast_selection_missing', castMissingMessage(material.castMissing));
     stopIfAbandoned();
     // Who can be bonded may have changed since a job last read this build: a
-    // save made before checks were raised, a card edited on disk. The plan's
-    // required checks are settled before any step reads them.
-    const settled = found.build.kind === 'kamige' ? reconcileChecks(found.build, material) : null;
+    // save made before checks were raised, a card edited on disk, an Allow
+    // given on words that have since changed. The plan's required checks are
+    // settled before any step reads them, when the cards can be read at all.
+    const settled = found.build.kind === 'kamige' && deps.directories ? reconcileChecks(found.build, material) : null;
     if (settled?.added) {
         const saved = await checkpoint(root, id, () => settled.build, now());
         if (saved) {

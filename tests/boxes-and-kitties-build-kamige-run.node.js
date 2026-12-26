@@ -2907,4 +2907,92 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
         assert.deepEqual(allowed.map(check => check.id), withMira.map(check => check.id), 'under the ids the player decided about');
     });
 
+    it('carries an Allow only while the card it was given on is the card the model is shown', async t => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'live' });
+        const { ref } = invited(server);
+        const init = await readBuild(server, id);
+        await save(server, id, { setup: { ...init.setup, castSelection: ref }, brief: { ...init.brief, kamige: { ...init.brief.kamige, bonded: ['bryony-sallow', miraId] } } });
+        const raised = await readBuild(server, id);
+        assert.deepEqual(brief(raised), [['card', 'mira.png', 'relationships', proposal, 'keep']], 'choosing Mira raises her check at once');
+        await job(server, id, { action: 'write', parts: ['premise'] });
+        await save(server, id, { interview: decided(raised, 'allow') });
+        /** What the next job's steps are told about allowances. */
+        const told = async () => {
+            const from = server.model.requests.length;
+            const done = await job(server, id, { action: 'questions' });
+            assert.equal(done.status, 'completed', JSON.stringify(done).slice(0, 1500));
+            return allowancesIn(server.model.requests.slice(from));
+        };
+        // While the card is as it was, the player's Allow is what the model is told.
+        assert.ok((await told()).length > 0, 'the Allow on the unchanged card reaches the model');
+        // The card changes under an Allow whose fingerprint was forced away: nothing stale is sent.
+        rewriteMira(server, 'She is married to Jonas.');
+        await updateBuild(server.root, id, {}, (build) => { const check = build.interview.characterChecks[0]; check.subject.cardHash = null; check.decision = 'allow'; return build; });
+        assert.deepEqual(await told(), [], 'no stale permission reaches the model');
+        const reset = (await readBuild(server, id)).interview.characterChecks;
+        assert.deepEqual(brief({ interview: { characterChecks: reset } }), [['card', 'mira.png', 'relationships', proposal, 'keep']], 'the Allow is back to Keep');
+        assert.equal(reset[0].subject.cardHash, server.cardHash(), 'the check now names the card as it is');
+        assert.equal(reset[0].asWritten, 'She is married to Jonas.', 'and quotes it as it is');
+        assert.notEqual(reset[0].id, raised.interview.characterChecks[0].id, 'under a new id, so a decision kept in the browser is not laid back on it');
+        // An Allow given on the card as it is now is carried, until the card changes again.
+        await save(server, id, { interview: decided(await readBuild(server, id), 'allow') });
+        assert.ok((await told()).length > 0, 'the new Allow reaches the model');
+        rewriteMira(server, 'She is widowed now.');
+        assert.deepEqual(await told(), [], 'the Allow ended with the card it was given on');
+        const ended = (await readBuild(server, id)).interview.characterChecks;
+        assert.deepEqual(brief({ interview: { characterChecks: ended } }), [['card', 'mira.png', 'relationships', proposal, 'keep']]);
+        assert.deepEqual([ended[0].asWritten, ended[0].subject.cardHash], ['She is widowed now.', server.cardHash()]);
+        // An Allow sent back with a fingerprint the card no longer has is reset by the save itself.
+        const stale = decided(await readBuild(server, id), 'allow');
+        stale.characterChecks[0].subject.cardHash = 'f'.repeat(64);
+        const saved = await save(server, id, { interview: stale });
+        assert.deepEqual(brief(saved.build), [['card', 'mira.png', 'relationships', proposal, 'keep']], 'the save answers with the check reset');
+        assert.equal(saved.build.interview.characterChecks[0].subject.cardHash, server.cardHash());
+    });
+
+    it('settles consent against the persona, the Game Master and a card that left', async () => {
+        const { reconcileChecks } = await import('../src/boxes-and-kitties/builder/run.js');
+        const { readCharacterChecks } = await import('../src/boxes-and-kitties/modules/build-shared.js');
+        const hash = letter => letter.repeat(64);
+        const quote = 'She is betrothed to Rowan.';
+        const stored = [
+            { id: 'check-1', subject: { kind: 'persona', key: 'persona-1', cardHash: hash('a') }, trait: 'relationships', asWritten: quote, proposed: 'Ada may end her betrothal in this kamige.', decision: 'allow' },
+            { id: 'check-2', subject: { kind: 'card', key: 'mira.png', cardHash: hash('b') }, trait: 'relationships', asWritten: quote, proposed: proposal, decision: 'keep' },
+            { id: 'check-3', subject: { kind: 'gm', key: 'gm-1', cardHash: hash('c') }, trait: 'relationships', asWritten: quote, proposed: 'Lady Marigold can become a bonded character in this kamige.', decision: 'keep' },
+            { id: 'check-4', subject: { kind: 'card', key: 'mira.png', cardHash: hash('b') }, trait: 'relationships', asWritten: quote, proposed: 'Mira may end her betrothal in this kamige.', decision: 'allow' },
+        ];
+        const material = {
+            kamige: { bonded: ['c-1', GM_AVATAR_ID] },
+            cards: [{ id: 'c-1', key: 'mira.png', name: 'Mira', cardHash: hash('b'), text: `Mira keeps a lantern. ${quote}` }],
+            gm: { key: 'gm-1', name: 'Lady Marigold', cardHash: hash('c'), text: quote },
+            persona: { key: 'persona-1', name: 'Ada', cardHash: hash('a'), text: `Ada keeps the lighthouse. ${quote}` },
+        };
+        const withChecks = checks => ({ interview: { rounds: [], characterChecks: structuredClone(checks) } });
+        /** Id, who, decision and the first character of the fingerprint each check now carries. */
+        const shape = build => build.interview.characterChecks.map(check => [check.id, check.subject.kind, check.decision, check.subject.cardHash?.[0] ?? null]);
+        const settledAgainst = (checks, against) => shape(reconcileChecks(withChecks(checks), against).build);
+        const same = [['check-1', 'persona', 'allow', 'a'], ['check-2', 'card', 'keep', 'b'], ['check-3', 'gm', 'keep', 'c'], ['check-4', 'card', 'allow', 'b']];
+        assert.equal(reconcileChecks(withChecks(stored), material).added, false, 'nothing moved, so every decision stays');
+        assert.deepEqual(settledAgainst(stored, material), same);
+        assert.deepEqual(settledAgainst(stored, { ...material, persona: { ...material.persona, cardHash: hash('d') } }),
+            [['check-5', 'persona', 'keep', 'd'], ...same.slice(1)], 'a persona edited since its Allow was given is asked again');
+        assert.deepEqual(settledAgainst(stored, { ...material, persona: null }), [['check-5', 'persona', 'keep', 'a'], ...same.slice(1)], 'a persona taken out of the build takes its Allow with it');
+        assert.deepEqual(settledAgainst(stored, { ...material, gm: null, kamige: { bonded: ['c-1'] } }), [same[0], same[1], same[3]], 'the Game Master\'s check goes when they leave the story');
+        assert.deepEqual(settledAgainst(stored, { ...material, cards: [], kamige: { bonded: [GM_AVATAR_ID] } }),
+            [...same.slice(0, 3), ['check-5', 'card', 'keep', 'b']], 'a card that left keeps its waiting check as history and loses its Allow');
+        const legacy = structuredClone(stored);
+        legacy[3].subject.cardHash = null;
+        assert.deepEqual(settledAgainst(legacy, material), [...same.slice(0, 3), ['check-5', 'card', 'keep', 'b']], 'an Allow with no fingerprint is asked again on the card as it is');
+        const vanished = structuredClone(stored);
+        Object.assign(vanished[3], { asWritten: 'She is married to Jonas.', decision: 'keep' });
+        vanished[3].subject.cardHash = hash('e');
+        assert.deepEqual(settledAgainst(vanished, material), same.slice(0, 3), 'a check quoting words the card no longer holds is let go');
+        const reworded = structuredClone(vanished);
+        reworded[3].asWritten = quote;
+        assert.deepEqual(settledAgainst(reworded, material), [...same.slice(0, 3), ['check-4', 'card', 'keep', 'b']], 'a check whose words the card still holds stays, on the card as it is');
+        // The persona is fingerprinted from its own words, as a card is, so a check on it carries that fingerprint.
+        const [check] = readCharacterChecks([{ subject: 'persona', trait: 'relationships', asWritten: quote, proposed: 'Ada may end her betrothal in this kamige.' }], { persona: { ...material.persona, cardHash: undefined } }, []);
+        assert.match(check.subject.cardHash, /^[a-f0-9]{64}$/);
+    });
+
 });

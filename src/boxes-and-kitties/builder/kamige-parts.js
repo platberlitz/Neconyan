@@ -273,5 +273,8 @@ export function checkSignature(build) {
         cast?.id ?? null,
         cast?.revision ?? null,
         cast?.manifestHash ?? null,
+        // and every check as it stands, so a decision edited or forced on a
+        // card that has changed is settled by the save too.
+        (build.interview?.characterChecks ?? []).map(check => [check.subject?.key ?? null, check.trait ?? null, check.subject?.cardHash ?? null, check.decision ?? null]),
     ]);
 }
