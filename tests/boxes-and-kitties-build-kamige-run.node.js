@@ -3868,4 +3868,82 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
         assert.equal(blocks.includes('Unrelated lamp waiver'), false, 'unrelated relationship evidence Allow is never authorised in prompts');
         assert.equal(blocks.includes('keep as written'), true);
     });
+
+    it('keeps separated relationship passages apart, so neither proposal is lost', async (t) => {
+        const { server, id, answer } = await begun(t, { focus: 'romance', script: 'live' });
+        await rewriteMira(server, 'She is betrothed to Rowan. The lamps burn brightly. Her brother lives abroad.');
+        const before = server.cardHash();
+        const { ref } = await invited(server);
+        const opened = await readBuild(server, id);
+        await save(server, id, { setup: { ...opened.setup, castSelection: ref }, brief: { ...opened.brief, kamige: { ...opened.brief.kamige, bonded: [miraId] } } });
+        server.model.answers.set('build-questions', () => ({
+            text: JSON.stringify({
+                questions: [],
+                characterChecks: ['End the engagement.', 'Start a courtship.'].map(proposed => ({ subject: 'mira.png', trait: 'relationships', asWritten: 'She is betrothed to Rowan.', proposed })),
+            }),
+            model: 'mock',
+        }));
+        const done = await job(server, id, { action: 'questions' });
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+        const checks = requireBuild(server.root, id).build.interview.characterChecks;
+        for (const proposed of ['End the engagement.', 'Start a courtship.']) {
+            const check = checks.find(item => item.proposed === proposed);
+            assert.ok(check, `${proposed} was dropped: ${JSON.stringify(checks)}`);
+            assert.equal(check.asWritten, 'She is betrothed to Rowan. [...] Her brother lives abroad.');
+            assert.deepEqual(check.passages, ['She is betrothed to Rowan.', 'Her brother lives abroad.']);
+            assert.equal(check.decision, 'keep');
+        }
+        assert.equal(server.cardHash(), before, 'the card file is untouched');
+        assert.ok(answer);
+    });
+
+    it('quotes a statement with the sentence that takes it back, and asks again about a shortened quote', async (t) => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'live' });
+        const whole = 'Her diary says she is married to Rowan. The entry was forged.';
+        await rewriteMira(server, whole);
+        const { ref } = await invited(server);
+        const opened = await readBuild(server, id);
+        await save(server, id, { setup: { ...opened.setup, castSelection: ref }, brief: { ...opened.brief, kamige: { ...opened.brief.kamige, bonded: [miraId] } } });
+        server.model.answers.set('build-questions', () => ({
+            text: JSON.stringify({ questions: [], characterChecks: [{ subject: 'mira.png', trait: 'relationships', asWritten: 'she is married to Rowan.', proposed: 'End the marriage.' }] }),
+            model: 'mock',
+        }));
+        assert.equal((await job(server, id, { action: 'questions' })).status, 'completed');
+        const checks = () => requireBuild(server.root, id).build.interview.characterChecks;
+        const divorce = () => checks().find(item => item.proposed === 'End the marriage.');
+        assert.equal(divorce()?.asWritten, whole);
+        assert.equal(divorce().decision, 'keep');
+
+        // An Allow given to the old, shortened quote isn't an Allow for the whole of it.
+        const held = { key: 'mira.png', name: 'Mira', cardHash: divorce().subject.cardHash, text: whole };
+        const allowed = { ...divorce(), asWritten: 'Her diary says she is married to Rowan.', decision: 'allow' };
+        const words = decision => briefBlocks({ cards: [held], checks: [{ ...decision, subjectName: 'Mira' }], kamige: true });
+        assert.equal(words({ ...divorce(), decision: 'allow' }).includes('End the marriage.'), true, 'an Allow for the whole quote counts');
+        assert.equal(words(allowed).includes('End the marriage.'), false);
+        await updateBuild(server.root, id, {}, build => ({
+            ...build, interview: { ...build.interview, characterChecks: build.interview.characterChecks.map(item => (item.proposed === 'End the marriage.' ? allowed : item)) },
+        }), '2026-04-12T10:30:00.000Z');
+        assert.equal((await job(server, id, { action: 'questions' })).status, 'completed');
+        assert.equal(divorce()?.asWritten, whole);
+        assert.equal(divorce().decision, 'keep', 'asked again');
+    });
+
+    it('drops an Allow when any one of its passages changes on the card', async (t) => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'live' });
+        await rewriteMira(server, 'She is betrothed to Rowan. The lamps burn brightly. Her brother lives abroad.');
+        const { ref } = await invited(server);
+        const opened = await readBuild(server, id);
+        await save(server, id, { setup: { ...opened.setup, castSelection: ref }, brief: { ...opened.brief, kamige: { ...opened.brief.kamige, bonded: [miraId] } } });
+        const asked = await readBuild(server, id);
+        assert.ok(asked.interview.characterChecks.length);
+        const allowed = await save(server, id, { interview: decided(asked, 'allow') });
+        assert.ok(allowed.build.interview.characterChecks.every(item => item.decision === 'allow'));
+        await rewriteMira(server, 'She is betrothed to Rowan. The lamps burn brightly. Her brother drowned at sea.');
+        server.model.answers.set('build-questions', () => ({ text: JSON.stringify({ questions: [], characterChecks: [] }), model: 'mock' }));
+        assert.equal((await job(server, id, { action: 'questions' })).status, 'completed');
+        const { characterChecks } = requireBuild(server.root, id).build.interview;
+        assert.ok(characterChecks.length);
+        assert.ok(characterChecks.every(item => item.decision === 'keep'), JSON.stringify(characterChecks));
+        assert.match(characterChecks[0].asWritten, /drowned at sea/);
+    });
 });

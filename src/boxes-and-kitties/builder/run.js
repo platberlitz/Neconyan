@@ -17,7 +17,7 @@ import { buildAskModule } from '../modules/build-ask.js';
 import { buildQuestionsModule } from '../modules/build-questions.js';
 import { buildReviseModule } from '../modules/build-revise.js';
 import { buildReviewModule } from '../modules/build-review.js';
-import { flatWords, kamigeRelationshipChecks, relationshipSource, textFingerprint } from '../modules/build-shared.js';
+import { evidenceCurrent, evidenceHeld, kamigeRelationshipChecks, textFingerprint, withCurrentEvidence } from '../modules/build-shared.js';
 import { snapshotPersona } from '../personas.js';
 import { resolveProsePlan } from '../prompts/prose-craft.js';
 import { sanitiseText } from '../prompts/sanitise.js';
@@ -254,9 +254,7 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
         let decision = check.decision;
         if (decision === 'allow' && held) {
             const hashOk = (held.cardHash ?? null) === (check.subject.cardHash ?? null);
-            const heldRel = check.trait === 'relationships' ? relationshipSource(held.text) : null;
-            const evidenceOk = heldRel ? flatWords(check.asWritten) === flatWords(heldRel) : flatWords(held.text).includes(flatWords(check.asWritten));
-            if (!hashOk || !evidenceOk) decision = 'keep';
+            if (!hashOk || !evidenceCurrent(held.text, check)) decision = 'keep';
         }
         return { ...check, decision, subjectName: names.get(check.subject.key) ?? check.subject.key };
     });
@@ -433,10 +431,9 @@ export function reconcileChecks(build, material) {
     // Consent given on words or relationship evidence the build no longer holds as they were.
     const consentLost = (check, held) => {
         if (!held) return check.decision === 'allow' ? reissue(check) : check;
-        if (!flatWords(held.text).includes(flatWords(check.asWritten))) return null;
-        const heldRel = check.trait === 'relationships' ? relationshipSource(held.text) : null;
+        if (!evidenceHeld(held.text, check)) return null;
         const stamped = { ...check, subject: { ...check.subject, cardHash: held.cardHash ?? null } };
-        if (heldRel && flatWords(check.asWritten) !== flatWords(heldRel)) return reissue({ ...stamped, asWritten: heldRel });
+        if (!evidenceCurrent(held.text, check)) return reissue(withCurrentEvidence(stamped, held.text));
         if (check.decision === 'allow') return reissue(stamped);
         return stamped.subject.cardHash === check.subject.cardHash ? check : stamped;
     };
@@ -444,9 +441,7 @@ export function reconcileChecks(build, material) {
     const settled = stored.map((check) => {
         const need = required.find(item => sameCheck(item, check));
         const held = heldOf(check);
-        const heldRel = held && check.trait === 'relationships' ? relationshipSource(held.text) : null;
-        const evidenceMatch = !heldRel || flatWords(check.asWritten) === flatWords(heldRel);
-        const valid = current(check, held) && evidenceMatch;
+        const valid = current(check, held) && (check.trait !== 'relationships' || evidenceCurrent(held.text, check));
         // A required check is asked again whenever its card or relationship evidence cannot be shown to match.
         const orphan = (build.kind !== 'campaign' && check.subject?.kind === 'gm' && !gmBonded)
             || (Boolean(need) && check.proposed === need.proposed && !valid && Boolean(held?.cardHash));
@@ -484,14 +479,8 @@ export async function revalidateIncomingChecks(root, build, incoming, directorie
         const held = heldOf(check);
         if (!held) continue;
         if ((held.cardHash ?? null) !== (check.subject?.cardHash ?? null)) continue;
-        const heldRel = check.trait === 'relationships' ? relationshipSource(held.text) : null;
-        if (heldRel) {
-            if (!flatWords(held.text).includes(flatWords(check.asWritten))) continue;
-            checks.push({ ...check, asWritten: heldRel, subject: { ...check.subject, cardHash: held.cardHash ?? null } });
-            continue;
-        }
-        if (!flatWords(held.text).includes(flatWords(check.asWritten))) continue;
-        checks.push(check);
+        if (!evidenceHeld(held.text, check)) continue;
+        checks.push(withCurrentEvidence(check, held.text));
     }
     return {
         checks,

@@ -55,9 +55,7 @@ export function briefBlocks(material) {
             let decision = check.decision;
             if (decision === 'allow' && held) {
                 const hashOk = (held.cardHash ?? null) === (check.subject?.cardHash ?? null);
-                const heldRel = check.trait === 'relationships' ? relationshipSource(held.text) : null;
-                const evidenceOk = heldRel ? flat(check.asWritten) === flat(heldRel) : flat(held.text).includes(flat(check.asWritten));
-                if (!hashOk || !evidenceOk) decision = 'keep';
+                if (!hashOk || !evidenceCurrent(held.text, check)) decision = 'keep';
             }
             return `- ${check.subjectName} (${check.trait}): ${decision === 'allow' ? `allowed for this ${material.kamige ? 'kamige' : 'campaign'} only: ${clean(check.proposed, CHECK_TEXT_MAX)}` : 'keep as written'}`;
         }).join('\n');
@@ -172,17 +170,17 @@ export function readCharacterChecks(raw, material, advisories, where = 'characte
         const proposed = cleanLine(item?.proposed, CHECK_TEXT_MAX);
         // Relationship evidence always comes from the current source card's own
         // relationship lines rather than an unrelated sentence the model quoted.
-        const currentRel = subject && trait === 'relationships' ? relationshipSource(subject.text) : null;
-        const asWritten = subject && trait && quoted
-            ? (currentRel
-                ? (flat(subject.text).includes(flat(quoted)) ? currentRel : null)
-                : faithfulQuote(subject.text, quoted, trait))
-            : null;
-        if (!subject || !trait || !asWritten || !proposed) {
+        const currentRel = subject && trait === 'relationships' ? relationshipEvidence(subject.text) : null;
+        let evidence = null;
+        if (subject && trait && quoted) {
+            if (currentRel?.asWritten) evidence = evidenceHeld(subject.text, { asWritten: quoted }) ? currentRel : null;
+            else evidence = { asWritten: faithfulQuote(subject.text, quoted, trait) };
+        }
+        if (!subject || !trait || !evidence?.asWritten || !proposed) {
             advisories.push(`${where}.${index}:dropped`);
             return;
         }
-        out.push({ subject: { kind: subject.kind, key: subject.key, cardHash: subject.cardHash }, trait, asWritten, proposed });
+        out.push({ subject: { kind: subject.kind, key: subject.key, cardHash: subject.cardHash }, trait, ...evidence, proposed });
     });
     return out;
 }
@@ -197,10 +195,35 @@ const TRAILING_CLAUSE = /^[\s,;—–-]*(?:but|yet|however|though|although|excep
 // A sentence left unfinished, or an abbreviation such as 'Mr.', runs on into the next one.
 const UNFINISHED = /[:;,—–-]$/;
 const ABBREVIATION = /^\S{1,3}\.$/;
+// A sentence that reports what somebody or some paper says, so the one after it may take it back.
+const REPORTS = /\b(says?|said|claims?|claimed|writes|wrote|written|reads|according to|diar(?:y|ies)|journals?|letters?|papers?|documents?|certificates?|records?|registers?|entry|entries|rumou?rs?|stor(?:y|ies)|gossip|suppos(?:ed|edly)|believes?|believed|thinks?|pretends?|pretended|swears?)\b/i;
+const REFUTES = /\b(forged|forger(?:y|ies)|faked?|fabricated|invented|annulled|annulment|void|voided|called off|broken? off|made[ -]up|sham|hoax|untrue|(?:is|are|was|were) (?:false|lies|a lie))\b/i;
+const PASSAGE_BREAK = ' [...] ';
 
 const isRelationshipUnit = unit => RELATIONSHIP_WORDS.test(unit.text);
-const isContextUnit = unit => QUALIFIER_START.test(unit.text) || HEDGE_WORDS.test(unit.text) || UNFINISHED.test(unit.text) || ABBREVIATION.test(unit.text);
+const isContextUnit = unit => QUALIFIER_START.test(unit.text) || HEDGE_WORDS.test(unit.text) || REFUTES.test(unit.text) || UNFINISHED.test(unit.text) || ABBREVIATION.test(unit.text);
 const isLeadingUnit = unit => Boolean(unit) && (LEADS_IN.test(unit.text) || UNFINISHED.test(unit.text));
+// 'The entry was forged.' counts wherever the card says it.
+const isEvidenceUnit = unit => isRelationshipUnit(unit) || (REFUTES.test(unit.text) && REPORTS.test(unit.text));
+
+/** Whether a relationship sentence only reports what is said, itself or by the line that leads into it. */
+function isReported(units, at) {
+    if (!isRelationshipUnit(units[at])) return false;
+    return REPORTS.test(units[at].text) || (isLeadingUnit(units[at - 1]) && REPORTS.test(units[at - 1].text));
+}
+
+/** The last sentence that belongs with the one at `at`: up to two that qualify it, and for relationships any run of evidence. */
+function qualifiedEnd(units, at, relationships) {
+    let last = at;
+    for (let extra = 0, end = at + 1; end < units.length && extra < 2; end += 1) {
+        if (relationships && isEvidenceUnit(units[end])) last = end;
+        else if (isContextUnit(units[end]) || (relationships && isReported(units, end - 1))) {
+            last = end;
+            extra += 1;
+        } else break;
+    }
+    return last;
+}
 
 function escapeRegex(value) {
     return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -238,14 +261,7 @@ function faithfulQuote(sourceText, asWritten, trait) {
         }
         if (isLeadingUnit(units[firstUnit - 1])) spanStart = units[firstUnit - 1].start;
 
-        let endUnit = lastUnit;
-        for (let extra = 0, end = lastUnit + 1; end < units.length && extra < 2; end += 1) {
-            if (trait === 'relationships' && isRelationshipUnit(units[end])) endUnit = end;
-            else if (isContextUnit(units[end])) {
-                endUnit = end;
-                extra += 1;
-            } else break;
-        }
+        const endUnit = qualifiedEnd(units, lastUnit, trait === 'relationships');
         if (endUnit > lastUnit) {
             spanEnd = units[endUnit].end;
             if (spanStart > units[firstUnit].start) spanStart = units[firstUnit].start;
@@ -261,7 +277,7 @@ function faithfulQuote(sourceText, asWritten, trait) {
         const chosenFlat = flat(chosen.text);
         const relFlat = flat(fullRel);
         if (fullRel && !chosenFlat.includes(relFlat)) {
-            const parts = fullRel.split(' [...] ').map(flat).filter(Boolean);
+            const parts = relationshipPassages(source).map(flat).filter(Boolean);
             if (relFlat.includes(chosenFlat) || parts.some(part => chosenFlat.includes(part) || part.includes(chosenFlat))) {
                 return fullRel;
             }
@@ -292,37 +308,72 @@ function unitsOf(source) {
  * The source's own words about relationships, quoted exactly. Each stretch
  * is one run of the card's own text: a sentence that uses one of the words
  * above, with up to two sentences after it that qualify it ('That story is
- * false. She is single.') and a clause that leads into it. Stretches that
- * do not touch are shown apart, with [...] between them, so two lines that
- * were never next to each other are never read as one sentence. The words
- * only choose where to quote: a card that never uses them still says who
- * somebody is to somebody, so its opening line is quoted as it stands. This
- * is never a statement about what the card does or does not say.
+ * false. She is single.') and a clause that leads into it. The sentence after
+ * one that only reports what is said ('Her diary says ...') is quoted with it,
+ * and a line that takes such a report back ('The entry was forged.') is quoted
+ * wherever it stands. Stretches that do not touch are passages of their own,
+ * so two lines that were never next to each other are never read as one
+ * sentence. The words only choose where to quote: a card that never uses them
+ * still says who somebody is to somebody, so its opening line is quoted as it
+ * stands. This is never a statement about what the card does or does not say.
  */
-export function relationshipSource(text) {
+export function relationshipPassages(text) {
     const source = String(text ?? '');
     const units = unitsOf(source);
-    if (!units.length) return '';
-    const hit = unit => RELATIONSHIP_WORDS.test(unit.text);
-    const context = unit => QUALIFIER_START.test(unit.text) || HEDGE_WORDS.test(unit.text) || UNFINISHED.test(unit.text) || ABBREVIATION.test(unit.text);
-    const leadsIn = unit => Boolean(unit) && (LEADS_IN.test(unit.text) || UNFINISHED.test(unit.text));
+    if (!units.length) return [];
     const spans = [];
-    for (let at = 0; at < units.length; at += 1) {
-        if (!hit(units[at])) continue;
-        let last = at;
-        for (let extra = 0, end = at + 1; end < units.length && extra < 2; end += 1) {
-            if (hit(units[end])) last = end;
-            else if (context(units[end])) {
-                last = end;
-                extra += 1;
-            } else break;
-        }
+    const related = units.some(isRelationshipUnit);
+    for (let at = 0; related && at < units.length; at += 1) {
+        if (!isEvidenceUnit(units[at])) continue;
+        const last = qualifiedEnd(units, at, true);
         const previous = spans.at(-1);
         if (previous && previous.end >= at - 1) previous.end = Math.max(previous.end, last);
-        else spans.push({ start: leadsIn(units[at - 1]) ? at - 1 : at, end: last });
+        else spans.push({ start: isLeadingUnit(units[at - 1]) ? at - 1 : at, end: last });
     }
-    if (!spans.length) return clean(units[0].text, CHECK_TEXT_MAX);
-    return clean(spans.map(({ start, end }) => source.slice(units[start].start, units[end].end).trim()).join(' [...] '), CHECK_TEXT_MAX);
+    if (!spans.length) spans.push({ start: 0, end: 0 });
+    const passages = [];
+    let room = CHECK_TEXT_MAX;
+    for (const { start, end } of spans) {
+        if (room <= 0) break;
+        const passage = clean(source.slice(units[start].start, units[end].end).trim(), room).trim();
+        if (!passage) continue;
+        passages.push(passage);
+        room -= passage.length + PASSAGE_BREAK.length;
+    }
+    return passages;
+}
+
+/** The passages as one line to show, with [...] where the card says something else between them. */
+export function relationshipSource(text) {
+    return relationshipPassages(text).join(PASSAGE_BREAK);
+}
+
+/** What a relationship check quotes: the line to show, and the separate passages when there is more than one. */
+export function relationshipEvidence(text) {
+    const passages = relationshipPassages(text);
+    return { asWritten: passages.join(PASSAGE_BREAK), ...(passages.length > 1 ? { passages } : {}) };
+}
+
+/** Whether a source still holds every passage a check quotes, each one on its own. */
+export function evidenceHeld(text, check) {
+    const passages = Array.isArray(check?.passages) && check.passages.length ? check.passages : String(check?.asWritten ?? '').split(PASSAGE_BREAK);
+    const written = flat(text);
+    const shown = flat(clean(text));
+    return passages.every(passage => written.includes(flat(passage)) || shown.includes(flat(passage)));
+}
+
+/** Whether a check quotes everything the source now says about its trait, so an Allow on it can still stand. */
+export function evidenceCurrent(text, check) {
+    const relationships = check?.trait === 'relationships' ? relationshipSource(text) : '';
+    return relationships ? flat(check.asWritten) === flat(relationships) : evidenceHeld(text, check);
+}
+
+/** The same check quoting the source as it stands now. */
+export function withCurrentEvidence(check, text) {
+    if (check.trait !== 'relationships' || !relationshipSource(text)) return check;
+    const next = { ...check, ...relationshipEvidence(text) };
+    if (!relationshipEvidence(text).passages) delete next.passages;
+    return next;
 }
 
 /**
@@ -339,7 +390,7 @@ export function kamigeRelationshipChecks(material) {
         checks.push({
             subject,
             trait: 'relationships',
-            asWritten: relationshipSource(text),
+            ...relationshipEvidence(text),
             proposed: `${name} can become a bonded character in this kamige.`,
         });
     };

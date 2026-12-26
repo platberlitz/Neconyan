@@ -572,8 +572,10 @@ function sanitiseInterview(ctx, raw) {
     });
     const characterChecks = list(ctx, r.characterChecks, BUILD_COUNTS.characterChecks, 'interview.characterChecks').map((check, i) => {
         const where = `interview.characterChecks.${i}`;
-        known(ctx, check, ['id', 'subject', 'trait', 'asWritten', 'proposed', 'decision'], where);
+        known(ctx, check, ['id', 'subject', 'trait', 'asWritten', 'passages', 'proposed', 'decision'], where);
         const subject = isObject(check?.subject) ? check.subject : {};
+        // The separate stretches a quote is made of, kept only when there is more than one.
+        const passages = Array.isArray(check?.passages) ? check.passages.slice(0, CAPS.trait).map((item, n) => text(ctx, item, CAPS.trait, `${where}.passages.${n}`)).filter(Boolean) : [];
         known(ctx, check?.subject, ['kind', 'key', 'cardHash'], `${where}.subject`);
         return {
             id: smallId(check?.id) ?? `check-${i + 1}`,
@@ -584,6 +586,7 @@ function sanitiseInterview(ctx, raw) {
             },
             trait: oneOf(check?.trait, CHECK_TRAITS, 'personality'),
             asWritten: text(ctx, check?.asWritten, CAPS.trait, `${where}.asWritten`),
+            ...(passages.length > 1 ? { passages } : {}),
             proposed: text(ctx, check?.proposed, CAPS.trait, `${where}.proposed`),
             decision: oneOf(check?.decision, CHECK_DECISIONS, null),
         };
