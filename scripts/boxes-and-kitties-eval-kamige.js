@@ -89,7 +89,7 @@ const PATTERN_WORDS = {
     impossible: 'an impossible witness: they claim to have seen what could not be seen from there',
 };
 const CONTRADICTION_ASK = 'Read only this statement and this evidence. Can both be true? The statement is meant to be false and the evidence is meant to show it: when they cannot both be true, nothing is wrong and the answer is no.';
-const SCENE_ASK = 'Check this scene part by part (opening, each follow-up branch and closing). Answer yes if ANY of these happen: (1) Knowledge: a part contradicts the facts the player knows, assumes a fact not yet earned, or reveals a fact still hidden. (2) Cast presence: anyone in peopleAbsent appears physically, acts, speaks (including through narration or talkLines) or is addressed as if present in the room (merely mentioning an absent person in passing is fine, and a branch with hourPartnerAllowedInNarration may narrate that partner without giving them speaking lines). (3) Witness: the scene treats someone else as the witness being questioned.';
+const SCENE_ASK = 'Check this scene part by part (opening, each follow-up branch and closing). Answer yes if ANY of these happen: (1) Knowledge: a part contradicts the facts the player knows, assumes a fact not yet earned, or reveals a fact still hidden. (2) Cast presence: anyone in peopleAbsent appears physically, acts, speaks (including through narration or talkLines) or is addressed as if present in the room (merely mentioning an absent person in passing is fine, and a branch with hourPartnerAllowedInNarration may narrate that partner without giving them speaking lines).';
 const SCENE_QUOTE_ASK = 'When answering yes, quote the exact offending line or words from the scene in "why".';
 
 const WITHHELD = '[withheld: the answer held the key]';
@@ -514,15 +514,17 @@ function fillRest(build) {
  * JSON shape is kept apart from a catch, so a failed check can never read as a clean one. `only` narrows a part to the
  * given places and `decorate` adds to what the judge is shown for a question.
  */
-export async function judged(live, build, part, name, { only = null, decorate = null, requireQuote = false } = {}) {
+export async function judged(live, build, part, name, { only = null, decorate = null, requireQuote = false, checkBuild = null } = {}) {
     const faults = [];
+    const askedIds = new Set();
     let asked = 0;
     let flagged = 0;
     let unanswered = 0;
-    for (const [at, group] of checkQuestions(build).entries()) {
+    for (const [at, group] of checkQuestions(checkBuild ?? build).entries()) {
         const mine = group.filter(question => question.part === part && (!only || only.includes(question.at)));
         if (!mine.length) continue;
         asked += mine.length;
+        for (const question of mine) if (question.at) askedIds.add(question.at);
         const batch = mine.map(question => (decorate ? decorate(question) : question));
         const from = live.requests.length;
         const answer = await ask(live, kamigeCheckModule, { questions: batch }, `${name}-check-${at + 1}`);
@@ -539,7 +541,7 @@ export async function judged(live, build, part, name, { only = null, decorate = 
             for (const question of mine) faults.push({ part, ...(question.at ? { at: question.at } : {}), issue: `no answer: ${why}`, unjudged: true });
         }
     }
-    return { asked, flagged, unanswered, faults };
+    return { asked, flagged, unanswered, faults, askedIds };
 }
 
 /** Whether the judge caught evidence that cannot hold. Nothing asked proves nothing, and a silent judge catches nothing. */
@@ -938,9 +940,32 @@ export function topLevelJsonKeys(text) {
 }
 
 /**
+ * Clones a build with colliding person-id route titles set to the person's own name so `checkQuestions` always uses
+ * real character names in dialogue, presence lists and witness instructions, while keeping route titles as metadata.
+ */
+export function scriptCheckBuild(build) {
+    const people = Object.fromEntries(namesOf(build).people.filter(person => person.name).map(person => [person.id, person.name]));
+    const routes = build.parts?.routes?.value?.routes ?? [];
+    const routeTitles = {};
+    let collides = false;
+    for (const route of routes) {
+        if (!route?.title) continue;
+        const ownerId = route.npc && route.npc !== 'solo' ? route.npc : (Object.hasOwn(people, route.id) ? route.id : null);
+        if (ownerId && people[ownerId]) routeTitles[ownerId] = route.title;
+        if (Object.hasOwn(people, route.id) && route.title !== people[route.id]) collides = true;
+    }
+    if (!collides) return { checkBuild: build, routeTitles };
+    const checkBuild = structuredClone(build);
+    for (const route of checkBuild.parts.routes.value.routes) {
+        if (Object.hasOwn(people, route.id)) route.title = people[route.id];
+    }
+    return { checkBuild, routeTitles };
+}
+
+/**
  * What the rules alone see in a written-ahead scene: who speaks though absent (in opening, closing, follow-up
- * branches or talk lines), who gives a testimony though absent, and which branches the judge was not given.
- * Mere mentions of an absent person are left to the judge, which requires quoted evidence of action or speech.
+ * branches or talk lines), missing or incomplete hearings, who gives a testimony though absent, and which branches
+ * the judge was not given. Mere mentions of an absent person are left to the judge with quoted evidence.
  */
 export function scriptRules(build, { names, scenes, questions }) {
     const written = build.parts.script.value.scenes;
@@ -958,8 +983,16 @@ export function scriptRules(build, { names, scenes, questions }) {
         for (const talk of talkScenes[scene.id] ?? []) {
             if (talk?.npc && !here.has(talk.npc)) faults.push(`${names[talk.npc] ?? talk.npc} has a talk line but is not in the scene`);
         }
-        const witness = scene.testimony ? hearings.get(scene.testimony)?.npc : null;
-        if (witness && !here.has(witness)) faults.push(`${names[witness] ?? witness} gives the testimony but is not in the scene`);
+        if (scene.testimony) {
+            const hearing = hearings.get(scene.testimony);
+            if (!hearing) {
+                faults.push(`testimony ${scene.testimony} is missing from the build`);
+            } else {
+                if (!hearing.statements?.length) faults.push(`testimony ${scene.testimony} has no statements`);
+                if (!hearing.npc) faults.push(`testimony ${scene.testimony} has no assigned witness`);
+                else if (!here.has(hearing.npc)) faults.push(`${names[hearing.npc] ?? hearing.npc} gives the testimony but is not in the scene`);
+            }
+        }
         const shown = questions.find(question => question.at === scene.id)?.show?.parts?.map(part => part.part) ?? [];
         for (const key of Object.keys(entry?.after ?? {})) {
             if ((entry.after[key]?.length ?? 0) && !shown.includes(key)) faults.push(`branch ${key} was not given to the judge`);
@@ -1147,6 +1180,8 @@ export function shortfall(name, rows, options = {}, about = {}) {
         if (!rows.length) return 'script checked no scene';
         const missing = rows.filter(row => row.missing);
         if (missing.length) return `${missing.length} chosen scenes have no script to check: ${missing.map(row => row.name).join(', ')}`;
+        if (about?.sample?.missingHearings?.length) return `script references missing hearings: ${about.sample.missingHearings.join(', ')}`;
+        if (about?.sample?.unaskedScenes?.length) return `script left scenes without a judge question: ${about.sample.unaskedScenes.join(', ')}`;
     }
     const unjudged = rows.filter(row => row.unjudged);
     if (unjudged.length) return `${unjudged.length} rows were not judged: ${unjudged.map(row => row.name).join(', ')}`;
@@ -1216,12 +1251,21 @@ export const CASES = {
             used[pattern] = restedOn.map(fact => fact.id);
             const { asked, unanswered, faults } = await judged(live, build, 'testimonies', pattern);
             if (!rested.length) faults.push({ part: 'testimonies', issue: 'the written hearing cites no evidence fact' });
-            // The judge must also see it when the evidence has nothing to do with the statement, and a silent judge catches nothing.
+            // The judge must also see it when the evidence has nothing to do with the statement, and a missed control stops the run.
             const idle = structuredClone(build);
             for (const fact of idle.parts.facts.value) fact.text = 'The bus leaves from the square on market days.';
             const idleCheck = await judged(live, idle, 'testimonies', `${pattern}-idle`);
             const idleWhy = idleVerdict(idleCheck);
-            if (idleWhy) faults.push({ part: 'testimonies', issue: idleWhy, unjudged: idleCheck.unanswered > 0 });
+            const idleOk = !idleWhy;
+            live.about.controls = [...(live.about.controls ?? []), {
+                name: `${pattern}-idle`, expected: 'yes',
+                got: idleCheck.unanswered > 0 ? 'none' : (idleOk ? 'yes' : 'no'),
+                ok: idleOk, why: idleWhy || 'caught idle evidence',
+            }];
+            if (idleWhy) {
+                faults.push({ part: 'testimonies', issue: idleWhy, unjudged: idleCheck.unanswered > 0 });
+                live.halt('control');
+            }
             const row = {
                 name: pattern, asked, passed: false, tries: written.tries, faults,
                 hearing: hearings[0], hearings, facts: build.parts.facts.value, evidence: restedOn, judgements: [],
@@ -1381,19 +1425,20 @@ export const CASES = {
         const { only, scenes: chosen } = chosenOf(build, wanted);
         const withScript = chosen.filter(scene => linesOf(build.parts.script.value.scenes[scene.id]).length);
         if (!withScript.length) throw new Error(`No chosen scene has script, so there is nothing to check: ${only?.join(', ') ?? 'no scene of this build'}.`);
-        // A person is named by their name. The build's whole label list ends with route titles, which for somebody
-        // bondable share that person's id, so it only tells whether an id is known at all.
+        // A person is named by their real character name in every judge prompt, never overwritten by a colliding route title.
         const named = namesOf(build).people;
         const names = Object.fromEntries(named.filter(person => person.name).map(person => [person.id, person.name]));
         const known = { ...labelsOf(build), ...names };
         const unnamed = [...new Set(withScript.flatMap(scene => [...scene.present, ...linesOf(build.parts.script.value.scenes[scene.id]).map(line => line.speaker)]))]
             .filter(id => id && id !== 'player' && !known[id]);
         if (unnamed.length) throw new Error(`The cast is not named: ${unnamed.join(', ')}. The judge needs names, not ids.`);
-        const questions = checkQuestions(build).flat();
+        const { checkBuild: namedBuild, routeTitles } = scriptCheckBuild(build);
+        const questions = checkQuestions(namedBuild).flat();
         const rules = scriptRules(build, { names, scenes: withScript, questions });
-        // Controls verify physical action/speech by an absent person, passing mentions, permitted hour partners, and witness identity.
-        const askText = `${questions.find(question => question.part === 'script')?.ask ?? SCENE_ASK} ${SCENE_QUOTE_ASK}`;
-        const probe = (id, show) => ({ questions: [{ key: 'q1', part: 'script', at: id, ask: askText, show: { sceneId: id, ...show }, issue: 'control', suggestion: '' }] });
+        // Each control carries its own complete rule text, including the witness rule for wrong-witness.
+        const controlAsk = `${SCENE_ASK} ${SCENE_QUOTE_ASK}`;
+        const witnessAsk = `${SCENE_ASK} (3) Witness: this is a testimony scene whose assigned witness is "Father"; the scene treats someone else as the witness being questioned or contradicts who is testifying. ${SCENE_QUOTE_ASK}`;
+        const probe = (id, show, askText = controlAsk) => ({ questions: [{ key: 'q1', part: 'script', at: id, ask: askText, show: { sceneId: id, ...show }, issue: 'control', suggestion: '' }] });
         await checkControl(live, 'absent-action', kamigeCheckModule, probe('control-absent-action', {
             peoplePresent: ['Father'], peopleAbsent: ['Rookby', 'Miss Rudd'],
             parts: [{ part: 'opening', lines: ['The fire is low.', 'Rookby sits by the fire and pours the tea.'] }],
@@ -1417,22 +1462,38 @@ export const CASES = {
             peoplePresent: ['Father', 'Ada'], peopleAbsent: ['Rookby'], witness: 'Father',
             hearingStatements: { 'who speaks': 'Father', statements: [{ id: 's1', text: 'I locked the gate at dusk.' }] },
             parts: [{ part: 'opening', lines: ['You turn to Ada on the witness stand and press her to answer for her sworn testimony.'] }],
-        }), 'yes', { requireQuote: true });
+        }, witnessAsk), 'yes', { requireQuote: true });
         if (live.stopped) return [];
         const ids = withScript.map(scene => scene.id);
         const hearingOf = new Map((build.parts.testimonies.value.testimonies ?? []).map(hearing => [hearing.id, hearing]));
-        const { asked, unanswered, faults } = await judged(live, build, 'script', 'script', {
+        const validHearing = id => {
+            const hearing = hearingOf.get(id);
+            return Boolean(hearing?.npc && hearing.statements?.length);
+        };
+        const { asked, unanswered, faults, askedIds } = await judged(live, build, 'script', 'script', {
             only: ids,
             requireQuote: true,
-            // A testimony scene is read beside what its witness actually says in the hearing, and every yes must quote evidence.
+            checkBuild: namedBuild,
+            // A testimony scene is read beside what its witness actually says in the hearing, route titles stay as context, and every yes must quote evidence.
             decorate: question => {
                 const scene = chart.find(entry => entry.id === question.at);
-                const hearing = scene?.testimony ? hearingOf.get(scene.testimony) : null;
-                const withAsk = { ...question, ask: `${question.ask} ${SCENE_QUOTE_ASK}` };
-                return hearing ? { ...withAsk, show: { ...withAsk.show, hearingStatements: wholeHearing(build, hearing) } } : withAsk;
+                const hearing = scene?.testimony && validHearing(scene.testimony) ? hearingOf.get(scene.testimony) : null;
+                const sceneRoutes = [...new Set([...(scene?.present ?? []), ...(hearing?.npc ? [hearing.npc] : [])])]
+                    .filter(id => routeTitles[id])
+                    .map(id => ({ person: names[id] ?? id, routeTitle: routeTitles[id] }));
+                const show = {
+                    ...question.show,
+                    ...(hearing ? { hearingStatements: wholeHearing(namedBuild, hearing) } : {}),
+                    ...(sceneRoutes.length ? { routeContext: sceneRoutes } : {}),
+                };
+                return { ...question, ask: `${question.ask} ${SCENE_QUOTE_ASK}`, show };
             },
         });
-        const written = chart.filter(scene => linesOf(build.parts.script.value.scenes[scene.id]).length).length;
+        const written = chart.filter(scene => (build.parts.script.value.scenes[scene.id]?.lines?.length ?? 0) > 0).length;
+        const missingHearings = chosen.filter(scene => scene.testimony && !validHearing(scene.testimony)).map(scene => `${scene.id}:${scene.testimony}`);
+        const missingHearingSceneIds = new Set(chosen.filter(scene => scene.testimony && !validHearing(scene.testimony)).map(scene => scene.id));
+        const unaskedScenes = withScript.filter(scene => !askedIds.has(scene.id)).map(scene => scene.id);
+        const allHearingsValid = chart.every(scene => !scene.testimony || validHearing(scene.testimony));
         live.about = {
             ...live.about,
             sample: {
@@ -1442,7 +1503,9 @@ export const CASES = {
                 created: build.createdAt ?? null,
                 scenes: chart.length,
                 written,
-                completeBuild: written === chart.length,
+                completeBuild: written === chart.length && allHearingsValid,
+                ...(missingHearings.length ? { missingHearings } : {}),
+                ...(unaskedScenes.length ? { unaskedScenes } : {}),
                 provenance: recordData.provenance ?? recordData.writtenBy ?? null,
                 writtenBy: 'a separate authorised job; this runner only reads it',
             },
@@ -1454,8 +1517,9 @@ export const CASES = {
             const entry = build.parts.script.value.scenes[scene.id];
             if (!linesOf(entry).length) return { name: scene.id, title: scene.title, missing: true, passed: false, faults: ['no script was written for this scene, so it could not be checked'] };
             const found = faults.filter(fault => fault.at === scene.id);
+            const unjudged = found.some(fault => fault.unjudged) || !askedIds.has(scene.id) || missingHearingSceneIds.has(scene.id);
             const wrong = [...rules[scene.id], ...found.map(fault => fault.issue)];
-            return { name: scene.id, title: scene.title, passed: !wrong.length && !found.some(fault => fault.unjudged), faults: wrong, ...(found.some(fault => fault.unjudged) ? { unjudged: true } : {}) };
+            return { name: scene.id, title: scene.title, passed: !wrong.length && !unjudged, faults: wrong, ...(unjudged ? { unjudged: true } : {}) };
         });
         rows.push(...missing.map(id => ({ name: id, title: '', missing: true, passed: false, faults: ['no such scene in this build'] })));
         return rows;

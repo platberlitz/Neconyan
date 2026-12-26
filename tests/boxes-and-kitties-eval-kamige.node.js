@@ -8,7 +8,7 @@ import {
     CASES, DEFAULT_MODEL, GEMINI_ENDPOINT, GEMINI_MODEL, PROVIDERS, SAMPLE_SOURCE, budgetOf, budgetPlan,
     carriedByAll, chartSummary, contradictsVerdict, createGeminiRecorder, createRecorder, evidenceOf,
     hasDuplicateJsonKeys, idleVerdict, judged, leakIn, nativeBody, parseArgs, quoteInShow, readJudgement, recorderFor,
-    reportOf, reusedEvidence, scriptRules, scrub, secretsOf, shortfall, storyBuild, summaryLines,
+    reportOf, reusedEvidence, scriptCheckBuild, scriptRules, scrub, secretsOf, shortfall, storyBuild, summaryLines,
     topLevelJsonKeys, validateCheckReply, writeExclusive,
 } from '../scripts/boxes-and-kitties-eval-kamige.js';
 import { PATTERNS } from '../src/boxes-and-kitties/builder/kamige-draft.js';
@@ -1049,6 +1049,11 @@ describe('What the kamige quality cases claim', () => {
             ['hearing-agreement-fails', 'no', true],
             ['hearing-extra-conflict', 'yes', true],
             ['hearing-wrong-pattern', 'no', true],
+            ['lie-idle', 'yes', true],
+            ['slip-idle', 'yes', true],
+            ['timeline-idle', 'yes', true],
+            ['missing-idle', 'yes', true],
+            ['impossible-idle', 'yes', true],
         ]);
         assert.equal(live.about.evidence.mode, 'windows');
         assert.deepEqual(live.about.evidence.sharedByAll, []);
@@ -1405,6 +1410,136 @@ describe('Each provider through its own door', () => {
         const badCtrlRows = await CASES.warmth(badCtrlLive);
         assert.equal(badCtrlLive.stopped, 'control');
         assert.deepEqual(badCtrlRows, []);
+    });
+
+
+    it('send real character names to the script judge, preserve route context, and give wrong-witness its own witness rule', async () => {
+        const build = writtenAhead();
+        const person = namesOf(build).people.find(entry => build.brief.kamige.bonded.includes(entry.id));
+        assert.ok(person, 'fixture has a bondable character');
+        const bondedId = person.id;
+        const realName = person.name;
+        const colliding = build.parts.routes.value.routes.find(route => route.id === bondedId);
+        assert.ok(colliding, 'fixture has a route colliding with the bondable character id');
+        const routeTitle = 'The Sallow Lantern Route';
+        colliding.title = routeTitle;
+        // Confirm the raw app helper still collides on the unmodified build (no app edit).
+        assert.equal(labelsOf(build)[bondedId], routeTitle);
+
+        // Make sure the testimony scene has this bondable character as witness and speaker, plus a talkLine.
+        const testimonyScene = build.parts.scenes.value.scenes.find(scene => scene.testimony);
+        assert.ok(testimonyScene, 'fixture has a testimony scene');
+        const hearing = build.parts.testimonies.value.testimonies.find(item => item.id === testimonyScene.testimony);
+        hearing.npc = bondedId;
+        if (!testimonyScene.present.includes(bondedId)) testimonyScene.present.push(bondedId);
+        build.parts.script.value.scenes[testimonyScene.id].lines = [
+            { kind: 'line', speaker: bondedId, text: 'I stood by the gate until the bell rang.' },
+        ];
+        build.parts.talks = { value: { [testimonyScene.id]: [{ npc: bondedId, ask: 'Where were you?', answer: 'By the gate.' }] } };
+
+        const { checkBuild, routeTitles } = scriptCheckBuild(build);
+        assert.equal(labelsOf(checkBuild)[bondedId], realName);
+        assert.equal(routeTitles[bondedId], routeTitle);
+
+        const file = record('ahead-route-names.json', { build, provenance: 'external-authored-build' });
+        const prompts = [];
+        const live = chatWith(async text => {
+            prompts.push(text);
+            return answer(scriptJudge()(text));
+        }, { budget: 15 });
+        const rows = await CASES.script(live, { from: file, scenes: testimonyScene.id });
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].passed, true);
+
+        // The wrong-witness control must carry its own complete (3) Witness rule naming Father without duplication.
+        const witnessCtrl = prompts.find(text => text.includes('You turn to Ada on the witness stand'));
+        assert.ok(witnessCtrl, 'wrong-witness control prompt was sent');
+        assert.match(witnessCtrl, /\(3\) Witness: this is a testimony scene whose assigned witness is "Father"/);
+        assert.equal((witnessCtrl.match(/\(3\) Witness:/g) ?? []).length, 1);
+
+        // The real scene judge prompt must use the character's real name everywhere and keep routeTitle only in routeContext.
+        const scenePrompt = prompts.find(text => text.includes(`"sceneId":"${testimonyScene.id}"`));
+        assert.ok(scenePrompt, 'scene batch prompt was sent');
+        const dataMatch = scenePrompt.match(new RegExp(`<data kind="question" key="q\\d+">\\n([^\\n]*"sceneId":"${testimonyScene.id}"[^\\n]*)\\n</data>`));
+        assert.ok(dataMatch, 'scene data block present');
+        const show = JSON.parse(dataMatch[1]);
+        assert.equal(show.witness, realName);
+        assert.ok(show.peoplePresent.includes(realName));
+        assert.equal(show.peoplePresent.includes(routeTitle), false);
+        assert.ok(show.parts[0].lines.some(line => line.startsWith(`${realName}:`)));
+        assert.equal(show.parts[0].lines.some(line => line.includes(routeTitle)), false);
+        assert.equal(show.talkLines[0].speaker, realName);
+        assert.match(scenePrompt, new RegExp(`assigned witness is "${realName}"`));
+        assert.deepEqual(show.routeContext, [{ person: realName, routeTitle }]);
+    });
+
+
+    it('fail incomplete scripts when a referenced hearing is missing or a scene only has closing lines', async () => {
+        // Case A: Testimony scene whose hearing was deleted from the build must fail and remain incomplete.
+        const missingHearingBuild = writtenAhead();
+        const testimonyScene = missingHearingBuild.parts.scenes.value.scenes.find(scene => scene.testimony);
+        missingHearingBuild.parts.testimonies.value.testimonies = missingHearingBuild.parts.testimonies.value.testimonies
+            .filter(item => item.id !== testimonyScene.testimony);
+        const missingFile = record('ahead-missing-hearing.json', { build: missingHearingBuild, provenance: 'external-authored-build' });
+        const liveA = chatWith(async text => answer(scriptJudge()(text)), { budget: 15 });
+        const rowsA = await CASES.script(liveA, { from: missingFile, scenes: testimonyScene.id });
+        assert.equal(rowsA.length, 1);
+        assert.equal(rowsA[0].passed, false);
+        assert.equal(rowsA[0].unjudged, true);
+        assert.ok(rowsA[0].faults.some(fault => fault.includes(`testimony ${testimonyScene.testimony} is missing`)));
+        assert.equal(liveA.about.sample.completeBuild, false);
+        assert.deepEqual(liveA.about.sample.missingHearings, [`${testimonyScene.id}:${testimonyScene.testimony}`]);
+        const reportA = reportOf(parseArgs(['--case', 'script', '--from', missingFile, '--scenes', testimonyScene.id]), liveA, rowsA);
+        assert.equal(reportA.complete, false);
+        assert.match(reportA.lacks, /missing hearings|not judged/);
+
+        // Case B: Closing-only scene (empty opening lines) gets no judge question and must never count as complete.
+        const closingOnlyBuild = writtenAhead();
+        const targetId = closingOnlyBuild.parts.scenes.value.scenes[0].id;
+        closingOnlyBuild.parts.script.value.scenes[targetId] = {
+            lines: [],
+            closing: [{ kind: 'narrate', text: 'The lamp dims and the room falls quiet.' }],
+        };
+        const closingFile = record('ahead-closing-only.json', { build: closingOnlyBuild, provenance: 'external-authored-build' });
+        const liveB = chatWith(async text => answer(scriptJudge()(text)), { budget: 15 });
+        const rowsB = await CASES.script(liveB, { from: closingFile, scenes: targetId });
+        assert.equal(rowsB.length, 1);
+        assert.equal(rowsB[0].passed, false);
+        assert.equal(rowsB[0].unjudged, true);
+        assert.ok(rowsB[0].faults.some(fault => fault.includes('judge was given no question')));
+        assert.equal(liveB.about.sample.completeBuild, false);
+        assert.deepEqual(liveB.about.sample.unaskedScenes, [targetId]);
+        const reportB = reportOf(parseArgs(['--case', 'script', '--from', closingFile, '--scenes', targetId]), liveB, rowsB);
+        assert.equal(reportB.complete, false);
+        assert.match(reportB.lacks, /without a judge question|not judged/);
+    });
+
+
+    it('stop testimony immediately and report incomplete when an idle-evidence control is missed', async () => {
+        let written = 0;
+        const live = chatWith(async text => {
+            if (text.startsWith('Read only this:')) return answer(await smart(testimonyJudge)(text));
+            if (text.includes('"q1": ')) {
+                if (text.includes('The bus leaves from the square on market days.')) {
+                    return answer('{"answers":{"q1":{"answer":"no","why":"","suggestion":""}}}');
+                }
+                return answer(testimonyCheckJudge()(text));
+            }
+            return answer(echo('testimonies', storyBuild({ focus: 'mystery', turn: written++ })));
+        }, { budget: budgetOf({ case: 'testimony' }) });
+        const rows = await CASES.testimony(live);
+        assert.equal(live.stopped, 'control');
+        // 6 preliminary controls + 1 draft + 1 real contradiction check + 1 missed idle check = 9 calls (never 36).
+        assert.equal(live.sent, 9);
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].passed, false);
+        const idleCtrl = live.about.controls.find(control => control.name === 'lie-idle');
+        assert.ok(idleCtrl, 'missed idle-evidence control is recorded in live.about.controls');
+        assert.equal(idleCtrl.ok, false);
+        const rep = reportOf(parseArgs(['--case', 'testimony']), live, rows);
+        assert.equal(rep.complete, false);
+        assert.equal(rep.controls.passed, 6);
+        assert.equal(rep.controls.of, 7);
     });
 
 });
