@@ -5548,15 +5548,41 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
             assert.ok(ok(await begin(server, draft), 201).campaignId);
         });
 
-        it('reads a file made before it carried ids where only one answer is possible, and says so where it is not', async (t) => {
-            const old = file => ({ ...file, cards: file.cards.map(({ id: _id, ...card }) => card) });
-            const unsaid = /^The file this kamige came from does not say which of its invited characters is which/;
+        const old = file => ({ ...file, cards: file.cards.map(({ id: _id, ...card }) => card) });
+        const unsaid = /^The file this kamige came from does not say which of its invited characters is which/;
+
+        for (const [who, keys] of [['Jade, whom it lists', ['jade.png']], ['Mira herself', ['mira.png']], ['both', ['mira.png', 'jade.png']]]) {
+            it(`never gives Mira's part away when a file without ids lists only Jade: inviting ${who}`, async (t) => {
+                const { server, id } = await written(t);
+                await takeOut(server, id, 'mira.png');
+                put(server, 'jade.png', JADE);
+                await add(server, id, 'jade.png');
+                const next = await carry(server, id, file => old({ ...file, cards: file.cards.filter(card => card.name === 'Jade') }));
+                await refused(server, next, unsaid);
+                await add(server, next, ...keys);
+                await refused(server, next, unsaid);
+                const { people } = (await readBuild(server, next)).setup.castSelection;
+                assert.equal(people.some(person => person.id === miraId), false, 'nobody has taken her part');
+                // Jade's very card under Mira's file name is still Jade.
+                fs.copyFileSync(fileOf(server, 'jade.png'), fileOf(server, 'mira.png'));
+                await takeOut(server, next, ...keys);
+                await add(server, next, 'mira.png');
+                await refused(server, next, unsaid);
+
+                put(server, 'mira.png', MIRA);
+                const again = await carry(server, id);
+                await refused(server, again, missesMira);
+                await add(server, again, 'mira.png');
+                assert.deepEqual(await game(server, again), asMira('mira.png'));
+            });
+        }
+
+        it('reads a file made before it carried ids only where a card proves who it is, and says so where none does', async (t) => {
             const one = await written(t);
             const single = await carry(one.server, one.id, old);
-            fs.renameSync(fileOf(one.server, 'mira.png'), fileOf(one.server, 'mira2.png'));
-            await refused(one.server, single, missesMira);
-            await add(one.server, single, 'mira2.png');
-            assert.deepEqual(await game(one.server, single), asMira('mira2.png'));
+            await refused(one.server, single, unsaid);
+            await add(one.server, single, 'mira.png');
+            await refused(one.server, single, unsaid);
             const nobody = await carry(one.server, one.id, file => ({ ...file, cards: [] }));
             await refused(one.server, nobody, unsaid);
 
@@ -5583,7 +5609,7 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
             fs.writeFileSync(fileOf(lost.server, 'mira.png'), mira);
             await settledDisk();
             await add(lost.server, unknown, 'mira.png', 'jade.png');
-            assert.deepEqual((await game(lost.server, unknown)).people.map(([, key]) => key).sort(), ['jade.png', 'mira.png'], 'the same files are still known');
+            await refused(lost.server, unknown, unsaid);
         });
 
         it('cleans what a file says about its people', async (t) => {
