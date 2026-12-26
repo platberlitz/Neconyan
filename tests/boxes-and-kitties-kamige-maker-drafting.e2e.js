@@ -277,6 +277,9 @@ for (const phone of [true, false]) {
         await open();
         const opened = Date.now();
         await expect(primary()).toHaveText('Stop', { timeout: 30000 });
+        const stepsDone = async () => Number((await at('.bk-bld-progress').textContent()).match(/(\d+) of \d+/)?.[1]);
+        await expect.poll(stepsDone).toBeGreaterThan(0);
+        const doneAtStop = await stepsDone();
         await press(page, primary(), phone);
         await expect(primary()).toHaveText('Carry on', { timeout: 30000 });
         await expect(at('.bk-bld-bar-note').first()).toHaveText('Stopped. Everything already written stays.');
@@ -286,13 +289,15 @@ for (const phone of [true, false]) {
         const before = model.seen.filter(id => id === 'cast').length;
         await press(page, primary(), phone);
         await scriptGate.reached();
-        await expect(at('.bk-bld-progress')).toHaveText(/^Carrying on with .+: \d+ of \d+ remaining steps done$/, { timeout: 30000 });
+        await expect(at('.bk-bld-progress')).toHaveText(/^Carrying on with .+: \d+ of \d+ steps done$/, { timeout: 30000 });
+        expect(await stepsDone(), 'Carry on goes on from the count at Stop').toBeGreaterThanOrEqual(doneAtStop);
         await show('carrying-on');
         scriptGate.release();
         await expect(primary()).toHaveText('Play', { timeout: 120000 });
         await expect(at('.bk-bld-save')).toHaveText('Saved', { timeout: 15000 });
         const barNotes = await at('.bk-bld-bar-note').allTextContents();
-        expect(barNotes.join(' ')).not.toMatch(/not written|value:missing/i);
+        expect(barNotes.join(' ')).not.toMatch(/not written|did not finish/i);
+        expect(await page.locator(BUILDER).innerText(), 'no raw code on the screen').not.toMatch(/value:missing|\bc\d+s\d+\.\w+/);
         const fetched = await (await page.request.get(`/api/boxes-and-kitties/builds/${build.id}`)).json();
         expect(fetched.toWrite, 'no kamige parts left unwritten after Carry on').toEqual([]);
         expect(model.seen.filter(id => id === 'cast').length).toBe(before);
