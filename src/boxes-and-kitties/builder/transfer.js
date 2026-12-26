@@ -120,6 +120,11 @@ export function exportBuildFile(build, { cards = [], names = new Map(), promptCh
         interview: {
             rounds: build.interview.rounds.map(round => ({
                 ...clone(round),
+                questions: round.questions.map(item => {
+                    const question = clone(item);
+                    delete question.open;
+                    return question;
+                }),
                 voiceFailed: round.voiceFailed ? sanitiseText(round.voiceFailed, { max: 300 }) || null : null,
             })),
         },
@@ -275,7 +280,9 @@ export function readBuildFile(raw) {
             round.imported = true;
             if (!Array.isArray(round.questions)) continue;
             for (const question of round.questions) {
-                if (question && typeof question === 'object') delete question.answerBy;
+                if (!question || typeof question !== 'object') continue;
+                delete question.answerBy;
+                delete question.open;
             }
         }
     }

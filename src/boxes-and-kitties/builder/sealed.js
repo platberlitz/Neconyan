@@ -7,8 +7,9 @@
  *   relationship quotes, original private card text, private custom GM source
  *   (`source.json`, never the approved public voiceSheet/house pack), and
  *   sealed spoiler details.
- * - Safe interview projection, player-answer provenance, and shared filtered
- *   previous answers for both `build-questions` and `build-ask`.
+ * - One public interview history: only questions the server marked `open`
+ *   (written from public inputs alone), each with the player's own answer. The
+ *   browser, `build-questions` and `build-ask` all read this one.
  */
 
 const clone = value => structuredClone(value);
@@ -75,6 +76,18 @@ const PUBLIC_PREMISE_KEYS = new Set(['title', 'pitch', 'genre', 'length']);
 const norm = value => String(value ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
 const escapeRe = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wordsOf = value => norm(value).match(/[a-z0-9]+(?:'[a-z0-9]+)?/g) ?? [];
+
+/** Whether a question belongs to the public history: written here from public inputs, never imported or unverified. */
+const isPublicQuestion = (round, question) => round?.imported !== true && question?.open === true;
+
+/** Whether a sealed build's round holds anything its player may see. */
+export function isPublicRound(round) {
+    return Array.isArray(round?.questions) && round.questions.some(question => isPublicQuestion(round, question));
+}
+
+export function publicRoundCount(interview) {
+    return (interview?.rounds ?? []).filter(isPublicRound).length;
+}
 
 /** Public words the player themselves wrote or chose in the open brief/premise. */
 function publicCorpus(build) {
@@ -162,6 +175,8 @@ export function mergeSealedSetup(currentSetup, incomingSetup) {
  *   cast secrets, short private card/source lines) with >= 1 content word.
  * - `shingles`: normalized 4-word windows (with >= 2 content words) from
  *   private card text, private GM `source.json`, and sealed parts.
+ * - `sentences`: every complete private sentence, however short and plain
+ *   ('The ring is fake.').
  *
  * Never treats the approved public GM voiceSheet/pack (`gm.pack`) or everyday
  * 2-3 word phrases from story prose as secrets.
@@ -172,6 +187,21 @@ export function sealedSecrets(build, extra = {}) {
     const literals = new Set();
     const phrases = new Set();
     const shingles = new Set();
+    const sentences = new Set();
+    const publicWords = ` ${wordsOf(pub.full).join(' ')} `;
+
+    // `whole` also takes a line that ends without a full stop; labels and titles of a part are left alone.
+    const addSentences = (raw, { whole = false } = {}) => {
+        if (typeof raw !== 'string') return;
+        for (const [, piece, end] of raw.matchAll(/([^.!?…\r\n]+)([.!?…]*)/g)) {
+            if (end ? end.includes('?') : !whole) continue;
+            const list = wordsOf(piece);
+            const content = list.filter(word => !CONTENT_STOPWORDS.has(word)).length;
+            if (list.length < 3 ? content < 2 : content < 1) continue;
+            const sentence = list.join(' ');
+            if (!publicWords.includes(` ${sentence} `)) sentences.add(sentence);
+        }
+    };
 
     const addLiteral = raw => {
         const text = norm(raw);
@@ -251,6 +281,7 @@ export function sealedSecrets(build, extra = {}) {
         if (typeof raw !== 'string') return;
         addDistinctiveTokens(raw, { proper: true });
         addShingles(raw);
+        addSentences(raw, { whole: true });
         const text = norm(raw);
         if (text.length < 6 || pub.full.includes(text)) return;
         const list = wordsOf(text);
@@ -262,6 +293,7 @@ export function sealedSecrets(build, extra = {}) {
         if (typeof raw !== 'string' || !raw.trim()) return;
         addDistinctiveTokens(raw, { proper: true });
         addShingles(raw);
+        addSentences(raw, { whole: true });
         for (const piece of raw.split(/\r?\n+/)) {
             const text = norm(piece);
             if (text.length < 8 || pub.full.includes(text)) continue;
@@ -271,10 +303,11 @@ export function sealedSecrets(build, extra = {}) {
         }
     };
 
-    const addPartProse = raw => {
+    const addPartProse = (raw, { whole = false } = {}) => {
         if (typeof raw !== 'string' || !raw.trim()) return;
         addDistinctiveTokens(raw);
         addShingles(raw);
+        addSentences(raw, { whole });
     };
 
     // 1. Hidden setup fields: castSelection.people, castFit, invited, chatroom.extraCards.
@@ -303,6 +336,7 @@ export function sealedSecrets(build, extra = {}) {
         addCardKey(check?.subject?.key);
         addHash(check?.subject?.cardHash);
         addShortPrivate(check?.asWritten);
+        for (const passage of check?.passages ?? []) addShortPrivate(passage);
         addShortPrivate(check?.proposed);
     }
 
@@ -368,7 +402,7 @@ export function sealedSecrets(build, extra = {}) {
             if (SKIP_PART_KEYS.has(key)) return;
             if (PERSON_ONLY_KEYS.has(key) || (PERSON_PARTS.has(partName) && IDENTITY_KEYS.has(key))) addIdentity(value);
             else if (SHORT_SECRET_KEYS.has(key)) addShortPrivate(value);
-            else addPartProse(value);
+            else addPartProse(value, { whole: partName === 'facts' && key === 'text' });
             return;
         }
         if (Array.isArray(value)) {
@@ -400,10 +434,11 @@ export function sealedSecrets(build, extra = {}) {
         literals: [...literals],
         phrases: [...phrases],
         shingles,
+        sentences: [...sentences],
     };
 }
 
-/** Whether `text` leaks any sealed secret (identity, literal marker, short private field, or 4-word shingle). */
+/** Whether `text` leaks any sealed secret (identity, literal marker, short private field, whole sentence, or 4-word shingle). */
 export function hasSealedSecret(text, secrets) {
     if (typeof text !== 'string' || !text.trim() || !secrets) return false;
     const lowered = norm(text);
@@ -416,8 +451,12 @@ export function hasSealedSecret(text, secrets) {
     for (const phrase of secrets.phrases ?? []) {
         if (lowered.includes(phrase)) return true;
     }
+    const list = wordsOf(lowered);
+    if (secrets.sentences?.length) {
+        const spoken = ` ${list.join(' ')} `;
+        if (secrets.sentences.some(sentence => spoken.includes(` ${sentence} `))) return true;
+    }
     if (secrets.shingles?.size) {
-        const list = wordsOf(lowered);
         for (let i = 0; i + 4 <= list.length; i += 1) {
             if (secrets.shingles.has(list.slice(i, i + 4).join(' '))) return true;
         }
@@ -431,6 +470,11 @@ export function publicVoiceFailed(voiceFailed) {
     return SAFE_VOICE_REASONS.has(voiceFailed) ? voiceFailed : 'checks_failed';
 }
 
+/** The answer the player gave here, or nothing when its origin is unknown. */
+function shownAnswer(question) {
+    return question.answerBy === 'player' && typeof question.answer === 'string' ? question.answer : '';
+}
+
 /** Filters model-generated questions for a sealed build before landing them. */
 export function filterSealedQuestions(questions, secrets) {
     return (questions ?? [])
@@ -442,25 +486,24 @@ export function filterSealedQuestions(questions, secrets) {
 }
 
 /**
- * Projects `build.interview` into its safe public view for a sealed build:
- * - Always hides `characterChecks`.
- * - Hides any question+answer pair whose `plain` question leaks a sealed secret.
- * - Treats unreliable/legacy/imported answers (not marked `answerBy: 'player'`)
- *   that contain a sealed secret as unsafe pairs and hides the pair together
- *   without deleting it on disk.
- * - Preserves authentic visible player answers (`answerBy: 'player'`) and clean
- *   public answers, strips internal `answerBy` from the external response shape,
- *   sanitises `greeting`, `voiced`, `suggestions`, and allowlists `voiceFailed`.
+ * The public interview history of a sealed build, the one source for every
+ * browser response and both question-writing prompts:
+ * - Holds only questions marked `open`. Imported and unverified old rounds stay
+ *   private on disk, whatever they say.
+ * - An open question was checked when it landed, so it stays with its answer
+ *   even if the story later uses the same words.
+ * - Shows an answer only when the player gave it here (`answerBy: 'player'`),
+ *   word for word, and leaves the marks themselves out.
+ * - Drops an unsuitable `voiced` line or `greeting`, which leaves the plain
+ *   question, and always hides `characterChecks`.
  */
 export function publicInterview(interview, secrets) {
     const rounds = [];
     for (const round of interview?.rounds ?? []) {
-        if (round?.imported === true) continue;
+        if (!isPublicRound(round)) continue;
         const questions = [];
         for (const question of round.questions ?? []) {
-            if (hasSealedSecret(question.plain, secrets)) continue;
-            const hasAnswer = typeof question.answer === 'string' && question.answer.trim().length > 0;
-            if (hasAnswer && question.answerBy !== 'player' && hasSealedSecret(question.answer, secrets)) continue;
+            if (!isPublicQuestion(round, question)) continue;
             const voiced = question.voiced && !hasSealedSecret(question.voiced, secrets) ? question.voiced : null;
             const suggestions = (question.suggestions ?? []).filter(item => !hasSealedSecret(item, secrets));
             questions.push({
@@ -468,11 +511,10 @@ export function publicInterview(interview, secrets) {
                 plain: question.plain,
                 voiced,
                 suggestions,
-                answer: typeof question.answer === 'string' ? question.answer : '',
+                answer: shownAnswer(question),
                 skipped: question.skipped === true,
             });
         }
-        if (!questions.length) continue;
         const greeting = round.greeting && !hasSealedSecret(round.greeting, secrets) ? round.greeting : '';
         rounds.push({
             id: round.id,
@@ -491,7 +533,8 @@ export function publicInterview(interview, secrets) {
  * - Matches strictly by `(round.id, question.id)` against questions currently
  *   visible in the sealed public view (`publicInterview`).
  * - Edits ONLY `answer` and `skipped` on those visible questions, stamping
- *   `answerBy: 'player'` for non-empty answers written or confirmed by the player.
+ *   `answerBy: 'player'` for a non-empty answer the player wrote. An answer sent
+ *   back as it was shown changes nothing.
  * - Preserves every hidden round, hidden question, server-authored `plain`,
  *   `voiced`, `suggestions`, `greeting`, `askedBy`, `voiceFailed`, and
  *   `characterChecks` privately on disk untouched.
@@ -518,19 +561,14 @@ export function patchSealedInterview(currentInterview, incomingInterview, secret
         ...clone(round),
         questions: (round.questions ?? []).map(question => {
             const key = `${round.id}\0${question.id}`;
-            if (!visibleKeys.has(key)) return clone(question);
+            if (!visibleKeys.has(key) || !isPublicQuestion(round, question)) return clone(question);
             const sent = incomingByKey.get(key);
             if (!sent) return clone(question);
-            const nextAnswer = typeof sent.answer === 'string' ? sent.answer : question.answer;
             const nextSkipped = typeof sent.skipped === 'boolean' ? sent.skipped : question.skipped === true;
-            const changed = nextAnswer !== question.answer;
-            const keepOrigin = nextAnswer.trim().length > 0 && (changed || question.answerBy === 'player');
-            const out = {
-                ...clone(question),
-                answer: nextAnswer,
-                skipped: nextSkipped,
-            };
-            if (keepOrigin) out.answerBy = 'player';
+            const out = { ...clone(question), skipped: nextSkipped };
+            if (typeof sent.answer !== 'string' || sent.answer === shownAnswer(question)) return out;
+            out.answer = sent.answer;
+            if (sent.answer.trim()) out.answerBy = 'player';
             else delete out.answerBy;
             return out;
         }),
@@ -542,27 +580,18 @@ export function patchSealedInterview(currentInterview, incomingInterview, secret
 }
 
 /**
- * The single shared safe previous-interview answer list passed to BOTH the
- * question planner (`build-questions`) and the GM wording prompt (`build-ask`).
+ * The public history as both question-writing prompts read it: each plain
+ * question with the player's answer word for word, or that it was skipped.
  */
 export function sealedAnswers(build, secrets) {
-    const safe = publicInterview(build?.interview, secrets);
-    const out = [];
-    for (const round of safe.rounds) {
-        for (const question of round.questions) {
-            if (!question.skipped && question.answer && question.answer.trim()) {
-                out.push({ question: question.plain, answer: question.answer.trim() });
-            }
-        }
-    }
-    return out;
+    return publicInterview(build?.interview, secrets).rounds.flatMap(round => round.questions
+        .map(({ plain, answer, skipped }) => ({ plain, answer: skipped ? '' : answer, skipped })));
 }
 
 /**
- * Safe material for a sealed build's `build-questions` step: only public
- * brief fields, public persona, safe previous answers (shared with `build-ask`),
- * and public kamige structure — never invited cards, fit notes, character
- * checks, custom GM private source, or lorebooks.
+ * Material for a sealed build's `build-questions` step, listed field by field
+ * so nothing private comes along with it: the open brief, the player's own
+ * persona, the public history and the kamige's open choices.
  */
 export function sealedMaterial(material, build, secrets) {
     const brief = material.brief ? clone(material.brief) : {};
@@ -570,12 +599,16 @@ export function sealedMaterial(material, build, secrets) {
         delete brief.kamige.bonded;
     }
     return {
-        ...material,
         brief,
+        persona: material.persona ?? null,
         cards: [],
+        invited: [],
+        castMissing: [],
+        castFit: {},
         gm: null,
         checks: [],
         lore: [],
+        notes: [],
         answers: sealedAnswers(build, secrets),
         kamige: material.kamige
             ? {

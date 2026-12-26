@@ -10,6 +10,7 @@ import { ID_PATTERN, StoreError, isCustomStyleId } from '../store/paths.js';
 import { KAMIGE_PART_IDS, kamigeAction, kamigeEnding, kamigeFact, kamigePartValue, kamigeSettings, sanitiseKamigeBrief } from './kamige-parts.js';
 import { kamigeReasons } from './kamige-reasons.js';
 import { NAMED_OWNER } from './notes.js';
+import { isPublicRound } from './sealed.js';
 
 export const BUILD_SCHEMA = 'bk.build/2';
 export const BUILD_SCHEMA_NAME = 'bk.build';
@@ -542,10 +543,19 @@ function sanitiseAskedBy(ctx, raw, where) {
     };
 }
 
-function sanitiseInterview(ctx, raw) {
+/** A sealed build's private old rounds have room of their own, so they never push out one the player can see. */
+function sealedRounds(ctx, rounds) {
+    const used = { open: 0, hidden: 0 };
+    const kept = (Array.isArray(rounds) ? rounds : []).filter(round => (used[isPublicRound(round) ? 'open' : 'hidden'] += 1) <= BUILD_COUNTS.rounds);
+    if (kept.length < (rounds?.length ?? 0)) ctx.advisories.push('interview.rounds:trimmed');
+    return kept;
+}
+
+function sanitiseInterview(ctx, raw, sealed = false) {
     known(ctx, raw, ['rounds', 'characterChecks'], 'interview');
     const r = isObject(raw) ? raw : {};
-    const rounds = list(ctx, r.rounds, BUILD_COUNTS.rounds, 'interview.rounds').map((round, i) => {
+    const kept = sealed ? sealedRounds(ctx, r.rounds) : r.rounds;
+    const rounds = list(ctx, kept, BUILD_COUNTS.rounds * (sealed ? 2 : 1), 'interview.rounds').map((round, i) => {
         const where = `interview.rounds.${i}`;
         known(ctx, round, ['id', 'step', 'askedBy', 'greeting', 'voiceFailed', 'imported', 'questions'], where);
         return {
@@ -557,7 +567,7 @@ function sanitiseInterview(ctx, raw) {
             ...(round?.imported === true ? { imported: true } : {}),
             questions: list(ctx, round?.questions, BUILD_COUNTS.questionsPerRound, `${where}.questions`).map((question, at) => {
                 const q = `${where}.questions.${at}`;
-                known(ctx, question, ['id', 'plain', 'voiced', 'suggestions', 'answer', 'answerBy', 'skipped'], q);
+                known(ctx, question, ['id', 'plain', 'voiced', 'suggestions', 'answer', 'answerBy', 'open', 'skipped'], q);
                 return {
                     id: smallId(question?.id) ?? `q-${at + 1}`,
                     plain: text(ctx, question?.plain, CAPS.question, `${q}.plain`),
@@ -565,6 +575,8 @@ function sanitiseInterview(ctx, raw) {
                     suggestions: list(ctx, question?.suggestions, BUILD_COUNTS.suggestions, `${q}.suggestions`).map((chip, n) => line(ctx, chip, CAPS.suggestion, `${q}.suggestions.${n}`)).filter(Boolean),
                     answer: text(ctx, question?.answer, CAPS.answer, `${q}.answer`),
                     ...(question?.answerBy === 'player' ? { answerBy: 'player' } : {}),
+                    // Set by the server alone: this question was written from public inputs.
+                    ...(sealed && question?.open === true && round.imported !== true ? { open: true } : {}),
                     skipped: question?.skipped === true,
                 };
             }),
@@ -904,7 +916,7 @@ export function sanitiseBuild(raw) {
         sealed: raw.sealed === true,
         seed: typeof raw.seed === 'string' && /^[A-Za-z0-9|:_-]{1,64}$/.test(raw.seed) ? raw.seed : '',
         brief: sanitiseBrief(ctx, raw.brief, raw.kind),
-        interview: sanitiseInterview(ctx, raw.interview),
+        interview: sanitiseInterview(ctx, raw.interview, raw.sealed === true),
         parts: Object.fromEntries(partIdsOf(raw.kind).map(part => [part, sanitisePart(ctx, part, partsRaw[part], `parts.${part}`, raw.kind)])),
         proposals: sanitiseProposals(ctx, raw.proposals, raw.kind),
         setup: sanitiseSetup(ctx, raw.setup),

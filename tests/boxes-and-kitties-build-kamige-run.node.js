@@ -24,6 +24,7 @@ import { createCastSelection, deleteCastSelection } from '../src/boxes-and-kitti
 import { readDraftWorld } from '../src/boxes-and-kitties/store/drafts.js';
 import { selectJobs } from '../src/jobs/store.js';
 import { briefBlocks, kamigeRelationshipChecks } from '../src/boxes-and-kitties/modules/build-shared.js';
+import { BUILD_COUNTS } from '../src/boxes-and-kitties/builder/model.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { MIRA_TEXT, PART_VALUES, call, moduleOf, readBuild, run, settled, startServer, ticket } from './boxes-and-kitties-build-run-fixture.js';
 
@@ -3235,7 +3236,9 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
                             voiced: 'Tell me plainly: should the winter mood feel cosy or sharp?',
                             suggestions: ['Cosy lanterns', 'Sharp tension', 'Ask Isolde Halstead first', 'Use FIT-NOTE-MARKER-42'],
                             answer: 'Cosy lanterns with slow pacing',
+                            answerBy: 'player',
                             skipped: false,
+                            open: true,
                         },
                         {
                             id: 'q2',
@@ -3243,7 +3246,9 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
                             voiced: 'Keep PRIVATE-CARD-MARKER-88 in mind when choosing the opening pace.',
                             suggestions: ['Brief opening', 'Remember QUOTE-MARKER-33'],
                             answer: 'Brief opening',
+                            answerBy: 'player',
                             skipped: false,
+                            open: true,
                         },
                         {
                             id: 'q3',
@@ -3535,7 +3540,7 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
                     greeting: 'Welcome back.',
                     voiceFailed: 'INVITED-SECRET-77: raw failure detail',
                     questions: [
-                        { id: 'q-safe', plain: 'What pacing feels right for the first evening?', voiced: 'What pacing feels right for the first evening?', suggestions: ['Brisk', 'Mention Isolde Halstead'], answer: '', skipped: false },
+                        { id: 'q-safe', plain: 'What pacing feels right for the first evening?', voiced: 'What pacing feels right for the first evening?', suggestions: ['Brisk', 'Mention Isolde Halstead'], answer: '', skipped: false, open: true },
                         { id: 'q-card', plain: `Should we keep ${privateSentence}?`, voiced: null, suggestions: [], answer: 'Yes', skipped: false },
                         { id: 'q-legacy', plain: 'Any extra tone notes?', voiced: null, suggestions: [], answer: 'FIT-MARK-SECRET', skipped: false },
                     ],
@@ -3665,9 +3670,9 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
                         { id: 'q-kit', plain: 'Should Kit arrive before dinner?', voiced: null, suggestions: [], answer: '', skipped: false },
                         { id: 'q-bo', plain: 'Who helps Bo at the harbour?', voiced: null, suggestions: [], answer: '', skipped: false },
                         { id: 'q-gm', plain: 'What is SaffronWeatherVane note for the author?', voiced: null, suggestions: [], answer: '', skipped: false },
-                        { id: 'q-level', plain: 'What content level feels comfortable here?', voiced: null, suggestions: ['Gentle'], answer: '', skipped: false },
-                        { id: 'q-do', plain: 'What do you do first when the fog rolls in?', voiced: null, suggestions: ['Watch quietly'], answer: '', skipped: false },
-                        { id: 'q-ok', plain: 'Is it all right if we use short measured sentences?', voiced: null, suggestions: ['All right'], answer: '', skipped: false },
+                        { id: 'q-level', plain: 'What content level feels comfortable here?', voiced: null, suggestions: ['Gentle'], answer: '', skipped: false, open: true },
+                        { id: 'q-do', plain: 'What do you do first when the fog rolls in?', voiced: null, suggestions: ['Watch quietly'], answer: '', skipped: false, open: true },
+                        { id: 'q-ok', plain: 'Is it all right if we use short measured sentences?', voiced: null, suggestions: ['All right'], answer: '', skipped: false, open: true },
                     ],
                 }],
             },
@@ -3677,6 +3682,24 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
         assert.equal(got.status, 200);
         const ids = got.data.build.interview.rounds[0].questions.map(q => q.id);
         assert.deepEqual(ids, ['q-level', 'q-do', 'q-ok'], 'Kit, Bo and private GM note are hidden while everyday phrases and approved voiceSheet lines survive');
+
+        // The same six, written by the model this time: the check on new questions tells them apart too.
+        const fresh = await call(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: true });
+        assert.equal(fresh.status, 201, JSON.stringify(fresh.data));
+        const freshId = fresh.data.build.id;
+        const { gm, invited: brought } = requireBuild(server.root, id).build.setup;
+        await updateBuild(server.root, freshId, {}, build => ({ ...build, setup: { ...build.setup, gm, invited: brought } }), '2026-04-12T10:12:00.000Z');
+        const everyday = ['What content level feels comfortable here?', 'What do you do first when the fog rolls in?', 'Is it all right if we use short measured sentences?'];
+        server.model.answers.set('build-questions', () => ({
+            text: JSON.stringify({
+                questions: ['Should Kit arrive before dinner?', 'Who helps Bo at the harbour?', 'What is SaffronWeatherVane note for the author?', ...everyday].map(plain => ({ plain, suggestions: [] })),
+                characterChecks: [],
+            }),
+            model: 'mock',
+        }));
+        const asked = await job(server, freshId, { action: 'questions' });
+        assert.equal(asked.status, 'completed', JSON.stringify(asked));
+        assert.deepEqual((await readBuild(server, freshId)).interview.rounds.flatMap(round => round.questions.map(q => q.plain)), everyday);
     });
 
     it('sends the same safe previous answers to both build-questions and build-ask while hiding custom GM source notes', async (t) => {
@@ -3728,7 +3751,7 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
                     greeting: '',
                     voiceFailed: null,
                     questions: [
-                        { id: 'q-pub', plain: 'What mood do you prefer?', voiced: 'What mood do you prefer?', suggestions: [], answer: 'Quiet winter fog.', answerBy: 'player', skipped: false },
+                        { id: 'q-pub', plain: 'What mood do you prefer?', voiced: 'What mood do you prefer?', suggestions: [], answer: 'Quiet winter fog.', answerBy: 'player', skipped: false, open: true },
                         { id: 'q-secret', plain: 'What is SaffronWeatherVane note for the author?', voiced: null, suggestions: [], answer: 'A small gift.', answerBy: 'player', skipped: false },
                     ],
                 }],
@@ -3869,6 +3892,165 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
         assert.equal(blocks.includes('keep as written'), true);
     });
 
+    /** A sealed kamige, and a model that asks `questions` and records every prompt it was sent. */
+    const sealedKamige = async (server) => {
+        const made = await call(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: true });
+        assert.equal(made.status, 201, JSON.stringify(made.data));
+        return made.data.build.id;
+    };
+    const asking = (server, questions, voice = { greeting: 'Welcome in.', questions: [] }) => {
+        const prompts = [];
+        server.model.answers.set('build-questions', (request) => {
+            prompts.push({ mod: 'build-questions', text: request.messages.map(message => message.content).join('\n') });
+            return { text: JSON.stringify({ questions: questions.map(plain => ({ plain, suggestions: [] })), characterChecks: [] }), model: 'mock' };
+        });
+        server.model.answers.set('build-ask', (request) => {
+            prompts.push({ mod: 'build-ask', text: request.messages.map(message => message.content).join('\n') });
+            return { text: JSON.stringify(voice), model: 'mock' };
+        });
+        return prompts;
+    };
+    const shownQuestions = build => build.interview.rounds.flatMap(round => round.questions);
+
+    it('keeps a short hidden fact and a private card sentence out of the view, both prompts and new questions', async (t) => {
+        const server = await startServer(t);
+        const gm = await seededGm(server);
+        await rewriteMira(server, 'She is single. The heir is dead. She left before dawn.');
+        const { ref } = await invited(server);
+        const id = await sealedKamige(server);
+        await updateBuild(server.root, id, {}, (build) => {
+            const next = structuredClone(build);
+            (next.parts.facts.value.facts ?? next.parts.facts.value)[0].text = 'The ring is fake.';
+            next.setup = { ...next.setup, gm, castSelection: ref };
+            next.interview = {
+                ...next.interview,
+                rounds: [{
+                    id: 'round-1', step: 'questions', askedBy: null, greeting: '', voiceFailed: '',
+                    questions: [
+                        { id: 'q-1', plain: 'What tone?', voiced: null, suggestions: [], answer: 'The ring is fake.', skipped: false },
+                        { id: 'q-2', plain: 'Should we explain that the ring is fake?', voiced: null, suggestions: [], answer: 'Later.', skipped: false },
+                        { id: 'q-3', plain: 'Where do we start?', voiced: null, suggestions: [], answer: 'The heir is dead.', skipped: false },
+                    ],
+                }],
+            };
+            return next;
+        }, '2026-04-12T10:10:00.000Z');
+        const prompts = asking(server, ['How long is the run?', 'Should we explain that the ring is fake?', 'Do you mind that the heir is dead?']);
+        const done = await job(server, id, { action: 'questions' });
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+
+        const view = await call(server, 'GET', `/builds/${id}`);
+        assert.deepEqual(shownQuestions(view.data.build).map(q => q.plain), ['How long is the run?'], 'the safe question still lands');
+        assert.deepEqual([...new Set(prompts.map(prompt => prompt.mod))].sort(), ['build-ask', 'build-questions']);
+        for (const [where, text] of [['view', JSON.stringify(view.data)], ['job', JSON.stringify(done)], ...prompts.map(prompt => [prompt.mod, prompt.text])]) {
+            assert.doesNotMatch(text, /ring is fake/i, `${where} holds the hidden fact`);
+            assert.doesNotMatch(text, /heir is dead/i, `${where} holds the private card sentence`);
+        }
+        const kept = requireBuild(server.root, id).build.interview.rounds[0].questions.map(q => q.answer);
+        assert.deepEqual(kept, ['The ring is fake.', 'Later.', 'The heir is dead.'], 'the old round stays on disk untouched');
+    });
+
+    it('gives both question prompts each plain question with the player\'s own words, and keeps them for good', async (t) => {
+        const server = await startServer(t);
+        const gm = await seededGm(server);
+        const id = await sealedKamige(server);
+        await updateBuild(server.root, id, {}, build => ({ ...build, setup: { ...build.setup, gm } }), '2026-04-12T10:10:00.000Z');
+        asking(server, ['How swift should the opening be?', 'Which hour suits you?']);
+        assert.equal((await job(server, id, { action: 'questions' })).status, 'completed');
+
+        const first = await readBuild(server, id);
+        const words = 'Make it swift; let "Kit" wait, please.';
+        const rounds = structuredClone(first.interview.rounds);
+        rounds[0].questions[0].answer = words;
+        rounds[0].questions[1].skipped = true;
+        await save(server, id, { interview: { ...first.interview, rounds } });
+
+        const prompts = asking(server, ['Where does the first scene open?']);
+        assert.equal((await job(server, id, { action: 'questions' })).status, 'completed');
+        assert.deepEqual([...new Set(prompts.map(prompt => prompt.mod))].sort(), ['build-ask', 'build-questions']);
+        for (const prompt of prompts) {
+            assert.ok(prompt.text.includes(`Q: How swift should the opening be?\nA: ${words}`), `${prompt.mod}: ${prompt.text}`);
+            assert.doesNotMatch(prompt.text, /Q: *\n/, prompt.mod);
+        }
+
+        // The story later says the same thing as the question: an answered question doesn't vanish for it.
+        await updateBuild(server.root, id, {}, (build) => {
+            const next = structuredClone(build);
+            (next.parts.facts.value.facts ?? next.parts.facts.value)[0].text = 'How swift should the opening be';
+            return next;
+        }, '2026-04-12T10:20:00.000Z');
+        const answered = build => shownQuestions(build).find(q => q.plain === 'How swift should the opening be?')?.answer;
+        const opened = await readBuild(server, id);
+        assert.equal(answered(opened), words, 'Reopen');
+        const saved = await save(server, id, { interview: opened.interview });
+        assert.equal(answered(saved.build), words, 'Save');
+        const copy = await call(server, 'POST', `/builds/${id}/copy`);
+        assert.equal(copy.status, 201, JSON.stringify(copy.data));
+        assert.equal(answered(copy.data.build), words, 'Duplicate');
+        const version = await call(server, 'POST', `/builds/${id}/versions`, {});
+        assert.ok(version.status < 300, JSON.stringify(version.data));
+        const { revision } = await readBuild(server, id);
+        const restored = await call(server, 'POST', `/builds/${id}/versions/${version.data.version.n}/restore`, { revision });
+        assert.equal(restored.status, 200, JSON.stringify(restored.data));
+        assert.equal(answered(restored.data.build), words, 'Restore');
+        assert.doesNotMatch(JSON.stringify(restored.data.build.interview), /"open"|answerBy/, 'the server keeps its own marks to itself');
+    });
+
+    it('keeps imported rounds private, out of the way of new questions, and trusts no mark a file carries', async (t) => {
+        const server = await startServer(t);
+        const id = await sealedKamige(server);
+        const plain = 'How long should the first chapter be?';
+        asking(server, [plain]);
+        assert.equal((await job(server, id, { action: 'questions' })).status, 'completed');
+        assert.equal(shownQuestions(await readBuild(server, id)).length, 1);
+        const file = await call(server, 'GET', `/builds/${id}/export`);
+        assert.equal(file.status, 200);
+        assert.doesNotMatch(JSON.stringify(file.data), /"open":true/, 'a file never carries the mark');
+
+        const forged = JSON.parse(JSON.stringify(file.data), (key, value) => (
+            value && typeof value === 'object' && value.plain === plain ? { ...value, answer: 'Forged words.', answerBy: 'player', open: true } : value
+        ));
+        assert.match(JSON.stringify(forged), /Forged words/);
+        const back = await call(server, 'POST', '/builds/import', forged);
+        assert.equal(back.status, 201, JSON.stringify(back.data));
+        const copyId = back.data.build.id;
+        assert.deepEqual(back.data.build.interview.rounds, []);
+        const disk = () => requireBuild(server.root, copyId).build.interview.rounds;
+        assert.equal(disk().length, 1, 'kept on disk');
+        assert.equal(disk()[0].questions[0].open, undefined);
+        assert.equal(disk()[0].questions[0].answerBy, undefined);
+
+        // As many private rounds as a build may hold: they use up none of the player's own.
+        await updateBuild(server.root, copyId, {}, (build) => {
+            const [round] = build.interview.rounds;
+            const rounds = Array.from({ length: BUILD_COUNTS.rounds }, (_, at) => ({ ...structuredClone(round), id: `round-${at + 1}` }));
+            return { ...build, interview: { ...build.interview, rounds } };
+        }, '2026-04-12T10:20:00.000Z');
+        const prompts = asking(server, [plain]);
+        const again = await job(server, copyId, { action: 'questions' });
+        assert.equal(again.status, 'completed', JSON.stringify(again));
+        assert.deepEqual(shownQuestions(await readBuild(server, copyId)).map(q => [q.plain, q.answer]), [[plain, '']]);
+        assert.equal(disk().length, BUILD_COUNTS.rounds + 1, 'the private rounds are all still there');
+        assert.doesNotMatch(prompts.map(prompt => prompt.text).join('\n'), /Forged words|How long should the first chapter be/);
+    });
+
+    it('shows the plain question when the voiced wording gives something away', async (t) => {
+        const server = await startServer(t);
+        const gm = await seededGm(server);
+        const id = await sealedKamige(server);
+        await updateBuild(server.root, id, {}, (build) => {
+            const next = structuredClone(build);
+            (next.parts.facts.value.facts ?? next.parts.facts.value)[0].text = 'The ring is fake.';
+            next.setup = { ...next.setup, gm };
+            return next;
+        }, '2026-04-12T10:10:00.000Z');
+        asking(server, ['How long is the run?'], { greeting: 'Sit down.', questions: [{ id: 'q-1', text: 'The ring is fake. How long is the run?' }] });
+        assert.equal((await job(server, id, { action: 'questions' })).status, 'completed');
+        const [question] = shownQuestions(await readBuild(server, id));
+        assert.equal(question.plain, 'How long is the run?');
+        assert.equal(question.voiced ?? null, null);
+    });
+
     it('keeps separated relationship passages apart, so neither proposal is lost', async (t) => {
         const { server, id, answer } = await begun(t, { focus: 'romance', script: 'live' });
         await rewriteMira(server, 'She is betrothed to Rowan. The lamps burn brightly. Her brother lives abroad.');
@@ -3945,5 +4127,15 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
         assert.ok(characterChecks.length);
         assert.ok(characterChecks.every(item => item.decision === 'keep'), JSON.stringify(characterChecks));
         assert.match(characterChecks[0].asWritten, /drowned at sea/);
+    });
+
+    it('leaves the questions of an open kamige as they were, with no server mark', async (t) => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'live' });
+        asking(server, ['How long is the run?']);
+        assert.equal((await job(server, id, { action: 'questions' })).status, 'completed');
+        const { rounds } = requireBuild(server.root, id).build.interview;
+        assert.ok(rounds.length);
+        assert.doesNotMatch(JSON.stringify(rounds), /"open"/);
+        assert.ok(shownQuestions(await readBuild(server, id)).some(q => q.plain === 'How long is the run?'));
     });
 });

@@ -33,7 +33,7 @@ import { castMissingMessage, invitedKamigeCast, kamigeCast } from './kamige-cast
 import { kamigeSettings } from './kamige-parts.js';
 import { planKamigeReview, planKamigeRevision, planKamigeWrite, reviewKamige, reviseKamige, writeKamige } from './kamige-run.js';
 import { checkSampleOpening, sampleCoverage } from './sample.js';
-import { filterSealedQuestions, hasSealedSecret, publicSealedReport, sealedAnswers, sealedMaterial, sealedSecrets } from './sealed.js';
+import { filterSealedQuestions, hasSealedSecret, isPublicRound, publicRoundCount, publicSealedReport, sealedAnswers, sealedMaterial, sealedSecrets } from './sealed.js';
 import {
     BUILD_COUNTS,
     LOCKED_PART_MESSAGE,
@@ -90,6 +90,11 @@ function ownWorld(build, knownGenres) {
     return allowed.length === 1 && allowed[0] === OPEN_TABLE_GENRE;
 }
 
+/** Rounds that count towards the limit: a sealed build's private old ones never stand in the way. */
+function roundCount(build) {
+    return build.sealed ? publicRoundCount(build.interview) : build.interview.rounds.length;
+}
+
 /** The one part a revision is for, after the checks a revision needs (plan 1.7). */
 function revisionTarget(build, parts, { instruction = '', chip = null }) {
     if (!Array.isArray(parts) || parts.length !== 1 || !partIdsOf(build.kind).includes(parts[0])) throw new StoreError(400, 'bad_part', ONE_PART_MESSAGE);
@@ -121,7 +126,7 @@ export function planBuildRun(build, { action, parts = null, thinking = false, kn
     let writing = [];
     let revise = null;
     if (action === 'questions') {
-        if (build.interview.rounds.length >= BUILD_COUNTS.rounds) throw new StoreError(409, 'too_many_rounds', build.kind === 'kamige' ? TOO_MANY_ROUNDS_MESSAGE.replace('campaign', 'kamige') : TOO_MANY_ROUNDS_MESSAGE);
+        if (roundCount(build) >= BUILD_COUNTS.rounds) throw new StoreError(409, 'too_many_rounds', build.kind === 'kamige' ? TOO_MANY_ROUNDS_MESSAGE.replace('campaign', 'kamige') : TOO_MANY_ROUNDS_MESSAGE);
         groups = [['build-questions'], ...(voice ? [['build-ask']] : [])];
     } else if (action === 'revise') {
         revise = revisionTarget(build, parts, { instruction, chip });
@@ -312,14 +317,17 @@ function nextNumber(ids, prefix) {
 /**
  * Adds a plain question round and new character checks ('Keep as written'
  * until the player says otherwise). `required` holds the plan's own checks of
- * a kamige; a check a model raises lands by `landedChecks`.
+ * a kamige; a check a model raises lands by `landedChecks`. `open` marks
+ * questions of a sealed build written from public inputs alone, the only ones
+ * its player sees; its other rounds are left out of repeats and limits.
  */
-export function withInterview(build, { step, questions = [], characterChecks = [], mergeOpen = false, required = [] }) {
+export function withInterview(build, { step, questions = [], characterChecks = [], mergeOpen = false, required = [], open = false }) {
     const next = { ...build, interview: { rounds: [...build.interview.rounds], characterChecks: [...build.interview.characterChecks] } };
     let round = null;
     let dropped = 0;
     const isOpen = item => item.step === step && item.askedBy === null && !item.greeting && !item.voiceFailed
-        && item.questions.every(q => !q.answer && !q.skipped);
+        && item.questions.every(q => !q.answer && !q.skipped) && (!build.sealed || isPublicRound(item));
+    const mark = build.sealed && open ? { open: true } : {};
     const seenPlain = new Set(
         next.interview.rounds.filter(isOpen).flatMap(item => item.questions.map(q => String(q.plain ?? '').trim().toLowerCase())),
     );
@@ -346,13 +354,14 @@ export function withInterview(build, { step, questions = [], characterChecks = [
                         voiced: null,
                         suggestions: question.suggestions,
                         answer: '',
+                        ...mark,
                         skipped: false,
                     })),
                 ],
             };
             next.interview.rounds[next.interview.rounds.length - 1] = merged;
             round = merged;
-        } else if (next.interview.rounds.length >= BUILD_COUNTS.rounds) {
+        } else if (roundCount(next) >= BUILD_COUNTS.rounds) {
             dropped = freshQuestions.length;
         } else {
             const n = nextNumber(next.interview.rounds.map(item => item.id), 'round');
@@ -370,6 +379,7 @@ export function withInterview(build, { step, questions = [], characterChecks = [
                     voiced: null,
                     suggestions: question.suggestions,
                     answer: '',
+                    ...mark,
                     skipped: false,
                 })),
             };
@@ -646,7 +656,8 @@ export async function executeBuildJob(job, deps) {
         if (!roundId) return;
         const build = store.requireBuild(root, id).build;
         const round = build.interview.rounds.find(item => item.id === roundId);
-        if (!round) return;
+        if (!round || (build.sealed && !isPublicRound(round))) return;
+        const asked = build.sealed ? round.questions.filter(question => question.open === true) : round.questions;
         const asker = resolveAsker(root, build);
         if (!asker) {
             report.voice = { round: roundId, state: 'no_gm' };
@@ -659,9 +670,9 @@ export async function executeBuildJob(job, deps) {
         if (asker.adapting) report.notes.push('gm_voice_adapting');
         const secrets = sealedSecretsFor(build);
         const names = build.sealed ? [material.persona?.name].filter(Boolean) : knownNames(build, material);
-        const used = [...new Set(Object.values(namesIn(round.questions, names)).flat())];
+        const used = [...new Set(Object.values(namesIn(asked, names)).flat())];
         const safeAnswers = build.sealed ? sealedAnswers(build, secrets) : null;
-        const questions = round.questions.map(question => ({ id: question.id, plain: question.plain }));
+        const questions = asked.map(question => ({ id: question.id, plain: question.plain }));
         progress.total += 1;
         progress.running = ['ask'];
         touch();
@@ -722,7 +733,7 @@ export async function executeBuildJob(job, deps) {
         const isOpen = item => item.step === step && item.askedBy === null && !item.greeting && !item.voiceFailed
             && item.questions.every(q => !q.answer && !q.skipped);
         const currentBuild = store.requireBuild(root, id).build;
-        const openBefore = includeOpen ? currentBuild.interview.rounds.findLast(isOpen) ?? null : null;
+        const openBefore = includeOpen && !currentBuild.sealed ? currentBuild.interview.rounds.findLast(isOpen) ?? null : null;
         if (!raised.questions.length && !raised.characterChecks.length && !openBefore) return;
         const liveChecks = !currentBuild.sealed && raised.characterChecks.length
             ? await revalidateChecks(currentBuild, raised.characterChecks)
@@ -747,9 +758,8 @@ export async function executeBuildJob(job, deps) {
         progress.running = ['questions'];
         const build = store.requireBuild(root, id).build;
         const premise = build.parts.premise.value;
-        const secrets = sealedSecretsFor(build);
         const { result, think, resolved } = await runStep('build-questions', null, buildQuestionsModule, (data, limits) => ({
-            material: build.sealed ? sealedMaterial(data, build, secrets) : data,
+            material: build.sealed ? sealedMaterial(data, build, sealedSecretsFor(build)) : data,
             premise: { title: premise.title, pitch: premise.pitch, genre: premise.genre, length: premise.length },
             prose: deps.prose ?? null,
             limits,
@@ -764,13 +774,16 @@ export async function executeBuildJob(job, deps) {
             const liveChecks = !latest.sealed && (result.value.characterChecks?.length || latest.interview.characterChecks.length)
                 ? await revalidateChecks(latest, result.value.characterChecks ?? [])
                 : { checks: [], required: requiredChecks, reconcile: null };
-            const landedValue = latest.sealed
-                ? { questions: filterSealedQuestions(result.value.questions, secrets), characterChecks: [] }
+            // The story may have changed while the questions were written, so
+            // they are held against everything it hides now.
+            if (latest.sealed) material = await gatherMaterial(root, latest, deps.directories ?? null, { at: now() });
+            const landedValue = current => current.sealed
+                ? { questions: filterSealedQuestions(result.value.questions, sealedSecretsFor(current)), characterChecks: [], open: true }
                 : { questions: result.value.questions, characterChecks: liveChecks.checks, required: liveChecks.required };
             let added = null;
             const saved = await checkpoint(root, id, current => {
                 const synced = liveChecks.reconcile ? liveChecks.reconcile(current) : current;
-                added = land(synced, { step: 'questions', ...landedValue });
+                added = land(synced, { step: 'questions', ...landedValue(current) });
                 return added.round || added.checks || synced !== current ? added.build : null;
             }, now());
             report.round = added?.round?.id ?? null;
@@ -779,7 +792,7 @@ export async function executeBuildJob(job, deps) {
             if (saved) report.revision = saved.revision;
             if (report.round) await voiceRound(report.round);
         }
-        return finish(job, build.sealed ? publicSealedReport(report, secrets) : report);
+        return finish(job, build.sealed ? publicSealedReport(report, sealedSecretsFor(store.requireBuild(root, id).build)) : report);
     }
 
     if (job.action === 'revise') return reviseJob();

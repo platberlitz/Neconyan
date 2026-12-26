@@ -64,7 +64,7 @@ function expectError(result, status, code) {
 /** A complete build already in the store. */
 async function storedBuild(server, { sealed = false, title = 'Crown Rebuilt' } = {}) {
     const complete = completeBuild();
-    const interview = { rounds: [{ id: 'round-1', questions: [{ id: 'q-1', plain: 'Who rules the valley?', answer: '' }] }] };
+    const interview = { rounds: [{ id: 'round-1', questions: [{ id: 'q-1', plain: 'Who rules the valley?', answer: '', ...(sealed ? { open: true } : {}) }] }] };
     return createBuild(server.root, { title, sealed, brief: { text: 'A thistle crown, stolen.' }, interview, parts: complete.parts }, { at: AT, seed: 'fixture-seed' });
 }
 
