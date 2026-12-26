@@ -198,9 +198,9 @@ const RELATIONSHIP_WORDS = /\b(relationships?|romance|romantic|loves?|loved|love
 const QUALIFIER_START = /^(?:but|or|and|yet|so|only|except|unless|until|at least|not|never|perhaps|maybe|however|still|though|although|instead|otherwise|rather|that|this|these|those|it|if|when|despite|while|since|even|in truth|in name|on paper|for now|supposedly|or so|besides|apart from|after all)\b/i;
 const HEDGE_WORDS = /\b(not|never|nothing|nobody|false|untrue|untruth|lie|lies|lied|rumou?r|supposedly|perhaps|maybe|only|merely|except|unless|until|though|although|however|yet|still|actually|former|formerly|longer|anymore)\b/i;
 const LEADS_IN = /^(?:although|though|even if|if|when|unless|until|despite|while|since)\b/i;
-const TRAILING_CLAUSE = /^[\s,;—–-]*(?:but|yet|however|though|although|except|unless|until|not|never|instead|otherwise|rather|in truth|in name|on paper|for now|supposedly|actually)\b/i;
+const TRAILING_CLAUSE = /^[\s,;\u2014–-]*(?:but|yet|however|though|although|except|unless|until|not|never|instead|otherwise|rather|in truth|in name|on paper|for now|supposedly|actually)\b/i;
 // A sentence left unfinished, or an abbreviation such as 'Mr.', runs on into the next one.
-const UNFINISHED = /[:;,—–-]$/;
+const UNFINISHED = /[:;,\u2014–-]$/;
 const ABBREVIATION = /^\S{1,3}\.$/;
 // A sentence that reports what somebody or some paper says, so the one after it may take it back.
 const REPORTS = /\b(says?|said|claims?|claimed|writes|wrote|written|reads|according to|diar(?:y|ies)|journals?|letters?|papers?|documents?|certificates?|records?|registers?|entry|entries|rumou?rs?|stor(?:y|ies)|gossip|suppos(?:ed|edly)|believes?|believed|thinks?|pretends?|pretended|swears?)\b/i;

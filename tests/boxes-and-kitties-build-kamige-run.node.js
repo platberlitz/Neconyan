@@ -360,7 +360,7 @@ describe('A kamige run that is disturbed', () => {
             const [firstId, secondId] = heldStep;
             const first = scenesValue.scenes.find(scene => scene.id === firstId);
             assert.ok(first, 'the held scene exists');
-            first.goal = 'Demand the locked ledger before anyone leaves the hall.';
+            first.goal = 'Demand the locked register before anyone leaves the hall.';
             await save(server, id, { parts: { scenes: { value: scenesValue } } });
             gate.resolve();
             await settled(server, operation);
@@ -2710,7 +2710,7 @@ describe('Participation, later choices, honest quotes and a missing selection (V
 
     it('never claims a card is silent about relationships', () => {
         const checkFor = (text, extra = {}) => kamigeRelationshipChecks({ kamige: { bonded: ['c-guest'] }, cards: [{ id: 'c-guest', key: 'guest.png', name: 'Guest', cardHash: 'c'.repeat(64), text }], ...extra });
-        assert.deepEqual(checkFor('She keeps the lighthouse ledger.\n\nShe is betrothed to Rowan.').map(check => check.asWritten), ['She is betrothed to Rowan.'], 'an explicit fact is quoted');
+        assert.deepEqual(checkFor('She keeps the lighthouse logbook.\n\nShe is betrothed to Rowan.').map(check => check.asWritten), ['She is betrothed to Rowan.'], 'an explicit fact is quoted');
         const ambiguous = 'Rowan calls every Friday, and nobody in the village will say why.';
         assert.deepEqual(checkFor(ambiguous).map(check => check.asWritten), [ambiguous], 'an ambiguous card is quoted as written, not called silent');
         const absent = 'Mira is a lantern-keeper with silver hair who never lies.';
@@ -3028,7 +3028,7 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
     });
 
     it('quotes relationship wording as it stands, with the words that qualify it', () => {
-        const text = 'She is betrothed to Rowan. She keeps the lighthouse ledger alone. Her brother tends the bar.';
+        const text = 'She is betrothed to Rowan. She keeps the lighthouse logbook alone. Her brother tends the bar.';
         const quoteOf = (source) => {
             const [check] = kamigeRelationshipChecks({ kamige: { bonded: ['c-guest'] }, cards: [{ id: 'c-guest', key: 'guest.png', name: 'Guest', cardHash: 'c'.repeat(64), text: source }] });
             return check?.asWritten;
@@ -3247,7 +3247,7 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
                         pitch: 'A quiet winter mystery.',
                         genre: 'mystery',
                         length: 'short',
-                        threat: 'SPOILER-TWIST-MARKER-71 The harbourmaster forged the ledger in secret.',
+                        threat: 'SPOILER-TWIST-MARKER-71 The harbourmaster forged the register in secret.',
                         objective: 'SPOILER-CULPRIT-MARKER-91 Recover the stolen harbour seal.',
                     },
                 },
@@ -3307,7 +3307,7 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
                         },
                         {
                             id: 'q6',
-                            plain: 'How soon should the player learn that the harbourmaster forged the ledger in secret?',
+                            plain: 'How soon should the player learn that the harbourmaster forged the register in secret?',
                             voiced: 'Should SPOILER-TWIST-MARKER-71 land early?',
                             suggestions: ['Early', 'Late'],
                             answer: '',
@@ -3458,7 +3458,7 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
                         pitch: 'A quiet winter mystery.',
                         genre: 'mystery',
                         length: 'short',
-                        threat: 'SPOILER-TWIST-MARKER-71 The harbourmaster forged the ledger.',
+                        threat: 'SPOILER-TWIST-MARKER-71 The harbourmaster forged the register.',
                     },
                 },
             },
@@ -3762,7 +3762,7 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
             JSON.stringify({
                 schema: GM_SOURCE_SCHEMA,
                 avatar: 'clockwork_gm.png',
-                fields: { name: 'Clockwork Host', creator_notes: 'SaffronWeatherVane note for the author.', description: 'Keeps hidden ledgers.' },
+                fields: { name: 'Clockwork Host', creator_notes: 'SaffronWeatherVane note for the author.', description: 'Keeps hidden registers.' },
             }),
         );
         const created = await call(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: true });

@@ -39,7 +39,7 @@ const SCENE_TITLES = [
     'Lanterns in the Pantry',
     'Candlelight by the Cellar Door',
     'Twelve Places at Nine',
-    'The Missing Ledger Page',
+    'The Missing Logbook Page',
     'Rain Against the Gallery',
     'A Quiet Word in the Parlour',
     'The Bell Before Midnight',
