@@ -102,6 +102,24 @@ describe('Writing a kamige', () => {
     }
 });
 
+describe('Scene goals that are too long', () => {
+    it('are sent back once with the length each of them had', async t => {
+        const { server, id, answer } = await begun(t, { focus: 'romance', script: 'live' });
+        let times = 0;
+        server.model.answers.set('build-scenes', async request => {
+            const reply = await answer(request);
+            if (times++) return reply;
+            const body = JSON.parse(reply.text);
+            Object.assign(body.value, { 'c1s1.goal': 'x'.repeat(205), 'c1s2.goal': 'y'.repeat(201) });
+            return { ...reply, text: JSON.stringify(body) };
+        });
+        assert.equal((await write(server, id)).status, 'completed');
+        const asked = server.model.requests.filter(request => partOf(request) === 'scenes');
+        assert.equal(asked.length, 2);
+        assert.ok(asked[1].messages.some(message => message.role === 'user' && message.content.includes('Too long: "c1s1.goal" was 205 characters, "c1s2.goal" was 201 characters. Write each of these again in about 170 characters, never more than 200.')));
+    });
+});
+
 describe('The longest kamige', () => {
     for (const script of ['live', 'ahead']) {
         it(`drafts an epic mystery and romance, ${script}, to a game that can begin`, async t => {

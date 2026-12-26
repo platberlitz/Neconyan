@@ -12,6 +12,7 @@ import { checkQuestions } from '../src/boxes-and-kitties/modules/build-kamige-ch
 import { kamigePolishModule } from '../src/boxes-and-kitties/modules/build-polish.js';
 import { emptyPartValue, newBuild } from '../src/boxes-and-kitties/builder/model.js';
 import { kamigeModule, kamigeSpec, kamigeSteps, mergeKamigeStep, slotsFor, wordless } from '../src/boxes-and-kitties/modules/build-kamige.js';
+import { kamigeReviseModule } from '../src/boxes-and-kitties/modules/build-revise.js';
 import { AT, ID } from './boxes-and-kitties-build-fixture.js';
 
 const STORY = ['scenes', 'talks', 'script', 'testimonies', 'bonds', 'routes', 'endings', 'loops'];
@@ -236,6 +237,32 @@ describe('The words of a kamige', () => {
         const heads = firsts.map(scene => asked.find(question => question.at === scene.id).where);
         assert.deepEqual(heads, routes.map(route => `The Last Night (chapter 3, scene 1, ${route.npc === 'solo' ? 'your own way' : `the route of ${people.find(person => person.id === route.npc).name}`})`));
         assert.equal(new Set(heads).size, routes.length);
+    });
+
+    it('ask for shorter scene goals than they accept, and say how long a refused one was', () => {
+        const build = worldOnly('short', { focus: 'romance' });
+        for (const part of ['places', 'finale', 'facts']) write(build, part);
+        layOut(build);
+        const ctx = contextOf(build);
+        const { scenes } = build.parts.scenes.value;
+        const told = kamigeSpec('scenes').slots(ctx).split('\n');
+        for (const { id } of scenes) assert.ok(told.includes(`- "${id}.goal" (about 170 characters, never more than 200): what this scene is about and what it has to reach, for the Game Master`), id);
+        assert.ok(told.some(line => line.startsWith('- "c1s1.title" (at most 60 characters): ')), 'the other blanks are asked for as before');
+
+        const drafting = kamigeModule('scenes');
+        const reply = change => ({ value: { ...replyTo(slotsFor('scenes', ctx)), ...change } });
+        assert.equal(drafting.validate(reply({ 'c1s1.goal': 'x'.repeat(200) }), ctx).ok, true, '200 characters are still taken');
+        const long = reply(Object.fromEntries(scenes.map(({ id }, at) => [`${id}.goal`, `  ${'x'.repeat(201 + at)} `])));
+        const { errors } = drafting.validate(long, ctx);
+        assert.ok(errors.length > 8, 'more than the hint lists by code');
+        for (const part of [drafting, kamigeReviseModule('scenes')]) {
+            const hint = part.repairHint(errors, null, JSON.stringify(long));
+            for (const [at, { id }] of scenes.entries()) assert.ok(hint.includes(`"${id}.goal" was ${201 + at} characters`), id);
+            assert.match(hint, /Write each of these again in about 170 characters, never more than 200\./);
+            const other = part.repairHint(['c1s1.title:missing'], null, JSON.stringify(long));
+            assert.doesNotMatch(other, /170/, 'nothing is said about goals that were short enough');
+            assert.equal(part.repairHint(['c1s1.title:missing']), other);
+        }
     });
 
     it('leave room for the longest replies', () => {

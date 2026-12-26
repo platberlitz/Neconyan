@@ -12,7 +12,7 @@ import { rulesPromptTerms } from '../prompts/rules-core.js';
 import { dataBlock, sanitiseText } from '../prompts/sanitise.js';
 import { briefBlocks, canonLines, cardsText, loreEvidence } from './build-shared.js';
 import { PART_SPECS, PROSE_PARTS, buildPartModule } from './build-part.js';
-import { kamigeModule, kamigeProse, kamigeSpec, kamigeWords, wordless } from './build-kamige.js';
+import { kamigeModule, kamigeProse, kamigeSpec, kamigeWords, longGoals, wordless } from './build-kamige.js';
 import { firstObject } from './json-reply.js';
 
 export const INSTRUCTION_MAX = 2000;
@@ -157,10 +157,11 @@ export function kamigeReviseModule(part, step) {
         maxTokens: drafted.maxTokens,
         buildMessages: ctx => messages(ctx, kamigeTask(ctx, part, step), kamigeProse(part)),
         validate: (parsed, ctx) => covered(drafted.validate(parsed, { ...ctx, again: true })),
-        repairHint: errors => [
+        repairHint: (errors, _soft = null, text = '') => [
             'Reply again with one JSON object only, starting with "{" and ending with "}", with the changed words under "value".',
             'Keep to the slots listed and their lengths, and say what changed under "coverage".',
             errors.length ? `Problems: ${errors.slice(0, 8).join(', ')}.` : '',
+            part === 'scenes' ? longGoals(errors, text) : '',
         ].filter(Boolean).join('\n'),
         ...(typeof drafted.combineSoft === 'function' ? {
             combineSoft: (prev, next, ctx) => {

@@ -18,6 +18,7 @@ import { kamigeSettings } from '../builder/kamige-parts.js';
 import { emptyPartValue, isEmptyPartValue, sanitisePartValue } from '../builder/model.js';
 import { dependenciesOf } from '../builder/plan.js';
 import { PART_SPECS, partErrors, partStep, partTask } from './build-part.js';
+import { firstObject } from './json-reply.js';
 
 export const SCRIPT_SCENES_PER_STEP = KAMIGE_TABLES.script.scenesAtOnce;
 const RESULTS = Object.freeze({
@@ -47,6 +48,19 @@ const CLASS_WORDS = Object.freeze({
 const LONG_REPLY = 24000;
 const isBlank = text => typeof text !== 'string' || !text.trim();
 const tidy = text => (typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '');
+
+/** A scene's goal is asked for shorter than it may be, because a model that aims at the limit lands just over it. */
+const GOAL_AIM = 170;
+
+/** For the retry: every scene goal that was too long, with the length it had in the refused reply. */
+export function longGoals(errors, text) {
+    const refused = `.goal:over-${KAMIGE_TABLES.scene.goal}-characters`;
+    const keys = errors.filter(code => code.endsWith(refused)).map(code => code.slice(0, code.lastIndexOf(':')));
+    if (!keys.length || !text) return '';
+    const value = firstObject(text)?.value;
+    const long = keys.filter(key => tidy(value?.[key])).map(key => `"${key}" was ${tidy(value[key]).length} characters`);
+    return long.length ? `Too long: ${long.join(', ')}. Write each of these again in about ${GOAL_AIM} characters, never more than ${KAMIGE_TABLES.scene.goal}.` : '';
+}
 
 /** What every step has to know about the story, looked up once. */
 function storyOf(build, gm = null, invited = []) {
@@ -83,8 +97,8 @@ function blanksIn({ again = false }, value) {
         value,
         slots,
         again,
-        ask(holder, field, key, about, max, min = 1) {
-            if (again || isBlank(holder[field])) slots.push({ key, about, max, min, ...known(holder[field]), put: text => { holder[field] = text; } });
+        ask(holder, field, key, about, max, min = 1, aim = 0) {
+            if (again || isBlank(holder[field])) slots.push({ key, about, max, min, ...(aim ? { aim } : {}), ...known(holder[field]), put: text => { holder[field] = text; } });
         },
         /** Words somebody says aloud: the only ones the Dialogue Humaniser may touch. */
         said(...rest) {
@@ -208,7 +222,7 @@ const WORDS = {
                 const known = stock.get(scene.id);
                 const where = `${sceneLine(story, scene)}: ${KINDS[scene.kind] ?? KINDS.story}`;
                 blanks.ask(scene, 'title', `${scene.id}.title`, `title of the scene (${where})`, KAMIGE_TABLES.scene.title);
-                blanks.ask(scene, 'goal', `${scene.id}.goal`, 'what this scene is about and what it has to reach, for the Game Master', KAMIGE_TABLES.scene.goal);
+                blanks.ask(scene, 'goal', `${scene.id}.goal`, 'what this scene is about and what it has to reach, for the Game Master', KAMIGE_TABLES.scene.goal, 1, GOAL_AIM);
                 for (const decision of scene.decisions ?? []) {
                     const same = known?.decisions?.find(entry => entry.id === decision.id);
                     blanks.ask(decision, 'prompt', `${decision.id}.ask`, `a question to the player that means: ${same?.prompt || decision.prompt || 'what do you do?'}`, 160);
@@ -523,6 +537,7 @@ function slotText(slot) {
         return `- "${slot.key}" (${slot.least} to ${slot.most} lines, ${who}): ${slot.about}`;
     }
     if (slot.from) return `- "${slot.key}" (${slot.least} to ${slot.most} of the list): Give the id alone. ${slot.about}`;
+    if (slot.aim) return `- "${slot.key}" (about ${slot.aim} characters, never more than ${slot.max}): ${slot.about}`;
     return `- "${slot.key}" (${slot.min > 1 ? `${slot.min} to ${slot.max}` : `at most ${slot.max}`} characters): ${slot.about}`;
 }
 
@@ -649,6 +664,7 @@ function wordsModule(part, step) {
         part,
         maxTokens: spec.maxTokens,
         prose: spec.prose === true,
+        ...(part === 'scenes' ? { hint: longGoals } : {}),
         task: ctx => partTask({ ...ctx, part }, slotSpec(part, step), { what: 'kamige build', name: part, deps: dependenciesOf('kamige')[part] }),
         read(raw, ctx, checks) {
             const { value, slots } = layout(part, ctx, step);

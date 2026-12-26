@@ -207,7 +207,7 @@ function shaped(ctx, raw) {
  * and what a refused one is told. `task(ctx)` words the request; `read(raw, ctx, clean)`
  * turns the reply's value into the part's own shape and notes its faults in `clean`.
  */
-export function partStep({ id, part, maxTokens, prose = false, task, read, combineSoft = null }) {
+export function partStep({ id, part, maxTokens, prose = false, task, read, combineSoft = null, hint = () => '' }) {
     const layer = prose ? 'build-prose' : 'build';
     return Object.freeze({
         id,
@@ -254,11 +254,12 @@ export function partStep({ id, part, maxTokens, prose = false, task, read, combi
             }
             return { ok: true, value: { value, coverage, questions, characterChecks }, advisories };
         },
-        repairHint(errors) {
+        repairHint(errors, _soft = null, text = '') {
             return [
                 'Reply again with one JSON object only, starting with "{" and ending with "}", with the part under "value".',
                 'Fill every listed slot, in the same order and with exactly the counts given.',
                 errors.length ? `Problems: ${errors.slice(0, 8).join(', ')}.` : '',
+                hint(errors, text),
             ].filter(Boolean).join('\n');
         },
         fallback() {

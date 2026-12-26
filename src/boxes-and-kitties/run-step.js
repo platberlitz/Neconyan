@@ -939,7 +939,7 @@ export async function runBkModelStep(jobContext, {
         const repairMessages = [
             ...withoutPrefill(built.messages),
             ...(first.text ? [{ role: 'assistant', content: withReplyPrefix(first.text, built.prefill) }] : []),
-            { role: 'user', content: module.repairHint(candidateErrors, soft) },
+            { role: 'user', content: module.repairHint(candidateErrors, soft, first.text) },
             ...(built.prefill ? [{ role: 'assistant', content: built.prefill }] : []),
         ];
         let second;
