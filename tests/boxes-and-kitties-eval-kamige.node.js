@@ -1762,6 +1762,49 @@ describe('Each provider through its own door', () => {
         assert.equal(chatCalls, 1);
     });
 
+    it('stop after one request when any part of an answer is not plain text', async () => {
+        const options = parseArgs(['--case', 'charts', '--focus', 'both', '--times', '2']);
+        const stopsAtOnce = async (live, calls, shape) => {
+            const rows = await CASES.charts(live, { focus: 'both', times: 2 });
+            const report = reportOf(options, live, rows);
+            assert.deepEqual(
+                { shape, calls: calls.count, sent: live.sent, stopped: live.stopped, complete: report.complete, verdict: report.verdict },
+                { shape, calls: 1, sent: 1, stopped: 'malformed', complete: false, verdict: 'incomplete' },
+            );
+        };
+        const words = { text: '{}' };
+        const call = { functionCall: { name: 'look', args: {} } };
+        const googleParts = [
+            [{}], [words, {}], [call], [words, call], [words, { functionCall: 42 }], [{ ...words, ...call }],
+            [{ inlineData: { mimeType: 'image/png', data: 'AA==' } }], [{ thought: true }], [words, { executableCode: { code: '1' } }],
+        ];
+        for (const parts of googleParts) {
+            const net = tally(async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ candidates: [{ content: { parts }, finishReason: 'STOP' }] }) }));
+            await stopsAtOnce(createGeminiRecorder({ key: CARD, budget: 5, fetchImpl: net.fetchImpl }), net.calls, `google ${JSON.stringify(parts)}`);
+        }
+        const toolUse = { type: 'tool_use', id: 't1', name: 'look', input: {} };
+        const messages = [
+            { content: [{}] }, { content: [words, {}] }, { content: [toolUse] }, { content: [words, toolUse] },
+            { content: [{ type: 'image_url', image_url: { url: 'x' } }] }, { content: [{ type: 'tool_use', text: '{}' }] },
+            { content: '{}', tool_calls: [{ id: 't1', type: 'function', function: { name: 'look', arguments: '{}' } }] },
+            { content: '{}', function_call: { name: 'look', arguments: '{}' } },
+        ];
+        for (const message of messages) {
+            const net = tally(async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message, finish_reason: 'stop' }] }) }));
+            await stopsAtOnce(createRecorder({ url: 'http://model.test/v1', key: KEY, model: 'claude-code/test', budget: 5, fetchImpl: net.fetchImpl }), net.calls, `claude ${JSON.stringify(message)}`);
+        }
+
+        // Plain text in parts is still an answer, with or without the markers each provider puts beside it.
+        const plainGoogle = createGeminiRecorder({ key: CARD, budget: 1, fetchImpl: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({
+            candidates: [{ content: { parts: [{ text: 'Thinking.', thought: true }, { text: 'Hello.', thoughtSignature: 'c2ln' }] }, finishReason: 'STOP' }],
+        }) }) });
+        assert.equal((await plainGoogle.generate(ask)).text, 'Hello.');
+        const plainClaude = createRecorder({ url: 'http://model.test/v1', key: KEY, model: 'claude-code/test', budget: 1, fetchImpl: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({
+            choices: [{ message: { content: [{ type: 'text', text: 'Hello.' }, { text: 'Again.' }], tool_calls: [], function_call: null }, finish_reason: 'stop' }],
+        }) }) });
+        assert.equal((await plainClaude.generate(ask)).text, 'Hello.\n\nAgain.');
+    });
+
     it('reject blank openings, empty hearings, missing decision/talk branches on a 45-scene epic, and keep complete historic fixtures green', async () => {
         // 1. Blank opening lines must fail and stay unjudged/incomplete (never score pass).
         const blankOpeningBuild = writtenAhead();

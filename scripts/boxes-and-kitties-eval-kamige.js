@@ -54,6 +54,10 @@ export const PROVIDERS = ['claude-code', 'google'];
 const GOOGLE_ORIGIN = 'https://generativelanguage.googleapis.com';
 const GEMINI_PATH = '/v1beta/models/gemini-4-neon:generateContent';
 const OUTPUT_FLOOR = 16_384;
+/** What a part of plain text may hold in each provider's own shape. Anything else is no answer this runner can read. */
+const CHAT_PART_FIELDS = ['type', 'text', 'annotations', 'citations'];
+const GOOGLE_PART_FIELDS = ['text', 'thought', 'thoughtSignature'];
+const isTextPart = (part, fields) => typeof part.text === 'string' && Object.keys(part).every(field => fields.includes(field));
 const ATTEMPT_MS = 240_000;
 /** What one narration costs with nothing retried: the story, the scene it yields and the choices it offers. */
 const NARRATION_REQUESTS = 3;
@@ -283,12 +287,15 @@ export function createRecorder({ url, key, model, fetchImpl = fetch, budget = In
                 if (!part || typeof part !== 'object' || Array.isArray(part)) {
                     throw stopError('malformed', 'The answer held a malformed message part, so this run stops.');
                 }
-                if (Object.hasOwn(part, 'text') && typeof part.text !== 'string') {
+                if (!isTextPart(part, CHAT_PART_FIELDS) || (part.type ?? 'text') !== 'text') {
                     throw stopError('malformed', 'The answer held a non-text message part, so this run stops.');
                 }
             }
         }
-        const text = typeof content === 'string' ? content : (Array.isArray(content) ? content.map(part => (typeof part.text === 'string' ? part.text : '')).filter(Boolean).join('\n\n') : '');
+        if (message?.function_call || (Array.isArray(message?.tool_calls) ? message.tool_calls.length : message?.tool_calls)) {
+            throw stopError('malformed', 'The answer called a tool instead of only writing text, so this run stops.');
+        }
+        const text = typeof content === 'string' ? content : (Array.isArray(content) ? content.map(part => part.text).filter(Boolean).join('\n\n') : '');
         const finish = choice.finish_reason ?? null;
         if (finish === 'content_filter') throw stopError('refused', 'The model was stopped from finishing its answer, so this run stops.');
         if (finish === 'length') throw sampleError('The model ran out of room mid-answer, so that sample does not count.');
@@ -379,7 +386,7 @@ export function createGeminiRecorder({ key, fetchImpl = fetch, budget = Infinity
                 if (!part || typeof part !== 'object' || Array.isArray(part)) {
                     throw stopError('malformed', 'The answer held a malformed content part, so this run stops.');
                 }
-                if (Object.hasOwn(part, 'text') && typeof part.text !== 'string') {
+                if (!isTextPart(part, GOOGLE_PART_FIELDS)) {
                     throw stopError('malformed', 'The answer held a non-text content part, so this run stops.');
                 }
                 if (Object.hasOwn(part, 'thought') && typeof part.thought !== 'boolean') {
@@ -388,7 +395,7 @@ export function createGeminiRecorder({ key, fetchImpl = fetch, budget = Infinity
             }
         }
         // Thoughts are the model's own; only its plain parts are its answer.
-        const text = (parts ?? []).filter(part => part.thought !== true && typeof part.text === 'string').map(part => part.text).join('\n\n');
+        const text = (parts ?? []).filter(part => part.thought !== true).map(part => part.text).join('\n\n');
         const finish = candidate.finishReason ?? null;
         if (finish === 'MAX_TOKENS') throw sampleError('The model ran out of room mid-answer, so that sample does not count.');
         if (!finish) throw stopError('uncertain', 'The answer came without a finish reason, so whether it is whole cannot be known; this run stops.');
