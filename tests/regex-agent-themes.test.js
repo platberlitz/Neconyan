@@ -1272,6 +1272,10 @@ describe('preview replacements', () => {
         ['/c(a)t/', '$01', 'abc a'],
         ['/c(a)t/', '$1', 'abc a'],
         ['/c(?<v>a)t/', '$<v>', 'abc a'],
+        ['/cat/', '[$1|$2]', 'abc [|]'],
+        ['/cat/', '[$0]', 'abc [cat]'],
+        ['/c(a)t/', '[$1|$2|$3|$10]', 'abc [a|||]'],
+        ['/(?<v>c)at/', '[$1|$2|$3|$4|$<v>|$<w>]', 'abc [c||||c|]'],
     ])('%s with %s', (findRegex, replaceString, expected) => {
         expect(applyOne('abc cat', findRegex, replaceString)).toBe(expected);
     });

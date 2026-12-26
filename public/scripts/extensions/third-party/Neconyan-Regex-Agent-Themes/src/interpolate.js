@@ -6,7 +6,7 @@
  *
  * The behaviours that matter and are easy to get wrong:
  *  - `{{match}}` means group 0, like `$0`, even when a digit follows it.
- *  - An unmatched or empty group becomes '', never 'undefined'.
+ *  - An unmatched or empty group becomes '', never 'undefined'. So does a group the pattern does not have.
  *  - `$<name>` named groups are supported.
  */
 
@@ -41,14 +41,17 @@ export function applyOne(text, findRegex, replaceString, substituteParams = valu
     }
 
     const render = (args, getCapture = (_, value) => value) => {
-        const groups = args;
+        // The arguments end with the position, the whole text and, only when the pattern names a group, the named groups.
+        const namedGroups = args.at(-1) && typeof args.at(-1) === 'object' ? args.at(-1) : null;
+        const captureCount = args.length - 3 - (namedGroups ? 1 : 0);
         const replacementTemplate = String(replaceString);
         const template = displayProjection?.markReplacement(replacementTemplate) ?? replacementTemplate;
         const interpolated = template.replaceAll(/{{match}}|\$(\d+)|\$<([^>]+)>/gi, (_, index, name) => {
+            const number = Number(index ?? 0);
             const value = name === undefined
-                ? groups[Number(index ?? 0)]
-                : (groups.at(-1) && typeof groups.at(-1) === 'object' ? groups.at(-1)[name] : undefined);
-            return value ? getCapture(name ?? Number(index ?? 0), String(value)) : '';
+                ? (number <= captureCount ? args[number] : undefined)
+                : namedGroups?.[name];
+            return typeof value === 'string' && value ? getCapture(name ?? number, value) : '';
         });
         return substituteParams(interpolated);
     };

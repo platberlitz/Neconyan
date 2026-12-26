@@ -214,6 +214,13 @@ describe('{{match}} keeps the matched text when a digit follows it', () => {
         ['/c(a)t/', '$1', 'abc a'],
         ['/c(?<v>a)t/', '$<v>', 'abc a'],
         ['/c(a)t/', '{{match}}1', 'abc at1', ['c']],
+        ['/cat/', '[$1|$2]', 'abc [|]'],
+        ['/cat/', '[$1]', 'abc []', ['c']],
+        ['/cat/', '[$0]', 'abc [cat]'],
+        ['/c(a)t/', '[$1|$2|$3|$10]', 'abc [a|||]'],
+        ['/(?<v>c)at/', '[$1|$2|$3|$4|$<v>|$<w>]', 'abc [c||||c|]', ['x']],
+        ['/(a)(b)(c)( )(c)(a)(t)()()(t)?/', '[$7|$10|$11]', '[t||]'],
+        ['/(?<=abc[\\s\\S]*)cat/', '[$1]', 'abc []', ['c']],
     ];
 
     test.each(cases)('agent rules: %s with %s', (findRegex, replaceString, expected, trimStrings = []) => {
