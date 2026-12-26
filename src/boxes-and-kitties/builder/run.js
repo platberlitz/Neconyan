@@ -9,7 +9,7 @@
 // changed this part while it was being written'; a locked part gets nothing.
 
 import { setGenerationOutcome } from '../generation-jobs.js';
-import { readGmPack, readGmSource } from '../gms.js';
+import { readGmSource } from '../gms.js';
 import { loadLorebookEntries } from '../lore.js';
 import { normaliseBuilderSettings } from '../model-routing.js';
 import { buildPartModule, allowedGenres } from '../modules/build-part.js';
@@ -17,7 +17,7 @@ import { buildAskModule } from '../modules/build-ask.js';
 import { buildQuestionsModule } from '../modules/build-questions.js';
 import { buildReviseModule } from '../modules/build-revise.js';
 import { buildReviewModule } from '../modules/build-review.js';
-import { flatWords, kamigeRelationshipChecks, textFingerprint } from '../modules/build-shared.js';
+import { flatWords, kamigeRelationshipChecks, relationshipSource, textFingerprint } from '../modules/build-shared.js';
 import { snapshotPersona } from '../personas.js';
 import { resolveProsePlan } from '../prompts/prose-craft.js';
 import { sanitiseText } from '../prompts/sanitise.js';
@@ -33,7 +33,7 @@ import { castMissingMessage, invitedKamigeCast, kamigeCast } from './kamige-cast
 import { kamigeSettings } from './kamige-parts.js';
 import { planKamigeReview, planKamigeRevision, planKamigeWrite, reviewKamige, reviseKamige, writeKamige } from './kamige-run.js';
 import { checkSampleOpening, sampleCoverage } from './sample.js';
-import { filterSealedQuestions, hasSealedSecret, sealedMaterial, sealedSecrets } from './sealed.js';
+import { filterSealedQuestions, hasSealedSecret, publicSealedReport, sealedAnswers, sealedMaterial, sealedSecrets } from './sealed.js';
 import {
     BUILD_COUNTS,
     LOCKED_PART_MESSAGE,
@@ -245,7 +245,21 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
         ...(material.persona ? [[material.persona.key, material.persona.name]] : []),
         ...(material.gm ? [[material.gm.key, material.gm.name]] : []),
     ]);
-    material.checks = build.interview.characterChecks.map(check => ({ ...check, subjectName: names.get(check.subject.key) ?? check.subject.key }));
+    const subjects = new Map([
+        ...material.cards.map(card => [`card:${card.key}`, card]),
+        ...(material.gm?.key ? [[`gm:${material.gm.key}`, material.gm]] : []),
+    ]);
+    material.checks = build.interview.characterChecks.map((check) => {
+        const held = subjects.get(`${check.subject.kind}:${check.subject.key}`);
+        let decision = check.decision;
+        if (decision === 'allow' && held) {
+            const hashOk = (held.cardHash ?? null) === (check.subject.cardHash ?? null);
+            const heldRel = check.trait === 'relationships' ? relationshipSource(held.text) : null;
+            const evidenceOk = heldRel ? flatWords(check.asWritten) === flatWords(heldRel) : flatWords(held.text).includes(flatWords(check.asWritten));
+            if (!hashOk || !evidenceOk) decision = 'keep';
+        }
+        return { ...check, decision, subjectName: names.get(check.subject.key) ?? check.subject.key };
+    });
     return material;
 }
 
@@ -401,7 +415,7 @@ const sameCheck = (a, b) => a.subject.key === b.subject.key && a.trait === b.tra
  */
 export function reconcileChecks(build, material) {
     const stored = build.interview.characterChecks;
-    const required = kamigeRelationshipChecks(material);
+    const required = build.kind === 'kamige' ? kamigeRelationshipChecks(material) : [];
     const gmBonded = material.kamige?.bonded.includes(GM_AVATAR_ID) ?? false;
     // The server's own copy of who a check is about, never the check's word for it.
     const heldOf = (check) => {
@@ -416,11 +430,13 @@ export function reconcileChecks(build, material) {
         ids.push(`check-${n}`);
         return { ...check, id: `check-${n}`, decision: 'keep' };
     };
-    // Consent given on words the build no longer holds as they were.
+    // Consent given on words or relationship evidence the build no longer holds as they were.
     const consentLost = (check, held) => {
         if (!held) return check.decision === 'allow' ? reissue(check) : check;
         if (!flatWords(held.text).includes(flatWords(check.asWritten))) return null;
+        const heldRel = check.trait === 'relationships' ? relationshipSource(held.text) : null;
         const stamped = { ...check, subject: { ...check.subject, cardHash: held.cardHash ?? null } };
+        if (heldRel && flatWords(check.asWritten) !== flatWords(heldRel)) return reissue({ ...stamped, asWritten: heldRel });
         if (check.decision === 'allow') return reissue(stamped);
         return stamped.subject.cardHash === check.subject.cardHash ? check : stamped;
     };
@@ -428,8 +444,10 @@ export function reconcileChecks(build, material) {
     const settled = stored.map((check) => {
         const need = required.find(item => sameCheck(item, check));
         const held = heldOf(check);
-        const valid = current(check, held);
-        // A required check is asked again whenever its card cannot be shown to be the one it was written on.
+        const heldRel = held && check.trait === 'relationships' ? relationshipSource(held.text) : null;
+        const evidenceMatch = !heldRel || flatWords(check.asWritten) === flatWords(heldRel);
+        const valid = current(check, held) && evidenceMatch;
+        // A required check is asked again whenever its card or relationship evidence cannot be shown to match.
         const orphan = (build.kind !== 'campaign' && check.subject?.kind === 'gm' && !gmBonded)
             || (Boolean(need) && check.proposed === need.proposed && !valid && Boolean(held?.cardHash));
         if (!orphan) return valid ? check : consentLost(check, held);
@@ -449,6 +467,37 @@ export function reconcileChecks(build, material) {
     const checks = settled.filter(Boolean);
     const changed = checks.length !== stored.length || checks.some((check, index) => check !== stored[index]);
     return changed ? { build: { ...build, interview: { ...build.interview, characterChecks: checks } }, added: true } : { build, added: false };
+}
+
+/** Revalidates incoming model checks against current source cards on disk right before landing. */
+export async function revalidateIncomingChecks(root, build, incoming, directories = null) {
+    const fresh = await gatherMaterial(root, build, directories);
+    const required = build.kind === 'kamige' ? kamigeRelationshipChecks(fresh) : [];
+    const gmBonded = fresh.kamige?.bonded.includes(GM_AVATAR_ID) ?? false;
+    const heldOf = (check) => {
+        if (check?.subject?.kind === 'gm') return (build.kind === 'campaign' || gmBonded) && fresh.gm?.key === check.subject.key ? fresh.gm : null;
+        if (check?.subject?.kind === 'persona') return fresh.persona?.key === check.subject.key ? fresh.persona : null;
+        return fresh.cards?.find(card => card.key === check?.subject?.key) ?? null;
+    };
+    const checks = [];
+    for (const check of Array.isArray(incoming) ? incoming : []) {
+        const held = heldOf(check);
+        if (!held) continue;
+        if ((held.cardHash ?? null) !== (check.subject?.cardHash ?? null)) continue;
+        const heldRel = check.trait === 'relationships' ? relationshipSource(held.text) : null;
+        if (heldRel) {
+            if (!flatWords(held.text).includes(flatWords(check.asWritten))) continue;
+            checks.push({ ...check, asWritten: heldRel, subject: { ...check.subject, cardHash: held.cardHash ?? null } });
+            continue;
+        }
+        if (!flatWords(held.text).includes(flatWords(check.asWritten))) continue;
+        checks.push(check);
+    }
+    return {
+        checks,
+        required,
+        reconcile: current => reconcileChecks(current, fresh).build,
+    };
 }
 
 /**
@@ -515,7 +564,9 @@ export async function executeBuildJob(job, deps) {
     // save made before checks were raised, a card edited on disk, an Allow
     // given on words that have since changed. The plan's required checks are
     // settled before any step reads them, when the cards can be read at all.
-    const settled = found.build.kind === 'kamige' && deps.directories ? reconcileChecks(found.build, material) : null;
+    const settled = deps.directories && (found.build.kind === 'kamige' || found.build.interview.characterChecks.length)
+        ? reconcileChecks(found.build, material)
+        : null;
     if (settled?.added) {
         const saved = await checkpoint(root, id, () => settled.build, now());
         if (saved) {
@@ -524,9 +575,17 @@ export async function executeBuildJob(job, deps) {
             report.revision = saved.revision;
         }
     }
+    const sealedSecretsFor = (build) => {
+        if (!build?.sealed) return null;
+        const gmSource = build.setup?.gm ? (() => { try { return readGmSource(root, build.setup.gm); } catch { return null; } })() : null;
+        const gm = gmSource ? { source: gmSource } : (material.gm?.source ? { source: material.gm.source } : null);
+        return sealedSecrets(build, { cards: material.cards, gm });
+    };
+    const revalidateChecks = (build, incoming) => revalidateIncomingChecks(root, build, incoming, deps.directories ?? null);
+    const requiredChecks = found.build.kind === 'kamige' ? kamigeRelationshipChecks(material) : [];
     // Every check a model raises lands under one rule, against the required
     // checks as this build holds them now.
-    const land = (build, raised) => withInterview(build, { ...raised, required: kamigeRelationshipChecks(material) });
+    const land = (build, raised) => withInterview(build, { ...raised, required: raised.required ?? requiredChecks });
 
     const runStep = async (moduleId, part, module, makeCtx, signal, { withLore = true, label = '' } = {}) => {
         const timing = stepTiming(moduleId, { thinking, part });
@@ -609,11 +668,10 @@ export async function executeBuildJob(job, deps) {
             return;
         }
         if (asker.adapting) report.notes.push('gm_voice_adapting');
-        const gmPack = build.sealed && build.setup?.gm ? (() => { try { return readGmPack(root, build.setup.gm); } catch { return null; } })() : null;
-        const secrets = build.sealed ? sealedSecrets(build, { cards: material.cards, gm: material.gm || gmPack ? { ...(material.gm ?? {}), pack: gmPack } : null }) : null;
+        const secrets = sealedSecretsFor(build);
         const names = build.sealed ? [material.persona?.name].filter(Boolean) : knownNames(build, material);
         const used = [...new Set(Object.values(namesIn(round.questions, names)).flat())];
-        const sealedAnswers = build.sealed ? sealedMaterial(material, build, secrets).answers : null;
+        const safeAnswers = build.sealed ? sealedAnswers(build, secrets) : null;
         const questions = round.questions.map(question => ({ id: question.id, plain: question.plain }));
         progress.total += 1;
         progress.running = ['ask'];
@@ -625,7 +683,7 @@ export async function executeBuildJob(job, deps) {
                 gm: asker.gm,
                 questions,
                 names: used,
-                answers: build.sealed ? sealedAnswers : data.answers,
+                answers: build.sealed ? safeAnswers : data.answers,
                 kamige: Boolean(data.kamige),
                 prose: deps.prose ?? null,
                 limits,
@@ -674,12 +732,17 @@ export async function executeBuildJob(job, deps) {
     const addRaised = async (raised, step, { includeOpen = false } = {}) => {
         const isOpen = item => item.step === step && item.askedBy === null && !item.greeting && !item.voiceFailed
             && item.questions.every(q => !q.answer && !q.skipped);
-        const openBefore = includeOpen ? store.requireBuild(root, id).build.interview.rounds.findLast(isOpen) ?? null : null;
+        const currentBuild = store.requireBuild(root, id).build;
+        const openBefore = includeOpen ? currentBuild.interview.rounds.findLast(isOpen) ?? null : null;
         if (!raised.questions.length && !raised.characterChecks.length && !openBefore) return;
+        const liveChecks = !currentBuild.sealed && raised.characterChecks.length
+            ? await revalidateChecks(currentBuild, raised.characterChecks)
+            : { checks: raised.characterChecks, required: requiredChecks, reconcile: null };
         let added = null;
         const saved = await checkpoint(root, id, current => {
-            added = land(current, { step, ...raised, mergeOpen: includeOpen });
-            return added.round || added.checks ? added.build : null;
+            const synced = liveChecks.reconcile ? liveChecks.reconcile(current) : current;
+            added = land(synced, { step, questions: raised.questions, characterChecks: liveChecks.checks, required: liveChecks.required, mergeOpen: includeOpen });
+            return added.round || added.checks || synced !== current ? added.build : null;
         }, now());
         const round = added?.round ?? openBefore;
         report.round = round?.id ?? null;
@@ -695,8 +758,7 @@ export async function executeBuildJob(job, deps) {
         progress.running = ['questions'];
         const build = store.requireBuild(root, id).build;
         const premise = build.parts.premise.value;
-        const gmPack = build.sealed && build.setup?.gm ? (() => { try { return readGmPack(root, build.setup.gm); } catch { return null; } })() : null;
-        const secrets = build.sealed ? sealedSecrets(build, { cards: material.cards, gm: material.gm || gmPack ? { ...(material.gm ?? {}), pack: gmPack } : null }) : null;
+        const secrets = sealedSecretsFor(build);
         const { result, think, resolved } = await runStep('build-questions', null, buildQuestionsModule, (data, limits) => ({
             material: build.sealed ? sealedMaterial(data, build, secrets) : data,
             premise: { title: premise.title, pitch: premise.pitch, genre: premise.genre, length: premise.length },
@@ -709,13 +771,18 @@ export async function executeBuildJob(job, deps) {
         if (result.source === 'fallback' || !result.value) {
             report.failed.push({ part: 'questions', ...stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }) });
         } else {
-            const landedValue = build.sealed
+            const latest = store.requireBuild(root, id).build;
+            const liveChecks = !latest.sealed && (result.value.characterChecks?.length || latest.interview.characterChecks.length)
+                ? await revalidateChecks(latest, result.value.characterChecks ?? [])
+                : { checks: [], required: requiredChecks, reconcile: null };
+            const landedValue = latest.sealed
                 ? { questions: filterSealedQuestions(result.value.questions, secrets), characterChecks: [] }
-                : result.value;
+                : { questions: result.value.questions, characterChecks: liveChecks.checks, required: liveChecks.required };
             let added = null;
             const saved = await checkpoint(root, id, current => {
-                added = land(current, { step: 'questions', ...landedValue });
-                return added.round || added.checks ? added.build : null;
+                const synced = liveChecks.reconcile ? liveChecks.reconcile(current) : current;
+                added = land(synced, { step: 'questions', ...landedValue });
+                return added.round || added.checks || synced !== current ? added.build : null;
             }, now());
             report.round = added?.round?.id ?? null;
             report.questions = added?.round?.questions.length ?? 0;
@@ -723,7 +790,7 @@ export async function executeBuildJob(job, deps) {
             if (saved) report.revision = saved.revision;
             if (report.round) await voiceRound(report.round);
         }
-        return finish(job, report);
+        return finish(job, build.sealed ? publicSealedReport(report, secrets) : report);
     }
 
     if (job.action === 'revise') return reviseJob();
@@ -746,7 +813,7 @@ export async function executeBuildJob(job, deps) {
         try {
             await writeKamige({
                 root, id, job, parts: plan.parts, gm: resolveAsker(root, found.build)?.gm ?? null, invited: material.invited, read: () => store.requireBuild(root, id).build, report, progress, raised,
-                runStep, partCtx, checkpoint, withInterview: land, failureOf: stepFailureOf, stopIfAbandoned, touch, now, concurrency: deps.concurrency,
+                runStep, partCtx, checkpoint, withInterview: land, revalidateChecks, failureOf: stepFailureOf, stopIfAbandoned, touch, now, concurrency: deps.concurrency,
             });
         } catch (error) {
             if (error?.status === 404) throw abortError('deleted');
@@ -903,7 +970,7 @@ export async function executeBuildJob(job, deps) {
         if (build.kind === 'kamige') {
             const raised = { questions: [], characterChecks: [] };
             await reviseKamige({
-                root, id, job, build, part, store, report, progress, raised, runStep, partCtx, checkpoint, withInterview: land,
+                root, id, job, build, part, store, report, progress, raised, runStep, partCtx, checkpoint, withInterview: land, revalidateChecks,
                 failureOf: stepFailureOf, stopIfAbandoned, touch, now, concurrency: deps.concurrency,
             });
             await addRaised(raised, 'revise');

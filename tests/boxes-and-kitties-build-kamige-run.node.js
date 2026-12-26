@@ -23,7 +23,7 @@ import { requireBuild, updateBuild } from '../src/boxes-and-kitties/store/builds
 import { createCastSelection, deleteCastSelection } from '../src/boxes-and-kitties/store/cast.js';
 import { readDraftWorld } from '../src/boxes-and-kitties/store/drafts.js';
 import { selectJobs } from '../src/jobs/store.js';
-import { kamigeRelationshipChecks } from '../src/boxes-and-kitties/modules/build-shared.js';
+import { briefBlocks, kamigeRelationshipChecks } from '../src/boxes-and-kitties/modules/build-shared.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { MIRA_TEXT, PART_VALUES, call, moduleOf, readBuild, run, settled, startServer, ticket } from './boxes-and-kitties-build-run-fixture.js';
 
@@ -3503,5 +3503,369 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
         assert.equal(round.questions[0].voiced, 'Tell me what mood you prefer for the harbour night.');
         const stored = requireBuild(server.root, id).build;
         assert.equal(stored.interview.characterChecks.length, 1, 'sealed questions job did not add new characterChecks');
+    });
+
+    it('applies one sealed public view across Open, Save, Duplicate, Restore, Import and job reads while keeping authentic player answers', async (t) => {
+        const server = await startServer(t);
+        const privateSentence = 'PRIVATE-CARD-SENTENCE-99: she hides a brass key under the floorboards.';
+        const cardKey = 'vespera_sealed_paths.png';
+        fs.writeFileSync(
+            path.join(server.accountRoot, 'characters', cardKey),
+            makeCharacterPng({ name: 'Isolde Halstead', description: `${privateSentence} She watches the pier.` }),
+        );
+        const sel = createCastSelection(server.root, { items: [{ key: cardKey, name: 'Isolde Halstead', role: 'Invited character' }] });
+        const created = await call(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: true });
+        assert.equal(created.status, 201);
+        const id = created.data.build.id;
+
+        await updateBuild(server.root, id, {}, (build) => ({
+            ...build,
+            setup: {
+                ...build.setup,
+                castSelection: { id: sel.id, revision: sel.revision, manifestHash: sel.manifestHash, people: [{ id: castGuestIdForAvatar(cardKey), key: cardKey, name: 'Isolde Halstead' }] },
+                castFit: { [cardKey]: 'FIT-MARK-SECRET: keep her quiet until act two.' },
+                invited: [{ name: 'Bo', role: 'cast', fingerprint: 'FP-BO-88', fit: 'INVITED-SECRET-77: enters at dusk.' }],
+            },
+            interview: {
+                ...build.interview,
+                rounds: [{
+                    id: 'r-1',
+                    step: 'questions',
+                    askedBy: 'beau',
+                    greeting: 'Welcome back.',
+                    voiceFailed: 'INVITED-SECRET-77: raw failure detail',
+                    questions: [
+                        { id: 'q-safe', plain: 'What pacing feels right for the first evening?', voiced: 'What pacing feels right for the first evening?', suggestions: ['Brisk', 'Mention Isolde Halstead'], answer: '', skipped: false },
+                        { id: 'q-card', plain: `Should we keep ${privateSentence}?`, voiced: null, suggestions: [], answer: 'Yes', skipped: false },
+                        { id: 'q-legacy', plain: 'Any extra tone notes?', voiced: null, suggestions: [], answer: 'FIT-MARK-SECRET', skipped: false },
+                    ],
+                }],
+            },
+        }), '2026-04-12T10:00:00.000Z');
+
+        const secrets = ['PRIVATE-CARD-SENTENCE-99', 'brass key under the floorboards', 'FIT-MARK-SECRET', 'INVITED-SECRET-77', 'FP-BO-88', cardKey, 'Isolde', 'Halstead'];
+        const assertClean = (label, payload) => {
+            const raw = JSON.stringify(payload);
+            for (const marker of secrets) {
+                assert.equal(raw.includes(marker), false, `${label} leaked sealed secret: ${marker}`);
+            }
+        };
+
+        // Open (GET)
+        const opened = await call(server, 'GET', `/builds/${id}`);
+        assert.equal(opened.status, 200);
+        assertClean('GET', opened.data);
+        assert.equal(opened.data.build.interview.rounds[0].voiceFailed, 'checks_failed', 'unsafe arbitrary voiceFailed text is scrubbed to a safe code');
+        assert.deepEqual(opened.data.build.interview.rounds[0].questions.map(q => q.id), ['q-safe']);
+
+        // Save (PUT) an authentic player answer on the safe question + attempt to edit hidden question or overwrite plain text.
+        const saved = await call(server, 'PUT', `/builds/${id}`, {
+            revision: opened.data.build.revision,
+            interview: {
+                rounds: [{
+                    id: 'r-1',
+                    questions: [
+                        { id: 'q-safe', plain: 'TAMPERED QUESTION', answer: 'Keep the pacing brisk.', skipped: false },
+                        { id: 'q-card', answer: 'TAMPERED HIDDEN ANSWER', skipped: true },
+                    ],
+                }],
+            },
+        });
+        assert.equal(saved.status, 200);
+        assertClean('PUT', saved.data);
+        assert.equal(saved.data.build.interview.rounds[0].questions[0].plain, 'What pacing feels right for the first evening?');
+        assert.equal(saved.data.build.interview.rounds[0].questions[0].answer, 'Keep the pacing brisk.');
+
+        // Hidden records and setup remain privately preserved on disk, and hidden question was not mutated.
+        const disk = requireBuild(server.root, id).build;
+        assert.equal(disk.setup.castFit[cardKey], 'FIT-MARK-SECRET: keep her quiet until act two.');
+        assert.equal(disk.interview.rounds[0].questions.find(q => q.id === 'q-card').answer, 'Yes');
+        assert.equal(disk.interview.rounds[0].questions.find(q => q.id === 'q-safe').answerBy, 'player');
+
+        // Reopen (GET) keeps authentic player answer.
+        const reopened = await call(server, 'GET', `/builds/${id}`);
+        assert.equal(reopened.status, 200);
+        assertClean('reopen GET', reopened.data);
+        assert.equal(reopened.data.build.interview.rounds[0].questions[0].answer, 'Keep the pacing brisk.');
+
+        // Duplicate (POST /:id/copy) applies the same sealed public view and preserves the player answer.
+        const copied = await call(server, 'POST', `/builds/${id}/copy`, {});
+        assert.equal(copied.status, 201);
+        assertClean('Duplicate', copied.data);
+        assert.equal(copied.data.build.interview.rounds[0].questions[0].answer, 'Keep the pacing brisk.');
+
+        // Snapshot a version, change the answer, then Restore (POST /:id/versions/:n/restore).
+        const snap = await call(server, 'POST', `/builds/${id}/versions`, {});
+        assert.equal(snap.status, 201);
+        const changed = await call(server, 'PUT', `/builds/${id}`, {
+            revision: reopened.data.build.revision,
+            interview: { rounds: [{ id: 'r-1', questions: [{ id: 'q-safe', answer: 'Slow and eerie.', skipped: false }] }] },
+        });
+        assert.equal(changed.status, 200);
+        const restored = await call(server, 'POST', `/builds/${id}/versions/${snap.data.version.n}/restore`, { revision: changed.data.build.revision });
+        assert.equal(restored.status, 200);
+        assertClean('Restore', restored.data);
+        assert.equal(restored.data.build.interview.rounds[0].questions[0].answer, 'Keep the pacing brisk.');
+
+        // Deliberate Export remains readable with its spoiler warning.
+        const exported = await call(server, 'GET', `/builds/${id}/export`);
+        assert.equal(exported.status, 200);
+        assert.equal(exported.data.sealed, true);
+        assert.ok(JSON.stringify(exported.data).includes('FIT-MARK-SECRET'), 'deliberate export retains stored build data');
+
+        // Import (POST /import) of a sealed file hides cards/invited/notes/fingerprints beside sanitised setup.
+        const imported = await call(server, 'POST', '/builds/import', exported.data);
+        assert.equal(imported.status, 201);
+        assertClean('Import', imported.data);
+        assert.deepEqual(imported.data.cards, [], 'sealed import returns no invited cards list');
+
+        // Job read (GET /:id/job) on a sealed build never leaks secrets.
+        const jobRead = await call(server, 'GET', `/builds/${id}/job`);
+        assert.equal(jobRead.status, 200);
+        assertClean('GET job', jobRead.data);
+    });
+
+    it('hides short hidden names Kit and Bo while keeping ordinary everyday phrases and approved GM voice lines visible', async (t) => {
+        const server = await startServer(t);
+        const gmId = seededGm(server);
+        const basePack = JSON.parse(fs.readFileSync(path.join(gmDir(server.root, gmId), 'gm.json'), 'utf8'));
+        writeGmPack(server.root, {
+            ...basePack,
+            displayName: 'Clockwork Host',
+            voiceSheet: { ...basePack.voiceSheet, summary: 'Short measured sentences.', cadence: 'Crisp and observant.' },
+        });
+        fs.writeFileSync(
+            path.join(gmDir(server.root, gmId), 'source.json'),
+            JSON.stringify({
+                schema: GM_SOURCE_SCHEMA,
+                avatar: 'clockwork_gm.png',
+                fields: { name: 'Clockwork Host', description: 'SaffronWeatherVane note for the author.', personality: 'Measured.' },
+            }),
+        );
+        const created = await call(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: true });
+        assert.equal(created.status, 201);
+        const id = created.data.build.id;
+
+        await updateBuild(server.root, id, {}, (build) => ({
+            ...build,
+            setup: {
+                ...build.setup,
+                gm: gmId,
+                invited: [{ name: 'Bo', role: 'cast', fingerprint: 'fp-bo-1', fit: 'Keeps the lantern.' }],
+            },
+            interview: {
+                ...build.interview,
+                rounds: [{
+                    id: 'r-1',
+                    step: 'questions',
+                    askedBy: gmId,
+                    greeting: 'Good evening.',
+                    voiceFailed: null,
+                    questions: [
+                        { id: 'q-kit', plain: 'Should Kit arrive before dinner?', voiced: null, suggestions: [], answer: '', skipped: false },
+                        { id: 'q-bo', plain: 'Who helps Bo at the harbour?', voiced: null, suggestions: [], answer: '', skipped: false },
+                        { id: 'q-gm', plain: 'What is SaffronWeatherVane note for the author?', voiced: null, suggestions: [], answer: '', skipped: false },
+                        { id: 'q-level', plain: 'What content level feels comfortable here?', voiced: null, suggestions: ['Gentle'], answer: '', skipped: false },
+                        { id: 'q-do', plain: 'What do you do first when the fog rolls in?', voiced: null, suggestions: ['Watch quietly'], answer: '', skipped: false },
+                        { id: 'q-ok', plain: 'Is it all right if we use short measured sentences?', voiced: null, suggestions: ['All right'], answer: '', skipped: false },
+                    ],
+                }],
+            },
+        }), '2026-04-12T10:05:00.000Z');
+
+        const got = await call(server, 'GET', `/builds/${id}`);
+        assert.equal(got.status, 200);
+        const ids = got.data.build.interview.rounds[0].questions.map(q => q.id);
+        assert.deepEqual(ids, ['q-level', 'q-do', 'q-ok'], 'Kit, Bo and private GM note are hidden while everyday phrases and approved voiceSheet lines survive');
+    });
+
+    it('sends the same safe previous answers to both build-questions and build-ask while hiding custom GM source notes', async (t) => {
+        const prompts = [];
+        const server = await startServer(t);
+        server.model.answers.set('build-questions', (request) => {
+            prompts.push({ mod: 'build-questions', text: JSON.stringify(request.messages) });
+            return {
+                text: JSON.stringify({ questions: [{ plain: 'How tense should the opening feel?', suggestions: ['Quiet tension'] }], characterChecks: [] }),
+                model: 'mock',
+            };
+        });
+        server.model.answers.set('build-ask', (request) => {
+            prompts.push({ mod: 'build-ask', text: JSON.stringify(request.messages) });
+            return {
+                text: JSON.stringify({ greeting: 'Good evening.', questions: [{ id: 'q-1', text: 'How tense should the opening feel?' }] }),
+                model: 'mock',
+            };
+        });
+        const gmId = seededGm(server);
+        const basePack = JSON.parse(fs.readFileSync(path.join(gmDir(server.root, gmId), 'gm.json'), 'utf8'));
+        writeGmPack(server.root, {
+            ...basePack,
+            displayName: 'Clockwork Host',
+            voiceSheet: { ...basePack.voiceSheet, sentenceRhythm: 'ApprovedVoiceMarker77: brisk and wry.' },
+        });
+        fs.writeFileSync(
+            path.join(gmDir(server.root, gmId), 'source.json'),
+            JSON.stringify({
+                schema: GM_SOURCE_SCHEMA,
+                avatar: 'clockwork_gm.png',
+                fields: { name: 'Clockwork Host', creator_notes: 'SaffronWeatherVane note for the author.', description: 'Keeps hidden ledgers.' },
+            }),
+        );
+        const created = await call(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: true });
+        assert.equal(created.status, 201);
+        const id = created.data.build.id;
+
+        // gmInStory is false: custom GM is only the narrator/interviewer, yet its source.json must still be treated as sealed.
+        await updateBuild(server.root, id, {}, (build) => ({
+            ...build,
+            setup: { ...build.setup, gm: gmId, gmInStory: false },
+            interview: {
+                ...build.interview,
+                rounds: [{
+                    id: 'r-1',
+                    step: 'questions',
+                    askedBy: gmId,
+                    greeting: '',
+                    voiceFailed: null,
+                    questions: [
+                        { id: 'q-pub', plain: 'What mood do you prefer?', voiced: 'What mood do you prefer?', suggestions: [], answer: 'Quiet winter fog.', answerBy: 'player', skipped: false },
+                        { id: 'q-secret', plain: 'What is SaffronWeatherVane note for the author?', voiced: null, suggestions: [], answer: 'A small gift.', answerBy: 'player', skipped: false },
+                    ],
+                }],
+            },
+        }), '2026-04-12T10:10:00.000Z');
+
+        const done = await job(server, id, { action: 'questions' });
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+        const planner = prompts.find(p => p.mod === 'build-questions');
+        const voice = prompts.find(p => p.mod === 'build-ask');
+        assert.ok(planner, 'build-questions ran');
+        assert.ok(voice, 'build-ask ran');
+
+        // Hidden answered custom GM note never reaches either prompt.
+        for (const entry of [planner, voice]) {
+            assert.equal(entry.text.includes('SaffronWeatherVane'), false, `${entry.mod} must not see hidden custom GM source note`);
+            assert.equal(entry.text.includes('A small gift.'), false, `${entry.mod} must not see answer to hidden custom GM question`);
+            assert.equal(entry.text.includes('Quiet winter fog.'), true, `${entry.mod} receives the safe player answer`);
+        }
+        // Approved voice sheet and display name still appear in build-ask's GM section (not in build-questions).
+        assert.equal(voice.text.includes('Clockwork Host'), true);
+        assert.equal(voice.text.includes('ApprovedVoiceMarker77: brisk and wry.'), true);
+        assert.equal(planner.text.includes('ApprovedVoiceMarker77'), false);
+    });
+
+    it('grounds relationship checks in current card evidence, preserves simultaneous proposals, and blocks stale in-flight Alex checks after card changes to James', async (t) => {
+        let releaseFlight = null;
+        const enteredFlight = new Promise((resolve) => { releaseFlight = resolve; });
+        let finishFlight = null;
+        const holdFlight = new Promise((resolve) => { finishFlight = resolve; });
+        let mode = 'unrelated';
+
+        const server = await startServer(t);
+        server.model.answers.set('build-questions', async () => {
+            if (mode === 'unrelated') {
+                return {
+                    text: JSON.stringify({
+                        questions: [{ plain: 'Should supper start early?', suggestions: ['Yes'] }],
+                        characterChecks: [
+                            { subject: 'Mira', trait: 'relationships', asWritten: 'Mira tends the lamps.', proposed: 'Mira starts courting the player.' },
+                            { subject: 'Mira', trait: 'relationships', asWritten: 'She is married to Rowan.', proposed: 'Mira hides her ring during the hearing.' },
+                        ],
+                    }),
+                    model: 'mock',
+                };
+            }
+            releaseFlight();
+            await holdFlight;
+            return {
+                text: JSON.stringify({
+                    questions: [{ plain: 'Should the bell ring at dusk?', suggestions: ['Yes'] }],
+                    characterChecks: [
+                        { subject: 'Mira', trait: 'relationships', asWritten: 'She is married to Alex.', proposed: 'Mira forgets Alex completely.' },
+                    ],
+                }),
+                model: 'mock',
+            };
+        });
+        server.model.answers.set('build-ask', () => ({
+            text: JSON.stringify({ greeting: '', questions: [{ id: 'q-1', text: 'Should supper start early?' }] }),
+            model: 'mock',
+        }));
+
+        const cardPath = path.join(server.accountRoot, 'characters', 'mira.png');
+        fs.writeFileSync(cardPath, makeCharacterPng({ name: 'Mira', description: 'Mira tends the lamps. She is married to Rowan.' }));
+        const sel = createCastSelection(server.root, { items: [{ key: 'mira.png', name: 'Mira', role: 'Invited character' }] });
+        const miraKey = castGuestIdForAvatar('mira.png');
+        const created = await call(server, 'POST', '/builds', { kind: 'kamige', title: 'Lantern Oath' });
+        assert.equal(created.status, 201);
+        const id = created.data.build.id;
+
+        const saved = await call(server, 'PUT', `/builds/${id}`, {
+            revision: created.data.build.revision,
+            brief: { ...created.data.build.brief, kamige: { ...created.data.build.brief.kamige, focus: 'romance', bonded: [miraKey] } },
+            setup: { ...created.data.build.setup, castSelection: { id: sel.id, revision: sel.revision, manifestHash: sel.manifestHash } },
+        });
+        assert.equal(saved.status, 200);
+        const initial = saved.data.build.interview.characterChecks;
+        assert.equal(initial.length, 1);
+        assert.equal(initial[0].asWritten, 'She is married to Rowan.');
+
+        // 1. Model quoting unrelated 'Mira tends the lamps.' gets grounded to current relationship evidence,
+        // and simultaneous proposals on the same card both survive.
+        const firstRun = await job(server, id, { action: 'questions' });
+        assert.equal(firstRun.status, 'completed');
+        const afterFirst = (await call(server, 'GET', `/builds/${id}`)).data.build;
+        assert.equal(afterFirst.interview.characterChecks.length, 2, 'both simultaneous proposals survive');
+        for (const check of afterFirst.interview.characterChecks) {
+            assert.equal(check.asWritten, 'She is married to Rowan.', 'unrelated quote never replaces current relationship evidence');
+            assert.equal(check.decision, 'keep');
+        }
+        const rowanId = afterFirst.interview.characterChecks[0].id;
+        const rowanHash = afterFirst.interview.characterChecks[0].subject.cardHash;
+
+        // 2. Card changes from Rowan to Alex on disk; attempting to save Allow on old Rowan check invalidates consent
+        // and refreshes evidence to Alex with a fresh Keep id.
+        fs.writeFileSync(cardPath, makeCharacterPng({ name: 'Mira', description: 'Mira tends the lamps. She is married to Alex.' }));
+        const tryAllow = await call(server, 'PUT', `/builds/${id}`, {
+            revision: afterFirst.revision,
+            interview: {
+                ...afterFirst.interview,
+                characterChecks: afterFirst.interview.characterChecks.map(c => ({ ...c, decision: 'allow' })),
+            },
+        });
+        assert.equal(tryAllow.status, 200);
+        const afterAlex = tryAllow.data.build.interview.characterChecks;
+        assert.equal(afterAlex.length, 1);
+        assert.equal(afterAlex[0].asWritten, 'She is married to Alex.');
+        assert.equal(afterAlex[0].decision, 'keep');
+        assert.notEqual(afterAlex[0].id, rowanId);
+
+        // 3. While build-questions is in flight reading Alex, card changes to James on disk;
+        // the outdated Alex check must not land when generation completes.
+        mode = 'inflight-alex';
+        const started = await run(server, await readBuild(server, id), { action: 'questions' });
+        assert.equal(started.status, 202);
+        await enteredFlight;
+        fs.writeFileSync(cardPath, makeCharacterPng({ name: 'Mira', description: 'Mira tends the lamps. She is married to James.' }));
+        finishFlight();
+        const secondRun = await settled(server, started.data.generation.operationId);
+        assert.equal(secondRun.status, 'completed');
+
+        const afterJames = (await call(server, 'GET', `/builds/${id}`)).data.build.interview.characterChecks;
+        assert.equal(afterJames.some(c => c.asWritten.includes('Alex') || c.proposed.includes('Alex')), false, 'outdated Alex check never lands after card changed to James');
+        assert.equal(afterJames.some(c => c.asWritten === 'She is married to James.' && c.decision === 'keep'), true, 'current James relationship check is present as Keep');
+
+        // 4. Before-use guard in briefBlocks rejects stale legacy Allow whose cardHash or evidence no longer matches.
+        const blocks = briefBlocks({
+            cards: [{ key: 'mira.png', name: 'Mira', cardHash: afterJames[0].subject.cardHash, text: 'Mira tends the lamps. She is married to James.' }],
+            checks: [
+                { subject: { kind: 'card', key: 'mira.png', cardHash: rowanHash }, subjectName: 'Mira', trait: 'relationships', asWritten: 'She is married to Rowan.', proposed: 'Old Rowan waiver', decision: 'allow' },
+                { subject: { kind: 'card', key: 'mira.png', cardHash: afterJames[0].subject.cardHash }, subjectName: 'Mira', trait: 'relationships', asWritten: 'Mira tends the lamps.', proposed: 'Unrelated lamp waiver', decision: 'allow' },
+            ],
+            kamige: true,
+        });
+        assert.equal(blocks.includes('Old Rowan waiver'), false, 'stale cardHash Allow is never authorised in prompts');
+        assert.equal(blocks.includes('Unrelated lamp waiver'), false, 'unrelated relationship evidence Allow is never authorised in prompts');
+        assert.equal(blocks.includes('keep as written'), true);
     });
 });

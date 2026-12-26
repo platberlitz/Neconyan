@@ -46,7 +46,21 @@ export function briefBlocks(material) {
     if (skipped.length) blocks.push(`# Questions the player skipped (do not ask them again)\n${dataBlock('skipped', skipped.map(item => `- ${clean(item.plain, QUESTION_MAX)}`).join('\n'))}`);
     const decided = (material?.checks ?? []).filter(check => check.decision);
     if (decided.length) {
-        const lines = decided.map(check => `- ${check.subjectName} (${check.trait}): ${check.decision === 'allow' ? `allowed for this ${material.kamige ? 'kamige' : 'campaign'} only: ${clean(check.proposed, CHECK_TEXT_MAX)}` : 'keep as written'}`).join('\n');
+        const subjects = new Map([
+            ...(material?.cards ?? []).map(card => [`card:${card.key}`, card]),
+            ...(material?.gm?.key ? [[`gm:${material.gm.key}`, material.gm]] : []),
+        ]);
+        const lines = decided.map((check) => {
+            const held = subjects.get(`${check.subject?.kind}:${check.subject?.key}`);
+            let decision = check.decision;
+            if (decision === 'allow' && held) {
+                const hashOk = (held.cardHash ?? null) === (check.subject?.cardHash ?? null);
+                const heldRel = check.trait === 'relationships' ? relationshipSource(held.text) : null;
+                const evidenceOk = heldRel ? flat(check.asWritten) === flat(heldRel) : flat(held.text).includes(flat(check.asWritten));
+                if (!hashOk || !evidenceOk) decision = 'keep';
+            }
+            return `- ${check.subjectName} (${check.trait}): ${decision === 'allow' ? `allowed for this ${material.kamige ? 'kamige' : 'campaign'} only: ${clean(check.proposed, CHECK_TEXT_MAX)}` : 'keep as written'}`;
+        }).join('\n');
         blocks.push(`# Character checks the player answered\n${dataBlock('checks', lines)}`);
     }
     return blocks.join('\n\n');
@@ -156,7 +170,14 @@ export function readCharacterChecks(raw, material, advisories, where = 'characte
         const trait = CHECK_TRAITS.includes(item?.trait) ? item.trait : null;
         const quoted = sanitiseText(String(item?.asWritten ?? ''), { max: CHECK_TEXT_MAX }).trim();
         const proposed = cleanLine(item?.proposed, CHECK_TEXT_MAX);
-        const asWritten = subject && trait && quoted ? faithfulQuote(subject.text, quoted, trait) : null;
+        // Relationship evidence always comes from the current source card's own
+        // relationship lines rather than an unrelated sentence the model quoted.
+        const currentRel = subject && trait === 'relationships' ? relationshipSource(subject.text) : null;
+        const asWritten = subject && trait && quoted
+            ? (currentRel
+                ? (flat(subject.text).includes(flat(quoted)) ? currentRel : null)
+                : faithfulQuote(subject.text, quoted, trait))
+            : null;
         if (!subject || !trait || !asWritten || !proposed) {
             advisories.push(`${where}.${index}:dropped`);
             return;
@@ -278,7 +299,7 @@ function unitsOf(source) {
  * somebody is to somebody, so its opening line is quoted as it stands. This
  * is never a statement about what the card does or does not say.
  */
-function relationshipSource(text) {
+export function relationshipSource(text) {
     const source = String(text ?? '');
     const units = unitsOf(source);
     if (!units.length) return '';

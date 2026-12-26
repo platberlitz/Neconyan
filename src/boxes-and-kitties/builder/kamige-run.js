@@ -317,7 +317,7 @@ function withQueuedPolish(build, part, jobId) {
  * @param {object} run
  */
 export async function writeKamige(run) {
-    const { root, id, job, parts, gm = null, invited = [], read, report, progress, raised, runStep, partCtx, checkpoint, withInterview, failureOf, stopIfAbandoned, touch, now, concurrency } = run;
+    const { root, id, job, parts, gm = null, invited = [], read, report, progress, raised, runStep, partCtx, checkpoint, withInterview, revalidateChecks, failureOf, stopIfAbandoned, touch, now, concurrency } = run;
     const blocked = new Set();
     const written = new Set();
     /** What this run last saw or wrote of a part, and the suggestion it has going for one. */
@@ -371,9 +371,15 @@ export async function writeKamige(run) {
         let skipped = null;
         let nextSuggestedValue = null;
         const at = now();
-        const withRaised = next => (!sealed && withInterview && (questions.length || characterChecks.length)
-            ? withInterview(next, { step: 'write', questions, characterChecks, mergeOpen: true }).build
-            : next);
+        const liveChecks = !sealed && characterChecks.length && revalidateChecks
+            ? await revalidateChecks(read(), characterChecks)
+            : { checks: characterChecks, reconcile: null };
+        const withRaised = next => {
+            const synced = liveChecks.reconcile ? liveChecks.reconcile(next) : next;
+            return !sealed && withInterview && (questions.length || liveChecks.checks.length)
+                ? withInterview(synced, { step: 'write', questions, characterChecks: liveChecks.checks, mergeOpen: true }).build
+                : synced;
+        };
         const saved = await checkpoint(root, id, current => {
             const record = current.parts[part];
             const seen = latest[part];
@@ -811,7 +817,7 @@ function mergeQuestions(existing, added) {
  * or restart resumes without repeating finished steps or duplicating suggestions.
  */
 export async function reviseKamige(run) {
-    const { root, id, job, build, part, store, report, progress, raised, runStep, partCtx, checkpoint, withInterview, failureOf, stopIfAbandoned, touch, now, concurrency } = run;
+    const { root, id, job, build, part, store, report, progress, raised, runStep, partCtx, checkpoint, withInterview, revalidateChecks, failureOf, stopIfAbandoned, touch, now, concurrency } = run;
     const instruction = job.instruction ?? '';
     const chip = job.chip ?? null;
     const resuming = sameRevisionRun(build.revisionRun, part, instruction, chip, build) ? build.revisionRun : null;
@@ -892,11 +898,15 @@ export async function reviseKamige(run) {
                             if (model.route?.usedFallback && !report.notes.includes(`fallback:${part}`)) report.notes.push(`fallback:${part}`);
                             const hasDiff = valueHash(after) !== before;
                             const checks = model.value.characterChecks ?? [];
+                            const liveChecks = !build.sealed && checks.length && revalidateChecks
+                                ? await revalidateChecks(store.requireBuild(root, id).build, checks)
+                                : { checks, reconcile: null };
                             try {
                                 const saved = await checkpoint(root, id, current => {
-                                    let next = checks.length && withInterview
-                                        ? withInterview(current, { step: 'revise', questions: [], characterChecks: checks }).build
-                                        : current;
+                                    const synced = liveChecks.reconcile ? liveChecks.reconcile(current) : current;
+                                    let next = liveChecks.checks.length && withInterview
+                                        ? withInterview(synced, { step: 'revise', questions: [], characterChecks: liveChecks.checks }).build
+                                        : synced;
                                     if (next.parts[part].locked) lockedMidRun = true;
                                     let proposalStored = !hasDiff;
                                     if (hasDiff) {

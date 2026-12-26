@@ -1,332 +1,615 @@
-// Privacy boundary for sealed builds: what a sealed screen and sealed
-// interview planner may see, and what must stay hidden until the campaign ends.
-// Intended public setup choices (GM choice, length, tier, persona, lore,
-// chatroom mode/style) and opaque selection references remain visible; hidden
-// cast identities, card filenames, fit notes, relationship quotes, private card
-// text and spoiler details never cross out.
+/**
+ * Sealed build privacy helpers:
+ * - Public setup view and hidden-field preservation across public saves.
+ * - Source/identity-based secret collection (never an expanding blacklist of
+ *   everyday phrases) covering hidden character identities (including short
+ *   names like Kit or Bo), card filenames/stems/fingerprints, fit notes,
+ *   relationship quotes, original private card text, private custom GM source
+ *   (`source.json`, never the approved public voiceSheet/house pack), and
+ *   sealed spoiler details.
+ * - Safe interview projection, player-answer provenance, and shared filtered
+ *   previous answers for both `build-questions` and `build-ask`.
+ */
 
-import { flatWords } from '../modules/build-shared.js';
+const clone = value => structuredClone(value);
 
-const clone = value => (value === undefined ? undefined : structuredClone(value));
+const IDENTITY_STOPWORDS = new Set([
+    'a', 'an', 'and', 'are', 'as', 'at', 'be', 'but', 'by', 'do', 'dr', 'du',
+    'el', 'for', 'from', 'go', 'had', 'has', 'have', 'he', 'her', 'his', 'if',
+    'in', 'into', 'is', 'it', 'its', 'la', 'lady', 'le', 'lord', 'me', 'mr',
+    'mrs', 'ms', 'my', 'no', 'not', 'of', 'on', 'onto', 'or', 'our', 'over',
+    'she', 'sir', 'so', 'st', 'that', 'the', 'their', 'this', 'to', 'under',
+    'up', 'upon', 'us', 'was', 'we', 'were', 'with', 'you', 'your',
+]);
+
+const CONTENT_STOPWORDS = new Set([
+    ...IDENTITY_STOPWORDS,
+    'about', 'after', 'all', 'also', 'always', 'any', 'back', 'been', 'before',
+    'being', 'both', 'can', 'could', 'did', 'does', 'doing', 'done', 'down',
+    'each', 'even', 'ever', 'few', 'first', 'get', 'gets', 'got', 'here',
+    'him', 'how', 'just', 'keep', 'keeps', 'know', 'knows', 'last', 'let',
+    'like', 'little', 'long', 'made', 'make', 'makes', 'many', 'may', 'might',
+    'more', 'most', 'much', 'must', 'never', 'new', 'next', 'now', 'off',
+    'old', 'one', 'only', 'other', 'out', 'own', 'part', 'put', 'quite',
+    'really', 'right', 'said', 'same', 'say', 'says', 'see', 'sees', 'seem',
+    'should', 'since', 'some', 'still', 'such', 'take', 'takes', 'tell',
+    'than', 'them', 'then', 'there', 'these', 'they', 'thing', 'things',
+    'think', 'those', 'through', 'time', 'too', 'two', 'very', 'want', 'way',
+    'well', 'what', 'when', 'where', 'which', 'while', 'who', 'whom', 'why',
+    'will', 'would', 'yet',
+]);
+
+const SAFE_VOICE_REASONS = new Set([
+    'aborted',
+    'checks_failed',
+    'context_too_small',
+    'empty',
+    'fallback',
+    'gm_voice_failed',
+    'invalid_json',
+    'invalid_shape',
+    'model_error',
+    'no_model',
+    'not_connected',
+    'rate_limited',
+    'sealed_secret',
+    'timeout',
+    'unavailable',
+]);
+
+const IDENTITY_KEYS = new Set(['alias', 'aliases', 'name', 'names']);
+
+const SHORT_SECRET_KEYS = new Set([
+    'alibi', 'asWritten', 'clue', 'evidence', 'fit', 'lie', 'motive',
+    'objective', 'proposed', 'secret', 'threat', 'truth', 'twist',
+]);
+
+const SKIP_PART_KEYS = new Set([
+    'by', 'chapter', 'covered', 'decision', 'focus', 'genre', 'id', 'kind',
+    'length', 'locked', 'mood', 'part', 'role', 'sceneId', 'script', 'slot',
+    'status', 'step', 'style', 'tier', 'trait', 'updatedAt',
+]);
 
 const PUBLIC_PREMISE_KEYS = new Set(['title', 'pitch', 'genre', 'length']);
-const IDENTITY_KEYS = new Set(['name', 'speaker', 'witness', 'culprit', 'victim', 'suspect', 'person', 'target', 'partner', 'character', 'bonded']);
-const FILE_KEYS = new Set(['key', 'avatar', 'file', 'filename', 'cardKey', 'cardHash', 'fingerprint']);
-const SKIP_VALUE_KEYS = new Set(['id', 'status', 'kind', 'part', 'focus', 'mode', 'script', 'type', 'role', 'tone', 'phase', 'at', 'revision', 'saveId', 'manifestHash', 'decision', 'trait', 'pattern', 'turn', 'slot', 'route', 'sceneId', 'branch', 'color', 'colour']);
-const GENERIC_WORDS = new Set([
-    'lady', 'lord', 'miss', 'doctor', 'captain', 'father', 'mother', 'sister', 'brother',
-    'king', 'queen', 'prince', 'princess', 'duke', 'duchess', 'count', 'baron', 'inspector',
-    'detective', 'constable', 'vicar', 'mayor', 'judge', 'professor', 'master', 'mistress',
-    'keeper', 'guard', 'servant', 'maid', 'butler', 'chef', 'cook', 'guest', 'stranger',
-    'invited', 'ally', 'hero', 'villain', 'character', 'starter', 'main', 'about', 'their',
-    'there', 'where', 'which', 'would', 'should', 'could', 'before', 'after', 'under',
-    'through', 'between', 'while', 'never', 'always', 'still', 'story', 'scene', 'night',
-]);
-const STOPWORDS = new Set([
-    'a', 'an', 'the', 'and', 'or', 'but', 'for', 'nor', 'so', 'yet', 'at', 'by', 'in', 'of',
-    'on', 'to', 'up', 'as', 'is', 'am', 'are', 'was', 'were', 'be', 'been', 'being', 'has',
-    'have', 'had', 'do', 'does', 'did', 'that', 'this', 'these', 'those', 'with', 'from',
-    'into', 'onto', 'over', 'her', 'his', 'its', 'she', 'he', 'it', 'they', 'them', 'who',
-    'whom', 'not', 'no', 'if', 'then', 'than', 'when', 'very', 'just', 'only',
-]);
 
-const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const wordsOf = text => flatWords(text).match(/[a-z0-9]+/g) ?? [];
+const norm = value => String(value ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+const escapeRe = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const wordsOf = value => norm(value).match(/[a-z0-9]+(?:'[a-z0-9]+)?/g) ?? [];
 
-/** Public setup view for a sealed build: keeps public choices and opaque references, clears hidden cast details. */
+/** Public words the player themselves wrote or chose in the open brief/premise. */
+function publicCorpus(build) {
+    const pieces = [
+        build?.title,
+        build?.brief?.pitch,
+        build?.brief?.genre,
+        build?.brief?.length,
+        build?.brief?.tone,
+        build?.brief?.notes,
+        build?.parts?.premise?.value?.title,
+        build?.parts?.premise?.value?.pitch,
+        build?.parts?.premise?.value?.genre,
+        build?.parts?.premise?.value?.length,
+    ];
+    for (const ref of build?.brief?.references ?? []) pieces.push(ref);
+    const full = norm(pieces.filter(Boolean).join(' '));
+    const words = new Set(wordsOf(full));
+    const shingles = new Set();
+    const list = wordsOf(full);
+    for (let i = 0; i + 4 <= list.length; i += 1) {
+        shingles.add(list.slice(i, i + 4).join(' '));
+    }
+    return { full, words, shingles };
+}
+
+/**
+ * Strips private fields from `setup` for a sealed build view while keeping
+ * every public setup choice (`gm`, `gmInStory`, `persona`, `powers`, `lore`,
+ * `tier`, `length`, `webSearch`, `prose`, `story`, `sheet`, `levels`,
+ * `chatroom.enabled`, `chatroom.style`) and the opaque `castSelection`
+ * reference (`id`, `revision`, `manifestHash`) without `people`.
+ * Only clears fields that already exist so existing campaign fixture bytes stay exact.
+ */
 export function publicSetup(setup) {
+    if (!setup || typeof setup !== 'object') return setup;
     const shown = clone(setup);
-    if (shown?.castSelection && typeof shown.castSelection === 'object') {
+    if (shown.castSelection && typeof shown.castSelection === 'object') {
         delete shown.castSelection.people;
     }
-    if (shown && Object.hasOwn(shown, 'castFit')) shown.castFit = {};
-    if (shown && Object.hasOwn(shown, 'invited')) shown.invited = [];
-    if (shown?.chatroom && typeof shown.chatroom === 'object' && Object.hasOwn(shown.chatroom, 'extraCards')) {
+    if (shown.castFit && typeof shown.castFit === 'object') {
+        shown.castFit = {};
+    }
+    if (Object.hasOwn(shown, 'invited')) {
+        shown.invited = [];
+    }
+    if (shown.chatroom && typeof shown.chatroom === 'object' && Array.isArray(shown.chatroom.extraCards)) {
         shown.chatroom.extraCards = [];
     }
     return shown;
 }
 
-/** Merges public setup edits onto a sealed build without losing server-side hidden cast details. */
+/**
+ * Merges a player's public setup edit onto the stored sealed build's setup so
+ * private fields hidden by `publicSetup` survive public saves untouched.
+ */
 export function mergeSealedSetup(currentSetup, incomingSetup) {
-    if (!incomingSetup || typeof incomingSetup !== 'object' || Array.isArray(incomingSetup)) return incomingSetup;
+    if (!incomingSetup || typeof incomingSetup !== 'object') return incomingSetup;
     const next = clone(incomingSetup);
-    const current = currentSetup && typeof currentSetup === 'object' ? currentSetup : {};
-    if (Object.hasOwn(current, 'castFit')) next.castFit = clone(current.castFit);
-    if (Object.hasOwn(current, 'invited')) next.invited = clone(current.invited);
-    if (next.castSelection && typeof next.castSelection === 'object'
-        && current.castSelection && typeof current.castSelection === 'object'
-        && next.castSelection.id === current.castSelection.id
-        && Object.hasOwn(current.castSelection, 'people')) {
-        next.castSelection.people = clone(current.castSelection.people);
+    const prev = currentSetup && typeof currentSetup === 'object' ? currentSetup : {};
+    if (prev.castFit && typeof prev.castFit === 'object' && Object.keys(prev.castFit).length) {
+        next.castFit = clone(prev.castFit);
     }
-    if (next.chatroom && typeof next.chatroom === 'object'
-        && current.chatroom && typeof current.chatroom === 'object'
-        && Object.hasOwn(current.chatroom, 'extraCards')) {
-        next.chatroom.extraCards = clone(current.chatroom.extraCards);
+    if (Array.isArray(prev.invited) && prev.invited.length) {
+        next.invited = clone(prev.invited);
+    }
+    if (prev.castSelection?.people?.length && next.castSelection && next.castSelection.id === prev.castSelection.id) {
+        next.castSelection = { ...next.castSelection, people: clone(prev.castSelection.people) };
+    }
+    if (prev.chatroom?.extraCards?.length) {
+        const room = next.chatroom && typeof next.chatroom === 'object' ? next.chatroom : { enabled: false, style: 'in-world' };
+        next.chatroom = { ...room, extraCards: clone(prev.chatroom.extraCards) };
     }
     return next;
 }
 
-function publicContextOf(build, extra = {}) {
-    const premise = build?.parts?.premise?.value ?? {};
-    const parts = [
-        build?.title,
-        build?.brief?.text,
-        premise.title,
-        premise.pitch,
-        premise.genre,
-        premise.length,
-        extra?.persona?.name,
-        build?.setup?.gm,
-    ].filter(value => typeof value === 'string' && value.trim());
-    const norm = flatWords(parts.join(' '));
-    return { norm, words: new Set(wordsOf(norm)) };
-}
-
 /**
- * Collects matchers for every secret belonging to a sealed build: hidden cast
- * names, card filenames, fit notes, relationship quotes, private card text and
- * spoiler details from hidden parts.
+ * Collects sealed-secret matchers grounded strictly in the build's hidden
+ * sources and identities:
+ * - `identities`: word-boundary patterns for hidden character/place names
+ *   (including short names >= 2 chars like `Bo` or `Kit`) and card stems.
+ * - `literals`: exact case-insensitive substrings for filenames, hashes,
+ *   fit-note/source markers, and distinctive mixed-case/hyphenated tokens.
+ * - `phrases`: short verbatim private fields (fit notes, relationship quotes,
+ *   cast secrets, short private card/source lines) with >= 1 content word.
+ * - `shingles`: normalized 4-word windows (with >= 2 content words) from
+ *   private card text, private GM `source.json`, and sealed parts.
+ *
+ * Never treats the approved public GM voiceSheet/pack (`gm.pack`) or everyday
+ * 2-3 word phrases from story prose as secrets.
  */
 export function sealedSecrets(build, extra = {}) {
-    const pub = publicContextOf(build, extra);
-    const exactWords = new Set();
-    const substrings = new Set();
-    const hasPublicWord = word => pub.words.has(word);
-    const hasPublicText = text => Boolean(text && pub.norm.includes(text));
+    const pub = publicCorpus(build);
+    const identities = new Set();
+    const literals = new Set();
+    const phrases = new Set();
+    const shingles = new Set();
 
-    const addIdentity = (raw) => {
-        if (typeof raw !== 'string') return;
-        const norm = flatWords(raw);
-        if (norm.length < 3 || hasPublicText(norm)) return;
-        exactWords.add(norm);
-        const tokens = raw.split(/[\s,;:()[\]"'/-]+/).map(part => part.trim()).filter(Boolean);
-        for (const token of tokens) {
-            const lower = token.toLowerCase();
-            if (lower.length < 4 || GENERIC_WORDS.has(lower) || STOPWORDS.has(lower) || hasPublicWord(lower)) continue;
-            if (/^[a-z0-9]+$/i.test(token)) exactWords.add(lower);
-        }
-    };
-
-    const addFileKey = (raw) => {
-        if (typeof raw !== 'string') return;
-        const norm = flatWords(raw);
-        if (norm.length < 3 || hasPublicText(norm)) return;
-        substrings.add(norm);
-        const base = norm.replace(/^.*[\\/]/, '');
-        if (base.length >= 4 && !hasPublicText(base)) substrings.add(base);
-        const stem = base.replace(/\.[a-z0-9]{1,8}$/i, '');
-        if (stem.length >= 4 && !GENERIC_WORDS.has(stem) && !STOPWORDS.has(stem) && !hasPublicText(stem)) {
-            if (/[-_0-9]/.test(stem)) substrings.add(stem);
-            else exactWords.add(stem);
-        }
-    };
-
-    const addPhrase = (raw) => {
-        if (typeof raw !== 'string') return;
-        const text = raw.trim();
+    const addLiteral = raw => {
+        const text = norm(raw);
         if (text.length < 4) return;
-        for (const match of text.matchAll(/\b[a-z0-9]+(?:[-_][a-z0-9]+)+\b/gi)) {
-            const token = match[0].toLowerCase();
-            if (token.length >= 4 && !hasPublicText(token)) substrings.add(token);
+        if (pub.full.includes(text)) return;
+        literals.add(text);
+    };
+
+    const addIdentity = raw => {
+        if (typeof raw !== 'string') return;
+        const cleaned = norm(raw.replace(/\.[^.\s/\\]{2,5}$/i, '').replace(/[_-]+/g, ' '));
+        if (cleaned.length >= 2 && !IDENTITY_STOPWORDS.has(cleaned) && !pub.full.includes(cleaned)) {
+            identities.add(cleaned);
         }
-        for (const match of text.matchAll(/\b[A-Z]{3,}[A-Z0-9_-]{1,}\b/g)) {
-            const token = match[0].toLowerCase();
-            if (token.length >= 4 && !GENERIC_WORDS.has(token) && !hasPublicText(token)) substrings.add(token);
-        }
-        for (const match of text.matchAll(/\b[\w.-]+\.(?:png|jpe?g|webp|json|txt|md)\b/gi)) {
-            addFileKey(match[0]);
-        }
-        const clauses = text.split(/[.!?;:\n]+/).map(flatWords).filter(Boolean);
-        for (const clause of clauses) {
-            if (clause.length >= 8 && !hasPublicText(clause)) substrings.add(clause);
-            const words = wordsOf(clause);
-            if (words.length >= 4) {
-                for (let i = 0; i <= words.length - 4; i++) {
-                    const slice = words.slice(i, i + 4);
-                    const content = slice.filter(w => w.length >= 4 && !STOPWORDS.has(w));
-                    if (content.length < 2) continue;
-                    const shingle = slice.join(' ');
-                    if (shingle.length >= 16 && !hasPublicText(shingle)) substrings.add(shingle);
-                }
-            }
+        for (const token of cleaned.split(/[^a-z0-9]+/)) {
+            if (token.length < 2) continue;
+            if (IDENTITY_STOPWORDS.has(token) || pub.words.has(token)) continue;
+            identities.add(token);
         }
     };
 
-    const walk = (value, keyHint = '', seen = new Set()) => {
-        if (value == null) return;
-        if (typeof value === 'string') {
-            if (SKIP_VALUE_KEYS.has(keyHint)) return;
-            if (FILE_KEYS.has(keyHint)) {
-                addFileKey(value);
-                return;
-            }
-            if (IDENTITY_KEYS.has(keyHint)) {
-                addIdentity(value);
-                return;
-            }
-            addPhrase(value);
-            return;
-        }
-        if (typeof value !== 'object' || seen.has(value)) return;
-        seen.add(value);
-        if (Array.isArray(value)) {
-            for (const item of value) walk(item, keyHint, seen);
-            return;
-        }
-        for (const [k, v] of Object.entries(value)) {
-            walk(v, k, seen);
+    const addCardKey = raw => {
+        if (typeof raw !== 'string' || !raw.trim()) return;
+        const trimmed = raw.trim();
+        addLiteral(trimmed);
+        const base = trimmed.split('/').pop() ?? trimmed;
+        addLiteral(base);
+        const stem = base.replace(/\.[^.]{2,5}$/i, '');
+        if (stem && stem.length >= 2) {
+            if (/[-_\s]/.test(stem)) addLiteral(stem);
+            else addIdentity(stem);
         }
     };
 
+    const addHash = raw => {
+        if (typeof raw !== 'string') return;
+        const trimmed = raw.trim();
+        if (trimmed.length >= 8) addLiteral(trimmed);
+        if (trimmed.length >= 16) addLiteral(trimmed.slice(0, 12));
+    };
+
+    const addDistinctiveTokens = (raw, { proper = false } = {}) => {
+        if (typeof raw !== 'string') return;
+        // Tokens with digits, hyphens, underscores, or internal capitals (e.g. SaffronWeatherVane, FIT-MARK-SECRET, CARD-PRIVATE-42).
+        const matches = raw.match(/[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+|[A-Za-z]*[a-z][A-Z][A-Za-z0-9]*|[A-Za-z]+[0-9][A-Za-z0-9]*|[0-9]+[A-Za-z][A-Za-z0-9]*/g) ?? [];
+        for (const token of matches) {
+            const lower = token.toLowerCase();
+            if (lower.length < 4 || pub.full.includes(lower)) continue;
+            // Skip plain ordinal/clock words like "1st", "2nd", "10pm" unless longer.
+            if (/^\d+(st|nd|rd|th|am|pm)$/i.test(lower)) continue;
+            literals.add(lower);
+        }
+        if (!proper) return;
+        // Non-sentence-initial capitalized proper names inside private card/GM/fit prose (e.g. "married to Rowan").
+        const midProper = raw.match(/(?<=[a-z,;:]\s+)[A-Z][a-z]{2,}\b/g) ?? [];
+        for (const word of midProper) {
+            const lower = word.toLowerCase();
+            if (CONTENT_STOPWORDS.has(lower) || pub.words.has(lower)) continue;
+            identities.add(lower);
+        }
+    };
+
+    const addShingles = raw => {
+        if (typeof raw !== 'string') return;
+        const list = wordsOf(raw);
+        for (let i = 0; i + 4 <= list.length; i += 1) {
+            const slice = list.slice(i, i + 4);
+            const nonPublicContent = slice.filter(word => !CONTENT_STOPWORDS.has(word) && !pub.words.has(word)).length;
+            if (nonPublicContent < 3) continue;
+            const window = slice.join(' ');
+            if (pub.shingles.has(window)) continue;
+            shingles.add(window);
+        }
+    };
+
+    const addShortPrivate = raw => {
+        if (typeof raw !== 'string') return;
+        addDistinctiveTokens(raw, { proper: true });
+        addShingles(raw);
+        const text = norm(raw);
+        if (text.length < 6 || pub.full.includes(text)) return;
+        const list = wordsOf(text);
+        const contentCount = list.filter(word => !CONTENT_STOPWORDS.has(word)).length;
+        if (list.length <= 6 && contentCount >= 1) phrases.add(text);
+    };
+
+    const addPrivateProse = raw => {
+        if (typeof raw !== 'string' || !raw.trim()) return;
+        addDistinctiveTokens(raw, { proper: true });
+        addShingles(raw);
+        for (const piece of raw.split(/\r?\n+/)) {
+            const text = norm(piece);
+            if (text.length < 8 || pub.full.includes(text)) continue;
+            const list = wordsOf(text);
+            const contentCount = list.filter(word => !CONTENT_STOPWORDS.has(word)).length;
+            if (list.length <= 5 && contentCount >= 2) phrases.add(text);
+        }
+    };
+
+    const addPartProse = raw => {
+        if (typeof raw !== 'string' || !raw.trim()) return;
+        addDistinctiveTokens(raw);
+        addShingles(raw);
+    };
+
+    // 1. Hidden setup fields: castSelection.people, castFit, invited, chatroom.extraCards.
     const setup = build?.setup ?? {};
     for (const person of setup.castSelection?.people ?? []) {
         addIdentity(person?.name);
-        addFileKey(person?.key);
-        addFileKey(person?.avatar);
-        addFileKey(person?.cardHash);
+        addCardKey(person?.key);
     }
-    for (const [key, note] of Object.entries(setup.castFit ?? {})) {
-        addFileKey(key);
-        addPhrase(note);
+    for (const [key, fit] of Object.entries(setup.castFit ?? {})) {
+        addCardKey(key);
+        addShortPrivate(fit);
     }
-    for (const person of setup.invited ?? []) {
-        addIdentity(person?.name);
-        addFileKey(person?.fingerprint);
-        addPhrase(person?.fit);
+    for (const item of setup.invited ?? []) {
+        addIdentity(item?.name);
+        addHash(item?.fingerprint);
+        addShortPrivate(item?.fit);
     }
     for (const card of setup.chatroom?.extraCards ?? []) {
-        addFileKey(card?.key);
+        addCardKey(card?.key);
         addIdentity(card?.name);
-        addFileKey(card?.cardHash);
+        addHash(card?.cardHash);
     }
+
+    // 2. Hidden character checks (relationship quotes, proposals, card keys/hashes).
     for (const check of build?.interview?.characterChecks ?? []) {
-        addFileKey(check?.subject?.key);
-        addFileKey(check?.subject?.cardHash);
-        addPhrase(check?.asWritten);
-        addPhrase(check?.proposed);
+        addCardKey(check?.subject?.key);
+        addHash(check?.subject?.cardHash);
+        addShortPrivate(check?.asWritten);
+        addShortPrivate(check?.proposed);
     }
-    for (const [partId, part] of Object.entries(build?.parts ?? {})) {
-        const value = part?.value;
-        if (!value || typeof value !== 'object') continue;
-        if (partId === 'premise') {
-            for (const [k, v] of Object.entries(value)) {
-                if (!PUBLIC_PREMISE_KEYS.has(k)) walk(v, k);
-            }
-        } else {
-            walk(value, partId);
-        }
+
+    // 3. Hidden bonded list from brief.kamige.bonded.
+    for (const id of build?.brief?.kamige?.bonded ?? []) {
+        if (typeof id === 'string' && id !== 'gm') addLiteral(id);
     }
+
+    // 4. Extra loaded private sources: cast selection items, disk character cards, private custom GM source.json ONLY.
     for (const item of extra.selection?.items ?? []) {
+        addCardKey(item?.key);
         addIdentity(item?.name);
-        addFileKey(item?.key);
-        addFileKey(item?.avatar);
-        addFileKey(item?.cardHash);
+        addHash(item?.cardHash);
+    }
+    for (const person of extra.selection?.people ?? []) {
+        addIdentity(person?.name);
+        addCardKey(person?.key);
     }
     for (const card of extra.cards ?? []) {
+        addCardKey(card?.key);
         addIdentity(card?.name);
-        addFileKey(card?.key);
-        addFileKey(card?.avatar);
-        addFileKey(card?.cardHash);
-        addPhrase(card?.fit);
-        addPhrase(card?.text);
-        addPhrase(card?.description);
-        addPhrase(card?.personality);
-        addPhrase(card?.voiceSample);
-        if (card?.card) walk(card.card, 'card');
+        addHash(card?.cardHash);
+        addShortPrivate(card?.fit);
+        addPrivateProse(card?.text);
+        addPrivateProse(card?.description);
+        addPrivateProse(card?.personality);
+        addPrivateProse(card?.scenario);
+        addPrivateProse(card?.firstMes);
     }
-    if (extra.gm && typeof extra.gm === 'object') {
-        addFileKey(extra.gm.key);
-        addFileKey(extra.gm.file);
-        addPhrase(extra.gm.text);
-        if (extra.gm.card) walk(extra.gm.card, 'card');
-        if (extra.gm.source) walk(extra.gm.source, 'card');
-        if (extra.gm.pack) walk(extra.gm.pack, 'gm');
+    // IMPORTANT: Only private custom GM source.json (`extra.gm.source`) is secret.
+    // Approved public GM `voiceSheet`, `displayName`, and house directives (`gm.pack`) are NEVER secrets.
+    const gmSource = extra.gm?.source ?? null;
+    if (gmSource && typeof gmSource === 'object') {
+        const walkGmSource = value => {
+            if (!value) return;
+            if (typeof value === 'string') {
+                addPrivateProse(value);
+                return;
+            }
+            if (Array.isArray(value)) {
+                for (const item of value) walkGmSource(item);
+                return;
+            }
+            if (typeof value === 'object') {
+                for (const [k, v] of Object.entries(value)) {
+                    if (k === 'cardHash' || k === 'hash') addHash(v);
+                    else if (k === 'key' || k === 'filename' || k === 'file' || k === 'avatar') addCardKey(v);
+                    else walkGmSource(v);
+                }
+            }
+        };
+        walkGmSource(gmSource);
+        if (typeof extra.gm?.text === 'string') addPrivateProse(extra.gm.text);
+        addHash(extra.gm?.cardHash);
     }
 
-    const wordRegexes = [...exactWords].map(word => new RegExp(`(?<![a-z0-9])${escapeRegExp(word)}(?![a-z0-9])`, 'i'));
-    return { substrings: [...substrings], wordRegexes };
+    // 5. Sealed parts (premise non-public fields + all other parts).
+    const PERSON_PARTS = new Set(['cast', 'ally', 'people']);
+    const PERSON_ONLY_KEYS = new Set(['alias', 'aliases']);
+    const walkParts = (value, partName = '', key = '') => {
+        if (!value) return;
+        if (typeof value === 'string') {
+            if (SKIP_PART_KEYS.has(key)) return;
+            if (PERSON_ONLY_KEYS.has(key) || (PERSON_PARTS.has(partName) && IDENTITY_KEYS.has(key))) addIdentity(value);
+            else if (SHORT_SECRET_KEYS.has(key)) addShortPrivate(value);
+            else addPartProse(value);
+            return;
+        }
+        if (Array.isArray(value)) {
+            for (const item of value) walkParts(item, partName, key);
+            return;
+        }
+        if (typeof value === 'object') {
+            for (const [k, v] of Object.entries(value)) {
+                if (SKIP_PART_KEYS.has(k)) continue;
+                walkParts(v, partName, k);
+            }
+        }
+    };
+    for (const [partName, record] of Object.entries(build?.parts ?? {})) {
+        const val = record?.value;
+        if (!val || typeof val !== 'object') continue;
+        if (partName === 'premise') {
+            for (const [k, v] of Object.entries(val)) {
+                if (!PUBLIC_PREMISE_KEYS.has(k)) walkParts(v, partName, k);
+            }
+            continue;
+        }
+        walkParts(val, partName, partName);
+    }
+
+    const identityPatterns = [...identities].map(token => new RegExp(`(?<![a-z0-9])${escapeRe(token)}(?![a-z0-9])`, 'i'));
+    return {
+        identityPatterns,
+        literals: [...literals],
+        phrases: [...phrases],
+        shingles,
+    };
 }
 
-/** True when `text` exposes any secret marker collected for a sealed build. */
+/** Whether `text` leaks any sealed secret (identity, literal marker, short private field, or 4-word shingle). */
 export function hasSealedSecret(text, secrets) {
     if (typeof text !== 'string' || !text.trim() || !secrets) return false;
-    const norm = flatWords(text);
-    if (!norm) return false;
-    for (const needle of secrets.substrings) {
-        if (norm.includes(needle)) return true;
+    const lowered = norm(text);
+    for (const pattern of secrets.identityPatterns ?? []) {
+        if (pattern.test(lowered)) return true;
     }
-    for (const regex of secrets.wordRegexes) {
-        if (regex.test(norm)) return true;
+    for (const needle of secrets.literals ?? []) {
+        if (lowered.includes(needle)) return true;
+    }
+    for (const phrase of secrets.phrases ?? []) {
+        if (lowered.includes(phrase)) return true;
+    }
+    if (secrets.shingles?.size) {
+        const list = wordsOf(lowered);
+        for (let i = 0; i + 4 <= list.length; i += 1) {
+            if (secrets.shingles.has(list.slice(i, i + 4).join(' '))) return true;
+        }
     }
     return false;
 }
 
-/** Filters generated questions/suggestions before landing them onto a sealed build. */
-export function filterSealedQuestions(questions, secrets) {
-    if (!Array.isArray(questions) || !questions.length) return [];
-    const kept = [];
-    for (const question of questions) {
-        if (!question || hasSealedSecret(question.plain, secrets)) continue;
-        const suggestions = Array.isArray(question.suggestions)
-            ? question.suggestions.filter(item => !hasSealedSecret(item, secrets))
-            : [];
-        kept.push({ ...question, suggestions });
-    }
-    return kept;
+/** Sanitises a sealed round's `voiceFailed` value to an allowlisted safe code (never arbitrary text). */
+export function publicVoiceFailed(voiceFailed) {
+    if (typeof voiceFailed !== 'string' || !voiceFailed.trim()) return null;
+    return SAFE_VOICE_REASONS.has(voiceFailed) ? voiceFailed : 'checks_failed';
 }
 
-/** Public interview view for a sealed build: hides characterChecks and filters any round text leaking secrets. */
+/** Filters model-generated questions for a sealed build before landing them. */
+export function filterSealedQuestions(questions, secrets) {
+    return (questions ?? [])
+        .filter(q => q && !hasSealedSecret(q.plain, secrets))
+        .map(q => ({
+            ...q,
+            suggestions: (q.suggestions ?? []).filter(item => !hasSealedSecret(item, secrets)),
+        }));
+}
+
+/**
+ * Projects `build.interview` into its safe public view for a sealed build:
+ * - Always hides `characterChecks`.
+ * - Hides any question+answer pair whose `plain` question leaks a sealed secret.
+ * - Treats unreliable/legacy/imported answers (not marked `answerBy: 'player'`)
+ *   that contain a sealed secret as unsafe pairs and hides the pair together
+ *   without deleting it on disk.
+ * - Preserves authentic visible player answers (`answerBy: 'player'`) and clean
+ *   public answers, strips internal `answerBy` from the external response shape,
+ *   sanitises `greeting`, `voiced`, `suggestions`, and allowlists `voiceFailed`.
+ */
 export function publicInterview(interview, secrets) {
-    const rawRounds = Array.isArray(interview?.rounds) ? interview.rounds : [];
-    if (!rawRounds.length) return { rounds: [], characterChecks: [] };
     const rounds = [];
-    for (const round of rawRounds) {
-        const hadQuestions = Array.isArray(round.questions) && round.questions.length > 0;
-        const greeting = hasSealedSecret(round.greeting, secrets) ? '' : (round.greeting ?? '');
+    for (const round of interview?.rounds ?? []) {
+        if (round?.imported === true) continue;
         const questions = [];
-        for (const q of round.questions ?? []) {
-            if (hasSealedSecret(q?.plain, secrets)) continue;
-            const suggestions = Array.isArray(q.suggestions)
-                ? q.suggestions.filter(item => !hasSealedSecret(item, secrets))
-                : [];
-            const voiced = q.voiced && hasSealedSecret(q.voiced, secrets) ? null : (q.voiced ?? null);
-            questions.push({ ...clone(q), suggestions, voiced });
+        for (const question of round.questions ?? []) {
+            if (hasSealedSecret(question.plain, secrets)) continue;
+            const hasAnswer = typeof question.answer === 'string' && question.answer.trim().length > 0;
+            if (hasAnswer && question.answerBy !== 'player' && hasSealedSecret(question.answer, secrets)) continue;
+            const voiced = question.voiced && !hasSealedSecret(question.voiced, secrets) ? question.voiced : null;
+            const suggestions = (question.suggestions ?? []).filter(item => !hasSealedSecret(item, secrets));
+            questions.push({
+                id: question.id,
+                plain: question.plain,
+                voiced,
+                suggestions,
+                answer: typeof question.answer === 'string' ? question.answer : '',
+                skipped: question.skipped === true,
+            });
         }
-        if (hadQuestions && !questions.length && !greeting) continue;
-        rounds.push({ ...clone(round), greeting, questions });
+        if (!questions.length) continue;
+        const greeting = round.greeting && !hasSealedSecret(round.greeting, secrets) ? round.greeting : '';
+        rounds.push({
+            id: round.id,
+            step: round.step,
+            askedBy: round.askedBy ? clone(round.askedBy) : null,
+            greeting,
+            voiceFailed: publicVoiceFailed(round.voiceFailed),
+            questions,
+        });
     }
     return { rounds, characterChecks: [] };
 }
 
-/** Public-only material for sealed `build-questions`: brief, clean public answers, and persona only. */
-export function sealedMaterial(material, build, secrets) {
-    const cleanRounds = publicInterview(build?.interview, secrets).rounds;
-    const answers = cleanRounds.flatMap(round => round.questions.map(q => ({
-        plain: q.plain,
-        answer: q.answer,
-        skipped: q.skipped,
-    })));
-    const brief = clone(material.brief);
-    if (brief?.kamige) delete brief.kamige.bonded;
+/**
+ * Applies a player's sealed interview save onto the stored interview:
+ * - Matches strictly by `(round.id, question.id)` against questions currently
+ *   visible in the sealed public view (`publicInterview`).
+ * - Edits ONLY `answer` and `skipped` on those visible questions, stamping
+ *   `answerBy: 'player'` for non-empty answers written or confirmed by the player.
+ * - Preserves every hidden round, hidden question, server-authored `plain`,
+ *   `voiced`, `suggestions`, `greeting`, `askedBy`, `voiceFailed`, and
+ *   `characterChecks` privately on disk untouched.
+ */
+export function patchSealedInterview(currentInterview, incomingInterview, secrets) {
+    const stored = currentInterview ?? { rounds: [], characterChecks: [] };
+    if (!incomingInterview || typeof incomingInterview !== 'object' || Array.isArray(incomingInterview)) {
+        return clone(stored);
+    }
+    const visible = publicInterview(stored, secrets);
+    const visibleKeys = new Set();
+    for (const round of visible.rounds) {
+        for (const q of round.questions) visibleKeys.add(`${round.id}\0${q.id}`);
+    }
+    const incomingByKey = new Map();
+    for (const round of Array.isArray(incomingInterview.rounds) ? incomingInterview.rounds : []) {
+        if (!round || typeof round.id !== 'string') continue;
+        for (const q of Array.isArray(round.questions) ? round.questions : []) {
+            if (!q || typeof q.id !== 'string') continue;
+            incomingByKey.set(`${round.id}\0${q.id}`, q);
+        }
+    }
+    const rounds = (stored.rounds ?? []).map(round => ({
+        ...clone(round),
+        questions: (round.questions ?? []).map(question => {
+            const key = `${round.id}\0${question.id}`;
+            if (!visibleKeys.has(key)) return clone(question);
+            const sent = incomingByKey.get(key);
+            if (!sent) return clone(question);
+            const nextAnswer = typeof sent.answer === 'string' ? sent.answer : question.answer;
+            const nextSkipped = typeof sent.skipped === 'boolean' ? sent.skipped : question.skipped === true;
+            const changed = nextAnswer !== question.answer;
+            const keepOrigin = nextAnswer.trim().length > 0 && (changed || question.answerBy === 'player');
+            const out = {
+                ...clone(question),
+                answer: nextAnswer,
+                skipped: nextSkipped,
+            };
+            if (keepOrigin) out.answerBy = 'player';
+            else delete out.answerBy;
+            return out;
+        }),
+    }));
     return {
+        rounds,
+        characterChecks: clone(stored.characterChecks ?? []),
+    };
+}
+
+/**
+ * The single shared safe previous-interview answer list passed to BOTH the
+ * question planner (`build-questions`) and the GM wording prompt (`build-ask`).
+ */
+export function sealedAnswers(build, secrets) {
+    const safe = publicInterview(build?.interview, secrets);
+    const out = [];
+    for (const round of safe.rounds) {
+        for (const question of round.questions) {
+            if (!question.skipped && question.answer && question.answer.trim()) {
+                out.push({ question: question.plain, answer: question.answer.trim() });
+            }
+        }
+    }
+    return out;
+}
+
+/**
+ * Safe material for a sealed build's `build-questions` step: only public
+ * brief fields, public persona, safe previous answers (shared with `build-ask`),
+ * and public kamige structure — never invited cards, fit notes, character
+ * checks, custom GM private source, or lorebooks.
+ */
+export function sealedMaterial(material, build, secrets) {
+    const brief = material.brief ? clone(material.brief) : {};
+    if (brief.kamige && typeof brief.kamige === 'object') {
+        delete brief.kamige.bonded;
+    }
+    return {
+        ...material,
         brief,
-        answers,
-        persona: material.persona ?? null,
-        gm: null,
         cards: [],
-        castFit: {},
-        invited: [],
-        lore: [],
+        gm: null,
         checks: [],
+        lore: [],
+        answers: sealedAnswers(build, secrets),
         kamige: material.kamige
             ? {
                 focus: material.kamige.focus,
                 bonds: material.kamige.bonds,
-                meters: Array.isArray(material.kamige.meters) ? material.kamige.meters : [],
+                meters: Array.isArray(material.kamige.meters) ? clone(material.kamige.meters) : [],
                 loops: material.kamige.loops,
             }
             : null,
     };
+}
+
+/** Sanitises job reports/errors/notices for sealed builds so no extra field leaks secrets. */
+export function publicSealedReport(report, secrets) {
+    if (!report || typeof report !== 'object') return report;
+    const next = clone(report);
+    if (Array.isArray(next.failed)) {
+        next.failed = next.failed.map(entry => {
+            if (!entry || typeof entry !== 'object') return entry;
+            const out = { ...entry };
+            delete out.scenes;
+            if (typeof out.detail === 'string' && hasSealedSecret(out.detail, secrets)) delete out.detail;
+            if (typeof out.message === 'string' && hasSealedSecret(out.message, secrets)) out.message = 'This step could not finish.';
+            return out;
+        });
+    }
+    if (Array.isArray(next.notes)) {
+        next.notes = next.notes.filter(item => typeof item !== 'string' || !hasSealedSecret(item, secrets));
+    }
+    if (Array.isArray(next.warnings)) {
+        next.warnings = next.warnings.filter(item => typeof item !== 'string' || !hasSealedSecret(item, secrets));
+    }
+    if (typeof next.error === 'string' && hasSealedSecret(next.error, secrets)) {
+        next.error = 'This run could not finish.';
+    }
+    return next;
 }

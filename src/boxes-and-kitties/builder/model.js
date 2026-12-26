@@ -547,22 +547,24 @@ function sanitiseInterview(ctx, raw) {
     const r = isObject(raw) ? raw : {};
     const rounds = list(ctx, r.rounds, BUILD_COUNTS.rounds, 'interview.rounds').map((round, i) => {
         const where = `interview.rounds.${i}`;
-        known(ctx, round, ['id', 'step', 'askedBy', 'greeting', 'voiceFailed', 'questions'], where);
+        known(ctx, round, ['id', 'step', 'askedBy', 'greeting', 'voiceFailed', 'imported', 'questions'], where);
         return {
             id: smallId(round?.id) ?? `round-${i + 1}`,
             step: smallId(round?.step) ?? 'questions',
             askedBy: sanitiseAskedBy(ctx, round?.askedBy, `${where}.askedBy`),
             greeting: text(ctx, round?.greeting, CAPS.greeting, `${where}.greeting`),
             voiceFailed: typeof round?.voiceFailed === 'string' && round.voiceFailed ? line(ctx, round.voiceFailed, CAPS.reason, `${where}.voiceFailed`) : null,
+            ...(round?.imported === true ? { imported: true } : {}),
             questions: list(ctx, round?.questions, BUILD_COUNTS.questionsPerRound, `${where}.questions`).map((question, at) => {
                 const q = `${where}.questions.${at}`;
-                known(ctx, question, ['id', 'plain', 'voiced', 'suggestions', 'answer', 'skipped'], q);
+                known(ctx, question, ['id', 'plain', 'voiced', 'suggestions', 'answer', 'answerBy', 'skipped'], q);
                 return {
                     id: smallId(question?.id) ?? `q-${at + 1}`,
                     plain: text(ctx, question?.plain, CAPS.question, `${q}.plain`),
                     voiced: typeof question?.voiced === 'string' && question.voiced ? text(ctx, question.voiced, CAPS.question, `${q}.voiced`) : null,
                     suggestions: list(ctx, question?.suggestions, BUILD_COUNTS.suggestions, `${q}.suggestions`).map((chip, n) => line(ctx, chip, CAPS.suggestion, `${q}.suggestions.${n}`)).filter(Boolean),
                     answer: text(ctx, question?.answer, CAPS.answer, `${q}.answer`),
+                    ...(question?.answerBy === 'player' ? { answerBy: 'player' } : {}),
                     skipped: question?.skipped === true,
                 };
             }),

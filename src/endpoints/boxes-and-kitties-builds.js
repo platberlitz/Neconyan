@@ -208,7 +208,7 @@ router.post('/', route(async (request, response) => {
     if (body.sealed !== undefined && body.origin !== 'surprise' && body.scenarioId === undefined) {
         throw new RequestError(400, 'bad_sealed', 'Only a build from Surprise Me or from a scenario can start sealed.');
     }
-    sendResult(response, await builds.createBuild(await featureRoot(request), body));
+    sendResult(response, await builds.createBuild(await featureRoot(request), body, { directories: request.user.directories }));
 }));
 
 // 'Keep this surprise' (plan 2.2): the drawn surprise, kept as a sealed build.
@@ -254,7 +254,7 @@ router.post('/:id/frame', route(async (request, response) => {
 
 router.post('/:id/copy', route(async (request, response) => {
     SCHEMAS.empty(request.body ?? {});
-    sendResult(response, await builds.duplicateBuild(await featureRoot(request), request.params.id));
+    sendResult(response, await builds.duplicateBuild(await featureRoot(request), request.params.id, { directories: request.user.directories }));
 }));
 
 router.get('/:id/export', route(async (request, response) => {
@@ -275,7 +275,7 @@ router.post('/:id/versions', route(async (request, response) => {
 
 router.post('/:id/versions/:n/restore', route(async (request, response) => {
     const body = SCHEMAS.restore(request.body);
-    response.json(await builds.restoreVersion(await featureRoot(request), request.params.id, Number(request.params.n), body));
+    response.json(await builds.restoreVersion(await featureRoot(request), request.params.id, Number(request.params.n), body, { directories: request.user.directories }));
 }));
 
 router.delete('/:id/versions/:n', route(async (request, response) => {
@@ -321,7 +321,8 @@ router.post('/:id/run', route(async (request, response) => {
         return;
     }
     const { status, body: result } = outcome.result;
-    response.status(status).json({ ...result, generation: outcome.ticket });
+    const safeJob = result?.job ? await builds.publicJobView(await featureRoot(request), id, result.job, { directories: request.user.directories }) : result?.job;
+    response.status(status).json({ ...result, ...(result?.job ? { job: safeJob } : {}), generation: outcome.ticket });
 }));
 
 router.post('/:id/estimate', route(async (request, response) => {
@@ -333,8 +334,9 @@ router.post('/:id/estimate', route(async (request, response) => {
 router.get('/:id/job', route(async (request, response) => {
     const id = request.params.id;
     const { job } = await bk.builds.view(accountRoot(request), id);
+    const safeJob = await builds.publicJobView(await featureRoot(request), id, job, { directories: request.user.directories });
     const tickets = generations.listGenerations({ ...generationContext(request), buildId: id }).slice(0, 10);
-    response.json({ job, generations: tickets });
+    response.json({ job: safeJob, generations: tickets });
 }));
 
 // Every route a body can reach. The builds API test compares this with the router itself.

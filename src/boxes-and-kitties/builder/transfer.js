@@ -269,6 +269,16 @@ export function readBuildFile(raw) {
         advisories.push('interview.characterChecks:dropped');
         delete interview.characterChecks;
     }
+    if (Array.isArray(interview.rounds)) {
+        for (const round of interview.rounds) {
+            if (!round || typeof round !== 'object') continue;
+            round.imported = true;
+            if (!Array.isArray(round.questions)) continue;
+            for (const question of round.questions) {
+                if (question && typeof question === 'object') delete question.answerBy;
+            }
+        }
+    }
 
     // The same cleaning a scenario import gets, on every word in the file.
     const promptLike = [];
