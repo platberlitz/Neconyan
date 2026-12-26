@@ -115,6 +115,16 @@ describe('sheet level row', () => {
         expect(capped.querySelector('[data-bk-widget=\'level\']').textContent).toBe('The highest level for this campaign');
         expect(rows.sheetRows(SHEET).querySelector('[data-bk-widget=\'level\']')).toBe(null);
     });
+
+    test('leaves the fight skills out of a kamige without fights, and nowhere else', () => {
+        const shown = options => rows.sheetRows(SHEET, null, options).querySelectorAll('[data-bk-skill]').map(row => row.dataset.bkSkill);
+        const peaceful = shown({ fights: false });
+        expect(peaceful).not.toContain('melee');
+        expect(peaceful).not.toContain('ranged');
+        expect(peaceful).toContain('defence');
+        expect(shown()).toEqual(expect.arrayContaining(['melee', 'ranged', ...peaceful]));
+        expect(shown({ fights: true })).toEqual(shown());
+    });
 });
 
 describe('power upgrade pick', () => {

@@ -1,3 +1,5 @@
+import { publicKamigeEffects } from '../rules/kamige.js';
+import { publicKamige } from './public-kamige.js';
 import { RECENT_TURNS_KEPT, TRACKER_VIEWS } from '../rules/constants.js';
 import { clone } from '../rules/canonical.js';
 import { normaliseProseSettings } from '../prompts/banned-names.js';
@@ -12,7 +14,7 @@ import { canChangeCampaignLength, effectiveLengthId, effectiveLimits, isPastTurn
 import { dispositionWord } from './state.js';
 import { publicBattle, publicBattleSummary, publicCard, publicParty, publicPowers } from './public-battle.js';
 import { publicStageProp } from '../stage-prop-html.js';
-import { isCustomWorld, GENRES, styleFor } from '../genres.js';
+import { isCustomWorld, knownGenre, styleFor } from '../genres.js';
 import { signatureFor } from '../rules/signature.js';
 import { publicCheck } from '../rules/check-record.js';
 import { offeredTalks } from '../rules/dialogue.js';
@@ -97,6 +99,8 @@ function publicChoice(choice) {
         view.encounterId = choice.encounterId;
         view.frame = choice.frame ?? null;
     }
+    if (choice.press) view.press = text(choice.press);
+    if (choice.hearing) view.hearing = { route: choice.hearing.route ?? null, ...(choice.hearing.price ? { price: choice.hearing.price } : {}) };
     if (choice.lead) {
         // Which lead and which way past its lock; never what the lock needs.
         view.lead = {
@@ -227,7 +231,8 @@ function publicCallout(callout) {
     };
 }
 
-function publicTurn(turn) {
+/** One turn as the browser may see it; `state` says whether it is a kamige, whose hidden figures stay hidden. */
+function publicTurn(turn, state) {
     const view = {
         n: turn.n,
         act: turn.act,
@@ -239,7 +244,7 @@ function publicTurn(turn) {
         roll: turn.roll ?? null,
         target: turn.target ?? null,
         outcome: turn.outcome ?? null,
-        effects: clone(turn.effects ?? []),
+        effects: state?.kamige ? publicKamigeEffects(turn.effects) : clone(turn.effects ?? []),
         narration: text(turn.narration),
         narrationSource: turn.narrationSource ?? null,
         writeForPlayer: turn.writeForPlayer === true,
@@ -346,7 +351,7 @@ function publicCast(state, world, invitedCastPortraits = null) {
     const cast = castById(world);
     const assigned = state.assets && typeof state.assets === 'object' ? state.assets : {};
     const present = new Set(state.scene?.npcsPresent ?? []);
-    return (state.met ?? []).filter(id => cast.has(id)).map(id => {
+    return (state.met ?? []).filter(id => cast.has(id) && id !== state.avatar?.id).map(id => {
         const member = cast.get(id);
         const npc = state.npcs?.[id] ?? {};
         const override = assigned[`cast:${id}`];
@@ -551,12 +556,13 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
     const encounter = choosing && state.choices?.encounter ? publicChoice(state.choices.encounter) : null;
     const leads = choosing ? (state.choices?.leads ?? []).map(publicChoice) : [];
     const people = { cast, gm: campaign.frozen?.gm };
-    const talks = choosing ? offeredTalks(state, people).map(publicChoice) : [];
+    const talks = choosing ? offeredTalks(state, { world, ...people }).map(publicChoice) : [];
     const invitedCastPortraits = invitedCastPortraitMap(campaign?.id, cast);
     const battleContext = { partyMembers: state.party?.members ?? {}, invitedCastPortraits };
     const pendingCheck = publicPendingCheck(state);
     const adventure = publicAdventure(state, world, people);
     const trade = publicTrade(state, world);
+    const kamige = publicKamige(state, world, { exact: state.table?.exactMeters === true, tierId: campaign.frozen?.tier });
     const lengthId = effectiveLengthId(state, campaign);
     const limits = effectiveLimits(state, campaign);
     const lengthOverridden = Boolean(campaign?.frozen?.length && lengthId !== campaign.frozen.length);
@@ -622,7 +628,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             advance: state.advance ? {
                 act: state.advance.act,
                 offers: clone(state.advance.offers ?? []),
-                restExtraSupplies: signatureFor(campaign.frozen?.signature ?? world?.sealed?.signatureId ?? GENRES[campaign.frozen?.genre]?.mechanics?.signatureRule ?? 'none').restExtraSupplies,
+                restExtraSupplies: signatureFor(campaign.frozen?.signature ?? world?.sealed?.signatureId ?? knownGenre(campaign.frozen?.genre)?.mechanics?.signatureRule ?? 'none').restExtraSupplies,
                 ...(actBreakLevel(state, world) ? { level: actBreakLevel(state, world) } : {}),
             } : null,
             journal: (state.journal ?? []).map(String),
@@ -638,7 +644,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 ...(publicTropeGuard(state.opening.tropeGuard) ? { tropeGuard: publicTropeGuard(state.opening.tropeGuard) } : {}),
                 ...(state.opening.shortfall && typeof state.opening.shortfall === 'object' ? { shortfall: clone(state.opening.shortfall) } : {}),
             } : null,
-            turns: (state.turns ?? []).slice(-RECENT_TURNS_KEPT).map(publicTurn),
+            turns: (state.turns ?? []).slice(-RECENT_TURNS_KEPT).map(turn => publicTurn(turn, state)),
             pending: state.pending ? { jobId: state.pending.jobId ?? null, kind: state.pending.kind ?? null } : null,
             ending: state.ending ? {
                 class: state.ending.class,
@@ -662,6 +668,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                     : null,
                 autoArt: normaliseAutoArtSettings(state.table?.autoArt),
                 moments: state.table?.moments === true,
+                ...(state.kamige ? { exactMeters: state.table?.exactMeters === true } : {}),
                 customPrompt: typeof state.table?.customPrompt === 'string' ? state.table.customPrompt : '',
                 writeForPlayer: state.table?.writeForPlayer === true,
                 personaMode: personaModeOf(state.table),
@@ -687,6 +694,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             ...(pendingCheck ? { pendingCheck } : {}),
             ...(adventure ? { adventure } : {}),
             ...(trade ? { trade } : {}),
+            ...(kamige ? { kamige } : {}),
             battles: (state.battles ?? []).map(publicBattleSummary),
             party: publicParty(state.party, { act: state.act, avatar: state.avatar, invitedCastPortraits, traits: Boolean(state.sheetPack) }),
             powers: publicPowers(state.powers),

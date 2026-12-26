@@ -1790,6 +1790,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             : globalPrompt;
         const panel = createPromptPanel({
             hardRules: rulesMeta?.hardRules,
+            kamige: Boolean(activeCampaign?.state?.kamige),
             initialValue,
             maxChars: rulesMeta?.customPromptMaxChars,
             inputId: 'bk-custom-prompt-input',

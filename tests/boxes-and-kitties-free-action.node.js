@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { setConfigFilePath } from '../src/util.js';
 import { HOUSE_GMS } from '../src/boxes-and-kitties/content/gm-packs.js';
+import { genreFor } from '../src/boxes-and-kitties/genres.js';
 import { createDecision } from '../src/boxes-and-kitties/decision.js';
 import { DecisionCache } from '../src/decision-cache.js';
 import {
@@ -479,26 +480,39 @@ describe('Boxes & Kitties call-out escalation, decay and tier lethality rules', 
         assert.ok(resolved.battle.actors.pc.downed);
     });
 
-    it('keeps cosy-mystery strictly non-lethal across all 4 tiers including L3 Ironcat', () => {
-        for (const tierId of ['housecat', 'alley-cat', 'feral', 'ironcat']) {
-            // Exploration L3
-            const { state } = makeReadyState({ tierId });
-            state.sheet.health.now = 1;
-            const effects = buildExplorationCalloutEffects({
-                level: 3,
-                tierId,
-                signatureId: 'cosy-mystery',
-                state,
-            });
-            assert.ok(!effects.some(e => e.type === 'health'), `cosy-mystery exploration on ${tierId} must never deal health harm`);
-            assert.ok(effects.some(e => e.type === 'resolve'), `cosy-mystery exploration on ${tierId} should target resolve`);
+    it('never lets a typed action kill in Cosy Mystery or Romance, on any tier', () => {
+        for (const genreId of ['cosy-mystery', 'romance']) {
+            const signatureId = genreFor(genreId).mechanics.signatureRule;
+            for (const tierId of ['housecat', 'alley-cat', 'feral', 'ironcat']) {
+                const { state } = makeReadyState({ tierId });
+                state.sheet.health.now = 1;
+                const effects = buildExplorationCalloutEffects({ level: 3, tierId, signatureId, state });
+                assert.ok(!effects.some(e => e.type === 'health'), `${genreId} on ${tierId} must never deal health harm`);
+                assert.ok(effects.some(e => e.type === 'resolve'), `${genreId} on ${tierId} should target resolve`);
 
-            // Battle L3 even if frame is fight
-            const plan = buildBattleCalloutPlan({ level: 3, tierId, frame: 'fight', signatureId: 'cosy-mystery' });
-            assert.equal(plan.lethalAllowed, false);
-            assert.equal(plan.safetyFloor, 1);
-            assert.equal(plan.nonLethalPool, 'resolve');
+                const plan = buildBattleCalloutPlan({ level: 3, tierId, frame: 'fight', signatureId });
+                assert.equal(plan.lethalAllowed, false);
+                assert.equal(plan.safetyFloor, 1);
+                assert.equal(plan.nonLethalPool, 'resolve');
+            }
         }
+        const harsh = buildBattleCalloutPlan({ level: 3, tierId: 'ironcat', frame: 'fight', signatureId: genreFor('noir-detective').mechanics.signatureRule });
+        assert.equal(harsh.lethalAllowed, true, 'other genres keep their danger');
+    });
+
+    it('keeps a called-out action off Health when a gentle story is really played', () => {
+        const healthLost = genreId => {
+            const { state } = makeReadyState({ tierId: 'ironcat' });
+            state.clocks.extra = { ...state.clocks.extra, calloutHeat: 3 };
+            const game = makeGame({ tierId: 'ironcat', signatureId: genreFor(genreId).mechanics.signatureRule });
+            const freeAction = 'I conjure a rocket launcher from thin air and fire it';
+            const { events } = choose(state, { ...game, freeActionAdjudication: { classification: 'callout', category: 'conjure_unowned', severity: 'blatant', reason: 'Not owned.' } }, { seq: state.seq, freeAction });
+            assert.ok(events.some(entry => entry.data?.callout || JSON.stringify(entry.data).includes('callout')), 'the action was called out');
+            return events.flatMap(entry => entry.data?.effects ?? []).some(effect => effect.type === 'health' && effect.value < 0);
+        };
+        assert.equal(healthLost('cosy-mystery'), false);
+        assert.equal(healthLost('romance'), false);
+        assert.equal(healthLost('noir-detective'), true, 'a harsher genre still hurts');
     });
 
     it('keeps exploration L1-2 health harm above 1 HP floor on non-cosy tiers', () => {

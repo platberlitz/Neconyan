@@ -1,0 +1,484 @@
+{
+  "schema": "bk.genre/1",
+  "id": "romance",
+  "label": "Romance",
+  "pitch": "Ordinary days, good company and somebody you keep finding reasons to stand near. Say what you mean before the moment passes.",
+  "toneWords": [
+    "tender",
+    "playful",
+    "warm",
+    "hopeful",
+    "honest",
+    "wistful"
+  ],
+  "narrationGuide": "Keep the tone warm, funny and close to the people in the room. Show feeling through small things: a cup kept hot, a seat saved, a pause that runs a little long. Everyone has a life of their own and may say no. Trouble comes from pride, timing and things left unsaid, never from violence, and every setback leaves a way back.",
+  "skills": [
+    {
+      "id": "small-talk",
+      "label": "Small Talk",
+      "attribute": "presence"
+    },
+    {
+      "id": "reading-the-room",
+      "label": "Reading the Room",
+      "attribute": "perception"
+    },
+    {
+      "id": "remembering-details",
+      "label": "Remembering Details",
+      "attribute": "intelligence"
+    }
+  ],
+  "vitalLabels": {
+    "health": "Health",
+    "resolve": "Composure",
+    "supplies": "Supplies"
+  },
+  "clockLabels": {
+    "doom": "The Moment Passes",
+    "objective": "The Story"
+  },
+  "statusPool": [
+    "frightened",
+    "exhausted",
+    "marked",
+    "advantage",
+    "inspired",
+    "hidden"
+  ],
+  "mechanics": {
+    "signatureRule": "gentle-stakes",
+    "doomRate": 0.8,
+    "harmMix": {
+      "health": 0.2,
+      "resolve": 0.8
+    },
+    "startingSupplies": 2
+  },
+  "complicationDeck": [
+    {
+      "id": "burnt-fingers",
+      "stake": "harm",
+      "minor": true,
+      "title": "Burnt Fingers",
+      "effects": [
+        {
+          "type": "health",
+          "value": -1
+        }
+      ],
+      "mustDepict": "You reach for the hot dish while looking at somebody else, and your fingertips pay for it."
+    },
+    {
+      "id": "slip-on-the-wet-step",
+      "stake": "harm",
+      "minor": false,
+      "title": "A Slip on the Wet Step",
+      "effects": [
+        {
+          "type": "health",
+          "value": -2
+        },
+        {
+          "type": "status.add",
+          "id": "exhausted"
+        }
+      ],
+      "mustDepict": "Your foot goes from under you on the wet step and you sit down hard, bags and all."
+    },
+    {
+      "id": "wrong-name",
+      "stake": "nerve",
+      "minor": true,
+      "title": "The Wrong Name",
+      "effects": [
+        {
+          "type": "resolve",
+          "value": -1
+        }
+      ],
+      "mustDepict": "The wrong name comes out of your mouth, and everybody hears it."
+    },
+    {
+      "id": "message-left-on-read",
+      "stake": "nerve",
+      "minor": false,
+      "title": "A Message With No Answer",
+      "effects": [
+        {
+          "type": "resolve",
+          "value": -3
+        },
+        {
+          "type": "status.add",
+          "id": "frightened"
+        }
+      ],
+      "mustDepict": "Your message sits there, seen and not answered, for the whole of the evening."
+    },
+    {
+      "id": "overheard-at-the-door",
+      "stake": "nerve",
+      "minor": false,
+      "title": "Overheard at the Door",
+      "effects": [
+        {
+          "type": "resolve",
+          "value": -3
+        }
+      ],
+      "mustDepict": "You arrive at the door in time to hear your own name, and then a silence."
+    },
+    {
+      "id": "speech-falls-apart",
+      "stake": "nerve",
+      "minor": false,
+      "title": "The Speech Falls Apart",
+      "effects": [
+        {
+          "type": "resolve",
+          "value": -2
+        },
+        {
+          "type": "status.add",
+          "id": "frightened"
+        }
+      ],
+      "mustDepict": "You had the whole speech ready, and every word of it leaves you at once."
+    },
+    {
+      "id": "last-of-the-good-biscuits",
+      "stake": "resource",
+      "minor": true,
+      "title": "The Last of the Good Biscuits",
+      "effects": [
+        {
+          "type": "supplies",
+          "value": -1
+        }
+      ],
+      "mustDepict": "The tin you were counting on holds three crumbs and an apology."
+    },
+    {
+      "id": "dinner-for-six",
+      "stake": "resource",
+      "minor": false,
+      "title": "Dinner for Two Becomes Six",
+      "effects": [
+        {
+          "type": "supplies",
+          "value": -2
+        }
+      ],
+      "mustDepict": "Four more people come in out of the rain, and what you brought has to stretch to all of them."
+    },
+    {
+      "id": "bus-pulls-away",
+      "stake": "time",
+      "minor": true,
+      "title": "The Bus Pulls Away",
+      "effects": [
+        {
+          "type": "doom",
+          "value": 1
+        }
+      ],
+      "mustDepict": "The doors close, the bus pulls away, and the conversation you wanted goes with it."
+    },
+    {
+      "id": "early-shift-tomorrow",
+      "stake": "time",
+      "minor": false,
+      "title": "An Early Shift Tomorrow",
+      "effects": [
+        {
+          "type": "doom",
+          "value": 2
+        }
+      ],
+      "mustDepict": "They look at the clock, remember tomorrow's early start, and reach for their coat."
+    },
+    {
+      "id": "rained-off",
+      "stake": "time",
+      "minor": false,
+      "title": "Rained Off",
+      "effects": [
+        {
+          "type": "doom",
+          "value": 1
+        },
+        {
+          "type": "resolve",
+          "value": -1
+        }
+      ],
+      "mustDepict": "The sky opens over the picnic, and everyone runs in a different direction."
+    },
+    {
+      "id": "neighbour-at-the-window",
+      "stake": "exposure",
+      "minor": true,
+      "title": "The Neighbour at the Window",
+      "effects": [
+        {
+          "type": "status.add",
+          "id": "marked"
+        }
+      ],
+      "mustDepict": "A curtain moves across the road. By morning the whole street will have an opinion."
+    },
+    {
+      "id": "photo-on-the-noticeboard",
+      "stake": "exposure",
+      "minor": false,
+      "title": "The Photograph on the Noticeboard",
+      "effects": [
+        {
+          "type": "status.add",
+          "id": "marked"
+        },
+        {
+          "type": "doom",
+          "value": 1
+        }
+      ],
+      "mustDepict": "Somebody has pinned up a photograph of the two of you, and drawn a small heart on it."
+    },
+    {
+      "id": "joke-lands-badly",
+      "stake": "relationship",
+      "minor": true,
+      "title": "A Joke Lands Badly",
+      "effects": [
+        {
+          "type": "resolve",
+          "value": -1
+        }
+      ],
+      "mustDepict": "You meant it kindly. Their smile stays where it is, but it stops being real."
+    },
+    {
+      "id": "forgotten-promise",
+      "stake": "relationship",
+      "minor": false,
+      "title": "A Forgotten Promise",
+      "effects": [
+        {
+          "type": "resolve",
+          "value": -3
+        }
+      ],
+      "mustDepict": "You see the empty chair and remember, too late, where you said you would be tonight."
+    },
+    {
+      "id": "old-flame-visits",
+      "stake": "relationship",
+      "minor": false,
+      "title": "An Old Flame Visits",
+      "effects": [
+        {
+          "type": "resolve",
+          "value": -2
+        },
+        {
+          "type": "status.add",
+          "id": "marked"
+        }
+      ],
+      "mustDepict": "Somebody from before walks in, knows exactly how they take their tea, and says so."
+    },
+    {
+      "id": "umbrella-turns-inside-out",
+      "stake": "gear",
+      "minor": true,
+      "title": "The Umbrella Turns Inside Out",
+      "effects": [
+        {
+          "type": "item.damage",
+          "pick": "best-tool"
+        }
+      ],
+      "mustDepict": "One gust of wind, and the most useful thing you are carrying folds the wrong way."
+    },
+    {
+      "id": "left-on-the-tram",
+      "stake": "gear",
+      "minor": false,
+      "title": "Left on the Seat",
+      "effects": [
+        {
+          "type": "item.lose",
+          "pick": "best-tool"
+        }
+      ],
+      "mustDepict": "You pat your pockets twice. It is still on the seat, and the seat is halfway across town."
+    },
+    {
+      "id": "stuck-in-the-lift",
+      "stake": "position",
+      "minor": true,
+      "title": "Stuck in the Lift",
+      "effects": [
+        {
+          "type": "status.add",
+          "id": "cornered"
+        }
+      ],
+      "mustDepict": "The lift stops between floors with a sigh, and neither of you has anywhere else to look."
+    },
+    {
+      "id": "seated-at-the-family-table",
+      "stake": "position",
+      "minor": false,
+      "title": "Seated at the Family Table",
+      "effects": [
+        {
+          "type": "status.add",
+          "id": "cornered"
+        },
+        {
+          "type": "resolve",
+          "value": -2
+        }
+      ],
+      "mustDepict": "You are put in the middle of the long table, with an aunt on each side and a great many questions."
+    }
+  ],
+  "enemyArchetypes": [
+    {
+      "id": "well-meaning-meddler",
+      "name": "Well-Meaning Meddler",
+      "template": "minion",
+      "about": "Is sure they know who you should be with, and has already told them."
+    },
+    {
+      "id": "smug-rival",
+      "name": "Smug Rival",
+      "template": "skirmisher",
+      "about": "Always arrives first, with better flowers."
+    },
+    {
+      "id": "swan-with-opinions",
+      "name": "Swan With Opinions",
+      "template": "skirmisher",
+      "about": "Owns the riverside bench and does not care for couples."
+    },
+    {
+      "id": "the-perfect-stranger",
+      "name": "The Perfect Stranger",
+      "template": "elite",
+      "about": "Charming, kind to waiters, and leaving with the person you came to see."
+    }
+  ],
+  "allyArchetypes": [
+    {
+      "id": "oldest-friend",
+      "name": "Oldest Friend",
+      "about": "Knew before you did, and has been very patient about it."
+    },
+    {
+      "id": "cafe-owner",
+      "name": "Cafe Owner",
+      "about": "Keeps the corner table free and never asks why."
+    },
+    {
+      "id": "the-neighbourhood-cat",
+      "name": "The Neighbourhood Cat",
+      "about": "Sits on the lap of whoever needs it, and is always right."
+    }
+  ],
+  "lootTheme": [
+    "pressed flowers",
+    "spare umbrellas",
+    "ticket stubs",
+    "flasks of tea",
+    "handwritten notes",
+    "borrowed scarves",
+    "paperbacks with a name inside",
+    "small paper bags of sweets"
+  ],
+  "locationSeeds": [
+    "corner cafe",
+    "riverside walk",
+    "night market",
+    "rooftop garden",
+    "second-hand bookshop",
+    "railway platform",
+    "launderette",
+    "village dance hall",
+    "ferry deck"
+  ],
+  "namingBank": {
+    "people": [
+      "Imogen Tarrant",
+      "Rafe Holloway",
+      "Priya Lindqvist",
+      "Callum Whitlock",
+      "Odette Farrow",
+      "Jonah Merriweather",
+      "Sunniva Blythe",
+      "Desmond Quill",
+      "Marisol Kettering",
+      "Theodora Winslade"
+    ],
+    "places": [
+      "Lantern Row",
+      "The Blue Teapot",
+      "Saltmarsh Pier",
+      "Larkspur Gardens",
+      "Wharf Street",
+      "The Old Dance Hall"
+    ]
+  },
+  "endingsFlavour": {
+    "triumph": "It is said out loud at last, and the answer was yes all along.",
+    "victory": "Something good has begun, and neither of you is in a hurry.",
+    "pyrrhic": "It ends kindly, with a wave from the platform and a letter promised.",
+    "defeat": "The moment passes. You are friends still, and that is not nothing.",
+    "broken": "You have nothing left to give tonight, and you go home to sleep.",
+    "death": "The story stops here. You take a long rest, somewhere quiet, with a cat.",
+    "forfeit": "You leave it unsaid, and walk home the long way."
+  },
+  "art": {
+    "qigStyle": "watercolor",
+    "promptFragments": [
+      "warm evening light through a window",
+      "two cups on a small table",
+      "quiet streets after rain",
+      "soft colours and close, natural poses"
+    ],
+    "negativeFragments": [
+      "blood",
+      "weapons",
+      "gore",
+      "dark grim lighting"
+    ],
+    "backgroundSet": [
+      "bg-cm-village-green",
+      "bg-cm-tea-shop",
+      "bg-cm-parish-church",
+      "bg-cm-manor-library",
+      "bg-cm-allotments",
+      "bg-cm-bookshop"
+    ],
+    "spriteSet": [
+      "sp-cm-sleuth",
+      "sp-cm-vicar",
+      "sp-cm-constable",
+      "sp-cm-busybody",
+      "sp-cm-heiress",
+      "sp-cm-shop-cat"
+    ],
+    "atmosphere": {
+      "hue": 345,
+      "strength": 0.3
+    }
+  },
+  "content": {
+    "defaultIntensity": "mild",
+    "allowed": [
+      "mild"
+    ]
+  }
+}

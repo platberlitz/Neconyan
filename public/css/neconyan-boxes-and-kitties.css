@@ -57,7 +57,7 @@ body.bk-open #bk-delete-confirm .menu_button:focus-visible { outline: 2px solid 
 #bk-root .bk-problem-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; }
 /* Hall */
 #bk-root .bk-hall { display: grid; gap: 1.5rem; width: min(100%, 1180px); margin: 0 auto; padding: 1.5rem; }
-#bk-root .bk-hall-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 1rem; padding: 1.25rem 1.5rem; border-radius: var(--bk-radius-page); background: var(--bk-page) var(--bk-grain); box-shadow: var(--bk-shadow); }
+#bk-root .bk-hall-head { display: grid; grid-template-columns: auto minmax(var(--bk-t, 0px), 1fr) auto; align-items: center; gap: 1rem; padding: 1.25rem 1.5rem; border-radius: var(--bk-radius-page); background: var(--bk-page) var(--bk-grain); box-shadow: var(--bk-shadow); }
 #bk-root .bk-hall-mark { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border: 2px solid var(--bk-accent-line); border-radius: 50%; color: var(--bk-accent-line); font-size: 1.5rem; }
 #bk-root .bk-hall-titles { display: grid; gap: 0.25rem; min-width: 0; }
 #bk-root .bk-hall-title { font-size: 2rem; }

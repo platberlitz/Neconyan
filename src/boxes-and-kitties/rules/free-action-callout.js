@@ -5,7 +5,7 @@ import { HARM } from './tables/v1.js';
 // Strictly preserves the owner-locked lethality boundaries:
 // - Level 1-2 call-outs keep a 1 HP floor (enemy intents in battle may still finish the player).
 // - Level 3 repeated blatant cheese on Ironcat in lethal fight frames has NO safety floor.
-// - cosy-mystery is ALWAYS strictly non-lethal across all 4 tiers (Resolve/Poise/Footing/clocks only).
+// - Cosy Mystery and Romance (the 'gentle-stakes' rule) are ALWAYS strictly non-lethal across all 4 tiers (Resolve/Poise/Footing/clocks only).
 
 export const CALLOUT_HEAT_MAX = 3;
 
@@ -122,6 +122,9 @@ function scaledAmount(base, tierId) {
     return Math.max(1, Math.floor(base * mult));
 }
 
+// Callers pass the genre's signature rule, not the genre: Cosy Mystery and Romance share this one.
+const GENTLE_RULE = 'gentle-stakes';
+
 function presentSocialNpcs(state) {
     const ids = Array.isArray(state?.scene?.npcsPresent) ? state.scene.npcsPresent : [];
     const out = [];
@@ -137,8 +140,8 @@ function presentSocialNpcs(state) {
  * Builds deterministic exploration effects (concrete effects.js list) for a GM call-out.
  * Never mutates state.
  */
-export function buildExplorationCalloutEffects({ state, tierId = 'alley-cat', signatureId = 'none', modeId = null, level = 1 }) {
-    const isCosy = (signatureId || modeId) === 'cosy-mystery';
+export function buildExplorationCalloutEffects({ state, tierId = 'alley-cat', signatureId = 'none', level = 1 }) {
+    const isCosy = signatureId === GENTLE_RULE;
     const curHealth = state?.sheet?.health?.now ?? 1;
     const curResolve = state?.sheet?.resolve?.now ?? 1;
     const effects = [];
@@ -197,8 +200,8 @@ export function buildExplorationCalloutEffects({ state, tierId = 'alley-cat', si
  * - L3 on Ironcat in lethal fight frames (non-cosy): NO safety floor.
  * - Cosy Mystery: ALWAYS strictly non-lethal across all 4 tiers.
  */
-export function buildBattleCalloutPlan({ battle = null, frame: explicitFrame = null, tierId = 'alley-cat', signatureId = 'none', modeId = null, level = 1 }) {
-    const isCosy = (signatureId || modeId) === 'cosy-mystery';
+export function buildBattleCalloutPlan({ battle = null, frame: explicitFrame = null, tierId = 'alley-cat', signatureId = 'none', level = 1 }) {
+    const isCosy = signatureId === GENTLE_RULE;
     const frame = explicitFrame || battle?.frame || 'fight';
     const effectiveLevel = tierId === 'housecat' ? Math.min(2, level) : level;
     const lethalAllowed = !isCosy && frame === 'fight' && tierId === 'ironcat' && effectiveLevel >= 3;

@@ -254,9 +254,9 @@ function act(state, input, outcome) {
             }
         }
         const once = `gift:${input.npc}`;
-        if (state.adventure.once?.[once] === state.act) return { result: 'refused', line: 'They already have a gift from you this act.' };
+        if (state.adventure.once?.[once] === state.act) return { result: 'refused', line: state.kamige ? 'They already have a gift from you this chapter.' : 'They already have a gift from you this act.' };
         const value = ADVENTURE_CONSUMABLES[input.item.consumable].disposition;
-        return { result: 'applied', once, effects: [{ type: 'item.use', key: input.item.key, source: 'item' }, { type: 'npc.disposition', npc: input.npc, value }] };
+        return { result: 'applied', once, effects: [{ type: 'item.use', key: input.item.key, source: 'item' }, { type: 'npc.disposition', npc: input.npc, value, ...(state.kamige ? { source: 'gift' } : {}) }] };
     }
     if (input.verb === 'give' && handsOver(state, input.item)) {
         if (input.partner && !findPartnerMember(state, input.npc, input.partner)) {
@@ -266,7 +266,7 @@ function act(state, input, outcome) {
         const once = `gift:${input.npc}`;
         const lose = { type: 'item.lose', key: input.item.key };
         if (state.adventure.once?.[once] === state.act) return { result: 'applied', line: 'They take it with thanks.', effects: [lose] };
-        return { result: 'applied', once, effects: [lose, { type: 'npc.disposition', npc: input.npc, value: 1 }] };
+        return { result: 'applied', once, effects: [lose, { type: 'npc.disposition', npc: input.npc, value: 1, ...(state.kamige ? { source: 'gift' } : {}) }] };
     }
     return { result: 'no-match', wrong: true, line: refusal(state) };
 }
@@ -276,6 +276,7 @@ function sealCtx(state, game, set, index) {
         state,
         world: game.world,
         tierId: game.tierId,
+        lengthId: game.lengthId,
         turn: state.turn,
         set,
         index,

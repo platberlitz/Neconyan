@@ -196,7 +196,7 @@ function copyAvailability() {
 function captureVisibleTarget() {
     if (document.body.classList.contains('neconyan-home-visible')) return { kind: 'home' };
     const mode = getActualNeconyanMode();
-    if (mode === 'meower' || mode === 'boxes-and-kitties') return { kind: 'other' };
+    if (['meower', 'boxes-and-kitties', 'kamige-maker'].includes(mode)) return { kind: 'other' };
     // Story Mode's start panel covers a chat that is not a story yet, so it has no story link.
     if (mode === 'story' && globalThis.NeconyanModeLifecycle?.story?.isStarting?.() === true) return { kind: 'other' };
     if (mode === 'conversation') {

@@ -1,0 +1,261 @@
+/* Kamige Maker: the reader row, the scene's Choices page and what a kamige leaves out. Loaded only when a kamige opens. */
+#bk-root ::highlight(bk-unread) { color: transparent; text-shadow: none; }
+#bk-root .bk-reader { display: flex; flex: 0 0 auto; gap: 0.375rem; width: 100%; margin-top: 0.375rem; }
+#bk-root .bk-table-view .bk-reader > button[hidden] { display: none; }
+#bk-root .bk-table-view .bk-reader > button:not([hidden]) { display: inline-flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 0.375rem; min-width: 44px; min-height: 44px; margin: 0; padding: 0 0.5rem; white-space: nowrap; }
+/* With Skip in the row, the longest label gets the room it needs. */
+#bk-root .bk-table-view .bk-reader:has(> .bk-reader-skip:not([hidden])) > button { flex-basis: auto; }
+#bk-root .bk-table-view .bk-reader > button:focus-visible { outline: 2px solid var(--neco-ginger); outline-offset: 2px; }
+#bk-root .bk-table-view .bk-reader > button[aria-pressed='true'] { border-color: var(--neco-ginger); box-shadow: inset 0 0 0 1px var(--neco-ginger); }
+
+#bk-root .bk-plaque.bk-plaque-plain { grid-template-areas: 'text odds'; grid-template-columns: minmax(0, 1fr) auto; }
+/* The edge of a card stands out from the card with any accent, and stays quieter than the pointed one. */
+#bk-root .bk-plaque-plain, #bk-root[data-bk-kind='kamige'] .bk-talk-chip { border-color: var(--bk-accent-ink); }
+#bk-root[data-bk-kind='kamige'] .bk-talk-row { flex-flow: column nowrap; max-height: none; overflow: visible; }
+#bk-root[data-bk-kind='kamige'] .bk-talk-row .bk-talk-chip { width: 100%; min-height: 48px; padding: 0.5rem 0.75rem; border-radius: var(--bk-radius-plaque); text-align: start; }
+#bk-root[data-bk-kind='kamige'] .bk-talk-row .bk-talk-verb::after { content: none; }
+/* A dark accent alone would sink into the card, so the mark leans on the ink. */
+#bk-root { --bk-point: color-mix(in oklch, var(--neco-ginger) 40%, var(--neco-ink)); }
+#bk-root .bk-kamige-pointer { margin: 0; padding: 0.625rem 0.75rem; border: 1px solid var(--bk-point); border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); color: var(--bk-ink); }
+#bk-root [data-bk-pointed='true'] { outline: 2px solid var(--bk-point); outline-offset: 2px; }
+
+#bk-root[data-bk-kind='kamige'] .bk-clock[data-bk-clock='objective'] { display: none; }
+#bk-root[data-bk-kind='kamige'] .bk-gm-tabs[hidden] { display: none; }
+
+/* Keeps the edge of the page beside the open one out of sight when widths round. */
+#bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-story-pager .bk-page { padding-inline: 1px; }
+
+/* The chapter's end is read over a standing figure, so it brings its own ground; a tall page leaves room for the reader row. */
+#bk-root[data-bk-kind='kamige'] .bk-act-break { padding: 0.75rem; border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); gap: 0.5rem; }
+/* Compact, so that the three advances are read without hiding the figure's face. */
+#bk-root[data-bk-kind='kamige'] .bk-act-banner { gap: 0.125rem; padding: 0.375rem 0.5rem; }
+#bk-root[data-bk-kind='kamige'] .bk-act-banner .bk-ornament { display: none; }
+#bk-root[data-bk-kind='kamige'] .bk-act-title { font-size: 1.25rem; }
+#bk-root[data-bk-kind='kamige'] .bk-act-banner .bk-quiet { margin: 0; font-size: 0.875rem; }
+#bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-story-pager .bk-page[data-bk-active='true']:has(.bk-act-break) { max-height: min(23rem, 44dvh); }
+@media (min-width: 1001px) {
+  #bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-story-pager .bk-page[data-bk-active='true'] { max-height: min(30rem, calc(62dvh - 6rem)); }
+  /* What is asked stands below the figure's face, and scrolls there when it is long. */
+  #bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-story-pager .bk-page--choices[data-bk-active='true'] { max-height: min(23rem, 42dvh); }
+  #bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-story-pager .bk-page--choices[data-bk-active='true']:has(.bk-hearing) { max-height: min(23rem, 44dvh); }
+}
+
+@media (max-width: 768px) {
+  #bk-root .bk-table-view .bk-reader > button { padding: 0 0.25rem; font-size: 0.875rem; }
+  #bk-root .bk-reader > button:has(.bk-reader-speed) > i { display: none; }
+  /* A full round cuts into the longer step names. */
+  #bk-root[data-bk-kind='kamige'] .bk-wizard-step { --neconyan-control-radius: 12px; border-radius: 12px; }
+  #bk-root[data-bk-kind='kamige'] .bk-tabs .bk-tab:not([hidden]) { position: relative; flex-direction: column; gap: 0.125rem; padding: 0.25rem 0; font-size: 0.75rem; }
+}
+
+/* The strip's art badge gives way before the chapter and turn do; a card of words alone keeps the height of any other card. */
+@media (max-width: 768px) {
+  #bk-root[data-bk-kind='kamige'] .bk-topbar > [data-bk-art-progress] { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; clip-path: inset(50%); }
+  #bk-root[data-bk-kind='kamige'] .bk-topbar-titles { min-width: min-content; }
+  #bk-root .bk-plaque.bk-plaque-plain { min-height: 3.5rem; }
+  /* A question with four answers fits above the page buttons. */
+  #bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-story-pager .bk-page--choices[data-bk-active='true'] { max-height: min(23.5rem, 45dvh); }
+  #bk-root[data-bk-kind='kamige'] .bk-topbar { height: auto; min-height: var(--bk-topbar-height); }
+  #bk-root[data-bk-kind='kamige'] .bk-topbar-title { width: 0; min-width: 100%; overflow-wrap: anywhere; line-height: 1.15; white-space: normal; }
+}
+
+/* A page that goes on below fades at its edge instead of cutting a line in half, and a button says so. */
+#bk-root .bk-more-below { order: 3; min-height: 44px; margin-inline-start: auto; white-space: nowrap; }
+#bk-root .bk-more-below[hidden] { display: none; }
+#bk-root .bk-hearing-again { justify-self: start; min-height: 44px; }
+/* Setup scrolls as a whole, so its bar stays on screen and says when a step goes on. */
+#bk-root[data-bk-kind='kamige']:has(.bk-setup) { scroll-padding-bottom: 5rem; }
+#bk-root[data-bk-kind='kamige'] .bk-setup-pager .bk-pager-bar { position: sticky; bottom: 0; z-index: 2; padding-block: 0.375rem max(0.375rem, env(safe-area-inset-bottom)); background: var(--bk-table); }
+#bk-root[data-bk-kind='kamige'] .bk-setup-pager .bk-more-below { order: 2; margin-inline: auto; }
+@media (max-width: 768px) {
+  /* One row, so Next keeps its place when the sign comes and goes. */
+  #bk-root[data-bk-kind='kamige'] .bk-setup-pager .bk-pager-bar { flex-wrap: nowrap; gap: 0.25rem; }
+  #bk-root[data-bk-kind='kamige'] .bk-setup-pager .bk-pager-bar > button { flex: 0 0 auto; padding-inline: 0.5rem; }
+  /* Next keeps its place when the sign goes, so a second tap never lands on it. */
+  #bk-root[data-bk-kind='kamige'] .bk-setup-pager .bk-pager-next { margin-inline-start: auto; }
+  #bk-root[data-bk-kind='kamige'] .bk-setup-pager .bk-pager-extras { display: none; }
+  #bk-root[data-bk-kind='kamige'] .bk-setup-pager .bk-pager-status { flex: 0 0 auto; }
+}
+#bk-root:is([data-bk-more='below'], [data-bk-more='both']) .bk-setup-pager .bk-pager-bar::before { content: ''; position: absolute; inset: auto 0 100%; height: 2rem; background: linear-gradient(to top, var(--bk-table), transparent); pointer-events: none; }
+#bk-root .bk-page[data-bk-more] { --bk-fade-top: 0rem; --bk-fade-bottom: 2rem; mask-image: linear-gradient(to bottom, transparent, black var(--bk-fade-top), black calc(100% - var(--bk-fade-bottom)), transparent); }
+#bk-root .bk-page[data-bk-more='above'] { --bk-fade-top: 2rem; --bk-fade-bottom: 0rem; }
+#bk-root .bk-page[data-bk-more='both'] { --bk-fade-top: 2rem; }
+#bk-root .bk-page[data-bk-more]:has(.bk-present-picker) { --bk-fade-bottom: 0rem; }
+
+/* A hearing or a question: what was said, how much patience is left, and what to show against it. */
+#bk-root .bk-hearing { display: grid; gap: 0.5rem; padding: 0.625rem; border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); }
+#bk-root .bk-plaque-terms { display: block; margin-top: 0.125rem; font-size: 0.875rem; font-weight: 400; }
+#bk-root .bk-hearing p { margin: 0; }
+#bk-root .bk-hearing-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.75rem; }
+#bk-root .bk-hearing-pips { display: inline-flex; align-items: center; gap: 0.25rem; }
+#bk-root .bk-hearing-pips-label { margin-inline-end: 0.25rem; font-size: 0.875rem; }
+#bk-root .bk-hearing-pip { width: 0.75rem; height: 0.75rem; border: 1px solid var(--bk-point); border-radius: 50%; background: var(--bk-point); }
+#bk-root .bk-hearing-pip[data-bk-spent='true'] { background: transparent; }
+#bk-root .bk-hearing-numbers { display: flex; gap: 0.375rem; }
+#bk-root .bk-hearing-number { display: inline-flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 0.25rem; min-width: 44px; max-width: 5rem; min-height: 44px; border: 1px solid var(--bk-point); border-radius: var(--bk-radius-plaque); background: transparent; color: var(--bk-ink); font: inherit; cursor: pointer; }
+#bk-root .bk-hearing-number[aria-current] { background: var(--bk-plaque); box-shadow: inset 0 0 0 2px var(--bk-point); font-weight: 700; }
+#bk-root .bk-hearing-statement, #bk-root .bk-hearing-notice, #bk-root .bk-hearing-warning, #bk-root .bk-present-picker { margin: 0; padding: 0.625rem 0.75rem; border: 1px solid var(--bk-point); border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); color: var(--bk-ink); }
+#bk-root .bk-hearing-statement { display: grid; gap: 0.375rem; }
+#bk-root .bk-hearing-text { font-size: 1.0625rem; font-weight: 600; }
+#bk-root .bk-hearing-statement[data-bk-broken='true'] .bk-hearing-text { text-decoration: line-through; }
+#bk-root .bk-hearing-warning, #bk-root .bk-hearing-broken { font-weight: 700; }
+#bk-root .bk-hearing-actions, #bk-root .bk-present-actions { display: flex; gap: 0.5rem; }
+#bk-root .bk-hearing-actions > button, #bk-root .bk-present-actions > button { flex: 1 1 0; min-height: 44px; }
+#bk-root .bk-hearing-hints { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.75rem; }
+#bk-root .bk-hearing-hints ul { display: grid; flex: 1 0 100%; gap: 0.25rem; margin: 0; padding: 0; list-style: none; }
+#bk-root .bk-hearing-hints li { display: flex; gap: 0.5rem; }
+#bk-root .bk-hearing-hint { min-height: 44px; }
+#bk-root .bk-present-picker { display: grid; gap: 0.5rem; }
+/* The two buttons stay in reach under a long list, which fades out behind them. */
+#bk-root .bk-present-picker .bk-present-actions { position: sticky; bottom: 0; z-index: 1; margin: 0 -0.75rem -0.625rem; padding: 0.375rem 0.75rem 0.625rem; border-radius: 0 0 var(--bk-radius-plaque) var(--bk-radius-plaque); background: var(--bk-plaque); }
+#bk-root .bk-present-picker .bk-present-actions::before { content: ''; position: absolute; inset: auto 0 100%; height: 1.5rem; background: linear-gradient(to top, var(--bk-plaque), transparent); pointer-events: none; }
+/* Choosing what to show is one thing at a time. */
+#bk-root .bk-hearing:has(.bk-present-picker) ~ *, #bk-root .bk-hearing:has(.bk-present-picker) > :is(.bk-hearing-head, .bk-hearing-numbers) { display: none; }
+#bk-root .bk-present-title, #bk-root .bk-present-label { font-weight: 700; }
+#bk-root .bk-present-group { display: grid; gap: 0.375rem; }
+#bk-root .bk-present-label { display: flex; align-items: center; gap: 0.375rem; font-size: 0.875rem; }
+#bk-root .bk-present-option { width: 100%; min-height: 44px; padding: 0.5rem 0.75rem; border: 1px solid var(--bk-point); border-radius: var(--bk-radius-plaque); background: transparent; color: var(--bk-ink); font: inherit; text-align: start; cursor: pointer; }
+#bk-root .bk-present-option[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--bk-point); font-weight: 700; }
+#bk-root .bk-hearing button:focus-visible { outline: 2px solid var(--bk-point); outline-offset: 2px; }
+@keyframes bk-hearing-break { 0% { transform: translateX(0); } 20% { transform: translateX(-6px) rotate(-0.6deg); } 45% { transform: translateX(5px) rotate(0.5deg); } 70% { transform: translateX(-3px); } 100% { transform: translateX(0); } }
+#bk-root .bk-hearing[data-bk-flourish='true'] :is(.bk-hearing-statement, .bk-hearing-more) { animation: bk-hearing-break 420ms ease-out; }
+#bk-root[data-bk-perf='lite'] .bk-hearing *, body.reduced-motion #bk-root .bk-hearing * { animation: none; }
+@media (prefers-reduced-motion: reduce) { #bk-root .bk-hearing * { animation: none; } }
+
+/* A kamige can end by Health, Resolve or Doom, so a phone shows them beside the story too. */
+@media (max-width: 768px) {
+  #bk-root[data-bk-kind='kamige'] .bk-table-view:not([data-bk-tab='bonds']) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  #bk-root[data-bk-kind='kamige'] .bk-table-view:not([data-bk-tab='bonds']) > .bk-strip { display: flex; justify-content: center; min-height: 0; margin: 0; padding: 0.25rem 0.5rem; border: 0; border-bottom: 1px solid var(--bk-rule); border-radius: 0; background: var(--bk-page); }
+  #bk-root[data-bk-kind='kamige'] .bk-strip > :is(.bk-strip-winds, .bk-strip-statuses, .bk-strip-reroll) { display: none; }
+  #bk-root[data-bk-kind='kamige'] .bk-table-view[data-bk-tab='bonds'] { grid-template-rows: auto minmax(0, 1fr) auto; }
+}
+
+/* The Bonds page. It takes the whole table, on every size. */
+#bk-root .bk-bonds { display: none; }
+#bk-root .bk-table-view[data-bk-tab='bonds'] :is(.bk-left, .bk-right, .bk-drawer-scrim, .bk-strip) { display: none; }
+#bk-root .bk-table-view[data-bk-tab='bonds'] .bk-folio { display: block; height: 100%; overflow-y: auto; }
+#bk-root .bk-bonds > .bk-pager-bar { position: sticky; bottom: 0; z-index: 2; height: 0; min-height: 0; padding: 0; border: 0; }
+#bk-root .bk-bonds .bk-more-below { position: absolute; inset: auto 0 0.5rem auto; z-index: 1; margin: 0; }
+#bk-root .bk-folio:is([data-bk-more='below'], [data-bk-more='both']) .bk-bonds > .bk-pager-bar::before { content: ''; position: absolute; inset: auto 0 0; height: 4rem; background: linear-gradient(to top, var(--bk-page) 20%, transparent); pointer-events: none; }
+#bk-root .bk-table-view[data-bk-tab='bonds'] .bk-bonds { display: grid; gap: 0.75rem; align-content: start; width: min(100%, 72rem); margin: 0 auto; padding: 0.75rem; container-type: inline-size; color: var(--bk-ink); }
+#bk-root .bk-bonds :is(h3, p, dl, dd) { margin: 0; }
+#bk-root .bk-bonds-band { display: grid; row-gap: 0.25rem; padding: 0.5rem 0.25rem; border-block: 1px solid var(--bk-rule); }
+#bk-root :is(.bk-bond-meters, .bk-bonds-band) { grid-template-columns: 1.25rem minmax(3.5rem, auto) minmax(4rem, 1fr) minmax(4.5rem, auto); column-gap: 0.5rem; }
+#bk-root .bk-bond-meters { display: grid; }
+#bk-root .bk-meter { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 2rem; }
+#bk-root .bk-meter > i { color: var(--bk-point); text-align: center; }
+#bk-root .bk-meter-name { font-weight: 600; }
+#bk-root .bk-meter-track { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.25rem; }
+#bk-root .bk-meter-track > i { height: 0.625rem; border: 1px solid var(--bk-point); border-radius: 0.3125rem; background: linear-gradient(to right, var(--bk-point) var(--bk-fill, 0%), transparent var(--bk-fill, 0%)); }
+#bk-root .bk-meter-track > i[data-bk-fill='half'] { --bk-fill: 50%; }
+#bk-root .bk-meter-track > i[data-bk-fill='full'] { --bk-fill: 100%; }
+#bk-root .bk-meter-track > i[data-bk-moved='true'] { outline: 2px solid var(--bk-point); outline-offset: 2px; }
+#bk-root .bk-meter-level { text-align: end; }
+#bk-root .bk-bond-people { display: flex; gap: 0.5rem; overflow-x: auto; padding: 2px; touch-action: pan-x; }
+#bk-root .bk-bond-pick { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0.25rem 0.875rem 0.25rem 0.25rem; border: 1px solid var(--bk-rule); border-radius: 22px; background: var(--bk-plaque); color: var(--bk-ink); font: inherit; }
+#bk-root .bk-bond-pick[aria-pressed='true'] { border-color: var(--bk-point); box-shadow: inset 0 0 0 1px var(--bk-point); }
+#bk-root :is(.bk-bond-pick, .bk-bonds-exact input):focus-visible { outline: 2px solid var(--bk-point); outline-offset: 2px; }
+#bk-root .bk-bond-face { position: relative; display: grid; flex: 0 0 auto; place-items: center; overflow: hidden; background: var(--bk-table); }
+#bk-root .bk-bond-face img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; }
+#bk-root .bk-bond-mini { width: 2.25rem; height: 2.25rem; border-radius: 50%; }
+#bk-root .bk-bond-portrait { width: 6.75rem; height: 8rem; border: 1px solid var(--bk-point); border-radius: var(--bk-radius-plaque); }
+#bk-root .bk-bond-monogram { font-family: var(--bk-font-heading, inherit); font-size: 1.25rem; }
+#bk-root .bk-bond-portrait .bk-bond-monogram { font-size: 2.5rem; }
+#bk-root .bk-bond-cards { display: grid; gap: 0.75rem; }
+#bk-root .bk-bond-card { display: grid; gap: 0.75rem; align-content: start; min-width: 0; padding: 0.875rem; border: 1px solid var(--bk-rule); border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); }
+#bk-root .bk-bond-card[data-bk-chosen='false'] { display: none; }
+#bk-root .bk-bond-head { display: flex; gap: 0.875rem; }
+#bk-root .bk-bond-who { display: grid; gap: 0.375rem; align-content: start; justify-items: start; min-width: 0; overflow-wrap: anywhere; }
+#bk-root .bk-bond-name { font-size: 1.25rem; }
+#bk-root .bk-bond-stage { padding: 0.25rem 1.5rem 0.25rem 0.75rem; background: var(--neco-ginger); color: var(--neco-on-accent); font-weight: 700; clip-path: polygon(0 0, 100% 0, calc(100% - 0.75rem) 50%, 100% 100%, 0 100%); }
+#bk-root .bk-bond-facts { display: grid; gap: 0.625rem; padding-top: 0.75rem; border-top: 1px solid var(--bk-rule); }
+#bk-root .bk-bond-fact { display: grid; gap: 0.125rem; }
+#bk-root .bk-bond-fact dt { color: color-mix(in oklch, var(--neco-muted) 70%, var(--neco-ink)); font-size: 0.875rem; font-weight: 400; }
+#bk-root .bk-bond-fact dd { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+#bk-root .bk-bond-tag { padding: 0.125rem 0.625rem; border: 1px solid var(--bk-point); border-radius: 1rem; }
+#bk-root .bk-bonds-exact { display: flex; align-items: center; gap: 0.625rem; min-height: 44px; }
+@container (min-width: 900px) {
+  #bk-root .bk-bond-people { display: none; }
+  #bk-root .bk-bond-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #bk-root .bk-bond-card[data-bk-chosen] { display: grid; }
+}
+#bk-root .bk-bonds-switch { display: none; }
+@media (min-width: 1001px) {
+  #bk-root .bk-bonds-switch { display: flex; gap: 0.375rem; }
+  #bk-root .bk-bonds-switch-btn { position: relative; display: inline-flex; align-items: center; gap: 0.375rem; min-height: 44px; margin: 0; padding: 0 0.875rem; white-space: nowrap; }
+  #bk-root .bk-bonds-switch-btn[aria-pressed='true'] { border-color: var(--neco-ginger); background: var(--neco-ginger); color: var(--neco-on-accent); }
+}
+#bk-root .bk-tab[data-bk-tab='bonds']:not([data-bk-unread='true']) > .bk-room-dot, #bk-root .bk-bonds-switch-btn:not([data-bk-unread='true']) > .bk-room-dot { display: none; }
+#bk-root .bk-bonds-switch-btn > .bk-room-dot { position: absolute; top: 0.25rem; inset-inline-end: 0.375rem; width: 0.5rem; margin: 0; }
+
+/* What the story shows when a bond moves. */
+#bk-root[data-bk-kind='kamige'] .bk-story-pager { position: relative; }
+#bk-root .bk-bond-why { margin: 0.375rem 0 0; padding: 0.375rem 0.75rem; border-inline-start: 3px solid var(--bk-point); background: var(--bk-plaque); color: var(--bk-ink); }
+#bk-root .bk-bond-why[hidden] { display: none; }
+#bk-root .bk-bond-chip { position: absolute; z-index: 3; top: 0.25rem; inset-inline-end: 0.5rem; display: flex; gap: 0.375rem; pointer-events: none; animation: bk-bond-chip 4.2s ease both; }
+#bk-root .bk-bond-chip > span { display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.25rem 0.75rem; border-radius: 1rem; background: var(--neco-ginger); color: var(--neco-on-accent); font-weight: 700; }
+/* Both belong beside the words: over the answers the chip would cover one, and the line would take their room. */
+#bk-root .bk-story-pager:has(.bk-page--choices[data-bk-active='true']) :is(.bk-bond-chip, .bk-bond-why) { display: none; }
+@keyframes bk-bond-chip { 0%, 100% { opacity: 0; translate: 0 0.375rem; } 8%, 90% { opacity: 1; translate: 0 0; } }
+/* On a phone it stands over the picture, under the place's name; on a desktop at the head of the sheet, which moves down whole, so the story and its teller stay in sight. */
+#bk-root .bk-stagecard { position: fixed; z-index: 40; inset: calc(7.75rem + env(safe-area-inset-top)) 0.5rem auto; display: grid; gap: 0.875rem; max-width: 520px; margin: 0 auto; padding: 1rem; border: 2px solid var(--bk-point); border-radius: 14px; background: var(--neco-surface); color: var(--neco-ink); box-shadow: 0 -8px 24px rgb(0 0 0 / 0.3); }
+#bk-root .bk-stagecard-body { display: flex; align-items: center; gap: 1rem; }
+#bk-root .bk-stagecard-body :is(p, h2) { margin: 0; }
+#bk-root .bk-stagecard > button { width: 100%; min-height: 48px; margin: 0; }
+@media (min-width: 1001px) {
+  #bk-root[data-bk-kind='kamige'] .bk-table-view { position: relative; }
+  #bk-root .bk-table-view:has(> .bk-stagecard) .bk-right-inner { margin-top: calc(var(--bk-card) + 1.5rem); max-height: calc(100cqh - var(--bk-card) - 1.5rem); }
+  #bk-root .bk-stagecard { position: absolute; inset: 6.5rem calc(max(1.5rem, (100% - 1180px) / 2) + 1.25rem) auto auto; width: calc(var(--bk-right-width) - 2.5rem); }
+}
+#bk-root[data-bk-perf='lite'] .bk-bond-chip, body.reduced-motion #bk-root .bk-bond-chip { animation: none; }
+@media (prefers-reduced-motion: reduce) { #bk-root .bk-bond-chip { animation: none; } }
+/* The dice card on a kamige's last page already says what was rolled. */
+#bk-root[data-bk-kind='kamige'] .bk-ending .bk-roll-card ~ .bk-ruling-roll { display: none; }
+
+/* The save list: every place is one button, with its bin beside it. */
+/* Only the slots scroll, so the title and what the list says cover none of them. */
+.bk-saves { display: flex; flex-direction: column; gap: 0.5rem; max-height: calc(100dvh - 11rem); color: var(--neco-ink); text-align: start; }
+.bk-saves > :is(h3, p) { margin: 0; }
+/* Said where it is seen, however far down the pressed place is. */
+.bk-saves .bk-saves-status { flex: 0 0 auto; padding: 0.5rem 0.75rem; border-radius: 8px; background: var(--neco-raised); }
+.bk-saves .bk-saves-status:empty { display: none; }
+.bk-saves .bk-saves-list { --bk-fade-top: 0rem; --bk-fade-bottom: 0rem; display: grid; flex: 0 1 auto; gap: 0.5rem; min-height: 6rem; margin: 0; padding: 2px; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.bk-saves .bk-saves-list[data-bk-more] { mask-image: linear-gradient(to bottom, transparent, black var(--bk-fade-top), black calc(100% - var(--bk-fade-bottom)), transparent); }
+.bk-saves .bk-saves-list:is([data-bk-more='below'], [data-bk-more='both']) { --bk-fade-bottom: 2rem; }
+.bk-saves .bk-saves-list:is([data-bk-more='above'], [data-bk-more='both']) { --bk-fade-top: 2rem; }
+.bk-saves li { display: flex; gap: 0.375rem; min-width: 0; }
+.bk-saves .bk-save-slot.menu_button { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-start; gap: 0.75rem; width: auto; min-width: 0; min-height: 60px; margin: 0; padding: 0.375rem 0.5rem; text-align: start; white-space: normal; }
+.bk-saves .bk-save-picture { display: grid; flex: 0 0 72px; place-items: center; width: 72px; height: 48px; border-radius: 6px; background: var(--neco-raised); object-fit: cover; }
+.bk-saves .bk-save-copy { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; font-weight: 400; line-height: 1.3; }
+.bk-saves .bk-save-scene { display: flex; flex-wrap: wrap; column-gap: 0.5rem; }
+.bk-saves .bk-save-date { color: var(--neco-muted); font-size: 0.8125rem; }
+.bk-saves .bk-save-delete { display: inline-grid; flex: 0 0 44px; align-self: center; place-items: center; width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--neco-ink); cursor: pointer; }
+.bk-saves :is(.bk-save-slot, .bk-save-delete):focus-visible { outline: 2px solid var(--neco-ginger); outline-offset: 2px; }
+
+/* The Album: one block for each kamige, with what was found in it. */
+#bk-root .bk-album { display: grid; gap: 0.75rem; width: 100%; max-width: 46rem; margin-inline: auto; padding: 0.75rem; box-sizing: border-box; }
+#bk-root .bk-album :is(p, h2, ul) { margin: 0; }
+#bk-root .bk-album-status:empty { display: none; }
+#bk-root .bk-album-list { display: grid; gap: 1rem; }
+#bk-root .bk-album-kamige { display: grid; gap: 0.5rem; padding: 0.875rem; border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); color: var(--bk-ink); }
+#bk-root .bk-album-kamige h2 { font-size: 1.375rem; scroll-margin-top: 0.75rem; outline: none; }
+#bk-root .bk-album-part { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; margin-top: 0.5rem; font-weight: 700; }
+#bk-root .bk-album-count { font-weight: 400; }
+#bk-root .bk-album-kamige ul { display: grid; gap: 0.375rem; padding: 0; list-style: none; }
+#bk-root .bk-album-ending { display: flex; align-items: center; width: 100%; min-height: 44px; margin: 0; padding: 0.375rem 0.75rem; box-sizing: border-box; border: 1px solid var(--bk-point); border-radius: var(--bk-radius-plaque); background: transparent; color: var(--bk-ink); font: inherit; text-align: start; }
+#bk-root button.bk-album-ending { cursor: pointer; }
+#bk-root .bk-album-older { width: calc(100% - 1.5rem); margin: 0.375rem 0 0 1.5rem; }
+#bk-root button.bk-album-ending:focus-visible { outline: 2px solid var(--neco-ginger); outline-offset: 2px; }
+#bk-root .bk-album-opens { display: block; margin-top: 0.375rem; }
+#bk-root .bk-album-kamige .bk-album-moments { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }
+#bk-root .bk-album-moments img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--bk-radius-plaque); }
+#bk-root .bk-album-forget { justify-self: start; min-height: 44px; margin-top: 0.5rem; }
+
+/* Mine asks about the Album inside the card of the build being deleted. */
+#bk-root .bk-scn-album { display: grid; gap: 0.5rem; min-width: 0; padding: 0.75rem; border-top: 1px solid var(--bk-rule); }
+#bk-root .bk-scn-album p { margin: 0; }
+#bk-root .bk-scn-album .bk-scn-actions { gap: 0.5rem; padding: 0; border: 0; }
+
+/* The ending page has room for the whole roll heading, so nothing in it is cut off. */
+#bk-root[data-bk-kind='kamige'] .bk-ending .bk-roll-sum { flex-wrap: wrap; padding-block: 0.25rem; white-space: normal; }
+#bk-root[data-bk-kind='kamige'] .bk-ending .bk-roll-sum :is(.bk-roll-skill, .bk-roll-fx) { overflow: visible; }

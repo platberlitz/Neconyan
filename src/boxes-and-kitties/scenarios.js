@@ -4,21 +4,27 @@
 // strict check, which keeps known fields only and caps every text.
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { LANTERN_BELOW_SCENARIO, LANTERN_BELOW_WORLD } from './content/the-lantern-below.js';
-import { complicationPool, genreFor, hasGenre } from './genres.js';
+import { complicationPool, genreFor, hasCampaignGenre, hasGenre } from './genres.js';
 import { promptLikeScore, sanitiseText } from './prompts/sanitise.js';
 import { canonicalJson, clone, deepFreeze, sha256Hex } from './rules/canonical.js';
 import { DISPOSITIONS, LENGTHS, TIERS } from './rules/tables/v1.js';
 import { BUNDLED_ID_PATTERN, ID_PATTERN } from './store/paths.js';
 import { validateStageProp } from './stage-prop-html.js';
 import { authoredWorld } from './worldgen/authored.js';
+import { actionsWithoutSkill, authoredKamige } from './worldgen/kamige.js';
 import { worldgenInput } from './worldgen/run.js';
 
 export const SCENARIO_SCHEMA = 'bk.scenario/1';
 export const BUNDLED_FILE_SCHEMA = 'bk.bundled-scenario/1';
 export const SCENARIOS_DIR = fileURLToPath(new URL('../../default/content/boxes-and-kitties/scenarios/', import.meta.url));
+export const KAMIGE_FILE_SCHEMA = 'bk.bundled-kamige/1';
+export const KAMIGE_DIR = fileURLToPath(new URL('../../default/content/boxes-and-kitties/kamige/', import.meta.url));
+/** The bundled kamige. They have a list of their own, so no campaign list shows them. */
+export const BUNDLED_KAMIGE_IDS = Object.freeze(['kneading-you', 'twelve-for-supper']);
 export const IMPORT_MAX_BYTES = 512 * 1024;
 export const MAX_USER_SCENARIOS = 100;
 export const SEED_LOCATIONS_MAX = 6;
@@ -136,7 +142,7 @@ function cleanScenarioProps(rawProps, problems) {
  * @param {{source?: 'bundled'|'user', keepId?: boolean}} [options]
  * @returns {{ok: boolean, scenario: object|null, errors: string[], advisories: string[]}}
  */
-export function sanitiseScenario(raw, { source = 'user', keepId = true } = {}) {
+export function sanitiseScenario(raw, { source = 'user', keepId = true, kamige = false } = {}) {
     const problems = { errors: [], advisories: [] };
     if (!isPlainObject(raw)) return { ok: false, scenario: null, errors: ['scenario:type'], advisories: [] };
     if (raw.schema !== SCENARIO_SCHEMA) problems.errors.push('schema');
@@ -151,11 +157,11 @@ export function sanitiseScenario(raw, { source = 'user', keepId = true } = {}) {
     if (!title) problems.errors.push('title:missing');
     const pitch = cleanText(raw.pitch, SCENARIO_TEXT_CAPS.pitch, 'pitch', problems);
 
-    const genreOk = typeof raw.genre === 'string' && hasGenre(raw.genre);
+    const genreOk = typeof raw.genre === 'string' && (kamige ? hasGenre : hasCampaignGenre)(raw.genre);
     if (!genreOk) problems.errors.push('genre:unknown');
     let secondaryGenre = null;
     if (raw.secondaryGenre !== undefined && raw.secondaryGenre !== null) {
-        if (typeof raw.secondaryGenre === 'string' && hasGenre(raw.secondaryGenre) && raw.secondaryGenre !== raw.genre) {
+        if (typeof raw.secondaryGenre === 'string' && hasCampaignGenre(raw.secondaryGenre) && raw.secondaryGenre !== raw.genre) {
             secondaryGenre = raw.secondaryGenre;
         } else {
             problems.errors.push('secondaryGenre:unknown');
@@ -302,6 +308,61 @@ export function bundledScenarios() {
 
 export function bundledEntry(id) {
     return bundledScenarios().entries[id] ?? null;
+}
+
+/**
+ * Reads one bundled kamige: a scenario, the words of its card, the words of
+ * its world and its written chart. Its premise and description are longer than
+ * a campaign's pitch may be, so they sit in `card`.
+ * @returns {{ok: boolean, errors: string[], scenario?: object, card?: {premise: string, description: string}, world?: object, routes?: object}}
+ */
+export function loadKamigeFile(file, expectedId) {
+    let raw;
+    try {
+        raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (error) {
+        return { ok: false, errors: [error?.code === 'ENOENT' ? 'missing' : 'bad_json'] };
+    }
+    if (!isPlainObject(raw) || raw.schema !== KAMIGE_FILE_SCHEMA) return { ok: false, errors: ['schema'] };
+    const checked = sanitiseScenario(raw.scenario, { source: 'bundled', kamige: true });
+    if (!checked.ok) return { ok: false, errors: checked.errors };
+    if (checked.advisories.length) return { ok: false, errors: checked.advisories };
+    if (expectedId && checked.scenario.id !== expectedId) return { ok: false, errors: ['id:file'] };
+    const { premise, description } = raw.card ?? {};
+    if (![premise, description].every(words => typeof words === 'string' && words.trim())) return { ok: false, errors: ['card'] };
+    if (!isPlainObject(raw.kamige?.chart)) return { ok: false, errors: ['kamige:chart'] };
+    const unnamed = actionsWithoutSkill(raw.words);
+    if (unnamed.length) return { ok: false, errors: unnamed };
+    const scenario = { ...checked.scenario, prebuiltWorld: checked.scenario.id, spoilerSealed: false, basedOn: null };
+    const built = authoredKamige(bundledWorldInput(scenario), raw.words, raw.kamige, { lengthId: scenario.length });
+    if (!built.ok) return { ok: false, errors: built.errors };
+    return { ok: true, errors: [], scenario: deepFreeze(scenario), card: Object.freeze({ premise, description }), world: built.world, routes: built.routes };
+}
+
+/** Loads both bundled kamige. One that fails its checks is not offered. */
+export function loadBundledKamige(dir = KAMIGE_DIR) {
+    const entries = {};
+    const rejected = [];
+    for (const id of BUNDLED_KAMIGE_IDS) {
+        const { ok, errors, ...entry } = loadKamigeFile(`${dir}${dir.endsWith('/') ? '' : '/'}${id}.json`, id);
+        if (ok) entries[id] = Object.freeze(entry);
+        else rejected.push({ id, errors });
+    }
+    return { entries: Object.freeze(entries), rejected: Object.freeze(rejected) };
+}
+
+let kamige = null;
+
+/** Bundled kamige, built and checked once on first use. */
+export function bundledKamige() {
+    kamige ??= loadBundledKamige();
+    return kamige;
+}
+
+/** The story file of a bundled kamige as written, or null: what 'Build out' starts from. */
+export function readKamigeFile(id) {
+    if (!Object.hasOwn(bundledKamige().entries, id)) return null;
+    return JSON.parse(fs.readFileSync(path.join(KAMIGE_DIR, `${id}.json`), 'utf8'));
 }
 
 function startingAlliesFor(scenario) {

@@ -5,13 +5,10 @@ import { personaNameOf } from '../shared/beats.js';
 import { resolveActorArt } from '../shared/actor-art.js';
 import { clockLine, clockUrgent, rerollLabel, statusLabel } from '../shared/labels.js';
 
-function compactVitals(view) {
-    const sheet = view.state.sheet;
-    const now = Number(sheet.health?.now) || 0;
-    const max = Number(sheet.health?.max) || 0;
+function compactVitals({ now = 0, max = 0 } = {}, resolve = false) {
     return h('span', {
         class: 'bk-strip-vitals',
-        text: `Health ${now} of ${max}`,
+        text: resolve ? `Resolve ${now} of ${max}` : `Health ${now} of ${max}`,
         dataset: { bkWidget: 'vitals', bkSurface: max > 0 && now <= max * 0.25 ? 'true' : 'false' },
     });
 }
@@ -550,7 +547,7 @@ export function createTableSide({
                     saveOnceItem.disabled = true;
                     saveOnceItem.dataset.bkSaveState = 'used';
                 } else {
-                    if (labelEl) labelEl.textContent = 'Save once';
+                    if (labelEl) labelEl.textContent = view.state?.kamige ? 'Save' : 'Save once';
                     saveOnceItem.disabled = !save.canSave || Boolean(view.state?.parked);
                     saveOnceItem.dataset.bkSaveState = save.canSave ? 'ready' : 'not-ready';
                 }
@@ -569,13 +566,9 @@ export function createTableSide({
         }
     }
 
-    async function confirmForfeit(intent) {
+    async function confirmForfeit(intent, words) {
         const view = getView();
-        const confirmed = await actions.confirm({
-            title: 'Forfeit this campaign?',
-            text: 'The story ends here and goes to the Hall of Records. This cannot be rewound, and this ending is permanent. Play again only starts a separate copy.',
-            ok: 'Forfeit',
-        });
+        const confirmed = await actions.confirm(words);
         if (!confirmed || isDestroyed()) return;
         await intent(() => api.forfeit(view.id, { seq: view.state.seq, confirm: 'forfeit' }));
     }
@@ -593,7 +586,8 @@ export function createTableSide({
         const activeParty = Array.isArray(rawParty) ? rawParty : (rawParty?.active ?? []);
         const reserveParty = Array.isArray(rawParty) ? [] : (rawParty?.reserve ?? []);
         strip.append(...[
-            compactVitals(view),
+            compactVitals(state.sheet.health),
+            state.kamige ? compactVitals(state.sheet.resolve, true) : null,
             reserveParty.length > 0 ? h('span', {
                 class: 'bk-strip-party-more',
                 text: `Party ${activeParty.length} +${reserveParty.length}`,
@@ -771,6 +765,8 @@ export function createTableSide({
     function workingLabelFor(state, openingPending) {
         if (liveProgress?.label) return liveProgress.label;
         const who = gmName(gm);
+        // Written ahead: nobody is asked.
+        if (state.kamige?.script === 'ahead' && (openingPending || state.phase === 'narrating' || state.status === 'ending')) return 'The next page is on its way';
         if (openingPending) return `${who} is setting the scene`;
         if (state.phase === 'rerolling') return `${who} is dealing new choices`;
         if (state.status === 'ending' || state.phase === 'ending') return `${who} is writing the epilogue`;

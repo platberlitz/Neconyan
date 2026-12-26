@@ -69,6 +69,7 @@ import { wireHomePersonaChoice } from './scratchpad/home-persona.js';
 import { setUserAvatar } from './personas.js';
 import { keepInPlace } from './scroll-place.js';
 import { styleUrl } from './style-url.js';
+import { KAMIGE_MAKER_NAME } from './kamige-name.js';
 
 wireHomePersonaChoice();
 const nnMobileShellLifecycle = createMobileShellLifecycle();
@@ -655,6 +656,7 @@ const NECONYAN_MODE_DEFINITIONS = Object.freeze([
     { id: 'meower', label: 'Meower', icon: 'fa-paw', extension: 'third-party/Neconyan-Hopper' },
     { id: 'story', label: 'Meownuscript', icon: 'fa-feather-pointed', extension: 'third-party/Neconyan-Story-Mode' },
     { id: 'boxes-and-kitties', label: 'Boxes & Kitties', icon: 'fa-dice-d20' },
+    { id: 'kamige-maker', label: KAMIGE_MAKER_NAME, icon: 'fa-book-open-reader' },
 ]);
 const NECONYAN_MODE_IDS = new Set(NECONYAN_MODE_DEFINITIONS.map(mode => mode.id));
 let neconyanNativeToolsBound = false;
@@ -679,6 +681,7 @@ function getNeconyanModeDefinition(mode) {
 
 export function getActualNeconyanMode() {
     if (document.body?.classList.contains('bk-open')) {
+        if (document.getElementById('bk-root')?.dataset?.bkKind === 'kamige') return 'kamige-maker';
         return 'boxes-and-kitties';
     }
     const sheld = document.getElementById('sheld');
@@ -698,6 +701,7 @@ export function getActualNeconyanMode() {
 }
 
 // Boxes & Kitties loads only when opened; this stub forwards to the lazy module.
+// Kamige Maker is the same module, opened with the kamige kind.
 let boxesAndKittiesModule = null;
 let boxesAndKittiesTour = null;
 let boxesAndKittiesChatId = '';
@@ -723,6 +727,8 @@ globalThis.NeconyanModeLifecycle['boxes-and-kitties'] = Object.freeze({
         const module = await loadBoxesAndKitties();
         boxesAndKittiesChatId = String(getCurrentChatId() || '');
         const opening = module.open({ ...options, activeProof: activeGenerationProof });
+        // The tour is about campaigns, so a kamige opens without it.
+        if (options.kind === 'kamige') return opening;
         // The tour loads while the mode opens. Hall controls added later would move New game under a tap.
         void import('./neconyan-bk-tour.js').then(async tour => {
             boxesAndKittiesTour = tour;
@@ -738,6 +744,10 @@ globalThis.NeconyanModeLifecycle['boxes-and-kitties'] = Object.freeze({
     isBusy() {
         return Boolean(document.body?.classList.contains('bk-open') && globalThis.NeconyanBoxesAndKitties?.isBusy?.());
     },
+});
+globalThis.NeconyanModeLifecycle['kamige-maker'] = Object.freeze({
+    ...globalThis.NeconyanModeLifecycle['boxes-and-kitties'],
+    open: (options = {}) => globalThis.NeconyanModeLifecycle['boxes-and-kitties'].open({ ...options, kind: 'kamige' }),
 });
 eventSource.on(event_types.CHAT_CHANGED, () => {
     const chatId = String(getCurrentChatId() || '');
@@ -873,6 +883,7 @@ function syncNeconyanModeControls() {
     document.getElementById('sbtw-launch-button')?.setAttribute('aria-pressed', String(activeMode === 'meower'));
     syncModeFavicon(activeMode);
     syncTopbarEditCardButton();
+    queueTopBarBrandUpdate();
 }
 
 const NN_MEOWER_FAVICON_SRC = '/img/neconyan-paw-192.png';
@@ -900,6 +911,8 @@ function queueNeconyanModeSync() {
         syncNeconyanModeControls();
     });
 }
+
+globalThis.document?.addEventListener?.('bk-kind', () => queueNeconyanModeSync());
 
 function queueReopenedChatBottomScroll() {
     if (neconyanChatReopenFrame || document.hidden) {
@@ -962,9 +975,9 @@ async function closeActiveNeconyanMode(targetMode, expectedContext, { presentati
         }
     }
 
-    if (activeMode === 'boxes-and-kitties') {
+    if (activeMode === 'boxes-and-kitties' || activeMode === 'kamige-maker') {
         try {
-            const closed = (await getNeconyanModeLifecycle('boxes-and-kitties').close()) !== false;
+            const closed = (await getNeconyanModeLifecycle(activeMode).close()) !== false;
             return closed && isNeconyanModeContextCurrent(expectedContext);
         } catch (error) {
             console.error('Could not close Boxes & Kitties.', error);
@@ -1008,7 +1021,7 @@ async function activateNeconyanMode(mode, options = {}) {
         if (targetMode === 'roleplay' && !hasActiveCharacterChat() && !getActiveNeconyanAvatar()) {
             // Boxes & Kitties and Story Mode's start panel cover the page without a character chat.
             const coveringMode = getActualNeconyanMode();
-            if ((coveringMode === 'boxes-and-kitties' || coveringMode === 'story')
+            if (['boxes-and-kitties', 'kamige-maker', 'story'].includes(coveringMode)
                 && !await closeActiveNeconyanMode(targetMode, expectedContext, { presentationOnly: true })) {
                 return false;
             }
@@ -1111,14 +1124,16 @@ async function activateNeconyanMode(mode, options = {}) {
             if (!activated) {
                 globalThis.toastr?.warning?.('Meownuscript could not be opened. Check its extension settings and try again.', 'Meownuscript');
             }
-        } else if (targetMode === 'boxes-and-kitties') {
+        } else if (targetMode === 'boxes-and-kitties' || targetMode === 'kamige-maker') {
             try {
                 activated = (await getNeconyanModeLifecycle(targetMode).open(options)) !== false;
             } catch (error) {
-                console.error('Could not open Boxes & Kitties.', error);
+                console.error(`Could not open ${definition.label}.`, error);
             }
             if (!activated) {
-                globalThis.toastr?.warning?.('Boxes & Kitties could not be opened. Check your connection and try again.', 'Boxes & Kitties');
+                globalThis.toastr?.warning?.(targetMode === 'kamige-maker'
+                    ? 'Kamige™ Maker could not be opened. Check your connection and try again.'
+                    : 'Boxes & Kitties could not be opened. Check your connection and try again.', definition.label);
             }
         }
 
@@ -7121,6 +7136,7 @@ function bindTopBarTitleCycle(title) {
 }
 
 function getTopBarLabel() {
+    if (getActualNeconyanMode() === 'kamige-maker') return KAMIGE_MAKER_NAME;
     const context = getSillyTavernContext();
     const parts = getConfiguredTopbarLabelParts()
         .map(partId => normalizeTopbarLabelPart(partId))
@@ -24013,13 +24029,13 @@ export async function consumeNeconyanRoute() {
         openShell('left', 'api');
     } else if (view === 'settings') {
         openShell('right', 'settings');
-    } else if (view === 'boxes-and-kitties') {
+    } else if (view === 'boxes-and-kitties' || view === 'kamige-maker') {
         const target = { campaign: params.get('campaign') || '', chronicle: params.get('chronicle') || '' };
         params.delete('campaign');
         params.delete('chronicle');
         // Opening waits for the shell to finish starting; the import never delays startup.
         window.addEventListener('neconyan:ready', () => {
-            void activateNeconyanMode('boxes-and-kitties', { route: target });
+            void activateNeconyanMode(view, { route: target });
         }, { once: true });
     } else {
         return;

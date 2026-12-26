@@ -85,7 +85,7 @@ export function attachJobs(ctx, { root, bar }) {
     const [note, progress, alert] = [line('bk-quiet'), line('bk-quiet bk-bld-progress'), line('bk-error bk-bld-job-alert')];
     const version = button('Save a version', { iconName: 'fa-bookmark', className: 'bk-bld-version', dataset: { bkSimpleHide: 'true' }, onclick: () => void saveVersion() });
     const primary = button('', { variant: 'primary', iconName: 'fa-feather', className: 'bk-bld-primary', onclick: () => void press() });
-    const box = h('section', { class: 'bk-bld-findings', 'aria-label': 'Check the campaign', hidden: true });
+    const box = h('section', { class: 'bk-bld-findings', 'aria-label': ctx.shell?.NEEDS || 'Check the campaign', hidden: true });
     bar.before(note, progress, alert);
     bar.append(version, primary);
     root.querySelector('.bk-bld-panel')?.before(box);
@@ -93,8 +93,19 @@ export function attachJobs(ctx, { root, bar }) {
     const reread = () => Promise.resolve().then(() => ctx.builderApi.read(state.id)).then(answer => state.adopt(answer?.build) ?? answer?.build, () => null);
     const shout = (error, text) => { alert.textContent = error?.message || text; };
 
+    /** Each line leads to the place that needs work. */
+    function showProblems(list) {
+        const problems = ctx.shell?.problems(ctx, list);
+        if (!problems) return;
+        alert.textContent = '';
+        box.replaceChildren(...problems);
+        box.hidden = false;
+        box.querySelector('button')?.focus();
+    }
+
     function mode() {
         if (job) return 'stop';
+        if (ctx.shell) return 'play';
         // Every part written: 'Play' needs no model ('Check the campaign' is in Fine-tuning).
         if (!carry && ctx.onPlay && !emptyParts().length) return 'play';
         if (!connected(ctx.settings?.())) return 'connect';
@@ -238,7 +249,11 @@ export function attachJobs(ctx, { root, bar }) {
         busy = true;
         draw();
         await state.flush();
-        if (!state.conflict) await Promise.resolve(state.id && ctx.onPlay(state.id)).catch(error => shout(error, 'This build could not be played. Try again.'));
+        box.hidden = true;
+        if (!state.conflict) await Promise.resolve(state.id && ctx.onPlay(state.id)).catch(error => {
+            shout(error, 'This build could not be played. Try again.');
+            showProblems(error?.body?.problems);
+        });
         busy = false;
         draw();
     }
@@ -288,8 +303,10 @@ export function attachJobs(ctx, { root, bar }) {
     };
     state.subscribe(draw);
     draw();
+    // Play in Mine found something to put right.
+    showProblems(ctx.target?.problems);
     // A job started earlier, on this screen or another, is found again.
-    if (state.id) {
+    if (state.id && !ctx.shell) {
         void own('GET', '/job').then(view => {
             const list = view?.generations ?? [];
             if (signal.aborted) return;

@@ -10,10 +10,12 @@ import { clone } from './rules/canonical.js';
  */
 export function scenarioView(scenario) {
     if (scenario.spoilerSealed) {
-        const { id, source, title, pitch, genre, length, cover, recommendedTier } = scenario;
+        const { id, source, title, pitch, genre, length, cover, recommendedTier, description } = scenario;
         return {
             id, source, title, pitch, genre, length, cover, recommendedTier,
             content: { intensity: scenario.content?.intensity ?? null },
+            // A story's content warnings are never a secret.
+            ...(description ? { description } : {}),
             spoilerSealed: true,
         };
     }

@@ -5,7 +5,7 @@
 
 import { BUILDER_JOB_IDS, normaliseBuilderSettings, withBuilderConnection } from '../model-routing.js';
 import { canonicalJson, sha256Hex } from '../rules/canonical.js';
-import { PART_IDS, isEmptyPartValue } from './model.js';
+import { PART_IDS, isEmptyPartValue, partIdsOf } from './model.js';
 
 /** The parts each part is written against. A change upstream makes it 'Needs another look'. */
 export const PART_DEPENDENCIES = Object.freeze({
@@ -26,6 +26,20 @@ export const PART_DEPENDENCIES = Object.freeze({
     opening: Object.freeze(['premise', 'core', 'cast', 'ally']),
     keepsakes: Object.freeze(['premise', 'cast', 'ally']),
 });
+
+/** The same for the parts only a kamige has. */
+const KAMIGE_DEPENDENCIES = Object.freeze({
+    ...PART_DEPENDENCIES,
+    scenes: Object.freeze(['premise', 'core', 'cast', 'places']),
+    bonds: Object.freeze(['cast']),
+    testimonies: Object.freeze(['scenes', 'facts', 'loot', 'cast']),
+    talks: Object.freeze(['scenes', 'testimonies', 'bonds']),
+    routes: Object.freeze(['bonds', 'scenes', 'endings']),
+    loops: Object.freeze(['routes', 'endings']),
+    script: Object.freeze(['scenes', 'talks', 'testimonies', 'routes']),
+});
+
+export const dependenciesOf = kind => (kind === 'kamige' ? KAMIGE_DEPENDENCIES : PART_DEPENDENCIES);
 
 /** The builder jobs a player can give their own model (plan 1.4). */
 export const BUILDER_JOBS = BUILDER_JOB_IDS;
@@ -134,25 +148,34 @@ export function jobStallTimeoutMs(groups, { thinking = false } = {}) {
     return groups.some(group => group.some(moduleId => stepThinks(moduleId, { thinking }))) ? THINKING_STALL_MS : DEFAULT_STALL_MS;
 }
 
-/** Every part downstream of the given ones, in PART_IDS order. */
-export function dependentsOf(parts) {
+/** Every part downstream of the given ones, in the kind's own order. */
+export function dependentsOf(parts, kind = 'campaign') {
+    const ids = partIdsOf(kind);
+    const needs = dependenciesOf(kind);
     const changed = new Set(parts);
     let grew = true;
     while (grew) {
         grew = false;
-        for (const part of PART_IDS) {
-            if (!changed.has(part) && PART_DEPENDENCIES[part].some(dep => changed.has(dep))) {
+        for (const part of ids) {
+            if (!changed.has(part) && needs[part].some(dep => changed.has(dep))) {
                 changed.add(part);
                 grew = true;
             }
         }
     }
-    return PART_IDS.filter(part => changed.has(part) && !parts.includes(part));
+    return ids.filter(part => changed.has(part) && !parts.includes(part));
 }
+
+/** A value without the keys that only say who is who (builder/kamige-names.js withKeys). */
+const unkeyed = value => (Array.isArray(value) ? value.map(unkeyed)
+    : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([name]) => name !== 'key').map(([name, item]) => [name, unkeyed(item)])) : value);
 
 /** The hash of the upstream parts one part is written against. */
 export function basisFor(build, part) {
-    const upstream = Object.fromEntries(PART_DEPENDENCIES[part].map(dep => [dep, build.parts[dep]?.value ?? null]));
+    const upstream = Object.fromEntries(dependenciesOf(build.kind)[part].map(dep => {
+        const value = build.parts[dep]?.value ?? null;
+        return [dep, build.kind === 'kamige' && ['cast', 'places'].includes(dep) ? unkeyed(value) : value];
+    }));
     return sha256Hex(canonicalJson(upstream));
 }
 
@@ -161,11 +184,49 @@ export function basisFor(build, part) {
  * recorded basis (typed before any basis existed) is never flagged.
  */
 export function staleParts(build) {
-    return PART_IDS.filter(part => {
+    return partIdsOf(build.kind).filter(part => {
         const record = build.parts[part];
-        if (!record || record.status === 'empty' || !record.basis) return false;
+        if (!record || record.status === 'empty') return false;
+        if (part === 'script') return staleScenes(build).length > 0;
+        if (!record.basis) return false;
         return record.basis !== basisFor(build, part);
     });
+}
+
+/** What the script of one scene is written against: the scene, its lines, its hearing or question, and the route choice made in it. */
+function sceneBasisFor(build, id) {
+    const value = part => build.parts[part].value;
+    const scene = value('scenes').scenes.find(entry => entry.id === id) ?? null;
+    const { testimonies, deductions } = value('testimonies');
+    const { lock } = value('routes');
+    return sha256Hex(canonicalJson({
+        scene,
+        talks: value('talks')[id] ?? null,
+        testimony: testimonies.find(entry => entry.id === scene?.testimony) ?? null,
+        deduction: deductions.find(entry => entry.id === scene?.deduction) ?? null,
+        lock: lock.scene === id ? lock : null,
+    }));
+}
+
+/**
+ * The build with a basis for every scene its script has. A scene whose script is as it was in
+ * `before` keeps the basis it had: saving one scene again says nothing about the others.
+ */
+export function withSceneBasis(build, before = null) {
+    const record = build.kind === 'kamige' ? build.parts.script : null;
+    if (!record || record.status === 'empty') return build;
+    const old = before?.parts.script;
+    const same = id => old?.sceneBasis?.[id] && canonicalJson(old.value.scenes[id]) === canonicalJson(record.value.scenes[id]);
+    const sceneBasis = Object.fromEntries(Object.keys(record.value.scenes).map(id => [
+        id, record.sceneBasis?.[id] ?? (same(id) ? old.sceneBasis[id] : sceneBasisFor(build, id)),
+    ]));
+    return { ...build, parts: { ...build.parts, script: { ...record, sceneBasis } } };
+}
+
+/** The scenes of a written script that changed after their words were written. */
+export function staleScenes(build) {
+    const { sceneBasis = {} } = (build.kind === 'kamige' && build.parts.script) || {};
+    return Object.keys(sceneBasis).filter(id => sceneBasis[id] !== sceneBasisFor(build, id));
 }
 
 /** The build with every part from staleParts() marked 'stale'. Nothing is rewritten. */
@@ -174,7 +235,7 @@ export function markStale(build) {
     if (!stale.size) return build;
     return {
         ...build,
-        parts: Object.fromEntries(PART_IDS.map(part => [part, stale.has(part) ? { ...build.parts[part], status: 'stale' } : build.parts[part]])),
+        parts: Object.fromEntries(partIdsOf(build.kind).map(part => [part, stale.has(part) ? { ...build.parts[part], status: 'stale' } : build.parts[part]])),
     };
 }
 
@@ -183,11 +244,12 @@ export function markStale(build) {
  * parts from earlier groups, so the parts inside one group run together.
  * @param {string[]} parts the parts to write
  */
-export function stepOrder(parts) {
-    const wanted = PART_IDS.filter(part => parts.includes(part));
+export function stepOrder(parts, kind = 'campaign') {
+    const needs = dependenciesOf(kind);
+    const wanted = partIdsOf(kind).filter(part => parts.includes(part));
     const depth = new Map();
     const depthOf = part => {
-        if (!depth.has(part)) depth.set(part, PART_DEPENDENCIES[part].reduce((max, dep) => Math.max(max, depthOf(dep) + 1), 0));
+        if (!depth.has(part)) depth.set(part, needs[part].reduce((max, dep) => Math.max(max, depthOf(dep) + 1), 0));
         return depth.get(part);
     };
     const groups = [];

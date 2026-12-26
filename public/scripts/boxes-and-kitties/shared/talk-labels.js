@@ -2,7 +2,10 @@
 
 export const patienceLabel = (left, max) => `Patience: ${left} of ${max}`;
 
-export const chipName = chip => String(chip?.text || '').replace(/^Talk:\s*/, '') || String(chip?.npc || '');
+export const chipName = chip => String(chip?.text || '').replace(/^Talk(?::| to)\s*/, '') || String(chip?.npc || '');
+
+/** 'Talk to' in a kamige, whose cards read as whole sentences. */
+export const talkVerb = chip => (/^Talk to /.test(chip?.text) ? 'Talk to' : 'Talk');
 
 export function endedLine(reason, name) {
     if (reason === 'patience') return `${name} has had enough of talking.`;

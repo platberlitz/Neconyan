@@ -716,6 +716,18 @@ test('phone Casebook Column active page fills the track down to the pager', asyn
     expect(geo.scrollHeight).toBeLessThanOrEqual(geo.clientHeight + 2);
 });
 
+test('phone campaign shows no art badge while nothing is being drawn', async ({ app }) => {
+    test.setTimeout(240000);
+    const { page } = await openAccount(app, { phone: true });
+    await openMode(page);
+    await beginCampaign(page, { phone: true, tier: 'alley-cat', length: 'short' });
+    await waitForChoices(page);
+    const badge = page.locator(`${ROOT} .bk-topbar [data-bk-art-progress]`);
+    await expect(badge).toHaveCount(1);
+    await expect(badge).toHaveAttribute('hidden', /.*/);
+    await expect(badge).toBeHidden();
+});
+
 for (const phone of [true, false]) {
     test(`${phone ? 'phone' : 'desktop'} table stays inside the screen while art is drawing`, async ({ app }, info) => {
         test.setTimeout(phone ? 420000 : 240000);

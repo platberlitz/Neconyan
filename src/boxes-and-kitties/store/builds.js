@@ -1,5 +1,5 @@
 // Campaign builds on disk: one folder per build in builds/<id>/ holding
-// build.json (bk.build/1), versions/<n>.json (bk.build-version/1) and a
+// build.json (bk.build/2), versions/<n>.json (bk.build-version/1) and a
 // world.json cache that is always safe to delete. Every write runs under the
 // build's lock and carries the revision it was made against, so two screens
 // cannot overwrite each other. A build written by a newer version of Neconyan
@@ -21,6 +21,7 @@ import {
     validateBuild,
     versionRecord,
 } from '../builder/model.js';
+import { kamigeReasons } from '../builder/kamige-reasons.js';
 import { listDirectories, readJson, removePath, writeFileAtomic, writeJsonAtomic } from './files.js';
 import { withLock } from './lock.js';
 import {
@@ -90,12 +91,16 @@ function readOnlyCard(id, raw, notice, extra = {}) {
     return { id, title, pitch: '', genre: null, length: null, progress: null, sealed: raw?.sealed === true, updatedAt, plays: 0, readOnly: true, notice, ...extra };
 }
 
-/** Cards for Mine, newest first. A damaged or newer file is listed, never hidden or removed. */
-export function listBuilds(root) {
+/**
+ * Cards for Mine, newest first, of one kind or of both. A damaged or newer file is listed, never
+ * hidden or removed; a damaged one may be of either kind, so both modes show it.
+ */
+export function listBuilds(root, { kind = null } = {}) {
     const cards = listBuildIds(root).map(id => {
         try {
             const found = readBuild(root, id);
             if (!found) return null;
+            if (kind && (found.build.kind ?? 'campaign') !== kind) return null;
             if (found.readOnly) return readOnlyCard(id, found.build, found.notice);
             return buildCard(found.build);
         } catch {
@@ -105,7 +110,7 @@ export function listBuilds(root) {
     return cards.sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')) || a.id.localeCompare(b.id));
 }
 
-function refuse(errors) {
+function refuse(errors, kind = 'campaign') {
     if (errors.includes('brief:too_long')) {
         throw new StoreError(413, 'brief_too_long', `The brief is longer than ${BUILD_LIMITS.brief.toLocaleString('en-GB')} characters. Shorten it, then save again.`);
     }
@@ -115,6 +120,7 @@ function refuse(errors) {
     if (errors.includes('parts.keepsakes.value:too_many')) {
         throw new StoreError(400, 'too_many_keepsakes', 'Each character can carry up to 4 keepsakes. Remove one, then save again.', { errors });
     }
+    if (kind === 'kamige') throw new StoreError(400, 'bad_build', kamigeReasons(errors), { errors });
     throw new StoreError(400, 'bad_build', 'This build holds something the game cannot keep. Reload it and try again.', { errors });
 }
 
@@ -122,12 +128,16 @@ function refuse(errors) {
 function writeChecked(root, id, record) {
     const { build, errors } = sanitiseBuild(record);
     if (!build) refuse(['build:type']);
-    if (errors.length) refuse(errors);
+    if (errors.length) refuse(errors, build.kind);
     const problems = validateBuild(build);
-    if (problems.length) refuse(problems);
-    const text = `${JSON.stringify(build, null, 2)}\n`;
+    if (problems.length) refuse(problems, build.kind);
+    // A long script has many short lines, so a kamige is stored without indentation, which would double it.
+    const isKamige = build.kind === 'kamige';
+    const text = `${JSON.stringify(build, null, isKamige ? 0 : 2)}\n`;
     if (Buffer.byteLength(text, 'utf8') > BUILD_LIMITS.bytes) {
-        throw new StoreError(413, 'build_too_large', 'This build is larger than 2 MiB, the most one build can hold. Shorten or remove a long part, such as a Bible entry, then save again.');
+        throw new StoreError(413, 'build_too_large', isKamige
+            ? 'This build is larger than 2 MiB, the most one build can hold. Shorten some scenes of the script, then save again.'
+            : 'This build is larger than 2 MiB, the most one build can hold. Shorten or remove a long part, such as a Bible entry, then save again.');
     }
     fs.mkdirSync(buildDir(root, id), { recursive: true });
     writeFileAtomic(buildPath(root, id), text);
@@ -137,16 +147,17 @@ function writeChecked(root, id, record) {
 /**
  * Makes a new build. At 40 builds the player is told to delete one first.
  * @param {string} root feature root
- * @param {{title?: string, origin?: object, sealed?: boolean, brief?: object, setup?: object, parts?: object}} [init]
+ * @param {{kind?: 'campaign'|'kamige', title?: string, origin?: object, sealed?: boolean, brief?: object, setup?: object, parts?: object}} [init]
  */
 export async function createBuild(root, init = {}, { at = nowIso(), id = newId(), seed = newId() } = {}) {
     return withLock(buildsLockKey(root), async () => {
         if (listBuildIds(root).length >= BUILD_LIMITS.builds) {
-            throw new StoreError(409, 'build_limit', `You have ${BUILD_LIMITS.builds} campaign builds, the most the game keeps. Delete one you no longer need, then try again.`);
+            const shared = init.kind === 'kamige' || listBuilds(root, { kind: 'kamige' }).some(card => card.kind === 'kamige');
+            throw new StoreError(409, 'build_limit', `You have ${BUILD_LIMITS.builds} ${shared ? 'builds, campaigns and kamige together' : 'campaign builds'}, the most the game keeps. Delete one you no longer need, then try again.`);
         }
         if (readJson(buildPath(root, id), null, { optional: true })) throw new StoreError(409, 'build_exists', 'A build with that id already exists.');
         const { build, errors } = newBuild({ ...init, id, seed, at });
-        if (!build || errors.length) refuse(errors);
+        if (!build || errors.length) refuse(errors, init.kind);
         return withLock(buildLockKey(root, id), async () => writeChecked(root, id, build));
     });
 }
@@ -155,7 +166,8 @@ export async function createBuild(root, init = {}, { at = nowIso(), id = newId()
  * Changes a build under its lock. `revision` is the revision the change was
  * made against; a different one is refused with 409 build_changed. A job that
  * only appends suggestions may leave it out. A re-sent save whose saveId
- * already landed returns the saved build instead of failing.
+ * already landed returns the saved build instead of failing. The kind is
+ * fixed when a build is made, so a change to it is ignored.
  * @param {(build: object) => object|Promise<object>} mutate gets a copy, returns the next record
  */
 export async function updateBuild(root, id, { revision, at = nowIso(), saveId = null } = {}, mutate) {
@@ -169,6 +181,7 @@ export async function updateBuild(root, id, { revision, at = nowIso(), saveId = 
         return writeChecked(root, id, {
             ...next,
             id,
+            kind: current.kind,
             revision: current.revision + 1,
             saveId: saveId ?? null,
             createdAt: current.createdAt,

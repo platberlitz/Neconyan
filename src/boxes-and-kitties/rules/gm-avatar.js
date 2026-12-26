@@ -174,3 +174,9 @@ export function avatarKnows(state, world) {
     const known = new Set(state?.avatar?.knows ?? []);
     return (world?.sealed?.facts ?? []).filter(fact => known.has(fact.id));
 }
+
+/** The Game Master a kamige needs at the table, when it is not this one. */
+export function hostMissing(world, gmId) {
+    const wanted = world?.sealed?.kamige?.gm;
+    return wanted && wanted.id !== gmId ? wanted.name : null;
+}

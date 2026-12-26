@@ -1,10 +1,10 @@
 import { loadStylesheetAsync } from '../dynamic-styles.js';
 import { registerBackgroundMemoryHandler } from '../background-memory-saver.js';
+import { KAMIGE_MAKER_NAME } from '../kamige-name.js';
 import { POPUP_RESULT, POPUP_TYPE, callGenericPopup } from '../popup.js';
 import { createApi } from './api.js';
 import { button, clear, h, heading, icon } from './ui.js';
 import { lookCss } from './look-css.js';
-import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { PERF_STORAGE_KEY, autoPerf, craftFor, normalisePerf } from './shared/craft.js';
 
@@ -33,6 +33,7 @@ const GENRE_HUES = Object.freeze({
     'wuxia': 140,
     'survival-wilderness': 100,
     'heist-caper': 50,
+    'romance': 345,
 });
 
 let session = null;
@@ -198,10 +199,20 @@ function quickPerf() {
     return { choice: 'auto', resolved };
 }
 
-function createSession(activeProof) {
+// The open root says which kind of game is on screen; the shell and the lists read it there.
+function setKind(root, kind) {
+    const changed = (root.dataset.bkKind ?? '') !== kind;
+    if (kind) root.dataset.bkKind = kind;
+    else delete root.dataset.bkKind;
+    root.setAttribute('aria-label', kind ? KAMIGE_MAKER_NAME : 'Boxes & Kitties');
+    // A link can open either kind, so the shell hears which one it turned out to be.
+    if (changed && root.isConnected) root.dispatchEvent(new CustomEvent('bk-kind', { bubbles: true }));
+}
+
+function createSession(activeProof, kind) {
     const controller = new AbortController();
     const { signal } = controller;
-    const api = createApi({ signal });
+    const api = createApi({ signal, kind: () => root.dataset.bkKind });
     const sheld = document.getElementById('sheld');
     const initialPerf = quickPerf();
     const initialPhone = Boolean(window.matchMedia?.(PHONE_QUERY)?.matches);
@@ -209,9 +220,9 @@ function createSession(activeProof) {
         id: 'bk-root',
         class: 'bk-root',
         role: 'region',
-        'aria-label': 'Boxes & Kitties',
         dataset: { bkView: 'hall', bkPerf: initialPerf.resolved, bkPerfChoice: initialPerf.choice, bkLayout: initialPhone ? 'phantom-stage' : 'storybook-folio', bkFlow: 'pages' },
     });
+    setKind(root, kind);
     const onRootKey = event => {
         if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
         const target = event.target instanceof HTMLElement ? event.target : null;
@@ -410,12 +421,14 @@ function routeCtx() {
         show,
         loadLook,
         lookControls,
+        ensureLazyStyles,
         ensureStudioStyles,
         confirmDialog,
         showHall,
         showSetup,
         showTable,
         openCampaign,
+        openChronicle,
         showStudio,
         showArtPacks,
         showAssetStudio,
@@ -438,14 +451,23 @@ function showHall(state) {
     state.look.speakers = null;
     drawLook(state);
     return load(state, async isCurrent => {
-        const [overview, archive] = await Promise.all([state.api.overview(), state.api.archive()]);
+        // The Hall's words come in the same wait as its games, so no other title is ever painted.
+        const [overview, archive, { renderHall }, labels] = await Promise.all([
+            state.api.overview(),
+            state.api.archive(),
+            import('./views/hall.js'),
+            state.root.dataset.bkKind ? import('./shared/kamige-hall-labels.js') : null,
+        ]);
         if (!isCurrent()) return;
         show(state, 'hall', renderHall({
             overview,
             archive,
             kittyless: isKittyless(),
+            words: labels?.KAMIGE_HALL_WORDS,
             actions: {
                 newGame: () => void showSetup(state, overview),
+                make: labels ? () => void showSetup(state, overview, true) : null,
+                album: labels ? id => void viaRoutes('renderAlbumRoute', [state, id]) : null,
                 close: () => leaveMode(),
                 openCampaign: id => void openCampaign(state, id),
                 openChronicle: id => void openChronicle(state, id),
@@ -461,8 +483,8 @@ function showHall(state) {
     });
 }
 
-function showSetup(state, overview) {
-    return load(state, () => viaRoutes('renderSetupRoute', [state, overview]));
+function showSetup(state, overview, make = false) {
+    return load(state, () => viaRoutes('renderSetupRoute', [state, overview, make]));
 }
 
 async function showTable(state, view, gen = state.generation) {
@@ -470,7 +492,16 @@ async function showTable(state, view, gen = state.generation) {
     const { createTable } = await import('./views/table.js');
     // A late battle panel moves buttons from under a press.
     if (view.state.battle || view.state.battleClose) await Promise.all([import('./views/battle.js'), ensureLazyStyles('battle')]).catch(() => {});
+    // The first page of a kamige is drawn with its reader, never in full first.
+    const [scene = null] = view.state.kamige ? await Promise.all([import('./views/kamige-scene.js'), ensureLazyStyles('kamige')]).catch(() => []) : [];
+    // A kamige has its own look from its first page; Begin comes here without it.
+    if (view.state.kamige && state.look.campaignId !== view.id) {
+        const [look, colours] = await Promise.all(campaignLook(state, view.id));
+        if (live()) adoptCampaignLook(state, view.id, look, colours, view);
+    }
     if (!live()) return;
+    // A link can open either kind of game from either mode.
+    setKind(state.root, view.state.kamige ? 'kamige' : '');
     const actions = {
         back: () => void showHall(state),
         sealed: id => void showEnding(state, id),
@@ -496,6 +527,7 @@ async function showTable(state, view, gen = state.generation) {
         kittyless: isKittyless(),
         perf: state.root.dataset.bkPerf,
         flow: state.look?.drawn?.values?.type?.flow || state.root.dataset.bkFlow || 'pages',
+        scene,
         setBusy: value => setBusy(state, value),
         actions,
     });
@@ -569,6 +601,7 @@ function openChronicle(state, id, known = null) {
             campaignId: id,
             api: state.api,
             kittyless: isKittyless(),
+            chapters: Boolean(state.root.dataset.bkKind),
             signal: state.signal,
             actions: {
                 back: () => void showHall(state),
@@ -600,11 +633,13 @@ function route(state, value) {
 }
 
 export async function open(options = {}) {
+    const kind = options.kind === 'kamige' ? 'kamige' : '';
+    if (session && (session.root.dataset.bkKind ?? '') !== kind) await close();
     if (session) {
         if (options.route) await route(session, options.route);
         return true;
     }
-    const state = createSession(options.activeProof);
+    const state = createSession(options.activeProof, kind);
     session = state;
     globalThis.NeconyanBoxesAndKitties = Object.freeze({ isBusy: () => Boolean(session?.busy) });
 

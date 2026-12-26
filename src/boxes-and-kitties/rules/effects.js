@@ -14,6 +14,9 @@ import { clone } from './canonical.js';
 import { pickIndex, rollFor } from './dice.js';
 import { itemBonusValue } from './character.js';
 import { isKeyItem } from './adventure.js';
+import { isBonded, regardEffects } from './bonds.js';
+import { applyKamigeEffect, isKamigeEffect } from './kamige-conditions.js';
+import { allowedMove } from './meters.js';
 import { stowItem } from './trade.js';
 import { sheetStatusTurns } from './persona-sheet.js';
 import { startMorale } from './party.js';
@@ -82,6 +85,11 @@ function findItemIndex(state, key) {
  * the same log always rebuilds the same state.
  */
 export function applyEffect(state, effect) {
+    // A kamige's own effects (meters and bonds) live in its pack, beside the closed list.
+    if (state.kamige && isKamigeEffect(effect?.type)) {
+        applyKamigeEffect(state, effect);
+        return;
+    }
     if (!effect || !isKnownEffect(effect.type)) {
         throw new EffectError(`Unknown effect: ${effect?.type}`);
     }
@@ -251,7 +259,7 @@ export function applyEffect(state, effect) {
 
 // Effects only touch these parts of the state, so the long history (turns, journal,
 // offered choices) is shared with the original instead of being copied every check.
-const EFFECT_FIELDS = ['sheet', 'clocks', 'npcs', 'party', 'flags', 'revealedFacts', 'scene', 'adventure'];
+const EFFECT_FIELDS = ['sheet', 'clocks', 'npcs', 'party', 'flags', 'revealedFacts', 'scene', 'adventure', 'kamige'];
 
 export function effectDraft(state) {
     const draft = { ...state };
@@ -374,6 +382,18 @@ export function resolveEffects(state, list, ctx) {
     const commit = effect => {
         // Death is final: nothing later in the same result may heal or revive.
         if (killedBy || !stillMeaningful(draft, effect)) return;
+        // In a kamige the scene chart alone decides the place, whatever a failure or a lead would do.
+        if (draft.kamige && effect.type === 'scene.move') return;
+        if (draft.kamige && effect.type === 'npc.disposition' && isBonded(draft, effect.npc)) {
+            // Somebody bonded has meters for an attitude. A typed action moves neither.
+            if (!ctx.typed) regardEffects(draft, effect).forEach(commit);
+            return;
+        }
+        if (draft.kamige && effect.type === 'meter.add') {
+            const amount = allowedMove(draft.kamige, effect);
+            if (amount === 0) return;
+            effect = { ...effect, amount };
+        }
         const before = draft.sheet.health.now;
         const wasAlly = allyStanding(draft, effect);
         applyEffect(draft, effect);
@@ -409,6 +429,7 @@ export function resolveEffects(state, list, ctx) {
 
     for (const effect of list) {
         if (effect.type === 'calamity') {
+            if (draft.kamige && draft.kamige.systems?.calamities !== true) continue;
             const card = drawCalamity(draft, effect, ctx);
             if (!card) continue;
             const extra = ensureExtra(draft);
@@ -468,7 +489,8 @@ export function turnTickEffects(state, ctx) {
     const length = LENGTHS[ctx.lengthId];
     const actTurn = (state.clocks?.extra?.actTurns || 0) + 1;
     const over = actTurn - length.actBudget;
-    if (over > 0 && over % tier.overtimeDoomEvery === 0) out.push({ type: 'doom', value: 1, source: 'overtime' });
+    // A kamige's chapters end with their scenes, so they have no overtime.
+    if (!state.kamige && over > 0 && over % tier.overtimeDoomEvery === 0) out.push({ type: 'doom', value: 1, source: 'overtime' });
     if (typeof ctx.signature?.turnTick === 'function') out.push(...ctx.signature.turnTick(state, ctx));
     return out;
 }
@@ -478,6 +500,7 @@ export function turnTickEffects(state, ctx) {
  * also costs one Doom, sealed when the choices are offered).
  */
 export function isOverBudget(state, lengthId) {
+    if (state.kamige) return false;
     const actTurn = (state.clocks?.extra?.actTurns || 0) + 1;
     return actTurn > LENGTHS[lengthId].actBudget;
 }

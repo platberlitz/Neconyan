@@ -18,13 +18,14 @@ export async function confirmAndRemoveCampaign({ api, campaign, trigger = null }
     const scope = [
         save.liveId && save.liveId !== id && `the ${save.liveParked ? 'waiting' : 'current'} run at turn ${save.liveTurn ?? 0}`,
         others > 0 && `${others} other Chronicle${others === 1 ? '' : 's'}`,
-        save.used && 'your only save',
+        save.slots ? 'all its saves' : save.used && 'your only save',
     ].filter(Boolean);
     const warningCopy = scope.length
         ? `${baseCopy} This also removes ${scope.join(', ')}.`
         : baseCopy;
 
     const body = h('div', {}, [
+        isArchived && save.slots ? h('p', { text: 'This deletes the finished game. Its endings stay in your Album.' }) : null,
         h('p', { text: warningCopy }),
         h('p', {}, [
             document.createTextNode('Type '),

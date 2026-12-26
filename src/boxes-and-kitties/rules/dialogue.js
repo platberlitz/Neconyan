@@ -12,12 +12,15 @@ import { skillRating } from './character.js';
 import { rollFor } from './dice.js';
 import { resolveEffects, turnTickEffects } from './effects.js';
 import { evaluateCondition, evaluateEnding } from './endings.js';
+import { afterTalk, cutShort, sceneTopics } from './kamige.js';
+import { GM_AVATAR_ID } from './gm-avatar.js';
 import { bkOutcome, formatRuling, outcomeKey, OUTCOMES } from './outcome.js';
 import { PlayError } from './play-error.js';
 import { applyPreview, event } from './preview.js';
 import { currentStep, leadOutcomeEvent, matchTrigger, openLock, progressEvents, routeCards } from './puzzles.js';
 import { partnerCanReceiveGift, partnerDisposition, talkPartners } from './talk-targets.js';
 import { enforceHouseVoiceOnText } from '../prompts/house-voice.js';
+import { scripted, scriptedReply } from './script.js';
 import { signatureFor } from './signature.js';
 import { partialCost, sealChoice, stakeCost } from './stakes.js';
 import { EDGE_KEEP, PATIENCE, TALK_COSTS, TOPICS_OFFERED_MAX } from './tables/adventure-v1.js';
@@ -33,6 +36,8 @@ export const TALK_GIST_MAX = 280;
 // short sentences, and a longer reply in the person's voice still lands whole.
 export const TALK_REPLY_MAX = 4000;
 export const TALK_END_REASONS = Object.freeze(['left', 'patience', 'solved']);
+// What only a pressed card may do in a kamige.
+const BOND_EFFECTS = new Set(['meter.add', 'bond.condition', 'bond.reveal', 'npc.disposition']);
 // A typed line that matches nothing costs what a wrong Show costs.
 export const MUDDLE_COST = TALK_COSTS['show-wrong'];
 
@@ -103,6 +108,21 @@ export function shortName(name) {
     const value = String(name ?? '').trim();
     return value.length <= 18 ? value : value.split(/\s+/)[0];
 }
+
+/**
+ * What the people of a kamige are called to their face: the nickname their name quotes ('Toby'),
+ * else a title with the surname ('Dr Peake'), else the first name. One rule for every card.
+ */
+function calledBy(name) {
+    const nickname = /\s['"‘“]([^'"’”]+)['"’”]\s/.exec(name)?.[1];
+    if (nickname) return nickname;
+    const words = String(name ?? '').trim().split(/\s+/);
+    if (/^(mr|mrs|ms|miss|mx|dr|sir|dame|lord|lady|captain|father|mother|sister|brother|professor)\.?$/i.test(words[0]) && words.length > 1) return `${words[0]} ${words.at(-1)}`;
+    return /^the$/i.test(words[0]) ? words.join(' ') : words[0];
+}
+
+/** The short name a kamige's cards use for somebody. */
+export const cardName = (world, npc) => calledBy(npcName(world, npc));
 
 // ------------------------------------------------------------------ topics
 
@@ -262,7 +282,10 @@ export function dialogueFor(state, world, npc) {
     const name = partner?.name ?? npcName(world, npc);
     const leads = leadTopics(state, npc, name);
     const hiddenLeads = leads.filter(topic => topic.lead && !topic.root).map(topic => topic.id);
-    const topics = [...leads, ...stockTopics(state, world, npc, name, hiddenLeads, partner)].map(topic => ({
+    // A scene written ahead has its own words: the stock small talk would not fit its people.
+    const quiet = state.kamige && scripted(state, world) && castMember(world, npc);
+    const stock = quiet ? [] : stockTopics(state, world, npc, name, hiddenLeads, partner);
+    const topics = [...sceneTopics(state, world, npc), ...leads, ...stock].map(topic => ({
         effects: [],
         opens: [],
         closes: [],
@@ -331,6 +354,7 @@ function sealCtx(state, game, index) {
         state,
         world: game.world,
         tierId: game.tierId,
+        lengthId: game.lengthId,
         turn: state.turn,
         set: 0,
         index,
@@ -350,18 +374,19 @@ export function talkCards(state, game, set = 0) {
     const cards = [];
     for (const npc of state.scene?.npcsPresent ?? []) {
         if (cards.length >= TALK_ROW_MAX) break;
-        if (!canTalkTo(state, game.world, npc)) continue;
-        const topics = availableTopics(state, game.world, npc).filter(topic => topic.kind !== 'banter');
+        // The Game Master's chip comes from offeredTalks, bonded or not.
+        if (npc === GM_AVATAR_ID || !canTalkTo(state, game.world, npc)) continue;
+        const topics = availableTopics(state, game.world, npc).filter(topic => topic.kind !== 'banter' || topic.scene);
         if (!topics.length) continue;
-        cards.push(talkCard(`t${state.turn}s${set}k${cards.length}`, npc, shortName(npcName(game.world, npc)), topics.some(topic => topic.kind === 'tell')));
+        cards.push(talkCard(`t${state.turn}s${set}k${cards.length}`, npc, state.kamige ? calledBy(npcName(game.world, npc)) : shortName(npcName(game.world, npc)), topics.some(topic => topic.kind === 'tell' || Boolean(topic.scene)), state));
     }
     return cards;
 }
 
-function talkCard(id, npc, name, fresh) {
+function talkCard(id, npc, name, fresh, state) {
     return {
         id,
-        text: `Talk: ${name}`,
+        text: state.kamige ? `Talk to ${name}` : `Talk: ${name}`,
         kind: 'talk',
         npc,
         skill: null,
@@ -381,11 +406,16 @@ function talkCard(id, npc, name, fresh) {
 export function offeredTalks(state, game) {
     const cards = [...(state.choices?.talks ?? [])];
     if (state.choices?.finale || (state.mode && state.mode !== 'exploration')) return cards;
+    // Nobody is taken aside while a hearing or a question is open.
+    if (state.kamige?.testimony || state.choices?.deduction) return cards;
     for (const person of talkPartners(state, game)) {
         if (cards.some(card => card.npc === person.id)) continue;
-        const label = shortName(person.name);
+        const scene = state.kamige ? availableTopics(state, game.world, person.id) : [];
+        // A scene written ahead gives its own people their words, or none.
+        if (state.kamige && castMember(game.world, person.id) && !scene.length) continue;
+        const label = state.kamige ? calledBy(person.name) : shortName(person.name);
         const name = person.role === 'companion' ? label : `${label} (GM)`;
-        cards.push(talkCard(`t${state.turn}s${state.choices?.set ?? 0}p${person.id}`, person.id, name, false));
+        cards.push(talkCard(`t${state.turn}s${state.choices?.set ?? 0}p${person.id}`, person.id, name, scene.some(topic => Boolean(topic.scene)), state));
     }
     return cards;
 }
@@ -453,11 +483,16 @@ export function lineCard(state, game, topic, index, id) {
 }
 
 /** The lines on offer in a conversation, as a choices.offered event with source 'dialogue'. */
-export function dialogueOffer(state, game) {
+export function dialogueOffer(state, game, { include = null } = {}) {
     const talk = state.adventure.talk;
     const name = talk.partner?.name ?? npcName(game.world, talk.npc);
     const prefix = `t${state.turn}d${talk.exchange}`;
-    const cards = offerTopics(state, game.world, talk.npc).map((topic, index) => lineCard(state, game, topic, index, `${prefix}l${index}`));
+    // `include` puts one more open line on offer, in the last place when all are taken.
+    const open = availableTopics(state, game.world, talk.npc);
+    const wanted = open.findIndex(topic => topic.id === include);
+    const places = open.map((_, index) => index).slice(0, TOPICS_OFFERED_MAX);
+    if (wanted >= places.length) places.splice(TOPICS_OFFERED_MAX - 1, 1, wanted);
+    const cards = places.map(index => lineCard(state, game, open[index], index, `${prefix}l${index}`));
     cards.push({
         id: `${prefix}x`,
         text: `Say goodbye to ${name}`,
@@ -610,9 +645,20 @@ function closeOrOffer(events, after, game, { solved = false } = {}) {
  * act completes with it, as a battle's last round does.
  */
 function endEvents(state, game, data) {
+    if (state.kamige) return endSceneTalk(state, game, data);
     const ended = event('dialogue.ended', state.turn, data);
     const after = applyPreview(state, [ended], game.at);
     return actCompletes(after) ? [ended, event('act.completed', state.turn, { act: after.act, offers: advanceOffers(after) })] : [ended];
+}
+
+// In a kamige a talk that ran out of patience still hands over what the scene
+// needed, in short, and may be the last thing its scene waited for.
+function endSceneTalk(state, game, data) {
+    const cut = data.reason === 'patience' ? cutShort(state, game.world, state.adventure.talk.npc) : { ids: [], gists: [], effects: [] };
+    const ended = event('dialogue.ended', state.turn, { ...data, ...(cut.ids.length ? { cut: cut.ids, summary: cut.gists } : {}) });
+    const { events, after } = afterTalk(applyPreview(state, [ended], game.at), game, cut, (at, effects) => resolveEffects(at, effects, effectCtx(at, game)).effects);
+    const done = actCompletes(after) ? [event('act.completed', state.turn, { act: after.act, offers: advanceOffers(after) })] : [];
+    return [ended, ...events, ...done];
 }
 
 function speakingGm(talk, game) {
@@ -717,8 +763,8 @@ export function talkExchange(state, game, topic, { card = null, choiceId = null,
     }
     // The authored gist goes on the record with the line; a Written reply follows it (service.js).
     const replyCtx = replyContext(state, game, topic, { outcome: rolled?.outcome ?? null, won });
-    const reply = { text: quickReply(talk, game, replyCtx.gist, replyCtx.outcome), source: 'gist' };
-    add([event('dialogue.replied', state.turn, { topic: topic.id, text: reply.text, source: reply.source, exchange: talk.exchange + 1 })]);
+    const reply = (won && scriptedReply(state, game.world, topic.id)) || { text: quickReply(talk, game, replyCtx.gist, replyCtx.outcome), source: 'gist' };
+    add([event('dialogue.replied', state.turn, { topic: topic.id, ...reply, exchange: talk.exchange + 1 })]);
     const closed = closeOrOffer(events, after, game, { solved });
     const ruling = rolled ? {
         turn: state.turn,
@@ -788,14 +834,16 @@ export function typedTopics(state, world) {
  */
 export function matchTypedTopic(state, world, rawText, adjudication = null) {
     const topics = typedTopics(state, world);
+    const trimmed = String(rawText ?? '').trim().toLowerCase();
+    const exact = topics.find(topic => String(topic?.label ?? '').trim().toLowerCase() === trimmed);
+    // In a kamige a line's own words are that line, whatever the model made of them.
+    if (exact && state.kamige) return exact;
     if (adjudication && Object.prototype.hasOwnProperty.call(adjudication, 'topic')) {
         if (adjudication.topic === null) return null;
         return typeof adjudication.topic === 'string'
             ? (topics.find(topic => topic.id === adjudication.topic) ?? null)
             : null;
     }
-    const trimmed = String(rawText ?? '').trim().toLowerCase();
-    const exact = topics.find(topic => String(topic?.label ?? '').trim().toLowerCase() === trimmed);
     if (exact) return exact;
     const rawWords = words(rawText);
     const said = new Set(rawWords);
@@ -838,7 +886,47 @@ export function typedItem(state, rawText) {
     const carried = [...list(state.sheet?.inventory), ...list(state.adventure?.pockets)];
     const item = carried.find(entry => typeof entry?.key === 'string' && keysOf(entry.name).some(word => said.has(word)));
     if (!item) return null;
-    return { itemKey: item.key, verb: ['give', 'hand', 'offer'].some(word => said.has(word)) ? 'give' : 'show' };
+    return { itemKey: item.key, name: item.name, verb: ['give', 'hand', 'offer'].some(word => said.has(word)) ? 'give' : 'show' };
+}
+
+/** Whether these events or effect rows would move a meter, a bond or somebody's attitude. */
+function movesBond(effects) {
+    return effects.some(effect => BOND_EFFECTS.has(effect?.type));
+}
+
+const effectsIn = events => events.flatMap(entry => (entry.type === 'effects.applied' ? list(entry.data.effects) : []));
+
+/**
+ * Whether a line could change how somebody feels, however its roll went.
+ * Only asked about, never played: the check is taken off and the result thrown away.
+ */
+function lineMovesBond(state, game, topic) {
+    if (topic.kind === 'leave') return false;
+    const sealed = topic.check ? lineCard(state, game, topic, 7, 'asked').sealed : null;
+    if (movesBond([...list(topic.effects), ...Object.values(sealed ?? {}).flatMap(list)])) return true;
+    return movesBond(effectsIn(talkExchange(state, game, { ...topic, check: undefined }).events));
+}
+
+/**
+ * The answer to typed words that mean something which moves a bond in a
+ * kamige: nothing happens and nothing is used up, and the player is shown
+ * what to press instead. A line that was not on offer is put there first.
+ */
+function pointTo(state, game, { topic = null, item = null }) {
+    const npc = state.adventure.talk.npc;
+    const onOffer = offered => (offered ?? []).find(card => card.line?.topic === topic?.id && card.source === 'dialogue');
+    const events = topic && !onOffer(state.choices?.offered) ? [dialogueOffer(state, game, { include: topic.id })] : [];
+    const after = applyPreview(state, events, game.at);
+    const pointed = topic
+        ? { choiceId: onOffer(after.choices.offered).id, text: `That sounds like '${topic.label}'. Press that line to say it. Typing it changes nothing.` }
+        : { item: item.itemKey, verb: item.verb, text: `To ${item.verb} ${state.adventure.talk.partner?.name ?? npcName(game.world, npc)} '${item.name}', use it from Items. Typing it changes nothing.` };
+    return {
+        duplicate: false,
+        events,
+        ruling: null,
+        after,
+        dialogue: { npc, topic: topic?.id ?? item.verb, kind: topic?.kind ?? item.verb, cost: null, outcome: null, reply: null, ended: null, pointed },
+    };
 }
 
 /**
@@ -853,10 +941,11 @@ export function talkChoose(state, game, body, { actOnItem }) {
     const combined = rawFree && rawSay ? `${rawFree} "${rawSay}"` : (rawFree || (!hasChoiceId ? rawSay : ''));
     if (combined) {
         const topic = matchTypedTopic(state, game.world, combined, game.freeActionAdjudication ?? null);
+        if (topic && state.kamige && lineMovesBond(state, game, topic)) return pointTo(state, game, { topic });
         if (topic) return talkExchange(state, game, topic, { typed: combined });
         const named = rawFree ? typedItem(state, rawFree) : null;
         if (named) {
-            if (named.verb === 'give' && talk.partner && !partnerCanReceiveGift(state, talk.partner)) {
+            if (named.verb === 'give' && talk.partner && !state.npcs?.[talk.npc] && !partnerCanReceiveGift(state, talk.partner)) {
                 const line = `${talk.partner.name} cannot take items directly. Try showing it instead.`;
                 const events = talkItemEvents(state, game, { verb: 'give', result: 'refused', line });
                 return {
@@ -868,6 +957,7 @@ export function talkChoose(state, game, body, { actOnItem }) {
                 };
             }
             const acted = actOnItem(state, game, { requestId: null, verb: named.verb, itemKey: named.itemKey, npc: talk.npc });
+            if (state.kamige && movesBond(effectsIn(acted.events))) return pointTo(state, game, { item: named });
             return {
                 duplicate: false,
                 events: acted.events,

@@ -128,7 +128,7 @@ export class FakeElement extends FakeNode {
         this.tagName = this.localName.toUpperCase();
         this.attributes = new Map();
         this.listeners = new Map();
-        this.style = {};
+        this.style = Object.defineProperty({}, 'setProperty', { value(name, value) { this[name] = String(value); } });
         this.scrollTop = 0;
         this.scrollLeft = 0;
         this.scrollHeight = 0;

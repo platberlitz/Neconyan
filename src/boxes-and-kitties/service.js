@@ -5,8 +5,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { GENRES, genreFor } from './content/genres.js';
-import { genreSummaries, hasGenre, isCustomWorld, lookKeyFor, ownLook } from './genres.js';
+import { genreFor } from './content/genres.js';
+import { genreSummaries, hasCampaignGenre, hasGenre, isCustomWorld, knownGenre, lookKeyFor, ownLook } from './genres.js';
 import { OPEN_TABLE_ID } from './rules/open-table.js';
 import { emptyCampaignRegister } from './rules/register.js';
 import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack, resolveWardrobeGenre } from './content/gm-packs.js';
@@ -64,7 +64,7 @@ import {
     runCampaignQigProvider,
 } from './art/qig.js';
 import { createCampaignArtQueue, hasMatchedBackdrop } from './art/queue.js';
-import { MOMENT_ART_MAX, detectMoment, momentPeople } from './art/moments.js';
+import { MOMENT_ART_MAX, detectMoment, drawnSince, hearingMoment, momentLimit, momentPeople, momentsSince } from './art/moments.js';
 import { cleanSpriteChoice, createWorkshop } from './workshop.js';
 import { draftArtDirection, draftProfileOf } from './art/draft.js';
 import { libraryKey, personaNoteOutfit, readLibrary } from './art/library.js';
@@ -91,6 +91,7 @@ import { createJobRunner } from './jobs.js';
 import { chatroomTerms, copiedCast, namesList, openingLeavesOut, playChatroom, playPlan, playPlanFor, recordPlay } from './builder/begin.js';
 import { writeSampleOpening } from './builder/sample.js';
 import { keepCampaign, keepSurprise } from './builder/commands.js';
+import { kamigeOutline } from './builder/kamige-compile.js';
 import { campaignBible, campaignKeepsakes, campaignOpeningDirection } from './builder/notes.js';
 import { createBuildJobs } from './builder/jobs.js';
 import { createSheetJobs, personaFingerprint } from './sheet-jobs.js';
@@ -117,7 +118,7 @@ import { collectFamilyRunIds, executeDeleteRollForward, writeDeleteIntent } from
 import { rulesPromptTerms } from './prompts/rules-core.js';
 import { normaliseCustomPrompt, sanitiseText } from './prompts/sanitise.js';
 import { beginEvents, battleSummaryLine } from './rules/battle-flow.js';
-import { createAvatar } from './rules/gm-avatar.js';
+import { createAvatar, hostMissing } from './rules/gm-avatar.js';
 import { canonicalJson, clone, sha256Hex } from './rules/canonical.js';
 import { newSeedHex } from './rules/dice.js';
 import { buildCharacter, CharacterError } from './rules/character.js';
@@ -125,8 +126,11 @@ import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CH
 import { guardFreeActionDeterministic } from './rules/free-action-guard.js';
 import { adjudicateFreeActionDeterministic, combineGuardAndAdjudication } from './rules/free-action-adjudicator.js';
 import { actOnItem, resealOffered, settleEvents } from './rules/items.js';
+import { currentScene, kamigeBeginEvents, kamigeOf, publicKamigeEffects, skippableLines } from './rules/kamige.js';
+import { readMarks, sceneRead } from './rules/reading.js';
 import { tradeAct, tradeSetup } from './rules/trade.js';
 import { hintLead, puzzleAuthorEvents } from './rules/puzzles.js';
+import { hintHearing, openHints, reactionContext, reactionLands } from './rules/testimony.js';
 import { talkSecrets, typedTopics } from './rules/dialogue.js';
 import freeActionAdjudicateModule, { freeActionScene } from './modules/free-action-adjudicate.js';
 import { DIALOGUE_REPLY_TIMEOUT_MS, dialogueReplyModule } from './modules/dialogue-reply.js';
@@ -134,6 +138,7 @@ import { planPlayPuzzle, playLeads, playPuzzleEvent, PUZZLE_DRAFT_TIMEOUT_MS, pu
 import { PUZZLES_ADDED_PER_ACT } from './rules/tables/adventure-v1.js';
 import { openingContext, personaFor, proseFor, sheetSummary, storySummaryInput, wholeStoryText } from './prompts/context.js';
 import { characterSheetText } from './prompts/character-sheet.js';
+import { bondBrief } from './prompts/kamige-bonds.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
 import { PlayError } from './rules/play-error.js';
 import { budgetFor, clampPowerSheet, freezePowers, powersHash, sheetFits, sheetPoints, stockOptions, swapPower } from './rules/powers.js';
@@ -149,16 +154,17 @@ import { powerUpgradeEvent } from './rules/power-upgrades.js';
 import { optInEvent, optInRefusal } from './rules/opt-ins.js';
 import {
     campaignInMemory,
-    commitEvents,
+    commitEvents as commitToLog,
     createCampaign,
     loadCampaign,
     readCampaignAsset,
+    readCampaignMeta,
     readPersona,
     readWorld,
     saveVolatileState,
     writePersona,
 } from './store/campaign-store.js';
-import { crashPoint } from './store/crash-points.js';
+import { SimulatedCrash, crashPoint } from './store/crash-points.js';
 import {
     DRAFT_IDLE_MS,
     MAX_DRAFTS,
@@ -186,6 +192,7 @@ import {
     writeCampaignLook,
 } from './store/appearance.js';
 import { checkColourChangeList } from '../../public/scripts/boxes-and-kitties/shared/dialogue-colours.js';
+import { listBuilds, readBuild } from './store/builds.js';
 import { accountLockKey, campaignLockKey, withLock } from './store/lock.js';
 import {
     StoreError,
@@ -194,10 +201,13 @@ import {
     audioLibraryDir,
     campaignAsset,
     campaignDir,
+    carryPath,
     featureRoot,
     isCampaignId,
+    kamigeLoadDir,
     loadIntentPath,
     newId,
+    readRecordPath,
     settingsPath,
     uiProfilePath,
     uiProfilesDir,
@@ -216,6 +226,12 @@ import {
     loadFromOneTimeSave,
     resolveFamilyId,
 } from './store/continuations.js';
+import {
+    canSaveKamige, deleteSlot, keepAutomaticSave, loadFromSlot, publicSlots, saveToSlot, slotDirOf, slotsNotice, summarizeSlots, tellingOf,
+} from './store/save-slots.js';
+import { addReading, kamigeKeyOf, readReading } from './store/reading.js';
+import { carriedInto, forgetTellings, rebuildCarry, keepMoments, markTold, readAlbumPicture, syncCarry } from './store/carry.js';
+import { albumEntries, endingNote, finishedBefore, hallRows } from './album.js';
 import { readBeginning, restartArchivedCampaign as restartFromArchive } from './store/restart.js';
 import {
     listCastLibrary,
@@ -381,6 +397,7 @@ import {
     IMPORT_MAX_BYTES,
     MAX_USER_SCENARIOS,
     bundledEntry,
+    bundledKamige,
     bundledScenarios,
     bundledWorldInput,
     exportScenario as exportedScenario,
@@ -424,6 +441,7 @@ const artQueue = createCampaignArtQueue({
         publish(root, id, { type: 'art-progress', ...progress });
         // A moment picture changes the table view, not a slot, so send it fresh.
         if (progress.moment && ['queued', 'done'].includes(progress.status)) publishFresh(root, id);
+        if (progress.moment && progress.status === 'done') noteAlbum(() => keepMoments(root, id));
     },
     onStateChanged: (root, id) => {
         publishFresh(root, id);
@@ -594,20 +612,19 @@ async function pickArtBatch(root, id, key) {
 
 function latestMoment(loaded, world, cast = null) {
     if (loaded.state?.table?.moments !== true) return null;
-    const turn = (loaded.state?.turns ?? []).at(-1);
-    if (!turn) return null;
-    return detectMoment(turn, momentPeople({
+    const people = momentPeople({
         state: loaded.state,
         world,
         gm: loaded.campaign?.frozen?.gm ?? null,
         persona: readPersona(loaded.dir),
         cast,
-    }));
+    });
+    return hearingMoment(loaded.state, world, people) ?? detectMoment((loaded.state?.turns ?? []).at(-1), people);
 }
 
 // Draws the latest turn's special moment when the player opted in. Runs after
 // the turn is saved, so play never waits for it, and the queue keeps one
-// picture per moment and MOMENT_ART_MAX per campaign.
+// picture per moment and momentLimit pictures per game.
 async function queueMomentArt(root, id, directories, dataRoot) {
     const loaded = loadCampaign(root, id);
     if (loaded.state?.table?.moments !== true || loaded.state?.status !== 'active') return null;
@@ -619,7 +636,8 @@ async function queueMomentArt(root, id, directories, dataRoot) {
         directories,
         dataRoot,
         campaignId: id,
-        momentLimit: MOMENT_ART_MAX,
+        momentLimit: momentLimit(loaded.state),
+        momentsSince: loaded.state.kamige ? momentsSince(loaded.campaign) : '',
         payload: { kind: 'background', autoAssign: false, label: moment.caption, moment },
     });
 }
@@ -627,7 +645,8 @@ async function queueMomentArt(root, id, directories, dataRoot) {
 function momentView(id, loaded, world, cast, assetsManifest, jobs) {
     const moment = latestMoment(loaded, world, cast);
     if (!moment) return null;
-    const saved = Object.values(assetsManifest?.items ?? {}).find(item => item?.moment?.key === moment.key);
+    const since = loaded.state.kamige ? momentsSince(loaded.campaign) : '';
+    const saved = Object.values(assetsManifest?.items ?? {}).find(item => item?.moment?.key === moment.key && drawnSince(item, since));
     const drawing = (jobs ?? []).some(job => job.moment === moment.key && ['queued', 'running', 'saving'].includes(job.status));
     if (!saved && !drawing) return null;
     return {
@@ -782,7 +801,7 @@ export function getCampaignStreamSnapshot(accountRoot, id) {
 }
 
 function signatureIdFor(campaign) {
-    return campaign.frozen?.signature ?? GENRES[campaign.frozen?.genre]?.mechanics?.signatureRule ?? 'none';
+    return campaign.frozen?.signature ?? knownGenre(campaign.frozen?.genre)?.mechanics?.signatureRule ?? 'none';
 }
 
 function gameFor(loaded, world, at = now(), root = null) {
@@ -947,12 +966,13 @@ function viewOf(root, id, stored, world = readWorld(stored.dir)) {
         autoRemaining: jobsSnap.autoRemaining,
     };
     view.moment = momentView(id, loaded, world, cast, assetsManifest, jobsSnap.jobs);
-    view.save = summarizeSave(root, {
+    view.save = saveSummary(root, {
         campaignId: id,
         campaign: loaded.campaign,
         state: loaded.state,
         busy: Boolean(job || openingPending),
     });
+    if (loaded.state?.kamige) view.reading = readingView(root, loaded, world, view.state);
     if (cast?.members?.length) {
         const paged = pageCampaignCast(id, cast, loaded.state, { limit: 48 });
         view.invitedCast = {
@@ -969,6 +989,26 @@ function viewOf(root, id, stored, world = readWorld(stored.dir)) {
         view.invitedCast = { count: 0, starters: 0, guests: 0, priorityId: null, members: [], next: null };
     }
     return view;
+}
+
+/** Whether the reader has met the lines on the page, and the open scene, before. The record itself stays here. */
+function readingView(root, { state, campaign }, world, shown) {
+    const none = { lines: [], scene: false };
+    if (state.status !== 'active') return none;
+    let known;
+    try {
+        known = readReading(root, kamigeKeyOf(campaign));
+    } catch (error) {
+        console.warn('Boxes & Kitties: a reading record could not be read.', error?.message || error);
+        return none;
+    }
+    const open = state.kamige.scene?.id;
+    const { lines = [] } = state.turns?.at(-1) ?? state.opening ?? {};
+    const pages = (shown.turns?.at(-1) ?? shown.opening)?.lines ?? [];
+    return {
+        lines: lines?.length && lines.length === pages.length ? readMarks(known, world, [open, ...state.kamige.past.slice(-2)].filter(Boolean), lines) : [],
+        scene: Boolean(open) && skippableLines(state, world).length > 0 && sceneRead(known, state, world, open),
+    };
 }
 
 function registerRow(root, id) {
@@ -1541,8 +1581,10 @@ function noteSideNotice(root, id, notice, clearStep = null) {
 // Why the storyteller did not tell a step, for the table, or null.
 function storytellerNotice(root, id, state = null, openingPending = false) {
     if (openingPending) return null;
+    // Words written ahead need no Storyteller, so nothing went wrong with them.
+    const asWritten = (state?.turns?.at(-1)?.narrationSource ?? state?.opening?.source) === 'script';
     const notice = storytellerNotices.get(streamKey(root, id));
-    if (notice) return { ...notice };
+    if (notice && !(asWritten && ['opening', 'turn'].includes(notice.step))) return { ...notice };
     const side = sideNotices.get(streamKey(root, id));
     if (side) return { ...side };
     if (isInitialTemplateOpening(state)) {
@@ -1561,7 +1603,7 @@ function storytellerNotice(root, id, state = null, openingPending = false) {
         }
         return { step: 'battle', reason: 'invalid_narration' };
     }
-    if (!narratorOverride && narratorSetting(root).kind === 'none') return { step: 'turn', reason: 'offline_mode' };
+    if (!asWritten && !narratorOverride && narratorSetting(root).kind === 'none') return { step: 'turn', reason: 'offline_mode' };
     return null;
 }
 
@@ -1648,6 +1690,48 @@ function stepFailure(step, narratorReason = null, narratorDetail = '') {
     };
 }
 
+// Commits events, and in a kamige keeps the automatic saves and what was read.
+function commitEvents(root, id, state, events, options = {}) {
+    const next = commitToLog(root, id, state, events, options);
+    if (next?.kamige && events.length) {
+        try {
+            keepKamige(root, id, state, next, options);
+        } catch (error) {
+            // The turn itself is safe: neither may stop the story.
+            if (error instanceof SimulatedCrash) throw error;
+            console.warn('[Boxes & Kitties] An automatic save or the reading record could not be written.', error.message);
+        }
+    }
+    return next;
+}
+
+/** Brings the Album up to date. A failure here is made good the next time it is opened. */
+function noteAlbum(work) {
+    try {
+        work();
+    } catch (error) {
+        if (error instanceof SimulatedCrash) throw error;
+        console.warn('[Boxes & Kitties] The Album could not be brought up to date.', error.message);
+    }
+}
+
+function keepKamige(root, id, before, state, { at = now(), campaign } = {}) {
+    const dir = campaignDir(root, id);
+    const { scene } = state.kamige;
+    if (state.status === 'active' && scene && !scene.closed && !scene.done?.length) {
+        keepAutomaticSave(root, { dir, campaign: campaign ?? readCampaignMeta(dir), world: readWorld(dir), state }, { at });
+    }
+    const left = before?.kamige?.past?.length !== state.kamige.past?.length;
+    if (left || (state.status !== 'active' && before?.status === 'active')) addReading(root, id, dir);
+}
+
+/** The save as the browser sees it: a campaign's one save, or a kamige's slots. */
+function saveSummary(root, args) {
+    const save = summarizeSave(root, args);
+    const kamige = args.state ? args.state.kamige : args.registerRow?.kind === 'kamige';
+    return kamige ? summarizeSlots(root, save, args.state ?? null, args) : save;
+}
+
 function finishJob(root, id, loaded, world, events, at) {
     if (isCampaignFenced(root, id)) return;
     let state = loaded.state;
@@ -1672,6 +1756,7 @@ function finishJob(root, id, loaded, world, events, at) {
         void artQueue.cancelCampaignJobs(root, id, { waitMs: 500 });
         sealCampaign(root, id, { at });
         clearCheckpoint(root, id);
+        if (state.kamige) noteAlbum(() => syncCarry(root));
         publishTerminal(root, id, { type: 'sealed', id });
     }
 }
@@ -2902,6 +2987,8 @@ async function adjudicateFreeActionForChoose(root, id, body, decision, concurren
     const snap = freeActionSnapshot(root, id, body);
     if (!snap) return { adjudication: null, voiceSheet: null };
     const { campaign, world, persona, state } = snap;
+    // In a hearing the rules match typed words to a statement, and nothing else can come of them.
+    if (state.kamige?.testimony) return { adjudication: null, voiceSheet: null };
     const voiceSheet = gmVoiceFor(campaign).voiceSheet;
     const battle = state.mode === 'battle' && state.battle && !state.battle.result ? state.battle : null;
     const deterministicGuard = guardFreeActionDeterministic(rawText, { state, world, battle });
@@ -3101,11 +3188,18 @@ async function talkAdjudication(root, id, snap, rawText) {
     });
 }
 
+/** How close a bonded person is to the hero, for the model that writes their words. */
+function talkBond(state, world, npc) {
+    const bond = bondBrief(state, world, npc);
+    return bond?.label ? { bond: { ...bond, meters: state.kamige.meters.map(meter => meter.name) } } : {};
+}
+
 /**
  * The written reply job an exchange earns, or null: Quick replies, a
  * repeated request, Leave and lines with no authored reply never ask a model.
  */
 function talkReplyJob(state, result, accountSettings = null, options = null) {
+    const world = options?.world ?? null;
     const dialogue = result?.dialogue;
     if (result?.duplicate || !dialogue?.replyCtx || dialogue.reply?.source !== 'gist') return null;
     if (normaliseStorySettings(state.table?.story).dialogueReplies === 'quick') return null;
@@ -3131,10 +3225,46 @@ function talkReplyJob(state, result, accountSettings = null, options = null) {
         groundedInlineText: effectiveProse.groundedInlineText || '',
         storyLanguage: effectiveProse.storyLanguage ?? null,
         ...(characterSheetText(after) ? { characterSheet: characterSheetText(after) } : {}),
+        ...talkBond(after, world, talk.npc),
     };
     const job = { npc: talk.npc, turn: after.turn, exchange, topic: dialogue.topic, seq: state.seq, ctx, abandoned: false, promise: null };
     // A line that ended the campaign has nowhere left to land a reply.
     return replyLands(after, job) ? job : null;
+}
+
+/**
+ * The job that writes how the person in a hearing reacts to a press or to what
+ * was shown, or null. The game has already decided the outcome; a story written
+ * ahead, Quick replies and a hearing that just closed on the player ask no model.
+ */
+function hearingReplyJob(state, result, world, accountSettings) {
+    const after = result?.after;
+    if (result?.duplicate || !after?.kamige || after.kamige.script === 'ahead') return null;
+    if (!result.events.some(item => ['testimony.pressed', 'testimony.presented'].includes(item.type))) return null;
+    if (normaliseStorySettings(state.table?.story).dialogueReplies === 'quick') return null;
+    const reaction = reactionContext(after, world);
+    if (!reaction || !reactionLands(after, reaction.key)) return null;
+    const prose = proseFor(after, accountSettings);
+    const known = reaction.ctx.gist.toLowerCase();
+    const ctx = {
+        ...reaction.ctx,
+        ...talkBond(after, world, reaction.ctx.npc),
+        writeForPlayer: false,
+        personaMode: personaModeOf(after.table),
+        verbatimSpeech: false,
+        secrets: talkSecrets(after).filter(name => !known.includes(name.toLowerCase())),
+        groundedInline: prose.groundedInline === true,
+        groundedInlineText: prose.groundedInlineText || '',
+        storyLanguage: prose.storyLanguage ?? null,
+    };
+    return { npc: reaction.ctx.npc, hearing: reaction.key, seq: state.seq, ctx, abandoned: false, promise: null };
+}
+
+/** Starts the reaction once the press or present is on record, when a story model can write it. */
+async function startHearingReply(root, id, job) {
+    if (!job || !(await resolveNarrator(root, 'story')).narrator) return;
+    talkReplies.set(streamKey(root, id), job);
+    writeTalkReply(root, id, job);
 }
 
 /**
@@ -3155,7 +3285,7 @@ function landTalkReply(root, id, job, outcome) {
         } catch {
             return;
         }
-        if (!replyLands(loaded.state, job)) return;
+        if (!(job.hearing ? reactionLands(loaded.state, job.hearing) : replyLands(loaded.state, job))) return;
         const world = readWorld(loaded.dir);
         let state = loaded.state;
         const reply = outcome && typeof outcome === 'object' && ('reply' in outcome || 'failure' in outcome) ? outcome.reply : outcome;
@@ -3166,7 +3296,11 @@ function landTalkReply(root, id, job, outcome) {
             ? reply.playerLine.trim()
             : null;
         if (typeof replyText === 'string' && replyText) {
-            const data = {
+            const data = job.hearing ? {
+                ...job.hearing,
+                text: replyText,
+                ...(replyExpression ? { expression: replyExpression } : {}),
+            } : {
                 topic: job.topic,
                 text: replyText,
                 source: 'model',
@@ -3175,7 +3309,7 @@ function landTalkReply(root, id, job, outcome) {
                 ...(replyExpression ? { expression: replyExpression } : {}),
                 ...(replySpoken ? { spoken: replySpoken } : {}),
             };
-            state = commitEvents(root, id, state, [{ type: 'dialogue.replied', turn: state.turn, data }], { at: now(), campaign: loaded.campaign });
+            state = commitEvents(root, id, state, [{ type: job.hearing ? 'testimony.replied' : 'dialogue.replied', turn: state.turn, data }], { at: now(), campaign: loaded.campaign });
             noteSideNotice(root, id, null, 'talk');
             if (replyExpression && state.status === 'active') scheduleAutoArtCheck(root, id);
         } else if (failure && failure.reason !== 'offline_mode') {
@@ -3222,11 +3356,13 @@ function publicExchange(dialogue, writing = false) {
         ...(Number.isInteger(dialogue.cost) ? { cost: dialogue.cost } : {}),
         outcome: dialogue.outcome ?? null,
         // While a Written reply is on its way the browser shows the person thinking.
-        reply: dialogue.reply && !writing ? { text: String(dialogue.reply.text ?? ''), source: dialogue.reply.source === 'model' ? 'model' : 'gist' } : null,
+        reply: dialogue.reply && !writing ? { text: String(dialogue.reply.text ?? ''), source: ['model', 'script'].includes(dialogue.reply.source) ? dialogue.reply.source : 'gist' } : null,
         ...(writing ? { writing: true } : {}),
         ended: dialogue.ended ?? null,
         ...(dialogue.started ? { started: true, patience: dialogue.patience } : {}),
         ...(dialogue.item ? { item: { result: String(dialogue.item.result ?? ''), line: dialogue.item.line ?? null } } : {}),
+        // Typed words that only a press may carry out: what to press, in plain words.
+        ...(dialogue.pointed ? { pointed: { ...dialogue.pointed } } : {}),
     };
 }
 
@@ -3245,7 +3381,7 @@ async function chooseInTalk(accountRoot, root, id, body, snap, isFreeAction) {
     const accountSettings = readSettings(root).values ?? {};
     const command = (state, game, input, loaded) => {
         const result = tm.choose(state, { ...game, freeActionAdjudication: adjudication }, talkSeq(loaded, input));
-        job = canWrite ? talkReplyJob(state, result, accountSettings, { verbatimSpeech: Boolean(rawSay) }) : null;
+        job = canWrite ? talkReplyJob(state, result, accountSettings, { verbatimSpeech: Boolean(rawSay), world: game.world }) : null;
         // The person answers the hero the player made: the whole persona and its notes go along.
         if (job) job.ctx.persona = personaFor(state, null, readPersona(loaded.dir), loaded.campaign?.keepsakes);
         if (job) talkReplies.set(key, job);
@@ -3263,7 +3399,7 @@ async function chooseInTalk(accountRoot, root, id, body, snap, isFreeAction) {
     const dialogue = publicExchange(result.dialogue, Boolean(job));
     return {
         status: 202,
-        body: { seq: view.state.seq, ruling: result.ruling ?? null, duplicate: Boolean(result.duplicate), ...(dialogue ? { dialogue } : {}), state: view.state, jobId },
+        body: { seq: view.state.seq, ruling: publicRuling(result.ruling, view.state), duplicate: Boolean(result.duplicate), ...(dialogue ? { dialogue } : {}), state: view.state, jobId },
     };
 }
 
@@ -3337,8 +3473,14 @@ export async function choose(accountRoot, id, body) {
             ]);
         }
     }
-    const command = (state, game, input) => tm.choose(state, { ...game, speechVerdict, tactics, freeActionAdjudication }, input);
+    let reaction = null;
+    const command = (state, game, input) => {
+        const chosen = tm.choose(state, { ...game, speechVerdict, tactics, freeActionAdjudication }, input);
+        reaction = hearingReplyJob(state, chosen, game.world, readSettings(root).values ?? {});
+        return chosen;
+    };
     const { result, view, jobId } = await play(accountRoot, id, command, body);
+    await startHearingReply(root, id, reaction);
     const extra = result.battle ? { battle: result.battle } : {};
     if (!result.duplicate && speechVerdict?.status === 'flagged') {
         extra.speechWarning = { code: 'say_flagged', flags: [...speechVerdict.flags], nudge: speechNudge(speechVoice, speechVerdict.spoken) };
@@ -3355,7 +3497,7 @@ export async function choose(accountRoot, id, body) {
     }
     const dialogue = publicExchange(result.dialogue);
     if (dialogue) extra.dialogue = dialogue;
-    return { status: 202, body: { seq: view.state.seq, ruling: result.ruling, duplicate: Boolean(result.duplicate), ...extra, state: view.state, jobId } };
+    return { status: 202, body: { seq: view.state.seq, ruling: publicRuling(result.ruling, view.state), duplicate: Boolean(result.duplicate), ...extra, state: view.state, jobId } };
 }
 
 function partyCommand(state, game, body) {
@@ -3422,7 +3564,7 @@ export async function useItem(accountRoot, id, body) {
     const { result, view } = await play(accountRoot, id, command, body);
     return {
         status: 200,
-        body: { seq: view.state.seq, result: result.outcome ?? null, duplicate: Boolean(result.duplicate), state: view.state },
+        body: { seq: view.state.seq, result: publicOutcome(result.outcome, view.state), duplicate: Boolean(result.duplicate), state: view.state },
     };
 }
 
@@ -3496,7 +3638,7 @@ export async function tradeItem(accountRoot, id, body) {
     const { result, view } = await play(accountRoot, id, command, body);
     return {
         status: 200,
-        body: { seq: view.state.seq, result: result.outcome ?? null, duplicate: Boolean(result.duplicate), state: view.state },
+        body: { seq: view.state.seq, result: publicOutcome(result.outcome, view.state), duplicate: Boolean(result.duplicate), state: view.state },
     };
 }
 
@@ -3511,14 +3653,58 @@ export async function buyHint(accountRoot, id, body) {
         if (runner.liveFor(streamKey(root, id)) || isOpeningPending(root, id, state)) {
             throw new PlayError(409, 'not_settled', 'Wait for the table to settle first.');
         }
-        const bought = hintLead(state, game, input);
+        const scene = state.kamige ? currentScene(state, game.world) : null;
+        const hearing = scene && openHints(state, game.world, scene, game.tierId)?.id === input.puzzleId;
+        const bought = hearing ? hintHearing(state, game, scene, input) : hintLead(state, game, input);
         return { events: settledItemEvents(state, game, bought.events), outcome: bought.outcome };
     };
     const { result, view } = await play(accountRoot, id, command, body);
     return {
         status: 200,
+        body: { seq: view.state.seq, result: publicOutcome(result.outcome, view.state), duplicate: Boolean(result.duplicate), state: view.state },
+    };
+}
+
+/** Shows an item or a fact against a statement, or answers a deduction. Costs no turn; a model may only word the reaction. */
+export async function presentEvidence(accountRoot, id, body) {
+    let reaction = null;
+    const home = await ready(accountRoot);
+    const command = (state, game, input, loaded, root) => {
+        if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That kamige has ended and is sealed.');
+        if (!state.kamige) throw new PlayError(409, 'not_a_kamige', 'Only a kamige has testimony. Open one from Kamige Maker.');
+        if ((state.adventure?.requests || []).includes(input.requestId)) return { duplicate: true, events: [] };
+        if (input.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+        if (runner.liveFor(streamKey(root, id)) || isOpeningPending(root, id, state)) {
+            throw new PlayError(409, 'not_settled', 'Wait for the table to settle first.');
+        }
+        const shown = tm.present(state, game, input);
+        reaction = hearingReplyJob(state, shown, game.world, readSettings(root).values ?? {});
+        return shown;
+    };
+    const { result, view } = await play(accountRoot, id, command, body);
+    await startHearingReply(home, id, reaction);
+    if (!result.duplicate && view.state.status === 'active') scheduleAutoArtCheck(home, id);
+    return {
+        status: 200,
         body: { seq: view.state.seq, result: result.outcome ?? null, duplicate: Boolean(result.duplicate), state: view.state },
     };
+}
+
+/** Skip, for a scene written as you play that was read before: no model is asked. */
+export async function skipScene(accountRoot, id, body) {
+    const command = (state, game, input, loaded, root) => {
+        if (!state.kamige) throw new PlayError(409, 'not_a_kamige', 'Only a kamige can skip. Open one from Kamige Maker.');
+        if (runner.liveFor(streamKey(root, id)) || isOpeningPending(root, id, state)) {
+            throw new PlayError(409, 'not_settled', 'Wait for the table to settle first.');
+        }
+        const known = readReading(root, kamigeKeyOf(loaded.campaign));
+        if (input.seq === state.seq && !sceneRead(known, state, game.world, state.kamige.scene?.id)) {
+            throw new PlayError(409, 'nothing_to_skip', 'There is nothing here that you have read before. Read on.');
+        }
+        return tm.skip(state, game, input);
+    };
+    const { view } = await play(accountRoot, id, command, body);
+    return { status: 200, body: { seq: view.state.seq, state: view.state } };
 }
 
 export async function getBattle(accountRoot, id) {
@@ -4294,6 +4480,9 @@ function tableCommand(state, game, body, loaded = null, root = null) {
     if (body.moments !== undefined) {
         table.moments = body.moments === true;
     }
+    if (body.exactMeters !== undefined) {
+        table.exactMeters = body.exactMeters === true;
+    }
     const changed = canonicalJson(table) !== canonicalJson(state.table ?? {});
     // The reducer merges a story patch into the old one, so a tone reset is
     // logged as an explicit null for it to survive replay.
@@ -4397,10 +4586,10 @@ export async function campaignTurns(accountRoot, id, { before = null, limit = 20
             state = reduce(state, record);
             if (record.type === 'campaign.begun' && Array.isArray(record.data?.prefixTurns)) {
                 for (const prefixTurn of record.data.prefixTurns) {
-                    turns.push(publicTurn(prefixTurn));
+                    turns.push(publicTurn(prefixTurn, state));
                 }
             }
-            if (record.type === 'turn.narrated' && state.turns?.length) turns.push(publicTurn(state.turns[state.turns.length - 1]));
+            if (record.type === 'turn.narrated' && state.turns?.length) turns.push(publicTurn(state.turns[state.turns.length - 1], state));
         }
         const eligible = before === null ? turns : turns.filter(turn => turn.n < before);
         const page = eligible.slice(-limit);
@@ -4863,19 +5052,31 @@ export async function campaignPortrait(accountRoot, id) {
     return { bytes, mime: extension === 'webp' ? 'image/webp' : extension === 'png' ? 'image/png' : 'image/jpeg' };
 }
 
+// A kamige's ruling leaves without what its answers are worth.
+export function publicRuling(ruling, view) {
+    return ruling && view.kamige ? { ...ruling, effects: publicKamigeEffects(ruling.effects) } : ruling ?? null;
+}
+
+// What using or buying an item did, with the same care.
+export function publicOutcome(outcome, view) {
+    return outcome?.effects && view.kamige ? { ...outcome, effects: publicKamigeEffects(outcome.effects) } : outcome ?? null;
+}
+
 // The events that make a just-begun run playable: party, frozen powers, the
 // house GM in the story and the template opening.
-function firstPlayableEvents(created, world, { frozenPowers, companion = null, persona = null, cast = null, sheetFields = null, levels = null, at }) {
+function firstPlayableEvents(created, world, { frozenPowers, companion = null, persona = null, cast = null, sheetFields = null, levels = null, carried = null, at }) {
     const loaded = { dir: created.dir, campaign: created.campaign, state: created.state, seed: created.seed };
-    const game = { ...gameFor(loaded, world, at), persona };
+    const game = { ...gameFor(loaded, world, at), persona, carried };
     const leads = (cast?.members ?? []).filter(member => member.role === 'starter');
     // The persona sheet's words (plan 8.4); its numbers are already in the first sheet.
     const sheet = sheetFields && !created.state.sheetPack ? [{ type: 'sheet.enabled', turn: 0, data: { ...sheetTerms(), source: 'begin', kind: sheetFields.kind, sheet: sheetFields } }] : [];
     const enabled = created.state.adventure ? [] : [{ type: 'adventure.enabled', turn: 0, data: { ...adventureTerms(), source: 'begin' } }];
-    if (!created.state.trade) enabled.push({ type: 'trade.enabled', turn: 0, data: tradeSetup(created.state, game, tradeTerms(), 'begin') });
+    enabled.push(...kamigeBeginEvents(created.state, game));
+    const runs = name => !kamigeOf(world) || kamigeOf(world).systems?.[name] === true;
+    if (!created.state.trade && runs('trading')) enabled.push({ type: 'trade.enabled', turn: 0, data: tradeSetup(created.state, game, tradeTerms(), 'begin') });
     enabled.push(...sheet);
     // Levelling (plan 9.8): on unless Setup turned it off, at the chosen pace.
-    if (levels?.enabled && !created.state.levels) {
+    if (levels?.enabled && runs('levels') && !created.state.levels) {
         const levelling = { type: 'levels.enabled', turn: 0, data: levelsEnabledData({ pace: levels.pace, startLevel: levels.startLevel, source: 'begin' }) };
         enabled.push(...withLevelEvents(tm.applyPreview(created.state, enabled, at), [levelling], { tierId: game.tierId, draw: () => 1, at }).events);
     }
@@ -4885,7 +5086,7 @@ function firstPlayableEvents(created, world, { frozenPowers, companion = null, p
         ...beginEvents(created.state, game, { frozenPowers, companion, leads }),
     ];
     const gm = created.campaign.frozen?.gm;
-    if (gm?.asNpc) {
+    if (gm?.asNpc || (gm && kamigeOf(world)?.gm)) {
         joined.push({ type: 'avatar.joined', turn: 0, data: { avatar: createAvatar(gm, { tierId: game.tierId, genreId: genreFor(game.genreId).id }) } });
     }
     return [...joined, ...tm.openingEvents(tm.applyPreview(created.state, joined, at), game)];
@@ -5082,6 +5283,10 @@ function campaignTerms(root, body, entry, inputs) {
         title: entry.scenario.title ?? title,
         pitch: entry.scenario.pitch ?? world?.public?.pitch ?? '',
     });
+    const host = hostMissing(world, gmPack.id);
+    if (host) {
+        throw new StoreError(409, 'kamige_game_master', `${host} is one of the people in this story. Choose ${host} as your Game Master to begin.`);
+    }
     const frozen = {
         ...rulesTerms(),
         ...rulesPromptTerms(),
@@ -5185,6 +5390,8 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             }
         }
         const { world, frozen, initialState, autoArt } = campaignTerms(root, body, entry, inputs);
+        // A kamige build chooses how its meters start out; the Bonds page can change it.
+        if (build?.exactMeters) initialState.table.exactMeters = true;
         const created = createCampaign(root, {
             title, frozen, world, initialState, at,
             ...campaignNotes(build, worldInput, world, inputs),
@@ -5206,9 +5413,11 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             },
             // The party, powers and opening land before the folder is published,
             // so a new adventure is never visible without its first playable state.
-            firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: powers, companion, persona: snapshot?.persona ?? null, cast: frozenCast.manifest, sheetFields: inputs.sheetFields, levels: inputs.levels, at }),
+            firstEvents: staged => firstPlayableEvents(staged, world, { frozenPowers: powers, companion, persona: snapshot?.persona ?? null, cast: frozenCast.manifest, sheetFields: inputs.sheetFields, levels: inputs.levels, carried: carriedInto(root, entry.scenario.id, world), at }),
         });
+        if (world.sealed?.kamige) markTold(root, entry.scenario.id);
         chatroom.begin(created.dir, body.chatroom, build?.chatroom);
+        if (world.sealed?.kamige) await writeCampaignLook(root, created.id, kamigeLook(root));
         if (snapshot) rememberPersona(root, snapshot.persona.personaId);
         if (castSelection) deleteCastSelection(root, castSelection.id);
         return withLock(campaignLockKey(root, created.id), () => {
@@ -5227,6 +5436,18 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
     });
 }
 
+// A kamige opens on the Classic VN look at both sizes (plan 1.2). It is the
+// game's own look from then on, so Table Studio changes or clears it as usual.
+// The player's own text settings come along.
+function kamigeLook(root) {
+    const { overrides, phoneOverrides } = safeUi(readSettings(root).ui);
+    const reading = ({ type = {} }) => {
+        const kept = Object.fromEntries(['font', 'size', 'lineHeight'].filter(key => Object.hasOwn(type, key)).map(key => [key, type[key]]));
+        return Object.keys(kept).length ? { type: kept } : {};
+    };
+    return checkUi({ desktopPreset: 'classic-adv', phonePreset: 'classic-adv', overrides: reading(overrides), phoneOverrides: reading(phoneOverrides) });
+}
+
 // A build's kept opening, word for word, in place of the template one, when
 // it shows every main character the opening must (the written opening's own
 // check): { state }. Otherwise { missing } names who it left out, and the
@@ -5243,10 +5464,38 @@ function keptOpening(root, created, world, text, at) {
 
 const PREMISE_CAPS = Object.freeze({ setting: 300, playerRole: 200, objective: 200, threat: 200 });
 
+/** Rows of one kind: kamige when asked for, otherwise campaigns. */
+function ofKind(rows, kind) {
+    return rows.filter(row => (row.kind === 'kamige') === (kind === 'kamige'));
+}
+
+/** The bundled stories of one kind, as cards. A kamige's genre and warnings travel with its card. */
+function bundledCards(kind, dataRoot, root = null) {
+    const cardOf = scenario => ({ ...scenarioCard(scenario), art: scenarioArt(scenario, { dataRoot }) });
+    if (kind !== 'kamige') return Object.values(bundledScenarios().entries).map(({ scenario }) => cardOf(scenario));
+    const finished = root ? finishedBefore(root) : new Set();
+    return Object.values(bundledKamige().entries).map(({ scenario, card, world }) => ({
+        ...cardOf(scenario),
+        ...(finished.has(scenario.id) ? { finished: true } : {}),
+        kind: 'kamige',
+        focus: world.sealed.kamige.focus,
+        genreLabel: genreFor(scenario.genre).label,
+        levels: genreFor(scenario.genre).content.allowed,
+        premise: card.premise,
+        description: card.description,
+    }));
+}
+
+/** A bundled campaign scenario or a bundled kamige. */
+function storyEntry(id) {
+    const kamige = bundledKamige().entries;
+    return bundledEntry(id) ?? (Object.hasOwn(kamige, id) ? kamige[id] : null);
+}
+
 // A bundled scenario, or one of the player's own. A copy keeps the bundled
 // world it came from for as long as its genre, premise and seeds match.
 function scenarioEntry(root, scenarioId) {
-    const bundled = bundledEntry(scenarioId);
+    const bundled = storyEntry(scenarioId);
     if (bundled) return bundled;
     const own = readUserScenario(root, scenarioId);
     if (!own) return null;
@@ -5259,13 +5508,14 @@ function scenarioEntry(root, scenarioId) {
 function prebuiltInput(root, scenarioId) {
     const entry = scenarioEntry(root, scenarioId);
     if (!entry?.world) return null;
-    const bundled = bundledEntry(scenarioId) ?? bundledEntry(entry.scenario.prebuiltWorld);
+    const bundled = storyEntry(scenarioId) ?? bundledEntry(entry.scenario.prebuiltWorld);
     return bundled ? bundledWorldInput(bundled.scenario) : null;
 }
 
-function checkGenres(genreId, secondaryId) {
-    if (!hasGenre(genreId)) throw new StoreError(400, 'unknown_genre', 'Choose a genre from the list.');
-    if (secondaryId !== null && (!hasGenre(secondaryId) || secondaryId === genreId)) {
+// `own` is the genre the story already has: only a kamige has a kamige genre, and it keeps it.
+function checkGenres(genreId, secondaryId, own = null) {
+    if (!hasCampaignGenre(genreId) && !(genreId === own && hasGenre(genreId))) throw new StoreError(400, 'unknown_genre', 'Choose a genre from the list.');
+    if (secondaryId !== null && (!hasCampaignGenre(secondaryId) || secondaryId === genreId)) {
         throw new StoreError(400, 'unknown_genre', 'Choose a different second genre, or none.');
     }
 }
@@ -5542,7 +5792,7 @@ export async function putDraft(accountRoot, id, body) {
             if (locks.genre && genreId !== scenario.genre) {
                 throw new StoreError(409, 'locked_field', 'This scenario keeps its genre.');
             }
-            checkGenres(genreId, secondaryId);
+            checkGenres(genreId, secondaryId, scenario.genre);
             reshaped ||= genreId !== scenario.genre || secondaryId !== (scenario.secondaryGenre ?? null);
             if (genreId !== scenario.genre && !genreFor(genreId).content.allowed.includes(scenario.content?.intensity)) {
                 scenario.content = { intensity: genreFor(genreId).content.defaultIntensity };
@@ -5918,13 +6168,13 @@ function byNewest(a, b) {
     return String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? ''));
 }
 
-export async function listScenarios(accountRoot) {
+export async function listScenarios(accountRoot, { kind = null } = {}) {
     const root = await ready(accountRoot);
     const dataRoot = resolveArtDataRoot(root);
     const attachArt = scenario => ({ ...scenarioCard(scenario), art: scenarioArt(scenario, { dataRoot }) });
     return {
-        bundled: Object.values(bundledScenarios().entries).map(({ scenario }) => attachArt(scenario)),
-        mine: listUserScenarios(root).sort(byNewest).map(attachArt),
+        bundled: bundledCards(kind, dataRoot, root),
+        mine: kind === 'kamige' ? [] : listUserScenarios(root).sort(byNewest).map(attachArt),
         limits: { maxScenarios: MAX_USER_SCENARIOS, importBytes: IMPORT_MAX_BYTES },
     };
 }
@@ -5951,7 +6201,7 @@ export async function createScenario(accountRoot, body) {
 // or seeds lets go of the bundled world, so a new one is built at setup.
 export async function putScenario(accountRoot, id, body) {
     const root = await ready(accountRoot);
-    if (bundledEntry(id)) throw readOnlyScenario();
+    if (storyEntry(id)) throw readOnlyScenario();
     const checked = sanitiseScenario({ ...body.scenario, schema: 'bk.scenario/1' }, { source: 'user', keepId: false });
     if (!checked.ok) throw badScenario(checked);
     return withLock(scenariosLockKey(root), () => {
@@ -5978,7 +6228,7 @@ export async function putScenario(accountRoot, id, body) {
 
 export async function deleteScenario(accountRoot, id) {
     const root = await ready(accountRoot);
-    if (bundledEntry(id)) throw readOnlyScenario();
+    if (storyEntry(id)) throw readOnlyScenario();
     return withLock(scenariosLockKey(root), () => {
         requireUserScenario(root, id);
         removeUserScenario(root, id);
@@ -6035,14 +6285,14 @@ export function listGenres() {
     return { genres: genreSummaries() };
 }
 
-export async function overview(accountRoot) {
+export async function overview(accountRoot, { kind = null } = {}) {
     const root = await ready(accountRoot);
     const dataRoot = resolveArtDataRoot(root);
     const register = readRegister(root) ?? emptyRegister();
     const rows = Object.entries(register.campaigns).map(([id, row]) => ({ id, ...row }));
-    const visible = rows.filter(row => !row.removedFromDevice);
+    const visible = ofKind(rows, kind).filter(row => !row.removedFromDevice);
     const enrichRow = row => {
-        const save = summarizeSave(root, { campaignId: row.id, registerRow: row });
+        const save = saveSummary(root, { campaignId: row.id, registerRow: row });
         const tierDisplayLabel = row.tier === 'ironcat' && row.continuedFromSave
             ? 'Ironcat · Continued from save'
             : null;
@@ -6053,15 +6303,16 @@ export async function overview(accountRoot) {
         };
     };
     const packs = dataRoot ? listArtPackCatalogue({ dataRoot }) : null;
+    // The limit on games in progress counts both kinds, so each Hall is told how many the other holds.
+    const playing = row => (row.status === 'active' || row.status === 'ending') && !row.parked && !row.removedFromDevice;
+    const othersActive = rows.filter(playing).length - visible.filter(playing).length;
     return {
+        ...(othersActive ? { othersActive } : {}),
         active: visible.filter(row => (row.status === 'active' || row.status === 'ending') && !row.parked).map(enrichRow),
         parked: visible.filter(row => (row.status === 'active' || row.status === 'ending') && row.parked === true).map(enrichRow),
-        archivedCount: visible.filter(row => row.status === 'archived').length,
+        archivedCount: archivedRowsOf(root, kind).length,
         limits: { maxActiveCampaigns: MAX_ACTIVE_CAMPAIGNS },
-        scenarios: Object.values(bundledScenarios().entries).map(({ scenario }) => ({
-            ...scenarioCard(scenario),
-            art: scenarioArt(scenario, { dataRoot }),
-        })),
+        scenarios: bundledCards(kind, dataRoot, root),
         art: hallArt({ dataRoot }),
         webSearch: await getWebSearchStatus(accountDirectories.get(root)),
         artPacks: packs
@@ -7120,7 +7371,7 @@ export async function putCampaignColours(accountRoot, id, body) {
 
 // What an archived adventure can be restarted from. The archive itself is never changed.
 function restartOptionsFor(save) {
-    const fromSave = save?.available === true;
+    const fromSave = save?.available === true && !save.slots;
     return {
         fromBeginning: true,
         fromSave,
@@ -7137,11 +7388,17 @@ function archivedRows(root) {
         .sort((a, b) => String(b.endedAt ?? '').localeCompare(String(a.endedAt ?? '')) || a.id.localeCompare(b.id));
 }
 
-export async function listArchive(accountRoot, { cursor = 0, limit = 20 } = {}) {
+// The Hall of Records lists every campaign, and every kamige once.
+function archivedRowsOf(root, kind) {
+    const rows = ofKind(archivedRows(root), kind);
+    return kind === 'kamige' ? hallRows(root, rows, key => kamigeWorld(root, key)) : rows;
+}
+
+export async function listArchive(accountRoot, { cursor = 0, limit = 20, kind = null } = {}) {
     const root = await ready(accountRoot);
-    const rows = archivedRows(root);
+    const rows = archivedRowsOf(root, kind);
     const page = rows.slice(cursor, cursor + limit).map(row => {
-        const save = summarizeSave(root, { campaignId: row.id, registerRow: row });
+        const save = saveSummary(root, { campaignId: row.id, registerRow: row });
         const tierDisplayLabel = row.tier === 'ironcat' && row.continuedFromSave
             ? 'Ironcat · Continued from save'
             : null;
@@ -7155,6 +7412,7 @@ export async function listArchive(accountRoot, { cursor = 0, limit = 20 } = {}) 
             endedAt: row.endedAt ?? null,
             ending: row.ending ?? null,
             familyId: row.familyId ?? row.id,
+            ...(row.kamigeId ? { kamigeId: row.kamigeId, found: row.found } : {}),
             continuedFromSave: row.continuedFromSave === true,
             restartedFrom: row.restartedFrom ?? null,
             closure: row.closure ?? null,
@@ -7188,7 +7446,7 @@ export async function getArchive(accountRoot, id) {
             useArtPacks: chronicle?.useArtPacks !== false,
         });
         const row = registerRow(root, id);
-        const save = summarizeSave(root, { campaignId: id, registerRow: row });
+        const save = saveSummary(root, { campaignId: id, registerRow: row });
         return {
             chronicle,
             art,
@@ -7196,6 +7454,7 @@ export async function getArchive(accountRoot, id) {
             verification: verification.status,
             problems: verification.problems,
             save,
+            ...(row?.kind === 'kamige' ? { album: endingNote(root, id, key => kamigeWorld(root, key)) } : {}),
             ...chatroom.summary(root, archiveDir(root, id), { readOnly: true }),
             ...(verification.verified ? { restart: restartOptionsFor(save) } : {}),
         };
@@ -7364,6 +7623,8 @@ export async function removeCampaign(accountRoot, id, body = {}, { requireArchiv
         result = await withLock(campaignLockKey(root, id), () => withLock(accountLockKey(root), () => {
             const current = inspectRemovableCampaign(root, id, { requireArchived });
             checkRemovalConfirmation(root, id, current, body);
+            // What an ended kamige left is kept in the Album before the game goes.
+            if (registerRow(root, id)?.kind === 'kamige') syncCarry(root);
             const when = now();
             const intent = writeDeleteIntent(root, id, {
                 kind: current.kind,
@@ -7463,6 +7724,7 @@ export async function listCampaignArtAssets(accountRoot, id) {
     }
     const qig = await getQigArtStatus(accountRoot);
     let autoArt = normaliseAutoArtSettings();
+    let momentCap = MOMENT_ART_MAX;
     let moments = false;
     let seq = null;
     if (!archived) {
@@ -7470,6 +7732,7 @@ export async function listCampaignArtAssets(accountRoot, id) {
             const loaded = loadCampaign(root, id);
             autoArt = normaliseAutoArtSettings(loaded.state?.table?.autoArt);
             moments = loaded.state?.table?.moments === true;
+            momentCap = momentLimit(loaded.state);
             seq = loaded.state?.seq ?? 0;
         } catch { /* default cap */ }
     }
@@ -7490,7 +7753,7 @@ export async function listCampaignArtAssets(accountRoot, id) {
         qig,
         autoArt,
         moments,
-        momentLimit: MOMENT_ART_MAX,
+        momentLimit: momentCap,
         artJobs,
     };
 }
@@ -7888,7 +8151,7 @@ export async function getCampaignSave(accountRoot, id) {
     if (fs.existsSync(campaignDir(root, id))) {
         return withLock(campaignLockKey(root, id), () => {
             const loaded = openLive(root, id);
-            return summarizeSave(root, {
+            return saveSummary(root, {
                 campaignId: id,
                 campaign: loaded.campaign,
                 state: loaded.state,
@@ -7897,14 +8160,86 @@ export async function getCampaignSave(accountRoot, id) {
         });
     }
     if (fs.existsSync(archiveDir(root, id))) {
-        return summarizeSave(root, { campaignId: id, registerRow: row });
+        return saveSummary(root, { campaignId: id, registerRow: row });
     }
     throw new StoreError(404, 'not_found', 'No campaign has that id.');
+}
+
+/** Whether an id is a run of a kamige, also one that a load has set aside. */
+function isKamigeRun(root, id) {
+    return registerRow(root, id)?.kind === 'kamige' || tellingOf(root, id) !== resolveFamilyId(root, id);
+}
+
+function pictureOf(root, id, dir) {
+    try {
+        const campaign = readCampaignMeta(dir);
+        const saved = readJson(path.join(dir, 'state.json'), null);
+        const state = { ...saved, assets: rebaseAssetSlots(saved.assets, id) };
+        const assetsManifest = readAssetManifest(dir);
+        const art = campaignArt(campaign, state, { dataRoot: resolveArtDataRoot(root), useArtPacks: state.table?.useArtPacks !== false, world: readWorld(dir), assetsManifest });
+        return applyCampaignAssetOverrides({ state, art, gmSprites: {}, gmAppearance: art?.gmAppearance ?? null, gm: campaign.frozen?.gm ?? null, assetsManifest }).art?.sceneBg ?? null;
+    } catch {
+        // A save without its picture still loads.
+        return null;
+    }
+}
+
+export async function listKamigeSaves(accountRoot, id) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    if (!isKamigeRun(root, id)) throw new StoreError(409, 'not_a_kamige', 'This game is not a kamige, so it has no save slots.');
+    const familyId = tellingOf(root, id);
+    const { liveId } = familyScope(readRegister(root), familyId);
+    const live = liveId ? openLive(root, liveId) : null;
+    const notice = slotsNotice(root, familyId);
+    const slots = publicSlots(root, familyId).map(({ saved, ...slot }) => {
+        const shown = { ...saved };
+        delete shown.place;
+        return { ...slot, saved: saved ? { ...shown, picture: pictureOf(root, liveId ?? id, slotDirOf(root, familyId, slot.slot)) } : null };
+    });
+    return {
+        slots,
+        liveId,
+        liveSeq: live?.state.seq ?? null,
+        // A finished story keeps no 'Before your last load'.
+        ended: !live || live.state.status !== 'active',
+        canSave: Boolean(live) && canSaveKamige(live.state, { busy: isCampaignBusy(root, liveId) }).ok,
+        ...(notice ? { notice } : {}),
+    };
+}
+
+export async function removeKamigeSave(accountRoot, id, slot) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    if (!isKamigeRun(root, id)) throw new StoreError(409, 'not_a_kamige', 'This game is not a kamige, so it has no save slots.');
+    const familyId = tellingOf(root, id);
+    const liveOf = () => familyScope(readRegister(root), familyId).liveId;
+    const remove = () => {
+        const live = liveOf();
+        return deleteSlot(root, familyId, slot, { busy: Boolean(live) && isCampaignBusy(root, live) });
+    };
+    const liveId = liveOf();
+    await (liveId ? withLock(campaignLockKey(root, liveId), remove) : remove());
+    return listKamigeSaves(accountRoot, id);
+}
+
+async function saveKamige(accountRoot, root, id, body) {
+    if (body.confirm !== true || !body.slot) throw new StoreError(400, 'confirm_required', 'Choose a slot, then save.');
+    return withLock(campaignLockKey(root, id), async () => {
+        const loaded = openLive(root, id, { write: true });
+        if (Number.isInteger(body.seq) && body.seq !== loaded.state.seq) {
+            throw new StoreError(409, 'stale_state', 'The story moved on before saving. Open the save list again.');
+        }
+        await saveToSlot(root, loaded, body.slot, { busy: isCampaignBusy(root, id), replace: body.replace === true, at: now() });
+        publish(root, id, { type: 'state', view: viewOf(root, id, openLive(root, id)) });
+        return { status: 201, body: await listKamigeSaves(accountRoot, id) };
+    });
 }
 
 export async function saveCampaignOnce(accountRoot, id, body = {}) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
+    if (isKamigeRun(root, id)) return saveKamige(accountRoot, root, id, body ?? {});
     if (body?.confirm !== true) {
         throw new StoreError(400, 'confirm_required', 'Confirm before spending your one-time save.');
     }
@@ -7958,16 +8293,31 @@ function confirmedField(body, name) {
 export async function loadCampaignFromSave(accountRoot, id, body = {}) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
-    if (body?.confirm !== true) {
-        throw new StoreError(400, 'confirm_required', 'Confirm before loading from your one-time save.');
+    const kamige = isKamigeRun(root, id);
+    if (body?.confirm !== true || (kamige && !body.slot)) {
+        throw new StoreError(400, 'confirm_required', kamige ? 'Choose a save, then load it.' : 'Confirm before loading from your one-time save.');
     }
     const parkId = body.park ?? body.parkId ?? null;
-    const liveId = familyScope(readRegister(root), resolveFamilyId(root, id)).liveId;
+    const familyId = kamige ? tellingOf(root, id) : resolveFamilyId(root, id);
+    const liveId = familyScope(readRegister(root), familyId).liveId;
     const held = [id, liveId, parkId].filter(isCampaignId);
     let result;
     try {
         result = await withCampaignLocks(root, held, () => {
             assertNotFenced(root, held);
+            if (kamige) {
+                return loadFromSlot(root, {
+                    campaignId: id,
+                    slot: body.slot,
+                    expectedCurrentId: confirmedField(body, 'currentId') ?? null,
+                    expectedCurrentSeq: confirmedField(body, 'currentSeq') ?? null,
+                    requestId: body.requestId ?? null,
+                    parkId,
+                    heldIds: held,
+                    isJobActive: cid => isCampaignBusy(root, cid),
+                    at: now(),
+                });
+            }
             return loadFromOneTimeSave(root, {
                 campaignId: id,
                 expectedRevision: body.revision ?? null,
@@ -7982,11 +8332,14 @@ export async function loadCampaignFromSave(accountRoot, id, body = {}) {
         });
     } catch (error) {
         // A load cut short after its folder moved finishes on the next recovery.
-        if (fs.existsSync(loadIntentPath(root, resolveFamilyId(root, id)))) resetRecoveryMemo(root);
+        if (fs.existsSync(kamige ? kamigeLoadDir(root, familyId) : loadIntentPath(root, familyId))) resetRecoveryMemo(root);
         throw error;
     }
     if (result.predecessorId) {
-        publishTerminal(root, result.predecessorId, { type: 'sealed', id: result.predecessorId });
+        // A kamige's run without an ending is gone, not sealed.
+        const type = kamige && !fs.existsSync(archiveDir(root, result.predecessorId)) ? 'removed' : 'sealed';
+        if (type === 'removed') void artQueue.cancelCampaignJobs(root, result.predecessorId, { waitMs: 500 });
+        publishTerminal(root, result.predecessorId, { type, id: result.predecessorId });
     }
     const loaded = openLive(root, result.id);
     const view = viewOf(root, result.id, loaded);
@@ -8007,6 +8360,78 @@ export async function loadCampaignFromSave(accountRoot, id, body = {}) {
     };
 }
 
+/** The opening of a kamige played again, told to somebody who remembers what they have found since. */
+function rememberTellings(root, { dir, campaign, world, seed, state }, at) {
+    if (!state.kamige) return state;
+    const carried = carriedInto(root, kamigeKeyOf(campaign), world);
+    if (canonicalJson(carried) === canonicalJson(state.kamige.carried ?? null)) return state;
+    const fresh = { ...state, opening: null, kamige: { ...state.kamige, carried } };
+    const game = { ...gameFor({ dir, campaign, state: fresh, seed }, world, at), persona: readPersona(dir) };
+    return tm.applyPreview(fresh, tm.openingEvents(fresh, game), at);
+}
+
+/** The kamige of this account as it stands now, or null when it is gone. */
+function kamigeWorld(root, key) {
+    try {
+        const { world } = scenarioEntry(root, key);
+        if (world?.sealed?.kamige) return world;
+    } catch {
+        // Not one of the bundled ones: it may be a build.
+    }
+    try {
+        const build = isCampaignId(key) ? readBuild(root, key)?.build : null;
+        return build?.kind === 'kamige' ? kamigeOutline(build) : null;
+    } catch {
+        // A damaged build keeps its Album; only what the build itself says is missing.
+        return null;
+    }
+}
+
+/** The kamige the Album shows: the bundled ones, and the player's own once they were played. */
+const kamigeCards = root => [
+    ...bundledCards('kamige', resolveArtDataRoot(root)),
+    ...listBuilds(root, { kind: 'kamige' }).filter(card => card.kind === 'kamige' && (fs.existsSync(carryPath(root, card.id)) || fs.existsSync(readRecordPath(root, card.id)))),
+];
+
+export async function kamigeAlbum(accountRoot) {
+    const root = await ready(accountRoot);
+    return { kamige: albumEntries(root, kamigeCards(root), key => kamigeWorld(root, key)) };
+}
+
+function assertKamige(root, key) {
+    if (!kamigeWorld(root, key) && !syncCarry(root).has(key)) {
+        throw new StoreError(404, 'no_kamige', 'There\'s no Album for this one. Only a kamige has an Album. Go back to the Hall and choose one.');
+    }
+}
+
+/** Sets a damaged Album aside and fills a new one from the finished games. */
+export async function rebuildKamige(accountRoot, key) {
+    const root = await ready(accountRoot);
+    return withLock(accountLockKey(root), async () => {
+        assertKamige(root, key);
+        rebuildCarry(root, key);
+        return { status: 200, body: await kamigeAlbum(accountRoot) };
+    });
+}
+
+export async function forgetKamige(accountRoot, key, body = {}) {
+    const root = await ready(accountRoot);
+    if (body.confirm !== true) throw new StoreError(400, 'confirm_required', 'Couldn\'t forget these tellings, so nothing has changed. Try again.');
+    return withLock(accountLockKey(root), async () => {
+        assertKamige(root, key);
+        forgetTellings(root, key);
+        return { status: 200, body: await kamigeAlbum(accountRoot) };
+    });
+}
+
+export async function albumPicture(accountRoot, key, name) {
+    const root = await ready(accountRoot);
+    assertKamige(root, key);
+    const bytes = readAlbumPicture(root, key, name);
+    if (!bytes) throw new StoreError(404, 'not_found', 'This picture has gone missing. The moment still counts.');
+    return { bytes, mime: 'image/webp' };
+}
+
 export async function restartArchivedCampaign(accountRoot, id, body = {}) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
@@ -8024,9 +8449,11 @@ export async function restartArchivedCampaign(accountRoot, id, body = {}) {
             parkId,
             isJobActive: cid => isCampaignBusy(root, cid),
             at: now(),
+            reopen: staged => rememberTellings(root, staged, now()),
         });
     });
     const loaded = openLive(root, result.id);
+    if (!result.idempotent && loaded.state.kamige) markTold(root, kamigeKeyOf(loaded.campaign));
     if (!result.idempotent && isInitialTemplateOpening(loaded.state)) ensureOpeningJob(root, result.id);
     if (result.parkedId && !result.idempotent) {
         publish(root, result.parkedId, { type: 'state', view: viewOf(root, result.parkedId, openLive(root, result.parkedId)) });

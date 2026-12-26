@@ -20,16 +20,17 @@ import {
     objectiveMaxFor,
     restLimit,
 } from './arc.js';
-import { evaluateEnding, causeText, pickEnding } from './endings.js';
+import { authoredEnding, causeText, earlyEnding, evaluateEnding, writtenEnding } from './endings.js';
 import { buildFallbackChoices, buildFinaleChoices, burnedIntents } from './fallback-choices.js';
 import { avatarEvents } from './gm-avatar.js';
 import { actJoinEvents, recruitEvents } from './recruits.js';
+import { answerLines, closingLines, openingLines, plainWords, rolledWords, scripted } from './script.js';
 import { signatureFor } from './signature.js';
 import { CONSUMABLES, SKILLS, TIERS } from './tables/v1.js';
 import { EDGE_KEEP } from './tables/adventure-v1.js';
 import { activeEdge, activeWard } from './adventure.js';
 import { leadCardLive, leadCards, leadOutcomeEvent, puzzleAuthorEvents, puzzleSceneEvents } from './puzzles.js';
-import { offeredTalks, startTalk, talkCards, talkChoose, talkDuplicate, talkSummary } from './dialogue.js';
+import { canTalkTo, cardName, offeredTalks, startTalk, talkCards, talkChoose, talkDuplicate, talkSummary } from './dialogue.js';
 import { actOnItem } from './items.js';
 import { requireRoom } from './trade.js';
 import { genreFor } from '../content/genres.js';
@@ -44,6 +45,9 @@ import {
     startEncounter,
 } from './battle-flow.js';
 import { applyPreview, event } from './preview.js';
+import { neglectEffects } from './bonds.js';
+import { currentScene, heartEvents, openChapter, openNextScene, sceneCardEffects, sceneNarration, sceneOffer, sceneTopics, settleScene, skippableLines, systemOn } from './kamige.js';
+import { hearingTurnEvents, presentEvidence, pressStatement, readTyped, runningHearing, startHearing, unsettledIn, yielded } from './testimony.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { publicFreeAction } from '../store/public.js';
 
@@ -91,23 +95,34 @@ export function choiceCtx(state, game, set, extra = {}) {
 export function offerEvent(state, game, set = 0) {
     if (state.mode === 'battle' && state.battle) return battleOffer(state, game, set);
     const due = finaleDue(state, game.lengthId);
-    const finale = due.due || due.forced || (set > 0 && Boolean(state.choices?.finale));
+    const hearing = state.kamige ? runningHearing(state, game.world) : null;
+    // A final hearing comes before the finale's own roll.
+    const waits = state.kamige && Boolean(unsettledIn(state, game.world, currentScene(state, game.world)));
+    const finale = !waits && (due.due || due.forced || (set > 0 && Boolean(state.choices?.finale)));
     const ctx = choiceCtx(state, game, set, { forced: due.forced });
+    // A kamige offers what its current scene asks; a campaign its usual four.
+    const own = state.kamige && !finale ? sceneOffer(state, game, {
+        ...ctx,
+        canTalk: npc => canTalkTo(state, game.world, npc),
+        nameOf: npc => cardName(game.world, npc),
+    }) : null;
     const choices = finale
         ? buildFinaleChoices(state, game.world, ctx)
-        : buildFallbackChoices(state, game.world, ctx);
-    const encounter = finale ? null : encounterChoice(state, game, set);
-    const leads = finale ? [] : leadCards(state, game, set);
-    const talks = finale ? [] : talkCards(state, game, set);
+        : own?.choices ?? buildFallbackChoices(state, game.world, ctx);
+    const encounter = finale || hearing || !systemOn(state, 'fights') ? null : encounterChoice(state, game, set);
+    const leads = finale || hearing ? [] : leadCards(state, game, set);
+    const talks = finale || hearing ? [] : talkCards(state, game, set);
     return event('choices.offered', state.turn, {
         turn: state.turn,
         set,
-        source: ctx.source,
+        source: own ? 'scene' : ctx.source,
         finale,
         choices,
         ...(encounter ? { encounter } : {}),
         ...(leads.length ? { leads } : {}),
         ...(talks.length ? { talks } : {}),
+        ...(own?.decision ? { decision: own.decision } : {}),
+        ...(own?.deduction ? { deduction: own.deduction } : {}),
     });
 }
 
@@ -219,6 +234,36 @@ function startingAlliesLine(state, world, pitch) {
     return `${list} travel at your side.`;
 }
 
+// Turns a written-ahead scene tells itself, beside the rolled actions that have written results.
+const TOLD_BY_SCRIPT = new Set(['talk', 'decision', 'scene-on']);
+
+/** A turn's plain sentence, as a line of the story. */
+const plainLines = narration => [{ tag: 'narrate', text: narration.data.narration }];
+
+/** Puts written-ahead lines on a narration, so no model writes over them. */
+function asWritten(narration, lines) {
+    if (lines.length) Object.assign(narration.data, { narration: plainWords(lines), lines, source: 'script' });
+}
+
+/** What a written-ahead story says after the player's choice, and whether it tells that turn itself. */
+function choiceWords(state, game) {
+    const chosen = state.kamige ? lockedChoice(state) : null;
+    const written = Boolean(chosen) && scripted(state, game.world);
+    const given = written ? yielded(state, game.world) : [];
+    return {
+        written,
+        said: given.length ? given : answerLines(state, game.world, chosen?.decision),
+        told: written && (given.length > 0 || TOLD_BY_SCRIPT.has(chosen.kind) || rolledWords(state, game.world, chosen, state.current?.outcome) !== null),
+    };
+}
+
+/** The words a written-ahead chapter opens with, as a story entry of their own. */
+function chapterWords(state, game) {
+    const told = event('turn.narrated', state.turn, { turn: state.turn, narration: '', nextTurn: state.turn + 1, nextPhase: 'awaiting-choice' });
+    asWritten(told, openingLines(state, game.world));
+    return told.data.source ? [told] : [];
+}
+
 export function openingEvents(state, game) {
     const world = game.world;
     const existingText = [world.public?.pitch, world.public?.objective].filter(Boolean).join(' ');
@@ -232,6 +277,7 @@ export function openingEvents(state, game) {
         narration: opening || 'The story begins.',
         source: 'template',
     })];
+    asWritten(events[0], openingLines(state, game.world));
     const previewed = applyPreview(state, events, game.at);
     events.push(offerEvent(previewed, game, 0));
     return events;
@@ -282,7 +328,7 @@ export function turnRuling(state) {
     return ruling ? { ...ruling, action: choice?.text ?? '' } : null;
 }
 
-const talkName = choice => String(choice?.text ?? '').replace(/^Talk:\s*/, '') || choice?.npc || 'them';
+const talkName = choice => String(choice?.text ?? '').replace(/^Talk(?::| to)\s*/, '') || choice?.npc || 'them';
 
 function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired = true, fixed = null, callout = null, calloutHeatState = null }) {
     const tier = TIERS[game.tierId];
@@ -295,6 +341,7 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
         tierId: game.tierId,
         noSecondWind: false,
         signature: signatureFor(game.signatureId ?? 'none'),
+        ...(state.kamige && choice.origin === 'free-action' ? { typed: true } : {}),
     };
 
     let roll = null;
@@ -372,6 +419,7 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
             ...(choice.origin === 'free-action' ? { origin: 'free-action', freeAction: choice } : {}),
             ...(calloutHeatState ? { calloutHeatState } : {}),
             ...(Array.isArray(fixed) && !callout ? { noRoll: true } : {}),
+            ...(choice.sceneCard ? { sceneCard: choice.sceneCard } : {}),
         }),
     ];
 
@@ -420,6 +468,7 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
         ...winds.map(entry => event('secondwind.spent', state.turn, entry.data)),
         ...(rollRequired && !callout ? avatarEvents(state, choice, { outcome, tierId: game.tierId, turn: state.turn }) : []),
         ...(choice.lead && !callout ? [leadOutcomeEvent(state, choice, outcome)] : []),
+        ...(choice.decision ? [event('decision.made', state.turn, choice.decision), ...heartEvents(state, game, choice)] : []),
     );
 
     let after = applyPreview(state, events, game.at);
@@ -430,12 +479,22 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
             after = applyPreview(after, joins, game.at);
         }
     }
+    if (choice.hearing && !callout) {
+        const heard = hearingTurnEvents(after, game, choice, outcome);
+        events.push(...heard);
+        after = applyPreview(after, heard, game.at);
+    }
     const ending = evaluateEnding(after, game.world, {
         signatureId: game.signatureId ?? 'none',
         killedBy: killedBy || (callout ? 'callout' : null),
         finale: finale ? { outcome } : null,
         check: rollRequired && !callout ? { skill: choice.skill, target: choice.target, outcome } : null,
     });
+    if (!ending && after.kamige) {
+        const closing = settleScene(after, game, { force: choice.kind === 'scene-on' });
+        events.push(...closing);
+        after = applyPreview(after, closing, game.at);
+    }
     let tail;
     if (ending) {
         tail = event('ending.triggered', state.turn, { ...ending, at: game.at ?? null });
@@ -519,6 +578,11 @@ export function choose(state, game, body = {}) {
     const prevHeat = state.clocks?.extra?.calloutHeat ?? 0;
     const prevClean = state.clocks?.extra?.calloutCleanTurns ?? 0;
 
+    if (hasFreeAction && state.kamige && runningHearing(state, game.world)) {
+        const read = readTyped(state, game.world, rawFree);
+        if (read.statement) return betweenTurns(state, game, pressStatement(state, game, read.statement));
+        return { ...betweenTurns(state, game, []), dialogue: { pointed: { text: read.text } } };
+    }
     if (hasFreeAction) {
         const stances = checkStances(state, body.stances);
         const inBattle = state.mode === 'battle' && Boolean(state.battle);
@@ -621,7 +685,19 @@ export function choose(state, game, body = {}) {
     }
     if (choice.kind === 'encounter') return startEncounter(state, game, choice, say);
     if (choice.kind === 'talk') return startTalk(state, game, choice, say);
-    if (choice.lead?.route === 'costly') {
+    if (choice.kind === 'hearing') return betweenTurns(state, game, startHearing(state, game, currentScene(state, game.world)));
+    if (choice.kind === 'press') return betweenTurns(state, game, pressStatement(state, game, choice.press));
+    if (choice.kind === 'decision' || choice.kind === 'scene-on') {
+        // A kamige's answers never roll: the chart says what each one does.
+        return resolveExplorationTurn(state, game, choice, say, {
+            slot: 'check',
+            rollRequired: false,
+            fixed: sceneCardEffects(state, game, choice),
+            callout: null,
+            calloutHeatState: cleanHeatState,
+        });
+    }
+    if (choice.lead?.route === 'costly' || choice.hearing?.route === 'costly') {
         // The costly way past a lock never rolls: its sealed costs and the step land as they are.
         return resolveExplorationTurn(state, game, choice, say, {
             slot: 'check',
@@ -641,7 +717,58 @@ export function choose(state, game, body = {}) {
     });
 }
 
-export function templateNarration(state) {
+/** What a hearing or a question did, with the cards that follow. It takes no turn. */
+function betweenTurns(state, game, events) {
+    const after = applyPreview(state, events, game.at);
+    if (!events.length || after.phase !== 'awaiting-choice') return { duplicate: false, events, ruling: null, after };
+    const offer = offerEvent(after, game, state.choices?.set ?? 0);
+    return { duplicate: false, events: [...events, offer], ruling: null, after: applyPreview(after, [offer], game.at) };
+}
+
+/** Puts an item or a fact against a statement, or answers the scene's question. */
+export function present(state, game, input) {
+    const { events, outcome } = presentEvidence(state, game, currentScene(state, game.world), input);
+    return { ...betweenTurns(state, game, events), outcome };
+}
+
+/**
+ * Passes over what an open scene told in an earlier reading: its lines count as
+ * heard, in their own order, and one paragraph says what they held. It never
+ * rolls, answers or closes the scene.
+ */
+export function skip(state, game, input) {
+    requireActive(state);
+    requireSeq(state, input);
+    const { id: scene } = state.kamige.scene;
+    const events = [];
+    const gists = [];
+    let after = state;
+    const add = batch => {
+        events.push(...batch);
+        after = applyPreview(after, batch, game.at);
+    };
+    for (let [line] = skippableLines(after, game.world); line; [line] = skippableLines(after, game.world)) {
+        const { effects } = sceneTopics(after, game.world, line.npc).find(topic => topic.id === `line-${line.id}`);
+        add([event('scene.skipped', state.turn, { scene, lines: [line.id] })]);
+        const resolved = resolveEffects(after, effects, {
+            seed: game.seed, campaignId: game.campaignId, turn: state.turn, world: game.world, tierId: game.tierId,
+            noSecondWind: true, signature: signatureFor(game.signatureId ?? 'none'),
+        });
+        add([
+            ...(resolved.effects.length ? [event('effects.applied', state.turn, { stage: 'dialogue', effects: resolved.effects })] : []),
+            ...resolved.events.map(entry => event(entry.type, state.turn, entry.data)),
+        ]);
+        gists.push(line.gist);
+    }
+    if (!gists.length) throw new PlayError(409, 'nothing_to_skip', 'There is nothing here that you have read before. Read on.');
+    add([event('turn.narrated', state.turn, {
+        turn: state.turn, narration: gists.filter(Boolean).join(' '), source: 'summary', nextTurn: state.turn + 1, nextPhase: 'awaiting-choice',
+    })]);
+    add([offerEvent(after, game, 0)]);
+    return { duplicate: false, events, ruling: null, after };
+}
+
+export function templateNarration(state, world = null) {
     const current = state.current;
     const choice = lockedChoice(state);
     if (current?.battle) {
@@ -651,6 +778,8 @@ export function templateNarration(state) {
     if (current.callout) {
         return 'You try to force the moment, but the world refuses to bend. That stunt costs you dearly.';
     }
+    const sceneWords = state.kamige ? sceneNarration(state, choice, state.adventure?.lastTalk?.partner?.name || talkName(choice)) : null;
+    if (sceneWords) return sceneWords;
     if (choice.kind === 'talk') {
         const last = state.adventure?.lastTalk;
         const name = last?.partner?.name || talkName(choice);
@@ -662,7 +791,9 @@ export function templateNarration(state) {
         return `${choice.text}. The moment passes without opposition.`;
     }
     const parts = [`${choice.text}.`];
-    switch (current.outcome) {
+    const own = state.kamige && world ? rolledWords(state, world, choice, current.outcome) : null;
+    if (own) parts.push(own);
+    else switch (current.outcome) {
         case OUTCOMES.CRITICAL_SUCCESS: parts.push('It goes better than you dared hope.'); break;
         case OUTCOMES.SUCCESS: parts.push('It works.'); break;
         case OUTCOMES.PARTIAL_SUCCESS: parts.push('It works, at a cost.'); break;
@@ -691,7 +822,7 @@ export function turnJob(state, game) {
     const nextPhase = state.advance ? 'awaiting-advance' : 'awaiting-choice';
     const events = [event('turn.narrated', state.turn, {
         turn: state.turn,
-        narration: templateNarration(state),
+        narration: templateNarration(state, game.world),
         source: 'template',
         writeForPlayer: Boolean(state.table?.writeForPlayer),
         personaMode: personaModeOf(state.table),
@@ -699,15 +830,23 @@ export function turnJob(state, game) {
         nextPhase,
         journal: [],
     })];
+    // What follows the player's answer, then the words the next scene opens with.
+    const { said, told } = choiceWords(state, game);
+    let opened = [];
     if (nextPhase === 'awaiting-choice') {
         let previewed = applyPreview(state, events, game.at);
-        const scene = sceneEvent(previewed, game.world);
-        if (scene) {
-            events.push(scene);
-            previewed = applyPreview(previewed, [scene], game.at);
+        const scenes = previewed.kamige ? openNextScene(previewed, game) : [sceneEvent(previewed, game.world)].filter(Boolean);
+        if (scenes.length) {
+            events.push(...scenes);
+            previewed = applyPreview(previewed, scenes, game.at);
+            if (previewed.kamige) opened = openingLines(previewed, game.world);
         }
         previewed = withLeadEvents(events, previewed, game);
         events.push(offerEvent(previewed, game, 0));
+    }
+    const closing = closingLines(state, game.world);
+    if (told || closing.length || opened.length) {
+        asWritten(events[0], [...(said.length ? said : plainLines(events[0])), ...closing, ...opened]);
     }
     return { events, after: applyPreview(state, events, game.at) };
 }
@@ -729,6 +868,7 @@ export function reroll(state, game, body = {}) {
     }
     requireSeq(state, body);
     if (state.mode === 'dialogue') throw new PlayError(409, 'in_dialogue', 'Finish the conversation first.');
+    if (state.kamige) throw new PlayError(409, 'no_reroll', 'The answers in a kamige are fixed, so there is nothing to reroll.');
     if ((state.choices?.turnRerollsUsed ?? 0) >= MAX_REROLLS_PER_TURN) {
         throw new PlayError(409, 'reroll_spent', 'You have already rerolled this turn.');
     }
@@ -777,7 +917,10 @@ export function advance(state, game, body = {}) {
         noSecondWind: true,
         signature,
     };
-    const boundary = resolveEffects(state, boundaryEffects(state, { tierId: game.tierId, offer: null, rest: restUsed, restExtraSupplies }), effectCtx);
+    const boundary = resolveEffects(state, [
+        ...boundaryEffects(state, { tierId: game.tierId, offer: null, rest: restUsed, restExtraSupplies }),
+        ...neglectEffects(state, game.world, game.tierId),
+    ], effectCtx);
     const nextAct = state.act + 1;
     const events = [];
     if (boundary.effects.length) events.push(event('effects.applied', state.turn, { effects: boundary.effects, stage: 'advance' }));
@@ -801,7 +944,7 @@ export function advance(state, game, body = {}) {
     }
     if (isDoomFull(after)) {
         const cls = 'defeat';
-        const picked = pickEnding(game.world, cls, after);
+        const picked = earlyEnding(game.world, cls, 'doom', after);
         const tail = event('ending.triggered', state.turn, {
             ...picked,
             cause: causeText(cls, { state: after, world: game.world }),
@@ -822,8 +965,10 @@ export function advance(state, game, body = {}) {
             artCue: null,
         },
     });
-    events.push(scene);
-    after = applyPreview(after, [scene], game.at);
+    const chapter = openChapter(after, game);
+    const scenes = chapter.length ? chapter : [scene];
+    events.push(...scenes);
+    after = applyPreview(after, scenes, game.at);
     const arrivals = actJoinEvents(after, game, nextAct);
     if (arrivals.length > 0) {
         events.push(...arrivals);
@@ -834,6 +979,11 @@ export function advance(state, game, body = {}) {
     if (authored.length) {
         events.push(...authored);
         after = applyPreview(after, authored, game.at);
+    }
+    const words = chapter.length ? chapterWords(after, game) : [];
+    if (words.length) {
+        events.push(...words);
+        after = applyPreview(after, words, game.at);
     }
     after = withLeadEvents(events, after, game);
     const offered = offerEvent(after, game, 0);
@@ -898,19 +1048,24 @@ export function storytellerFailed(state, game, reason = 'model_error') {
  */
 export function templateEpilogue(state, world, genreId) {
     const ending = state.ending ?? {};
+    const name = state.sheet?.name ?? 'The hero';
+    const epitaph = `${name}, turn ${ending.turn ?? state.turn}.`;
+    const written = writtenEnding(state, world);
+    if (written) return { text: written, source: 'script', epitaph };
+    const authored = authoredEnding(state, world);
+    if (authored) return { text: authored, source: 'template', epitaph };
     let flavour = '';
     try {
         flavour = genreFor(genreId).endingsFlavour?.[ending.class] ?? '';
     } catch {
         flavour = '';
     }
-    const name = state.sheet?.name ?? 'The hero';
     const text = [flavour, ending.title ? `${ending.title}.` : '', ending.cause ? `${ending.cause}.` : '']
         .filter(Boolean).join(' ');
     return {
         text: text || `${name}'s story ends here.`,
         source: 'template',
-        epitaph: `${name}, turn ${ending.turn ?? state.turn}.`,
+        epitaph,
     };
 }
 
@@ -923,7 +1078,7 @@ export function epilogueJob(state, game) {
     if (state.current && state.current.turn === state.turn && state.current.choiceId) {
         events.push(event('turn.narrated', state.turn, {
             turn: state.turn,
-            narration: templateNarration(state),
+            narration: templateNarration(state, game.world),
             source: 'template',
             writeForPlayer: Boolean(state.table?.writeForPlayer),
             personaMode: personaModeOf(state.table),
@@ -931,6 +1086,9 @@ export function epilogueJob(state, game) {
             nextPhase: 'ending',
             journal: [],
         }));
+        // The last turn of a written story is never left to a model, whatever the player did.
+        const { written, said } = choiceWords(state, game);
+        if (written) asWritten(events[0], said.length ? said : plainLines(events[0]));
     }
     if (!state.epilogue) {
         const after = applyPreview(state, events, game.at);

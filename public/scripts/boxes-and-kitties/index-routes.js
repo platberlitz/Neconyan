@@ -47,7 +47,8 @@ async function runDialog(ctx, state, { id, label, withOverview = true, extra = n
         const outcome = await open(dialog, {
             api: state.api,
             activeCampaigns: Array.isArray(overview?.active) ? overview.active : [],
-            maxActive: overview?.limits?.maxActiveCampaigns ?? 12,
+            // Games of the other kind hold places too, and cannot be parked from here.
+            maxActive: (overview?.limits?.maxActiveCampaigns ?? 12) - (overview?.othersActive ?? 0),
         }, more);
         const target = next?.(outcome);
         if (target) {
@@ -63,12 +64,14 @@ async function runDialog(ctx, state, { id, label, withOverview = true, extra = n
     }
 }
 
+const openKamigeSaves = options => import('./views/kamige-saves.js').then(module => module.openSaves(options));
+
 export function runSaveCampaignAction(ctx, state, view, trigger) {
     return runDialog(ctx, state, {
         id: view?.id,
         label: 'save',
         withOverview: false,
-        open: (dialog, { api }) => dialog.confirmSaveOnce({
+        open: (dialog, { api }) => state.root.dataset.bkKind ? openKamigeSaves({ api, view, trigger }) : dialog.confirmSaveOnce({
             api,
             campaignId: view.id,
             seq: view.state?.seq ?? 0,
@@ -85,7 +88,7 @@ export function runLoadSaveAction(ctx, state, info, trigger) {
         id: info?.id,
         label: 'load save',
         extra: () => state.api.campaignSave(info.id),
-        open: (dialog, common, save) => dialog.confirmLoadSave({
+        open: (dialog, common, save) => state.root.dataset.bkKind ? openKamigeSaves({ ...common, id: info.id, trigger }) : dialog.confirmLoadSave({
             ...common,
             campaignId: info.id,
             title: info.title || 'Untitled',
@@ -129,7 +132,7 @@ export function warmSetup() {
     return import('./views/setup.js');
 }
 
-export function renderSetupRoute(ctx, state, overview) {
+export function renderSetupRoute(ctx, state, overview, make = false) {
     const forgetSetup = () => {
         state.setupUseArtPacks = null;
         state.setupMatchGmOutfit = null;
@@ -146,7 +149,7 @@ export function renderSetupRoute(ctx, state, overview) {
         }
     };
     return ctx.load(state, async isCurrent => {
-        const [{ renderSetup }, rules, settings, scenarios, genres, personas, notes, lorebooks] = await Promise.all([
+        const [{ renderSetup }, rules, settings, scenarios, genres, personas, notes, lorebooks, kamigeSetup] = await Promise.all([
             import('./views/setup.js'),
             state.api.rules(),
             state.api.settings().catch(() => null),
@@ -155,13 +158,17 @@ export function renderSetupRoute(ctx, state, overview) {
             state.api.personas().catch(() => null),
             state.api.notes().catch(() => null),
             state.api.lorebooks().catch(() => null),
+            state.root.dataset.bkKind ? import('./views/kamige-setup.js') : null,
+            state.root.dataset.bkKind ? ctx.ensureLazyStyles('kamige') : null,
         ]);
         if (!isCurrent()) return;
-        ctx.show(state, 'setup', renderSetup({
+        const kamige = kamigeSetup?.createKamigeSetup(scenarios.bundled) ?? null;
+        const setup = renderSetup({
             overview,
             rules,
             scenarios,
-            genres: genres?.genres || [],
+            genres: [...(kamige?.genres ?? []), ...(genres?.genres || [])],
+            kamige,
             personas,
             notes,
             lorebooks,
@@ -186,7 +193,29 @@ export function renderSetupRoute(ctx, state, overview) {
                 beginDraft: beginWith(async (scenarioId, body, onProgress) => waitAndBegin(state, await state.api.createDraft({ scenarioId }), body, onProgress)),
                 beginSurprise: beginWith(async (draftId, body, onProgress) => waitAndBegin(state, await state.api.draft(draftId), body, onProgress)),
             },
-        }));
+        });
+        ctx.show(state, 'setup', setup);
+        kamigeSetup?.followSetup(state.root);
+        if (make) await setup.bkMake();
+    });
+}
+
+export function renderAlbumRoute(ctx, state, focus = '') {
+    return ctx.load(state, async isCurrent => {
+        const [{ renderAlbum }, album] = await Promise.all([
+            import('./views/kamige-album.js'),
+            state.api.call('GET', '/kamige/album').catch(() => null),
+            ctx.ensureLazyStyles('kamige'),
+        ]);
+        if (!isCurrent()) return;
+        const page = renderAlbum({
+            album,
+            api: state.api,
+            focus,
+            actions: { back: () => void ctx.showHall(state), openChronicle: id => void ctx.openChronicle(state, id) },
+        });
+        ctx.show(state, 'album', page.element);
+        page.begin();
     });
 }
 

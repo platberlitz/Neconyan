@@ -1,3 +1,4 @@
+import { noteSceneDone } from './kamige-reducer.js';
 import { clone } from '../rules/canonical.js';
 import { emptyAdventure, touchQuick } from '../rules/adventure.js';
 import { HINT_LEVELS } from '../rules/tables/adventure-v1.js';
@@ -219,6 +220,8 @@ export const ADVENTURE_HANDLERS = {
             fromMode: state.mode === 'dialogue' ? 'exploration' : state.mode ?? 'exploration',
         };
         adventure.counters.talk += 1;
+        // A kamige's people mind being left alone for a whole chapter.
+        if (state.kamige && Object.hasOwn(state.kamige.bonds, data.npc)) state.kamige.bonds[data.npc].spoken = state.act;
         state.mode = 'dialogue';
         return state;
     },
@@ -294,7 +297,9 @@ export const ADVENTURE_HANDLERS = {
             lastChoiceId: text(data.choiceId) ?? talk.lastChoiceId ?? null,
             lastTyped: talk.lastTyped ?? null,
             log: clone(list(talk.log)),
+            ...(data.summary ? { summary: [...data.summary] } : {}),
         };
+        if (data.cut) noteSceneDone(state, data.cut, true);
         state.mode = talk.fromMode ?? 'exploration';
         adventure.talk = null;
         // The conversation was the turn: it is narrated now, as a battle's close is.

@@ -86,6 +86,7 @@ test('the builds router exposes exactly the reviewed route table', () => {
         'POST /',
         'POST /:id/copy',
         'POST /:id/estimate',
+        'POST /:id/frame',
         'POST /:id/proposals/:proposalId/accept',
         'POST /:id/run',
         'POST /:id/versions',
@@ -292,7 +293,7 @@ test('export and import round trip over HTTP, with unknown fields reported and a
     const exported = await call(server.url, 'GET', `/builds/${source.id}/export`);
     assert.equal(exported.status, 200);
     assert.equal(exported.headers.get('content-disposition'), 'attachment; filename="crown-rebuilt.bk-build.json"');
-    assert.equal(exported.data.schema, 'bk.build-file/1');
+    assert.equal(exported.data.schema, 'bk.build-file/2');
 
     const clean = await call(server.url, 'POST', '/builds/import', exported.data);
     assert.equal(clean.status, 201, JSON.stringify(clean.data));
@@ -331,7 +332,7 @@ test('a build from a newer version opens read-only and is never changed', async 
     const server = await startServer(t);
     const made = await storedBuild(server);
     const file = buildPath(server.root, made.id);
-    const newer = { ...JSON.parse(fs.readFileSync(file, 'utf8')), schema: 'bk.build/2', title: 'From the future', hologram: true };
+    const newer = { ...JSON.parse(fs.readFileSync(file, 'utf8')), schema: 'bk.build/3', title: 'From the future', hologram: true };
     fs.writeFileSync(file, JSON.stringify(newer));
     const bytes = fs.readFileSync(file);
 

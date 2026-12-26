@@ -446,6 +446,7 @@ app.get('/extensions', cacheBuster.middleware, (request, response) => redirectNe
 app.get('/connections', cacheBuster.middleware, (request, response) => redirectNeconyanView(request, response, 'connections'));
 app.get('/settings', cacheBuster.middleware, (request, response) => redirectNeconyanView(request, response, 'settings'));
 app.get('/boxes-and-kitties', cacheBuster.middleware, (request, response) => redirectNeconyanView(request, response, 'boxes-and-kitties'));
+app.get('/kamige-maker', cacheBuster.middleware, (request, response) => redirectNeconyanView(request, response, 'kamige-maker'));
 
 app.get('/', cacheBuster.middleware, (request, response) => {
     if (shouldRedirectToLogin(request)) {

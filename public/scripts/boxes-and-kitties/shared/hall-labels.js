@@ -49,7 +49,8 @@ export function lengthLabel(length) {
     return LENGTH_LABELS[length] ?? titleCase(length);
 }
 
-export function endingClassLabel(cls) {
+export function endingClassLabel(cls, kamige = false) {
+    if (kamige && cls === 'pyrrhic') return 'Victory at a price';
     return ENDING_CLASS_LABELS[cls] ?? titleCase(cls);
 }
 

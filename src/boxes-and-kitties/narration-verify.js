@@ -7,6 +7,7 @@ import { NARRATION_LIMITS, parseNarration } from './prompts/narration-format.js'
 import { parseLimitsFor } from './narrative-policy.js';
 import { findBannedNameHits } from './prompts/banned-names.js';
 import { avatarMetaTalk, avatarRescues } from './rules/gm-avatar.js';
+import { KAMIGE_TABLES } from './rules/tables/kamige-v1.js';
 
 const PROMPT_ECHO = /\b(?:system prompt|developer instructions|ignore (?:all )?previous instructions|rules of the table|rules core|authoritative_roll|player_spoken_dialogue|chosen_action|battle_round_outcome)\b|<\/?data\b|^\s*(?:system|assistant|user|developer)\s*:/im;
 const PROMPT_ECHO_CAPS = /\b(?:RULING|MUST SHOW|MUST DEPICT|VOICE SHEET|CHOSEN ACTION)\b/;
@@ -381,6 +382,69 @@ export function findInventedSolve(text, ctx = {}) {
     });
 }
 
+const GIVES_IN = /\b(?:you(?:'ve|\s+have)?\s+(?:caught|got)\s+me|i\s+(?:admit|confess)|i\s+(?:lied|was\s+lying|made\s+(?:it|that)\s+up)|(?:that|what\s+i\s+said)\s+was\s+a\s+lie|you(?:'re|\s+are)\s+right,?\s+i\s+(?:lied|did|was)|(?:his|her|their|the)\s+(?:story|account|testimony)\s+(?:breaks|broke|falls\s+apart|fell\s+apart|collapses|collapsed|crumbles|crumbled))\b/i;
+const HOLDS_OUT = /\b(?:that|this|it)\s+(?:proves|proved|changes|changed|means|meant)\s+nothing\b|\bmy\s+(?:story|account)\s+(?:stands|has\s+not\s+changed)\b|\bi\s+stand\s+by\s+(?:it|that|what\s+i\s+said|every\s+word)\b|\b(?:his|her|their|the)\s+(?:story|account|testimony)\s+(?:holds|held|stands|stood)\b/i;
+const DENIED = /\b(?:not|never|no|nothing|nobody|won't|cannot|can't|don't|do\s+not|didn't|did\s+not|if|unless|whether|think|expect|want)\b[^.!?]*$/i;
+
+/**
+ * True when words claim a different outcome from the one the rules gave a piece of
+ * testimony: giving in when nothing was broken, or holding out when it was. Speech
+ * counts here, because the person's own words are what would mislead the player.
+ */
+export function findInventedContradiction(text, ctx = {}) {
+    const result = ctx?.hearing?.result;
+    if (!result) return false;
+    const claim = result === 'contradiction' ? HOLDS_OUT : GIVES_IN;
+    return sentencesOf(String(text ?? '').replace(/[\u2018\u2019]/g, '\'')).some(sentence => {
+        const found = sentence.match(claim);
+        return Boolean(found) && !DENIED.test(sentence.slice(0, found.index));
+    });
+}
+
+const ROSE = /\b(?:rises?|rose|grows?|grew|climbs?|climbed|increases?|increased|goes\s+up|went\s+up|gains?|gained|deepens?|deepened)\b/i;
+const FELL = /\b(?:falls?|fell|drops?|dropped|decreases?|decreased|goes\s+down|went\s+down|loses?|lost|sinks?|sank)\b/i;
+const FIGURE = '(?:[+\\u2212-]\\s?\\d+|\\d+\\s*(?:/|out\\s+of)\\s*\\d+|(?:by|to)\\s+\\d+)';
+const IN_LOVE = /\bi(?:'m|\s+am)?\s+(?:(?:so|deeply|completely|hopelessly|still|really|truly|do|have\s+always|always)\s+){0,2}(?:loved?\s+you|in\s+love\s+with\s+you)\b(?!\s+(?:for|when|to)\b)/i;
+/** The stages at which somebody may say they are in love. */
+const MAY_LOVE = new Set(['close', 'confidant', 'intimate', 'devoted']);
+const STAGE_WORDS = [...KAMIGE_TABLES.stages, ...KAMIGE_TABLES.coldStages].map(stage => stage.label);
+const escaped = word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * True when words claim that a meter or a stage moved when the rules moved
+ * nothing, give a figure for one, or have somebody declare love too early.
+ * Meter and stage names count with their capital only: 'her heart fell' is prose.
+ * @param {string} text
+ * @param {{bonds?: object}} ctx
+ * @param {{tag: string, speaker?: string, text: string}[]} [lines] the parsed lines, to know who speaks
+ */
+export function findInventedBond(text, ctx = {}, lines = []) {
+    const bonds = ctx?.bonds;
+    if (!bonds) return false;
+    const plain = value => String(value ?? '').replace(/[\u2018\u2019]/g, '\'');
+    const moved = [...(bonds.story ?? []), ...bonds.people.flatMap(person => person.moved)];
+    const invented = sentencesOf(plain(text)).some(sentence => {
+        const meter = bonds.meters.some(name => {
+            const word = escaped(name);
+            if (new RegExp(`\\b${word}\\b[^.!?]{0,24}${FIGURE}|${FIGURE}\\s+(?:to\\s+|in\\s+)?${word}\\b`).test(sentence)) return true;
+            // At the start of a sentence a capital says nothing: the name must stand inside it, or be called a meter.
+            const named = new RegExp(`[^\\s"“]\\s+(?:your\\s+|the\\s+)?${word}\\b(?!\\s+[A-Z])|\\b${word}\\s+(?:meter|score|level)\\b`).test(sentence);
+            if (!named || DENIED.test(sentence.split(name)[0])) return false;
+            const went = up => moved.some(change => change.meter === name && change.up === up);
+            return (ROSE.test(sentence) && !went(true)) || (FELL.test(sentence) && !went(false));
+        });
+        if (meter) return true;
+        const stage = sentence.match(new RegExp(`\\b(?:now|become|became|becomes|reached|reaches)\\s+(${STAGE_WORDS.join('|')})\\b(?!\\s+[A-Z])`));
+        return Boolean(stage) && !DENIED.test(sentence.slice(0, stage.index)) && !moved.some(change => change.to === stage[1]);
+    });
+    if (invented) return true;
+    const early = new Set(bonds.people.filter(person => !MAY_LOVE.has(person.stage)).map(person => person.npc));
+    return lines.some(line => line.tag === 'say' && early.has(line.speaker) && sentencesOf(plain(line.text)).some(sentence => {
+        const found = sentence.match(IN_LOVE);
+        return Boolean(found) && !DENIED.test(sentence.slice(0, found.index));
+    }));
+}
+
 function normaliseInput(parsedOrText, ctx) {
     if (typeof parsedOrText === 'string') {
         const raw = parsedOrText;
@@ -450,6 +514,8 @@ export function verifyNarration(parsedOrText, ctx = {}) {
 
     if (findInventedItem(text, ctx)) errors.push('invented-item');
     if (findInventedSolve(text, ctx)) errors.push('invented-solve');
+    if (ctx.hearing && findInventedContradiction(text, ctx)) errors.push('invented-contradiction');
+    if (ctx.bonds && findInventedBond(text, ctx, parsed?.lines ?? [])) errors.push('invented-bond');
     if (findSpokenActionObeyed(text, ctx)) errors.push('speech-obeyed');
     if (findPersonaOverreachLines(parsed, ctx).length > 0) errors.push('persona-overreach');
     if (findPersonaSpeechInNarration(parsed, ctx)) errors.push('persona-speech-in-narration');
@@ -502,6 +568,8 @@ const HINTS = Object.freeze({
     'persona-overreach': 'Lines for the player character (@say pc) are colour and brief reaction only: never choose, attempt, promise, refuse or change the settled action or ruling.',
     'persona-speech-in-narration': 'Never quote the player character speaking inside @narrate: lines (for example "You say, ..."). Put player character speech on its own @say pc (expression): line when permitted, or leave it out.',
     'invented-item': 'Items change hands only by the rules. The player character gains no lead item this turn unless the RULING lists it.',
+    'invented-bond': 'The game alone moves a bond. Name no meter, stage or figure, claim no change the RULING does not give, and let nobody declare more than their bond allows.',
+    'invented-contradiction': 'Whether a statement breaks is already settled. Keep the person to that outcome: no confession when nothing was broken, no holding out when it was.',
     'invented-solve': 'A lead is finished only when the Leads list says solved. Show the lead still open, its lock still shut.',
     'missing-main-character': 'Keep the main characters named in MUST SHOW naturally present in the scene; let only those with a reason speak, and let others react in narration or stay quiet.',
     'no-epitaph': 'End with one line that starts @epitaph: and holds a single short sentence.',

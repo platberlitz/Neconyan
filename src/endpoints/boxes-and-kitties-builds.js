@@ -8,7 +8,7 @@ import express from 'express';
 
 import * as bk from '../boxes-and-kitties/service.js';
 import * as builds from '../boxes-and-kitties/builder/commands.js';
-import { PART_IDS } from '../boxes-and-kitties/builder/model.js';
+import { BUILD_KINDS, PART_IDS, partIdsOf } from '../boxes-and-kitties/builder/model.js';
 import { BUILD_ACTIONS } from '../boxes-and-kitties/builder/run.js';
 import { INSTRUCTION_MAX, REVISE_CHIP_IDS } from '../boxes-and-kitties/modules/build-revise.js';
 import * as generations from '../boxes-and-kitties/generation-jobs.js';
@@ -64,7 +64,7 @@ const isPartList = value => Array.isArray(value) && value.length > 0 && value.le
 
 function isPartChanges(value) {
     if (!isPlainObject(value)) return false;
-    return Object.entries(value).every(([part, change]) => PART_IDS.includes(part)
+    return Object.entries(value).every(([part, change]) => partIdsOf('kamige').includes(part)
         && isPlainObject(change)
         && Object.keys(change).length > 0
         && Object.keys(change).every(key => key === 'value' || key === 'locked')
@@ -73,6 +73,7 @@ function isPartChanges(value) {
 
 export const SCHEMAS = Object.freeze({
     create: closed({
+        kind: { check: value => BUILD_KINDS.includes(value), code: 'bad_kind' },
         title: { check: isText(200), code: 'bad_title' },
         brief: { check: isPlainObject, code: 'bad_brief' },
         setup: { check: isPlainObject, code: 'bad_setup' },
@@ -91,6 +92,12 @@ export const SCHEMAS = Object.freeze({
         parts: { check: isPartChanges, code: 'bad_part' },
     }),
     empty: closed({}),
+    frame: closed({
+        revision: { required: true, check: value => Number.isInteger(value) && value >= 1, code: 'bad_revision' },
+        clear: { check: value => typeof value === 'boolean', code: 'bad_request' },
+    }),
+    // What becomes of a kamige's Album when its build is deleted.
+    remove: closed({ album: { check: value => value === 'keep' || value === 'forget', code: 'bad_album' } }),
     version: closed({ name: { check: isText(80), code: 'bad_name' } }),
     restore: closed({ revision: { required: true, check: isRevision, code: 'bad_revision' } }),
     // 'instruction' and 'chip' belong to 'revise'; 'sample-opening' writes the first scene as a suggestion.
@@ -145,10 +152,10 @@ function sendError(response, error) {
     if (!response.headersSent) response.status(status).json(body);
 }
 
-function route(handler) {
+function route(handler, queries = []) {
     return async (request, response) => {
         try {
-            const [query] = Object.keys(request.query ?? {});
+            const query = Object.keys(request.query ?? {}).find(name => !queries.includes(name));
             if (query !== undefined) throw new RequestError(400, 'unknown_field', `'${query}' is not a query this route accepts.`);
             await handler(request, response);
         } catch (error) {
@@ -187,8 +194,10 @@ router.param('n', (request, response, next, n) => {
 });
 
 router.get('/', route(async (request, response) => {
-    response.json(builds.listBuilds(await featureRoot(request)));
-}));
+    const { kind = 'campaign' } = request.query;
+    if (!BUILD_KINDS.includes(kind)) throw new RequestError(400, 'bad_kind', '\'kind\' is not valid.');
+    response.json(builds.listBuilds(await featureRoot(request), { kind }));
+}, ['kind']));
 
 router.post('/', route(async (request, response) => {
     const body = SCHEMAS.create(request.body);
@@ -230,9 +239,16 @@ router.put('/:id', route(async (request, response) => {
 
 router.delete('/:id', route(async (request, response) => {
     const root = await featureRoot(request);
+    const choice = SCHEMAS.remove(request.body ?? {});
     // A job still writing this build stops first, with the reason 'deleted'.
     await bk.builds.stop(accountRoot(request), request.params.id, 'deleted');
-    response.json(await builds.deleteBuild(root, request.params.id));
+    response.json(await builds.deleteBuild(root, request.params.id, choice));
+}));
+
+// The chapters of a kamige laid out for writing by hand.
+router.post('/:id/frame', route(async (request, response) => {
+    const body = SCHEMAS.frame(request.body ?? {});
+    response.json(await builds.layFrame(await featureRoot(request), request.params.id, body));
 }));
 
 router.post('/:id/copy', route(async (request, response) => {
@@ -284,7 +300,7 @@ router.post('/:id/run', route(async (request, response) => {
     const id = request.params.id;
     const submission = request.get('X-BK-Submission') ?? null;
     if (submission !== null && !SUBMISSION.test(submission)) throw new RequestError(400, 'bad_submission', 'That submission key is not valid.');
-    await featureRoot(request);
+    builds.assertCampaignWriting(await featureRoot(request), id);
     const context = generationContext(request);
     const outcome = await generations.runGeneration({
         ...context,
@@ -309,6 +325,7 @@ router.post('/:id/run', route(async (request, response) => {
 
 router.post('/:id/estimate', route(async (request, response) => {
     const body = SCHEMAS.estimate(request.body);
+    builds.assertCampaignWriting(await featureRoot(request), request.params.id);
     response.json(await bk.builds.estimate(accountRoot(request), request.params.id, body));
 }));
 
@@ -339,5 +356,6 @@ export const BUILD_ROUTE_TABLE = Object.freeze([
     'DELETE /:id/proposals/:proposalId',
     'POST /:id/run',
     'POST /:id/estimate',
+    'POST /:id/frame',
     'GET /:id/job',
 ]);

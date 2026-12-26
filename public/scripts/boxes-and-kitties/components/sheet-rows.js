@@ -16,7 +16,10 @@ function entryList(title, entries) {
     ]);
 }
 
-export function sheetRows(sheet, levels) {
+// Melee and Ranged are rolled only in fights, so a kamige without them lists Defence with the rest.
+const PEACEFUL = [['Utility', ['defence', ...GROUPS[1][1]]], GROUPS[2]];
+
+export function sheetRows(sheet, levels, { fights = true } = {}) {
     const labels = sheet.skillLabels || {};
     const name = id => labels[id] || skillLabel(id);
     return h('div', { class: 'bk-sheet-skills bk-vt-section', dataset: { bkWidget: 'persona-sheet' } }, [
@@ -33,7 +36,7 @@ export function sheetRows(sheet, levels) {
             const value = `${Number(sheet.attributes?.[id]) || 0}/10`;
             return h('li', { title: full, 'aria-label': `${full} ${value}` }, [h('span', { text: full.slice(0, 3) }), h('strong', { text: value })]);
         })),
-        ...GROUPS.map(([title, ids]) => h('div', { class: 'bk-vt-section' }, [
+        ...(fights ? GROUPS : PEACEFUL).map(([title, ids]) => h('div', { class: 'bk-vt-section' }, [
             sectionTitle(title),
             h('ul', { class: 'bk-vt-inv bk-vt-twin' }, ids.map(id => h('li', { dataset: { bkSkill: id } }, [
                 h('span', { text: name(id), 'data-i18n-ignore': labels[id] ? 'true' : null }),

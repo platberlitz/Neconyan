@@ -27,6 +27,8 @@ const PINNED_TABLE_FILES = {
     'adventure-v1.js': '1be6bbb19fd165c147be8cf9bdf844c5ba668de67c9ce55dccff50aee3d5d87c',
     'trade-v1.js': 'e0c814160bdfd2f6558bb4b2cb523644f46ec07592d5de8517393f0fbb7c91d7',
     'sheet-v1.js': '4f54b1bd15e3b81f66f74a65ae49c68fa6ed7cdad357b18de05cae2fdc7bd25e',
+    // No game can be started on this pack yet; V5 of Kamige Maker settles its figures and moves this pin once.
+    'kamige-v1.js': 'a94e5172031358abf06551c8430ac8c243ad409051a77973614c9af6ff3d0e47',
     'levels-v1.js': '6163c143b3db374650d3e9f1be84f540101bdddd547737b7281175fe062c9b99',
 };
 const PINNED_BATTLE_HASH = '11ef60de2efb336ce3316a6229cc0e747ce4dcf793c4d51aec181a99d88aafdf';

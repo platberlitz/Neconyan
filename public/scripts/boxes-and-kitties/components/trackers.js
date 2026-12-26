@@ -455,6 +455,7 @@ export function notesPanel(view) {
     return h('div', { class: 'bk-log-page bk-notes bk-jr', dataset: { bkLogPage: 'notes' } }, [
         views.journal ? h('section', { class: 'bk-jr-card bk-jr-journal' }, [sectionTitle('Journal'), listOrEmpty(entries, 'Nothing written down yet.')]) : null,
         views.clues ? h('section', { class: 'bk-jr-card bk-jr-clues' }, [sectionTitle('Clues'), listOrEmpty(facts.map(f => f?.text).filter(Boolean), 'No clues found yet.')]) : null,
+        state.kamige?.earlier ? h('section', { class: 'bk-jr-card bk-jr-earlier' }, [sectionTitle('From an earlier telling'), listOrEmpty(state.kamige.earlier, '')]) : null,
         loreSection(view),
         webSection(view),
         !views.cast && people.length ? h('section', { class: 'bk-jr-card' }, [sectionTitle('People met'), listOrEmpty(people.map(p => p.name), '')]) : null,

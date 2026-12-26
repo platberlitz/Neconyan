@@ -1,3 +1,4 @@
+import { drawnSince } from './moments.js';
 import { randomUUID } from 'node:crypto';
 import { campaignArt, isSlotCoveredByArtPacks, resolveArtDataRoot } from './packs.js';
 import { hasRealActorArt } from './match.js';
@@ -149,10 +150,10 @@ function countSavedAutoAssets(root, campaignId, { kind = null } = {}) {
     }
 }
 
-function savedMomentKeys(root, campaignId) {
+function savedMomentKeys(root, campaignId, since) {
     try {
         const listed = listCampaignAssets(root, campaignId);
-        return (Array.isArray(listed?.assets) ? listed.assets : []).map(item => item.moment?.key).filter(Boolean);
+        return (Array.isArray(listed?.assets) ? listed.assets : []).filter(item => drawnSince(item, since)).map(item => item.moment.key);
     } catch {
         return [];
     }
@@ -605,6 +606,7 @@ export function createCampaignArtQueue({
         settingsOverride = null,
         applyOutfit = false,
         momentLimit = 0,
+        momentsSince = '',
     } = {}) {
         const key = campaignKey(root, campaignId);
         if (isFenced?.(root, campaignId)) {
@@ -629,7 +631,7 @@ export function createCampaignArtQueue({
             const momentKey = payload.moment?.key ?? null;
             if (momentKey) {
                 const queuedMoments = getQueue(key).filter(item => item.prepared?.moment && PENDING.has(item.status));
-                const saved = savedMomentKeys(root, campaignId);
+                const saved = savedMomentKeys(root, campaignId, momentsSince);
                 if (saved.includes(momentKey) || queuedMoments.some(item => item.prepared.moment.key === momentKey)) {
                     return { skipped: 'moment_drawn', budget };
                 }

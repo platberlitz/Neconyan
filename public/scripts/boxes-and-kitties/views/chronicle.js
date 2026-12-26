@@ -1,12 +1,12 @@
 import { setImageSource } from '../../loaded-images.js';
-import { button, h, heading, icon, sectionTitle } from '../ui.js';
+import { button, h, heading, icon, inKamige, sectionTitle } from '../ui.js';
 import { tray } from '../components/tray.js';
 import { createPager } from '../components/pager.js';
 import { renderAside, renderBubble } from '../components/bubble.js';
 import { beatsForLines } from '../shared/beats.js';
 import { paragraphs } from '../shared/narration-format.js';
 import { bandLabel, battleResultLabel, chosenChoice, endingClassLabel, frameLabel, roleLabel, tierDisplayLabel } from '../shared/labels.js';
-import { colophon, namesFor } from './ending.js';
+import { colophon, namesFor, storyLine } from './ending.js';
 
 function tally(summary = {}, turns = []) {
     const callouts = Number.isFinite(Number(summary.calloutsTotal))
@@ -173,7 +173,7 @@ function battlePages(chronicle) {
     return out;
 }
 
-export function renderChronicle({ result, campaignId, api, kittyless = false, signal, actions }) {
+export function renderChronicle({ result, campaignId, api, kittyless = false, chapters = false, signal, actions }) {
     const chronicle = result?.chronicle || {};
     const turns = Array.isArray(chronicle.turns) ? chronicle.turns : [];
     const names = namesFor(chronicle);
@@ -272,9 +272,9 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
         const actChanged = turn.act !== currentAct;
         if (actChanged) {
             currentAct = turn.act;
-            jumpTargets.push({ index: bookPages.length, label: `Act ${currentAct}` });
+            jumpTargets.push({ index: bookPages.length, label: chapters ? `Chapter ${currentAct}` : `Act ${currentAct}` });
         }
-        const actHeading = actChanged ? `Act ${currentAct}` : null;
+        const actHeading = actChanged ? (chapters ? `Chapter ${currentAct}` : `Act ${currentAct}`) : null;
         bookPages.push({
             key: `turn:${turn.n}`,
             kind: 'turn',
@@ -292,8 +292,9 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
         label: 'Ending',
         render: () => h('div', { class: 'bk-chronicle-body' }, [
             h('div', { class: 'bk-chronicle-ending', dataset: { bkEnding: ending.class || 'none', i18nIgnore: '' } }, [
-                h('h2', { class: 'bk-heading bk-chapter-title', text: ending.title || endingClassLabel(ending.class) }),
-                ending.class ? h('span', { class: 'bk-ending-class', text: endingClassLabel(ending.class) }) : null,
+                h('h2', { class: 'bk-heading bk-chapter-title', text: ending.title || endingClassLabel(ending.class, inKamige()) }),
+                ending.class ? h('span', { class: 'bk-ending-class', text: endingClassLabel(ending.class, inKamige()) }) : null,
+                storyLine(ending.story),
                 (epilogue.length || (Array.isArray(chronicle.epilogue?.lines) && chronicle.epilogue.lines.length))
                     ? (renderLinesOrProse(chronicle.epilogue?.lines, chronicle.epilogue?.text, viewShape, kittyless)
                         || h('div', { class: 'bk-narration bk-epilogue' }, epilogue.map(text => h('p', { text }))))

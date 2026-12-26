@@ -4,6 +4,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
 
+import { KAMIGE_MAKER_NAME } from '../public/scripts/kamige-name.js';
+
 const require = createRequire(import.meta.url);
 const Handlebars = require('handlebars');
 const read = path => readFileSync(new URL('../public/' + path, import.meta.url), 'utf8');
@@ -1023,6 +1025,7 @@ describe('Home mode picker', () => {
 
     function createPickerContext(activeMode, newMode = null) {
         const context = vm.createContext({
+            KAMIGE_MAKER_NAME,
             document: { createElement: tag => new FakeElement(tag), body: { dataset: { neconyanChatMode: 'conversation' } } },
             NeconyanShell: { getActiveMode: () => activeMode },
             t: strings => strings[0],
@@ -1049,7 +1052,7 @@ describe('Home mode picker', () => {
         return { root, actions, primary, find };
     }
 
-    test('renders five labelled mode buttons in rail order, marks the current one and highlights only Boxes & Kitties', () => {
+    test('renders six labelled mode buttons in rail order, marks the current one and highlights only Kamige Maker', () => {
         const context = createPickerContext('story');
         const group = context.createNeconyanHomeModes();
         expect(group.classes.has('neconyan-home-modes')).toBe(true);
@@ -1060,8 +1063,8 @@ describe('Home mode picker', () => {
         expect(title.textContent).toBe('Modes');
         expect(group.getAttribute('aria-labelledby')).toBe(title.id);
         const buttons = grid.children;
-        expect(buttons.map(button => button.dataset.neconyanChatMode)).toEqual(['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties']);
-        expect(buttons.map(button => button.querySelector('.neconyan-home-mode-label').textContent)).toEqual(['Roleplay', 'Conversation', 'Meower', 'Meownuscript', 'Boxes & Kitties']);
+        expect(buttons.map(button => button.dataset.neconyanChatMode)).toEqual(['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties', 'kamige-maker']);
+        expect(buttons.map(button => button.querySelector('.neconyan-home-mode-label').textContent)).toEqual(['Roleplay', 'Conversation', 'Meower', 'Meownuscript', 'Boxes & Kitties', 'Kamige™ Maker']);
         for (const button of buttons) {
             expect(button.type).toBe('button');
             expect(button.dataset.action).toBe('open-home-mode');
@@ -1072,10 +1075,10 @@ describe('Home mode picker', () => {
             expect(button.getAttribute('aria-labelledby')).toBe(button.querySelector('.neconyan-home-mode-label').id);
             expect(button.children.filter(child => child.tagName === 'I').every(icon => icon.getAttribute('aria-hidden') === 'true')).toBe(true);
         }
-        expect(buttons.map(button => button.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false', 'true', 'false']);
+        expect(buttons.map(button => button.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false', 'true', 'false', 'false']);
         expect(buttons[3].classes.has('is-active')).toBe(true);
         const highlighted = buttons.filter(button => button.classes.has('neconyan-home-mode-new'));
-        expect(highlighted.map(button => button.dataset.neconyanChatMode)).toEqual(['boxes-and-kitties']);
+        expect(highlighted.map(button => button.dataset.neconyanChatMode)).toEqual(['kamige-maker']);
         const badge = highlighted[0].querySelector('.neconyan-home-mode-badge');
         expect(badge.textContent).toBe('New');
         expect(highlighted[0].getAttribute('aria-describedby')).toBe(badge.id);
@@ -1092,7 +1095,7 @@ describe('Home mode picker', () => {
         unknown.document.body.dataset.neconyanChatMode = 'advanced';
         expect(unknown.getNeconyanHomeActiveMode()).toBe('roleplay');
         const retired = createPickerContext('roleplay', '').createNeconyanHomeModes().children[1].children;
-        expect(retired).toHaveLength(5);
+        expect(retired).toHaveLength(6);
         expect(retired.some(button => button.classes.has('neconyan-home-mode-new') || button.querySelector('.neconyan-home-mode-badge'))).toBe(false);
         expect(retired.some(button => button.getAttribute('aria-describedby'))).toBe(false);
     });
@@ -1118,12 +1121,12 @@ describe('Home mode picker', () => {
 
     test('mode buttons use the shared shell mode route and ignore unknown modes', async () => {
         const calls = [];
-        const context = vm.createContext({ activateNeconyanModeFromWelcome: async mode => calls.push(mode) });
+        const context = vm.createContext({ KAMIGE_MAKER_NAME, activateNeconyanModeFromWelcome: async mode => calls.push(mode) });
         vm.runInContext(constant('NECONYAN_WORKSPACE_MODES') + '\n' + extract('handleWelcomeAction'), context);
-        for (const mode of ['boxes-and-kitties', 'conversation', 'roleplay', 'advanced']) {
+        for (const mode of ['boxes-and-kitties', 'kamige-maker', 'conversation', 'roleplay', 'advanced']) {
             await context.handleWelcomeAction({ dataset: { action: 'open-home-mode', neconyanChatMode: mode } });
         }
-        expect(calls).toEqual(['boxes-and-kitties', 'conversation', 'roleplay']);
+        expect(calls).toEqual(['boxes-and-kitties', 'kamige-maker', 'conversation', 'roleplay']);
     });
 
     test('styles live in the deferred menus sheet with accent tokens and no blocking cost', () => {

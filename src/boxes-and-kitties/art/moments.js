@@ -3,6 +3,8 @@
 // spotting one costs nothing and works with or without a model. Drawing one is
 // opt-in (table.moments) and capped per campaign.
 
+import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
+
 export const MOMENT_ART_MAX = 3;
 const SENTENCE_MAX = 240;
 const WHO_MAX = 3;
@@ -64,6 +66,34 @@ export function detectMoment(turn, people = []) {
         }
     }
     return null;
+}
+
+/** When this telling of a kamige began, or '' for a first one. Pictures older than that belong to another telling. */
+export const momentsSince = campaign => campaign?.frozen?.restartedFrom?.restartedAt ?? '';
+
+/** Whether a saved picture is a special moment drawn since then. */
+export const drawnSince = (item, since = '') => Boolean(item?.moment?.key) && String(item.createdAt ?? '') >= since;
+
+/** How many moment pictures a game may draw: three in a campaign, six in a kamige. */
+export const momentLimit = state => (state?.kamige ? KAMIGE_TABLES.momentPictures : MOMENT_ART_MAX);
+
+/** The moment a hearing's last statement breaks. The rules decided it, so no prose is searched. */
+export function hearingMoment(state, world, people = []) {
+    const verdict = state?.kamige?.verdict;
+    if (verdict?.kind !== 'testimony' || verdict.breaks === undefined) return null;
+    const def = (world?.sealed?.kamige?.testimonies ?? []).find(entry => entry.id === verdict.id);
+    const sentence = plain(def?.contradictions?.[verdict.breaks]?.reveal);
+    const speaker = (world?.sealed?.cast ?? []).find(member => member.id === def?.npc);
+    if (!sentence || !speaker) return null;
+    const shown = [people.find(person => plain(person?.name) === plain(speaker.name)) ?? { name: speaker.name }, people.find(person => person?.player)];
+    return {
+        key: `hearing-${def.id}`,
+        kind: 'testimony',
+        turn: state.turn,
+        caption: 'The moment the account breaks',
+        sentence: sentence.slice(0, SENTENCE_MAX),
+        who: shown.filter(Boolean).map(person => ({ name: plain(person.name).slice(0, 80), look: plain(person.look).slice(0, 300) })),
+    };
 }
 
 /** People the story can name: hero, Game Master, world cast, party and invited cast. */

@@ -55,6 +55,7 @@ import { ID_PATTERN } from '../boxes-and-kitties/store/paths.js';
 import { ROOM_LIMITS, isRoomStyle } from '../boxes-and-kitties/modules/chatroom.js';
 import { isRoomCard } from '../boxes-and-kitties/store/chatroom.js';
 import { isStyleId } from '../boxes-and-kitties/store/chatroom-styles.js';
+import { isSlot } from '../boxes-and-kitties/store/save-slots.js';
 
 export const router = express.Router();
 
@@ -608,6 +609,19 @@ export const SCHEMAS = Object.freeze({
         requestId: { required: true, check: isString(120), code: 'bad_request_id' },
         puzzleId: { required: true, check: isString(48), code: 'no_lead' },
     }),
+    skip: closed({ seq: SEQ }),
+    forget: closed({ confirm: { required: true, check: value => value === true, code: 'confirm_required' } }),
+    present: closed({
+        seq: SEQ,
+        requestId: { required: true, check: isString(120), code: 'bad_request_id' },
+        statement: { check: isString(80), code: 'statement_unknown' },
+        evidence: {
+            required: true,
+            check: value => isPlainObject(value) && Object.keys(value).length === 1
+                && ['item', 'fact', 'npc'].includes(Object.keys(value)[0]) && isString(80)(Object.values(value)[0]),
+            code: 'evidence_unknown',
+        },
+    }),
     table: closed({
         seq: SEQ,
         voice: { check: isAssetChoice },
@@ -620,6 +634,7 @@ export const SCHEMAS = Object.freeze({
         tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },
         useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
         moments: { check: value => typeof value === 'boolean', code: 'bad_moments' },
+        exactMeters: { check: value => typeof value === 'boolean', code: 'bad_exact_meters' },
         matchGmOutfitToGenre: { check: value => typeof value === 'boolean', code: 'bad_match_gm_outfit' },
         ownLook: { check: value => typeof value === 'boolean', code: 'bad_own_look' },
         gmOutfitChoice: { check: value => value === null || nested(gmOutfitChoiceShape)(value), code: 'bad_gm_outfit_choice' },
@@ -788,8 +803,11 @@ export const SCHEMAS = Object.freeze({
         revision: { check: isSeq, code: 'bad_revision' },
         requestId: { required: true, check: isString(120), code: 'bad_request_id' },
         confirm: { required: true, check: value => value === true, code: 'confirm_required' },
+        slot: { check: isSlot, code: 'slot_unknown' },
+        replace: { check: value => typeof value === 'boolean', code: 'bad_request' },
     }),
     load: closed({
+        slot: { check: isSlot, code: 'slot_unknown' },
         revision: { check: isSeq, code: 'bad_revision' },
         currentId: { check: value => value === null || isString(40)(value), code: 'bad_id' },
         currentSeq: { check: value => value === null || isSeq(value), code: 'bad_seq' },
@@ -928,7 +946,8 @@ const ART_ASSET_ID = /^[a-z0-9][a-z0-9-]{0,80}$/;
 const QUERIES = Object.freeze({
     none: [],
     turns: ['before', 'limit'],
-    archive: ['cursor', 'limit'],
+    archive: ['cursor', 'limit', 'kind'],
+    kind: ['kind'],
     export: ['format'],
     thumbnail: ['preset'],
     portrait: ['v'],
@@ -949,6 +968,14 @@ function checkQuery(request, allowed) {
     for (const key of Object.keys(request.query ?? {})) {
         if (!allowed.includes(key)) throw new RequestError(400, 'unknown_field', `'${key}' is not a query this route accepts.`);
     }
+}
+
+/** Which Hall is asking: 'kamige', or nothing for campaigns. */
+function storyKind(request) {
+    const { kind } = request.query;
+    if (kind === undefined) return null;
+    if (kind !== 'kamige') throw new RequestError(400, 'bad_kind', 'kind must be kamige when it is given.');
+    return kind;
 }
 
 function intQuery(value, { min, max, fallback, code }) {
@@ -1113,8 +1140,8 @@ router.post('/generations/:id/retry', route(QUERIES.none, async (request, respon
     response.status(status).json({ ...body, generation: ticket });
 }));
 
-router.get('/overview', route(QUERIES.none, async (request, response) => {
-    response.json(await bk.overview(accountRoot(request)));
+router.get('/overview', route(QUERIES.kind, async (request, response) => {
+    response.json(await bk.overview(accountRoot(request), { kind: storyKind(request) }));
 }));
 
 router.get('/rules', route(QUERIES.none, async (request, response) => {
@@ -1638,8 +1665,8 @@ router.post('/begin', route(QUERIES.none, async (request, response) => {
     await sendGeneration(request, response, { kind: 'begin', body }, root => bk.beginCampaign(root, body));
 }));
 
-router.get('/scenarios', route(QUERIES.none, async (request, response) => {
-    response.json(await bk.listScenarios(accountRoot(request)));
+router.get('/scenarios', route(QUERIES.kind, async (request, response) => {
+    response.json(await bk.listScenarios(accountRoot(request), { kind: storyKind(request) }));
 }));
 
 router.post('/scenarios', route(QUERIES.none, async (request, response) => {
@@ -1878,6 +1905,8 @@ router.post('/campaigns/:id/party', playRoute(SCHEMAS.party, bk.setParty));
 router.post('/campaigns/:id/adventure', playRoute(SCHEMAS.adventure, bk.enableAdventure));
 router.post('/campaigns/:id/item', playRoute(SCHEMAS.item, bk.useItem));
 router.post('/campaigns/:id/hint', playRoute(SCHEMAS.hint, bk.buyHint));
+router.post('/campaigns/:id/present', playRoute(SCHEMAS.present, bk.presentEvidence));
+router.post('/campaigns/:id/skip', playRoute(SCHEMAS.skip, bk.skipScene));
 router.post('/campaigns/:id/trading', playRoute(SCHEMAS.adventure, bk.enableTrade));
 router.post('/campaigns/:id/trade', playRoute(SCHEMAS.trade, bk.tradeItem));
 router.post('/campaigns/:id/power-upgrade', playRoute(SCHEMAS.powerUpgrade, bk.upgradePower));
@@ -2071,7 +2100,7 @@ router.get('/library/assets/:assetId', route(QUERIES.portrait, async (request, r
 router.get('/archive', route(QUERIES.archive, async (request, response) => {
     const cursor = intQuery(request.query.cursor, { min: 0, max: 999_999, fallback: 0, code: 'bad_cursor' });
     const limit = intQuery(request.query.limit, { min: 1, max: 100, fallback: 20, code: 'bad_limit' });
-    response.json(await bk.listArchive(accountRoot(request), { cursor, limit }));
+    response.json(await bk.listArchive(accountRoot(request), { cursor, limit, kind: storyKind(request) }));
 }));
 
 router.get('/archive/:id', route(QUERIES.none, async (request, response) => {
@@ -2097,6 +2126,25 @@ router.post('/archive/:id/restart', playRoute(SCHEMAS.restart, bk.restartArchive
 // Part A: One-time Save, Unlimited Loads (live or archived), and Parked Activation.
 router.get('/campaigns/:id/save', route(QUERIES.none, async (request, response) => {
     response.json(await bk.getCampaignSave(accountRoot(request), request.params.id));
+}));
+
+// What every telling of a kamige left: the Album, forgetting it, and its pictures.
+router.get('/kamige/album', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.kamigeAlbum(accountRoot(request)));
+}));
+router.get('/kamige/:id/album/:picture', route(QUERIES.none, async (request, response) => {
+    sendPicture(response, await bk.albumPicture(accountRoot(request), request.params.id, request.params.picture));
+}));
+router.post('/kamige/:id/forget', playRoute(SCHEMAS.forget, bk.forgetKamige));
+router.post('/kamige/:id/rebuild', playRoute(SCHEMAS.forget, bk.rebuildKamige));
+
+// A kamige's twenty slots and its automatic saves.
+router.get('/campaigns/:id/saves', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listKamigeSaves(accountRoot(request), request.params.id));
+}));
+router.delete('/campaigns/:id/saves/:slot', route(QUERIES.none, async (request, response) => {
+    if (!isSlot(request.params.slot)) throw new RequestError(400, 'slot_unknown', 'That save slot does not exist. Open the save list again.');
+    response.json(await bk.removeKamigeSave(accountRoot(request), request.params.id, request.params.slot));
 }));
 
 router.post('/campaigns/:id/save', playRoute(SCHEMAS.save, bk.saveCampaignOnce));
@@ -2312,6 +2360,8 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /campaigns/:id/adventure',
     'POST /campaigns/:id/item',
     'POST /campaigns/:id/hint',
+    'POST /campaigns/:id/present',
+    'POST /campaigns/:id/skip',
     'POST /campaigns/:id/say-check',
     'POST /campaigns/:id/reroll',
     'POST /campaigns/:id/advance',
@@ -2352,6 +2402,12 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /archive/:id/export',
     'POST /archive/:id/remove',
     'POST /archive/:id/restart',
+    'GET /kamige/album',
+    'GET /kamige/:id/album/:picture',
+    'POST /kamige/:id/forget',
+    'POST /kamige/:id/rebuild',
+    'GET /campaigns/:id/saves',
+    'DELETE /campaigns/:id/saves/:slot',
     'GET /campaigns/:id/save',
     'POST /campaigns/:id/save',
     'POST /campaigns/:id/load',

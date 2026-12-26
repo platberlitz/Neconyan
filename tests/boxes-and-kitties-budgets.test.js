@@ -116,7 +116,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(61 * KIB);
     });
 
-    test('keeps the table view and its components under 174 KiB', () => {
+    test('keeps the table view and its components under 175 KiB', () => {
         // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, 165 -> 166 KiB (169,660 B) for Battle Retry narration + speaker contrast helper, and 166 -> 166.5 KiB (170,120 B) for Talk direct Send wiring, and 166.5 -> 168 KiB (171,884 B) for the full-bag alert and shop chip on the choices, and 168 -> 168.5 KiB (172,193 B) for the Models & profiles view guard and drawn shop icons, and 168.5 -> 169 KiB (172,917 B) for loading special-moment pictures lazily, and 169 -> 169.5 KiB (173,542 B) for reusing prepared cast expressions and preferring non-auto slots in actor-art.js.
         // Raised 169.5 -> 170 KiB (173,753 B measured) for level-ups (P5): the table's hook that loads the level-up card
         // lazily and plays its cue, and the level passed to the sheet (the act break's level line came first).
@@ -128,7 +128,10 @@ describe('Boxes & Kitties budgets', () => {
         // (views/story-pages.js), and choices that return after a talk are dealt afresh (views/table.js).
         // Raised 173.5 -> 174 KiB (178,067 B measured) for main-character and GM Talk speaker/portrait lookup and names
         // (shared/actor-art.js, shared/beats.js, views/table.js).
-            .toBeLessThanOrEqual(174 * KIB);
+        // Raised 173.5 -> 175 KiB (178,795 B measured) for Kamige Maker's hooks in views/table.js: scenes that offer only people,
+        // the reader row's mount and 'Chapter' for 'Act'. The scene page and the reader themselves load only for a kamige.
+        // Both together measure 178,943 B, under the same 175 KiB.
+            .toBeLessThanOrEqual(175 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
@@ -146,7 +149,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,603 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,757.5 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -240,7 +243,45 @@ describe('Boxes & Kitties budgets', () => {
         // in Table Studio, Setup and the active Sheet. Startup and the table's own cap are unchanged.
         // Raised 1600 -> 1603 KiB (1,640,566 B measured) for Asset Studio's switch from automatic drawing to downloaded
         // art (views/workshop-backgrounds.js), fetched with that page. Startup and the table's own cap are unchanged.
-        expect(total).toBeLessThanOrEqual(1603 * KIB);
+        // Raised 1586.5 -> 1605 KiB (1,643,145 B measured) for Kamige Maker (V3): the lazy views/kamige-scene.js and views/kamige-setup.js,
+        // components/kamige-reader.js and components/kamige-prefs.js, its Hall words, and their hooks. The Hall left the startup graph.
+        // Raised 1605 -> 1605.5 KiB (1,644,029 B measured) for the V3 review: Auto's dialog check, 'Talk to' cards and the kamige sheet's skills.
+        // Raised 1605.5 -> 1622.5 KiB (1,660,944 B measured) for testimony and deductions (V4): the lazy views/kamige-testimony.js and
+        // components/present-picker.js, with their hooks in the table, the scene page, the cue list and api-play.js.
+        // Raised 1622.5 -> 1628.5 KiB (1,667,556 B measured) for whole sentences per mode, which translators can place, the lazy
+        // components/kamige-more.js that shows when a page scrolls, and a hearing's weak points (views/kamige-testimony.js).
+        // Raised 1628.5 -> 1630 KiB (1,668,876 B measured) for a hearing that can be loaded again after a failed download, and for a
+        // kamige's Setup that says when a step goes on below (views/kamige-scene.js, views/kamige-setup.js, components/kamige-more.js).
+        // Raised 1630 -> 1645 KiB (1,684,469 B measured) for the Bonds page (V5): the lazy views/kamige-bonds.js and
+        // components/meter-track.js, with the change chip, the stage card and their hooks in the table.
+        // Raised 1645 -> 1645.5 KiB (1,684,735 B measured) for 'More below' on the Bonds page (views/kamige-bonds.js) and Resolve in a
+        // kamige's glance strip (views/table-side.js).
+        // Raised 1645.5 -> 1647.5 KiB (1,686,594 B measured) for kamige routes (V6): whose story is followed, why a story is closed and
+        // the heart event's name (views/kamige-bonds.js, views/kamige-scene.js), and whose story it was at the end (views/ending.js).
+        // Raised 1647.5 -> 1648 KiB (1,687,347 B measured) for staging's main-character and GM Talk support above, counted together
+        // with Kamige Maker.
+        // Raised 1648 -> 1648.5 KiB (1,687,928 B measured) for a Bonds page that redraws only when something on it has changed
+        // (views/kamige-bonds.js).
+        // Raised 1648.5 -> 1661 KiB (1,700,844 B measured) for staging's global Web Search and Chatroom controls above, counted
+        // together with Kamige Maker.
+        // Raised 1661 -> 1671 KiB (1,710,817 B measured) for a kamige's twenty saves and Skip (V7): the list and its questions
+        // (views/kamige-saves.js, opened on demand) and the reader's fourth button (components/kamige-reader.js).
+        // Raised 1671 -> 1671.5 KiB (1,711,491 B measured) for staging's choice of a lorebook above, counted together with Kamige Maker,
+        // and for the names a kamige has of its own for two rules and for Play again.
+        // Raised 1671.5 -> 1682 KiB (1,722,127 B measured) for the Album of a kamige and what its earlier tellings carry over (V8):
+        // views/kamige-album.js, its entrances in the Hall and on the ending page, and the Journal's list.
+        // Raised 1682 -> 1683 KiB (1,722,973 B measured) for a line to every telling that found the same ending, an Album that cannot
+        // be read keeping to its own kamige (views/kamige-album.js), and the full Hall's question in a kamige.
+        // Raised 1683 -> 1684 KiB (1,724,150 B measured) for rebuilding a damaged Album from the finished games (views/kamige-album.js)
+        // and the full Hall's note in a kamige.
+        // Raised 1684 -> 1757 KiB (1,798,861 B measured) for making a kamige by hand (V10): the lazy builder/kamige-parts.js,
+        // builder/kamige-script.js, builder/kamige-form.js, builder/kamige-brief.js, builder/kamige-shell.js and builder/blank.js,
+        // and its way in from the Hall and Mine.
+        // Lowered 1757 -> 1753 KiB (1,794,771 B measured) once the two makers shared their row editor and small pieces.
+        // Raised 1753 -> 1757 KiB (1,799,089 B measured) for the corrections to the kamige maker: its own meters,
+        // the route question, removals that ask first and conditions in words. 2,194 B of it are staging's.
+        // Raised 1757 -> 1757.5 KiB (1,799,577 B measured) for a kamige whose bonds are switched and a clear that waits for its save.
+        expect(total).toBeLessThanOrEqual(1757.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
@@ -327,7 +368,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(fs.readFileSync(path.join(modeRoot, 'api.js'), 'utf8')).toMatch(/import\('\.\/generation-follow\.js'\)/);
     });
 
-    test('keeps the lazy Campaign Builder within its caps (builder/ <= 122.5 KiB, builder/index.js and its static imports <= 30 KiB, sheet <= 16 KiB with no hex colour) and out of every eager graph', () => {
+    test('keeps the lazy Campaign Builder within its caps (builder/ <= 186.5 KiB, builder/index.js and its static imports <= 30 KiB, sheet <= 16 KiB with no hex colour) and out of every eager graph', () => {
         const builderRoot = path.join(modeRoot, 'builder');
         const files = walk(builderRoot);
         expect(files.length).toBeGreaterThan(0);
@@ -351,7 +392,12 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 117 -> 122 KiB (124,883 B measured) for the Party tab's 'Chatroom' row: builder/room.js, loaded when the row
         // is opened, and its card (builder/parts.js).
         // Raised 122 -> 122.5 KiB (125,371 B measured) for 'Edit styles' in that row (builder/room.js).
-        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(122.5 * KIB);
+        // Raised 122.5 -> 188 KiB (192,245 B measured) for the editors of a kamige (V10): scenes, lines, hearings, questions,
+        // bonds, routes, endings and the script. They load only when a kamige is open, so a campaign never fetches them.
+        // Lowered 188 -> 184 KiB (188,155 B measured) once the two makers shared their row editor and small pieces.
+        // Raised 184 -> 186 KiB (190,326 B measured) for the corrections to the kamige maker.
+        // Raised 186 -> 186.5 KiB (190,814 B measured) for switched bonds and a clear that waits for its save.
+        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(186.5 * KIB);
         expect(graphBytes(path.join('builder', 'index.js'))).toBeLessThanOrEqual(30 * KIB);
         expect(Buffer.byteLength(builderStylesheet)).toBeLessThanOrEqual(16 * KIB);
         expect(builderStylesheet).not.toMatch(/#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b(?!-)/i);

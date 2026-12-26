@@ -5,6 +5,7 @@
 import { ACT_COUNT, TRAINING_CAP } from './constants.js';
 import { skillRating } from './character.js';
 import { sheetRestDelta } from './persona-sheet.js';
+import { chapterDone, finaleOpen } from './kamige-conditions.js';
 import { ADVANCE_AMOUNTS, BAND_ORDER, LENGTHS, REST, SKILLS, TIERS } from './tables/v1.js';
 
 const SKILL_ORDER = Object.keys(SKILLS);
@@ -50,7 +51,8 @@ export function effectiveLimits(state, campaign = null) {
 }
 
 export function isPastTurnCap(state, campaign = null) {
-    if (!state || !Number.isInteger(state.turn)) return false;
+    // A kamige ends with its scenes, so no number of turns is too many.
+    if (!state || state.kamige || !Number.isInteger(state.turn)) return false;
     return state.turn > turnCap(effectiveLengthId(state, campaign));
 }
 
@@ -95,13 +97,16 @@ export function doomFill(state) {
 }
 
 // An act (1 or 2) ends when its objective fills. Act 3 ends with the finale.
+// A kamige's chapter ends with its last scene instead.
 export function actCompletes(state) {
+    if (state.kamige) return state.act < ACT_COUNT && chapterDone(state);
     return state.act < ACT_COUNT && isObjectiveFull(state);
 }
 
 // Whether the set offered on `turn` must be the finale, and whether the
 // turn cap forced it.
 export function finaleDue(state, lengthId, turn = state.turn) {
+    if (state.kamige) return { due: finaleOpen(state), forced: false };
     const cap = turnCap(lengthId);
     if (turn > cap) return { due: true, forced: true };
     if (state.act >= ACT_COUNT && isObjectiveFull(state)) return { due: true, forced: false };
@@ -122,16 +127,23 @@ function trainingOf(sheet, skill) {
     return Number.isInteger(sheet.skills?.[skill]) ? sheet.skills[skill] : 0;
 }
 
+// Melee and Ranged are rolled only in fights, so a kamige without them never offers either.
+function usableSkills(state) {
+    if (!state.kamige || state.kamige.systems?.fights === true) return SKILL_ORDER;
+    return SKILL_ORDER.filter(skill => !['melee', 'ranged'].includes(skill));
+}
+
 function mostUsedSkill(state) {
+    const skills = usableSkills(state);
     const used = state.clocks?.extra?.skillsUsed ?? {};
     let best = null;
-    for (const skill of SKILL_ORDER) {
+    for (const skill of skills) {
         const count = used[skill] ?? 0;
         if (count > 0 && (!best || count > best.count)) best = { skill, count };
     }
     if (best) return best.skill;
-    let top = SKILL_ORDER[0];
-    for (const skill of SKILL_ORDER) {
+    let top = skills[0];
+    for (const skill of skills) {
         if (skillRating(state.sheet, skill) > skillRating(state.sheet, top)) top = skill;
     }
     return top;
@@ -139,8 +151,9 @@ function mostUsedSkill(state) {
 
 function lowestUnusedSkills(state, count) {
     const used = state.clocks?.extra?.skillsUsed ?? {};
-    const unused = SKILL_ORDER.filter(skill => !used[skill]);
-    const pool = unused.length >= count ? unused : SKILL_ORDER;
+    const skills = usableSkills(state);
+    const unused = skills.filter(skill => !used[skill]);
+    const pool = unused.length >= count ? unused : skills;
     return pool
         .map((skill, index) => ({ skill, index, rating: skillRating(state.sheet, skill) }))
         .sort((a, b) => a.rating - b.rating || a.index - b.index)

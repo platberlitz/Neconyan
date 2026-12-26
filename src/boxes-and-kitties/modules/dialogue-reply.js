@@ -7,9 +7,11 @@ import { DEFAULT_ATTEMPT_TIMEOUT_MS } from '../jobs.js';
 import { BK_OUTPUT_FLOOR, visibleReply } from '../run-step.js';
 import { EXPRESSION_LIST_TEXT, normaliseExpression } from '../prompts/narration-format.js';
 import { StepParseError } from './narrative.js';
+import { findInventedBond, findInventedContradiction } from '../narration-verify.js';
 import { groundedProseInlineBlock } from '../prompts/prose-craft.js';
 import { storyLanguageDirective } from '../prompts/banned-names.js';
 import { personaBlocks } from '../prompts/compiler.js';
+import { bondLine } from '../prompts/kamige-bonds.js';
 import { gmVoiceSheet } from '../gm-voice-source.js';
 import { renderVoiceSheet } from '../prompts/voice.js';
 import { enforceHouseVoiceOnText, houseVoicePolicy } from '../prompts/house-voice.js';
@@ -75,19 +77,30 @@ const OUTCOME_WORDS = Object.freeze({
     'CRITICAL FAILURE': 'it goes down badly',
 });
 
+// What the rules settled about a statement, in words the reply must keep to.
+const HEARING_WORDS = Object.freeze({
+    pressed: 'The hero asked for more about this statement. It still stands: the person adds to it and gives nothing else away.',
+    'no-match': 'What the hero showed does not touch this statement. It still stands, and the person says so in their own way.',
+    contradiction: 'What the hero showed breaks this statement. The person can no longer keep it up, and says what the settled summary gives.',
+});
+
 function userText(ctx) {
     const writeLine = shouldWritePlayerLine(ctx);
     const heroName = ctx?.persona?.name || 'the hero';
     return [
         ctx.persona ? personaBlocks(ctx.persona) : '',
         ctx.characterSheet || '',
-        `Person: ${ctx.name}${ctx.role ? `, ${ctx.role}` : ''}. Mood towards the hero: ${mood(ctx.disposition)}.`,
+        `Person: ${ctx.name}${ctx.role ? `, ${ctx.role}` : ''}. ${ctx.bond ? '' : `Mood towards the hero: ${mood(ctx.disposition)}.`}`.trim(),
+        ctx.bond ? `${bondLine(ctx.bond)} Keep to what that word allows, and never name it, a meter or a figure.` : '',
         ctx.companion ? `Travelling companion's character and voice:\n${ctx.companion}` : '',
         ctx.gm ? `Game Master's voice:\n${renderVoiceSheet(gmVoiceSheet(ctx.gm))}` : '',
         ctx.place ? `Where: ${ctx.place}.` : '',
         writeLine
             ? `The hero's intended line or act: ${ctx.line}`
             : `The hero's line: ${ctx.line}`,
+        ctx.hearing ? `The person's statement: ${ctx.hearing.statement}` : '',
+        ctx.hearing?.shown ? `What the hero shows them: ${ctx.hearing.shown}` : '',
+        ctx.hearing ? `Already settled, keep to it: ${HEARING_WORDS[ctx.hearing.result]}` : '',
         ctx.outcome ? `How it went: ${OUTCOME_WORDS[ctx.outcome] ?? 'it is settled'}.` : '',
         `Settled summary of the reply: ${ctx.gist}`,
         writeLine
@@ -193,6 +206,8 @@ export function checkReply(value, ctx = {}) {
     if (MECHANICS.test(spoken)) errors.push('game_terms');
     const lower = spoken.toLowerCase();
     if ((ctx.secrets ?? []).some(name => typeof name === 'string' && name.length >= 4 && lower.includes(name.toLowerCase()))) errors.push('gives_away');
+    if (findInventedContradiction(spoken, ctx)) errors.push('invented-contradiction');
+    if (ctx.bond && findInventedBond(spoken, { bonds: { meters: ctx.bond.meters, people: [ctx.bond] } }, [{ tag: 'say', speaker: ctx.bond.npc, text: spoken }])) errors.push('invented-bond');
     return errors;
 }
 

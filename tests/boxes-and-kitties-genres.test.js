@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from '@jest/globals';
 
 import {
-    BUNDLED_GENRE_IDS,
+    BUNDLED_GENRE_IDS, KAMIGE_GENRE_IDS,
     DECK_SIZE,
     GENRES,
     GENRES_DIR,
@@ -30,7 +30,7 @@ describe('genre packs', () => {
         expect(REJECTED_GENRES).toEqual([]);
         expect(Object.keys(GENRES).sort()).toEqual([...BUNDLED_GENRE_IDS].sort());
         const files = fs.readdirSync(GENRES_DIR).filter(name => name.endsWith('.json')).map(name => name.slice(0, -5)).sort();
-        expect(files).toEqual([...BUNDLED_GENRE_IDS].sort());
+        expect(files).toEqual([...BUNDLED_GENRE_IDS, ...KAMIGE_GENRE_IDS].sort());
         for (const id of BUNDLED_GENRE_IDS) {
             expect(validateGenre(rawPack(id), { fileId: id })).toEqual({ ok: true, errors: [] });
         }

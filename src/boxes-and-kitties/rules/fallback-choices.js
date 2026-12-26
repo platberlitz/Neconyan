@@ -48,6 +48,19 @@ function proposalFrom(line, extra = {}) {
     return { ...proposal, ...extra };
 }
 
+/** The checked actions of a kamige's scene that are still to try, each once. */
+export function sceneCheckCards(scene, state, world, ctx, done) {
+    const actions = (world.sealed.locations ?? []).find(location => location.id === scene.place)?.affordances ?? [];
+    return (scene.checked ?? [])
+        .filter(id => !done.includes(`check-${id}`))
+        .map(id => actions.find(action => action.id === id))
+        .filter(Boolean)
+        .map((action, index) => ({
+            ...sealChoice(proposalFrom(action), { ...ctx, state, world, index: 10 + index }),
+            sceneCard: { done: [`check-${action.id}`] },
+        }));
+}
+
 function shapeKey(choice) {
     const assist = choice.kind === 'assist' ? '|assist' : '';
     return `${intentKey(choice)}|${[...(choice.stakes || [])].sort().join('+')}${assist}`;

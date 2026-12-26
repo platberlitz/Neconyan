@@ -204,8 +204,12 @@ function readRawFile(filePath) {
  */
 export function inspectSaveSlot(root, familyId, { expectedDigest = null } = {}) {
     assertCampaignId(familyId);
-    const slotDir = familySlotDir(root, familyId);
-    const manifestPath = familySlotManifestPath(root, familyId);
+    return inspectSnapshot(familySlotDir(root, familyId), familyId, { expectedDigest });
+}
+
+/** Checks a signed snapshot folder: its manifest, its signature and every file in it. */
+export function inspectSnapshot(slotDir, familyId, { expectedDigest = null } = {}) {
+    const manifestPath = path.join(slotDir, 'manifest.json');
     if (!exists(slotDir) || !exists(manifestPath)) {
         return { ok: false, exists: false, damaged: Boolean(expectedDigest), reason: 'save_missing', manifest: null, digest: null };
     }
@@ -262,7 +266,8 @@ function collectFullTurns(dir, campaign) {
     for (const record of log.events) {
         if (record.type === 'campaign.begun') {
             if (Array.isArray(record.data?.prefixTurns)) {
-                turns.push(...clone(record.data.prefixTurns));
+                const begun = record.data.state;
+                turns.push(...(begun?.kamige ? record.data.prefixTurns.map(turn => publicTurn(turn, begun)) : clone(record.data.prefixTurns)));
             }
             if (Number.isInteger(record.data?.prefixResolvedTurns)) {
                 resolvedTurns = record.data.prefixResolvedTurns;
@@ -273,7 +278,7 @@ function collectFullTurns(dir, campaign) {
             resolvedTurns += 1;
         }
         if (record.type === 'turn.narrated' && state.turns?.length) {
-            turns.push(publicTurn(state.turns[state.turns.length - 1]));
+            turns.push(publicTurn(state.turns[state.turns.length - 1], state));
         }
     }
     return { turns, resolvedTurns, headSeq: log.head.seq, headHash: log.head.hash };
@@ -405,6 +410,71 @@ export function summarizeSave(root, { campaign = null, id = null, campaignId = n
 }
 
 /**
+ * Writes a run as it stands into `dir`, signed and complete, so it can be opened without the run that made it.
+ * @returns {{digest: string, manifest: object}}
+ */
+export function writeSnapshot(dir, { familyId, campaign, world, state, sourceDir, at, more = {} }) {
+    const filesMap = {};
+    const writePinned = (name, value) => {
+        const text = jsonText(value);
+        writeFileAtomic(path.join(dir, name), text);
+        filesMap[name] = sha256Hex(text);
+    };
+
+    const full = collectFullTurns(sourceDir, campaign);
+    const cleanState = clone(state);
+    cleanState.pending = null;
+    cleanState.parked = false;
+    const worldDoc = world ?? readJson(campaignFile(sourceDir, 'world.json'), WORLD_SCHEMA);
+
+    writePinned('campaign.json', campaign);
+    writePinned('world.json', worldDoc);
+    writePinned('state.json', cleanState);
+    writePinned('turns.json', {
+        turns: full.turns,
+        resolvedTurns: full.resolvedTurns,
+    });
+
+    const optionalFiles = [
+        ['persona.json', PERSONA_SCHEMA],
+        ['powers.json', POWERS_SCHEMA],
+        ['cast.json', CAST_SCHEMA],
+    ];
+    for (const [name, schema] of optionalFiles) {
+        const opt = readJson(campaignFile(sourceDir, name), schema, { optional: true });
+        if (opt) writePinned(name, opt);
+    }
+    // The Chatroom's feeds travel with the save; a campaign that never had it saves exactly as before.
+    const room = roomAtTurn(readRoom(sourceDir), state.turn);
+    if (room) writePinned(CHATROOM_FILE, room);
+    copyAssetsInto(sourceDir, path.join(dir, 'assets'), filesMap);
+
+    const signKey = crypto.randomBytes(32).toString('hex');
+    writeFileAtomic(path.join(dir, 'slot-secret.json'), jsonText({ signKey }), { mode: 0o600 });
+
+    const manifestBody = {
+        schema: SAVE_SCHEMA,
+        familyId,
+        sourceId: campaign.id,
+        title: campaign.title,
+        tier: campaign.frozen?.tier ?? state.tierId ?? null,
+        length: state.lengthOverride ?? state.lengthId ?? campaign.frozen?.length ?? null,
+        turn: state.turn,
+        act: state.act,
+        seq: state.seq,
+        headHash: state.headHash ?? full.headHash,
+        savedAt: at,
+        ...more,
+        files: filesMap,
+    };
+    const signature = hmacHex(signKey, jsonText(manifestBody));
+    const manifest = { ...manifestBody, signature };
+    const manifestText = jsonText(manifest);
+    writeFileAtomic(path.join(dir, 'manifest.json'), manifestText);
+    return { digest: sha256Hex(manifestText), manifest };
+}
+
+/**
  * Permanently spends this campaign family's single manual save slot.
  * Write-once, idempotent on identical requestId, and serialised per family.
  */
@@ -468,63 +538,7 @@ export async function createOneTimeSave(root, {
         fs.mkdirSync(stagingDir, { recursive: true });
 
         try {
-            const filesMap = {};
-            const writePinned = (name, value) => {
-                const text = jsonText(value);
-                writeFileAtomic(path.join(stagingDir, name), text);
-                filesMap[name] = sha256Hex(text);
-            };
-
-            const full = collectFullTurns(sourceDir, campaign);
-            const cleanState = clone(state);
-            cleanState.pending = null;
-            cleanState.parked = false;
-            const worldDoc = world ?? readJson(campaignFile(sourceDir, 'world.json'), WORLD_SCHEMA);
-
-            writePinned('campaign.json', campaign);
-            writePinned('world.json', worldDoc);
-            writePinned('state.json', cleanState);
-            writePinned('turns.json', {
-                turns: full.turns,
-                resolvedTurns: full.resolvedTurns,
-            });
-
-            const optionalFiles = [
-                ['persona.json', PERSONA_SCHEMA],
-                ['powers.json', POWERS_SCHEMA],
-                ['cast.json', CAST_SCHEMA],
-            ];
-            for (const [name, schema] of optionalFiles) {
-                const opt = readJson(campaignFile(sourceDir, name), schema, { optional: true });
-                if (opt) writePinned(name, opt);
-            }
-            // The Chatroom's feeds travel with the save; a campaign that never had it saves exactly as before.
-            const room = roomAtTurn(readRoom(sourceDir), state.turn);
-            if (room) writePinned(CHATROOM_FILE, room);
-            copyAssetsInto(sourceDir, path.join(stagingDir, 'assets'), filesMap);
-
-            const signKey = crypto.randomBytes(32).toString('hex');
-            writeFileAtomic(path.join(stagingDir, 'slot-secret.json'), jsonText({ signKey }), { mode: 0o600 });
-
-            const manifestBody = {
-                schema: SAVE_SCHEMA,
-                familyId,
-                sourceId: campaign.id,
-                title: campaign.title,
-                tier: campaign.frozen?.tier ?? state.tierId ?? null,
-                length: state.lengthOverride ?? state.lengthId ?? campaign.frozen?.length ?? null,
-                turn: state.turn,
-                act: state.act,
-                seq: state.seq,
-                headHash: state.headHash ?? full.headHash,
-                savedAt: at,
-                files: filesMap,
-            };
-            const signature = hmacHex(signKey, jsonText(manifestBody));
-            const manifest = { ...manifestBody, signature };
-            const manifestText = jsonText(manifest);
-            writeFileAtomic(path.join(stagingDir, 'manifest.json'), manifestText);
-            const saveDigest = sha256Hex(manifestText);
+            const { digest: saveDigest } = writeSnapshot(stagingDir, { familyId, campaign, world, state, sourceDir, at });
 
             fs.renameSync(stagingDir, slotFinalDir);
             fsyncDirectory(familyDir(root, familyId));

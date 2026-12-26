@@ -457,6 +457,8 @@ export function contrastProblems(page, { text: extraText = [] } = {}) {
             ['.bk-bar > span', node => getComputedStyle(node).backgroundColor, node => behind(node.parentElement)],
             ['.bk-wedge-on', node => getComputedStyle(node).fill, node => behind(node.closest('.bk-clock'))],
             ['.bk-stamp', node => getComputedStyle(node).borderTopColor, node => behind(node.parentElement)],
+            ['.bk-meter-track > i', node => getComputedStyle(node).borderTopColor, node => behind(node.parentElement)],
+            ['.bk-meter > i', node => getComputedStyle(node).color, node => behind(node.parentElement)],
         ];
         for (const [selector, colourOf, backOf] of marks) {
             for (const node of [...document.querySelectorAll(`#bk-root ${selector}`)].filter(visible).slice(0, 4)) {

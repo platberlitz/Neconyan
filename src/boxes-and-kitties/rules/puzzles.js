@@ -481,6 +481,7 @@ function sealCtx(state, game, set, index) {
         state,
         world: game.world,
         tierId: game.tierId,
+        lengthId: game.lengthId,
         turn: state.turn,
         set,
         index,

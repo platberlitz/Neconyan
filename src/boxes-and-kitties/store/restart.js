@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { rebaseAssetSlots } from '../art/store.js';
+import { readAssetManifest, rebaseAssetSlots, writeAssetManifest } from '../art/store.js';
 import { clone } from '../rules/canonical.js';
 import { MAX_ACTIVE_CAMPAIGNS } from '../rules/constants.js';
 import { seedCommitFor } from '../rules/dice.js';
@@ -21,6 +21,8 @@ import {
     newId,
     restartReceiptPath,
     restartReceiptsDir,
+    kamigeBeginningDir,
+    kamigeHeldDir,
 } from './paths.js';
 import { reduce } from './reducer.js';
 import { countActive, readRegister } from './register.js';
@@ -111,9 +113,11 @@ function readBundle(dir) {
 function beginningOf(root, familyId, seen = new Set()) {
     if (!isCampaignId(familyId) || seen.has(familyId) || seen.size >= 32) return null;
     seen.add(familyId);
-    const dir = archiveDir(root, familyId);
-    if (!exists(dir)) return null;
-    assertVerified(root, familyId);
+    const sealed = archiveDir(root, familyId);
+    // A kamige's first run is no longer a game of its own once a save was loaded; its beginning is kept apart.
+    const dir = [sealed, kamigeBeginningDir(root, familyId), path.join(kamigeHeldDir(root, familyId), familyId)].find(exists);
+    if (!dir) return null;
+    if (dir === sealed) assertVerified(root, familyId);
     const bundle = readBundle(dir);
     const { events } = readLog(eventsPath(dir), familyId);
     const begun = events[0]?.data ?? {};
@@ -212,6 +216,23 @@ function copyAppearance(root, fromFamily, toFamily) {
     }
 }
 
+/** A new telling finds its own special moments, so the finished one's stay behind. */
+function leaveMoments(dir, state) {
+    const manifest = readAssetManifest(dir);
+    const moments = Object.entries(manifest.items).filter(([, item]) => item.moment);
+    if (!moments.length) return;
+    const used = JSON.stringify(state.assets ?? {});
+    for (const [id, item] of moments) {
+        if (used.includes(id)) {
+            delete item.moment;
+            continue;
+        }
+        delete manifest.items[id];
+        fs.rmSync(path.join(dir, 'assets', `${id}.webp`), { force: true });
+    }
+    writeAssetManifest(dir, manifest);
+}
+
 function resetForPlay(state, id) {
     const next = clone(state);
     next.status = 'active';
@@ -241,6 +262,7 @@ export async function restartArchivedCampaign(root, {
     isJobActive = null,
     at = new Date().toISOString(),
     shadowDir,
+    reopen = null,
 }) {
     assertCampaignId(campaignId);
     if (!RESTART_POINTS.includes(from)) {
@@ -316,11 +338,13 @@ export async function restartArchivedCampaign(root, {
             if (source.powers) writeFileAtomic(campaignFile(staging, 'powers.json'), jsonText(source.powers));
             if (source.cast) writeFileAtomic(campaignFile(staging, 'cast.json'), jsonText(source.cast));
             copySlotAssets(source.dir, staging);
+            if (source.state.kamige) leaveMoments(staging, source.state);
             // From the save the room comes along as it stood; from the beginning the story is new, and so is the room.
             const room = from === 'save' ? roomAtTurn(readRoom(source.dir), source.savedTurn) : null;
             if (room) writeFileAtomic(campaignFile(staging, CHATROOM_FILE), jsonText(room));
 
-            const initialState = resetForPlay(source.state, id);
+            const opened = resetForPlay(source.state, id);
+            const initialState = reopen ? reopen({ dir: staging, campaign, world: source.world, seed: secret.seed, state: opened }) : opened;
             const batch = buildBatch({
                 head: { seq: 0, hash: genesisHash(id) },
                 at,

@@ -23,6 +23,8 @@ export const SFX_CUES = Object.freeze([
     { id: 'item-equip', group: 'story', label: 'Item used', fallback: 'ui-tap' },
     { id: 'card-place', group: 'story', label: 'Items combined', fallback: 'choice-confirm' },
     { id: 'door-close', group: 'story', label: 'Item refused', fallback: 'ui-close' },
+    { id: 'contradiction', group: 'story', label: 'Contradiction found', fallback: 'crit-success' },
+    { id: 'heart-event', group: 'story', label: 'Bond change', fallback: 'stinger-level-up' },
     { id: 'ending-triumph', group: 'story', label: 'Happy ending', fallback: 'stinger-victory' },
     { id: 'ending-sorrow', group: 'story', label: 'Sad ending', fallback: 'stinger-defeat' },
     { id: 'save-done', group: 'interface', label: 'Saved', fallback: 'ui-tap' },
@@ -53,15 +55,7 @@ export const OUTCOME_CUES = Object.freeze({
     'CRITICAL FAILURE': 'crit-fail',
 });
 
-const BATTLE_CUES = Object.freeze({
-    hit: 'battle-hit',
-    crit: 'battle-crit',
-    guard: 'battle-guard',
-    heal: 'battle-heal',
-    miss: 'battle-miss',
-    spell: 'battle-spell',
-    down: 'battle-down',
-});
+const BATTLE_CUES = Object.freeze(Object.fromEntries(['hit', 'crit', 'guard', 'heal', 'miss', 'spell', 'down'].map(id => [id, `battle-${id}`])));
 
 /** Table events that each play one cue. */
 const EVENT_CUES = Object.freeze({
@@ -80,6 +74,8 @@ const EVENT_CUES = Object.freeze({
     aside: 'aside-chime',
     callout: 'callout',
     'act-break': 'act-break',
+    contradiction: 'contradiction',
+    bond: 'heart-event',
     'level-up': 'stinger-level-up',
     save: 'save-done',
     error: 'error-soft',
@@ -132,11 +128,10 @@ export function cuesForEvent(type, data = {}, { fewer = false } = {}) {
         if (cue && !(fewer && QUIET_CUES.has(cue))) out.push({ cue, delayMs });
     };
     switch (type) {
-        case 'roll': {
+        case 'roll':
             add('dice-roll');
             add(OUTCOME_CUES[String(data.outcome || '').toUpperCase()], 650);
             break;
-        }
         case 'roll-stamp': add(OUTCOME_CUES[String(data.outcome || '').toUpperCase()]); break;
         case 'page': add(data.direction < 0 ? 'page-prev' : 'page-next'); break;
         case 'battle': add(BATTLE_CUES[data.kind]); break;
@@ -182,11 +177,7 @@ function battleKind(was, now) {
     return '';
 }
 
-/**
- * Sound events implied by moving from one table view to the next: a battle
- * starting, fighters hurt, healed or knocked down, an act break and the ending.
- * Rolls, choices and page turns come from the table itself.
- */
+/** Sound events implied by moving between table views. Rolls, choices and page turns come from the table itself. */
 export function viewEvents(prev, next) {
     if (!prev?.state || !next?.state || prev.id !== next.id) return [];
     const out = [];

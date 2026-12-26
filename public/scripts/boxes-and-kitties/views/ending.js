@@ -1,5 +1,5 @@
 import { setImageSource } from '../../loaded-images.js';
-import { button, h, heading, icon, sectionTitle } from '../ui.js';
+import { button, h, heading, icon, inKamige, sectionTitle } from '../ui.js';
 import { tray } from '../components/tray.js';
 import { storytellerNotice } from '../components/storyteller.js';
 import { paragraphs } from '../shared/narration-format.js';
@@ -72,10 +72,27 @@ export function colophon(result, { kittyless = false } = {}) {
     ]);
 }
 
+/** Whose story a kamige turned out to be; nothing for a campaign. */
+export const storyName = story => story.title || (story.name ? `${story.name}'s story` : 'Your own story');
+
+export function storyLine(story) {
+    return story ? h('p', { class: 'bk-quiet bk-ending-story', text: storyName(story) }) : null;
+}
+
+/** What a kamige's ending means for its Album and its next telling. */
+function albumNote(album) {
+    return album ? h('div', { class: 'bk-ending-album' }, [
+        h('p', { class: 'bk-quiet', text: album.again ? 'You\'ve seen this ending before. It\'s in your Album.' : 'Added to your Album.' }),
+        album.opens ? h('p', {}, [h('strong', { text: 'Opens in your next telling' })]) : null,
+        album.opens ? h('p', { class: 'bk-quiet', text: 'Start this kamige from the beginning to see it. An older save keeps to what it knew when you began.' }) : null,
+    ]) : null;
+}
+
 export function renderEnding({ result, kittyless = false, actions }) {
     const chronicle = result?.chronicle || {};
     const ending = chronicle.ending || {};
     const cls = ending.class || 'defeat';
+    const kind = endingClassLabel(cls, inKamige());
     const turns = Array.isArray(chronicle.turns) ? chronicle.turns : [];
     const lastTurn = turns[turns.length - 1];
     const lastTray = lastTurn ? tray(lastTurn, namesFor(chronicle), { open: true }) : null;
@@ -101,8 +118,9 @@ export function renderEnding({ result, kittyless = false, actions }) {
                     return img;
                 })(),
                 h('span', { class: 'bk-ending-mark' }, [icon(ENDING_ICONS[cls] || 'fa-book')]),
-                h('span', { class: 'bk-ending-class', text: endingClassLabel(cls) }),
+                h('span', { class: 'bk-ending-class', text: kind }),
                 heading(ending.title || chronicle.title || 'The end', 2, 'bk-heading bk-ending-title'),
+                storyLine(ending.story),
                 ending.cause ? h('p', { class: 'bk-quiet bk-ending-cause', text: ending.cause }) : null,
             ]),
             epilogue.length
@@ -110,17 +128,18 @@ export function renderEnding({ result, kittyless = false, actions }) {
                 : null,
             epitaph ? h('p', { class: 'bk-epitaph', dataset: { i18nIgnore: '' }, text: epitaph }) : null,
             storytellerNotice(chronicle.epilogue?.notice),
+            albumNote(result?.album),
             h('div', { class: 'bk-ceremony' }, [
-                h('div', { class: 'bk-wax', role: 'img', 'aria-label': `${endingClassLabel(cls)} seal` }, [
+                h('div', { class: 'bk-wax', role: 'img', 'aria-label': `${kind} seal` }, [
                     icon(ENDING_ICONS[cls] || 'fa-book'),
-                    h('span', { class: 'bk-wax-class', text: endingClassLabel(cls) }),
+                    h('span', { class: 'bk-wax-class', text: kind }),
                     h('span', { class: 'bk-wax-meta', text: formatDate(chronicle.endedAt) }),
                     h('span', { class: 'bk-wax-meta', text: tierDisplayLabel(chronicle.difficulty, { kittyless, continuedFromSave: Boolean(chronicle.origin?.continuedFromSave || result?.continuedFromSave) }) }),
                 ]),
                 sectionTitle('Colophon'),
                 colophon(result, { kittyless }),
             ]),
-            h('p', { class: 'bk-quiet bk-finished', text: 'This story is finished. You can read it, and you can start a new one.' }),
+            h('p', { class: 'bk-quiet bk-finished', text: result?.save?.slots ? 'This story is finished. You can read it, load a save or start a new telling.' : 'This story is finished. You can read it, and you can start a new one.' }),
             result?.save?.damaged
                 ? h('p', { class: 'bk-quiet bk-save-damaged', text: 'Save unavailable. Restore the original backup.' })
                 : null,

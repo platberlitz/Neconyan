@@ -28,6 +28,14 @@ export async function runFreeAction(ctx, freeActionText) {
         ctx.clearProgressAndRender();
         return false;
     }
+    const pointed = result.dialogue?.pointed;
+    if (pointed) {
+        // Nothing was said or done: the words stay in the box beside what to press.
+        ctx.clearProgressAndRender();
+        ctx.point(pointed);
+        ctx.announce(pointed.text);
+        return false;
+    }
     composer?.sent();
     const latest = ctx.getView();
     const settled = latest.state.seq > sentSeq && latest.state.phase === 'awaiting-choice';
