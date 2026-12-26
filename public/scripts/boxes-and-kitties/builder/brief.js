@@ -5,7 +5,7 @@
 
 import { createLorebookPicker } from '../components/lore-picker.js';
 import { button, h, icon, sectionTitle } from '../ui.js';
-import { checkField, note, textField } from './fields.js';
+import { checkField, missingNote, note, textField } from './fields.js';
 import { changeButton, fallbacks, jobLines, modelChoice, settingsLink, writerLabel } from './models.js';
 import { BRIEF_MAX } from './state.js';
 
@@ -93,8 +93,9 @@ export function renderBrief(ctx) {
 
     const cast = drawer('Invite characters from your library (optional)', 'cast', (body, badge) => {
         // Kept above the picker, in the server's words, where the person is invited again.
-        const missing = state.answer?.castMissingNote ? h('p', { class: 'bk-error', role: 'alert', text: state.answer.castMissingNote }) : null;
-        body.append(missing, h('p', { class: 'bk-quiet', text: 'Opening your library.' }));
+        const text = missingNote(ctx);
+        const missing = text ? [h('p', { class: 'bk-error', role: 'alert', 'data-i18n-ignore': 'true', text })] : [];
+        body.append(...missing, h('p', { class: 'bk-quiet', text: 'Opening your library.' }));
         import('../components/cast-picker.js').then(({ createCastPicker }) => {
             if (signal?.aborted) return;
             const picker = createCastPicker({
@@ -108,7 +109,7 @@ export function renderBrief(ctx) {
                     if (!sameRef(ref, state.setup().castSelection)) state.editSetup({ castSelection: ref });
                 },
             });
-            body.replaceChildren(missing, picker.element);
+            body.replaceChildren(...missing, picker.element);
         }).catch(() => failed(body));
     });
 

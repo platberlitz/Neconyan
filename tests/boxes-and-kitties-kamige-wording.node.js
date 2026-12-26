@@ -5,10 +5,12 @@ import fs from 'node:fs';
 import { describe, it } from 'node:test';
 
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
+import { assertBeginCast, castMissingMessage, lostCastError } from '../src/boxes-and-kitties/builder/kamige-cast.js';
 import { STALE_BEFORE, acceptProposal, makeProposal, newBuild, partMoved, setPart, valueHash } from '../src/boxes-and-kitties/builder/model.js';
 import { lateBefore } from '../src/boxes-and-kitties/builder/plan.js';
 import { sampleCoverage } from '../src/boxes-and-kitties/builder/sample.js';
 import { checkQuestions, kamigeCheckModule } from '../src/boxes-and-kitties/modules/build-kamige-check.js';
+import { localizeString } from '../public/scripts/ui-localization.js';
 import { AT, ID } from './boxes-and-kitties-build-fixture.js';
 
 const read = file => JSON.parse(fs.readFileSync(new URL(file, import.meta.url), 'utf8'));
@@ -80,5 +82,46 @@ describe('An outdated suggestion', () => {
         assert.equal(lateBefore('a', 'a', { moved: true, touched: true }), STALE_BEFORE);
         const locked = lateBefore('a', 'a', { touched: true });
         assert.ok(locked !== 'a' && locked !== STALE_BEFORE, 'a part that was locked meanwhile stays outdated');
+    });
+});
+
+describe('What is said about an invited character who is missing', () => {
+    // Every key in another language, so a line that was not translated shows.
+    const marked = Object.fromEntries(Object.keys(EN).map(key => [key, `\u00a4${key}`]));
+    const people = [{ id: 'a', key: 'mira.png', name: 'Mira', role: 'guest' }, { id: 'b', key: 'jade.png', name: 'Jade', role: null }];
+    const translated = (message, names) => {
+        for (const line of message.split('\n')) assert.ok(localizeString(line, marked).startsWith('\u00a4'), line);
+        for (const name of names) assert.ok(message.split('\n').some(line => localizeString(line, marked).includes(name)), name);
+    };
+    const refusal = act => {
+        try { act(); } catch (error) { return error.message; }
+        return assert.fail('nothing was refused');
+    };
+
+    for (const reason of [undefined, 'card', 'unreadable', 'replaced', 'unsure', 'several']) {
+        it(`has whole sentences about one, about several and about nobody by name: ${reason ?? 'gone'}`, () => {
+            const problems = people.map(person => ({ ...person, reason }));
+            translated(castMissingMessage(problems.slice(0, 1)), ['Mira']);
+            translated(castMissingMessage(problems), ['Mira', 'Jade']);
+            translated(castMissingMessage(problems.map(person => ({ ...person, name: null }))), ['mira.png', 'jade.png']);
+            const sealed = castMissingMessage(problems, { sealed: true });
+            translated(sealed, []);
+            assert.doesNotMatch(sealed, /mira|jade/i);
+        });
+    }
+
+    it('has them for a story that cannot begin', () => {
+        translated(lostCastError().message, []);
+        const selection = { id: 's', items: people };
+        const needed = people.map(person => ({ ...person, needed: true }));
+        for (const many of [1, 2]) {
+            const some = needed.slice(0, many);
+            for (const setup of [{ selection: null, manifest: null }, { selection, manifest: { members: [] } }]) {
+                translated(refusal(() => assertBeginCast(some, setup)), some.map(person => person.name));
+                const sealed = refusal(() => assertBeginCast(some, { ...setup, sealed: true }));
+                translated(sealed, []);
+                assert.doesNotMatch(sealed, /mira|jade/i);
+            }
+        }
     });
 });

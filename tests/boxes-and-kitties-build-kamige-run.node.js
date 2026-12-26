@@ -2712,7 +2712,7 @@ describe('Participation, later choices, honest quotes and a missing selection (V
         assert.equal(opened.status, 200, JSON.stringify(opened.data));
         assert.equal(JSON.stringify(opened.data.build.parts), JSON.stringify(before.parts), 'every word stays');
         assert.deepEqual(opened.data.castMissing, [{ id: miraId, name: 'Mira', role: 'guest' }], 'the missing person is named for replacement');
-        assert.equal(opened.data.castMissingNote, 'Mira can no longer be found in your library, so this kamige cannot be written or played until you invite Mira again on the Brief tab, under Bring along. Nothing you have written has been changed.', 'the maker shows the server\'s words');
+        assert.equal(opened.data.castMissingNote, 'Mira can no longer be found in your library, so this kamige cannot be written or played until you invite Mira again on the Brief tab, under Bring along.\nNothing you have written has been changed.', 'the maker shows the server\'s words');
         assert.deepEqual(opened.data.build.brief.kamige.bonded, ['bryony-sallow', miraId], 'the stored choice is not quietly rewritten');
         const edited = await save(server, id, { title: 'Supper, revisited' });
         assert.equal(edited.build.title, 'Supper, revisited');
@@ -2727,7 +2727,7 @@ describe('Participation, later choices, honest quotes and a missing selection (V
         const sealedView = await call(server, 'GET', `/builds/${id}`);
         assert.equal(sealedView.status, 200);
         assert.deepEqual(sealedView.data.castMissing, [{ id: null, name: null, role: null }], 'a sealed build says somebody is missing without naming them');
-        assert.equal(sealedView.data.castMissingNote, 'An invited character can no longer be found in your library, so this kamige cannot be written or played until you invite them again on the Brief tab, under Bring along. Nothing you have written has been changed.', 'and the note for a sealed build names nobody');
+        assert.equal(sealedView.data.castMissingNote, 'An invited character can no longer be found in your library, so this kamige cannot be written or played until you invite them again on the Brief tab, under Bring along.\nNothing you have written has been changed.', 'and the note for a sealed build names nobody');
         assert.ok(!JSON.stringify(sealedView.data.build.setup).includes('Mira'), 'a sealed build carries no name in its setup');
         await updateBuild(server.root, id, {}, build => ({ ...build, sealed: false }));
 
@@ -4327,7 +4327,7 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
         deleteCastSelection(server.root, selection.id);
         const both = await open(server, id);
         assert.deepEqual(both.castMissing, [person(miraId, 'Mira'), person(jadeId, 'Jade')]);
-        assert.match(both.castMissingNote, /^Mira and Jade can no longer be found/);
+        assert.match(both.castMissingNote, /^These invited characters can no longer be found .*: Mira, Jade\.$/m);
 
         // One of them back, then only the other: the warning always names whoever is still missing.
         for (const [key, still] of [['jade.png', person(miraId, 'Mira')], ['mira.png', person(jadeId, 'Jade')]]) {
@@ -4355,7 +4355,7 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
         fs.unlinkSync(fileOf(server, 'jade.png'));
         const opened = await open(server, id);
         assert.deepEqual(opened.castMissing.map(person => [person.name, person.reason]).sort(), [['Jade', 'card'], ['Mira', 'replaced']]);
-        assert.match(opened.castMissingNote, /^Jade's card is no longer in your library; Mira's card \(mira\.png\) now holds a different character, so this kamige/);
+        assert.match(opened.castMissingNote, /^Jade's card is no longer in your library, so this kamige .*\nMira's card \(mira\.png\) now holds a different character, so this kamige/);
         put(server, 'jade.png', JADE);
         assert.deepEqual((await open(server, id)).castMissing.map(person => person.name), ['Mira'], 'one put right leaves the other');
         put(server, 'mira.png', MIRA);
@@ -4373,7 +4373,7 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
         // 3a. The card her character check was made on still says who she is. Nothing says what part she had.
         const known = await open(server, id);
         assert.deepEqual(known.castMissing, [{ id: miraId, name: 'Mira', role: null }]);
-        assert.match(known.castMissingNote, /^Mira can no longer be found.*invite Mira again.*does not say who was a main character/);
+        assert.match(known.castMissingNote, /^Mira can no longer be found.*invite Mira again.*does not say who was a main character/s);
 
         // 3b. With another card there, or none, she is not named after it, and it cannot be picked as her.
         put(server, 'mira.png', EVE);

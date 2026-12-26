@@ -5,6 +5,8 @@
 // card put under that name would take over their bonds, scenes and keepsakes. The build therefore
 // remembers who each person was, and every step that reads the cast checks the card against that.
 
+import { formatLocaleSlots } from '../../../public/scripts/localization-format.js';
+import { uiText } from '../../../public/scripts/ui-text.js';
 import { castGuestIdForAvatar } from '../cast-library.js';
 import { cleanField, readCard } from '../gms.js';
 import { correctCastItems, getCastSelection } from '../store/cast.js';
@@ -328,58 +330,109 @@ export async function withInvitedCast(root, build, earlier, directories = null, 
     return { ...next, setup: { ...next.setup, castSelection: { id: ref.id, revision: settled.revision, manifestHash: settled.manifestHash, people: all.slice(0, PEOPLE_KEPT) } } };
 }
 
-function listNames(names) {
-    return names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+/** What is wrong with an invited person and what puts it right: about one, about several, and when nobody may be named. */
+const CAST_WRITE = {
+    gone: {
+        one: uiText('${0} can no longer be found in your library, so this kamige cannot be written or played until you invite ${1} again on the Brief tab, under Bring along.'),
+        many: uiText('These invited characters can no longer be found in your library, so this kamige cannot be written or played until you invite them again on the Brief tab, under Bring along: ${0}.'),
+        unnamed: uiText('An invited character can no longer be found in your library, so this kamige cannot be written or played until you invite them again on the Brief tab, under Bring along.'),
+    },
+    // Older builds kept a card's file without a name.
+    file: {
+        one: uiText('The character from ${0} can no longer be found in your library, so this kamige cannot be written or played until you invite them again on the Brief tab, under Bring along.'),
+        many: uiText('The characters from these files can no longer be found in your library, so this kamige cannot be written or played until you invite them again on the Brief tab, under Bring along: ${0}.'),
+    },
+    card: {
+        one: uiText('${0}\'s card is no longer in your library, so this kamige cannot be written or played until you put it back (${1}), or take it out under Bring along and invite the card with the same name.'),
+        many: uiText('The cards of these invited characters are no longer in your library, so this kamige cannot be written or played until you put them back, or take them out under Bring along and invite the cards with the same names: ${0}.'),
+        unnamed: uiText('An invited character\'s card is no longer in your library, so this kamige cannot be written or played until you put it back, or take it out under Bring along and invite the card with the same name.'),
+    },
+    unreadable: {
+        one: uiText('${0}\'s card (${1}) cannot be read, so this kamige cannot be written or played until you put a working copy back.'),
+        many: uiText('The cards of these invited characters cannot be read, so this kamige cannot be written or played until you put working copies back: ${0}.'),
+        unnamed: uiText('An invited character\'s card cannot be read, so this kamige cannot be written or played until you put a working copy back.'),
+    },
+    replaced: {
+        one: uiText('${0}\'s card (${1}) now holds a different character, so this kamige cannot be written or played until you put the original card back, change its name back if you only renamed it, or take it out under Bring along and invite the card with the same name.'),
+        many: uiText('The cards of these invited characters now hold different characters, so this kamige cannot be written or played until you put the original cards back, change their names back if you only renamed them, or take them out under Bring along and invite the cards with the same names: ${0}.'),
+        unnamed: uiText('An invited character\'s card now holds a different character, so this kamige cannot be written or played until you put the original card back, change its name back if you only renamed it, or take it out under Bring along and invite the card with the same name.'),
+    },
+    unsure: {
+        one: uiText('${0}\'s card (${1}) may not be the character you first invited, so this kamige cannot be written or played until you put the original card back, or take it out under Bring along and invite it again.'),
+        many: uiText('The cards of these invited characters may not be the characters you first invited, so this kamige cannot be written or played until you put the original cards back, or take them out under Bring along and invite them again: ${0}.'),
+        unnamed: uiText('An invited character\'s card may not be the character you first invited, so this kamige cannot be written or played until you put the original card back, or take it out under Bring along and invite it again.'),
+    },
+    several: {
+        one: uiText('More than one invited card could be ${0}, so this kamige cannot be written or played until you keep only the right one under Bring along.'),
+        many: uiText('More than one invited card could be each of these characters, so this kamige cannot be written or played until you keep only the right ones under Bring along: ${0}.'),
+        unnamed: uiText('More than one invited card could be an invited character, so this kamige cannot be written or played until you keep only the right one under Bring along.'),
+    },
+};
+const CAST_BEGIN = {
+    card: {
+        one: uiText('${0}\'s card is no longer in your library, so this kamige cannot begin until you put it back (${1}), or take it out under Bring along and invite the card with the same name.'),
+        many: uiText('The cards of these invited characters are no longer in your library, so this kamige cannot begin until you put them back, or take them out under Bring along and invite the cards with the same names: ${0}.'),
+        unnamed: uiText('An invited character\'s card is no longer in your library, so this kamige cannot begin until you put it back, or take it out under Bring along and invite the card with the same name.'),
+    },
+    replaced: {
+        one: uiText('${0}\'s card (${1}) now holds a different character, so this kamige cannot begin until you put the original card back, change its name back if you only renamed it, or take it out under Bring along and invite the card with the same name.'),
+        many: uiText('The cards of these invited characters now hold different characters, so this kamige cannot begin until you put the original cards back, change their names back if you only renamed them, or take them out under Bring along and invite the cards with the same names: ${0}.'),
+        unnamed: uiText('An invited character\'s card now holds a different character, so this kamige cannot begin until you put the original card back, change its name back if you only renamed it, or take it out under Bring along and invite the card with the same name.'),
+    },
+};
+const CAST_LEFT = {
+    one: uiText('${0} is part of this story but is not in this setup, so the kamige cannot begin.'),
+    many: uiText('These characters are part of this story but are not in this setup, so the kamige cannot begin: ${0}.'),
+    unnamed: uiText('An invited character is part of this story but is not in this setup, so the kamige cannot begin.'),
+};
+const PLAY_AGAIN = uiText('Go back to the build and press Play again to bring them back.');
+
+/** Whole sentences, one to a line, so that a page can translate each of them. */
+const castError = sentences => new StoreError(409, 'cast_selection_missing', sentences.join('\n'));
+
+/** One sentence about these people. Without a name in `names` nobody is named. */
+function castSentence(texts, names, files = []) {
+    if (!names.length) return texts.unnamed;
+    if (names.length === 1) return formatLocaleSlots(texts.one, names[0], files[0] ?? names[0]);
+    return formatLocaleSlots(texts.many, names.map((name, at) => (files[at] ? `${name} (${files[at]})` : name)).join(', '));
 }
 
-/** What is wrong with some invited people, and what puts it right. */
-function castTrouble(people, reason, sealed) {
-    const names = sealed ? [] : people.map(person => person.name).filter(Boolean);
-    const files = sealed ? [] : people.map(person => person.key).filter(Boolean);
-    const one = people.length === 1 || sealed;
-    const cards = names.length ? `${listNames(names)}'s card${one ? '' : 's'}` : 'An invited character\'s card';
-    const where = files.length ? ` (${listNames(files)})` : '';
-    const swap = `take ${one ? 'it' : 'them'} out under Bring along and invite the card${one ? '' : 's'} with the same name${one ? '' : 's'}`;
-    if (reason === 'card') return [`${cards} ${one ? 'is' : 'are'} no longer in your library`, `put ${one ? 'it' : 'them'} back${where}, or ${swap}`];
-    if (reason === 'unreadable') return [`${cards}${where} cannot be read`, `put ${one ? 'a working copy' : 'working copies'} back`];
-    if (reason === 'replaced') return [`${cards}${where} now ${one ? 'holds a different character' : 'hold different characters'}`, `put the original card${one ? '' : 's'} back, change ${one ? 'its name' : 'their names'} back if you only renamed ${one ? 'it' : 'them'}, or ${swap}`];
-    if (reason === 'several') return [`more than one invited card could be ${names.length ? listNames(names) : 'an invited character'}`, 'keep only the right one under Bring along'];
-    if (reason === 'unsure') return [`${cards}${where} may not be the character${one ? '' : 's'} you first invited`, `put the original card${one ? '' : 's'} back, or take ${one ? 'it' : 'them'} out under Bring along and invite ${one ? 'it' : 'them'} again`];
-    const who = names.length ? listNames(names) : files.length ? `The character${files.length === 1 ? '' : 's'} from ${listNames(files)}` : 'An invited character';
-    return [`${who} can no longer be found in your library`, `${names.length === 1 ? `invite ${names[0]} again` : 'invite them again'} on the Brief tab, under Bring along`];
-}
-
-function troubles(problems, sealed) {
-    const named = problems.filter(person => !person.reason && person.name);
-    const nameless = problems.filter(person => !person.reason && !person.name);
-    const groups = sealed ? [problems.filter(person => !person.reason)] : [named, nameless];
+/** One sentence for each kind of trouble, with everybody it is about. */
+function troubles(problems, sealed, texts) {
+    const lost = problems.filter(person => !person.reason);
+    const named = sealed ? [] : lost.filter(person => person.name);
+    const nameless = lost.filter(person => !named.includes(person));
+    const files = sealed ? [] : nameless.map(person => person.key).filter(Boolean);
     return [
-        ...groups.filter(group => group.length).map(group => castTrouble(group, null, sealed)),
+        ...(named.length ? [castSentence(texts.gone, named.map(person => person.name))] : []),
+        ...(nameless.length ? [files.length ? castSentence(texts.file, files) : texts.gone.unnamed] : []),
         ...['card', 'unreadable', 'replaced', 'unsure', 'several'].flatMap(reason => {
             const people = problems.filter(person => person.reason === reason);
-            return people.length ? [castTrouble(people, reason, sealed)] : [];
+            if (!people.length) return [];
+            const known = sealed ? [] : people.filter(person => person.name || person.key);
+            return [castSentence(texts[reason], known.map(person => person.name || person.key), reason === 'several' ? [] : known.map(person => person.key))];
         }),
     ];
 }
 
 /** What the writer is told when an invited person can no longer be found, or their card is somebody else's. */
 export function castMissingMessage(problems, { sealed = false } = {}) {
-    const found = troubles(problems, sealed);
-    const what = found.map(([text]) => text).join('; ');
     // Older builds never wrote down who was a main character.
-    const unsaid = !sealed && problems.some(person => person.id && !person.role) ? ' This build does not say who was a main character and who a guest, so choose that again too.' : '';
-    return `${what.slice(0, 1).toUpperCase()}${what.slice(1)}, so this kamige cannot be written or played until you ${found.map(([, fix]) => fix).join(', and ')}.${unsaid} Nothing you have written has been changed.`;
+    const unsaid = !sealed && problems.some(person => person.id && !person.role);
+    return [
+        ...troubles(problems, sealed, CAST_WRITE),
+        ...(unsaid ? [uiText('This build does not say who was a main character and who a guest, so choose that again too.')] : []),
+        uiText('Nothing you have written has been changed.'),
+    ].join('\n');
 }
 
 export function castMissingError(problems, options) {
     return new StoreError(409, 'cast_selection_missing', castMissingMessage(problems, options));
 }
 
-const PLAY_AGAIN = 'Go back to the build and press Play again to bring them back.';
-
 /** Begin's refusal when the setup's own list of invited people is gone. */
 export function lostCastError() {
-    return new StoreError(409, 'cast_selection_missing', `This setup no longer has its invited characters, so the kamige cannot begin. ${PLAY_AGAIN}`);
+    return castError([uiText('This setup no longer has its invited characters, so the kamige cannot begin.'), PLAY_AGAIN]);
 }
 
 /**
@@ -397,8 +450,7 @@ export function assertBeginCast(expected, { selection, manifest, copyId = null, 
     const chosen = new Set(items.map(item => item.id));
     const left = expected.filter(person => person.needed && !chosen.has(person.id));
     if (left.length) {
-        const names = sealed ? [] : left.map(person => person.name);
-        throw new StoreError(409, 'cast_selection_missing', `${names.length ? listNames(names) : 'An invited character'} ${names.length > 1 ? 'are' : 'is'} part of this story but ${names.length > 1 ? 'are' : 'is'} not in this setup, so the kamige cannot begin. ${PLAY_AGAIN}`);
+        throw castError([castSentence(CAST_LEFT, sealed ? [] : left.map(person => person.name)), PLAY_AGAIN]);
     }
     const problems = items.flatMap(item => {
         const person = people.get(item.id);
@@ -408,8 +460,7 @@ export function assertBeginCast(expected, { selection, manifest, copyId = null, 
         return changed ? [{ ...person, reason: changed }] : [];
     });
     if (problems.length) {
-        const found = troubles(problems, sealed);
-        throw new StoreError(409, 'cast_selection_missing', `${found.map(([what]) => what).join('; ')}, so this kamige cannot begin until you ${found.map(([, fix]) => fix).join(', and ')}. Then press Begin again.`);
+        throw castError([...troubles(problems, sealed, CAST_BEGIN), uiText('Then press Begin again.')]);
     }
     // A list made afresh at Setup knows nobody's part in the story; one the player changed there does.
     if (selection && selection.id !== copyId) {

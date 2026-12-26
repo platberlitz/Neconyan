@@ -5,7 +5,7 @@
 
 import { button, h, sectionTitle } from '../ui.js';
 import { lengthLabel, ordered, tierLabel } from '../shared/labels.js';
-import { checkField, linesField, note, selectField, textField } from './fields.js';
+import { checkField, linesField, missingNote, note, selectField, textField } from './fields.js';
 import { changeButton, settingsLink } from './models.js';
 import { changeForm, suggestionBox } from './revise.js';
 import { CHIP_TEXT, isEmptyValue } from './state.js';
@@ -220,7 +220,7 @@ function invitedCard(ctx) {
                 }).element,
             ])),
             // Who was invited and can no longer be found, in the server's words, so nobody is quietly left out.
-            invited?.length ? null : state.answer?.castMissingNote ? h('p', { class: 'bk-bld-note bk-error', role: 'alert', text: state.answer.castMissingNote }) : note('Invite characters on the Brief tab, under Bring along.'),
+            invited?.length ? null : state.answer?.castMissingNote ? h('p', { class: 'bk-bld-note bk-error', role: 'alert', 'data-i18n-ignore': 'true', text: missingNote(ctx) }) : note('Invite characters on the Brief tab, under Bring along.'),
             waiting().length ? note(`Named in an imported file and not matched to a card yet: ${joined(waiting().map(item => item.name))}`) : null,
         ].filter(Boolean),
     };
