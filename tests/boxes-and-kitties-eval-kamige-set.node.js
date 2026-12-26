@@ -465,6 +465,86 @@ describe('The bounded set of kamige quality checks', () => {
             assert.deepEqual([path.join(earlier.out, 'journal.jsonl'), `${earlier.out}.count.json`].map(sha), before, 'the first run is history');
         });
 
+        /** The small run after two others, with the first results it stands beside. */
+        const extraOf = t => {
+            const set = place(t);
+            const folder = path.dirname(set.out);
+            const runs = [first(set)];
+            const second = { out: path.join(folder, 'second'), requests: 157, about: 'The whole set.' };
+            fs.mkdirSync(second.out);
+            const journal = path.join(second.out, 'journal.jsonl');
+            fs.writeFileSync(journal, `${[{ kind: 'set' }, ...Array.from({ length: 157 }, (_, n) => ({ kind: 'ask', n: n + 1 }))].map(line => JSON.stringify(line)).join('\n')}\n`);
+            fs.writeFileSync(`${second.out}.count.json`, '{"count":157}');
+            runs.push({ ...second, sha256: sha(journal) });
+            const inputs = Object.entries({
+                'first-charts': { passed: 7, of: 10, rows: [] },
+                'first-house': { rows: [], about: { controls: [{ name: 'beau-other-voice', expected: 'no', got: 'no', ok: true }, { name: 'beau-own-voice', expected: 'yes', got: 'no', why: 'It sounds too calm for him.', ok: false }] } },
+            }).map(([id, data]) => {
+                const file = path.join(folder, `${id}.json`);
+                fs.writeFileSync(file, JSON.stringify(data));
+                return { id, path: file, sha256: sha(file) };
+            });
+            const seen = [];
+            const fetchImpl = async (_url, init) => {
+                const { model, messages } = JSON.parse(init.body);
+                assert.equal(model, WRITER, 'the judge is asked nothing');
+                seen.push(messages);
+                const n = seen.length;
+                return said(n <= 10 ? echo('scenes', storyBuild({ focus: 'romance' })) : own(HOUSES[Math.floor((n - 11) / 3)]), 'claude-opus-5-6');
+            };
+            const run = (args = [], options = {}) => set.go({ fetchImpl }, ['--extra', ...args], { inputs, earlier: runs, ...options });
+            return { ...set, run, runs, seen, history: () => runs.flatMap(({ out }) => [path.join(out, 'journal.jsonl'), `${out}.count.json`].map(sha)) };
+        };
+
+        it('runs the ten charts and nine replies after both runs, asks no judge, and uses saved answers again', async t => {
+            const extra = extraOf(t);
+            const before = extra.history();
+            const { lines: dry } = await extra.run(['--dry-run']);
+            assert.match(dry.join('\n'), /Total +19 +19 +19\n.*sent 159 already, so 68 are left/);
+            await extra.run(['--prepare']);
+            const whole = await extra.run();
+            assert.deepEqual([whole.exitCode, extra.seen.length, extra.count()], [0, 19, 19], whole.lines.join('\n'));
+            assert.ok(extra.asks().every(ask => ask.role === 'writer'));
+            assert.match(whole.lines.join('\n'), /178 of 227 requests used, 159 of them by the runs before/);
+            assert.deepEqual([whole.reports.house.verdict, whole.reports.house.controls.of, whole.reports['charts-romance'].about.byFocus.romance.verdict], ['read, not judged', 0, 'pass']);
+            const results = extra.read('results.md');
+            for (const words of ['178 of 227 requests used: 159 before this run and 19 here', 'First result, before the change: 7 of 10', 'This run, after it: 10 of 10, reaches the mark', '## House voices: read, not judged', 'beau-own-voice: expected yes, got no. It sounds too calm for him.', '9 of 9 keep to them.']) assert.ok(results.includes(words), words);
+            for (const { name, raw, reply, line } of whole.reports.house.rows) {
+                assert.ok(raw && reply && line, name);
+                for (const text of [line, ...raw.split('\n'), ...reply.split('\n')]) assert.ok(results.includes(text), `${name}: ${text}`);
+            }
+            // The words the model is sent are the ones the set would have sent.
+            assert.ok(JSON.stringify(extra.seen[0]).includes('about 170 characters, never more than 200'));
+            const again = await extra.run();
+            assert.deepEqual([again.exitCode, extra.seen.length, extra.count()], [0, 19, 19], 'nothing is asked for twice');
+            assert.deepEqual(extra.history(), before, 'both earlier runs are history');
+        });
+
+        it('goes on after a stop, and marks a reply only by the fixed rules', async t => {
+            const extra = extraOf(t);
+            await extra.run(['--prepare']);
+            const lost = await extra.run([], { fetchImpl: async () => { throw new Error('gone'); } });
+            assert.deepEqual([lost.exitCode, extra.count(), lost.halted], [1, 1, 'charts-romance']);
+            const waiting = await extra.run();
+            assert.deepEqual([waiting.exitCode, extra.seen.length], [1, 0], 'nothing is sent again on its own');
+            const plain = await extra.run(['--resend', '1'], { fetchImpl: async (_url, init) => said(JSON.stringify(init.body).includes('goal') ? echo('scenes', storyBuild({ focus: 'romance' })) : 'The chair is kept.', 'claude-opus-5-6') });
+            assert.equal(extra.count(), 20);
+            const broken = plain.reports.house.rows.filter(row => !row.passed).map(row => row.name);
+            assert.deepEqual(broken.filter(name => name.startsWith('beau')).length, 3);
+            assert.ok(broken.every(name => name.startsWith('beau')), broken.join());
+        });
+
+        it('refuses to start when the whole of it does not fit any more', async t => {
+            const extra = extraOf(t);
+            await extra.run(['--prepare']);
+            await assert.rejects(extra.run([], { limit: 177 }), /Nothing was sent\. 159 requests are used and this run could bring them to 178, above the limit of 177/);
+            assert.deepEqual([extra.seen.length, extra.count()], [0, 0]);
+            await assert.rejects(extra.go(null, [], { earlier: extra.runs }), /another set, with other cases/);
+            fs.writeFileSync(`${extra.runs[1].out}.count.json`, '{"count":158}');
+            await assert.rejects(extra.run(), /The second run .* no longer as it was left/);
+            assert.equal(extra.seen.length, 0);
+        });
+
         it('sends nothing when that run cannot be counted or its folder is asked for again', async t => {
             const set = place(t);
             const earlier = first(set);

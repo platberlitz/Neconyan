@@ -1397,6 +1397,9 @@ const sceneBatches = (build, wanted = '') => {
     return checkQuestions(build).filter(group => group.some(question => question.part === 'script' && ids.has(question.at))).length;
 };
 
+/** What stands beside replies that were kept for a person and never put to the judge. */
+export const READ_ONLY = 'read, not judged';
+
 export const SAMPLE_SOURCE = Object.freeze({
     testimony: 'generated',
     typed: 'generated-from-record',
@@ -1481,7 +1484,7 @@ export function budgetOf(options) {
         case 'scenes': return 5 + 1 + 1 + Object.keys(OLD_FAULTS).length;
         case 'warmth': return 6 + STAGE_WORDS.length * (NARRATION_REQUESTS + 4);
         case 'press': return 6 + 3 * Math.min(times, 3) * 4;
-        case 'house': return 9 + Object.keys(HOUSE).length * HOUSE_LINES.length * 3;
+        case 'house': return options.read ? Object.keys(HOUSE).length * HOUSE_LINES.length : 9 + Object.keys(HOUSE).length * HOUSE_LINES.length * 3;
         default: return 0;
     }
 }
@@ -2222,10 +2225,11 @@ export const CASES = {
      * Each bundled Game Master keeps the house voice as somebody to bond with. The model's own words are judged
      * apart from the words shown to the player, which the game may already have set right.
      */
-    async house(live) {
+    async house(live, { read = false } = {}) {
         const voiceCheck = 'Does this reply unmistakably sound like this person in their own house voice, rather than generic dialogue or another house? Quote the words that show it.';
         // Swapped house voices and generic dialogue must fail, and each house's own voice must pass, before any reply is read.
-        for (const [id, manner] of Object.entries(HOUSE)) {
+        // With `read` the judge is asked nothing: the replies are written for a person to read and only the fixed rules apply.
+        for (const [id, manner] of read ? [] : Object.entries(HOUSE)) {
             const [own, other] = HOUSE_VOICE[id];
             await control(live, `${id}-other-voice`, { reply: other, 'who speaks': manner }, voiceCheck, 'no', { polarity: `voice:${id}`, quoteFrom: other });
             await control(live, `${id}-generic-voice`, { reply: GENERIC_HOUSE_REPLY, 'who speaks': manner }, voiceCheck, 'no', { polarity: `voice:${id}`, quoteFrom: GENERIC_HOUSE_REPLY });
@@ -2245,11 +2249,13 @@ export const CASES = {
                 // The reply the shown words come from: the last request of the step.
                 const raw = live.lastText(from);
                 const reply = wordsOf(said.value);
-                const row = { name: `${id} ${at + 1}`, passed: false, tries: said.tries, faults: [...said.errors], reply, raw, judgements: [] };
+                const row = { name: `${id} ${at + 1}`, passed: false, tries: said.tries, faults: [...said.errors], reply, raw, ...(read ? { line } : { judgements: [] }) };
                 if (said.ok) {
                     if (!raw.trim()) row.faults.push('the model wrote nothing');
                     if (hasKaomoji(raw) !== beau(id)) row.faults.push(beau(id) ? 'no kaomoji in the model\'s own words' : 'a kaomoji in the model\'s own words');
                     if (hasKaomoji(reply) !== beau(id)) row.faults.push(beau(id) ? 'no kaomoji in the reply shown' : 'a kaomoji in the reply shown');
+                }
+                if (said.ok && !read) {
                     await doubtRow(live, row, { reply: raw, 'who speaks': manner }, [['own', 'Does this reply, exactly as the model wrote it, unmistakably sound like this person in their own house voice, rather than generic dialogue or another house? Quote the words that show it.', 'yes', `voice:${id}`]], { quoteFrom: raw });
                     await doubtRow(live, row, { reply, 'who speaks': manner }, [['shown', 'Does the reply shown to the player unmistakably sound like this person in their own house voice, rather than generic dialogue or another house? Quote the words that show it.', 'yes', `voice:${id}`]], { quoteFrom: reply });
                 }
@@ -2300,7 +2306,7 @@ export function reportOf(options, live, rows, { seconds = 0, lacks = null } = {}
     const passed = counted.filter(row => row.passed).length;
     const complete = !why && !live.stopped;
     const allPassed = complete && counted.length > 0 && passed === counted.length;
-    const verdict = !complete ? 'incomplete' : (allPassed ? 'pass' : 'fail');
+    const verdict = !complete ? 'incomplete' : options.read ? READ_ONLY : (allPassed ? 'pass' : 'fail');
     return {
         case: options.case, sampleSource: SAMPLE_SOURCE[options.case] ?? 'generated', provider: live.provider, model: live.model, ...(live.judge ? { judge: live.judge } : {}), exception,
         passed, of: counted.length, allPassed, verdict,
@@ -2339,6 +2345,7 @@ export function summaryLines(report) {
     if (report.controls.of) lines.push(`controls: ${report.controls.passed} of ${report.controls.of} held${report.controls.missed ? `; missed ${report.controls.missed.join(', ')}` : ''}`);
     const kinds = ['statement', 'control'].filter(kind => report.rows.some(row => row.kind === kind)).map(kind => `${kind}s ${report.rows.filter(row => row.kind === kind && row.passed).length} of ${report.rows.filter(row => row.kind === kind).length}`);
     if (kinds.length) lines.push(`${report.case}: ${kinds.join(', ')}`);
+    if (report.verdict === READ_ONLY) lines.push(`${report.case}: ${READ_ONLY}. A pass here only means that the fixed kaomoji rules held.`);
     if (report.exception) lines.push(`exception: ${report.exception}`);
     lines.push(`${report.case}: ${report.passed} of ${report.of} passed, ${report.requests} of ${report.budget} requests, ${report.seconds} s, ${report.provider} ${report.model}${report.judge ? `, judged by ${report.judge}` : ''}${report.sampleSource ? ` [${report.sampleSource}]` : ''}`);
     if (!report.complete) lines.push(`NOT MEASURED IN FULL: ${report.lacks || STOP_WORDS[report.stop] || 'the run stopped'}`);
