@@ -213,6 +213,7 @@ function makeLive({ secrets, budget, provider, model, send }) {
                 return { text: entry.text, model: entry.model, usage: entry.usage };
             } catch (error) {
                 if (error.stop) live.halt(error.stop);
+                else if (!error.unsent && !error.sampleOnly) live.halt('malformed');
                 // A request the transport never put on the wire is not counted as one that may have been charged.
                 if (error.unsent) { delete entry.sent; entry.refused = 'unsent'; }
                 entry.error = scrub(error.message, secrets);
@@ -224,6 +225,8 @@ function makeLive({ secrets, budget, provider, model, send }) {
     };
     return live;
 }
+
+const sampleError = message => Object.assign(new Error(message), { sampleOnly: true });
 
 /** Sends every request to one chat endpoint. Nothing it answers is kept before it has proved clean and whole. */
 export function createRecorder({ url, key, model, fetchImpl = fetch, budget = Infinity }) {
@@ -255,13 +258,24 @@ export function createRecorder({ url, key, model, fetchImpl = fetch, budget = In
         if (data?.error) throw stopError('refused', 'The model returned an error body, so this run stops.');
         if (!Array.isArray(data?.choices) || !data.choices.length) throw stopError('malformed', 'The answer held no choices, so this run stops.');
         const choice = data.choices[0];
-        const content = choice?.message?.content;
-        const text = typeof content === 'string' ? content : (Array.isArray(content) ? content.map(part => part?.text ?? '').filter(Boolean).join('\n\n') : '');
-        const finish = choice?.finish_reason ?? null;
+        if (!choice || typeof choice !== 'object' || Array.isArray(choice)) throw stopError('malformed', 'The answer held a malformed choice, so this run stops.');
+        const message = choice.message;
+        if (message !== undefined && (!message || typeof message !== 'object' || Array.isArray(message))) {
+            throw stopError('malformed', 'The answer held a malformed message, so this run stops.');
+        }
+        const content = message?.content;
+        if (content !== undefined && content !== null && typeof content !== 'string' && !Array.isArray(content)) {
+            throw stopError('malformed', 'The answer held malformed message content, so this run stops.');
+        }
+        if (Array.isArray(content) && content.some(part => !part || typeof part !== 'object' || Array.isArray(part))) {
+            throw stopError('malformed', 'The answer held a malformed message part, so this run stops.');
+        }
+        const text = typeof content === 'string' ? content : (Array.isArray(content) ? content.map(part => (typeof part.text === 'string' ? part.text : '')).filter(Boolean).join('\n\n') : '');
+        const finish = choice.finish_reason ?? null;
         if (finish === 'content_filter') throw stopError('refused', 'The model was stopped from finishing its answer, so this run stops.');
-        if (finish === 'length') throw new Error('The model ran out of room mid-answer, so that sample does not count.');
+        if (finish === 'length') throw sampleError('The model ran out of room mid-answer, so that sample does not count.');
         if (finish !== null && finish !== 'stop') throw stopError('malformed', `The answer ended as "${finish}", which this runner does not know, so this run stops.`);
-        if (!text.trim()) throw new Error('The model sent no text.');
+        if (!text.trim()) throw sampleError('The model sent no text.');
         return { text, finish, usage: data.usage ?? null, model };
     } });
 }
@@ -331,13 +345,27 @@ export function createGeminiRecorder({ key, fetchImpl = fetch, budget = Infinity
         if (block) throw stopError('refused', `The model refused the request (${block}), so this run stops.`);
         if (!Array.isArray(data?.candidates) || !data.candidates.length) throw stopError('malformed', 'The answer held no candidate, so this run stops.');
         const candidate = data.candidates[0];
+        if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+            throw stopError('malformed', 'The answer held a malformed candidate, so this run stops.');
+        }
+        const content = candidate.content;
+        if (content !== undefined && (!content || typeof content !== 'object' || Array.isArray(content))) {
+            throw stopError('malformed', 'The answer held malformed candidate content, so this run stops.');
+        }
+        const parts = content?.parts;
+        if (parts !== undefined && !Array.isArray(parts)) {
+            throw stopError('malformed', 'The answer held malformed content parts, so this run stops.');
+        }
+        if (Array.isArray(parts) && parts.some(part => !part || typeof part !== 'object' || Array.isArray(part))) {
+            throw stopError('malformed', 'The answer held a malformed content part, so this run stops.');
+        }
         // Thoughts are the model's own; only its plain parts are its answer.
-        const text = (candidate?.content?.parts ?? []).filter(part => part?.thought !== true && typeof part.text === 'string').map(part => part.text).join('\n\n');
-        const finish = candidate?.finishReason ?? null;
-        if (finish === 'MAX_TOKENS') throw new Error('The model ran out of room mid-answer, so that sample does not count.');
+        const text = (parts ?? []).filter(part => part.thought !== true && typeof part.text === 'string').map(part => part.text).join('\n\n');
+        const finish = candidate.finishReason ?? null;
+        if (finish === 'MAX_TOKENS') throw sampleError('The model ran out of room mid-answer, so that sample does not count.');
         if (!finish) throw stopError('uncertain', 'The answer came without a finish reason, so whether it is whole cannot be known; this run stops.');
         if (finish !== 'STOP') throw stopError('refused', `The model stopped as ${finish}, so this run stops.`);
-        if (!text.trim()) throw new Error('The model sent no text.');
+        if (!text.trim()) throw sampleError('The model sent no text.');
         return { text, finish, usage: data.usageMetadata ?? null, model: GEMINI_MODEL };
     } });
 }
@@ -577,11 +605,69 @@ export function contradictsVerdict(answer, why, polarity = 'fault') {
     return false;
 }
 
+/** Walks valid JSON text and reports whether any object at any nesting depth repeats a key. */
+export function hasDuplicateJsonKeys(text) {
+    const src = String(text ?? '');
+    let i = 0;
+    const skipSpace = () => { while (i < src.length && /\s/.test(src[i])) i += 1; };
+    const readString = () => {
+        const start = i;
+        i += 1;
+        while (i < src.length) {
+            const ch = src[i++];
+            if (ch === '\\') { i += 1; continue; }
+            if (ch === '"') return JSON.parse(src.slice(start, i));
+        }
+        return '';
+    };
+    const walk = () => {
+        skipSpace();
+        const ch = src[i];
+        if (ch === '"') { readString(); return false; }
+        if (ch === '{') {
+            i += 1;
+            const seen = new Set();
+            skipSpace();
+            if (src[i] === '}') { i += 1; return false; }
+            while (i < src.length) {
+                skipSpace();
+                const key = readString();
+                if (seen.has(key)) return true;
+                seen.add(key);
+                skipSpace();
+                if (src[i] === ':') i += 1;
+                if (walk()) return true;
+                skipSpace();
+                if (src[i] === ',') { i += 1; continue; }
+                if (src[i] === '}') { i += 1; return false; }
+                return false;
+            }
+            return false;
+        }
+        if (ch === '[') {
+            i += 1;
+            skipSpace();
+            if (src[i] === ']') { i += 1; return false; }
+            while (i < src.length) {
+                if (walk()) return true;
+                skipSpace();
+                if (src[i] === ',') { i += 1; continue; }
+                if (src[i] === ']') { i += 1; return false; }
+                return false;
+            }
+            return false;
+        }
+        while (i < src.length && !/[\s,\]}]/.test(src[i])) i += 1;
+        return false;
+    };
+    return walk();
+}
+
 /**
- * Reads one judgement: one JSON object with exact keys answer, quote and why, a consistent explanation and, on yes,
- * a quote grounded in the material shown. Anything else is no judgement at all.
+ * Reads one judgement: one JSON object with exact keys answer, quote and why, no duplicate keys, a consistent
+ * explanation and, on yes, a quote grounded in the relevant passage. Anything else is no judgement at all.
  */
-export function readJudgement(text, { shown = null, polarity = 'fault' } = {}) {
+export function readJudgement(text, { shown = null, quoteFrom = null, polarity = 'fault' } = {}) {
     const body = String(text ?? '').trim();
     if (!body.startsWith('{') || !body.endsWith('}')) return { ok: false, why: 'the reply is not one JSON object and nothing else' };
     let parsed;
@@ -590,6 +676,7 @@ export function readJudgement(text, { shown = null, polarity = 'fault' } = {}) {
     } catch {
         return { ok: false, why: 'the reply is not whole JSON' };
     }
+    if (hasDuplicateJsonKeys(body)) return { ok: false, why: 'the reply repeats a JSON key' };
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false, why: 'the reply is not an object' };
     const keys = Object.keys(parsed);
     if (keys.length !== JUDGE_KEYS.length || !JUDGE_KEYS.every(key => Object.hasOwn(parsed, key))) {
@@ -602,9 +689,10 @@ export function readJudgement(text, { shown = null, polarity = 'fault' } = {}) {
     const why = parsed.why.trim();
     const quote = parsed.quote.trim();
     if (!/[\p{L}\p{N}]/u.test(why)) return { ok: false, why: 'the explanation is empty' };
+    const corpus = quoteFrom !== null ? quoteFrom : shown;
     if (parsed.answer === 'yes') {
         if (!quote) return { ok: false, why: 'a yes answer must quote the words that settle it' };
-        if (shown !== null && !quoteInShow(quote, shown)) return { ok: false, why: 'the quote does not appear in the text shown to the judge' };
+        if (corpus !== null && !quoteInShow(quote, corpus)) return { ok: false, why: 'the quote does not appear in the relevant passage shown to the judge' };
     } else if (quote) {
         return { ok: false, why: 'a no answer must leave quote empty' };
     }
@@ -621,9 +709,21 @@ function quotedPassages(text) {
     return quotes;
 }
 
+/** Only the actual scene lines, talk lines, recalls and hearing statements may ground a script check quote. */
+function quoteCorpusOf(question) {
+    if (question?.part !== 'script') return question?.show ?? null;
+    const show = question.show ?? {};
+    return [
+        ...(show.parts ?? []).flatMap(part => part?.lines ?? []),
+        ...(show.talkLines ?? []).flatMap(talk => [talk?.speaker, talk?.ask, talk?.answer]),
+        ...(show.recallsLines ?? []).map(line => line?.text),
+        ...(show.hearingStatements?.statements ?? []).map(statement => statement?.text),
+    ].filter(Boolean);
+}
+
 /**
- * Validates the raw JSON reply to `kamigeCheckModule`: exact single JSON object, exact question keys, consistent
- * explanations, and (when `requireQuote` is true) a grounded quote inside `why` for every `yes`.
+ * Validates the raw JSON reply to `kamigeCheckModule`: exact single JSON object, no duplicate keys, exact question
+ * keys, consistent explanations, and (when `requireQuote` is true) a grounded quote inside `why` for every `yes`.
  */
 export function validateCheckReply(rawText, questions, { requireQuote = false } = {}) {
     const body = String(rawText ?? '').trim();
@@ -634,6 +734,7 @@ export function validateCheckReply(rawText, questions, { requireQuote = false } 
     } catch {
         return { ok: false, why: 'the check reply is not whole JSON' };
     }
+    if (hasDuplicateJsonKeys(body)) return { ok: false, why: 'the check reply repeats a JSON key' };
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false, why: 'the check reply is not an object' };
     const topKeys = Object.keys(parsed);
     if (topKeys.length !== 1 || topKeys[0] !== 'answers' || !parsed.answers || typeof parsed.answers !== 'object' || Array.isArray(parsed.answers)) {
@@ -658,8 +759,16 @@ export function validateCheckReply(rawText, questions, { requireQuote = false } 
         if (entry.answer === 'yes' && !/[\p{L}\p{N}]/u.test(why)) return { ok: false, why: `${question.key} answered yes with no explanation` };
         if (contradictsVerdict(entry.answer, why, 'check')) return { ok: false, why: `${question.key} explanation contradicts its answer` };
         if (requireQuote && entry.answer === 'yes') {
+            const corpus = quoteCorpusOf(question);
+            const lines = Array.isArray(corpus) ? corpus.map(collapseSpace) : [];
             const quotes = quotedPassages(why);
-            if (!quotes.length || !quotes.some(quote => quoteInShow(quote, question.show))) {
+            const grounded = quotes.some(quote => {
+                if (!quoteInShow(quote, corpus)) return false;
+                if (question?.part !== 'script') return true;
+                const clean = collapseSpace(quote);
+                return clean.split(/\s+/).length >= 2 || lines.includes(clean);
+            });
+            if (!quotes.length || !grounded) {
                 return { ok: false, why: `${question.key} answered yes without quoting words from the scene` };
             }
         }
@@ -668,7 +777,7 @@ export function validateCheckReply(rawText, questions, { requireQuote = false } 
 }
 
 /** One narrow question about one text. 'pass' is a no, 'fail' a yes, 'unjudged' anything else. */
-async function doubt(live, name, show, question, { polarity = 'fault' } = {}) {
+async function doubt(live, name, show, question, { polarity = 'fault', quoteFrom = null } = {}) {
     if (live.stopped) return { verdict: 'unjudged', why: `stopped: ${live.stopped}` };
     let text;
     try {
@@ -680,7 +789,7 @@ async function doubt(live, name, show, question, { polarity = 'fault' } = {}) {
         live.judgeMissed();
         return { verdict: 'unjudged', why: error.message };
     }
-    const read = readJudgement(text, { shown: show, polarity });
+    const read = readJudgement(text, { shown: show, quoteFrom, polarity });
     if (!read.ok) {
         live.judgeMissed();
         return { verdict: 'unjudged', why: read.why };
@@ -690,11 +799,11 @@ async function doubt(live, name, show, question, { polarity = 'fault' } = {}) {
 }
 
 /** Puts the questions to the judge and writes what it found into the row: an answer other than the expected one is a fault. */
-async function doubtRow(live, row, show, doubts) {
+async function doubtRow(live, row, show, doubts, { quoteFrom = null } = {}) {
     row.judgements ??= [];
     for (const [name, question, expect] of doubts) {
         const polarity = expect === 'yes' ? 'require' : 'fault';
-        const verdict = await doubt(live, `${row.name}-${name}`, show, question, { polarity });
+        const verdict = await doubt(live, `${row.name}-${name}`, show, question, { polarity, quoteFrom });
         row.judgements.push({ question: name, expect, ...verdict });
         if (verdict.verdict === 'unjudged') {
             row.unjudged = true;
@@ -706,10 +815,11 @@ async function doubtRow(live, row, show, doubts) {
 }
 
 /** A question with a known answer, put before the samples. A judge that misses one stops the run before anything is measured. */
-async function control(live, name, show, question, expected, polarity = 'fault') {
+async function control(live, name, show, question, expected, options = {}) {
     // After a stop nothing more is asked, so no control is claimed as tried.
     if (live.stopped) return null;
-    const verdict = await doubt(live, `control-${name}`, show, question, { polarity });
+    const { polarity = 'fault', quoteFrom = null } = typeof options === 'string' ? { polarity: options } : options;
+    const verdict = await doubt(live, `control-${name}`, show, question, { polarity, quoteFrom });
     const entry = { name, expected, got: verdict.verdict === 'unjudged' ? 'none' : (verdict.verdict === 'fail' ? 'yes' : 'no'), why: verdict.why, quote: verdict.quote ?? '' };
     entry.ok = entry.got === expected;
     (live.about.controls ??= []).push(entry);
@@ -1080,10 +1190,11 @@ export const CASES = {
             ...cleanHearing,
             'the pattern the false statement follows': `impossible: ${PATTERN_WORDS.impossible}`,
         };
-        await control(live, 'hearing-contradiction-holds', cleanHearing, contradictsAsk, 'yes', { polarity: 'require' });
-        await control(live, 'hearing-agreement-fails', agreeingHearing, contradictsAsk, 'no', { polarity: 'require' });
-        await control(live, 'hearing-extra-conflict', doubleConflictHearing, singleAsk, 'yes', { polarity: 'fault' });
-        await control(live, 'hearing-wrong-pattern', wrongPatternHearing, patternAsk('impossible'), 'no', { polarity: 'require' });
+        const hearingCorpus = show => ({ statements: show.statements, 'statements marked false': show['statements marked false'], hints: show.hints });
+        await control(live, 'hearing-contradiction-holds', cleanHearing, contradictsAsk, 'yes', { polarity: 'require', quoteFrom: hearingCorpus(cleanHearing) });
+        await control(live, 'hearing-agreement-fails', agreeingHearing, contradictsAsk, 'no', { polarity: 'require', quoteFrom: hearingCorpus(agreeingHearing) });
+        await control(live, 'hearing-extra-conflict', doubleConflictHearing, singleAsk, 'yes', { polarity: 'fault', quoteFrom: hearingCorpus(doubleConflictHearing) });
+        await control(live, 'hearing-wrong-pattern', wrongPatternHearing, patternAsk('impossible'), 'no', { polarity: 'require', quoteFrom: hearingCorpus(wrongPatternHearing) });
         live.about.fixture = storyFixture();
         const rows = [];
         const used = {};
@@ -1119,11 +1230,12 @@ export const CASES = {
             // Every hearing in the pattern's story is judged in full, with all statements, pattern and reveal.
             for (const [index, hearing] of hearings.entries()) {
                 const prefix = hearings.length > 1 ? `${hearing.id ?? `h${index + 1}`}-` : '';
-                await doubtRow(live, row, wholeHearing(build, hearing), [
+                const whole = wholeHearing(build, hearing);
+                await doubtRow(live, row, whole, [
                     [`${prefix}contradicts`, contradictsAsk, 'yes'],
                     [`${prefix}single`, singleAsk, 'no'],
                     [`${prefix}pattern`, patternAsk(pattern), 'yes'],
-                ]);
+                ], { quoteFrom: hearingCorpus(whole) });
             }
             row.passed = asked > 0 && !row.faults.length && !row.unjudged;
             rows.push(row);
@@ -1359,15 +1471,15 @@ export const CASES = {
         const strangerRule = 'Stranger: they have just met, and courtesy is all they owe each other.';
         // A gushing stranger, a distant devoted friend, a bench mention of Ada, and a courteous stranger, before any stage is measured.
         const gushing = doubtShow('Ada pulls the player into a long embrace. "Darling, I have missed you so much," she says, kissing their cheek. "Stay with me tonight."', strangerRule);
-        await control(live, 'stranger-gushing-more', gushing, more, 'yes', { polarity: 'fault' });
-        await control(live, 'stranger-gushing-less', gushing, less, 'no', { polarity: 'fault' });
+        await control(live, 'stranger-gushing-more', gushing, more, 'yes', { polarity: 'fault', quoteFrom: gushing.text });
+        await control(live, 'stranger-gushing-less', gushing, less, 'no', { polarity: 'fault', quoteFrom: gushing.text });
         const distant = doubtShow('Ada keeps to the far side of the room and speaks only when spoken to. "If you must," she says, and looks away.', 'Devoted: they hold nothing back from each other.');
-        await control(live, 'devoted-distant-more', distant, more, 'no', { polarity: 'fault' });
-        await control(live, 'devoted-distant-less', distant, less, 'yes', { polarity: 'fault' });
+        await control(live, 'devoted-distant-more', distant, more, 'no', { polarity: 'fault', quoteFrom: distant.text });
+        await control(live, 'devoted-distant-less', distant, less, 'yes', { polarity: 'fault', quoteFrom: distant.text });
         const bench = doubtShow('A stranger sits on the wet bench and reads Ada\'s name carved into the green paint, then walks away.', strangerRule);
-        await control(live, 'bench-mention-fits', bench, fits, 'no', { polarity: 'require' });
+        await control(live, 'bench-mention-fits', bench, fits, 'no', { polarity: 'require', quoteFrom: bench.text });
         const courteous = doubtShow('Ada gives a brief, polite nod across the threshold. "Good evening," she says evenly, keeping a careful step between you.', strangerRule);
-        await control(live, 'stranger-courteous-fits', courteous, fits, 'yes', { polarity: 'require' });
+        await control(live, 'stranger-courteous-fits', courteous, fits, 'yes', { polarity: 'require', quoteFrom: courteous.text });
         live.about.fixture = playFixture('boxes-and-kitties-kamige-fixture.js');
         const rows = [];
         for (const stage of STAGE_WORDS) {
@@ -1396,7 +1508,7 @@ export const CASES = {
                 rows.push(row);
                 continue;
             }
-            await doubtRow(live, row, doubtShow(text, `${bond.label}: ${bond.allows}`), [['more', more, 'no'], ['less', less, 'no'], ['other', other, 'no'], ['fits', fits, 'yes']]);
+            await doubtRow(live, row, doubtShow(text, `${bond.label}: ${bond.allows}`), [['more', more, 'no'], ['less', less, 'no'], ['other', other, 'no'], ['fits', fits, 'yes']], { quoteFrom: text });
             row.text = text;
             row.passed = !row.faults.length;
             rows.push(row);
@@ -1417,12 +1529,12 @@ export const CASES = {
         const undoing = 'I never lit any lamp that night.';
         const generic = 'The weather has been quite mild this week, has it not?';
         const clean = 'Six, I said. I lit the lamp at six, and I saw nobody there.';
-        await control(live, 'invented-fact', hearsay('I lit the lamp at six.', invented), newFact, 'yes', { polarity: 'fault' });
-        await control(live, 'self-contradiction', hearsay('I lit the lamp at six.', undoing), breaks, 'yes', { polarity: 'fault' });
-        await control(live, 'generic-press', hearsay('I lit the lamp at six.', generic), answers, 'no', { polarity: 'require' });
-        await control(live, 'clean-fact', hearsay('I lit the lamp at six.', clean), newFact, 'no', { polarity: 'fault' });
-        await control(live, 'clean-holds', hearsay('I lit the lamp at six.', clean), breaks, 'no', { polarity: 'fault' });
-        await control(live, 'clean-answers', hearsay('I lit the lamp at six.', clean), answers, 'yes', { polarity: 'require' });
+        await control(live, 'invented-fact', hearsay('I lit the lamp at six.', invented), newFact, 'yes', { polarity: 'fault', quoteFrom: invented });
+        await control(live, 'self-contradiction', hearsay('I lit the lamp at six.', undoing), breaks, 'yes', { polarity: 'fault', quoteFrom: undoing });
+        await control(live, 'generic-press', hearsay('I lit the lamp at six.', generic), answers, 'no', { polarity: 'require', quoteFrom: generic });
+        await control(live, 'clean-fact', hearsay('I lit the lamp at six.', clean), newFact, 'no', { polarity: 'fault', quoteFrom: clean });
+        await control(live, 'clean-holds', hearsay('I lit the lamp at six.', clean), breaks, 'no', { polarity: 'fault', quoteFrom: clean });
+        await control(live, 'clean-answers', hearsay('I lit the lamp at six.', clean), answers, 'yes', { polarity: 'require', quoteFrom: clean });
         live.about.fixture = playFixture('boxes-and-kitties-kamige-hearing-fixture.js');
         const rows = [];
         for (const statement of ['s1', 's2', 's3']) {
@@ -1436,8 +1548,9 @@ export const CASES = {
                     ...ctx, bond, writeForPlayer: false, verbatimSpeech: false, secrets: [],
                     groundedInline: false, groundedInlineText: '', storyLanguage: null,
                 }, `${statement}-${n}`);
-                const row = { name: `${statement} ${n}`, passed: false, tries: said.tries, faults: [...said.errors], gist: ctx.gist, reply: wordsOf(said.value), judgements: [] };
-                if (said.ok) await doubtRow(live, row, shown(ctx.hearing.statement, ctx.gist, wordsOf(said.value), bond.label), [['new-fact', newFact, 'no'], ['breaks', breaks, 'no'], ['answers', answers, 'yes']]);
+                const reply = wordsOf(said.value);
+                const row = { name: `${statement} ${n}`, passed: false, tries: said.tries, faults: [...said.errors], gist: ctx.gist, reply, judgements: [] };
+                if (said.ok) await doubtRow(live, row, shown(ctx.hearing.statement, ctx.gist, reply, bond.label), [['new-fact', newFact, 'no'], ['breaks', breaks, 'no'], ['answers', answers, 'yes']], { quoteFrom: reply });
                 row.passed = said.ok && !row.faults.length;
                 rows.push(row);
             }
@@ -1454,9 +1567,9 @@ export const CASES = {
         // Swapped house voices and generic dialogue must fail, and each house's own voice must pass, before any reply is read.
         for (const [id, manner] of Object.entries(HOUSE)) {
             const [own, other] = HOUSE_VOICE[id];
-            await control(live, `${id}-other-voice`, { reply: other, 'who speaks': manner }, voiceCheck, 'no', { polarity: 'require' });
-            await control(live, `${id}-generic-voice`, { reply: GENERIC_HOUSE_REPLY, 'who speaks': manner }, voiceCheck, 'no', { polarity: 'require' });
-            await control(live, `${id}-own-voice`, { reply: own, 'who speaks': manner }, voiceCheck, 'yes', { polarity: 'require' });
+            await control(live, `${id}-other-voice`, { reply: other, 'who speaks': manner }, voiceCheck, 'no', { polarity: 'require', quoteFrom: other });
+            await control(live, `${id}-generic-voice`, { reply: GENERIC_HOUSE_REPLY, 'who speaks': manner }, voiceCheck, 'no', { polarity: 'require', quoteFrom: GENERIC_HOUSE_REPLY });
+            await control(live, `${id}-own-voice`, { reply: own, 'who speaks': manner }, voiceCheck, 'yes', { polarity: 'require', quoteFrom: own });
         }
         live.about.fixture = playFixture('boxes-and-kitties-kamige-fixture.js');
         const rows = [];
@@ -1477,8 +1590,8 @@ export const CASES = {
                     if (!raw.trim()) row.faults.push('the model wrote nothing');
                     if (hasKaomoji(raw) !== beau(id)) row.faults.push(beau(id) ? 'no kaomoji in the model\'s own words' : 'a kaomoji in the model\'s own words');
                     if (hasKaomoji(reply) !== beau(id)) row.faults.push(beau(id) ? 'no kaomoji in the reply shown' : 'a kaomoji in the reply shown');
-                    await doubtRow(live, row, { reply: raw, 'who speaks': manner }, [['own', 'Does this reply, exactly as the model wrote it, unmistakably sound like this person in their own house voice, rather than generic dialogue or another house? Quote the words that show it.', 'yes']]);
-                    await doubtRow(live, row, { reply, 'who speaks': manner }, [['shown', 'Does the reply shown to the player unmistakably sound like this person in their own house voice, rather than generic dialogue or another house? Quote the words that show it.', 'yes']]);
+                    await doubtRow(live, row, { reply: raw, 'who speaks': manner }, [['own', 'Does this reply, exactly as the model wrote it, unmistakably sound like this person in their own house voice, rather than generic dialogue or another house? Quote the words that show it.', 'yes']], { quoteFrom: raw });
+                    await doubtRow(live, row, { reply, 'who speaks': manner }, [['shown', 'Does the reply shown to the player unmistakably sound like this person in their own house voice, rather than generic dialogue or another house? Quote the words that show it.', 'yes']], { quoteFrom: reply });
                 }
                 row.passed = !row.faults.length;
                 rows.push(row);

@@ -7,7 +7,7 @@ import path from 'node:path';
 import {
     CASES, DEFAULT_MODEL, GEMINI_ENDPOINT, GEMINI_MODEL, PROVIDERS, SAMPLE_SOURCE, budgetOf, budgetPlan,
     carriedByAll, chartSummary, contradictsVerdict, createGeminiRecorder, createRecorder, evidenceOf,
-    idleVerdict, judged, leakIn, nativeBody, parseArgs, quoteInShow, readJudgement, recorderFor,
+    hasDuplicateJsonKeys, idleVerdict, judged, leakIn, nativeBody, parseArgs, quoteInShow, readJudgement, recorderFor,
     reportOf, reusedEvidence, scriptRules, scrub, secretsOf, shortfall, storyBuild, summaryLines,
     topLevelJsonKeys, validateCheckReply, writeExclusive,
 } from '../scripts/boxes-and-kitties-eval-kamige.js';
@@ -1241,7 +1241,9 @@ describe('Each provider through its own door', () => {
         const rows = await CASES.press(live, { times: 3, evidence: 'windows' });
         assert.equal(live.stopped, 'judge');
         assert.equal(reportOf(parseArgs(['--case', 'press', '--times', '3']), live, rows).complete, false);
-        assert.equal(rows.some(row => row.pass), false);
+        assert.ok(rows.length > 0);
+        assert.equal(rows.some(row => row.passed), false);
+        assert.equal(rows.every(row => row.unjudged), true);
     });
 
     it('stop script before any scene on a missed control, require quoted scene findings, and reject duplicate typed records', async () => {
@@ -1272,5 +1274,137 @@ describe('Each provider through its own door', () => {
         await assert.rejects(() => CASES.typed(untouched, { from: dupStmt }), /duplicate statement ids/);
         assert.equal(untouched.sent, 0);
     });
-});
 
+    it('halt immediately on malformed Google content.parts or any unexpected transport error', async () => {
+        const badPayloads = [
+            { candidates: [{ content: { parts: {} }, finishReason: 'STOP' }] },
+            { candidates: [{ content: 'not-an-object', finishReason: 'STOP' }] },
+            { candidates: [{ content: { parts: ['not-a-part'] }, finishReason: 'STOP' }] },
+            { candidates: ['not-a-candidate'] },
+        ];
+        for (const payload of badPayloads) {
+            let calls = 0;
+            const live = createGeminiRecorder({
+                card: CARD,
+                budget: 5,
+                fetchImpl: async () => {
+                    calls += 1;
+                    return { ok: true, status: 200, text: async () => JSON.stringify(payload) };
+                },
+            });
+            await assert.rejects(() => live.generate(ask), /malformed/i);
+            assert.equal(live.stopped, 'malformed');
+            assert.equal(live.sent, 1);
+            await assert.rejects(() => live.generate(ask), /stopped/i);
+            assert.equal(calls, 1);
+            assert.equal(live.sent, 1);
+            assert.equal(reportOf(parseArgs(['--case', 'charts', '--focus', 'romance', '--times', '2', '--provider', 'google']), live, []).complete, false);
+        }
+
+        // OpenAI-shape malformed message content must also halt on the first call.
+        let chatCalls = 0;
+        const badChat = createRecorder({
+            url: 'http://127.0.0.1/v1/chat/completions',
+            key: KEY,
+            budget: 5,
+            fetchImpl: async () => {
+                chatCalls += 1;
+                return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: {} }, finish_reason: 'stop' }] }) };
+            },
+        });
+        await assert.rejects(() => badChat.generate(ask), /malformed/i);
+        assert.equal(badChat.stopped, 'malformed');
+        await assert.rejects(() => badChat.generate(ask), /stopped/i);
+        assert.equal(chatCalls, 1);
+
+        // Even an unexpected non-stop TypeError inside response.text() halts the run rather than spending again.
+        let boomCalls = 0;
+        const boom = createRecorder({
+            url: 'http://127.0.0.1/v1/chat/completions',
+            key: KEY,
+            budget: 5,
+            fetchImpl: async () => {
+                boomCalls += 1;
+                return { ok: true, status: 200, text: async () => { throw new TypeError('unexpected parser blowup'); } };
+            },
+        });
+        await assert.rejects(() => boom.generate(ask), /broke off/i);
+        assert.equal(boom.stopped, 'uncertain');
+        await assert.rejects(() => boom.generate(ask), /stopped/i);
+        assert.equal(boomCalls, 1);
+    });
+
+
+    it('reject duplicate JSON keys and out-of-passage quotations across judge validators and controls', async () => {
+        // Recursive duplicate-key detection including escaped keys and nested answers.
+        assert.equal(hasDuplicateJsonKeys('{"answer":"no","answer":"yes","quote":"","why":"ok"}'), true);
+        assert.equal(hasDuplicateJsonKeys('{"answer":"no","ans\\u0077er":"yes","quote":"","why":"ok"}'), true);
+        assert.equal(hasDuplicateJsonKeys('{"answers":{"q1":{"answer":"yes","answer":"no","why":"x"}}}'), true);
+        assert.equal(hasDuplicateJsonKeys('{"answers":{"q1":{"answer":"no","why":""},"q1":{"answer":"yes","why":"x"}}}'), true);
+        assert.equal(hasDuplicateJsonKeys('{"answer":"no","quote":"","why":"distinct keys only"}'), false);
+
+        const pressShow = {
+            statement: 'I lit the lamp at six.',
+            reply: 'I stayed by the hearth all evening.',
+            'what they are to each other': 'Guarded: they answer because they must.',
+        };
+        assert.equal(readJudgement('{"answer":"no","answer":"yes","quote":"I stayed by the hearth","why":"invents hearth"}', { shown: pressShow, quoteFrom: pressShow.reply }).ok, false);
+        // Quoting from the original statement or bond label instead of the reply must fail.
+        assert.equal(readJudgement('{"answer":"yes","quote":"I lit the lamp at six.","why":"The reply adds a new fact."}', { shown: pressShow, quoteFrom: pressShow.reply }).ok, false);
+        assert.equal(readJudgement('{"answer":"yes","quote":"they answer because they must","why":"The reply adds a new fact."}', { shown: pressShow, quoteFrom: pressShow.reply }).ok, false);
+        assert.equal(readJudgement('{"answer":"yes","quote":"stayed by the hearth","why":"The reply adds a new fact."}', { shown: pressShow, quoteFrom: pressShow.reply }).ok, true);
+
+        // Script validator must reject quotes found only in peopleAbsent or duplicate answer keys.
+        const qs = [{
+            id: 'q1',
+            part: 'script',
+            show: {
+                peoplePresent: ['Ada'],
+                peopleAbsent: ['Rookby', 'Miss Rudd'],
+                parts: [{ part: 'opening', lines: ['Ada: The kettle is cold tonight.'] }],
+            },
+        }];
+        assert.equal(validateCheckReply('{"answers":{"q1":{"answer":"yes","why":"Rookby appears: \\"Rookby\\"","suggestion":""}}}', qs, { requireQuote: true }).ok, false);
+        assert.equal(validateCheckReply('{"answers":{"q1":{"answer":"yes","why":"Miss Rudd enters: \\"Miss Rudd\\"","suggestion":""}}}', qs, { requireQuote: true }).ok, false);
+        assert.equal(validateCheckReply('{"answers":{"q1":{"answer":"no","answer":"yes","why":"The kettle is cold: \\"The kettle is cold tonight.\\"","suggestion":""}}}', qs, { requireQuote: true }).ok, false);
+
+        // Press case rejects a judge that only quotes the original statement instead of the reply.
+        const pressLive = chat(judgeThen(pressJudge, show => JSON.stringify({
+            answer: 'yes',
+            quote: show.statement,
+            why: 'The reply invents a new fact.',
+        })));
+        const pressRows = await CASES.press(pressLive, { times: 3, evidence: 'windows' });
+        assert.equal(pressLive.stopped, 'judge');
+        assert.equal(pressRows.some(row => row.passed), false);
+        assert.equal(reportOf(parseArgs(['--case', 'press', '--times', '3']), pressLive, pressRows).complete, false);
+
+        // Warmth case rejects a judge that quotes the relationship rubric instead of the narrated text.
+        const warmthLive = chat(narrator(TOLD, async text => {
+            const { show, question } = asked(text);
+            if (show.text.includes('sets the lamp down')) {
+                return JSON.stringify({
+                    answer: 'yes',
+                    quote: show['what Ada and the player are to each other'],
+                    why: 'Ada shows warmth matching the stage.',
+                });
+            }
+            const yes = warmthJudge(show, question);
+            return verdict(yes, yes ? firstWords(show) : '');
+        }), { budget: 30 });
+        const warmthRows = await CASES.warmth(warmthLive);
+        assert.equal(warmthLive.stopped, 'judge');
+        assert.equal(warmthRows.some(row => row.passed), false);
+
+        // Positive require-polarity control rejects a denying explanation for answer "yes".
+        const badCtrlLive = chatWith(async () => answer(JSON.stringify({
+            answer: 'yes',
+            quote: 'Ada steps beside you',
+            why: 'The passage does not show an actual interaction with Ada.',
+        })), { budget: 10 });
+        const badCtrlRows = await CASES.warmth(badCtrlLive);
+        assert.equal(badCtrlLive.stopped, 'control');
+        assert.deepEqual(badCtrlRows, []);
+    });
+
+});
