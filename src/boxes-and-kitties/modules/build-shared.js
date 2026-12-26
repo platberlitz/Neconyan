@@ -144,8 +144,9 @@ function subjectOf(material, subject) {
 /**
  * Character checks from a reply. A check is kept only when it names an
  * invited card or the persona, a known trait, and quotes that card's own
- * words exactly, so the player sees what is really written. Anything else is
- * left out and noted.
+ * words. When the quoted snippet drops surrounding negation or qualifying
+ * context from the card, the quote is widened from the card's own text so the
+ * player sees what is really written; the original card is never altered.
  */
 export function readCharacterChecks(raw, material, advisories, where = 'characterChecks') {
     if (!Array.isArray(raw)) return [];
@@ -153,9 +154,10 @@ export function readCharacterChecks(raw, material, advisories, where = 'characte
     raw.slice(0, MAX_QUESTIONS).forEach((item, index) => {
         const subject = subjectOf(material, item?.subject);
         const trait = CHECK_TRAITS.includes(item?.trait) ? item.trait : null;
-        const asWritten = sanitiseText(String(item?.asWritten ?? ''), { max: CHECK_TEXT_MAX }).trim();
+        const quoted = sanitiseText(String(item?.asWritten ?? ''), { max: CHECK_TEXT_MAX }).trim();
         const proposed = cleanLine(item?.proposed, CHECK_TEXT_MAX);
-        if (!subject || !trait || !asWritten || !proposed || !flat(subject.text).includes(flat(asWritten))) {
+        const asWritten = subject && trait && quoted ? faithfulQuote(subject.text, quoted, trait) : null;
+        if (!subject || !trait || !asWritten || !proposed) {
             advisories.push(`${where}.${index}:dropped`);
             return;
         }
@@ -164,15 +166,88 @@ export function readCharacterChecks(raw, material, advisories, where = 'characte
     return out;
 }
 
-const RELATIONSHIP_WORDS = /\b(relationships?|romance|romantic|loves?|loved|lovers?|partners?|betrothed|engaged|courting|courtship|suitor|suitors?|widow|widower|divorced|married|marriage|wedding|wife|husband|spouse|single|unmarried|dating|attracted|attraction|sweetheart|darling|beloved|girlfriend|boyfriend|bride|groom|friends?|family|kin|relatives?|siblings?|brothers?|sisters?|sons?|daughters?|mothers?|fathers?|parents?|children)\b/i;
+const RELATIONSHIP_WORDS = /\b(relationships?|romance|romantic|loves?|loved|lovers?|partners?|betrothed|betrothal|engaged|engagement|courting|courtship|suitor|suitors?|widow|widower|divorced|married|marriage|wedding|wife|husband|spouse|single|unmarried|dating|attracted|attraction|sweetheart|darling|beloved|girlfriend|boyfriend|bride|groom|friends?|family|kin|relatives?|siblings?|brothers?|sisters?|sons?|daughters?|mothers?|fathers?|parents?|children)\b/i;
 // A sentence that opens with one of these, or hedges and denies inside itself,
 // changes what a relationship statement means, so it is quoted with it.
 const QUALIFIER_START = /^(?:but|or|and|yet|so|only|except|unless|until|at least|not|never|perhaps|maybe|however|still|though|although|instead|otherwise|rather|that|this|these|those|it|if|when|despite|while|since|even|in truth|in name|on paper|for now|supposedly|or so|besides|apart from|after all)\b/i;
 const HEDGE_WORDS = /\b(not|never|nothing|nobody|false|untrue|untruth|lie|lies|lied|rumou?r|supposedly|perhaps|maybe|only|merely|except|unless|until|though|although|however|yet|still|actually|former|formerly|longer|anymore)\b/i;
 const LEADS_IN = /^(?:although|though|even if|if|when|unless|until|despite|while|since)\b/i;
+const TRAILING_CLAUSE = /^[\s,;—–-]*(?:but|yet|however|though|although|except|unless|until|not|never|instead|otherwise|rather|in truth|in name|on paper|for now|supposedly|actually)\b/i;
 // A sentence left unfinished, or an abbreviation such as 'Mr.', runs on into the next one.
 const UNFINISHED = /[:;,—–-]$/;
 const ABBREVIATION = /^\S{1,3}\.$/;
+
+const isRelationshipUnit = unit => RELATIONSHIP_WORDS.test(unit.text);
+const isContextUnit = unit => QUALIFIER_START.test(unit.text) || HEDGE_WORDS.test(unit.text) || UNFINISHED.test(unit.text) || ABBREVIATION.test(unit.text);
+const isLeadingUnit = unit => Boolean(unit) && (LEADS_IN.test(unit.text) || UNFINISHED.test(unit.text));
+
+function escapeRegex(value) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Ensures a model's verbatim quote from a card does not drop leading negation,
+ * contrastive clauses, or trailing qualifying sentences that change its meaning.
+ * Returns null when the quote is not grounded in the source text.
+ */
+function faithfulQuote(sourceText, asWritten, trait) {
+    const source = String(sourceText ?? '');
+    const tokens = asWritten.trim().split(/\s+/).filter(Boolean);
+    if (!tokens.length || !flat(source).includes(flat(asWritten))) return null;
+    const matcher = new RegExp(tokens.map(escapeRegex).join('\\s+'), 'gi');
+    const matches = [...source.matchAll(matcher)].map(match => ({ start: match.index, end: match.index + match[0].length }));
+    if (!matches.length) return null;
+    const units = unitsOf(source);
+    if (!units.length) return asWritten;
+
+    const expand = (match) => {
+        const firstUnit = units.findIndex(unit => unit.end > match.start);
+        const lastUnit = units.findLastIndex(unit => unit.start < match.end);
+        if (firstUnit < 0 || lastUnit < 0) return { expanded: false, text: asWritten };
+        let spanStart = match.start;
+        let spanEnd = match.end;
+
+        const prefix = source.slice(units[firstUnit].start, match.start);
+        if (prefix.trim() && (HEDGE_WORDS.test(prefix) || LEADS_IN.test(prefix.trim()) || QUALIFIER_START.test(prefix.trim()) || UNFINISHED.test(prefix.trim()))) {
+            spanStart = units[firstUnit].start;
+        }
+        const suffix = source.slice(match.end, units[lastUnit].end);
+        if (TRAILING_CLAUSE.test(suffix) || (trait === 'relationships' && (HEDGE_WORDS.test(suffix) || RELATIONSHIP_WORDS.test(suffix))) || (spanStart < match.start && /^[\s.!?…"'"”’)\]]*$/.test(suffix))) {
+            spanEnd = units[lastUnit].end;
+        }
+        if (isLeadingUnit(units[firstUnit - 1])) spanStart = units[firstUnit - 1].start;
+
+        let endUnit = lastUnit;
+        for (let extra = 0, end = lastUnit + 1; end < units.length && extra < 2; end += 1) {
+            if (trait === 'relationships' && isRelationshipUnit(units[end])) endUnit = end;
+            else if (isContextUnit(units[end])) {
+                endUnit = end;
+                extra += 1;
+            } else break;
+        }
+        if (endUnit > lastUnit) {
+            spanEnd = units[endUnit].end;
+            if (spanStart > units[firstUnit].start) spanStart = units[firstUnit].start;
+        }
+        if (spanStart === match.start && spanEnd === match.end) return { expanded: false, text: asWritten };
+        return { expanded: true, text: clean(source.slice(spanStart, spanEnd).trim(), CHECK_TEXT_MAX) };
+    };
+
+    const candidates = matches.map(expand);
+    const chosen = candidates.find(entry => entry.expanded) ?? candidates[0];
+    if (trait === 'relationships' && units.some(isRelationshipUnit)) {
+        const fullRel = relationshipSource(source);
+        const chosenFlat = flat(chosen.text);
+        const relFlat = flat(fullRel);
+        if (fullRel && !chosenFlat.includes(relFlat)) {
+            const parts = fullRel.split(' [...] ').map(flat).filter(Boolean);
+            if (relFlat.includes(chosenFlat) || parts.some(part => chosenFlat.includes(part) || part.includes(chosenFlat))) {
+                return fullRel;
+            }
+        }
+    }
+    return chosen.text;
+}
 
 /** The source cut into its sentences and lines, each with its place in the original text. */
 function unitsOf(source) {

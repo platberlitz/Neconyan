@@ -3071,4 +3071,85 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
         assert.equal(afterCardEdit.build.interview.characterChecks.every(c => c.decision === 'keep'), true, 'pending Allow from an earlier card version must not survive a card edit on disk');
         assert.notEqual(afterCardEdit.build.interview.characterChecks[0].subject.cardHash, oldCheck.subject.cardHash, 'reconciled check carries the updated card hash');
     });
+
+    it('keeps qualifying and negating context when a model replacement quotes only part of a card', async t => {
+        const { readCharacterChecks } = await import('../src/boxes-and-kitties/modules/build-shared.js');
+        const { server, id } = await begun(t, { focus: 'romance', script: 'live' });
+        const fullText = 'She is betrothed to Rowan. That story is false. She is single.';
+        rewriteMira(server, fullText);
+        const cardPath = path.join(server.directories.characters, 'mira.png');
+        const rawCardBefore = fs.readFileSync(cardPath);
+        const { ref } = invited(server);
+        const init = await readBuild(server, id);
+        await save(server, id, { setup: { ...init.setup, castSelection: ref }, brief: { ...init.brief, kamige: { ...init.brief.kamige, bonded: [miraId] } } });
+        assert.equal((await readBuild(server, id)).interview.characterChecks[0].asWritten, fullText);
+
+        // Model replacement quotes only the first sentence, omitting 'That story is false. She is single.'
+        server.model.answers.set('build-questions', JSON.stringify({
+            questions: [{ plain: 'What kind of route suits the lamplighter?', suggestions: ['Slow Burn'] }],
+            characterChecks: [{
+                subject: 'mira.png',
+                trait: 'relationships',
+                asWritten: 'She is betrothed to Rowan.',
+                proposed: 'Mira ends her betrothal to Rowan in this kamige.',
+            }],
+        }));
+        const asked = await job(server, id, { action: 'questions' });
+        assert.equal(asked.status, 'completed', JSON.stringify(asked).slice(0, 1500));
+        const landed = (await readBuild(server, id)).interview.characterChecks;
+        assert.equal(landed.length, 1);
+        assert.equal(landed[0].asWritten, fullText, 'a model replacement cannot drop qualifying sentences that negate the quoted claim');
+        assert.equal(Buffer.compare(fs.readFileSync(cardPath), rawCardBefore), 0, 'the original character card file is never altered');
+
+        // Direct unit coverage of same-sentence negation, leading clauses, non-adjacent relationship denial, and non-relationship qualifiers.
+        const checkWith = (source, asWritten, trait = 'relationships') => {
+            const advisories = [];
+            const [check] = readCharacterChecks(
+                [{ subject: 'guest.png', trait, asWritten, proposed: 'Adjust this trait for the campaign.' }],
+                { cards: [{ id: 'c-guest', key: 'guest.png', name: 'Guest', cardHash: 'c'.repeat(64), text: source }] },
+                advisories,
+            );
+            return check?.asWritten;
+        };
+        assert.equal(
+            checkWith('She is betrothed to Rowan. That story is false. She is single.', 'She is betrothed to Rowan.'),
+            'She is betrothed to Rowan. That story is false. She is single.',
+            'trailing negation and correction are kept',
+        );
+        assert.equal(
+            checkWith('She never swore to marry Rowan.', 'swore to marry Rowan'),
+            'She never swore to marry Rowan.',
+            'same-sentence negation before the quoted words is kept',
+        );
+        assert.equal(
+            checkWith('Although everyone says she is betrothed to Rowan, she is single.', 'she is betrothed to Rowan'),
+            'Although everyone says she is betrothed to Rowan, she is single.',
+            'same-sentence leading and trailing qualifiers are kept',
+        );
+        assert.equal(
+            checkWith('Rumour says:\nShe is betrothed to Rowan. That story is false.', 'She is betrothed to Rowan.'),
+            'Rumour says:\nShe is betrothed to Rowan. That story is false.',
+            'leading incomplete clause and trailing denial are kept',
+        );
+        assert.equal(
+            checkWith('She is betrothed to Rowan. She keeps a lantern by the gate. That betrothal was a lie.', 'She is betrothed to Rowan.'),
+            'She is betrothed to Rowan. [...] That betrothal was a lie.',
+            'a later non-adjacent relationship contradiction in the same card is not dropped',
+        );
+        assert.equal(
+            checkWith('She swore an oath to the crown. That oath was later declared void.', 'She swore an oath to the crown.', 'history'),
+            'She swore an oath to the crown. That oath was later declared void.',
+            'trailing qualifiers are preserved on non-relationship traits too',
+        );
+        assert.equal(
+            checkWith('Mira is a lantern-keeper with silver hair who never lies.', 'never lies', 'personality'),
+            'never lies',
+            'an unqualified quote keeps its exact words',
+        );
+        assert.equal(
+            checkWith('Mira is loyal. She is betrothed to Rowan.', 'She is betrothed to Rowan.'),
+            'She is betrothed to Rowan.',
+            'a plain unrelated sentence before a quote is not pulled in',
+        );
+    });
 });
