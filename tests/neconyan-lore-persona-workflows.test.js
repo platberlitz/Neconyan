@@ -315,3 +315,38 @@ describe('Embedded Persona panel visibility', () => {
         expect(context.isPersonaPanelOpen()).toBe(true);
     });
 });
+
+describe('restoring a lorebook that was switched on for all chats', () => {
+    test.each([
+        ['after a reload', ['Other'], { global: true }, ['Other', 'Lore']],
+        ['again after a failed save', ['Other', 'Lore'], { global: true }, ['Other', 'Lore']],
+        ['that was off', ['Other'], {}, ['Other']],
+    ])('%s, the settings to save match the live list', async (_name, live, links, expected) => {
+        const context = vm.createContext({
+            // Separate arrays, as they are after a reload.
+            selected_world_info: [...live], world_info: { globalSelect: ['Other'] },
+            importModule: async () => ({}), t: parts => parts.join(''), translate: value => value,
+            runLorebookLinkSteps: async () => ({ moved: 0, failed: [] }),
+        });
+        vm.runInContext(extractFunction(cleanupSource, 'restoreLorebookLinks').replaceAll('await import(', 'await importModule('), context);
+        await context.restoreLorebookLinks('Lore', links);
+        expect(context.selected_world_info).toEqual(expected);
+        expect(context.world_info.globalSelect).toEqual(expected);
+    });
+
+    test('keeps a selection the person changes while links are being restored', async () => {
+        const context = vm.createContext({
+            selected_world_info: ['Other'], world_info: { globalSelect: ['Other'] },
+            importModule: async () => ({}), t: parts => parts.join(''), translate: value => value,
+            // The selector replaces the whole list when the person changes it.
+            runLorebookLinkSteps: async () => {
+                context.selected_world_info = ['Other', 'Third'];
+                return { moved: 0, failed: [] };
+            },
+        });
+        vm.runInContext(extractFunction(cleanupSource, 'restoreLorebookLinks').replaceAll('await import(', 'await importModule('), context);
+        await context.restoreLorebookLinks('Lore', { global: true });
+        expect(context.selected_world_info).toEqual(['Other', 'Third', 'Lore']);
+        expect(context.world_info.globalSelect).toEqual(['Other', 'Third', 'Lore']);
+    });
+});
