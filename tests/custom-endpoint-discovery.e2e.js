@@ -409,7 +409,7 @@ for (const mobile of [true, false]) {
             await page.locator('#sb_conversation_input').fill('Hello there.');
             const submitted = page.waitForResponse(response => response.url().endsWith('/api/neconyan-conversation/reply/submit'));
             await page.locator('#sb_conversation_input').press('Enter');
-            // Conversation is quiet about other failures, so name the job's own error when it isn't the refusal.
+            // Name the job's own error when it isn't the refusal.
             const job = await account.settled((await (await submitted).json()).job.id, 'failed');
             expect(job.error).toMatchObject({ code: 'UNSUPPORTED_REASONING_EFFORT', message: REFUSED });
             await expect(page.locator('#toast-container .toast-error', { hasText: REFUSED })).toHaveCount(1, { timeout: 40000 });

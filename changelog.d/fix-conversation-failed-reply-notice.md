@@ -1,0 +1,1 @@
+When a reply you asked for in **Conversation** does not come, the app now says who did not reply and why, such as an empty reply from the model or an error from your provider, and a message that could not be sent shows a plain sentence instead of a code.
