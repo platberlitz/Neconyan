@@ -2752,3 +2752,89 @@ describe('Participation, later choices, honest quotes and a missing selection (V
         await testing.idle();
     });
 });
+
+describe('Sealed privacy, one landing rule, consent that follows the card and exact quotes (V11 cast fixes)', () => {
+    const save = async (server, id, body) => {
+        let saved = null;
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+            const { revision } = await readBuild(server, id);
+            saved = await call(server, 'PUT', `/builds/${id}`, { revision, ...body });
+            if (saved.status !== 409) break;
+        }
+        assert.equal(saved.status, 200, JSON.stringify(saved.data));
+        return saved.data;
+    };
+    /** Kind, key, trait, proposal and decision of each check: what tells one check from another. */
+    const brief = build => build.interview.characterChecks.map(check => [check.subject.kind, check.subject.key, check.trait, check.proposed, check.decision]);
+    const seededGm = (server) => {
+        const gmId = 'gm-custom2345';
+        const dir = gmDir(server.root, gmId);
+        fs.mkdirSync(dir, { recursive: true });
+        writeGmPack(server.root, {
+            schema: 'bk.gm/1', id: gmId, kind: 'custom', displayName: 'Lady Marigold', status: 'ready',
+            voiceSheet: { summary: 'Dry, warm, watchful.', cadence: 'Short measured sentences.', greetings: ['Take your seat.'], prompts: ['Your move.'], reactions: { win: ['Neat work.'], fail: ['Careless.'] }, avoid: ['No slang.'] },
+            sprites: {}, portrait: null, createdAt: '2026-12-25T00:00:00.000Z', updatedAt: '2026-12-25T00:00:00.000Z',
+        });
+        fs.writeFileSync(path.join(dir, 'source.json'), JSON.stringify({
+            schema: GM_SOURCE_SCHEMA, avatar: 'marigold.png', cardHash: 'a'.repeat(64),
+            fields: { name: 'Lady Marigold', description: 'Lady Marigold carries an amber spectacles case and never breaks an oath. She is betrothed to Rowan.', personality: 'Composed and exacting.', scenario: '', first_mes: '', mes_example: '', creator_notes: 'SaffronWeatherVane note for the author.' },
+        }, null, 2), 'utf8');
+        return gmId;
+    };
+    const invited = (server) => {
+        const selection = createCastSelection(server.root, { items: [{ key: 'mira.png', name: 'Mira', role: 'Invited character' }] });
+        return { selection, ref: { id: selection.id, revision: selection.revision, manifestHash: selection.manifestHash } };
+    };
+    const miraId = castGuestIdForAvatar('mira.png');
+    const rewriteMira = (server, description) => fs.writeFileSync(path.join(server.accountRoot, 'characters', 'mira.png'), makeCharacterPng({ name: 'Mira', description, personality: 'Quiet and stubborn.' }));
+    /** Runs one job on the build and waits for it to settle. */
+    const job = async (server, id, body) => {
+        const started = await run(server, await readBuild(server, id), body);
+        assert.equal(started.status, 202, JSON.stringify(started.data));
+        return settled(server, started.data.generation.operationId);
+    };
+    const decided = (build, decision) => {
+        const interview = structuredClone(build.interview);
+        for (const check of interview.characterChecks) check.decision = decision;
+        return interview;
+    };
+    const proposal = 'Mira can become a bonded character in this kamige.';
+    const allowancesIn = requests => requests.filter(request => JSON.stringify(request.messages).includes('allowed for this kamige only')).map(request => request.stepNamespace);
+
+    it('keeps character checks, the card they name and their quotes out of every sealed answer', async t => {
+        const server = await startServer(t);
+        const { ref, selection } = invited(server);
+        const created = await call(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: true, brief: { kamige: { focus: 'romance', bonded: [miraId] } } });
+        assert.equal(created.status, 201, JSON.stringify(created.data));
+        const id = created.data.build.id;
+        const secrets = ['mira.png', MIRA_TEXT, server.cardHash()];
+        const sealed = (answer, where) => {
+            assert.equal(answer.build.sealed, true, where);
+            assert.deepEqual(answer.build.interview.characterChecks, [], `${where}: no check is shown`);
+            for (const secret of secrets) assert.ok(!JSON.stringify(answer).includes(secret), `${where}: a sealed answer holds "${secret.slice(0, 24)}"`);
+        };
+        const first = await call(server, 'GET', `/builds/${id}`);
+        assert.equal(first.status, 200, JSON.stringify(first.data));
+        sealed(first.data, 'the first answer');
+        await save(server, id, { setup: { ...first.data.build.setup, castSelection: ref } });
+        assert.equal(requireBuild(server.root, id).build.interview.characterChecks.length, 1, 'the check itself is kept in the account');
+        sealed((await call(server, 'GET', `/builds/${id}`)).data, 'the sealed reopen');
+        // The same build, opened again, shows its check and takes the player's decision as before.
+        await updateBuild(server.root, id, {}, build => ({ ...build, sealed: false }));
+        const open = await readBuild(server, id);
+        assert.deepEqual(open.interview.characterChecks.map(check => [check.subject.key, check.subject.cardHash, check.asWritten, check.decision]), [['mira.png', server.cardHash(), MIRA_TEXT, 'keep']]);
+        const allowed = await save(server, id, { interview: decided(open, 'allow') });
+        assert.equal(allowed.build.interview.characterChecks[0].decision, 'allow', 'an open build still takes the decision');
+        // Sealed again, the decision stays in the account and leaves every answer, before and after the invitation is deleted.
+        await updateBuild(server.root, id, {}, build => ({ ...build, sealed: true }));
+        sealed(await save(server, id, { interview: { rounds: [], characterChecks: [] } }), 'the sealed save');
+        await deleteCastSelection(server.root, selection.id);
+        const gone = await call(server, 'GET', `/builds/${id}`);
+        assert.equal(gone.status, 200, JSON.stringify(gone.data));
+        sealed(gone.data, 'the sealed reopen after the invitation was deleted');
+        assert.deepEqual(gone.data.castMissing, [{ id: null, name: null, role: null }]);
+        const kept = requireBuild(server.root, id).build.interview.characterChecks;
+        assert.deepEqual(kept.map(check => [check.subject.key, check.decision]), [['mira.png', 'allow']], 'the decision is kept inside the account');
+    });
+
+});

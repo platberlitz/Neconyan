@@ -76,7 +76,7 @@ function assertLockedUnchanged(before, after) {
 /**
  * What a screen may see of a build. A sealed build shows its title, pitch,
  * genre and length, the brief, the answers and the setup choices, and each
- * part's status, never a part's words.
+ * part's status, never a part's words and none of its character checks.
  */
 // A sealed build never tells who was invited: those names belong to the words it hides.
 function publicSetup(setup) {
@@ -125,7 +125,9 @@ export function buildView(build) {
         sealed: true,
         ...(build.kind === 'kamige' ? { kind: 'kamige' } : {}),
         brief,
-        interview: clone(build.interview),
+        // A check names who was invited and quotes their card, so a sealed
+        // build shows the questions it was asked and nothing of its checks.
+        interview: { rounds: clone(build.interview.rounds), characterChecks: [] },
         parts: Object.fromEntries(partIdsOf(build.kind).map(part => {
             const record = build.parts[part];
             const shown = { status: record.status, locked: record.locked };
