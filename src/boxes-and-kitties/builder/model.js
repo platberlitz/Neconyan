@@ -125,6 +125,7 @@ const HASH = /^[a-f0-9]{64}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const CARD_KEY = /^[^/\\\0]{1,200}\.png$/i;
 const CAST_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const INVITED_ID = /^c-[0-9a-f]{20}$/;
 // Fields a keepsake may never carry: it is a story note, never a dice bonus.
 const KEEPSAKE_MECHANICS = new Set(['bonus', 'value', 'effect', 'effects', 'uses', 'consumable', 'skill', 'tags']);
 
@@ -675,9 +676,10 @@ const SETUP_KEYS = ['gm', 'gmInStory', 'persona', 'powers', 'castSelection', 'ca
 /**
  * Reads setup.invited: characters an imported file named, as a name, a role
  * and a card fingerprint only, waiting for the player to pick a card of their
- * own or to play without them (plan 2.6). Never a card's text.
+ * own or to play without them (plan 2.6). Never a card's text. A kamige also
+ * keeps the id its story knows them by, which already stands in its parts.
  */
-export function invitedOf(raw, ctx = context()) {
+export function invitedOf(raw, ctx = context(), kind = null) {
     const seen = new Set();
     return list(ctx, raw, BUILD_COUNTS.invited, 'setup.invited').flatMap((item, i) => {
         const where = `setup.invited.${i}`;
@@ -685,17 +687,18 @@ export function invitedOf(raw, ctx = context()) {
             ctx.advisories.push(`${where}:dropped`);
             return [];
         }
-        known(ctx, item, ['name', 'role', 'fingerprint', 'fit'], where);
+        known(ctx, item, [...(kind === 'kamige' ? ['id'] : []), 'name', 'role', 'fingerprint', 'fit'], where);
+        const id = kind === 'kamige' && INVITED_ID.test(item.id) ? item.id : null;
         const name = line(ctx, item.name, 100, `${where}.name`).trim();
         const role = oneOf(item.role, INVITED_ROLES, 'guest');
         const fingerprint = hash(item.fingerprint);
-        const key = `${role}|${name.toLowerCase()}|${fingerprint ?? ''}`;
+        const key = id ?? `${role}|${name.toLowerCase()}|${fingerprint ?? ''}`;
         if (!name || seen.has(key)) {
             ctx.advisories.push(`${where}:dropped`);
             return [];
         }
         seen.add(key);
-        return [{ name, role, fingerprint, fit: text(ctx, item.fit, CAPS.castFit, `${where}.fit`) }];
+        return [{ ...(id ? { id } : {}), name, role, fingerprint, fit: text(ctx, item.fit, CAPS.castFit, `${where}.fit`) }];
     });
 }
 
@@ -805,7 +808,7 @@ function sanitiseSetup(ctx, raw, kind) {
         // Reserved for levelling (plan 9.8) and the Chatroom page (plan 10.9).
         levels: levelsOf(r.levels),
         chatroom: chatroomOf(r.chatroom, ctx),
-        invited: invitedOf(r.invited, ctx),
+        invited: invitedOf(r.invited, ctx, kind),
     };
 }
 

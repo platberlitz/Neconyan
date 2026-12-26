@@ -18,6 +18,7 @@ import { StoreError } from '../store/paths.js';
 import { CAST_MAX } from '../worldgen/checks.js';
 import { resolveAsker } from './ask.js';
 import { kamigeSettings } from './kamige-parts.js';
+import { NAMED_OWNER } from './notes.js';
 
 /** What a sealed kamige says about an invited person it can no longer name. */
 const UNNAMED = { id: null, name: null, role: null };
@@ -44,8 +45,63 @@ export function invitedPerson(item) {
     return { id: castGuestIdForAvatar(avatar), name, role: roleOf(item.role) };
 }
 
-/** The invited people as the build last saved them, for when the selection itself is gone. */
+/** The ids of invited people in the story's own words. */
+function storyIds(build) {
+    const parts = Object.values(build?.parts ?? {}).map(part => part?.value ?? null);
+    return new Set(JSON.stringify([parts, build?.brief?.kamige?.bonded ?? []]).match(GUEST_ID) ?? []);
+}
+
+/**
+ * The people an imported file says its story was written with, who have no card here until they are invited.
+ * Files made before they carried the story's own ids are read where only one answer is possible.
+ * @param {object[]} known the people the build has remembered itself since
+ * @returns {{people: object[], waiting: object[], unsaid: boolean}} waiting: the cards nobody in the story could be
+ *   matched to; unsaid: the file does not say who somebody in its story is
+ */
+function peopleInFile(build, known) {
+    const cards = build?.kind === 'kamige' ? (build.setup?.invited ?? []).filter(card => card?.name && card.role !== 'chatroom') : [];
+    const imported = build?.kind === 'kamige' && build.origin?.kind === 'import';
+    if (!cards.length && !imported) return { people: [], waiting: [], unsaid: false };
+    const taken = new Set(known.map(person => person.id));
+    const people = cards.filter(card => card.id && !taken.has(card.id));
+    const waiting = cards.filter(card => !card.id);
+    let open = [];
+    if (waiting.length || imported) {
+        const ids = storyIds(build);
+        const drop = at => at >= 0 && waiting.splice(at, 1).length > 0;
+        for (const person of known.filter(entry => ids.has(entry.id))) {
+            const hashes = [person.cardHash, ...(person.was ?? []).map(entry => entry.cardHash)];
+            if (!drop(waiting.findIndex(card => card.fingerprint && hashes.includes(card.fingerprint)))) drop(waiting.findIndex(card => sameName(card, person)));
+        }
+        open = [...ids].filter(id => !taken.has(id) && !people.some(card => card.id === id));
+        const settle = (card, id) => {
+            people.push({ ...card, id });
+            waiting.splice(waiting.indexOf(card), 1);
+            open.splice(open.indexOf(id), 1);
+        };
+        const alone = waiting.filter(card => waiting.filter(other => sameName(other, card)).length === 1);
+        for (const card of alone) {
+            const id = castGuestIdForAvatar(`${card.name}.png`);
+            if (open.includes(id)) settle(card, id);
+        }
+        if (waiting.length === 1 && open.length === 1) settle(waiting[0], open[0]);
+    }
+    return {
+        people: people.map(({ id, name, role, fingerprint }) => ({
+            id, name, role: role === 'main' ? 'starter' : 'guest', key: noFile(id), ...(fingerprint ? { cardHash: fingerprint } : {}), away: 'gone',
+        })),
+        waiting,
+        unsaid: open.length > 0,
+    };
+}
+
+/** The invited people as the build last saved them, for when the selection itself is gone, and those its file came with. */
 function remembered(build) {
+    const people = savedPeople(build);
+    return [...people, ...peopleInFile(build, people).people];
+}
+
+function savedPeople(build) {
     return (build?.setup?.castSelection?.people ?? []).flatMap(person => {
         const id = typeof person?.id === 'string' ? person.id : '';
         const name = typeof person?.name === 'string' ? person.name.trim() : '';
@@ -88,12 +144,18 @@ function idIn(people, key) {
 /** The file name kept for somebody whose own file is another person's now. No card is ever there. */
 const noFile = id => `${id}.png`;
 
-/** Every invited person the story itself names. A keepsake names its owner by card. */
+/** The one person still waiting for a card here whom a keepsake from a file names as its owner. */
+function ownerInFile(owner, people) {
+    const name = NAMED_OWNER.exec(String(owner ?? ''))?.[1];
+    const found = name ? people.filter(person => sameName(person, { name })) : [];
+    return found.length === 1 && found[0].key === noFile(found[0].id) ? found[0] : null;
+}
+
+/** Every invited person the story itself names. A keepsake names its owner by card, or by name when it came in a file. */
 function storyPeople(build, saved) {
-    const parts = Object.values(build?.parts ?? {}).map(part => part?.value ?? null);
-    const words = JSON.stringify([parts, build?.brief?.kamige?.bonded ?? []]);
-    const owners = (build?.parts?.keepsakes?.value ?? []).map(item => item?.owner).filter(owner => /\.png$/i.test(String(owner ?? '')));
-    return new Set([...words.match(GUEST_ID) ?? [], ...owners.map(owner => idIn(saved, owner))]);
+    const owners = (build?.parts?.keepsakes?.value ?? []).map(item => item?.owner)
+        .map(owner => (/\.png$/i.test(String(owner ?? '')) && !NAMED_OWNER.test(owner) ? idIn(saved, owner) : ownerInFile(owner, saved)?.id));
+    return new Set([...storyIds(build), ...owners.filter(Boolean)]);
 }
 
 /** The card files a build names outside its cast, with the fingerprint a character check was made on. */
@@ -130,6 +192,7 @@ function livePeople(items, saved, build) {
     const before = new Map(saved.map(person => [person.id, person]));
     const named = storyPeople(build, saved);
     const traces = cardTraces(build, saved);
+    const inFile = peopleInFile(build, savedPeople(build));
     return items.flatMap(item => {
         const found = invitedPerson(item);
         if (!found) return [];
@@ -153,6 +216,8 @@ function livePeople(items, saved, build) {
             // and picked again, when nothing but a file name was ever known of them.
             known: Boolean(prev) || named.has(live.id),
             repicked: prev?.away === 'left',
+            // Only the file name fits here, and the file the build came from cannot say who had it.
+            ...(inFile.unsaid && !prev && named.has(live.id) ? { listed: inFile.waiting } : {}),
             item,
             prev,
         }];
@@ -202,8 +267,14 @@ async function inTurn(people, read) {
     return done;
 }
 
-async function withCard(person, directories) {
+async function withCard({ listed, ...person }, directories) {
     const card = await cardOf(directories, person.key);
+    if (listed) {
+        // The same file name is somebody in the story only with a card the file lists. Anybody else is somebody new.
+        const entry = card.reason ? null : listed.find(other => other.fingerprint === card.cardHash) ?? listed.find(other => sameName(other, card));
+        if (!entry) return { ...person, id: castGuestIdForAvatar(`${person.key}/2`), known: false, ...card };
+        return { ...person, name: card.name, cardHash: card.cardHash, role: entry.role === 'main' ? 'starter' : person.role };
+    }
     if (card.reason) return { ...person, reason: card.reason };
     const changed = person.known ? cardChanged(person, card) : null;
     if (changed && !(changed === 'unsure' && person.repicked)) return { ...person, reason: changed, there: card };
@@ -326,6 +397,9 @@ function withMovedCards(build, moved) {
     const fileOf = key => files.get(key) ?? key;
     // What was noted about the new file while nobody knew whose it was gives way to what is known of them.
     const stays = key => files.has(key) || !moved.has(key);
+    const people = remembered(build);
+    const waiting = [...people.filter(person => ![...moved.values()].some(other => other.id === person.id)), ...moved.values()];
+    const ownerOf = owner => fileOf(ownerInFile(owner, waiting)?.key ?? owner);
     const { keepsakes } = build.parts;
     const { interview, setup } = build;
     return {
@@ -333,7 +407,7 @@ function withMovedCards(build, moved) {
         ...(Array.isArray(interview?.characterChecks) ? {
             interview: { ...interview, characterChecks: interview.characterChecks.filter(check => check?.subject?.kind !== 'card' || stays(check.subject.key)).map(check => (check?.subject?.kind === 'card' ? { ...check, subject: { ...check.subject, key: fileOf(check.subject.key) } } : check)) },
         } : {}),
-        parts: Array.isArray(keepsakes?.value) ? { ...build.parts, keepsakes: { ...keepsakes, value: keepsakes.value.map(item => ({ ...item, owner: fileOf(item.owner) })) } } : build.parts,
+        parts: Array.isArray(keepsakes?.value) ? { ...build.parts, keepsakes: { ...keepsakes, value: keepsakes.value.map(item => ({ ...item, owner: ownerOf(item.owner) })) } } : build.parts,
         setup: { ...setup, ...(setup.castFit ? { castFit: Object.fromEntries(Object.entries(setup.castFit).filter(([key]) => stays(key)).map(([key, note]) => [fileOf(key), note])) } : {}) },
     };
 }
@@ -375,17 +449,20 @@ function withEarlierAnswers(build, live) {
 /** The invited people, and everybody the story needs who is not among them. */
 function readInvited(root, build) {
     const id = build.kind === 'kamige' ? build.setup?.castSelection?.id : null;
-    if (!root || !id) return { people: [], absent: [], saved: [], named: new Set() };
+    const inFile = peopleInFile(build, savedPeople(build));
+    if (!root || (!id && !inFile.people.length && !inFile.unsaid)) return { people: [], absent: [], saved: [], named: new Set() };
     const saved = remembered(build);
     const named = storyPeople(build, saved);
     const traces = cardTraces(build, saved);
-    const selection = readSelection(root, id);
+    const selection = id ? readSelection(root, id) : null;
     const people = selection ? livePeople(selection.items ?? [], saved, build) : [];
     const here = new Set([...people, ...saved].map(person => person.id));
-    const nameless = [...named].filter(guest => !here.has(guest)).map(guest => ({ ...UNNAMED, ...traces.get(guest), id: guest }));
+    const nameless = [...named].filter(guest => !here.has(guest)).map(guest => ({ ...UNNAMED, ...traces.get(guest), id: guest, ...(inFile.unsaid ? { reason: 'unsaid' } : {}) }));
     if (!selection) {
-        const gone = saved.filter(person => person.away !== 'left').map(person => ({ ...person, key: person.key ?? traces.get(person.id)?.key }));
-        return { people: [], absent: gone.length || nameless.length ? [...gone, ...nameless] : [UNNAMED], saved, named };
+        // Somebody a file only lists, whom its story never names, is not missed.
+        const gone = saved.filter(person => person.away !== 'left' && (named.has(person.id) || person.key !== noFile(person.id)))
+            .map(person => ({ ...person, key: person.key ?? traces.get(person.id)?.key }));
+        return { people: [], absent: gone.length || nameless.length || !id ? [...gone, ...nameless] : [UNNAMED], saved, named };
     }
     const live = new Set(people.map(person => person.id));
     const missing = saved.filter(person => person.away === 'gone' && named.has(person.id) && !live.has(person.id))
@@ -429,6 +506,25 @@ async function whichCards(absent, live, directories) {
         if (person.reason || !person.name || !person.key || !person.cardHash || !live.some(other => sameName(other, person))) return person;
         return (await cardOf(directories, person.key)).cardHash === person.cardHash ? { ...person, which: person.key } : person;
     });
+}
+
+/**
+ * The people a kamige's file names: everybody invited, and everybody the story still needs or its own file came with.
+ * Each has the id the story knows them by, because a name alone cannot tell two people apart.
+ */
+export async function castForFile(root, build, directories) {
+    const { people } = await verifyInvitedCast(root, build, directories);
+    const saved = remembered(build);
+    const named = storyPeople(build, saved);
+    const here = new Set(people.map(person => person.id));
+    const all = [...people, ...saved.filter(person => !here.has(person.id) && (named.has(person.id) || person.key === noFile(person.id)))];
+    return {
+        people: all.map(({ id, key, name, role, cardHash }) => ({
+            id, key, name, role: role === 'starter' ? 'main' : 'guest', fingerprint: cardHash ?? null,
+            ...(all.some(other => other.id !== id && sameName(other, { name })) ? { owner: noFile(id) } : {}),
+        })),
+        waiting: peopleInFile(build, savedPeople(build)).waiting,
+    };
 }
 
 /** The people Play hands to Begin, and whether the story cannot do without them. */
@@ -651,8 +747,11 @@ function troubles(problems, sealed, texts) {
 /** What the writer is told when an invited person can no longer be found, or their card is somebody else's. */
 export function castMissingMessage(problems, { sealed = false } = {}) {
     // Older builds never wrote down who was a main character.
-    const unsaid = !sealed && problems.some(person => person.id && !person.role);
+    const unsaid = !sealed && problems.some(person => person.id && !person.role && person.reason !== 'unsaid');
     return [
+        ...(problems.some(person => person.reason === 'unsaid')
+            ? [uiText('The file this kamige came from does not say which of its invited characters is which, so this kamige cannot be written or played. Export it again where it was made, then import the new file.')]
+            : []),
         ...troubles(problems, sealed, CAST_WRITE),
         ...(unsaid ? [uiText('This build does not say who was a main character and who a guest, so choose that again too.')] : []),
         UNCHANGED,

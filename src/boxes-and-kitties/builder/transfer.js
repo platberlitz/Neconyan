@@ -3,7 +3,8 @@
 // reads. A file holds the current build only: no versions, no play history,
 // no model names and no connection details. Invited characters travel as a
 // name, a role and a card fingerprint, never the card's text, portrait or
-// private notes; lorebooks travel as names. A Chatroom style of the player's
+// private notes, and in a kamige with the id its parts name them by;
+// lorebooks travel as names. A Chatroom style of the player's
 // own, and a platform prompt they changed, stay in the account: the file only
 // says that one was left out. Reading a file runs every text through the same
 // cleaning as a scenario import, drops and reports what the game does not
@@ -94,13 +95,14 @@ function chatroomFromFile(raw, advisories) {
 /**
  * The file for one build.
  * @param {object} build a bk.build/2 record
- * @param {{cards?: {name: string, role: 'main'|'guest'|'chatroom', fingerprint: string|null, fit?: string}[]}} [options]
+ * @param {{cards?: {id?: string, name: string, role: 'main'|'guest'|'chatroom', fingerprint: string|null, fit?: string}[]}} [options]
  *   the build's invited characters, already reduced to names, roles and fingerprints by the caller
  * @param {Map<string, string>} [options.names] each invited card's key and name: a keepsake an invited character
  *   carries names them by card name, never by the file name in this account
+ * @param {Map<string, string>} [options.owners] the same for people of one name, whose keepsakes name them by id
  * @param {boolean} [options.promptChanged] the player changed the prompt of the build's Chatroom platform
  */
-export function exportBuildFile(build, { cards = [], names = new Map(), promptChanged = false } = {}) {
+export function exportBuildFile(build, { cards = [], names = new Map(), owners = new Map(), promptChanged = false } = {}) {
     const setup = clone(build.setup);
     for (const key of LOCAL_SETUP_KEYS) delete setup[key];
     for (const key of ['powers', 'prose', 'story', 'sheet']) {
@@ -131,11 +133,12 @@ export function exportBuildFile(build, { cards = [], names = new Map(), promptCh
         // Who wrote each part (a model's name) stays out; the words, status and lock travel.
         parts: Object.fromEntries(partIdsOf(build.kind).map(part => {
             const record = build.parts[part];
-            const value = part === 'keepsakes' ? record.value.map(item => ({ ...item, owner: ownerByName(item.owner, names) })) : clone(record.value);
+            const value = part === 'keepsakes' ? record.value.map(item => ({ ...item, owner: owners.get(item.owner) ?? ownerByName(item.owner, names) })) : clone(record.value);
             return [part, { value, status: record.status, locked: record.locked, at: record.at, basis: record.basis }];
         })),
         setup,
         cards: cards.map(card => ({
+            ...(card.id ? { id: card.id } : {}),
             name: card.name,
             role: card.role,
             fingerprint: card.fingerprint ?? null,

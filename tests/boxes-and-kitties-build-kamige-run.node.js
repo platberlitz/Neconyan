@@ -4193,7 +4193,7 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
     const MIRA = { name: 'Mira', description: 'Mira keeps the harbour Lantern lit. She is married to Rowan.', personality: 'Steady and watchful.' };
     const JADE = { name: 'Jade', description: 'Jade maps the sea caves with a silver Compass. She is single.', personality: 'Restless.' };
     const EVE = { name: 'Eve', description: 'Eve is a stranger who owns a Lantern. She is married to Hart.', personality: 'Sly.' };
-    const KEEPSAKES = { 'mira.png': 'Lantern', 'jade.png': 'Compass' };
+    const KEEPSAKES = { 'mira.png': 'Lantern', 'jade.png': 'Compass', 'Mira.png': 'Lantern', 'Jade.png': 'Compass' };
     const miraId = castGuestIdForAvatar('mira.png');
     const jadeId = castGuestIdForAvatar('jade.png');
     const fileOf = (server, key) => path.join(server.directories.characters, key);
@@ -5381,6 +5381,225 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
             assert.deepEqual(failed, []);
         });
     }
+
+    describe('in an exported and imported kamige', () => {
+        const AN_ID = /c-[0-9a-f]{20}/;
+        const EDITED = { ...MIRA, personality: 'Steady, and fond of tea.' };
+        const OTHER = { name: 'Mira', description: 'A different Mira who sells kites.', personality: 'Loud.' };
+        const exported = async (server, id) => ok(await call(server, 'GET', `/builds/${id}/export`));
+        const imported = async (server, file) => ok(await call(server, 'POST', '/builds/import', file), 201).build.id;
+        /** Sends the build through a file, as another library would get it. */
+        const carry = async (server, id, change = file => file) => imported(server, change(await exported(server, id)));
+        /** Invites a card as somebody does who knows nothing of the build: as a guest. */
+        const add = async (server, id, ...keys) => {
+            const { setup } = await readBuild(server, id);
+            const list = setup.castSelection?.id ?? ok(await call(server, 'POST', '/cast-selections', {}), 201).id;
+            return invite(server, id, await pick(server, list, 'add', keys));
+        };
+        const takeOut = async (server, id, ...keys) => invite(server, id, await pick(server, (await readBuild(server, id)).setup.castSelection.id, 'remove', keys));
+        const refused = async (server, id, words) => {
+            const message = refusal(await play(server, id), words);
+            assert.doesNotMatch(message, AN_ID);
+            const { castMissingNote } = await open(server, id);
+            assert.match(castMissingNote, words);
+            assert.doesNotMatch(castMissingNote, AN_ID);
+            return message;
+        };
+        const missesMira = /^Mira can no longer be found in your library.*invite Mira again on the Brief tab, under Bring along\./;
+        const asMira = (key, role = 'starter') => ({ people: [[miraId, key, 'Mira', role]], carried: [['Mira', 'Lantern']] });
+        const noPermission = async (server, id) => assert.equal(checksOf(await readBuild(server, id)).some(([, decision]) => decision === 'allow'), false);
+
+        for (const [what, key, card] of [
+            ['the same file name', 'mira.png', MIRA],
+            ['another file name', 'mira2.png', MIRA],
+            ['another file name after an edit', 'mira2.png', EDITED],
+            ['the same file name after an edit', 'mira.png', EDITED],
+        ]) {
+            it(`asks for Mira by name and knows her under ${what}`, async (t) => {
+                const { server, id } = await written(t);
+                await allow(server, id);
+                const file = await exported(server, id);
+                assert.deepEqual(file.cards.map(entry => [entry.id, entry.name, entry.role]), [[miraId, 'Mira', 'main']]);
+                assert.deepEqual(Object.keys(file.cards[0]).filter(entry => !['id', 'name', 'role', 'fingerprint', 'fit'].includes(entry)), []);
+                assert.doesNotMatch(JSON.stringify(file), /mira\.png|watchful/);
+                fs.unlinkSync(fileOf(server, 'mira.png'));
+                const next = await imported(server, file);
+                await refused(server, next, missesMira);
+                put(server, key, card);
+                await add(server, next, key);
+                assert.deepEqual((await open(server, next)).castMissing, []);
+                await noPermission(server, next);
+                assert.deepEqual(await game(server, next), asMira(key));
+            });
+        }
+
+        it('keeps two people apart, a main character and a guest, each under a new file name', async (t) => {
+            const { server, id } = await written(t, { 'mira.png': MIRA, 'jade.png': JADE });
+            const next = await carry(server, id, file => ({ ...file, cards: file.cards.map(card => (card.name === 'Jade' ? { ...card, role: 'guest' } : card)) }));
+            fs.renameSync(fileOf(server, 'mira.png'), fileOf(server, 'one.png'));
+            fs.renameSync(fileOf(server, 'jade.png'), fileOf(server, 'two.png'));
+            await refused(server, next, /Mira, Jade|Jade, Mira/);
+            await add(server, next, 'two.png');
+            await refused(server, next, missesMira);
+            await add(server, next, 'one.png');
+            assert.deepEqual(await game(server, next), {
+                people: [[miraId, 'one.png', 'Mira', 'starter'], [jadeId, 'two.png', 'Jade', 'guest']].sort(),
+                carried: [['Jade', 'Compass'], ['Mira', 'Lantern']],
+            });
+        });
+
+        it('keeps two people of one name apart by their very cards', async (t) => {
+            const { server, id } = await written(t, { 'mira.png': MIRA, 'jade.png': { ...JADE, name: 'Mira' } });
+            const next = await carry(server, id);
+            fs.renameSync(fileOf(server, 'mira.png'), fileOf(server, 'one.png'));
+            fs.renameSync(fileOf(server, 'jade.png'), fileOf(server, 'two.png'));
+            await refused(server, next, /Mira/);
+            await add(server, next, 'one.png', 'two.png');
+            assert.deepEqual((await readBuild(server, next)).parts.keepsakes.value.map(item => [item.owner, item.name]).sort(), [['one.png', 'Lantern'], ['two.png', 'Compass']]);
+            assert.deepEqual(await game(server, next), {
+                people: [[miraId, 'one.png', 'Mira', 'starter'], [jadeId, 'two.png', 'Mira', 'starter']].sort(),
+                carried: [['Mira', 'Compass'], ['Mira', 'Lantern']],
+            });
+        });
+
+        it('knows her very card beside another Mira, and never chooses between two others', async (t) => {
+            const { server, id } = await written(t);
+            const file = await exported(server, id);
+            fs.renameSync(fileOf(server, 'mira.png'), fileOf(server, 'mira2.png'));
+            put(server, 'mira.png', OTHER);
+            const exact = await imported(server, file);
+            await add(server, exact, 'mira.png', 'mira2.png');
+            assert.equal((await readBuild(server, exact)).setup.castSelection.people.find(person => person.key === 'mira2.png').id, miraId);
+            await takeOut(server, exact, 'mira.png');
+            assert.deepEqual(await game(server, exact), asMira('mira2.png'));
+
+            put(server, 'mira2.png', EDITED);
+            const unsure = await imported(server, file);
+            await add(server, unsure, 'mira.png', 'mira2.png');
+            await refused(server, unsure, /More than one invited card could be Mira/);
+            await takeOut(server, unsure, 'mira.png');
+            assert.deepEqual(await game(server, unsure), asMira('mira2.png'));
+        });
+
+        it('never takes somebody else for her, whatever their file is called', async (t) => {
+            const { server, id } = await written(t);
+            const next = await carry(server, id);
+            fs.renameSync(fileOf(server, 'mira.png'), fileOf(server, 'mira2.png'));
+            put(server, 'mira.png', EVE);
+            await add(server, next, 'mira.png');
+            await refused(server, next, missesMira);
+            assert.equal((await readBuild(server, next)).setup.castSelection.people.find(person => person.key === 'mira.png').id === miraId, false);
+            await add(server, next, 'mira2.png');
+            await takeOut(server, next, 'mira.png');
+            assert.deepEqual(await game(server, next), asMira('mira2.png'));
+        });
+
+        it('can be exported again before and after she is invited, copied, and brought back to a saved version', async (t) => {
+            const { server, id } = await written(t);
+            const first = await carry(server, id);
+            fs.renameSync(fileOf(server, 'mira.png'), fileOf(server, 'mira2.png'));
+            const second = await carry(server, first);
+            await refused(server, second, missesMira);
+            const { version } = ok(await call(server, 'POST', `/builds/${second}/versions`, { name: 'As it came' }), 201);
+            const copy = ok(await call(server, 'POST', `/builds/${second}/copy`, {}), 201).build.id;
+            await add(server, second, 'mira2.png');
+            const file = await exported(server, second);
+            assert.deepEqual(file.cards.map(card => [card.id, card.name, card.role]), [[miraId, 'Mira', 'main']], 'nobody stands in the file twice');
+            assert.deepEqual(await game(server, second), asMira('mira2.png'));
+            const { revision } = await readBuild(server, second);
+            ok(await call(server, 'POST', `/builds/${second}/versions/${version.n}/restore`, { revision }));
+            const third = await imported(server, file);
+            for (const later of [second, copy, third]) {
+                await refused(server, later, missesMira);
+                await add(server, later, 'mira2.png');
+                assert.deepEqual(await game(server, later), asMira('mira2.png'));
+            }
+        });
+
+        it('misses somebody only a keepsake names, and gives it back to them', async (t) => {
+            const { server, id } = await begun(t, { focus: 'romance', script: 'live' });
+            assert.equal((await write(server, id)).status, 'completed');
+            put(server, 'mira.png', MIRA);
+            await add(server, id, 'mira.png');
+            await save(server, id, { parts: { keepsakes: { value: [{ owner: 'mira.png', name: 'Lantern', about: 'As always.' }] } } });
+            const next = await carry(server, id);
+            fs.renameSync(fileOf(server, 'mira.png'), fileOf(server, 'mira2.png'));
+            await refused(server, next, missesMira);
+            await add(server, next, 'mira2.png');
+            assert.deepEqual((await readBuild(server, next)).parts.keepsakes.value.map(item => item.owner), ['mira2.png']);
+            ok(await play(server, next), 201);
+        });
+
+        it('misses somebody only a scene names', async (t) => {
+            const { server, id } = await begun(t, { focus: 'mystery', script: 'live' });
+            assert.equal((await write(server, id)).status, 'completed');
+            put(server, 'mira.png', MIRA);
+            await add(server, id, 'mira.png');
+            const { parts } = await readBuild(server, id);
+            const scenes = structuredClone(parts.scenes.value);
+            scenes.scenes.find(scene => scene.present.length < 8).present.push(miraId);
+            await save(server, id, { parts: { scenes: { value: scenes } } });
+            assert.ok(JSON.stringify((await readBuild(server, id)).parts.scenes.value).includes(miraId), 'the scene names her');
+            const next = await carry(server, id);
+            fs.renameSync(fileOf(server, 'mira.png'), fileOf(server, 'mira2.png'));
+            await refused(server, next, missesMira);
+            await add(server, next, 'mira2.png');
+            const { draft } = ok(await play(server, next), 201);
+            assert.ok(ok(await begin(server, draft), 201).campaignId);
+        });
+
+        it('reads a file made before it carried ids where only one answer is possible, and says so where it is not', async (t) => {
+            const old = file => ({ ...file, cards: file.cards.map(({ id: _id, ...card }) => card) });
+            const unsaid = /^The file this kamige came from does not say which of its invited characters is which/;
+            const one = await written(t);
+            const single = await carry(one.server, one.id, old);
+            fs.renameSync(fileOf(one.server, 'mira.png'), fileOf(one.server, 'mira2.png'));
+            await refused(one.server, single, missesMira);
+            await add(one.server, single, 'mira2.png');
+            assert.deepEqual(await game(one.server, single), asMira('mira2.png'));
+            const nobody = await carry(one.server, one.id, file => ({ ...file, cards: [] }));
+            await refused(one.server, nobody, unsaid);
+
+            const two = await written(t, { 'Mira.png': MIRA, 'Jade.png': JADE });
+            const named = await carry(two.server, two.id, old);
+            fs.renameSync(fileOf(two.server, 'Mira.png'), fileOf(two.server, 'one.png'));
+            fs.renameSync(fileOf(two.server, 'Jade.png'), fileOf(two.server, 'two.png'));
+            await add(two.server, named, 'one.png', 'two.png');
+            assert.deepEqual((await game(two.server, named)).people, [
+                [castGuestIdForAvatar('Mira.png'), 'one.png', 'Mira', 'starter'], [castGuestIdForAvatar('Jade.png'), 'two.png', 'Jade', 'starter'],
+            ].sort());
+
+            const lost = await written(t, { 'mira.png': { ...MIRA, name: 'Ada' }, 'jade.png': { ...JADE, name: 'Una' } });
+            const unknown = await carry(lost.server, lost.id, old);
+            await refused(lost.server, unknown, unsaid);
+            const mira = fs.readFileSync(fileOf(lost.server, 'mira.png'));
+            put(lost.server, 'mira.png', EVE);
+            await add(lost.server, unknown, 'mira.png');
+            await refused(lost.server, unknown, unsaid);
+            await takeOut(lost.server, unknown, 'mira.png');
+            await add(lost.server, unknown, 'mira.png');
+            await refused(lost.server, unknown, unsaid);
+            await takeOut(lost.server, unknown, 'mira.png');
+            fs.writeFileSync(fileOf(lost.server, 'mira.png'), mira);
+            await settledDisk();
+            await add(lost.server, unknown, 'mira.png', 'jade.png');
+            assert.deepEqual((await game(lost.server, unknown)).people.map(([, key]) => key).sort(), ['jade.png', 'mira.png'], 'the same files are still known');
+        });
+
+        it('cleans what a file says about its people', async (t) => {
+            const { server, id } = await written(t);
+            const next = await carry(server, id, file => ({
+                ...file,
+                cards: [...file.cards, { ...file.cards[0], name: 'Twice' }, { id: '../mira.png', name: 'Bad id', role: 'king', fingerprint: 'x', key: 'mira.png', was: [{}] }, 'nobody'],
+            }));
+            const { invited } = (await readBuild(server, next)).setup;
+            assert.deepEqual(invited.map(card => [card.id, card.name, card.role]), [[miraId, 'Mira', 'main'], [undefined, 'Bad id', 'guest']]);
+            assert.deepEqual(Object.keys(invited[1]).sort(), ['fingerprint', 'fit', 'name', 'role']);
+            await refused(server, next, missesMira);
+            await add(server, next, 'mira.png');
+            assert.deepEqual(await game(server, next), asMira('mira.png'));
+        });
+    });
 
     it('drops words an edited card no longer holds, and leaves what the player was never shown on disk', () => {
         const before = { literals: ['the drowned bell'] };

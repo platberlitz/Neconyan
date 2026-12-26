@@ -111,6 +111,13 @@ describe('What is said about an invited character who is missing', () => {
         });
     }
 
+    it('has one for a file that does not say who is who, and never shows an id', () => {
+        const message = castMissingMessage([{ id: 'c-0123456789abcdef0123', name: null, role: null, reason: 'unsaid' }]);
+        assert.match(message, /^The file this kamige came from does not say which/);
+        assert.doesNotMatch(message, /c-0123|invite them again/);
+        translated(message, []);
+    });
+
     it('has them for a story that cannot begin', () => {
         translated(lostCastError().message, []);
         const selection = { id: 's', items: people };

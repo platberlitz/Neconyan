@@ -21,7 +21,7 @@ import { readUserScenario } from '../store/user-scenarios.js';
 import { worldgenInput } from '../worldgen/run.js';
 import { buildSkeleton, compileBuild } from './compile.js';
 import { buildFromKamige } from './kamige-compile.js';
-import { castMissingError, castMissingMessage, kamigeCast, publicMissing, verifyInvitedCast, withCardsMovedSince, withInvitedCast } from './kamige-cast.js';
+import { castForFile, castMissingError, castMissingMessage, kamigeCast, publicMissing, verifyInvitedCast, withCardsMovedSince, withInvitedCast } from './kamige-cast.js';
 import { conditionsOf } from './kamige-conditions.js';
 import { framedBrief, kamigeFrame } from './kamige-frame.js';
 import { withMeters, withPrices } from './kamige-meters.js';
@@ -827,7 +827,18 @@ async function fingerprintOf(directories, key) {
 async function fileCards(root, build, directories) {
     const cards = [];
     const names = new Map();
-    if (build.setup.castSelection) {
+    const owners = new Map();
+    let waiting = build.setup.invited;
+    if (build.kind === 'kamige') {
+        const cast = await castForFile(root, build, directories);
+        for (const { id, key, name, role, fingerprint, owner } of cast.people) {
+            names.set(key, name);
+            if (owner) owners.set(key, owner);
+            const listed = build.setup.invited.find(card => (card.id ? card.id === id : card.name === name));
+            cards.push({ id, name, role, fingerprint, fit: build.setup.castFit[key] ?? listed?.fit ?? '' });
+        }
+        waiting = [...cast.waiting, ...waiting.filter(card => card.role === 'chatroom')];
+    } else if (build.setup.castSelection) {
         let selection = null;
         try {
             selection = getCastSelection(root, build.setup.castSelection.id);
@@ -846,8 +857,8 @@ async function fileCards(root, build, directories) {
     }
     for (const card of build.setup.chatroom.extraCards) cards.push({ name: card.name || card.key.replace(/\.png$/i, ''), role: 'chatroom', fingerprint: await fingerprintOf(directories, card.key) ?? card.cardHash });
     // Names an earlier import brought in that are still waiting for a card.
-    cards.push(...build.setup.invited);
-    return { cards, names };
+    cards.push(...waiting);
+    return { cards, names, owners };
 }
 
 /** The export file. A sealed build's file can be read in a text editor; the export dialog says so. */
