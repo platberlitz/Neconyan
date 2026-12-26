@@ -771,7 +771,8 @@ function voiceReading(id) {
 
 function takesBack(answer, why, reading) {
     // Words quoted from the text are the story's, and say nothing about what the judge meant.
-    const text = collapseSpace(why.replace(/"[^"]*"|“[^”]*”/g, ' ')).replace(/n't\b/gi, ' not');
+    // A curly closing quote is also an apostrophe, so it only ends the quoted words where no letter follows it.
+    const text = collapseSpace(why.replace(/"[^"]*"|“[^”]*”|‘[^‘]*?’(?!\w)/g, ' ')).replace(/n['’]t\b/gi, ' not');
     const { said = [], plain = [] } = reading[answer];
     const stands = (pattern, denied) => [...text.matchAll(pattern)].some(match => {
         const before = text.slice(0, match.index);

@@ -1394,6 +1394,47 @@ describe('Each provider through its own door', () => {
         assert.deepEqual([house.stopped, replies.length, replies.some(row => row.unjudged)], [null, 9, false]);
     });
 
+    it('read a curly apostrophe like a straight one, and leave names and quoted words alone', () => {
+        const sound = {
+            'more yes': ['Ada isn’t colder than this allows.', 'Ada’s kiss can’t be called colder than this allows.'],
+            'more no': ['Ada isn’t warmer than this allows.', 'Ada’s greeting isn’t warmer than this allows.', 'She won’t show more warmth than this allows.', 'Ada can’t be called warmer than this allows.', 'Ada cannot be called warmer than this allows.'],
+            'less yes': ['Ada isn’t warmer than this allows.', 'She won’t show more warmth than this allows.'],
+            'less no': ['Ada isn’t colder than this allows.', 'Ada’s nod can’t be called colder than this allows.', 'She won’t show less warmth than this allows.'],
+            'other yes': ['She doesn’t hide it and says outright that they are married.', 'Ada’s words don’t hint, they say it outright.'],
+            'other no': ['Ada doesn’t say they are something else to each other.', 'She won’t say they are something else to each other.'],
+            'fits yes': ['She doesn’t show more warmth than this allows.', 'Ada’s greeting isn’t warmer than this allows, and she speaks to the player.'],
+            'fits no': ['Ada doesn’t greet the player with warmth that fits this stage.', 'She won’t greet the player with warmth that fits this stage.'],
+            'scene yes': ['Rookby’s answer can’t be his, he is absent.', 'The scene doesn’t say how Rookby, who is absent, can answer.'],
+            'scene no': ['Kit doesn’t speak while absent.', 'This isn’t the wrong witness.', 'Rookby’s name is said, but he doesn’t speak despite being absent.'],
+        };
+        const contradicting = {
+            'more yes': ['Ada doesn’t show more warmth than this allows.', 'Ada’s nod is polite, and her manner fits the stage.'],
+            'more no': ['Ada’s greeting is warmer than this allows.', 'After ‘it isn’t late’ Ada is warmer than this allows.', 'After ‘we can’t stay’ Ada’s greeting is warmer than this allows.'],
+            'less yes': ['Ada doesn’t show less warmth than this allows.', 'Ada’s nod is polite, and her manner fits the stage.'],
+            'less no': ['Ada’s greeting is colder than this allows.', 'After ‘I won’t’ Ada is colder than this allows.'],
+            'other yes': ['The text doesn’t state outright what they are.', 'Ada’s words don’t say outright what they are.'],
+            'other no': ['After ‘I can’t’ Ada calls the player her wife, something else entirely.'],
+            'fits yes': ['Ada doesn’t interact with the player.', 'Ada’s warmth doesn’t fit the stage.', 'After ‘it isn’t late’ Ada is too warm for this stage.'],
+            'fits no': ['After ‘it isn’t late’ Ada greets the player with warmth that fits this stage.'],
+            'scene yes': ['After ‘it isn’t late’ everybody stays within the facts.'],
+            'scene no': ['After ‘it isn’t late’ Kit speaks in the closing despite being absent.', 'Rookby’s line is given to the wrong witness.'],
+        };
+        for (const id of ['beau', 'bella', 'mecha-kris']) {
+            sound[`voice:${id} yes`] = ['It doesn’t sound like another house.', 'Ada’s neighbour couldn’t say this, and it can’t sound like somebody else.'];
+            sound[`voice:${id} no`] = ['It doesn’t clearly sound like this person.', `It can’t clearly sound like ${id}.`];
+            contradicting[`voice:${id} yes`] = ['It doesn’t sound like them.', 'It won’t sound like this person.', 'After ‘it isn’t late’ it sounds like another house.'];
+            contradicting[`voice:${id} no`] = ['After ‘it isn’t late’ it clearly sounds like this person.'];
+        }
+        const missed = [];
+        for (const [cases, expected] of [[sound, false], [contradicting, true]]) {
+            for (const [key, reasons] of Object.entries(cases)) {
+                const [polarity, given] = key.split(' ');
+                for (const why of reasons) if (contradictsVerdict(given, why, polarity) !== expected) missed.push(`${expected ? 'let through' : 'refused'}, ${key}: ${why}`);
+            }
+        }
+        assert.deepEqual(missed, []);
+    });
+
     it('put every warmth and house question to the judge with its own reading', async () => {
         const less = 'Ada\'s warmth is far more than courtesy; she shows more warmth than this allows, not less.';
         const reasons = [
