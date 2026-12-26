@@ -3,11 +3,11 @@
 
 import { button, h, sectionTitle } from '../ui.js';
 import { buildPath } from './api-builder.js';
-import { checkField, linesField, textField } from './fields.js';
+import { checkField, linesField, note, textField } from './fields.js';
 import {
     SET, SKILLS, STAGES, choice, drawer, edit, effectRows, growing, known, nameOf, only, people, places, read, resultFields, scenesOf, settings, shutter, side,
 } from './kamige-form.js';
-import { field, bin, fresh, note, pairs, renderTab as renderCards, rows, wordy } from './parts.js';
+import { field, bin, fresh, pairs, renderTab as renderCards, rows, wordy } from './parts.js';
 
 const KINDS = { 'free-time': 'Free time', 'route-lock': 'The route choice', testimony: 'A hearing', finale: 'The finale' };
 const TAGS = pairs(...('honest teasing protective blunt playful gentle patient bold practical curious flattering generous humble loyal '
@@ -80,7 +80,7 @@ function ticks(name, label, options, chosen, max, onChange) {
     return box(label, boxes.map(field => field.element));
 }
 
-// ---------------------------------------------------------------- Scenes
+// ---- Scenes
 
 const isBlank = text => !String(text ?? '').trim();
 const unfinished = scene => isBlank(scene.title) || isBlank(scene.goal) || (scene.decisions ?? []).some(decision => isBlank(decision.prompt) || decision.options.some(option => isBlank(option.label)));
@@ -215,7 +215,7 @@ function sceneCards(ctx) {
     })];
 }
 
-// ---------------------------------------------------------------- Puzzles
+// ---- Puzzles
 
 const evidence = (state, withPeople = false) => [
     ...known(state, name => `Fact: ${name}`, name => `Item: ${name}`),
@@ -345,7 +345,7 @@ function puzzleCards(ctx) {
     };
     return [
         {
-            id: 'puzzle-list', label: 'Hearings and questions', parts: ['testimonies'], none: 'Nothing written yet.',
+            id: 'puzzle-list', label: 'Hearings and questions', parts: ['testimonies'],
             slice: values => [values.testimonies?.testimonies, values.testimonies?.deductions],
             sum: () => (testimonies.length + deductions.length ? [testimonies.length === 1 ? '1 testimony' : `${testimonies.length} testimonies`, deductions.length === 1 ? '1 question' : `${deductions.length} questions`].join(', ') : ''),
             body: () => [
@@ -362,7 +362,7 @@ function puzzleCards(ctx) {
     ];
 }
 
-// ---------------------------------------------------------------- Routes
+// ---- Routes
 
 function bondCard(ctx, npc) {
     const { state } = ctx;
@@ -377,7 +377,7 @@ function bondCard(ctx, npc) {
     const { meters } = settings(state);
     const worth = role => meters.filter(meter => meter.role === role).map(meter => ({ type: 'meter.add', meter: meter.id, npc, amount: role === 'closeness' ? 2 : 1 }));
     return {
-        id: `bond-${npc}`, label: nameOf(state, npc), parts: [], uses: ['bonds'], none: 'Nothing written yet.',
+        id: `bond-${npc}`, label: nameOf(state, npc), parts: [], uses: ['bonds'],
         chip: () => mark(state, 'bonds', Object.values(one.now()).every(value => !value || (typeof value === 'object' && !Object.keys(value).length))),
         sum: () => one.now().hook || (one.now().likes ?? []).join(', '),
         body: () => [
@@ -457,7 +457,7 @@ function routeCards(ctx) {
     ];
 }
 
-// ---------------------------------------------------------------- World and Story
+// ---- World and Story
 
 function actionFields(ctx, part, name, find) {
     const one = bind(ctx.state, part, name, find);
@@ -611,7 +611,7 @@ function changed(id, ctx, specs) {
     return [
         ...specs.filter(spec => !hidden[spec.id]).map(spec => ({ ...spec, ...swap[spec.id] })),
         ...(id === 'story' && script === 'ahead' ? [{
-            id: 'early', label: 'When the story stops early', parts: [], uses: ['script'], chip: () => state.chip('script'), none: 'Nothing written yet.',
+            id: 'early', label: 'When the story stops early', parts: [], uses: ['script'], chip: () => state.chip('script'),
             slice: values => values.script?.earlyEndings,
             sum: () => Object.values(read(state, 'script').earlyEndings).map(entry => entry.title).filter(Boolean).join(', '),
             body: () => scripted(m => m.earlyEndings(ctx)),
@@ -620,7 +620,7 @@ function changed(id, ctx, specs) {
 }
 
 /** A part whose words stand on other cards: here a model writes or changes it as a whole. */
-const whole = ({ state }, part, label, sum) => ({ id: part, label, parts: [part], none: 'Nothing written yet.', sum: () => (state.chip(part) === 'empty' ? '' : sum) });
+const whole = ({ state, translate = text => text }, part, label, sum) => ({ id: part, label, parts: [part], sum: () => (state.chip(part) === 'empty' ? '' : translate(sum)) });
 
 function sceneTab(ctx) {
     const [layout, ...scenes] = sceneCards(ctx);

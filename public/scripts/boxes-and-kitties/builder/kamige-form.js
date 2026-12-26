@@ -3,8 +3,8 @@
 
 import { h } from '../ui.js';
 import { skillLabel } from '../shared/labels.js';
-import { selectField, textField } from './fields.js';
-import { clone, note, pairs, rows } from './parts.js';
+import { note, selectField, textField } from './fields.js';
+import { clone, pairs, rows } from './parts.js';
 
 const BLANK = {
     scenes: { scenes: [], flags: [] },

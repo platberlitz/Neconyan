@@ -2,6 +2,7 @@
 // in what order, who is there, what an answer is worth and where each route ends. The game
 // fixes all of that; every title, goal, question and answer is left blank for the person.
 
+import { uiText } from '../../../public/scripts/ui-text.js';
 import { ROUTE_WARNING } from '../rules/routes.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { housePackFor } from '../content/gm-packs.js';
@@ -94,7 +95,7 @@ export function kamigeFrame(build, { gm = null, invited = [] } = {}) {
         throw new StoreError(409, 'frame_needs_parts', 'Choose a length, name the places and name the cast first. The chapters are laid out from those.');
     }
     if (FRAMED.some(part => !isEmptyPartValue(part, build.parts[part].value) || build.parts[part].locked)) {
-        throw new StoreError(409, 'frame_not_empty', 'The scenes, routes or endings already hold something. Empty them first, then lay out the chapters again.');
+        throw new StoreError(409, 'frame_not_empty', uiText('The scenes, routes or endings already hold something. Empty them first, then lay out the chapters again.'));
     }
     if (settings.bonds && wanted.length > KAMIGE_TABLES.routesWithPerson[lengthId]) {
         throw new StoreError(409, 'frame_too_many', kamigeReasons(['routes:too-many']));

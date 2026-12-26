@@ -5,11 +5,11 @@
 import { button, h, sectionTitle } from '../ui.js';
 import { reasonClause } from '../components/storyteller.js';
 import { spriteUrl } from '../shared/gm-face.js';
+import { note } from './fields.js';
 
 export const NO_GM = 'Pick a Game Master and they will ask the questions.';
 export const TRAITS = Object.freeze({ name: 'Name', looks: 'Looks', personality: 'Personality', history: 'History', relationships: 'Relationships', speech: 'How they talk', abilities: 'Abilities' });
 const byId = (list, id) => list?.find(item => item.id === id);
-const note = text => h('p', { class: 'bk-quiet bk-bld-note', text });
 const ignored = (tag, text, extra = {}) => h(tag, { ...extra, 'data-i18n-ignore': 'true', text });
 
 const checkKey = c => c && JSON.stringify([c.id, c.subject?.kind, c.subject?.key, c.subject?.cardHash ?? null, c.trait, c.asWritten, c.proposed]);
@@ -127,7 +127,7 @@ export function renderTab(_id, ctx) {
             ...open,
             done.length ? h('details', { class: 'bk-setup-extra bk-bld-answered' }, [h('summary', { class: 'bk-setup-extra-summary' }, [h('span', { text: 'Answered' }), h('span', { class: 'bk-setup-cast-badge', text: String(done.length) })]), h('div', { class: 'bk-setup-extra-body' }, done)]) : null,
             rounds.length || characterChecks.length ? null : note(ctx.shell?.SAY.noQuestions || 'No questions yet. Answers are optional: you can write the campaign at any time.'),
-            failure ? h('p', { class: 'bk-error', text: ctx.jobs.failText(failure) }) : null,
+            failure ? h('p', { class: 'bk-error' }, ctx.jobs.failText(failure)) : null,
             h('div', { class: 'bk-bld-list-foot' }, [button(rounds.length ? 'Ask more questions' : 'Ask me questions', { iconName: 'fa-comments', className: 'bk-bld-ask', disabled: busy, onclick: () => void ctx.jobs?.run('questions') })]),
         ].filter(Boolean));
         if (focused) element.querySelector(`[data-bk-question='${focused}'] textarea`)?.focus({ preventScroll: true });

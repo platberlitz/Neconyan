@@ -11,6 +11,8 @@
 // preview would pay for words that are then thrown away, and the real Play
 // would write them again differently, so the sample would not be honest.
 
+import { formatLocaleSlots } from '../../../public/scripts/localization-format.js';
+import { uiText } from '../../../public/scripts/ui-text.js';
 import { runParallelSteps } from '../concurrency.js';
 import { openingContext } from '../prompts/context.js';
 import { StoreError } from '../store/paths.js';
@@ -38,13 +40,15 @@ export function sampleSource(build) {
 /** What the suggestion says about itself. Pure. */
 export function sampleCoverage(build, standIn) {
     if (build.kind !== 'kamige') return standIn ? SAMPLE_STAND_IN_COVERAGE : SAMPLE_COVERAGE;
-    return [
-        'A sample of how the first scene reads.',
-        kamigeSettings(build).script === 'ahead'
-            ? 'Use it as the style guide for the script. The game itself keeps to the script.'
-            : 'Use it to start every game from this build on this scene, and as the style guide for the script.',
-        standIn ? 'No persona is chosen, so your character is written as \'you\'.' : '',
-    ].filter(Boolean).join(' ');
+    // Each is one whole text, because the page translates it whole.
+    if (kamigeSettings(build).script === 'ahead') {
+        return standIn
+            ? uiText('A sample of how the first scene reads. Use it as the style guide for the script. The game itself keeps to the script. No persona is chosen, so your character is written as \'you\'.')
+            : uiText('A sample of how the first scene reads. Use it as the style guide for the script. The game itself keeps to the script.');
+    }
+    return standIn
+        ? uiText('A sample of how the first scene reads. Use it to start every game from this build on this scene, and as the style guide for the script. No persona is chosen, so your character is written as \'you\'.')
+        : uiText('A sample of how the first scene reads. Use it to start every game from this build on this scene, and as the style guide for the script.');
 }
 
 /**
@@ -55,7 +59,7 @@ export function sampleCoverage(build, standIn) {
 export function checkSampleOpening(given, { gm = null } = {}) {
     const build = sampleSource(given);
     const kamige = build.kind === 'kamige';
-    if (build.sealed) throw new StoreError(409, 'sealed_scenario', kamige ? 'This build keeps its secrets sealed, so it has no sample scene.' : SAMPLE_SEALED_MESSAGE);
+    if (build.sealed) throw new StoreError(409, 'sealed_scenario', kamige ? uiText('This build keeps its secrets sealed, so it has no sample scene.') : SAMPLE_SEALED_MESSAGE);
     if (build.parts.opening.locked) throw new StoreError(409, 'part_locked', LOCKED_PART_MESSAGE);
     const compiled = compileBuild(build, { gm });
     if (!kamige && compiled.missing.includes('premise')) throw new StoreError(409, 'needs_premise', PREMISE_FIRST_MESSAGE);
@@ -63,7 +67,9 @@ export function checkSampleOpening(given, { gm = null } = {}) {
     if (!(kamige && compiled.missing.length) && (!compiled.scenario || compiled.errors.length)) playPlan(build, { gm });
     if (!compiled.ok) {
         const names = [...new Set(compiled.missing.map(part => PART_LABELS[part] ?? part))];
-        throw new StoreError(409, 'build_incomplete', `Write the rest of the ${kamige ? 'kamige' : 'campaign'} first: ${namesList(names)} ${names.length === 1 ? 'is' : 'are'} still empty.`, { missing: compiled.missing });
+        throw new StoreError(409, 'build_incomplete', kamige
+            ? formatLocaleSlots(uiText('Write the rest of the kamige first, starting with ${0}.'), names[0])
+            : `Write the rest of the campaign first: ${namesList(names)} ${names.length === 1 ? 'is' : 'are'} still empty.`, { missing: compiled.missing });
     }
 }
 

@@ -2,6 +2,8 @@
 // frame the game decides which scenes hold a hearing or a question, which fact breaks which
 // statement and where that fact is learned first. A reply can only fill in words.
 
+import { formatLocaleSlots } from '../../../public/scripts/localization-format.js';
+import { uiText } from '../../../public/scripts/ui-text.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { StoreError } from '../store/paths.js';
 import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
@@ -74,7 +76,7 @@ export function draftFrame(build, { gm = null, invited = [] } = {}) {
     const known = facts.filter(fact => fact?.id && String(fact.text ?? '').trim()).map(fact => fact.id);
     const needed = counts.hearings + counts.questions;
     if (needed > 0 && known.length < needed) {
-        throw new StoreError(409, 'needs_facts', `A mystery needs at least ${needed} facts before the chapters can be laid out.`);
+        throw new StoreError(409, 'needs_facts', formatLocaleSlots(uiText('A mystery needs at least ${0} facts before the chapters can be laid out.'), needed));
     }
     const cast = build.parts.cast.value;
     const friendly = namesOf(build, { gm, invited }).people.map(person => person.id).filter((_, at) => at >= cast.length || cast[at]?.disposition !== 'hostile');

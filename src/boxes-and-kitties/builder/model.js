@@ -4,6 +4,7 @@
 // ids and times. Text is kept as typed (capped, control characters removed);
 // compiling and importing run the stricter cleaning.
 
+import { uiText } from '../../../public/scripts/ui-text.js';
 import { canonicalJson, clone, sha256Hex } from '../rules/canonical.js';
 import { DISPOSITIONS, LENGTHS, TIERS } from '../rules/tables/v1.js';
 import { ID_PATTERN, StoreError, isCustomStyleId } from '../store/paths.js';
@@ -27,6 +28,8 @@ export const BUILD_LIMITS = Object.freeze({
 
 export const NEWER_BUILD_NOTICE = 'Made by a newer version of Neconyan';
 export const BUILD_CHANGED_MESSAGE = 'This build changed on another screen. Reload it and try again.';
+/** A proposal 'before' hash that matches no value: something the suggestion was written from moved, not its part. */
+export const STALE_BEFORE = '0'.repeat(64);
 export const LOCKED_PART_MESSAGE = 'Unlock this part before accepting changes';
 
 export const PART_IDS = Object.freeze([
@@ -1059,6 +1062,9 @@ export function setLock(build, part, locked) {
     return next;
 }
 
+/** Whether the part itself changed since a suggestion was asked for. */
+export const partMoved = (build, { part, before }) => before !== null && before !== STALE_BEFORE && before !== valueHash(build.parts[part].value);
+
 /** Marks waiting suggestions whose part changed since they were asked for. */
 export function refreshProposals(build) {
     const next = clone(build);
@@ -1133,12 +1139,11 @@ export function acceptProposal(build, proposalId, { at = null, confirmStale = fa
     const proposal = build.proposals.find(item => item.id === proposalId);
     if (!proposal) throw new StoreError(404, 'unknown_proposal', 'That suggestion is no longer waiting.');
     if (build.parts[proposal.part].locked) throw lockedError();
-    const current = valueHash(build.parts[proposal.part].value);
-    const changed = proposal.before !== null && proposal.before !== current;
+    const changed = partMoved(build, proposal);
     if ((proposal.stale === true || changed) && !confirmStale) {
         const message = changed
-            ? 'You changed this part while it was being written. Check the suggestion, then use it again.'
-            : 'Something this suggestion was written from has changed. Check the suggestion, then use it again.';
+            ? uiText('You changed this part while it was being written. Check the suggestion, then use it again.')
+            : uiText('Something this suggestion was written from has changed. Check the suggestion, then use it again.');
         throw new StoreError(409, 'suggestion_stale', message);
     }
     const value = mergeProposalAfter(proposal.part, build.parts[proposal.part].value, proposal.after, proposal.only);

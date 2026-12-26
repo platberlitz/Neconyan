@@ -6,7 +6,7 @@
 import { BUILDER_JOB_IDS, normaliseBuilderSettings, withBuilderConnection } from '../model-routing.js';
 import { canonicalJson, sha256Hex } from '../rules/canonical.js';
 import { sceneKnowledge } from './kamige-facts.js';
-import { PART_IDS, isEmptyPartValue, partIdsOf } from './model.js';
+import { PART_IDS, STALE_BEFORE, isEmptyPartValue, partIdsOf } from './model.js';
 
 /** The parts each part is written against. A change upstream makes it 'Needs another look'. */
 export const PART_DEPENDENCIES = Object.freeze({
@@ -236,8 +236,15 @@ export function staleParts(build) {
     });
 }
 
-/** A proposal 'before' hash that matches no value, keeping late/upstream-stale suggestions stale. */
-export const STALE_BEFORE = '0'.repeat(64);
+export { STALE_BEFORE };
+/** Matches no value either, for a part the player locked or changed back meanwhile. */
+const TOUCHED_BEFORE = '1'.repeat(64);
+
+/** The 'before' of a late suggestion: the hash read, unless only that would leave an outdated suggestion looking fresh. */
+export function lateBefore(read, now, { moved = false, touched = false }) {
+    if (now !== read) return read;
+    return moved ? STALE_BEFORE : touched ? TOUCHED_BEFORE : read;
+}
 
 /** What the script of one scene is written against: the scene, its lines, its hearing or question, its route choice, relevant facts, earlier reveals and pinned sample. */
 export function sceneBasisFor(build, id) {

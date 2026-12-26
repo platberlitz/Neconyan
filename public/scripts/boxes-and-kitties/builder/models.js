@@ -90,11 +90,12 @@ export function modelChoice({ api, link, id = 'bk-bld-models', onFallbacks = nul
         const simple = isSimple();
         const several = builder.mode === 'several' && !simple;
         fillProfileSelect(primary.select, valueOf(builder.primary), settings.storyteller, { allowEmpty: true, emptyText: 'Same as scenario prep model' });
-        for (const job of jobs) fillProfileSelect(job.select, valueOf(builder.steps?.[job.key]), settings.storyteller, { allowEmpty: true, emptyText: 'Same as above' });
+        for (const job of jobs) {
+            fillProfileSelect(job.select, valueOf(builder.steps?.[job.key]), settings.storyteller, { allowEmpty: true, emptyText: 'Same as above' });
+            job.row.hidden = !several;
+        }
         for (const node of modes) node.setAttribute('aria-pressed', String(node.dataset.bkBuilderMode === (several ? 'several' : 'one')));
-        segments.hidden = simple;
-        thinkRow.hidden = simple;
-        for (const job of jobs) job.row.hidden = !several;
+        segments.hidden = thinkRow.hidden = simple;
         think.checked = builder.thinking === true;
         merge.hidden = ![builder.primary, ...(several ? jobs.map(job => builder.steps?.[job.key]) : [])].some(choice => usesSingleMessage(valueOf(choice), settings.storyteller));
         for (const control of [...modes, think, primary.select, ...jobs.map(job => job.select)]) control.disabled = busy;

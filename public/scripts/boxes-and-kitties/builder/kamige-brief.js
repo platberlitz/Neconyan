@@ -2,9 +2,9 @@
 // meters, who can be bonded with, and whether one telling remembers another.
 
 import { h, sectionTitle } from '../ui.js';
-import { checkField, textField } from './fields.js';
+import { checkField, note, textField } from './fields.js';
 import { SET, choice, drawer, people, read, setBrief, settings, side } from './kamige-form.js';
-import { fresh, note, pairs, rows } from './parts.js';
+import { fresh, pairs, rows } from './parts.js';
 
 const FOCUS = pairs(['mystery', 'Mystery'], ['romance', 'Romance'], ['both', 'Mystery and romance']);
 const SCRIPT = pairs(['live', 'Written as you play'], ['ahead', 'Written ahead']);

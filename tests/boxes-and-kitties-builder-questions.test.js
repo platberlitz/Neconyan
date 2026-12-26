@@ -106,7 +106,7 @@ function fakeServer(start, routes = {}) {
     return server;
 }
 
-async function open(server, { settings = null, gms = { house: [BEAU], custom: [] }, onPlay } = {}) {
+async function open(server, { settings = null, gms = { house: [BEAU], custom: [] }, onPlay, ...rest } = {}) {
     installPage();
     const view = await builder.openBuilder({
         api: server.api,
@@ -120,6 +120,7 @@ async function open(server, { settings = null, gms = { house: [BEAU], custom: []
         lorebooks: { books: [] },
         settings: () => settings,
         onPlay,
+        ...rest,
         onClose() {},
     });
     views.push(view);
@@ -399,7 +400,7 @@ describe('What the server changed by itself', () => {
         const save = server.builderApi.save;
         const notices = ['3 points were taken off.', 'Look at them on the Scenes tab.'];
         server.builderApi.save = async (id, body) => ({ ...await save(id, body), notices });
-        const view = await open(server);
+        const view = await open(server, { localizeMessage: text => `[${text}]` });
         const { state } = view.bkBuilder;
         const told = () => view.querySelectorAll('[data-bk-bld-told]');
         await waitFor(() => view.querySelector('.bk-bld-primary'));
@@ -409,7 +410,10 @@ describe('What the server changed by itself', () => {
         await state.flush();
         expect(told()).toHaveLength(1);
         expect(told()[0].getAttribute('role')).toBe('alert');
-        expect(told()[0].querySelector('p').textContent).toBe('3 points were taken off. Look at them on the Scenes tab.');
+        // Each is translated whole before it is shown; the names in it are not looked up again.
+        const lines = [...told()[0].querySelectorAll('p')];
+        expect(lines.map(line => line.textContent)).toEqual(notices.map(text => `[${text}]`));
+        expect(lines.every(line => line.hasAttribute('data-i18n-ignore'))).toBe(true);
 
         server.builderApi.save = save;
         state.editTitle('Two');

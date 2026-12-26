@@ -8,6 +8,8 @@
 // edited while the job ran gets the result as a suggestion marked 'You
 // changed this part while it was being written'; a locked part gets nothing.
 
+import { formatLocaleSlots } from '../../../public/scripts/localization-format.js';
+import { uiText } from '../../../public/scripts/ui-text.js';
 import { setGenerationOutcome } from '../generation-jobs.js';
 import { readGmSource } from '../gms.js';
 import { loadLorebookEntries } from '../lore.js';
@@ -51,7 +53,7 @@ import {
     PART_DEPENDENCIES,
     REASONING_ONLY_HINT,
     REASONING_ONLY_THINKING_HINT,
-    STALE_BEFORE,
+    lateBefore,
     basisFor,
     jobDeadlineMs,
     jobStallTimeoutMs,
@@ -121,7 +123,7 @@ export function planBuildRun(build, { action, parts = null, thinking = false, kn
     let writing = [];
     let revise = null;
     if (action === 'questions') {
-        if (build.interview.rounds.length >= BUILD_COUNTS.rounds) throw new StoreError(409, 'too_many_rounds', build.kind === 'kamige' ? TOO_MANY_ROUNDS_MESSAGE.replace('campaign', 'kamige') : TOO_MANY_ROUNDS_MESSAGE);
+        if (build.interview.rounds.length >= BUILD_COUNTS.rounds) throw new StoreError(409, 'too_many_rounds', build.kind === 'kamige' ? formatLocaleSlots(uiText('This build holds ${0} question rounds, the most it can keep. Write the kamige with the answers it has.'), BUILD_COUNTS.rounds) : TOO_MANY_ROUNDS_MESSAGE);
         groups = [['build-questions'], ...(voice ? [['build-ask']] : [])];
     } else if (action === 'revise') {
         revise = revisionTarget(build, parts, { instruction, chip });
@@ -1019,7 +1021,7 @@ export async function executeBuildJob(job, deps) {
                     by,
                     at: now(),
                     jobId: job.id,
-                    before: upstreamChanged ? STALE_BEFORE : before,
+                    before: lateBefore(before, valueHash(current.parts[part].value), { moved: upstreamChanged }),
                     basis: beforeBasis,
                 });
             }, now());
@@ -1089,7 +1091,6 @@ export async function executeBuildJob(job, deps) {
                     return null;
                 }
                 outcome = 'suggested';
-                const stale = current.parts[part].locked || basisFor(current, part) !== beforeBasis;
                 return makeProposal(current, {
                     id: proposalId,
                     part,
@@ -1100,7 +1101,7 @@ export async function executeBuildJob(job, deps) {
                     at: now(),
                     jobId: job.id,
                     late: true,
-                    before: stale ? STALE_BEFORE : before,
+                    before: lateBefore(before, valueHash(current.parts[part].value), { moved: basisFor(current, part) !== beforeBasis, touched: current.parts[part].locked }),
                     basis: beforeBasis,
                 });
             }, now());

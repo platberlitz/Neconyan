@@ -80,7 +80,7 @@ for (const device of ['phone', 'desktop']) {
         await expect(primary).not.toHaveText('Stop', { timeout: 120000 });
 
         // The facts step failed: the card says why and 'Try again' writes it.
-        await expect(page.locator(`${BUILDER} .bk-bld-job-alert`)).toHaveText(/ was not written: .+\.$|^\d+ parts were not written: .+\.$/);
+        await expect(page.locator(`${BUILDER} .bk-bld-job-alert`)).toHaveText(/^Writing .+ did not finish: .+\.$/);
         const after = await build(page, made.id);
         expect(after.parts.cast.status).toBe('drafted');
         expect(after.parts.facts.status).toBe('empty');
