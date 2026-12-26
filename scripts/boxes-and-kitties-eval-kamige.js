@@ -1032,6 +1032,66 @@ export const SAMPLE_SOURCE = Object.freeze({
     house: 'generated',
 });
 
+export const APPROVED_LIMITS = Object.freeze({
+    hearings: 5,
+    aheadScenes: 45,
+    scriptBatches: Math.ceil(45 / KAMIGE_TABLES.script.scenesAtOnce),
+    chartTimes: 10,
+    pressTimes: 3,
+    focuses: Object.freeze(['romance', 'both']),
+    perCaseMax: Object.freeze({
+        testimony: 56,
+        typed: 5,
+        charts: 10,
+        script: 20,
+        warmth: 104,
+        press: 42,
+        house: 36,
+    }),
+    totalMax: 283,
+});
+
+/**
+ * Enforces the frozen 283-call approved input limits BEFORE any network call or recorder setup.
+ * Generic offline size estimation remains available through `budgetPlan()`.
+ */
+export function enforceApprovedBudget(options, limits = APPROVED_LIMITS) {
+    const name = options?.case;
+    if (!name || !Object.hasOwn(limits.perCaseMax, name)) return 0;
+    if (name === 'typed') {
+        const { rows } = readRecord(options.from);
+        const totalRows = Array.isArray(rows) ? rows.length : 0;
+        const runnable = hearingsIn(options).filter(({ hearing }) => hearing.statements?.length).length;
+        if (totalRows > limits.hearings || runnable > limits.hearings) {
+            throw new Error(`The typed record holds ${Math.max(totalRows, runnable)} hearings, above the approved limit of ${limits.hearings} (max ${limits.perCaseMax.typed} calls).`);
+        }
+    }
+    if (name === 'script') {
+        const { build } = readRecord(options.from);
+        const { scenes } = chosenOf(build, options.scenes);
+        const scripted = scenes.filter(scene => linesOf(build.parts.script.value.scenes[scene.id]).length).length;
+        const batches = sceneBatches(build, options.scenes);
+        if (scripted > limits.aheadScenes || batches > limits.scriptBatches) {
+            throw new Error(`The script selection holds ${scripted} scenes (${batches} batches), above the approved limit of ${limits.aheadScenes} scenes / ${limits.scriptBatches} batches (max ${limits.perCaseMax.script} calls).`);
+        }
+    }
+    if (name === 'charts') {
+        const times = options.times ?? 10;
+        if (times > limits.chartTimes) {
+            throw new Error(`Charts asks for ${times} tries, above the approved limit of ${limits.chartTimes} (max ${limits.perCaseMax.charts} calls per focus).`);
+        }
+        if (options.provider === 'google' && options.focus === 'mystery') {
+            throw new Error('Historic mystery charts (10/10) stay separate from the approved Google live run; choose --focus romance or --focus both.');
+        }
+    }
+    const max = budgetOf(options);
+    const cap = limits.perCaseMax[name];
+    if (max > cap) {
+        throw new Error(`${name} needs up to ${max} requests, above the approved cap of ${cap} (total approved ceiling ${limits.totalMax}).`);
+    }
+    return max;
+}
+
 /** The most requests a case may send, controls included. A run stops there, so this is also the most a key can be asked for. */
 export function budgetOf(options) {
     const times = options.times ?? 10;
@@ -1124,6 +1184,15 @@ export function budgetPlan({
     const sum = (list, key) => list.reduce((total, row) => total + row[key], 0);
     const generatedCases = cases.filter(row => row.sampleSource !== 'external-build');
     const externalCases = cases.filter(row => row.sampleSource === 'external-build');
+    const exceeds = [];
+    if (typedCount > APPROVED_LIMITS.hearings) exceeds.push(`typed hearings ${typedCount} > ${APPROVED_LIMITS.hearings}`);
+    if (sceneCount > APPROVED_LIMITS.aheadScenes || batches > APPROVED_LIMITS.scriptBatches) {
+        exceeds.push(`script scenes ${sceneCount} (${batches} batches) > ${APPROVED_LIMITS.aheadScenes} (${APPROVED_LIMITS.scriptBatches} batches)`);
+    }
+    if (chartTimes > APPROVED_LIMITS.chartTimes) exceeds.push(`chartTimes ${chartTimes} > ${APPROVED_LIMITS.chartTimes}`);
+    if (focuses.includes('mystery')) exceeds.push('mystery focus is kept separate from the approved 283 live run');
+    const maxTotal = sum(cases, 'max');
+    if (maxTotal > APPROVED_LIMITS.totalMax) exceeds.push(`total max ${maxTotal} > ${APPROVED_LIMITS.totalMax}`);
     return {
         cases,
         totals: {
@@ -1132,12 +1201,17 @@ export function budgetPlan({
             typicalGeneration: sum(cases, 'typicalGeneration'),
             judging: sum(cases, 'judging'),
             typicalJudging: sum(cases, 'typicalJudging'),
-            max: sum(cases, 'max'),
+            max: maxTotal,
             typical: sum(cases, 'typical'),
             generatedCasesMax: sum(generatedCases, 'max'),
             generatedCasesTypical: sum(generatedCases, 'typical'),
             externalBuildMax: sum(externalCases, 'max'),
             externalBuildTypical: sum(externalCases, 'typical'),
+        },
+        approved: {
+            limits: APPROVED_LIMITS,
+            withinApproved: exceeds.length === 0,
+            exceeds,
         },
     };
 }
@@ -1309,6 +1383,7 @@ export const CASES = {
 
     /** Words typed in a hearing find the statement that was meant. The rules match them; the model only rewords. */
     async typed(live, { from }) {
+        enforceApprovedBudget({ case: 'typed', from });
         const rawRows = readRecord(from).rows;
         const list = Array.isArray(rawRows) ? rawRows : [];
         const seenHearings = new Set();
@@ -1390,6 +1465,7 @@ export const CASES = {
     /** A chart for one focus passes the game's checks on the first try, at least nine times in ten. */
     async charts(live, { times = 10, focus } = {}) {
         if (!FOCUSES.includes(focus)) throw new Error('The charts case needs one focus: mystery, romance or both.');
+        enforceApprovedBudget({ case: 'charts', times, focus });
         const rows = [];
         const fixture = { ...storyFixture(), focus, script: 'live', length: 'short', turn: 0 };
         live.about = { support: PLACEHOLDERS, fixture };
@@ -1425,6 +1501,7 @@ export const CASES = {
         const { only, scenes: chosen } = chosenOf(build, wanted);
         const withScript = chosen.filter(scene => linesOf(build.parts.script.value.scenes[scene.id]).length);
         if (!withScript.length) throw new Error(`No chosen scene has script, so there is nothing to check: ${only?.join(', ') ?? 'no scene of this build'}.`);
+        enforceApprovedBudget({ case: 'script', from, scenes: wanted });
         // A person is named by their real character name in every judge prompt, never overwritten by a colliding route title.
         const named = namesOf(build).people;
         const names = Object.fromEntries(named.filter(person => person.name).map(person => [person.id, person.name]));
@@ -1755,7 +1832,8 @@ async function main() {
     const options = parseArgs(process.argv.slice(2));
     // Earlier evidence stays as it is: a record is never written over.
     if (options.out && fs.existsSync(options.out)) throw new Error(`${options.out} already holds a record. Give a new file name, so that earlier evidence stays as it was.`);
-    const budget = budgetOf(options);
+    // Approved live input bounds are enforced before any card is read or any request can leave the machine.
+    const { budget } = enforceApprovedBudget(options);
     const live = recorderFor(options, { budget });
     const started = performance.now();
     let rows;

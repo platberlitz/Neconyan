@@ -5,8 +5,9 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-    CASES, DEFAULT_MODEL, GEMINI_ENDPOINT, GEMINI_MODEL, PROVIDERS, SAMPLE_SOURCE, budgetOf, budgetPlan,
-    carriedByAll, chartSummary, contradictsVerdict, createGeminiRecorder, createRecorder, evidenceOf,
+    APPROVED_LIMITS, CASES, DEFAULT_MODEL, GEMINI_ENDPOINT, GEMINI_MODEL, PROVIDERS, SAMPLE_SOURCE,
+    budgetOf, budgetPlan, carriedByAll, chartSummary, contradictsVerdict, createGeminiRecorder,
+    createRecorder, enforceApprovedBudget, evidenceOf,
     hasDuplicateJsonKeys, idleVerdict, judged, leakIn, nativeBody, parseArgs, quoteInShow, readJudgement, recorderFor,
     reportOf, reusedEvidence, scriptCheckBuild, scriptRules, scrub, secretsOf, shortfall, storyBuild, summaryLines,
     topLevelJsonKeys, validateCheckReply, writeExclusive,
@@ -1542,4 +1543,64 @@ describe('Each provider through its own door', () => {
         assert.equal(rep.controls.of, 7);
     });
 
+
+    it('enforce the frozen 283 approved bound before any network call while keeping offline budgetPlan generic', async () => {
+        // Approved constants sum to exactly 283 (historic Mystery kept separate).
+        assert.equal(APPROVED_LIMITS.totalMax, 283);
+        const approvedSum = APPROVED_LIMITS.perCaseMax.testimony
+            + APPROVED_LIMITS.perCaseMax.typed
+            + 2 * APPROVED_LIMITS.perCaseMax.charts
+            + APPROVED_LIMITS.perCaseMax.script
+            + APPROVED_LIMITS.perCaseMax.warmth
+            + APPROVED_LIMITS.perCaseMax.press
+            + APPROVED_LIMITS.perCaseMax.house;
+        assert.equal(approvedSum, 283);
+
+        // Oversize typed record (6 hearings) is refused before any network call.
+        const sixHearings = record('six-hearings.json', {
+            rows: Array.from({ length: 6 }, (_, i) => ({ name: `p${i}`, hearing: { ...lamp, id: `h${i}` } })),
+        });
+        assert.throws(() => enforceApprovedBudget({ case: 'typed', from: sixHearings }), /above the approved limit of 5/);
+        const typedLive = chatWith(async () => answer(GOOD_LINES), { budget: 10 });
+        await assert.rejects(() => CASES.typed(typedLive, { from: sixHearings }), /above the approved limit of 5/);
+        assert.equal(typedLive.sent, 0);
+
+        // Oversize ahead script (46 scripted scenes -> 16 batches) is refused before any network call.
+        const bigBuild = writtenAhead();
+        const templateScene = bigBuild.parts.scenes.value.scenes[0];
+        const templateLines = bigBuild.parts.script.value.scenes[templateScene.id];
+        bigBuild.parts.scenes.value.scenes = Array.from({ length: 46 }, (_, i) => ({
+            ...templateScene,
+            id: `c1s${i + 1}`,
+            title: `Scene ${i + 1}`,
+            testimony: null,
+        }));
+        bigBuild.parts.script.value.scenes = Object.fromEntries(
+            bigBuild.parts.scenes.value.scenes.map(scene => [scene.id, templateLines]),
+        );
+        const bigScript = record('ahead-46.json', { build: bigBuild, provenance: 'external-authored-build' });
+        assert.throws(() => enforceApprovedBudget({ case: 'script', from: bigScript }), /above the approved limit of 45/);
+        const scriptLive = chatWith(async text => answer(scriptJudge()(text)), { budget: 30 });
+        await assert.rejects(() => CASES.script(scriptLive, { from: bigScript }), /above the approved limit of 45/);
+        assert.equal(scriptLive.sent, 0);
+
+        // Oversize charts (--times 11) is refused before any network call.
+        assert.throws(() => enforceApprovedBudget({ case: 'charts', focus: 'romance', times: 11 }), /above the approved limit of 10/);
+        const chartLive = chatWith(async () => answer('{}'), { budget: 15 });
+        await assert.rejects(() => CASES.charts(chartLive, { focus: 'romance', times: 11 }), /above the approved limit of 10/);
+        assert.equal(chartLive.sent, 0);
+
+        // Offline budgetPlan stays generic for arbitrary sizes while flagging oversize inputs against 283.
+        const defaultPlan = budgetPlan();
+        assert.equal(defaultPlan.totals.max, 283);
+        assert.equal(defaultPlan.totals.typical, 249);
+        assert.equal(defaultPlan.approved.withinApproved, true);
+        assert.deepEqual(defaultPlan.approved.exceeds, []);
+
+        const bigPlan = budgetPlan({ hearings: 6, aheadScenes: 48 });
+        assert.equal(bigPlan.totals.max, 285);
+        assert.equal(bigPlan.approved.withinApproved, false);
+        assert.ok(bigPlan.approved.exceeds.some(line => /hearings.*6/.test(line)));
+        assert.ok(bigPlan.approved.exceeds.some(line => /script scenes.*48/.test(line)));
+    });
 });
