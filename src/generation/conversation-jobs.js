@@ -16,6 +16,7 @@ import { createMacroEnvironment } from '../macros/index.js';
 import { appendConversationJobMessage, applyConversationBookkeeping, captureConversationTarget, prepareConversationTarget, commitConversationEffect, commitConversationJobCommands, commitConversationReplyNotice, isConversationDeliveryStopped, readConversationEffectReceipt, readConversationTarget, retainConversationAutomaticAcceptance, wasConversationAutomaticOccurrenceAccepted, acceptedConversationOccurrenceOwner } from './conversation-effects.js';
 import { runChatProfile } from './service.js';
 import { safeProviderErrorMessage } from './provider-error.js';
+import { dropCutWord } from '../provider-error-cleaner.js';
 import { SecretManager } from '../endpoints/secrets.js';
 import { expandsConversationMacros } from './conversation-context.js';
 import { conversationPromptKey, lastPromptRecorder } from '../scratchpad/last-prompts.js';
@@ -371,8 +372,8 @@ async function repairBatchMembers(request, job) {
  */
 export function shownErrorText(directories, error, fallback = '') {
     // Provider text is cut at 500 characters, before it gets here or below, which can leave part of a key at the end.
-    const dropCutWord = text => text.length >= 500 ? text.replace(/\S*$/, '').trim() : text;
-    const message = dropCutWord(String(error.message ?? '').trim());
+    const uncut = text => text.length >= 500 ? dropCutWord(text) : text;
+    const message = uncut(String(error.message ?? '').trim());
     // Node words a file error as "ENOENT: no such file or directory, open '/path'".
     if (error.code && message.startsWith(`${error.code}: `) || message.includes(directories.root)) return uiText('The server could not complete this file operation.');
     if (/^\S*_\S*$/.test(message)) return fallback;
@@ -384,12 +385,7 @@ export function shownErrorText(directories, error, fallback = '') {
         return fallback;
     }
     // Placeholder keys such as 'none' are ordinary words, so only values long enough to be a key are hidden.
-    const safe = dropCutWord(safeProviderErrorMessage({ message }, { statusText: fallback, secrets: secrets.filter(value => value?.length >= 8) }));
-    // The account may not have saved the key a provider quotes, so two more kinds are hidden. First, a key named in prose, such as
-    // 'Incorrect API key provided: ...'. It must directly follow the word and hold a digit, so most model names stay. Then the usual
-    // beginnings of provider keys, anywhere; the unbroken run after them is longer than any part of a model name or code.
-    return safe.replace(/\b((?:key|token|password)(?:\s+provided)?(?:\s*[:=]\s*|\s+)["'`]?)(?!https?:)(?=[^\s"'`,;]*\d)[^\s"'`,;]{12,}/gi, '$1[redacted]')
-        .replace(/\b(?:(?:gsk|hf|r8|fw)_|(?:xai|pplx)-)[A-Za-z0-9]{20,}|\b(?:AIza|nvapi-)[\w-]{20,}/g, '[redacted]') || fallback;
+    return uncut(safeProviderErrorMessage({ message }, { statusText: fallback, secrets: secrets.filter(value => value?.length >= 8) })) || fallback;
 }
 
 /**

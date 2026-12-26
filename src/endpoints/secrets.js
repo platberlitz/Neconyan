@@ -4,6 +4,7 @@ import path from 'node:path';
 import express from 'express';
 import { color, getConfigValue, uuidv4, tryWriteFileSync } from '../util.js';
 import { encrypt, decrypt, isEncrypted, getEncryptionPassphrase } from '../encryption.js';
+import { setSavedKeyReader } from '../provider-error-cleaner.js';
 import { uiText } from '../../public/scripts/ui-text.js';
 
 export const SECRETS_FILE = 'secrets.json';
@@ -625,6 +626,9 @@ export function getAllSecrets(directories) {
     }
     return result;
 }
+
+// What a provider says in an error is cleaned of every key the account has saved, not only the one in use.
+setSavedKeyReader(directories => Object.values(new SecretManager(directories)._readSharedSecrets()).flat().map(secret => secret?.value));
 //#endregion
 
 /**

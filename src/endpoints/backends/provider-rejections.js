@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 import { nearestSupportedEffort } from '../../../public/scripts/model-capability-discovery.js';
 import { REASONING_REPLAY_KEYS } from '../../../public/scripts/custom-reasoning-protocol.js';
+import { cleanProviderData, cleanProviderText } from '../../provider-error-cleaner.js';
 
 export const DROPPED_PARAMETERS_HEADER = 'X-Neconyan-Dropped-Parameters';
 export const MAX_PARAMETER_RESENDS = 3;
@@ -171,6 +172,34 @@ function replayResponse(response, headers, text) {
         text: async () => text,
         json: async () => JSON.parse(text),
         arrayBuffer: async () => new Uint8Array(Buffer.from(text)).buffer,
+    };
+}
+
+/**
+ * Wraps a provider fetch so no key it quotes in an error reaches a log, a job or a screen. Goes outside any wrapper that reads
+ * the refusal to decide on a retry. A streamed reply is cleaned by forwardFetchResponse instead.
+ * @param {import('express').Request} request Request whose account's keys are hidden
+ * @param {Function} fetchProvider Fetch to wrap
+ */
+export function withCleanProviderErrors(request, fetchProvider) {
+    return async (...args) => {
+        const response = await fetchProvider(...args);
+        if (!response?.ok && typeof response?.text === 'function') {
+            const body = await response.text().catch(error => {
+                if (error?.name === 'AbortError' || args[1]?.signal?.aborted) throw error;
+                // The connection broke off inside the refusal. Its status still says what went wrong.
+                return '';
+            });
+            const text = cleanProviderText(request, body);
+            const { status, statusText, url } = response;
+            return replayResponse({ status, statusText: cleanProviderText(request, statusText), url }, response.headers ?? new Map(), text);
+        }
+        if (typeof response?.json === 'function') {
+            // Some providers answer 200 with an error inside.
+            const json = response.json.bind(response);
+            response.json = async () => cleanProviderData(request, await json());
+        }
+        return response;
     };
 }
 

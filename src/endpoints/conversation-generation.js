@@ -18,6 +18,7 @@ import sanitize from 'sanitize-filename';
 import { parse as parseCharacterCard } from '../character-card-parser.js';
 import { getCharacterDisplayName, getCharacterNickname } from '../character-names.js';
 import { recoverFileWriteSync } from '../util.js';
+import { cleanProviderData, cleanProviderText, onlyHidden } from '../provider-error-cleaner.js';
 import { handleChatCompletionsGenerate } from './backends/chat-completions.js';
 import { PREFILL_SKIPPED_FIELD, withAssistantPrefillSkipped } from '../../public/scripts/assistant-prefill.js';
 import { handleTextCompletionsGenerate } from './backends/text-completions.js';
@@ -581,8 +582,15 @@ function generationFailureMessage(body, status) {
         return uiText('The connection to your model provider closed before a complete reply was received.');
     }
     const message = [body?.error?.message, body?.error, body?.message, body?.response]
-        .find(value => typeof value === 'string' && value.trim());
+        .find(value => typeof value === 'string' && value.trim() && !onlyHidden(value));
     return message ? message.trim().slice(0, 500) : formatLocaleSlots(uiText('The model provider could not complete the reply (HTTP ${0}).'), status);
+}
+
+/** The same failure without any key in its words. What leaves here is saved in jobs and shown. */
+function withoutKeys(request, error) {
+    const message = cleanProviderText(request, error?.message);
+    // A new error, because the first one's stack and cause repeat its words.
+    return message === error?.message ? error : Object.assign(new Error(message), error);
 }
 
 /** Some providers and proxies ignore stream: true and answer with one complete JSON reply. */
@@ -693,7 +701,7 @@ export async function runBackendRequest(request, handler, payload, { signal, fet
         work.catch(() => {});
         await Promise.race([work, stopped]);
     } catch (error) {
-        if (!signal?.aborted && !stalled) throw error;
+        if (!signal?.aborted && !stalled) throw withoutKeys(generationRequest, error);
     } finally {
         settled = true;
         clearTimeout(idleTimer);
@@ -718,17 +726,18 @@ export async function runBackendRequest(request, handler, payload, { signal, fet
     // Neconyan: a reply the handler produced without the assistant prefill carries the notice, so the caller does not join it back.
     if (generationRequest.assistantPrefillSkipped && body && typeof body === 'object' && !body[PREFILL_SKIPPED_FIELD]) Object.assign(body, withAssistantPrefillSkipped(body));
     if (capture.statusCode >= 400 || body?.error) {
+        const refusal = typeof body === 'string' ? cleanProviderText(generationRequest, body) : cleanProviderData(generationRequest, body);
         const reportedStatus = capture.statusCode >= 400 ? capture.statusCode : body?.status;
         const status = getSafeConversationGenerationStatus(reportedStatus);
-        const error = new Error(generationFailureMessage(body, Number.isInteger(reportedStatus) ? reportedStatus : status));
+        const error = new Error(generationFailureMessage(refusal, Number.isInteger(reportedStatus) ? reportedStatus : status));
         error.status = status;
         const upstreamStatus = Number(body?.provider_status ?? body?.status);
         error.providerStatus = Number.isInteger(upstreamStatus) && upstreamStatus >= 400 ? upstreamStatus : Number(reportedStatus) || null;
-        error.body = body;
+        error.body = refusal;
         throw error;
     }
 
-    if (capture.streamError) throw capture.streamError;
+    if (capture.streamError) throw withoutKeys(generationRequest, capture.streamError);
     if (payload.stream === true && typeof body === 'string') return assembleGenerationStream(body, streamOptions);
     if (isChat && allowTools && isObject(body)) {
         const replay = readMessageReplay(createReplayCollector(payload).push(body));

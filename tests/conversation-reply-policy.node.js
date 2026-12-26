@@ -141,7 +141,7 @@ test('a failed family tells its root why and who, without keys, addresses, serve
     }
     assert.equal(shown('AIzaSyD-9tSrke72_PouQMnMX-a7eZSW0jkFMBWY was refused'), '[redacted] was refused');
     assert.equal(shown(`gsk_${run}`), '');
-    assert.equal(shown(`${'word '.repeat(97)}gsk_${run} was refused`), 'word '.repeat(97).trim());
+    assert.equal(shown(`${'word '.repeat(97)}gsk_${run} was refused`), `${'word '.repeat(97)}[redacted] was`);
     // A long text is cut again on the way out, and must not end in part of a key.
     assert.equal(shown(`${'word '.repeat(97)}key: 0a1b2c3d4e5f60718293a4b5 was refused`), `${'word '.repeat(97)}key:`);
     assert.equal(shown('plainwordsasakey was refused, none of cs-0192837465abcdef worked'), '[redacted] was refused, none of [redacted] worked');
