@@ -40,7 +40,7 @@ export function failText(item, say) {
     return sentences([
         item.phase === 'polish' ? `Not polished: ${c}.`
             : item.action === 'revise' ? `No suggestion: ${c}.`
-                : item.action === 'sample-opening' ? say?.noSample(c) ?? `No sample opening: ${c}.` : `Not written: ${c}.`,
+                : item.action === 'sample-opening' ? say?.noSample?.(c) ?? `No sample opening: ${c}.` : `Not written: ${c}.`,
         item.hint || FIRST_TRY[item.reason],
     ]);
 }
@@ -101,7 +101,7 @@ export function failLine({ result, status, reason, run } = {}, say, names = PART
         questions: `The questions were not written: ${c}.`,
         review: `The check did not finish: ${c}.`,
         revise: one ? `The suggestion for ${one} was not written: ${c}.` : `The suggestion was not written: ${c}.`,
-        'sample-opening': say?.sampleFailed(c) ?? `The sample opening was not written: ${c}.`,
+        'sample-opening': say?.sampleFailed?.(c) ?? `The sample opening was not written: ${c}.`,
     }[run?.action];
     if (what) return what;
     if (failed.every(f => f.phase === 'polish')) return one ? `Polishing ${one} did not finish: ${c}.` : parts.length ? `Polishing did not finish for ${joinNames(parts)}: ${c}.` : `Polishing did not finish: ${c}.`;
