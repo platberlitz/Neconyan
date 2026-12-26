@@ -2837,4 +2837,74 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
         assert.deepEqual(kept.map(check => [check.subject.key, check.decision]), [['mira.png', 'allow']], 'the decision is kept inside the account');
     });
 
+    it('lands a model\'s check in place of the mandatory one, once', async t => {
+        const gmId = 'gm-custom2345';
+        const modelCheck = { subject: 'gm', trait: 'relationships', asWritten: 'She is betrothed to Rowan.', proposed: 'She was once engaged, but is now single.' };
+        const own = ['gm', gmId, 'relationships', modelCheck.proposed, 'keep'];
+        const mandatory = ['gm', gmId, 'relationships', 'Lady Marigold can become a bonded character in this kamige.'];
+        const { server, id, answer } = await begun(t, { focus: 'romance', script: 'live' });
+        seededGm(server);
+        const init = await readBuild(server, id);
+        await save(server, id, { setup: { ...init.setup, gm: gmId, gmInStory: true }, brief: { ...init.brief, kamige: { ...init.brief.kamige, bonded: [GM_AVATAR_ID, 'bryony-sallow'] } } });
+        const placeholder = (await readBuild(server, id)).interview.characterChecks[0];
+        assert.deepEqual(brief({ interview: { characterChecks: [placeholder] } }), [[...mandatory, 'keep']], 'the mandatory check waits for the player');
+        const raising = checks => async (request) => {
+            const reply = await answer(request);
+            return { ...reply, text: reply.text.replace('"characterChecks":[]', `"characterChecks":${JSON.stringify(checks)}`) };
+        };
+        server.model.answers.set('build-premise', raising([modelCheck]));
+        const drafted = await job(server, id, { action: 'write', parts: ['premise'] });
+        assert.equal(drafted.status, 'completed', JSON.stringify(drafted).slice(0, 1500));
+        assert.deepEqual(brief(await readBuild(server, id)), [own], 'the model\'s own check takes the mandatory one\'s place');
+        // A later step that raises a check for a card follows the same rule: the mandatory one stands down, and the same check is never stored twice.
+        const { ref } = invited(server);
+        const draftedBuild = await readBuild(server, id);
+        await save(server, id, { setup: { ...draftedBuild.setup, castSelection: ref }, brief: { ...draftedBuild.brief, kamige: { ...draftedBuild.brief.kamige, bonded: [GM_AVATAR_ID, miraId, 'bryony-sallow'] } } });
+        assert.deepEqual(brief(await readBuild(server, id)), [own, ['card', 'mira.png', 'relationships', proposal, 'keep']], 'choosing Mira raises her check');
+        const miraCheck = { subject: 'mira.png', trait: 'relationships', asWritten: MIRA_TEXT, proposed: 'Mira may leave her lantern unlit in this kamige.' };
+        server.model.answers.set('build-questions', JSON.stringify({ questions: [{ plain: 'What kind of route suits the lamplighter?', suggestions: ['Slow Burn'] }], characterChecks: [miraCheck] }));
+        const asked = await job(server, id, { action: 'questions' });
+        assert.equal(asked.status, 'completed', JSON.stringify(asked).slice(0, 1500));
+        assert.deepEqual(brief(await readBuild(server, id)), [own, ['card', 'mira.png', 'relationships', miraCheck.proposed, 'keep']], 'the model\'s check for a card takes the mandatory one\'s place too');
+        await job(server, id, { action: 'questions' });
+        assert.deepEqual(brief(await readBuild(server, id)), [own, ['card', 'mira.png', 'relationships', miraCheck.proposed, 'keep']], 'the same check raised again lands nothing');
+    });
+
+    it('keeps a decision the player already made, whoever raises the check later', async t => {
+        const gmId = 'gm-custom2345';
+        const modelCheck = { subject: 'gm', trait: 'relationships', asWritten: 'She is betrothed to Rowan.', proposed: 'She was once engaged, but is now single.' };
+        const mandatory = ['gm', gmId, 'relationships', 'Lady Marigold can become a bonded character in this kamige.'];
+        const { server, id, answer } = await begun(t, { focus: 'romance', script: 'live' });
+        seededGm(server);
+        const init = await readBuild(server, id);
+        await save(server, id, { setup: { ...init.setup, gm: gmId, gmInStory: true }, brief: { ...init.brief, kamige: { ...init.brief.kamige, bonded: [GM_AVATAR_ID, 'bryony-sallow'] } } });
+        const placeholder = (await readBuild(server, id)).interview.characterChecks[0];
+        const raising = checks => async (request) => {
+            const reply = await answer(request);
+            return { ...reply, text: reply.text.replace('"characterChecks":[]', `"characterChecks":${JSON.stringify(checks)}`) };
+        };
+        // The player allowed the plan's check first: the model's check for the same person is left out.
+        await updateBuild(server.root, id, {}, build => ({ ...build, interview: { ...build.interview, characterChecks: [{ ...placeholder, decision: 'allow' }] } }));
+        server.model.answers.set('build-premise', raising([modelCheck]));
+        const drafted = await job(server, id, { action: 'write', parts: ['premise'] });
+        assert.equal(drafted.status, 'completed', JSON.stringify(drafted).slice(0, 1500));
+        const stood = (await readBuild(server, id)).interview.characterChecks;
+        assert.deepEqual(brief({ interview: { characterChecks: stood } }), [[...mandatory, 'allow']]);
+        assert.equal(stood[0].id, placeholder.id, 'the check the player decided about is the same check');
+        // A card's check the player allowed stands the same way.
+        const { ref } = invited(server);
+        const draftedBuild = await readBuild(server, id);
+        await save(server, id, { setup: { ...draftedBuild.setup, castSelection: ref }, brief: { ...draftedBuild.brief, kamige: { ...draftedBuild.brief.kamige, bonded: [GM_AVATAR_ID, miraId, 'bryony-sallow'] } } });
+        const withMira = (await readBuild(server, id)).interview.characterChecks;
+        assert.equal(withMira.length, 2);
+        await updateBuild(server.root, id, {}, build => ({ ...build, interview: { ...build.interview, characterChecks: build.interview.characterChecks.map(check => check.subject.key === 'mira.png' ? { ...check, decision: 'allow' } : check) } }));
+        const miraCheck = { subject: 'mira.png', trait: 'relationships', asWritten: MIRA_TEXT, proposed: 'Mira may leave her lantern unlit in this kamige.' };
+        server.model.answers.set('build-questions', JSON.stringify({ questions: [{ plain: 'What kind of route suits the lamplighter?', suggestions: ['Slow Burn'] }], characterChecks: [miraCheck] }));
+        const asked = await job(server, id, { action: 'questions' });
+        assert.equal(asked.status, 'completed', JSON.stringify(asked).slice(0, 1500));
+        const allowed = (await readBuild(server, id)).interview.characterChecks;
+        assert.deepEqual(brief({ interview: { characterChecks: allowed } }), [[...mandatory, 'allow'], ['card', 'mira.png', 'relationships', proposal, 'allow']], 'both Allows stand and neither model check lands');
+        assert.deepEqual(allowed.map(check => check.id), withMira.map(check => check.id), 'under the ids the player decided about');
+    });
+
 });

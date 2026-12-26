@@ -292,8 +292,12 @@ function nextNumber(ids, prefix) {
     return ids.reduce((max, id) => Math.max(max, Number(pattern.exec(id)?.[1] ?? 0)), 0) + 1;
 }
 
-/** Adds a plain question round and new character checks ('Keep as written' until the player says otherwise). */
-export function withInterview(build, { step, questions = [], characterChecks = [], mergeOpen = false }) {
+/**
+ * Adds a plain question round and new character checks ('Keep as written'
+ * until the player says otherwise). `required` holds the plan's own checks of
+ * a kamige; a check a model raises lands by `landedChecks`.
+ */
+export function withInterview(build, { step, questions = [], characterChecks = [], mergeOpen = false, required = [] }) {
     const next = { ...build, interview: { rounds: [...build.interview.rounds], characterChecks: [...build.interview.characterChecks] } };
     let round = null;
     let dropped = 0;
@@ -355,9 +359,14 @@ export function withInterview(build, { step, questions = [], characterChecks = [
             next.interview.rounds.push(round);
         }
     }
+    // One rule for every check a model raises: it takes the place of the
+    // plan's required check for the same person and trait while that one is
+    // still waiting, and stands aside for one the player has already decided.
+    const { checks: landing, retired } = landedChecks(next.interview.characterChecks, required, characterChecks);
+    if (retired.length) next.interview.characterChecks = next.interview.characterChecks.filter(check => !retired.includes(check.id));
     const seen = new Set(next.interview.characterChecks.map(check => `${check.subject.key}|${check.trait}|${check.proposed}`));
-    let checks = 0;
-    for (const check of characterChecks) {
+    let checks = retired.length;
+    for (const check of landing) {
         const key = `${check.subject.key}|${check.trait}|${check.proposed}`;
         if (seen.has(key) || next.interview.characterChecks.length >= BUILD_COUNTS.characterChecks) continue;
         seen.add(key);
@@ -411,24 +420,26 @@ export function reconcileChecks(build, material) {
 }
 
 /**
- * A premise's own character checks beside the ones the plan requires. A
- * model's check for the same person takes the place of a required one that
- * is still waiting for a decision; one the player has already decided about
- * is kept, and the model's is left out. Returns the checks to land and the
- * ids of the required ones to retire.
+ * The checks a model just raised beside the ones the plan requires. A
+ * model's check for the same person and trait takes the place of a required
+ * one that is still waiting for a decision, which is retired; one the player
+ * has already allowed stands and the model's is left out. A check already
+ * stored as it is lands nothing.
  */
 export function landedChecks(stored, required, landed) {
+    const kept = Array.isArray(stored) ? stored : [];
     const retired = [];
     const checks = [];
+    const sameProposal = (a, b) => sameCheck(a, b) && a.proposed === b.proposed;
     for (const check of landed) {
         const need = required.find(item => sameCheck(item, check));
-        const placeholder = need ? stored.find(item => sameCheck(item, need) && item.proposed === need.proposed) : null;
-        if (!placeholder) {
-            checks.push(check);
-        } else if (placeholder.decision === 'keep') {
-            retired.push(placeholder.id);
-            checks.push(check);
-        }
+        const placeholder = need ? kept.find(item => sameProposal(item, need)) : null;
+        if (placeholder && sameProposal(placeholder, check)) continue;
+        if (placeholder?.decision === 'allow') continue;
+        // An Allow on any check of this person and trait already answers the plan's required one.
+        if (need && check.proposed === need.proposed && kept.some(item => sameCheck(item, check) && item.decision === 'allow')) continue;
+        if (placeholder) retired.push(placeholder.id);
+        checks.push(check);
     }
     return { checks, retired };
 }
@@ -480,6 +491,9 @@ export async function executeBuildJob(job, deps) {
             report.revision = saved.revision;
         }
     }
+    // Every check a model raises lands under one rule, against the required
+    // checks as this build holds them now.
+    const land = (build, raised) => withInterview(build, { ...raised, required: kamigeRelationshipChecks(material) });
 
     const runStep = async (moduleId, part, module, makeCtx, signal, { withLore = true, label = '' } = {}) => {
         const timing = stepTiming(moduleId, { thinking, part });
@@ -509,19 +523,13 @@ export async function executeBuildJob(job, deps) {
             const live = store.requireBuild(root, id).build;
             material.kamige = kamigeSettings(live);
             if (!material.kamige.bonded.includes(GM_AVATAR_ID)) material.gm = null;
-            const settled = reconcileChecks(live, material);
-            if (settled.added) await checkpoint(root, id, () => settled.build, now());
-            const required = kamigeRelationshipChecks(material);
-            const landed = result.value.characterChecks ?? [];
-            const { checks, retired } = landedChecks(settled.added ? settled.build : live, required, landed.filter(check => material.kamige.bonded.includes(GM_AVATAR_ID) || check.subject?.kind !== 'gm'));
-            if (retired.length) {
-                await checkpoint(root, id, current => ({
-                    ...current,
-                    interview: { ...current.interview, characterChecks: current.interview.characterChecks.filter(check => !retired.includes(check.id)) },
-                }), now());
-            }
-            const missing = required.filter(check => !checks.some(item => sameCheck(item, check)));
-            if (missing.length || checks.length !== landed.length) result.value = { ...result.value, characterChecks: [...checks, ...missing] };
+            const settled = deps.directories ? reconcileChecks(live, material) : null;
+            if (settled?.added) await checkpoint(root, id, () => settled.build, now());
+            // A check about the Game Master cannot land while they are out of
+            // the story. The rest land under withInterview's one rule.
+            const raised = result.value.characterChecks ?? [];
+            const kept = raised.filter(check => material.kamige.bonded.includes(GM_AVATAR_ID) || check.subject?.kind !== 'gm');
+            if (kept.length !== raised.length) result.value = { ...result.value, characterChecks: kept };
         }
         touch();
         return { result, think, resolved };
@@ -624,7 +632,7 @@ export async function executeBuildJob(job, deps) {
         if (!raised.questions.length && !raised.characterChecks.length && !openBefore) return;
         let added = null;
         const saved = await checkpoint(root, id, current => {
-            added = withInterview(current, { step, ...raised, mergeOpen: includeOpen });
+            added = land(current, { step, ...raised, mergeOpen: includeOpen });
             return added.round || added.checks ? added.build : null;
         }, now());
         const round = added?.round ?? openBefore;
@@ -655,7 +663,7 @@ export async function executeBuildJob(job, deps) {
         } else {
             let added = null;
             const saved = await checkpoint(root, id, current => {
-                added = withInterview(current, { step: 'questions', ...result.value });
+                added = land(current, { step: 'questions', ...result.value });
                 return added.round || added.checks ? added.build : null;
             }, now());
             report.round = added?.round?.id ?? null;
@@ -687,7 +695,7 @@ export async function executeBuildJob(job, deps) {
         try {
             await writeKamige({
                 root, id, job, parts: plan.parts, gm: resolveAsker(root, found.build)?.gm ?? null, invited: material.invited, read: () => store.requireBuild(root, id).build, report, progress, raised,
-                runStep, partCtx, checkpoint, withInterview, failureOf: stepFailureOf, stopIfAbandoned, touch, now, concurrency: deps.concurrency,
+                runStep, partCtx, checkpoint, withInterview: land, failureOf: stepFailureOf, stopIfAbandoned, touch, now, concurrency: deps.concurrency,
             });
         } catch (error) {
             if (error?.status === 404) throw abortError('deleted');
@@ -842,7 +850,7 @@ export async function executeBuildJob(job, deps) {
         if (build.kind === 'kamige') {
             const raised = { questions: [], characterChecks: [] };
             await reviseKamige({
-                root, id, job, build, part, store, report, progress, raised, runStep, partCtx, checkpoint, withInterview,
+                root, id, job, build, part, store, report, progress, raised, runStep, partCtx, checkpoint, withInterview: land,
                 failureOf: stepFailureOf, stopIfAbandoned, touch, now, concurrency: deps.concurrency,
             });
             await addRaised(raised, 'revise');
