@@ -183,8 +183,9 @@ describe('The words of a kamige', () => {
         // Duplicate scene titles stay uniquely identified by scene id, and checkQuestions covers unearned facts, presence, witness and recall.
         s1.title = 'The Parlour';
         s2.title = 'The Parlour';
-        build.brief.kamige.remember = true;
-        build.parts.loops.value = { opens: [{ about: 'The back latch', says: 'Opens the back latch early.' }] };
+        const [first, second] = build.parts.endings.value;
+        build.brief.kamige.loops = true;
+        build.parts.loops.value = { opens: { 'late-route': [first.id, second.id] }, learned: { [first.id]: [f1.id, f3.id] } };
         build.parts.script.value.scenes[s1.id] = { lines: [{ tag: 'narrate', text: 'Lanterns swing.' }], after: { 'line:req-talk': [{ tag: 'narrate', text: 'She lowers her voice.' }] }, closing: [] };
         build.parts.script.value.scenes[s2.id] = { lines: [{ tag: 'narrate', text: 'The room remembers.', recalls: 'The latch was left open last time.' }], after: { 'line:cond-talk': [{ tag: 'narrate', text: 'You raise the clue.' }] }, closing: [] };
         const qs = checkQuestions(build).flat();
@@ -197,7 +198,10 @@ describe('The words of a kamige', () => {
         assert.ok(q2.show.parts.find(p => p.part === 'line:cond-talk')?.factsRequiredHere?.includes(f2.text), 'conditional branch lists required fact');
         assert.ok(q2.show.parts.find(p => p.part === 'line:cond-talk')?.factsNotYetEarned?.includes(f3.text), 'conditional branch still flags other unearned facts');
         assert.ok(q2.show.recallsLines?.length === 1, 'scene check includes recalls lines');
-        assert.ok(qs.some(q => q.part === 'loops' && q.at === 'open-1'), 'recall consistency check is generated when remember/opens are present');
+        assert.deepEqual(q2.show.rememberedFromEarlierTellings, {
+            opens: [{ route: 'late-route', afterEnding: first.title }, { route: 'late-route', afterEnding: second.title }],
+            carriedByEndings: [{ ending: first.title, facts: [f1.text, f3.text] }],
+        }, 'the scene check receives what earlier endings open and teach');
     });
 
     it('refuse a reply that leaves a blank, says too much or picks what is not in the list', () => {

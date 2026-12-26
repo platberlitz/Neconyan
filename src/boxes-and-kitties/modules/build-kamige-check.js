@@ -201,25 +201,6 @@ function sceneQuestions(build, settings, names, invited = []) {
     return Array.from({ length: Math.ceil(questions.length / size) }, (_, at) => questions.slice(at * size, (at + 1) * size));
 }
 
-function recallQuestions(build, settings) {
-    if (!settings.remember) return [];
-    const opens = (build.parts.loops.value?.opens ?? []).filter(open => said(open.about) || said(open.says));
-    if (!opens.length) return [];
-    const facts = factsOf(build);
-    const endings = (build.parts.endings.value ?? []).map(ending => ({
-        id: ending.id,
-        title: ending.title,
-        learned: (ending.learned ?? []).map(id => facts.find(fact => fact.id === id)?.text ?? id),
-    }));
-    return [opens.map((open, at) => ({
-        part: 'loops', at: `open-${at + 1}`, where: cleanLine(open.about || open.says, 80),
-        ask: 'Read this later-telling recall note and the endings that can carry facts forward. Does it contradict or rely on a fact no ending can carry into a later telling?',
-        show: { open, endings },
-        issue: uiText('A later-telling recall note does not match what earlier endings leave behind.'),
-        suggestion: uiText('Match the recall note to a fact or outcome an earlier ending actually leaves behind.'),
-    }))];
-}
-
 /** The model's questions, step by step; every one is asked so that 'yes' means trouble. */
 export function checkQuestions(build, { gm = null, invited = [] } = {}) {
     const settings = kamigeSettings(build);
@@ -230,7 +211,6 @@ export function checkQuestions(build, { gm = null, invited = [] } = {}) {
         ...(settings.focus === 'romance' ? [] : contradictionQuestions(build, factText)),
         ...clueQuestions(build, settings, names),
         ...sceneQuestions(build, settings, names, invited),
-        ...recallQuestions(build, settings),
     ].map(step => step.map((question, at) => ({ key: `q${at + 1}`, ...question })));
 }
 
