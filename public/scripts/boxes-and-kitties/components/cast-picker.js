@@ -48,8 +48,8 @@ export function createCastPicker({
     onChange = null,
     initialSelection = null,
     hint = '',
-    // A kamige's own words about room. Everybody invited then stays on the list, card or no card.
-    room = '',
+    // A kamige has little room, and everybody invited stays on its list, card or no card.
+    kamige = false,
 }) {
     const root = el('div', { className: 'bk-cast-picker', attrs: { 'data-bk-cast-picker': 'true' } });
     const backingSelect = el('select', {
@@ -113,7 +113,7 @@ export function createCastPicker({
     const tagRail = el('div', { className: 'bk-cast-picker-tags', attrs: { hidden: 'hidden' } });
     const roleHint = el('p', {
         className: 'bk-cast-picker-hint',
-        text: hint || room || 'Invite as many library characters as you like. Any number of main characters can travel in the story from turn 1; in battle, 3 fight alongside you while the rest wait at camp (swappable at act breaks).',
+        text: hint || (kamige && 'A kamige has room for two invited characters, or one when your Game Master is somebody to bond with.') || 'Invite as many library characters as you like. Any number of main characters can travel in the story from turn 1; in battle, 3 fight alongside you while the rest wait at camp (swappable at act breaks).',
     });
     const largeWarn = el('p', {
         className: 'bk-cast-large-warn',
@@ -276,7 +276,7 @@ export function createCastPicker({
     }
 
     function visibleRows() {
-        if (!selectedOnly && (!room || query || activeTag)) return items;
+        if (!selectedOnly && (!kamige || query || activeTag)) return items;
         const known = new Map(items.map(item => [item.key, item]));
         const out = [];
         for (const [key, entry] of selectedMap.entries()) {
@@ -530,14 +530,17 @@ export function createCastPicker({
         }, { once: true });
     }
 
+    const load = id => api.castSelection(id).then(doc => {
+        if (doc?.id === selectionId && doc.revision < selectionRevision) return;
+        applyServerSelection(doc);
+        renderHeader();
+        renderRows();
+    });
+
     // A campaign build reopens with the selection it saved.
     if (initialSelection) {
-        api.castSelection(initialSelection).then(doc => {
-            applyServerSelection(doc);
-            renderHeader();
-            renderRows();
-        }).catch(error => {
-            if (room) setFeedback(error?.message || 'Could not load your character library.');
+        load(initialSelection).catch(error => {
+            if (kamige) setFeedback(error?.message || 'Could not load your character library.');
         });
     }
     loadLibrary({ append: false });
@@ -548,6 +551,10 @@ export function createCastPicker({
         setAuthoredCompanion(present) {
             authoredCompanion = Boolean(present);
             renderRows();
+        },
+        /** The account may have put a name or role right while saving: the list shows it as it is now. */
+        follow(ref) {
+            if (ref?.id === selectionId && ref.revision > selectionRevision) load(ref.id).catch(() => {});
         },
         getSelection() {
             if (!selectionId || selectedMap.size === 0) return null;

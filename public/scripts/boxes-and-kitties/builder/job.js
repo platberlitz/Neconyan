@@ -122,7 +122,7 @@ export function attachJobs(ctx, { root, bar }) {
         const timer = setTimeout(end, ms);
         signal.addEventListener('abort', end);
     });
-    let ticket = null, job = null, carry = null, busy = false, findings = null, findingsRev = null, findingsIncomplete = false, clean = null, plan = null, planKey = '';
+    let ticket = null, job = null, carry = null, busy = false, findings = null, findingsRev = null, findingsIncomplete = false, clean = null, plan = null, planKey = '', lost = null;
     const failures = {};
     const watchers = new Set();
     try { ctx.askFirst ??= globalThis.localStorage?.getItem(ASK_FIRST_KEY) !== 'off'; } catch { ctx.askFirst = true; }
@@ -144,6 +144,7 @@ export function attachJobs(ctx, { root, bar }) {
             box.hidden = true;
         }
         alert.textContent = error?.message || text;
+        lost = error?.code === 'cast_selection_missing' && state.answer;
     };
     /** Typing is saved first; `text` says what waits when that did not work. */
     const saved = async text => {
@@ -176,6 +177,8 @@ export function attachJobs(ctx, { root, bar }) {
     }
 
     function draw() {
+        // What was wrong with the invited characters has been put right.
+        if (lost && state.answer !== lost && !state.answer?.castMissingNote) lost = alert.textContent = '';
         const now = mode();
         const runs = ['questions', 'write', 'review'].includes(now);
         // 'About 12 requests' before anything is sent, from the saved build, asked again when the work would differ.

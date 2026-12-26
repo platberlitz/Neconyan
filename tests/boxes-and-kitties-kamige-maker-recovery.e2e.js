@@ -166,7 +166,12 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
                 await expect(row(key).locator('input:checked')).toHaveCount(on ? 1 : 0);
                 await expect(page.locator(`${BUILDER} .bk-bld-save`)).toHaveText('Saved', { timeout: 15000 });
             });
-            await expect(note, 'what was put right is no longer asked for').toHaveCount(0);
+            await expect(note, 'what was put right is no longer asked for').toBeHidden();
+            await expect(page.locator(`${BUILDER} .bk-bld-job-alert`), 'nor does the bar still ask for it').toHaveText('');
+            // Whoever comes back is a main character again, and the list says so.
+            for (const picked of await drawer.locator('.bk-cast-picker-row.is-selected').all()) {
+                await expect(picked.locator('.bk-cast-role-toggle')).toHaveText('Main character');
+            }
             await section.evaluate(node => node.scrollIntoView({ block: 'start' }));
             await settle(page);
             await screenshot(page, info, `recover-${state.name}-after-${size}`);
