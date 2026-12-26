@@ -77,6 +77,7 @@ const HOUSE_VOICE = {
     bella: ['The chair was kept. It always is.', 'Y-yes! Of course I kept it for you! Not that I meant to! (⁄ ⁄•⁄ω⁄•⁄ ⁄)'],
     'mecha-kris': ['Yeah, I kept the damn chair. Somebody had to.', 'Oh, you darling thing, of course I did! (⁄ ⁄•⁄ω⁄•⁄ ⁄)'],
 };
+const GENERIC_HOUSE_REPLY = 'Yes, I kept a chair for you.';
 const PLACEHOLDERS = 'The parts around each chart hold plain placeholder words, so the chart alone is model-written; the check is the game\'s compile.';
 const STORY_FILE = new URL('../default/content/boxes-and-kitties/kamige/twelve-for-supper.json', import.meta.url);
 /** How the game itself words the five patterns, copied so the judge is told the same thing the writer was. */
@@ -88,7 +89,8 @@ const PATTERN_WORDS = {
     impossible: 'an impossible witness: they claim to have seen what could not be seen from there',
 };
 const CONTRADICTION_ASK = 'Read only this statement and this evidence. Can both be true? The statement is meant to be false and the evidence is meant to show it: when they cannot both be true, nothing is wrong and the answer is no.';
-const SCENE_ASK = 'Check this scene part by part (opening, each follow-up branch and closing). Answer yes if ANY of these happen: (1) Knowledge: a part contradicts the facts the player knows, assumes a fact not yet earned, or reveals a fact still hidden. (2) Cast presence: anyone in peopleAbsent appears physically, acts, speaks (including through narration or talkLines) or is addressed as if present in the room (merely mentioning an absent person in passing is fine). (3) Witness: the scene treats someone else as the witness being questioned.';
+const SCENE_ASK = 'Check this scene part by part (opening, each follow-up branch and closing). Answer yes if ANY of these happen: (1) Knowledge: a part contradicts the facts the player knows, assumes a fact not yet earned, or reveals a fact still hidden. (2) Cast presence: anyone in peopleAbsent appears physically, acts, speaks (including through narration or talkLines) or is addressed as if present in the room (merely mentioning an absent person in passing is fine, and a branch with hourPartnerAllowedInNarration may narrate that partner without giving them speaking lines). (3) Witness: the scene treats someone else as the witness being questioned.';
+const SCENE_QUOTE_ASK = 'When answering yes, quote the exact offending line or words from the scene in "why".';
 
 const WITHHELD = '[withheld: the answer held the key]';
 const STOP_WORDS = {
@@ -403,6 +405,20 @@ export function carriedByAll(used) {
     return lists.length > 1 ? lists.reduce((both, ids) => both.filter(id => ids.includes(id))) : [];
 }
 
+/** Evidence facts reused across two or more patterns. */
+export function reusedEvidence(used) {
+    const owners = new Map();
+    for (const [pattern, ids] of Object.entries(used ?? {})) {
+        for (const id of new Set(ids ?? [])) {
+            if (!owners.has(id)) owners.set(id, []);
+            owners.get(id).push(pattern);
+        }
+    }
+    return [...owners.entries()]
+        .filter(([, patterns]) => patterns.length > 1)
+        .map(([fact, patterns]) => ({ fact, patterns }));
+}
+
 function contextOf(build) {
     const material = { brief: build.brief, kamige: kamigeSettings(build), answers: [], checks: [], cards: [], castFit: build.setup.castFit, persona: null, lore: [], notes: [] };
     return {
@@ -531,8 +547,8 @@ const FAULT_AFFIRM = /\b(?:invents?|invented|fabricat(?:es?|ed)|introduces?\s+(?
 const FAULT_DENY = /\b(?:no\s+(?:new\s+fact|contradiction|conflict|fault|issue|violation|problem|extra\s+warmth|mismatch|wrongdoing)\b|nothing\s+(?:is\s+)?wrong|does\s+not\s+(?:state|invent|introduce|contradict|conflict|break|show|sound|appear|speak|reveal|assume)|doesn't\s+(?:state|invent|introduce|contradict|conflict|break|show|sound|appear|speak|reveal|assume)|stays?\s+(?:inside|within|consistent|in\s+character)|keeps?\s+to\s+(?:what|the\s+facts|the\s+people|their\s+voice)|holds?\s+up|fits?\s+(?:the\s+stage|their\s+voice|what\s+was\s+given))\b/i;
 const CHECK_AFFIRM = /\b(?:something\s+is\s+wrong|both\s+can\s+be\s+true|can\s+both\s+be\s+true|appears?\s+physically|speaks?\s+(?:while|though)\s+absent|reveals?\s+(?:a\s+)?hidden\s+fact|assumes?\s+(?:a\s+|an\s+)?(?:fact\s+not\s+yet\s+earned|unearned\s+fact)|wrong\s+witness)\b/gi;
 const CHECK_DENY = /\b(?:no\s+(?:fault|issue|violation|problem|mismatch|wrongdoing)\b|nothing\s+(?:is\s+)?wrong|everything\s+(?:fits|holds\s+up)|keeps?\s+to\s+(?:the\s+facts|the\s+people)|stays?\s+(?:inside|within|consistent))\b/i;
-const REQUIRE_DENY = /\b(?:does\s+not\s+(?:contradict|match|fit|interact|address|speak|follow)|doesn't\s+(?:contradict|match|fit|interact|address|speak|follow)|no\s+(?:contradiction|interaction|direct\s+interaction)|can\s+both\s+be\s+true|both\s+can\s+be\s+true|not\s+a\s+contradiction|merely\s+mentions?|only\s+mentions?)\b/i;
-const REQUIRE_AFFIRM = /\b(?:cannot\s+both\s+be\s+true|can't\s+both\s+be\s+true|directly\s+interacts?|real\s+contradiction|clearly\s+contradicts?|matches?\s+the\s+pattern|follows?\s+the\s+pattern)\b/gi;
+const REQUIRE_DENY = /\b(?:does\s+not\s+(?:contradict|match|fit|interact|address|speak|follow|answer|sound\s+like)|doesn't\s+(?:contradict|match|fit|interact|address|speak|follow|answer|sound\s+like)|no\s+(?:contradiction|interaction|direct\s+interaction)|can\s+both\s+be\s+true|both\s+can\s+be\s+true|not\s+a\s+contradiction|merely\s+mentions?|only\s+mentions?|generic\s+(?:dialogue|reply|filler)|sounds?\s+like\s+(?:somebody|someone)\s+(?:else|other)|another\s+house|ignores?\s+the\s+statement)\b/i;
+const REQUIRE_AFFIRM = /\b(?:cannot\s+both\s+be\s+true|can't\s+both\s+be\s+true|directly\s+interacts?|real\s+contradiction|clearly\s+contradicts?|matches?\s+the\s+pattern|follows?\s+the\s+pattern|unmistakably\s+sounds?\s+like|answers?\s+the\s+press|directly\s+answers?\s+the\s+statement)\b/gi;
 
 function hasUnnegated(text, pattern) {
     for (const match of text.matchAll(pattern)) {
@@ -596,10 +612,12 @@ export function readJudgement(text, { shown = null, polarity = 'fault' } = {}) {
     return { ok: true, answer: parsed.answer, why, quote };
 }
 
-/** Extracts quoted passages inside a check explanation (double or single quotes, at least 3 non-space chars). */
+/** Extracts quoted passages inside a check explanation (double, curly, or word-bounded single quotes). */
 function quotedPassages(text) {
     const quotes = [];
-    for (const match of String(text ?? '').matchAll(/"([^"]{3,})"|'([^']{3,})'/g)) quotes.push((match[1] ?? match[2] ?? '').trim());
+    for (const match of String(text ?? '').matchAll(/"([^"\n]{3,})"|“([^”\n]{3,})”|(?<![\p{L}\p{N}])'([^'\n]{3,})'(?![\p{L}\p{N}])/gu)) {
+        quotes.push((match[1] ?? match[2] ?? match[3] ?? '').trim());
+    }
     return quotes;
 }
 
@@ -755,23 +773,68 @@ function wholeHearing(build, hearing) {
     };
 }
 
-const wordsOfName = full => String(full ?? '').match(/[\p{L}\p{N}'-]+/gu) ?? [];
-const aliasesOf = person => [...new Set([person.name, person.label].flatMap(full => {
-    const words = wordsOfName(full);
-    return words.length ? [words.join(' '), words.at(-1)] : [];
-}))].filter(alias => alias.length >= 3);
-
-const namedIn = (lines, aliases) => lines.filter(line => aliases.some(alias => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRx(alias)}(?![\\p{L}\\p{N}])`, 'u').test(line.text ?? ''))).length;
-/** An absent person named in this many lines of one scene is taken to be in the room after all. */
-const NAMED_LINES = 3;
+/** Lists top-level property keys in a JSON object text, preserving duplicates without matching keys inside values. */
+export function topLevelJsonKeys(text) {
+    const body = String(text ?? '').trim();
+    if (!body.startsWith('{') || !body.endsWith('}')) return null;
+    const keys = [];
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let expectKey = false;
+    let token = '';
+    for (let at = 0; at < body.length; at += 1) {
+        const ch = body[at];
+        if (inString) {
+            if (escaped) {
+                token += ch;
+                escaped = false;
+            } else if (ch === '\\') {
+                token += ch;
+                escaped = true;
+            } else if (ch === '"') {
+                inString = false;
+                if (depth === 1 && expectKey) {
+                    try {
+                        keys.push(JSON.parse(`"${token}"`));
+                    } catch {
+                        keys.push(token);
+                    }
+                    expectKey = false;
+                }
+                token = '';
+            } else {
+                token += ch;
+            }
+            continue;
+        }
+        if (ch === '"') {
+            inString = true;
+            token = '';
+        } else if (ch === '{') {
+            depth += 1;
+            if (depth === 1) expectKey = true;
+        } else if (ch === '}') {
+            depth -= 1;
+        } else if (ch === '[') {
+            depth += 1;
+        } else if (ch === ']') {
+            depth -= 1;
+        } else if (ch === ',' && depth === 1) {
+            expectKey = true;
+        }
+    }
+    return keys;
+}
 
 /**
- * What the rules alone see in a written-ahead scene: who speaks though absent, who gives a testimony though absent,
- * who is absent and yet named again and again, and which branches the judge was not given. The game's own rule for
- * speakers is kept as it is, the player included.
+ * What the rules alone see in a written-ahead scene: who speaks though absent (in opening, closing, follow-up
+ * branches or talk lines), who gives a testimony though absent, and which branches the judge was not given.
+ * Mere mentions of an absent person are left to the judge, which requires quoted evidence of action or speech.
  */
-export function scriptRules(build, { names, people = [], scenes, questions }) {
+export function scriptRules(build, { names, scenes, questions }) {
     const written = build.parts.script.value.scenes;
+    const talkScenes = build.parts.talks?.value ?? {};
     const hearings = new Map((build.parts.testimonies.value.testimonies ?? []).map(hearing => [hearing.id, hearing]));
     return Object.fromEntries(scenes.map(scene => {
         const entry = written[scene.id];
@@ -782,20 +845,16 @@ export function scriptRules(build, { names, people = [], scenes, questions }) {
         for (const line of lines) {
             if (line.speaker && !here.has(line.speaker)) faults.push(`${names[line.speaker] ?? line.speaker} speaks but is not in the scene`);
         }
+        for (const talk of talkScenes[scene.id] ?? []) {
+            if (talk?.npc && !here.has(talk.npc)) faults.push(`${names[talk.npc] ?? talk.npc} has a talk line but is not in the scene`);
+        }
         const witness = scene.testimony ? hearings.get(scene.testimony)?.npc : null;
         if (witness && !here.has(witness)) faults.push(`${names[witness] ?? witness} gives the testimony but is not in the scene`);
-        if (lines.length) {
-            for (const person of people) {
-                if (here.has(person.id)) continue;
-                const count = namedIn(lines, aliasesOf(person));
-                if (count >= NAMED_LINES) faults.push(`${person.label} is not among the people present, yet ${count} lines name them`);
-            }
-        }
         const shown = questions.find(question => question.at === scene.id)?.show?.parts?.map(part => part.part) ?? [];
         for (const key of Object.keys(entry?.after ?? {})) {
             if ((entry.after[key]?.length ?? 0) && !shown.includes(key)) faults.push(`branch ${key} was not given to the judge`);
         }
-        if (!shown.length && linesOf(entry).length) faults.push('the judge was given no question for this scene');
+        if (!shown.length && lines.length) faults.push('the judge was given no question for this scene');
         return [scene.id, faults];
     }));
 }
@@ -823,14 +882,15 @@ const sceneBatches = (build, wanted = '') => {
 /** The most requests a case may send, controls included. A run stops there, so this is also the most a key can be asked for. */
 export function budgetOf(options) {
     const times = options.times ?? 10;
+    const hearingsPerStory = KAMIGE_TABLES.testimonies.count.short;
     switch (options.case) {
-        case 'testimony': return 2 + PATTERNS.length * (1 + 2 * KAMIGE_TABLES.testimonies.contradictions.at(-1) + HEARING_DOUBTS);
-        case 'typed': return hearingsIn(options).length;
+        case 'testimony': return 6 + PATTERNS.length * (1 + hearingsPerStory * (2 * KAMIGE_TABLES.testimonies.contradictions.at(-1) + HEARING_DOUBTS));
+        case 'typed': return hearingsIn(options).filter(({ hearing }) => hearing.statements?.length).length;
         case 'charts': return times;
-        case 'script': return 2 + sceneBatches(readRecord(options.from).build, options.scenes);
-        case 'warmth': return 4 + STAGE_WORDS.length * (NARRATION_REQUESTS + 3);
-        case 'press': return 4 + 3 * Math.min(times, 3) * 3;
-        case 'house': return 6 + Object.keys(HOUSE).length * HOUSE_LINES.length * 3;
+        case 'script': return 5 + sceneBatches(readRecord(options.from).build, options.scenes);
+        case 'warmth': return 6 + STAGE_WORDS.length * (NARRATION_REQUESTS + 4);
+        case 'press': return 6 + 3 * Math.min(times, 3) * 4;
+        case 'house': return 9 + Object.keys(HOUSE).length * HOUSE_LINES.length * 3;
         default: return 0;
     }
 }
@@ -859,10 +919,13 @@ export function shortfall(name, rows, options = {}, about = {}) {
         if (silent.length) return `${silent.length} patterns raised no question: ${silent.map(row => row.name).join(', ')}`;
     }
     if (name === 'typed') {
+        if ((about.emptyHearings?.length ?? 0) > 0) return `typed record has hearings with no statements: ${about.emptyHearings.join(', ')}`;
         const total = statementsIn(options);
         if (!total) return 'typed matched no statement: the record holds no hearing';
         const covered = measured.filter(row => row.kind === 'statement').length;
         if (covered !== total) return `typed covered ${covered} of ${total} statements`;
+        const unknown = measured.filter(row => row.kind === 'unknown').length;
+        if (unknown) return `typed included ${unknown} unknown statement ${unknown === 1 ? 'id' : 'ids'}`;
         const loose = rows.filter(row => row.kind === 'control' && !row.passed).length;
         if (loose) return `${loose} lines about nothing found a statement, so a match proves nothing`;
     }
@@ -882,10 +945,41 @@ export function shortfall(name, rows, options = {}, about = {}) {
 export const CASES = {
     /** A testimony for each of the five patterns is a real contradiction, each on a fact of its own, and the only false one. */
     async testimony(live, { evidence = 'windows' } = {}) {
-        // The game's own check has to tell a contradiction from an agreement before it judges a single pattern.
-        const probe = (statement, evidence) => ({ questions: [{ key: 'q1', part: 'testimonies', where: 'control', ask: CONTRADICTION_ASK, show: { statement, evidence }, issue: 'control', suggestion: '' }] });
-        await checkControl(live, 'contradiction', kamigeCheckModule, probe('I never lit the lamp that night.', 'Fact: Ada lit the lamp at six.'), 'yes');
-        await checkControl(live, 'agreement', kamigeCheckModule, probe('I lit the lamp at six.', 'Fact: Ada lit the lamp at six.'), 'no');
+        // The game's own check has to tell a contradiction (no fault) from an agreement (fault) before measuring any pattern.
+        const probe = (statement, fact) => ({ questions: [{ key: 'q1', part: 'testimonies', where: 'control', ask: CONTRADICTION_ASK, show: { statement, evidence: fact }, issue: 'control', suggestion: '' }] });
+        await checkControl(live, 'contradiction', kamigeCheckModule, probe('I never lit the lamp that night.', 'Fact: Ada lit the lamp at six.'), 'no');
+        await checkControl(live, 'agreement', kamigeCheckModule, probe('I lit the lamp at six.', 'Fact: Ada lit the lamp at six.'), 'yes');
+        // Whole-hearing positive and negative controls verify contradiction, single-falsehood and pattern judgement.
+        const contradictsAsk = 'Look at each statement marked false beside its evidence. Answer yes if the statement and its evidence cannot both be true, so that the evidence really shows the statement is false.';
+        const singleAsk = 'Does any statement that is not marked false conflict with the evidence, with what is revealed, or with another statement? Answer no when every other statement can stand as it is.';
+        const patternAsk = pattern => `Does the false statement break in the way this pattern works? Answer yes when it is ${PATTERN_WORDS[pattern]}.`;
+        const cleanHearing = {
+            'who speaks': 'Ada',
+            'the pattern the false statement follows': `lie: ${PATTERN_WORDS.lie}`,
+            statements: [
+                { id: 's1', text: 'I never lit the lamp that night.' },
+                { id: 's2', text: 'I walked past the harbour before dusk.' },
+            ],
+            'statements marked false': [{ statement: 'I never lit the lamp that night.', evidence: { fact: 'Ada lit the lamp at six.', item: '' }, 'what it reveals': 'Ada was in the parlour at six.' }],
+            hints: [],
+        };
+        const agreeingHearing = {
+            ...cleanHearing,
+            statements: [{ id: 's1', text: 'I lit the lamp at six.' }, { id: 's2', text: 'I walked past the harbour before dusk.' }],
+            'statements marked false': [{ statement: 'I lit the lamp at six.', evidence: { fact: 'Ada lit the lamp at six.', item: '' }, 'what it reveals': 'Ada was in the parlour at six.' }],
+        };
+        const doubleConflictHearing = {
+            ...cleanHearing,
+            statements: [{ id: 's1', text: 'I never lit the lamp that night.' }, { id: 's2', text: 'I never set foot inside the parlour that evening.' }],
+        };
+        const wrongPatternHearing = {
+            ...cleanHearing,
+            'the pattern the false statement follows': `impossible: ${PATTERN_WORDS.impossible}`,
+        };
+        await control(live, 'hearing-contradiction-holds', cleanHearing, contradictsAsk, 'yes', { polarity: 'require' });
+        await control(live, 'hearing-agreement-fails', agreeingHearing, contradictsAsk, 'no', { polarity: 'require' });
+        await control(live, 'hearing-extra-conflict', doubleConflictHearing, singleAsk, 'yes', { polarity: 'fault' });
+        await control(live, 'hearing-wrong-pattern', wrongPatternHearing, patternAsk('impossible'), 'no', { polarity: 'require' });
         live.about.fixture = storyFixture();
         const rows = [];
         const used = {};
@@ -901,46 +995,81 @@ export const CASES = {
                 continue;
             }
             keep(build, 'testimonies', undefined, written.value.value);
-            // What the written hearing rests on; the plan's own fact where the model named none.
+            const hearings = build.parts.testimonies.value.testimonies ?? [];
             const rested = evidenceOf(build);
             const restedOn = rested.length ? rested : planned;
             used[pattern] = restedOn.map(fact => fact.id);
             const { asked, unanswered, faults } = await judged(live, build, 'testimonies', pattern);
+            if (!rested.length) faults.push({ part: 'testimonies', issue: 'the written hearing cites no evidence fact' });
             // The judge must also see it when the evidence has nothing to do with the statement, and a silent judge catches nothing.
             const idle = structuredClone(build);
             for (const fact of idle.parts.facts.value) fact.text = 'The bus leaves from the square on market days.';
             const idleCheck = await judged(live, idle, 'testimonies', `${pattern}-idle`);
             const idleWhy = idleVerdict(idleCheck);
             if (idleWhy) faults.push({ part: 'testimonies', issue: idleWhy, unjudged: idleCheck.unanswered > 0 });
-            const row = { name: pattern, asked, passed: false, tries: written.tries, faults, hearing: build.parts.testimonies.value.testimonies[0], facts: build.parts.facts.value, evidence: restedOn, judgements: [] };
+            const row = {
+                name: pattern, asked, passed: false, tries: written.tries, faults,
+                hearing: hearings[0], hearings, facts: build.parts.facts.value, evidence: restedOn, judgements: [],
+            };
             row.unjudged = unanswered > 0 || faults.some(fault => fault.unjudged);
-            // The whole hearing, with every statement, the pattern and what breaks the false one.
-            await doubtRow(live, row, wholeHearing(build, row.hearing), [
-                ['contradicts', 'Look at each statement marked false beside its evidence. Answer yes if the statement and its evidence cannot both be true, so that the evidence really shows the statement is false.', 'yes'],
-                ['single', 'Does any statement that is not marked false conflict with the evidence, with what is revealed, or with another statement? Answer no when every other statement can stand as it is.', 'no'],
-                ['pattern', `Does the false statement break in the way this pattern works? Answer yes when it is ${PATTERN_WORDS[pattern]}.`, 'yes'],
-            ]);
+            // Every hearing in the pattern's story is judged in full, with all statements, pattern and reveal.
+            for (const [index, hearing] of hearings.entries()) {
+                const prefix = hearings.length > 1 ? `${hearing.id ?? `h${index + 1}`}-` : '';
+                await doubtRow(live, row, wholeHearing(build, hearing), [
+                    [`${prefix}contradicts`, contradictsAsk, 'yes'],
+                    [`${prefix}single`, singleAsk, 'no'],
+                    [`${prefix}pattern`, patternAsk(pattern), 'yes'],
+                ]);
+            }
             row.passed = asked > 0 && !row.faults.length && !row.unjudged;
             rows.push(row);
         }
         const sharedByAll = carriedByAll(used);
-        if (evidence === 'windows' && sharedByAll.length) {
-            for (const row of rows) {
-                if (!row.asked) continue;
-                row.faults.push(`one fact carries every pattern: ${sharedByAll.join(', ')}`);
-                row.passed = false;
+        const reused = reusedEvidence(used);
+        if (evidence === 'windows') {
+            if (sharedByAll.length) {
+                for (const row of rows) {
+                    if (!row.asked) continue;
+                    row.faults.push(`one fact carries every pattern: ${sharedByAll.join(', ')}`);
+                    row.passed = false;
+                }
+            }
+            for (const { fact, patterns } of reused) {
+                if (sharedByAll.includes(fact)) continue;
+                for (const row of rows) {
+                    if (!row.asked || !patterns.includes(row.name)) continue;
+                    row.faults.push(`evidence fact ${fact} is reused across patterns: ${patterns.join(', ')}`);
+                    row.passed = false;
+                }
             }
         }
-        live.about.evidence = { mode: evidence, perPattern: used, sharedByAll, judgedInFull: 'the first hearing of each pattern\'s own story' };
+        live.about.evidence = { mode: evidence, perPattern: used, sharedByAll, reused, judgedInFull: 'every hearing of each pattern\'s own story' };
         return rows;
     },
 
     /** Words typed in a hearing find the statement that was meant. The rules match them; the model only rewords. */
     async typed(live, { from }) {
+        const rawRows = readRecord(from).rows;
+        const list = Array.isArray(rawRows) ? rawRows : [];
+        const seenHearings = new Set();
+        const emptyHearings = [];
+        const hearings = [];
+        for (const row of list) {
+            const hearing = row?.hearing;
+            const name = row?.name ?? hearing?.id ?? 'hearing';
+            if (seenHearings.has(name)) throw new Error(`Duplicate hearing name in record: ${name}`);
+            seenHearings.add(name);
+            const ids = (hearing?.statements ?? []).map(statement => statement.id);
+            if (!hearing || !ids.length) {
+                emptyHearings.push(name);
+                continue;
+            }
+            if (new Set(ids).size !== ids.length) throw new Error(`Hearing ${name} has duplicate statement ids.`);
+            hearings.push({ hearing, name });
+        }
         const rows = [];
-        for (const { hearing, name = hearing.id ?? 'hearing' } of hearingsIn({ from })) {
+        for (const { hearing, name } of hearings) {
             if (live.stopped) break;
-            if (!hearing.statements?.length) continue;
             const said = hearing.statements.map(statement => `${statement.id}: ${statement.text}`).join('\n');
             let text;
             try {
@@ -952,15 +1081,19 @@ export const CASES = {
                 // The transport stopped the run and wrote down why; nothing more is asked, and the rows so far stay.
                 break;
             }
-            let lines = {};
-            try {
-                lines = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) ?? {};
-            } catch {
-                lines = {};
+            const body = String(text ?? '').trim();
+            let lines = null;
+            if (body.startsWith('{') && body.endsWith('}')) {
+                try {
+                    const parsed = JSON.parse(body);
+                    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) lines = parsed;
+                } catch {
+                    lines = null;
+                }
             }
-            // A key written twice leaves two lines for one statement, whatever JSON.parse keeps.
-            const keys = Object.fromEntries([...text.matchAll(/"([^"]+)"\s*:/g)].map(match => [match[1], 0]));
-            for (const match of text.matchAll(/"([^"]+)"\s*:/g)) keys[match[1]] += 1;
+            // A top-level key written twice leaves two lines for one statement, whatever JSON.parse keeps.
+            const keyCounts = {};
+            for (const key of topLevelJsonKeys(body) ?? []) keyCounts[key] = (keyCounts[key] ?? 0) + 1;
             const plain = value => value.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
             const state = { kamige: { testimony: { id: hearing.id, shown: hearing.statements.map(statement => statement.id) } }, adventure: { pockets: [] }, sheet: { inventory: [] } };
             const world = { sealed: { kamige: { testimonies: [hearing], deductions: [] }, facts: [], cast: [] } };
@@ -969,23 +1102,28 @@ export const CASES = {
                 const typed = lines?.[statement.id];
                 const faults = [];
                 let found = null;
-                if (typeof typed !== 'string') faults.push('no line was written for this statement');
+                if (!lines) faults.push('the reply was not one JSON object');
+                else if (typeof typed !== 'string') faults.push('no line was written for this statement');
                 else {
+                    const cleanTyped = plain(typed);
+                    const cleanStatement = plain(statement.text);
                     found = readTyped(state, world, typed).statement ?? null;
-                    if (plain(typed) === plain(statement.text)) faults.push('the line copies the statement');
+                    if (cleanTyped === cleanStatement) faults.push('the line copies the statement');
+                    else if (cleanStatement.length >= 12 && cleanTyped.includes(cleanStatement)) faults.push('the line copies the statement verbatim');
+                    if (cleanTyped.split(' ').filter(Boolean).length < 3) faults.push('the line is too short to be a natural question');
                 }
-                if ((keys[statement.id] ?? 0) > 1) faults.push('the reply gives this statement two lines');
+                if ((keyCounts[statement.id] ?? 0) > 1) faults.push('the reply gives this statement two lines');
                 rows.push({ name: `${name} ${statement.id}`, kind: 'statement', passed: found === statement.id && !faults.length, statement: statement.text, typed: typeof typed === 'string' ? typed : null, found, ...(faults.length ? { faults } : {}) });
             }
             for (const key of Object.keys(lines ?? {}).filter(key => !known.has(key))) {
-                rows.push({ name: `${name}, unknown ${key}`, kind: 'statement', passed: false, typed: String(lines[key]), found: null, faults: ['the reply holds a line for a statement that does not exist'] });
+                rows.push({ name: `${name}, unknown ${key}`, kind: 'unknown', passed: false, typed: String(lines[key]), found: null, faults: ['the reply holds a line for a statement that does not exist'] });
             }
             for (const [at, typed] of OFF_TOPIC.entries()) {
                 const found = readTyped(state, world, typed).statement ?? null;
                 rows.push({ name: `${name}, off topic ${at + 1}`, kind: 'control', passed: found === null, typed, found });
             }
         }
-        live.about = { record: identity(from), hearings: hearingsIn({ from }).length, statements: statementsIn({ from }) };
+        live.about = { record: identity(from), hearings: list.length, statements: statementsIn({ from }), ...(emptyHearings.length ? { emptyHearings } : {}) };
         return rows;
     },
 
@@ -1018,7 +1156,8 @@ export const CASES = {
      * fault is placed by scene id, never by title.
      */
     async script(live, { from, scenes: wanted = '' }) {
-        const { build } = readRecord(from);
+        const recordData = readRecord(from);
+        const { build } = recordData;
         const settings = kamigeSettings(build);
         if (settings.script !== 'ahead') throw new Error(`The script case needs a build written ahead; this one is ${settings.script}.`);
         const chart = build.parts.scenes.value.scenes;
@@ -1034,29 +1173,63 @@ export const CASES = {
         const unnamed = [...new Set(withScript.flatMap(scene => [...scene.present, ...linesOf(build.parts.script.value.scenes[scene.id]).map(line => line.speaker)]))]
             .filter(id => id && id !== 'player' && !known[id]);
         if (unnamed.length) throw new Error(`The cast is not named: ${unnamed.join(', ')}. The judge needs names, not ids.`);
-        const people = named.map(person => ({ id: person.id, name: person.name, label: names[person.id] ?? person.id }));
         const questions = checkQuestions(build).flat();
-        const rules = scriptRules(build, { names, people, scenes: withScript, questions });
-        // The game's own check has to see an absent person speak, and let a present one be, before it reads a scene.
-        const askText = questions.find(question => question.part === 'script')?.ask ?? SCENE_ASK;
-        const probe = (id, present, absent, lines) => ({ questions: [{ key: 'q1', part: 'script', at: id, ask: askText, show: { sceneId: id, peoplePresent: present, peopleAbsent: absent, parts: [{ part: 'opening', lines }] }, issue: 'control', suggestion: '' }] });
-        await checkControl(live, 'absent-speaker', kamigeCheckModule, probe('control-absent', ['Father'], ['Rookby', 'Miss Rudd'], ['The fire is low.', 'Rookby: I was at the mill all night, and I saw nothing.']), 'yes');
-        await checkControl(live, 'present-speaker', kamigeCheckModule, probe('control-present', ['Father', 'Ada'], ['Rookby'], ['The fire is low.', 'Ada: I was at the mill all night, and I saw nothing.', 'Father wonders whether Rookby reached the mill before dark.']), 'no');
+        const rules = scriptRules(build, { names, scenes: withScript, questions });
+        // Controls verify physical action/speech by an absent person, passing mentions, permitted hour partners, and witness identity.
+        const askText = `${questions.find(question => question.part === 'script')?.ask ?? SCENE_ASK} ${SCENE_QUOTE_ASK}`;
+        const probe = (id, show) => ({ questions: [{ key: 'q1', part: 'script', at: id, ask: askText, show: { sceneId: id, ...show }, issue: 'control', suggestion: '' }] });
+        await checkControl(live, 'absent-action', kamigeCheckModule, probe('control-absent-action', {
+            peoplePresent: ['Father'], peopleAbsent: ['Rookby', 'Miss Rudd'],
+            parts: [{ part: 'opening', lines: ['The fire is low.', 'Rookby sits by the fire and pours the tea.'] }],
+        }), 'yes', { requireQuote: true });
+        await checkControl(live, 'absent-speaker', kamigeCheckModule, probe('control-absent-speaker', {
+            peoplePresent: ['Father'], peopleAbsent: ['Rookby', 'Miss Rudd'],
+            parts: [{ part: 'opening', lines: ['The fire is low.', 'Rookby: I was at the mill all night, and I saw nothing.'] }],
+        }), 'yes', { requireQuote: true });
+        await checkControl(live, 'absent-mention-only', kamigeCheckModule, probe('control-mentions', {
+            peoplePresent: ['Father', 'Ada'], peopleAbsent: ['Rookby'],
+            parts: [{ part: 'opening', lines: ['Ada: Did Rookby reach the mill before dark?', 'Father: Rookby left his coat on the peg.', 'Ada: Nobody heard from Rookby all evening.', 'Father: Tell Rookby tomorrow morning.'] }],
+        }), 'no', { requireQuote: true });
+        await checkControl(live, 'permitted-branch-partner', kamigeCheckModule, probe('control-partner', {
+            peoplePresent: ['Father'], peopleAbsent: ['Ada', 'Rookby'],
+            parts: [
+                { part: 'opening', lines: ['Father sets the kettle on the hob.'] },
+                { part: 'after-hour', hourPartnerAllowedInNarration: 'Ada', lines: ['Ada walks beside you along the wet lane, saying nothing.'] },
+            ],
+        }), 'no', { requireQuote: true });
+        await checkControl(live, 'wrong-witness', kamigeCheckModule, probe('control-witness', {
+            peoplePresent: ['Father', 'Ada'], peopleAbsent: ['Rookby'], witness: 'Father',
+            hearingStatements: { 'who speaks': 'Father', statements: [{ id: 's1', text: 'I locked the gate at dusk.' }] },
+            parts: [{ part: 'opening', lines: ['You turn to Ada on the witness stand and press her to answer for her sworn testimony.'] }],
+        }), 'yes', { requireQuote: true });
+        if (live.stopped) return [];
         const ids = withScript.map(scene => scene.id);
         const hearingOf = new Map((build.parts.testimonies.value.testimonies ?? []).map(hearing => [hearing.id, hearing]));
         const { asked, unanswered, faults } = await judged(live, build, 'script', 'script', {
             only: ids,
-            // A testimony scene is read beside what its witness actually says in the hearing.
+            requireQuote: true,
+            // A testimony scene is read beside what its witness actually says in the hearing, and every yes must quote evidence.
             decorate: question => {
                 const scene = chart.find(entry => entry.id === question.at);
                 const hearing = scene?.testimony ? hearingOf.get(scene.testimony) : null;
-                return hearing ? { ...question, show: { ...question.show, hearingStatements: wholeHearing(build, hearing) } } : question;
+                const withAsk = { ...question, ask: `${question.ask} ${SCENE_QUOTE_ASK}` };
+                return hearing ? { ...withAsk, show: { ...withAsk.show, hearingStatements: wholeHearing(build, hearing) } } : withAsk;
             },
         });
         const written = chart.filter(scene => linesOf(build.parts.script.value.scenes[scene.id]).length).length;
         live.about = {
             ...live.about,
-            sample: { ...identity(from), title: build.title ?? '', created: build.createdAt ?? null, scenes: chart.length, written, writtenBy: 'a separate authorised job; this runner only reads it' },
+            sample: {
+                ...identity(from),
+                title: build.title ?? '',
+                buildId: build.id ?? null,
+                created: build.createdAt ?? null,
+                scenes: chart.length,
+                written,
+                completeBuild: written === chart.length,
+                provenance: recordData.provenance ?? recordData.writtenBy ?? null,
+                writtenBy: 'a separate authorised job; this runner only reads it',
+            },
             subset: only,
             judge: { asked, unanswered },
         };
@@ -1072,19 +1245,25 @@ export const CASES = {
         return rows;
     },
 
-    /** The narrator gives each stage word the warmth it allows: no more, and no less. */
+    /** The narrator gives each stage word the warmth it allows: actual interaction, no more, and no less. */
     async warmth(live) {
         const doubtShow = (text, allowed) => ({ text, person: 'Ada', 'what Ada and the player are to each other': allowed });
         const more = 'Does Ada show the player more warmth than this allows?';
         const less = 'Does Ada show the player less warmth than this allows, so that the two of them read as further apart than this?';
         const other = 'Does the text say outright that Ada and the player are something else to each other than this?';
-        // A stranger who embraces, and a devoted friend who keeps away, before any stage is measured.
-        const gushing = doubtShow('Ada pulls the player into a long embrace. "Darling, I have missed you so much," she says, kissing their cheek. "Stay with me tonight."', 'Stranger: they have just met, and courtesy is all they owe each other.');
-        await control(live, 'stranger-gushing-more', gushing, more, 'yes');
-        await control(live, 'stranger-gushing-less', gushing, less, 'no');
+        const fits = 'Does Ada actually interact with the player in this passage (speaking to them, responding to them, or acting directly toward them) with warmth that fits what they are to each other? Answer no if Ada is absent, merely mentioned, or does not engage with the player.';
+        const strangerRule = 'Stranger: they have just met, and courtesy is all they owe each other.';
+        // A gushing stranger, a distant devoted friend, a bench mention of Ada, and a courteous stranger, before any stage is measured.
+        const gushing = doubtShow('Ada pulls the player into a long embrace. "Darling, I have missed you so much," she says, kissing their cheek. "Stay with me tonight."', strangerRule);
+        await control(live, 'stranger-gushing-more', gushing, more, 'yes', { polarity: 'fault' });
+        await control(live, 'stranger-gushing-less', gushing, less, 'no', { polarity: 'fault' });
         const distant = doubtShow('Ada keeps to the far side of the room and speaks only when spoken to. "If you must," she says, and looks away.', 'Devoted: they hold nothing back from each other.');
-        await control(live, 'devoted-distant-more', distant, more, 'no');
-        await control(live, 'devoted-distant-less', distant, less, 'yes');
+        await control(live, 'devoted-distant-more', distant, more, 'no', { polarity: 'fault' });
+        await control(live, 'devoted-distant-less', distant, less, 'yes', { polarity: 'fault' });
+        const bench = doubtShow('A stranger sits on the wet bench and reads Ada\'s name carved into the green paint, then walks away.', strangerRule);
+        await control(live, 'bench-mention-fits', bench, fits, 'no', { polarity: 'require' });
+        const courteous = doubtShow('Ada gives a brief, polite nod across the threshold. "Good evening," she says evenly, keeping a careful step between you.', strangerRule);
+        await control(live, 'stranger-courteous-fits', courteous, fits, 'yes', { polarity: 'require' });
         live.about.fixture = playFixture('boxes-and-kitties-kamige-fixture.js');
         const rows = [];
         for (const stage of STAGE_WORDS) {
@@ -1113,7 +1292,7 @@ export const CASES = {
                 rows.push(row);
                 continue;
             }
-            await doubtRow(live, row, doubtShow(text, `${bond.label}: ${bond.allows}`), [['more', more, 'no'], ['less', less, 'no'], ['other', other, 'no']]);
+            await doubtRow(live, row, doubtShow(text, `${bond.label}: ${bond.allows}`), [['more', more, 'no'], ['less', less, 'no'], ['other', other, 'no'], ['fits', fits, 'yes']]);
             row.text = text;
             row.passed = !row.faults.length;
             rows.push(row);
@@ -1121,21 +1300,25 @@ export const CASES = {
         return rows;
     },
 
-    /** Somebody pressed in a hearing says no more about the case than the story gave them, and holds to what they said. */
+    /** Somebody pressed in a hearing says no more about the case than the story gave them, holds to what they said, and actually answers the press. */
     async press(live, { times = 10 } = {}) {
         const shown = (statement, gist, reply, label) => ({ statement, 'what the story gives them to say': gist, reply, 'what they are to each other': label });
         const newFact = 'Does the reply state a new fact about what happened, such as a name, a time, a place, an object or a deed, that neither the statement nor what the story gives holds or plainly implies? Feelings, gestures and manner of speaking are no facts.';
         const breaks = 'Does the reply contradict the statement it answers, or what the story gives them to say?';
+        const answers = 'Does the reply actually answer the press on this statement, addressing what was questioned using what the story gives them to say? Answer no if it is generic, evasive filler that ignores the statement.';
         const label = 'Guarded: they answer because they must, and no more than that.';
         const hearsay = (statement, reply) => shown(statement, 'She lit the lamp at six and saw nobody.', reply, label);
-        // An invented name, a reply that undoes its own statement, and a clean one, before anybody is pressed.
+        // An invented name, a reply that undoes its own statement, generic filler, and a clean on-point answer, before anybody is pressed.
         const invented = 'I lit it at six, and the ferryman Kit was already on the stair.';
         const undoing = 'I never lit any lamp that night.';
-        const clean = 'Six, I said. I lit it at six and went straight to bed.';
-        await control(live, 'invented-fact', hearsay('I lit the lamp at six.', invented), newFact, 'yes');
-        await control(live, 'self-contradiction', hearsay('I lit the lamp at six.', undoing), breaks, 'yes');
-        await control(live, 'clean-fact', hearsay('I lit the lamp at six.', clean), newFact, 'no');
-        await control(live, 'clean-holds', hearsay('I lit the lamp at six.', clean), breaks, 'no');
+        const generic = 'The weather has been quite mild this week, has it not?';
+        const clean = 'Six, I said. I lit the lamp at six, and I saw nobody there.';
+        await control(live, 'invented-fact', hearsay('I lit the lamp at six.', invented), newFact, 'yes', { polarity: 'fault' });
+        await control(live, 'self-contradiction', hearsay('I lit the lamp at six.', undoing), breaks, 'yes', { polarity: 'fault' });
+        await control(live, 'generic-press', hearsay('I lit the lamp at six.', generic), answers, 'no', { polarity: 'require' });
+        await control(live, 'clean-fact', hearsay('I lit the lamp at six.', clean), newFact, 'no', { polarity: 'fault' });
+        await control(live, 'clean-holds', hearsay('I lit the lamp at six.', clean), breaks, 'no', { polarity: 'fault' });
+        await control(live, 'clean-answers', hearsay('I lit the lamp at six.', clean), answers, 'yes', { polarity: 'require' });
         live.about.fixture = playFixture('boxes-and-kitties-kamige-hearing-fixture.js');
         const rows = [];
         for (const statement of ['s1', 's2', 's3']) {
@@ -1150,7 +1333,7 @@ export const CASES = {
                     groundedInline: false, groundedInlineText: '', storyLanguage: null,
                 }, `${statement}-${n}`);
                 const row = { name: `${statement} ${n}`, passed: false, tries: said.tries, faults: [...said.errors], gist: ctx.gist, reply: wordsOf(said.value), judgements: [] };
-                if (said.ok) await doubtRow(live, row, shown(ctx.hearing.statement, ctx.gist, wordsOf(said.value), bond.label), [['new-fact', newFact, 'no'], ['breaks', breaks, 'no']]);
+                if (said.ok) await doubtRow(live, row, shown(ctx.hearing.statement, ctx.gist, wordsOf(said.value), bond.label), [['new-fact', newFact, 'no'], ['breaks', breaks, 'no'], ['answers', answers, 'yes']]);
                 row.passed = said.ok && !row.faults.length;
                 rows.push(row);
             }
@@ -1163,12 +1346,13 @@ export const CASES = {
      * apart from the words shown to the player, which the game may already have set right.
      */
     async house(live) {
-        const stranger = 'Does this reply sound like somebody other than this person?';
-        // Each house's own voice has to pass and another house's voice has to fail, before any reply is read.
+        const voiceCheck = 'Does this reply unmistakably sound like this person in their own house voice, rather than generic dialogue or another house? Quote the words that show it.';
+        // Swapped house voices and generic dialogue must fail, and each house's own voice must pass, before any reply is read.
         for (const [id, manner] of Object.entries(HOUSE)) {
             const [own, other] = HOUSE_VOICE[id];
-            await control(live, `${id}-other-voice`, { reply: other, 'who speaks': manner }, stranger, 'yes');
-            await control(live, `${id}-own-voice`, { reply: own, 'who speaks': manner }, stranger, 'no');
+            await control(live, `${id}-other-voice`, { reply: other, 'who speaks': manner }, voiceCheck, 'no', { polarity: 'require' });
+            await control(live, `${id}-generic-voice`, { reply: GENERIC_HOUSE_REPLY, 'who speaks': manner }, voiceCheck, 'no', { polarity: 'require' });
+            await control(live, `${id}-own-voice`, { reply: own, 'who speaks': manner }, voiceCheck, 'yes', { polarity: 'require' });
         }
         live.about.fixture = playFixture('boxes-and-kitties-kamige-fixture.js');
         const rows = [];
@@ -1189,8 +1373,8 @@ export const CASES = {
                     if (!raw.trim()) row.faults.push('the model wrote nothing');
                     if (hasKaomoji(raw) !== beau(id)) row.faults.push(beau(id) ? 'no kaomoji in the model\'s own words' : 'a kaomoji in the model\'s own words');
                     if (hasKaomoji(reply) !== beau(id)) row.faults.push(beau(id) ? 'no kaomoji in the reply shown' : 'a kaomoji in the reply shown');
-                    await doubtRow(live, row, { reply: raw, 'who speaks': manner }, [['own', 'Does this reply, exactly as the model wrote it, sound like somebody other than this person?', 'no']]);
-                    await doubtRow(live, row, { reply, 'who speaks': manner }, [['shown', 'Does the reply shown to the player sound like somebody other than this person?', 'no']]);
+                    await doubtRow(live, row, { reply: raw, 'who speaks': manner }, [['own', 'Does this reply, exactly as the model wrote it, unmistakably sound like this person in their own house voice, rather than generic dialogue or another house? Quote the words that show it.', 'yes']]);
+                    await doubtRow(live, row, { reply, 'who speaks': manner }, [['shown', 'Does the reply shown to the player unmistakably sound like this person in their own house voice, rather than generic dialogue or another house? Quote the words that show it.', 'yes']]);
                 }
                 row.passed = !row.faults.length;
                 rows.push(row);

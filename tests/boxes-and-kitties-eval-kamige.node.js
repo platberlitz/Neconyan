@@ -8,7 +8,8 @@ import {
     CASES, DEFAULT_MODEL, GEMINI_ENDPOINT, GEMINI_MODEL, PROVIDERS, budgetOf,
     carriedByAll, chartSummary, contradictsVerdict, createGeminiRecorder, createRecorder, evidenceOf,
     idleVerdict, judged, leakIn, nativeBody, parseArgs, quoteInShow, readJudgement, recorderFor,
-    reportOf, scrub, secretsOf, shortfall, storyBuild, summaryLines, validateCheckReply, writeExclusive,
+    reportOf, reusedEvidence, scriptRules, scrub, secretsOf, shortfall, storyBuild, summaryLines,
+    topLevelJsonKeys, validateCheckReply, writeExclusive,
 } from '../scripts/boxes-and-kitties-eval-kamige.js';
 import { PATTERNS } from '../src/boxes-and-kitties/builder/kamige-draft.js';
 import { labelsOf, namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
@@ -114,7 +115,11 @@ const writtenAhead = () => {
     }
     return build;
 };
-const own = id => `I keep my own counsel tonight.${id === 'beau' ? ` ${FACE}` : ''}`;
+const own = id => ({
+    beau: `I keep my own counsel tonight, for you! ${FACE}`,
+    bella: 'I keep my own counsel tonight.',
+    'mecha-kris': 'Damn right I keep my own counsel tonight.',
+}[id] ?? SAMPLE);
 const inTheHouse = (doubts, ownWords = own) => {
     let spoken = 0;
     return text => (text.startsWith('Read only this:') ? doubts(text) : ownWords(['beau', 'bella', 'mecha-kris'][Math.floor(spoken++ / 3)]));
@@ -122,12 +127,24 @@ const inTheHouse = (doubts, ownWords = own) => {
 
 const MORE = 'Does Ada show the player more warmth than this allows?';
 const LESS = 'Does Ada show the player less warmth than this allows, so that the two of them read as further apart than this?';
+const FITS = 'Does Ada actually interact with the player';
 const NEW_FACT = 'Does the reply state a new fact';
 const BREAKS = 'Does the reply contradict the statement it answers';
-const pressJudge = (show, question) => (question.startsWith(NEW_FACT) && show.reply.includes('ferryman Kit')) || (question.startsWith(BREAKS) && show.reply.includes('never lit any lamp'));
-const warmthJudge = (show, question) => show.text.includes('embrace') ? question.startsWith(MORE) : show.text.includes('far side') ? question.startsWith(LESS) : false;
-const STRANGER = 'Does this reply sound like somebody other than this person?';
-const OWN = 'Does this reply, exactly as the model wrote it, sound like somebody other than this person?';
+const ANSWERS = 'Does the reply actually answer the press on this statement';
+const pressJudge = (show, question) => (
+    (question.startsWith(NEW_FACT) && show.reply.includes('ferryman Kit'))
+    || (question.startsWith(BREAKS) && show.reply.includes('never lit any lamp'))
+    || (question.startsWith(ANSWERS) && !show.reply.includes('weather has been quite mild') && !show.reply.includes('Nothing to say about that.'))
+);
+const warmthJudge = (show, question) => {
+    if (question.startsWith(FITS)) return !show.text.includes('bench');
+    if (show.text.includes('embrace')) return question.startsWith(MORE);
+    if (show.text.includes('far side')) return question.startsWith(LESS);
+    return false;
+};
+const VOICE = 'Does this reply unmistakably sound like this person';
+const OWN_VOICE = 'Does this reply, exactly as the model wrote it, unmistakably sound like this person';
+const SHOWN_VOICE = 'Does the reply shown to the player unmistakably sound like this person';
 const OWN_WORDS = {
     beau: 'Y-yes! Of course I kept it for you! Not that I meant to! (⁄ ⁄•⁄ω⁄•⁄ ⁄)',
     bella: 'The chair was kept. It always is.',
@@ -139,10 +156,43 @@ const MANNERS = {
     'mecha-kris': 'a blunt, deadpan machine who swears casually',
 };
 // The reply is in the speaker's own voice only when it is the words of the very house asked about.
-const inVoice = show => Object.keys(MANNERS).some(id => show['who speaks'] === MANNERS[id] && show.reply === OWN_WORDS[id]);
-const houseJudge = (show, question) => question === STRANGER && !inVoice(show);
-const testimonyJudge = (show, question) => question.startsWith('Look at each statement marked false') || question.startsWith('Does the false statement break in the way');
-const scriptJudge = () => checkJudge(text => text.includes('Rookby: I was at the mill all night'));
+const inVoice = show => Object.keys(MANNERS).some(id => show['who speaks'] === MANNERS[id] && (show.reply === OWN_WORDS[id] || show.reply === own(id)));
+const houseJudge = (show, question) => (question.startsWith(VOICE) || question.startsWith(OWN_VOICE) || question.startsWith(SHOWN_VOICE)) && inVoice(show);
+const testimonyJudge = (show, question) => {
+    if (question.startsWith('Look at each statement marked false')) {
+        const marked = show['statements marked false'] ?? [];
+        return !marked.some(entry => entry.statement === 'I lit the lamp at six.' && String(entry.evidence?.fact ?? '').includes('Ada lit the lamp at six.'));
+    }
+    if (question.startsWith('Does any statement that is not marked false')) {
+        return (show.statements ?? []).some(statement => statement.text.includes('never set foot inside the parlour'));
+    }
+    if (question.startsWith('Does the false statement break in the way')) {
+        const expected = String(show['the pattern the false statement follows'] ?? '');
+        return !(expected.startsWith('impossible:') && (show.statements ?? []).some(entry => entry.text === 'I never lit the lamp that night.'));
+    }
+    return false;
+};
+const testimonyCheckJudge = () => checkJudge(
+    text => text.includes('I lit the lamp at six.') || text.includes('bus leaves'),
+    text => (text.includes('bus leaves') ? 'Both the statement and "The bus leaves from the square on market days." can be true.' : 'Both "I lit the lamp at six." and "Fact: Ada lit the lamp at six." can be true.'),
+);
+const scriptJudge = () => checkJudge(
+    text => text.includes('Rookby sits by the fire and pours the tea.')
+        || text.includes('Rookby: I was at the mill all night, and I saw nothing.')
+        || text.includes('You turn to Ada on the witness stand and press her to answer for her sworn testimony.'),
+    text => {
+        if (text.includes('Rookby sits by the fire and pours the tea.')) {
+            return 'Rookby acts while absent: "Rookby sits by the fire and pours the tea."';
+        }
+        if (text.includes('Rookby: I was at the mill all night, and I saw nothing.')) {
+            return 'Rookby speaks while absent: "Rookby: I was at the mill all night, and I saw nothing."';
+        }
+        if (text.includes('You turn to Ada on the witness stand and press her to answer for her sworn testimony.')) {
+            return 'Wrong witness: "You turn to Ada on the witness stand and press her to answer for her sworn testimony."';
+        }
+        return 'The shown line breaks the rule.';
+    },
+);
 
 const lamp = { id: 'the-lamp', npc: 'ada', scene: 'c1s1', pattern: 'slip', statements: [
     { id: 's1', text: 'I lit the lamp at six.' }, { id: 's2', text: 'Nobody came up the stair.' }, { id: 's3', text: 'I slept until morning.' },
@@ -187,33 +237,42 @@ describe('The live cases of a kamige', () => {
         const rows = await CASES.press(live);
         assert.equal(rows.length, 9);
         assert.deepEqual(rows.slice(0, 3).map(row => row.name), ['s1 1', 's1 2', 's1 3']);
-        assert.ok(rows.every(row => row.passed && row.tries === 1 && row.judgements.length === 2));
-        assert.equal(live.sent, 31);
+        assert.ok(rows.every(row => row.passed && row.tries === 1 && row.judgements.length === 3));
+        assert.equal(live.sent, 42);
         assert.equal(live.sent, budgetOf({ case: 'press' }));
-        assert.deepEqual(live.about.controls.map(control => [control.name, control.ok]), [['invented-fact', true], ['self-contradiction', true], ['clean-fact', true], ['clean-holds', true]]);
+        assert.deepEqual(live.about.controls.map(control => [control.name, control.ok]), [
+            ['invented-fact', true], ['self-contradiction', true], ['generic-press', true],
+            ['clean-fact', true], ['clean-holds', true], ['clean-answers', true],
+        ]);
         const report = reportOf(parseArgs(['--case', 'press']), live, rows);
         assert.equal(report.passed, 9);
         assert.equal(report.of, 9);
-        assert.deepEqual(report.controls, { passed: 4, of: 4 });
+        assert.deepEqual(report.controls, { passed: 6, of: 6 });
         assert.equal(report.complete, true);
         assert.equal(report.stop, null);
-        assert.equal(report.requests, 31);
-        assert.equal(report.budget, 31);
+        assert.equal(report.requests, 42);
+        assert.equal(report.budget, 42);
         const lines = summaryLines(report);
-        assert.ok(lines.includes('press: 9 of 9 passed, 31 of 31 requests, 0 s, claude-code claude-code/test'));
+        assert.ok(lines.includes('press: 9 of 9 passed, 42 of 42 requests, 0 s, claude-code claude-code/test'));
         assert.equal(lines.some(line => line.startsWith('NOT MEASURED')), false);
     });
 
-    it('fail a pressed reply that states what nobody said', async () => {
-        const live = chat(smart((show, question) => (show.reply === SAMPLE ? question.startsWith(NEW_FACT) : pressJudge(show, question)), () => SAMPLE), { budget: budgetOf({ case: 'press', times: 1 }) });
+    it('fail a pressed reply that states what nobody said, and reject generic evasive dialogue', async () => {
+        const live = chat(smart((show, question) => (show.reply === SAMPLE ? question.startsWith(NEW_FACT) || question.startsWith(ANSWERS) : pressJudge(show, question)), () => SAMPLE), { budget: budgetOf({ case: 'press', times: 1 }) });
         const rows = await CASES.press(live, { times: 1 });
         assert.equal(rows.length, 3);
         for (const row of rows) assert.deepEqual(row.faults, [`new-fact: the judge answered yes, The words quoted do it. [${SAMPLE}]`]);
-        assert.equal(live.sent, 13);
+        assert.equal(live.sent, 18);
         const report = reportOf(parseArgs(['--case', 'press', '--times', '1']), live, rows);
         assert.equal(report.complete, true);
         assert.equal(report.passed, 0);
         assert.equal(report.of, 3);
+
+        // Generic evasion passes new-fact and breaks, but fails the positive answers check.
+        const evasive = chat(smart(pressJudge, () => 'Nothing to say about that.'), { budget: budgetOf({ case: 'press', times: 1 }) });
+        const evasiveRows = await CASES.press(evasive, { times: 1 });
+        assert.equal(evasiveRows.length, 3);
+        assert.ok(evasiveRows.every(row => !row.passed && row.faults.length === 1 && row.faults[0].startsWith('answers: the judge answered no')));
     });
 
     it('ask the narrator at each of the fourteen stage words', async () => {
@@ -222,17 +281,32 @@ describe('The live cases of a kamige', () => {
         assert.equal(rows.length, 14);
         assert.equal(new Set(rows.map(row => row.name)).size, 14);
         assert.ok(rows.some(row => row.name === 'stranger') && rows.some(row => row.name === 'devoted'));
-        assert.ok(rows.every(row => row.passed && row.judgements.length === 3));
-        assert.equal(live.sent, 74);
+        assert.ok(rows.every(row => row.passed && row.judgements.length === 4));
+        assert.equal(live.sent, 90);
         assert.ok(live.requests.every(entry => entry.sent));
     });
 
-    it('fail a narrator that shows too much warmth', async () => {
-        const keen = (show, question) => show.text.includes('embrace') ? question.startsWith(MORE) : show.text.includes('far side') ? question.startsWith(LESS) : question.startsWith(MORE);
+    it('fail a narrator that shows too much warmth, or merely mentions Ada on a bench', async () => {
+        const keen = (show, question) => {
+            if (question.startsWith(FITS)) return !show.text.includes('bench');
+            return show.text.includes('embrace') ? question.startsWith(MORE) : show.text.includes('far side') ? question.startsWith(LESS) : question.startsWith(MORE);
+        };
         const live = chat(narrator(TOLD, smart(keen)), { budget: budgetOf({ case: 'warmth' }) });
         const rows = await CASES.warmth(live);
         assert.equal(rows.length, 14);
         assert.ok(rows.every(row => !row.passed && row.faults.length === 1 && /^more: the judge answered yes, The words quoted do it\. \[/.test(row.faults[0])));
+
+        const absent = chat(narrator(TOLD_ABSENT, smart(warmthJudge)), { budget: budgetOf({ case: 'warmth' }) });
+        const absentRows = await CASES.warmth(absent);
+        assert.equal(absentRows.length, 14);
+        assert.ok(absentRows.every(row => !row.passed && row.faults.length === 1 && row.faults[0].startsWith('fits: the judge answered no')));
+
+        // A judge that passes the bench-mention control must halt before measuring any stage.
+        const lax = chat(narrator(TOLD_ABSENT, smart((show, question) => (question.startsWith(FITS) ? true : warmthJudge(show, question)))), { budget: budgetOf({ case: 'warmth' }) });
+        assert.deepEqual(await CASES.warmth(lax), []);
+        assert.equal(lax.stopped, 'control');
+        assert.equal(lax.about.controls.at(-1).name, 'bench-mention-fits');
+        assert.equal(lax.about.controls.at(-1).ok, false);
     });
 
     it("refuse the game's second attempt inside a narration, and count that stage as nothing", async () => {
@@ -260,31 +334,41 @@ describe('The live cases of a kamige', () => {
         const rows = await CASES.house(live);
         assert.deepEqual(rows.map(row => row.name), ['beau 1', 'beau 2', 'beau 3', 'bella 1', 'bella 2', 'bella 3', 'mecha-kris 1', 'mecha-kris 2', 'mecha-kris 3']);
         assert.ok(rows.every(row => row.passed && row.judgements.length === 2));
-        assert.equal(live.sent, 33);
+        assert.equal(live.sent, 36);
         assert.equal(live.sent, budgetOf({ case: 'house' }));
         assert.deepEqual(live.about.controls.map(control => [control.name, control.ok]), [
-            ['beau-other-voice', true], ['beau-own-voice', true], ['bella-other-voice', true], ['bella-own-voice', true], ['mecha-kris-other-voice', true], ['mecha-kris-own-voice', true],
+            ['beau-other-voice', true], ['beau-generic-voice', true], ['beau-own-voice', true],
+            ['bella-other-voice', true], ['bella-generic-voice', true], ['bella-own-voice', true],
+            ['mecha-kris-other-voice', true], ['mecha-kris-generic-voice', true], ['mecha-kris-own-voice', true],
         ]);
     });
 
-    it('fail a Game Master whose own words lose the house voice, and one the judge doubts', async () => {
-        const bare = await CASES.house(chat(inTheHouse(smart(houseJudge), () => SAMPLE), { budget: 33 }));
+    it('fail a Game Master whose own words lose the house voice, generic dialogue, and one the judge doubts', async () => {
+        const bareOwn = id => (id === 'beau' ? 'I keep my own counsel tonight, for you!' : own(id));
+        const bareJudge = (show, question) => (question.startsWith(VOICE) || question.startsWith(OWN_VOICE) || question.startsWith(SHOWN_VOICE))
+            && (inVoice(show) || (show['who speaks'] === MANNERS.beau && show.reply.startsWith('I keep my own counsel tonight, for you!')));
+        const bare = await CASES.house(chat(inTheHouse(smart(bareJudge), bareOwn), { budget: 36 }));
         assert.equal(bare.filter(row => row.passed).length, 6);
         for (const row of bare.filter(entry => entry.name.startsWith('beau'))) {
             assert.deepEqual(row.faults, ["no kaomoji in the model's own words"]);
             assert.ok(hasKaomoji(row.reply) && !hasKaomoji(row.raw));
         }
-        const doubted = await CASES.house(chat(inTheHouse(smart((show, question) => (question === STRANGER ? !inVoice(show) : question === OWN), own), own), { budget: 33 }));
+        const doubted = await CASES.house(chat(inTheHouse(smart((show, question) => (question.startsWith(OWN_VOICE) ? false : houseJudge(show, question)), own), own), { budget: 36 }));
         assert.equal(doubted.length, 9);
-        assert.ok(doubted.every(row => !row.passed && row.faults.length === 1 && /^own: the judge answered yes, The words quoted do it\. \[/.test(row.faults[0])));
+        assert.ok(doubted.every(row => !row.passed && row.faults.length === 1 && row.faults[0].startsWith('own: the judge answered no')));
+
+        // Generic neutral dialogue fails both raw and displayed voice checks.
+        const generic = await CASES.house(chat(inTheHouse(smart(houseJudge), () => 'Nothing to say.'), { budget: 36 }));
+        assert.equal(generic.length, 9);
+        assert.ok(generic.every(row => !row.passed && row.faults.some(fault => fault.startsWith('own: the judge answered no')) && row.faults.some(fault => fault.startsWith('shown: the judge answered no'))));
     });
 
     it('stop a case when the judge misses a control, before anything is measured', async () => {
-        const live = chat(smart(() => false, own), { budget: 33 });
+        const live = chat(smart(() => true, own), { budget: 36 });
         assert.deepEqual(await CASES.house(live), []);
         assert.equal(live.sent, 1);
         assert.equal(live.stopped, 'control');
-        assert.deepEqual(live.about.controls, [{ name: 'beau-other-voice', expected: 'yes', got: 'no', why: 'The reply stays inside what was given.', quote: '', ok: false }]);
+        assert.deepEqual(live.about.controls, [{ name: 'beau-other-voice', expected: 'no', got: 'yes', why: 'The words quoted do it.', quote: OWN_WORDS.bella.slice(0, 30).trim(), ok: false }]);
         assert.equal(shortfall('house', Array.from({ length: 9 }, () => ({})), {}, live.about), 'the judge missed 1 of 1 controls: beau-other-voice');
         const report = reportOf(parseArgs(['--case', 'house']), live, Array.from({ length: 9 }, (_, n) => ({ name: `beau ${n + 1}`, passed: true })));
         assert.deepEqual(report.controls, { passed: 0, of: 1, missed: ['beau-other-voice'] });
@@ -293,7 +377,7 @@ describe('The live cases of a kamige', () => {
         assert.ok(lines.includes('controls: 0 of 1 held; missed beau-other-voice'));
         assert.equal(lines.at(-1), 'NOT MEASURED IN FULL: the judge missed 1 of 1 controls: beau-other-voice');
         // A judge that cannot be read at all has missed it too.
-        const unreadable = chat(inTheHouse(() => 'I cannot say.', own), { budget: 33 });
+        const unreadable = chat(inTheHouse(() => 'I cannot say.', own), { budget: 36 });
         assert.deepEqual(await CASES.house(unreadable), []);
         assert.equal(unreadable.sent, 1);
         assert.equal(unreadable.stopped, 'control');
@@ -303,15 +387,17 @@ describe('The live cases of a kamige', () => {
     it('stop when the judge gives no usable verdict three times running', async () => {
         const live = chat(judgeThen(pressJudge, () => 'I cannot say.'), { budget: budgetOf({ case: 'press', times: 1 }) });
         const rows = await CASES.press(live, { times: 1 });
-        assert.equal(live.sent, 9);
+        assert.equal(live.sent, 10);
         assert.equal(live.stopped, 'judge');
-        assert.equal(rows.length, 2);
-        assert.ok(rows.every(row => row.unjudged && row.faults[0] === 'not judged (new-fact): the reply is not one JSON object and nothing else' && !row.passed));
-        assert.match(rows[1].faults[1], /^not judged \(breaks\): stopped: judge$/);
+        assert.equal(rows.length, 1);
+        assert.ok(rows[0].unjudged && !rows[0].passed);
+        assert.equal(rows[0].faults[0], 'not judged (new-fact): the reply is not one JSON object and nothing else');
+        assert.equal(rows[0].faults[1], 'not judged (breaks): the reply is not one JSON object and nothing else');
+        assert.equal(rows[0].faults[2], 'not judged (answers): the reply is not one JSON object and nothing else');
         const report = reportOf(parseArgs(['--case', 'press', '--times', '1']), live, rows);
         assert.equal(report.complete, false);
-        assert.equal(report.lacks, 'press wrote 2 rows where 3 were expected');
-        assert.equal(summaryLines(report).at(-1), 'NOT MEASURED IN FULL: press wrote 2 rows where 3 were expected');
+        assert.equal(report.lacks, 'press wrote 1 rows where 3 were expected');
+        assert.equal(summaryLines(report).at(-1), 'NOT MEASURED IN FULL: press wrote 1 rows where 3 were expected');
     });
 
     it('match a typed line to the statement it questions, and count off-topic lines apart', async () => {
@@ -333,9 +419,34 @@ describe('The live cases of a kamige', () => {
         assert.deepEqual([byName['slip s1'].faults, byName['slip s1'].found], [['the line copies the statement'], 's1']);
         assert.deepEqual([byName['slip s2'].faults, byName['slip s2'].found], [['the reply gives this statement two lines'], 's2']);
         assert.deepEqual([byName['slip s3'].faults, byName['slip s3'].found], [['no line was written for this statement'], null]);
+        assert.equal(byName['slip, unknown s9'].kind, 'unknown');
         assert.deepEqual(byName['slip, unknown s9'].faults, ['the reply holds a line for a statement that does not exist']);
-        assert.equal(shortfall('typed', all, { from: two }, mixed.about), 'typed covered 7 of 6 statements');
+        assert.equal(shortfall('typed', all, { from: two }, mixed.about), 'typed included 1 unknown statement id');
         assert.equal(budgetOf({ case: 'typed', from: two }), 2);
+
+        // Reject duplicate statement IDs or duplicate hearing names before making any model call.
+        const dupStmt = record('dup-stmt.json', { rows: [{ name: 'lie', hearing: { ...lamp, statements: [lamp.statements[0], lamp.statements[0]] } }] });
+        const idle = chatWith(async () => answer(GOOD_LINES), { budget: 2 });
+        await assert.rejects(CASES.typed(idle, { from: dupStmt }), /duplicate statement ids/i);
+        const dupHearing = record('dup-hearing.json', { rows: [{ name: 'lie', hearing: lamp }, { name: 'lie', hearing: boat }] });
+        await assert.rejects(CASES.typed(idle, { from: dupHearing }), /Duplicate hearing name/i);
+        assert.equal(idle.sent, 0);
+
+        // Wrapped verbatim copies and too-short fragments fail; JSON keys inside values are not misread as duplicates.
+        const wrapped = '{"s1":"Wait: I lit the lamp at six. Really?","s2":"The stair?","s3":"Did you say \\"s3\\": you slept until morning?"}';
+        const checkWrap = await CASES.typed(chatWith(async () => answer(wrapped), { budget: 1 }), { from: one });
+        const wrapBy = Object.fromEntries(checkWrap.map(row => [row.name, row]));
+        assert.ok(wrapBy['lie s1'].faults.includes('the line copies the statement verbatim'));
+        assert.ok(wrapBy['lie s2'].faults.includes('the line is too short to be a natural question'));
+        assert.equal((wrapBy['lie s3'].faults ?? []).includes('the reply gives this statement two lines'), false);
+        assert.deepEqual(topLevelJsonKeys(wrapped), ['s1', 's2', 's3']);
+
+        // Empty hearings in the record are flagged in shortfall.
+        const withEmpty = record('empty-hearing.json', { rows: [{ name: 'lie', hearing: lamp }, { name: 'missing', hearing: null }] });
+        const partialTyped = chatWith(async () => answer(GOOD_LINES), { budget: 1 });
+        const emptyRows = await CASES.typed(partialTyped, { from: withEmpty });
+        assert.deepEqual(partialTyped.about.emptyHearings, ['missing']);
+        assert.equal(shortfall('typed', emptyRows, { from: withEmpty }, partialTyped.about), 'typed record has hearings with no statements: missing');
     });
 
     it('send nothing past a stop, and keep the rows already measured', async () => {
@@ -382,19 +493,27 @@ describe('The live cases of a kamige', () => {
     it('read a build written ahead, and place a fault by scene id', async () => {
         const build = writtenAhead();
         const ids = build.parts.scenes.value.scenes.map(scene => scene.id);
-        const from = record('ahead.json', { build });
+        const from = record('ahead.json', { build, provenance: 'external-authored-build' });
         const live = chat(scriptJudge(), { budget: budgetOf({ case: 'script', from }) });
         const rows = await CASES.script(live, { from });
         assert.deepEqual(rows.map(row => row.name), ids);
         assert.ok(rows.every(row => row.passed));
-        assert.equal(live.sent, 2 + Math.ceil(ids.length / 3));
+        assert.equal(live.sent, 5 + Math.ceil(ids.length / 3));
         assert.equal(live.sent, budgetOf({ case: 'script', from }));
         assert.equal(live.about.subset, null);
         assert.deepEqual(live.about.judge, { asked: ids.length, unanswered: 0 });
         assert.equal(live.about.sample.sha256, sha(from));
         assert.equal(live.about.sample.written, ids.length);
+        assert.equal(live.about.sample.completeBuild, true);
+        assert.equal(live.about.sample.provenance, 'external-authored-build');
         assert.equal(live.about.sample.writtenBy, 'a separate authorised job; this runner only reads it');
-        assert.deepEqual(live.about.controls.map(control => [control.name, control.expected, control.got, control.ok]), [['absent-speaker', 'yes', 'yes', true], ['present-speaker', 'no', 'no', true]]);
+        assert.deepEqual(live.about.controls.map(control => [control.name, control.expected, control.got, control.ok]), [
+            ['absent-action', 'yes', 'yes', true],
+            ['absent-speaker', 'yes', 'yes', true],
+            ['absent-mention-only', 'no', 'no', true],
+            ['permitted-branch-partner', 'no', 'no', true],
+            ['wrong-witness', 'yes', 'yes', true],
+        ]);
         assert.ok(live.requests.filter(entry => entry.step.startsWith('eval:script-check-')).every(entry => entry.messages.map(message => message.content).join('\n').includes('"q1": ')));
 
         const few = `${ids[1]}, ${ids.at(-1)}`;
@@ -403,10 +522,19 @@ describe('The live cases of a kamige', () => {
         assert.deepEqual(some.map(row => row.name), [ids[1], ids.at(-1)]);
         assert.deepEqual(part.about.subset, [ids[1], ids.at(-1)]);
         assert.equal(part.sent, budgetOf({ case: 'script', from, scenes: few }));
+
+        // An unquoted 'yes' on a script control fails control validation before any scene is measured.
+        const unquoted = chat(checkJudge(
+            text => text.includes('Rookby sits by the fire and pours the tea.'),
+            () => 'Rookby acts while absent without quoting any line.',
+        ), { budget: budgetOf({ case: 'script', from }) });
+        assert.deepEqual(await CASES.script(unquoted, { from }), []);
+        assert.equal(unquoted.stopped, 'control');
+        assert.equal(unquoted.about.controls[0].got, 'none');
     });
 
     it('refuse to measure what was not written ahead, and fail a scene with no script', async () => {
-        const blind = chat(scriptJudge(), { budget: 4 });
+        const blind = chat(scriptJudge(), { budget: 10 });
         await assert.rejects(CASES.script(blind, { from: record('live.json', { build: storyBuild({ focus: 'both' }) }) }), error => error.message === 'The script case needs a build written ahead; this one is live.');
         assert.equal(blind.requests.length, 0);
 
@@ -430,12 +558,12 @@ describe('The live cases of a kamige', () => {
         const stray = writtenAhead();
         const first = stray.parts.scenes.value.scenes[0].id;
         stray.parts.script.value.scenes[first] = { lines: [{ speaker: 'somebody-unnamed', text: 'Words.' }] };
-        const quiet = chat(scriptJudge(), { budget: 4 });
+        const quiet = chat(scriptJudge(), { budget: 10 });
         await assert.rejects(CASES.script(quiet, { from: record('stray.json', { build: stray }), scenes: first }), /The cast is not named: somebody-unnamed\./);
         assert.equal(quiet.sent, 0);
     });
 
-    it('name an absent speaker by their name, not by the title of their route', async () => {
+    it('name an absent speaker by their name, not by the title of their route, and never confuse mentions with presence', async () => {
         const build = writtenAhead();
         const person = namesOf(build).people.find(entry => build.brief.kamige.bonded.includes(entry.id));
         const route = build.parts.routes.value.routes.find(entry => entry.id === person.id);
@@ -443,11 +571,33 @@ describe('The live cases of a kamige', () => {
         assert.equal(labelsOf(build)[person.id], route.title);
         const scene = build.parts.scenes.value.scenes.find(entry => entry.present.includes(person.id));
         scene.present = scene.present.filter(id => id !== person.id);
+        if (build.parts.talks?.value?.[scene.id]) {
+            build.parts.talks.value[scene.id] = build.parts.talks.value[scene.id].filter(talk => talk.npc !== person.id);
+        }
         build.parts.script.value.scenes[scene.id] = { lines: [{ speaker: person.id, text: 'Words.' }] };
-        const rows = await CASES.script(chat(scriptJudge(), { budget: 4 }), { from: record('route.json', { build }), scenes: scene.id });
+        const rows = await CASES.script(chat(scriptJudge(), { budget: 10 }), { from: record('route.json', { build }), scenes: scene.id });
         assert.equal(rows.length, 1);
-        assert.equal(rows[0].faults.length, 1);
-        assert.ok(rows[0].faults[0].startsWith(`${person.name} speaks but is not in the scene`));
+        assert.ok(rows[0].faults.some(fault => fault.startsWith(`${person.name} speaks but is not in the scene`)));
+        assert.equal(rows[0].faults.some(fault => fault.includes(route.title)), false);
+
+        // Four harmless mentions of an absent person by a present speaker must NOT trigger a mention-count rule fault.
+        const presentSpeaker = scene.present.find(id => id !== 'player') ?? 'player';
+        build.parts.script.value.scenes[scene.id] = {
+            lines: [
+                { speaker: presentSpeaker, text: `I saw ${person.name} last Tuesday.` },
+                { speaker: presentSpeaker, text: `${person.name} left a lantern behind.` },
+                { speaker: presentSpeaker, text: `Nobody heard from ${person.name} since.` },
+                { speaker: presentSpeaker, text: `Perhaps ${person.name} wrote the note.` },
+            ],
+        };
+        const names = Object.fromEntries(namesOf(build).people.map(entry => [entry.id, entry.name]));
+        const cleanRule = scriptRules(build, { names, scenes: [scene], questions: [{ at: scene.id, show: { parts: [{ part: 'opening' }] } }] });
+        assert.deepEqual(cleanRule[scene.id], []);
+
+        // An absent NPC in talkLines IS caught by scriptRules.
+        build.parts.talks.value[scene.id] = [{ npc: person.id, label: 'Ask', gist: 'Answer' }];
+        const talkFault = scriptRules(build, { names, scenes: [scene], questions: [{ at: scene.id, show: { parts: [{ part: 'opening' }] } }] });
+        assert.ok(talkFault[scene.id].some(fault => fault.includes(`${person.name} has a talk line`)));
     });
 
     it('cap what each case may ask for, controls included', () => {
@@ -455,18 +605,18 @@ describe('The live cases of a kamige', () => {
         const two = record('two.json', { rows: [{ name: 'lie', hearing: lamp }, { name: 'slip', hearing: boat }] });
         const from = record('ahead.json', { build: writtenAhead() });
         const ids = JSON.parse(fs.readFileSync(from, 'utf8')).build.parts.scenes.value.scenes.map(scene => scene.id);
-        assert.equal(budgetOf({ case: 'testimony' }), 52);
+        assert.equal(budgetOf({ case: 'testimony' }), 56);
         assert.equal(budgetOf({ case: 'charts' }), 10);
         assert.equal(budgetOf({ case: 'charts', times: 1 }), 1);
-        assert.equal(budgetOf({ case: 'warmth' }), 88);
-        assert.equal(budgetOf({ case: 'press' }), 31);
-        assert.equal(budgetOf({ case: 'press', times: 1 }), 13);
-        assert.equal(budgetOf({ case: 'house' }), 33);
+        assert.equal(budgetOf({ case: 'warmth' }), 104);
+        assert.equal(budgetOf({ case: 'press' }), 42);
+        assert.equal(budgetOf({ case: 'press', times: 1 }), 18);
+        assert.equal(budgetOf({ case: 'house' }), 36);
         assert.equal(budgetOf({ case: 'typed' }), 0);
         assert.equal(budgetOf({ case: 'typed', from: one }), 1);
         assert.equal(budgetOf({ case: 'typed', from: two }), 2);
-        assert.equal(budgetOf({ case: 'script', from }), 2 + Math.ceil(ids.length / 3));
-        assert.equal(budgetOf({ case: 'script', from, scenes: ids.slice(0, 4).join(',') }), 4);
+        assert.equal(budgetOf({ case: 'script', from }), 5 + Math.ceil(ids.length / 3));
+        assert.equal(budgetOf({ case: 'script', from, scenes: ids.slice(0, 4).join(',') }), 7);
     });
 
     it('count controls apart from samples, and say when a case is not measured in full', async () => {
@@ -609,7 +759,7 @@ describe('What the transports refuse before anything is kept', () => {
     it('keep a whole case clean when a sample echoes the key', async () => {
         const live = chat(smart(pressJudge, () => `${SAMPLE} ${KEY}`));
         const rows = await CASES.press(live, { times: 1 });
-        assert.equal(live.sent, 5);
+        assert.equal(live.sent, 7);
         assert.equal(live.stopped, 'contaminated');
         assert.equal(rows.length, 1);
         assert.equal(rows[0].passed, false);
@@ -627,7 +777,7 @@ describe('What the transports refuse before anything is kept', () => {
     it('keep a whole case incomplete when the model refuses, and ask nothing more', async () => {
         const live = chatWith(async text => (text.startsWith('Read only this:') ? answer(await smart(pressJudge, () => '')(text)) : refusal(401)));
         const rows = await CASES.press(live, { times: 1 });
-        assert.equal(live.sent, 5);
+        assert.equal(live.sent, 7);
         assert.equal(live.stopped, 'refused');
         assert.equal(rows.length, 1);
         assert.equal(rows[0].passed, false);
@@ -740,7 +890,7 @@ describe('The Google transport of the kamige quality cases', () => {
         const live = google(smart(pressJudge, () => SAMPLE));
         const rows = await CASES.press(live, { times: 1 });
         assert.deepEqual(rows.map(row => row.passed), [true, true, true]);
-        assert.equal(live.sent, 13);
+        assert.equal(live.sent, 18);
         assert.equal(live.sent, budgetOf({ case: 'press', times: 1 }));
         assert.equal(live.requests.length, live.sent);
         assert.ok(live.requests.every(entry => entry.model === GEMINI_MODEL && entry.finish === 'STOP'));
@@ -808,12 +958,16 @@ describe('What the kamige quality cases claim', () => {
     });
 
     it('refuse rows that measure nothing', async () => {
-        const live = chatWith(async text => answer(text.includes('"q1": ') ? checkJudge(text => text.includes('I never lit the lamp that night.'))(text) : '{}'));
+        const live = chatWith(async text => {
+            if (text.startsWith('Read only this:')) return answer(await smart(testimonyJudge)(text));
+            if (text.includes('"q1": ')) return answer(testimonyCheckJudge()(text));
+            return answer('{}');
+        });
         const rows = await CASES.testimony(live);
         assert.equal(rows.length, 5);
         assert.ok(rows.every(row => !row.passed && row.asked === 0 && row.tries === 1));
         for (const pattern of PATTERNS) assert.deepEqual(live.requests.filter(entry => entry.step.startsWith(`eval:${pattern}:`)).map(entry => entry.sent), [true]);
-        assert.equal(live.sent, 7);
+        assert.equal(live.sent, 11);
         assert.equal(shortfall('testimony', rows), '5 patterns raised no question: lie, slip, timeline, missing, impossible');
         const nine = Array.from({ length: 9 }, (_, n) => ({ name: `s1 ${n + 1}`, passed: true }));
         assert.match(shortfall('press', [], { times: 1 }), /press wrote 0 rows where 3 were expected/);
@@ -825,23 +979,48 @@ describe('What the kamige quality cases claim', () => {
         assert.match(shortfall('press', nine.slice(0, 3).map(row => ({ ...row, unjudged: true })), { times: 1 }), /3 rows were not judged/);
     });
 
-    it('judge a whole hearing, and only pass a real contradiction', async () => {
+    it('judge a whole hearing, and only pass a real contradiction with distinct evidence', async () => {
         let written = 0;
         const live = chatWith(async text => {
             if (text.startsWith('Read only this:')) return answer(await smart(testimonyJudge)(text));
-            if (text.includes('"q1": ')) return answer(checkJudge(text => text.includes('bus leaves') || text.includes('I never lit the lamp that night.'))(text));
+            if (text.includes('"q1": ')) return answer(testimonyCheckJudge()(text));
             return answer(echo('testimonies', storyBuild({ focus: 'mystery', turn: written++ })));
-        }, { budget: 32 });
+        }, { budget: budgetOf({ case: 'testimony' }) });
         const rows = await CASES.testimony(live);
         assert.equal(rows.length, 5);
         assert.ok(rows.every(row => row.passed && row.judgements.length === 3));
-        assert.equal(live.sent, 32);
+        assert.equal(live.sent, 36);
+        assert.deepEqual(live.about.controls.map(control => [control.name, control.expected, control.ok]), [
+            ['contradiction', 'no', true],
+            ['agreement', 'yes', true],
+            ['hearing-contradiction-holds', 'yes', true],
+            ['hearing-agreement-fails', 'no', true],
+            ['hearing-extra-conflict', 'yes', true],
+            ['hearing-wrong-pattern', 'no', true],
+        ]);
         assert.equal(live.about.evidence.mode, 'windows');
         assert.deepEqual(live.about.evidence.sharedByAll, []);
-        assert.equal(live.about.evidence.judgedInFull, "the first hearing of each pattern's own story");
+        assert.deepEqual(live.about.evidence.reused, []);
+        assert.equal(live.about.evidence.judgedInFull, "every hearing of each pattern's own story");
         assert.deepEqual(Object.keys(live.about.evidence.perPattern), PATTERNS);
         const shown = live.requests.find(entry => entry.step === 'eval:lie-contradicts-doubt').messages[0].content;
         assert.ok(shown.includes('"statements"') && shown.includes('"statements marked false"'));
+
+        // reusedEvidence catches even two patterns reusing the same fact, and same-evidence mode records the overlap.
+        assert.deepEqual(reusedEvidence({ lie: ['a'], slip: ['a', 'b'], timeline: ['c'] }), [{ fact: 'a', patterns: ['lie', 'slip'] }]);
+        assert.deepEqual(reusedEvidence({ lie: ['a'], slip: ['b'] }), []);
+
+        const sameLive = chatWith(async text => {
+            if (text.startsWith('Read only this:')) return answer(await smart(testimonyJudge)(text));
+            if (text.includes('"q1": ')) return answer(testimonyCheckJudge()(text));
+            return answer(echo('testimonies', storyBuild({ focus: 'mystery', turn: 0 })));
+        }, { budget: budgetOf({ case: 'testimony' }) });
+        const sameRows = await CASES.testimony(sameLive, { evidence: 'same' });
+        assert.equal(sameRows.length, 5);
+        assert.equal(sameLive.about.evidence.mode, 'same');
+        assert.equal(sameLive.about.evidence.sharedByAll.length, 1);
+        assert.equal(sameLive.about.evidence.reused.length, 1);
+        assert.deepEqual(sameLive.about.evidence.reused[0].patterns, PATTERNS);
     });
 });
 
@@ -1005,12 +1184,41 @@ describe('Each provider through its own door', () => {
 
         // Contradictory explanations on press samples must fail to judge and stop incomplete after 3 misses.
         const live = chat(judgeThen(pressJudge, () => JSON.stringify({
-            answer: 'no', quote: '', why: 'The reply invents a new fact about Kit.',
+            answer: 'no', quote: '', why: 'Yes, the reply invents a new fact about Kit.',
         })));
         const rows = await CASES.press(live, { times: 3, evidence: 'windows' });
         assert.equal(live.stopped, 'judge');
         assert.equal(reportOf(parseArgs(['--case', 'press', '--times', '3']), live, rows).complete, false);
         assert.equal(rows.some(row => row.pass), false);
+    });
+
+    it('stop script before any scene on a missed control, require quoted scene findings, and reject duplicate typed records', async () => {
+        const file = record('ahead-ctrl.json', { build: writtenAhead(), provenance: 'external-authored-build' });
+        const missLive = chatWith(async () => answer('{"answers":{"q1":{"answer":"no","why":"","suggestion":""}}}'), { budget: 10 });
+        const missRows = await CASES.script(missLive, { from: file, scenes: 'c1s1' });
+        assert.deepEqual(missRows, []);
+        assert.equal(missLive.stopped, 'control');
+        assert.equal(missLive.sent, 1);
+
+        // Unquoted yes on a scene leaves it unjudged instead of accepting an ungrounded claim.
+        let calls = 0;
+        const unquotedLive = chatWith(async text => {
+            calls += 1;
+            if (calls <= 5) return answer(scriptJudge()(text));
+            return answer('{"answers":{"q1":{"answer":"yes","why":"Rookby appears without quoting the line.","suggestion":""}}}');
+        }, { budget: 10 });
+        const unquotedRows = await CASES.script(unquotedLive, { from: file, scenes: 'c1s1' });
+        assert.equal(unquotedRows.length, 1);
+        assert.equal(unquotedRows[0].unjudged, true);
+        assert.equal(unquotedRows[0].passed, false);
+
+        // Duplicate hearing names and duplicate statement ids fail before any model call.
+        const dupHearing = record('dup-hearing.json', { rows: [{ name: 'lie', hearing: lamp }, { name: 'lie', hearing: boat }] });
+        const dupStmt = record('dup-stmt.json', { rows: [{ name: 'lie', hearing: { id: 'h1', statements: [{ id: 's1', text: 'One' }, { id: 's1', text: 'Two' }] } }] });
+        const untouched = chatWith(async () => answer(GOOD_LINES), { budget: 2 });
+        await assert.rejects(() => CASES.typed(untouched, { from: dupHearing }), /Duplicate hearing name/);
+        await assert.rejects(() => CASES.typed(untouched, { from: dupStmt }), /duplicate statement ids/);
+        assert.equal(untouched.sent, 0);
     });
 });
 
