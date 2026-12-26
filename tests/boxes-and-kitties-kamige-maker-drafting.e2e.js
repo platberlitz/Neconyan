@@ -236,7 +236,7 @@ for (const phone of [true, false]) {
         /** Shows a place from its first line, just under the tab row. */
         const see = async (locator, name) => {
             await locator.evaluate(node => {
-                node.style.scrollMarginTop = '64px';
+                node.style.scrollMarginTop = '46px';
                 node.scrollIntoView({ block: 'start' });
                 node.style.scrollMarginTop = '';
             });
@@ -288,7 +288,7 @@ for (const phone of [true, false]) {
         const sheetScrollable = await sheet.evaluate(el => el.scrollHeight > el.clientHeight);
         expect(sheetScrollable, 'model sheet visibly scrolls when Several models is open').toBe(true);
         await sheet.locator('.bk-field').filter({ has: page.locator('[data-bk-builder-model="scenes"]') }).last().evaluate(node => {
-            node.style.scrollMarginTop = '28px';
+            node.style.scrollMarginTop = '4px';
             node.scrollIntoView({ block: 'start' });
         });
         await show('models');

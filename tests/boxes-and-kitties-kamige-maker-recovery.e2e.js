@@ -154,8 +154,12 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
                 const top = node.ownerDocument.elementFromPoint(box.left + 4, box.top + box.height / 2);
                 return node === top || node.contains(top);
             }), 'the Bring along heading can be seen').toBe(true);
+            await drawer.locator('.bk-cast-picker *').evaluateAll(nodes => nodes.forEach(node => { node.scrollTop = 0; }));
             await screenshot(page, info, `recover-${state.name}-before-${size}`);
             expect(await layoutProblems(page)).toEqual([]);
+            await drawer.locator('.bk-cast-picker-row').first().evaluate(node => node.scrollIntoView({ block: 'center' }));
+            await settle(page);
+            await screenshot(page, info, `recover-${state.name}-list-${size}`);
 
             state.mend?.(folder);
             await state.fix(async (key, on) => {
