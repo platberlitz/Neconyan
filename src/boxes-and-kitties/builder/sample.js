@@ -17,7 +17,6 @@ import { runParallelSteps } from '../concurrency.js';
 import { openingContext } from '../prompts/context.js';
 import { StoreError } from '../store/paths.js';
 import { narrateJobEvents } from '../turn-job.js';
-import { resolveAsker } from './ask.js';
 import { PART_LABELS, PREMISE_FIRST_MESSAGE, namesList, openingLeavesOut, playPlan } from './begin.js';
 import { compileBuild } from './compile.js';
 import { kamigeSettings } from './kamige-parts.js';

@@ -2,6 +2,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
     APPROVED_LIMITS, CASES, DEFAULT_MODEL, GEMINI_ENDPOINT, GEMINI_MODEL, PROVIDERS, SAMPLE_SOURCE,
@@ -560,7 +561,7 @@ describe('The live cases of a kamige', () => {
 
     it('count controls apart from samples, and say when a case is not measured in full', async () => {
         const five = typedRecord('five.json');
-        const options = parseArgs(['--case', 'typed', '--from', five, '--out', '/tmp/opencode/bk-eval-report.json']);
+        const options = parseArgs(['--case', 'typed', '--from', five, '--out', path.join(os.tmpdir(), 'bk-eval-report.json')]);
         const live = chat(goodLines, { budget: 5 });
         const report = reportOf(options, live, await CASES.typed(live, { from: five }), { seconds: 1 });
         assert.equal(report.case, 'typed');
@@ -783,7 +784,7 @@ describe('What the transports refuse before anything is kept', () => {
     });
 
     it('write a record only to a new private file', () => {
-        const file = path.join(fs.mkdtempSync('/tmp/opencode/bk-eval-'), 'record.json');
+        const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bk-eval-')), 'record.json');
         writeExclusive(file, 'one\n');
         assert.equal(fs.statSync(file).mode & 0o777, 0o600);
         assert.equal(fs.readFileSync(file, 'utf8'), 'one\n');
@@ -966,7 +967,7 @@ describe('What the kamige quality cases claim', () => {
         const nine = Array.from({ length: 9 }, (_, n) => ({ name: `s1 ${n + 1}`, passed: true }));
         assert.match(shortfall('press', [], { times: 1 }), /press wrote 0 rows where 3 were expected/);
         assert.equal(shortfall('press', nine), '');
-        assert.match(shortfall('typed', [], { from: '/tmp/opencode/bk-eval-nothing.json' }), /typed matched no statement/);
+        assert.match(shortfall('typed', [], { from: path.join(os.tmpdir(), 'bk-eval-nothing.json') }), /typed matched no statement/);
         assert.match(shortfall('script', []), /script checked no scene/);
         assert.match(shortfall('house', nine.slice(0, 8)), /house wrote 8 rows where 9 were expected/);
         assert.equal(shortfall('warmth', Array.from({ length: 14 }, (_, n) => ({ name: `${n}`, passed: true }))), '');
