@@ -645,6 +645,71 @@ Kris then approved every message written with V10's corrections as it stands, th
 
 The figures after V10 include the corrections from its review and 2,194 bytes that came with staging. A trimming pass before the review took 4,234 bytes off. They are above the plan's first ceilings of 1,740 and 181.5 KiB. On 24 December 2026 Kris approved new ceilings for the rest of Part 3: 1,780 KiB for all scripts and 203 KiB for the builder's folder. The Bonds page extras and the script editor stay. The builder's opening stays within its 30 KiB. The kamige editors load only when a kamige is open.
 
+## V11: how well a real model writes a kamige
+
+Measured on 26 and 27 December 2026 with real models. Claude Opus 5.6 wrote and Claude Sonnet 5.6 judged, so no model judged its own work. Before each kind of sample the judge answers questions whose right answer is known, here called controls. When it misses one, that kind is not measured. The runs so far used 159 of at most 227 requests, 2 of them in a first run that stopped before any sample.
+
+| What was checked | Result | Judge's controls |
+| --- | --- | --- |
+| Testimony, one for each of the five patterns | 4 of 5 passed; the fifth (an impossible witness) was not judged | 10 of 11 |
+| Scene charts, Romance, first try | 7 of 10, below the mark of 9 | none needed: the game's own rules decide |
+| Scene charts, Mystery and romance, first try | 10 of 10 | none needed |
+| Warmth, all 14 stages | 14 of 14 | 6 of 6 |
+| House voices of Beau, Bella and Mecha-Kris | Not judged | 2 of 3, then stopped |
+| Two fresh scenes of a story written ahead, first try | 1 of 2 | 5 of 5 |
+
+**What the misses were**
+
+- All three Romance charts failed for one reason only: 11 scene goals of 201 to 205 characters, where the game takes 200. The Maker now asks for about 170, still takes 200, and tells the model the length of each goal that was too long when it asks again.
+- One fresh scene (c1s5) lets two absent people be heard in the passage outside the room.
+- The house voices were not judged because the judge did not recognise Beau's own sample line as his. It called the line generic.
+
+**What the story check does not catch**
+
+- Four old scenes with a known fault were put to the judge again. It caught 1 of 4 for that fault: c2s4, which questions a man who is not in the scene.
+- It also flagged r1s6, but for a different real fault: Rookby speaks although he is absent. It said nothing about the known one, that people stand outside a house whose outer doors have locked. The script's own report counts this scene as caught, which makes 2 of 4.
+- It missed r2s5, with people outside the same locked house, and r3s9, where the tide turns before dawn. The facts were in front of it both times.
+- The check therefore does not reliably catch contradictions of place and time. A person has to read for those.
+- Evidence that disproves nothing can pass without a warning. The judge missed this twice, with the same question the Maker's own check asks: once in the first run, before the question named the speaker, and once after, when copper turning green was offered against a statement about a signpost.
+
+**Still to come: 19 requests**
+
+<!-- V11-EXTRA: fill in after the extra run. -->
+
+NOT RUN YET. Ten Romance charts with the new wording for goals, first tries only, against the same mark of 9; the 7 of 10 above stays beside them. Nine house replies, three for each Game Master, to be read by a person and not judged.
+
+### Steps and time
+
+Measured earlier with Claude Opus 5.5, for 'Mystery and romance' with every scene written ahead. One request is one step of the writing.
+
+| Build | Requests | Time | Result |
+| --- | --- | --- | --- |
+| Short | 29 | 829.4 s | finished |
+| Short | 31 | 837.5 s | finished |
+| Short | 29 | 660.2 s | failed: the script step timed out |
+| Epic | 38 | 1,383.7 s | finished |
+
+### Older results, kept apart
+
+These come from Claude Opus 5.5, which judged its own work, so they are weaker evidence and are not part of any figure above.
+
+| What was checked | Result |
+| --- | --- |
+| Testimony, two runs | 5 of 5 and 5 of 5 |
+| Typed answers, two runs | 38 of 40 and 40 of 40 |
+| Pressing a statement | 9 of 9 |
+| Scene charts, Mystery | 10 of 10 |
+| Scene charts, Romance | 6 written and passed; the other 4 were refused by the provider |
+| Scene charts, Mystery and romance | none written; all 10 were refused by the provider |
+| Scenes of the epic build | 42 of 45; the three misses are r1s6, r2s5 and r3s9 above |
+
+**Not proven**
+
+- One small sample of each kind. The figures say what happened once, not how often it will.
+- The new wording for goals has not been tried on a real model yet.
+- Whether the three house voices hold with a real model.
+- Whether a real model keeps absent people out of scenes over a whole story.
+
 ## Repeating the shell measurement
 
 Run this from the repository root with Node 24. It works in a new temporary folder and changes nothing in the checkout.
