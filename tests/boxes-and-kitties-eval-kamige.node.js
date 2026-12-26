@@ -18,6 +18,7 @@ import { labelsOf, namesOf } from '../src/boxes-and-kitties/builder/kamige-names
 import { hasKaomoji } from '../src/boxes-and-kitties/prompts/house-voice.js';
 import { compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
+import { checkQuestions } from '../src/boxes-and-kitties/modules/build-kamige-check.js';
 import {
     KEY, KEY64, CARD, SAMPLE, leaksIn, ask, STORY_FILE, answer, refusal, googleAnswer, tally, chatWith, chat,
     google, verdict, asked, firstWords, smart, judgeThen, checkJudge, echo, EXTRACT, TOLD, TOLD_ABSENT,
@@ -1460,7 +1461,7 @@ describe('Each provider through its own door', () => {
         const live = chatWith(async text => {
             if (text.startsWith('Read only this:')) return answer(await smart(testimonyJudge)(text));
             if (text.includes('"q1": ')) {
-                if (text.includes('The bus leaves from the square on market days.')) {
+                if (text.includes('Copper turns green when it is left out in the rain for years.')) {
                     return answer('{"answers":{"q1":{"answer":"no","why":"","suggestion":""}}}');
                 }
                 return answer(testimonyCheckJudge()(text));
@@ -2190,5 +2191,32 @@ describe('A run that is written by one model and judged by another', () => {
         const lacking = writtenAhead('epic');
         delete lacking.parts.script.value.scenes.r2s5;
         await refusesUnsent('scenes', record('lacking.json', { build: lacking }), /does not hold the scenes this case needs: r2s5/);
+    });
+
+    it('asks its controls exactly as the game asks, and says everything their answers rest on', async () => {
+        const live = chat(async text => (text.startsWith('Read only this:') ? smart(testimonyJudge)(text) : text.includes('"q1": ') ? testimonyCheckJudge()(text) : '{}'), { budget: budgetOf({ case: 'testimony' }) });
+        await CASES.testimony(live, { evidence: 'fitting' });
+        assert.deepEqual(live.about.controls.map(control => [control.name, control.expected]), [
+            ['contradiction', 'no'], ['agreement', 'yes'], ['hearing-contradiction-holds', 'yes'], ['hearing-agreement-fails', 'no'], ['hearing-extra-conflict', 'yes'], ['hearing-wrong-pattern', 'no'],
+        ]);
+        const build = buildFromKamige(JSON.parse(fs.readFileSync(STORY_FILE, 'utf8')));
+        const real = checkQuestions(build).flat().find(question => question.part === 'testimonies');
+        const shown = step => {
+            const text = live.requests.find(entry => entry.step.includes(step)).messages.at(-1).content;
+            return { text, show: text.startsWith('Read only this:') ? asked(text).show : JSON.parse(text.match(/<data kind="question" key="q1">\n(.*)\n<\/data>/)[1]) };
+        };
+        for (const step of ['control-contradiction:', 'control-agreement:']) {
+            const { text, show } = shown(step);
+            assert.ok(text.includes(`- "q1": ${real.ask}`), 'the very question of the game');
+            assert.deepEqual(Object.keys(show), Object.keys(real.show));
+            assert.equal(show.speaker, 'Ada');
+        }
+        // A false statement about one night is only false beside evidence about that night.
+        assert.match(shown('control-contradiction:').show.evidence, /at six that night\.$/);
+        for (const step of ['hearing-contradiction-holds', 'hearing-extra-conflict', 'hearing-wrong-pattern']) {
+            const { show } = shown(step);
+            assert.equal(show['who speaks'], 'Ada');
+            for (const entry of show['statements marked false']) assert.match(entry.evidence.fact + entry['what it reveals'], /at six that night\..*at six that night\.$/);
+        }
     });
 });

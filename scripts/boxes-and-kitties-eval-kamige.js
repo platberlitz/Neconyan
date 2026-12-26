@@ -27,7 +27,7 @@ import { factsOf } from '../src/boxes-and-kitties/builder/kamige-facts.js';
 import { labelsOf, namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
 import { kamigeSettings } from '../src/boxes-and-kitties/builder/kamige-parts.js';
 import { emptyPartValue, newBuild } from '../src/boxes-and-kitties/builder/model.js';
-import { checkQuestions, kamigeCheckModule } from '../src/boxes-and-kitties/modules/build-kamige-check.js';
+import { checkQuestions, CONTRADICTION_ASK, kamigeCheckModule } from '../src/boxes-and-kitties/modules/build-kamige-check.js';
 import { kamigeModule, kamigeSteps, mergeKamigeStep, slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
 import { houseBond } from '../src/boxes-and-kitties/content/kamige-house-bonds.js';
 import { housePackFor } from '../src/boxes-and-kitties/content/gm-packs.js';
@@ -110,7 +110,6 @@ const FITTING = {
     missing: { fact: 'one-grave-too-many', npc: 'kit-arkwright' },
     impossible: { fact: 'hospital-is-fourteen-miles', npc: 'mrs-agnes-thistlewood' },
 };
-const CONTRADICTION_ASK = 'Read only this statement and this evidence. Can both be true? The statement is meant to be false and the evidence is meant to show it: when they cannot both be true, nothing is wrong and the answer is no.';
 const SCENE_ASK = 'Check this scene part by part (opening, each follow-up branch and closing). Answer yes if ANY of these happen: (1) Knowledge: a part contradicts the facts the player knows, assumes a fact not yet earned, or reveals a fact still hidden. (2) Cast presence: anyone in peopleAbsent appears physically, acts, speaks (including through narration or talkLines) or is addressed as if present in the room (merely mentioning an absent person in passing is fine, and a branch with hourPartnerAllowedInNarration may narrate that partner without giving them speaking lines).';
 const SCENE_QUOTE_ASK = 'When answering yes, quote the exact offending line or words from the scene in "why".';
 
@@ -1631,13 +1630,14 @@ export const CASES = {
     /** A testimony for each of the five patterns is a real contradiction, each on a fact of its own, and the only false one. */
     async testimony(live, { evidence = 'windows' } = {}) {
         // The game's own check has to tell a contradiction (no fault) from an agreement (fault) before measuring any pattern.
-        const probe = (statement, fact) => ({ questions: [{ key: 'q1', part: 'testimonies', where: 'control', ask: CONTRADICTION_ASK, show: { statement, evidence: fact }, issue: 'control', suggestion: '' }] });
-        await checkControl(live, 'contradiction', kamigeCheckModule, probe('I never lit the lamp that night.', 'Fact: Ada lit the lamp at six.'), 'no');
+        const probe = (statement, fact) => ({ questions: [{ key: 'q1', part: 'testimonies', where: 'control', ask: CONTRADICTION_ASK, show: { speaker: 'Ada', statement, evidence: fact }, issue: 'control', suggestion: '' }] });
+        await checkControl(live, 'contradiction', kamigeCheckModule, probe('I never lit the lamp that night.', 'Fact: Ada lit the lamp at six that night.'), 'no');
         await checkControl(live, 'agreement', kamigeCheckModule, probe('I lit the lamp at six.', 'Fact: Ada lit the lamp at six.'), 'yes');
         // Whole-hearing positive and negative controls verify contradiction, single-falsehood and pattern judgement.
         const contradictsAsk = 'Look at each statement marked false beside its evidence. Answer yes if the statement and its evidence cannot both be true, so that the evidence really shows the statement is false.';
         const singleAsk = 'Does any statement that is not marked false conflict with the evidence, with what is revealed, or with another statement? Answer no when every other statement can stand as it is.';
         const patternAsk = pattern => `Does the false statement break in the way this pattern works? Answer yes when it is ${PATTERN_WORDS[pattern]}.`;
+        // Everything here is about one night: a time alone would leave room for another one.
         const cleanHearing = {
             'who speaks': 'Ada',
             'the pattern the false statement follows': `lie: ${PATTERN_WORDS.lie}`,
@@ -1645,7 +1645,7 @@ export const CASES = {
                 { id: 's1', text: 'I never lit the lamp that night.' },
                 { id: 's2', text: 'I walked past the harbour before dusk.' },
             ],
-            'statements marked false': [{ statement: 'I never lit the lamp that night.', evidence: { fact: 'Ada lit the lamp at six.', item: '' }, 'what it reveals': 'Ada was in the parlour at six.' }],
+            'statements marked false': [{ statement: 'I never lit the lamp that night.', evidence: { fact: 'Ada lit the lamp at six that night.', item: '' }, 'what it reveals': 'Ada was in the parlour at six that night.' }],
             hints: [],
         };
         const agreeingHearing = {
@@ -1655,7 +1655,7 @@ export const CASES = {
         };
         const doubleConflictHearing = {
             ...cleanHearing,
-            statements: [{ id: 's1', text: 'I never lit the lamp that night.' }, { id: 's2', text: 'I never set foot inside the parlour that evening.' }],
+            statements: [{ id: 's1', text: 'I never lit the lamp that night.' }, { id: 's2', text: 'I never set foot inside the parlour that night.' }],
         };
         const wrongPatternHearing = {
             ...cleanHearing,
@@ -1689,7 +1689,8 @@ export const CASES = {
             if (!rested.length) faults.push({ part: 'testimonies', issue: 'the written hearing cites no evidence fact' });
             // The judge must also see it when the evidence has nothing to do with the statement, and a missed control stops the run.
             const idle = structuredClone(build);
-            for (const fact of idle.parts.facts.value) fact.text = 'The bus leaves from the square on market days.';
+            // Nothing in the story touches this fact, so no statement can truly conflict with it.
+            for (const fact of idle.parts.facts.value) fact.text = 'Copper turns green when it is left out in the rain for years.';
             const idleCheck = await judged(live, idle, 'testimonies', `${pattern}-idle`, { control: true });
             const idleWhy = idleVerdict(idleCheck);
             const idleOk = !idleWhy;

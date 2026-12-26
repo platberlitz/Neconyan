@@ -185,8 +185,8 @@ export const testimonyJudge = (show, question) => {
     return false;
 };
 export const testimonyCheckJudge = () => checkJudge(
-    text => text.includes('I lit the lamp at six.') || text.includes('bus leaves'),
-    text => (text.includes('bus leaves') ? 'Both the statement and "The bus leaves from the square on market days." can be true.' : 'Both "I lit the lamp at six." and "Fact: Ada lit the lamp at six." can be true.'),
+    text => text.includes('"statement":"I lit the lamp at six."') || text.includes('Copper turns green'),
+    text => (text.includes('Copper turns green') ? 'Both the statement and "Copper turns green when it is left out in the rain for years." can be true.' : 'Both "I lit the lamp at six." and "Fact: Ada lit the lamp at six." can be true.'),
 );
 export const scriptJudge = () => checkJudge(
     text => text.includes('Rookby sits by the fire and pours the tea.')
