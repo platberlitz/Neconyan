@@ -90,8 +90,9 @@ function reprice(value, saved, { meters, bonded, bonds }, charged) {
 }
 
 /** Says when a hearing is paid by somebody other than the person it is with. */
-const chargedIn = (build, notices) => (hearing, { meter, npc }) => {
-    const names = labelsOf(build);
+const chargedIn = (build, notices, castOf) => (hearing, { meter, npc }) => {
+    const { gm = null, invited = [] } = castOf();
+    const names = labelsOf(build, gm, invited);
     notices.push(formatLocaleSlots(uiText('The costly way in \'${0}\' now takes points of ${1} from ${2}, because the person in that hearing is nobody to bond with. You can change the price on the Puzzles tab.'), hearing.title || hearing.id, names[meter] ?? meter, names[npc] ?? npc));
 };
 
@@ -106,10 +107,13 @@ function loweredNotice({ points, titles }) {
     return formatLocaleSlots(uiText('Some answers or lines paid more than the changed meters allow, so ${0} points were taken off in ${1} scenes, such as ${2}. Look at them on the Scenes tab.'), points, titles.length, named);
 }
 
-/** The build with a price on every hearing whose way out is written. */
-export const withPrices = (build, notices = []) => {
+/**
+ * The build with a price on every hearing whose way out is written.
+ * @param {() => {gm?: object|null, invited?: object[]}} [castOf] who leads and who was invited, asked only when a notice names somebody
+ */
+export const withPrices = (build, notices = [], castOf = () => ({})) => {
     const { value } = build.parts.testimonies;
-    return { ...build, parts: { ...build.parts, testimonies: { ...build.parts.testimonies, value: reprice(value, value, kamigeSettings(build), chargedIn(build, notices)) } } };
+    return { ...build, parts: { ...build.parts, testimonies: { ...build.parts.testimonies, value: reprice(value, value, kamigeSettings(build), chargedIn(build, notices, castOf)) } } };
 };
 
 /**
@@ -293,13 +297,13 @@ function settleLock({ scenes, lock, routes }, mode, has) {
  * The build with its points, its good endings and its route question in step with its meters.
  * What this changed in a way nobody asked for is said in `notices`.
  */
-export function withMeters(given, before, notices = []) {
+export function withMeters(given, before, notices = [], castOf = () => ({})) {
     if (given.kind !== 'kamige') return given;
     const build = keepMeters(given, before, notices);
     const [was, now] = [kamigeSettings(before), kamigeSettings(build)];
     const [stood, stands] = [bondsClash(before), bondsClash(build)];
     // Chapters laid out for the other choice wait as they are; only a hearing keeps a price that can be paid.
-    if (stands) return shapeOf(was.meters) !== shapeOf(now.meters) || was.bonded.join() !== now.bonded.join() ? withPrices(build, notices) : build;
+    if (stands) return shapeOf(was.meters) !== shapeOf(now.meters) || was.bonded.join() !== now.bonded.join() ? withPrices(build, notices, castOf) : build;
     const old = stood ? { ...now } : was;
     const [had, has] = [bondsOf(old.meters), bondsOf(now.meters)];
     const changed = shapeOf(old.meters) !== shapeOf(now.meters);
@@ -310,7 +314,7 @@ export function withMeters(given, before, notices = []) {
         for (const part of PAID) put(part, move(parts[part].value, old.meters, now.meters, part === 'scenes'));
         put('bonds', restart(parts.bonds.value, had, has));
     }
-    if (changed || stood || was.bonded.join() !== now.bonded.join()) put('testimonies', reprice(parts.testimonies.value, build.parts.testimonies.value, now, chargedIn(build, notices)));
+    if (changed || stood || was.bonded.join() !== now.bonded.join()) put('testimonies', reprice(parts.testimonies.value, build.parts.testimonies.value, now, chargedIn(build, notices, castOf)));
     const { lock, routes } = parts.routes.value;
     if (!now.bonds || !lock?.scene) return { ...build, parts };
     const [did, does] = [Object.keys(had).length > 0, Object.keys(has).length > 0];

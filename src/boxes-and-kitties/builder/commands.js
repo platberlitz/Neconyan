@@ -237,7 +237,7 @@ function answerOf(root, build, extra = null, verified = null) {
         readOnly: false,
         ...(!build.sealed && staleScenes(build).length ? { staleScenes: staleScenes(build) } : {}),
         // The ids the scenes, bonds and routes name people and places by.
-        ...(!build.sealed && build.kind === 'kamige' ? { names: namesOf(build, cast), slots: slotsOf(build), conditions: conditionsOf(build), toWrite: planKamigeWrite(build, null, cast.gm, cast.invited).parts } : {}),
+        ...(!build.sealed && build.kind === 'kamige' ? { names: namesOf(build, cast), slots: slotsOf(build), conditions: conditionsOf(build, cast), toWrite: planKamigeWrite(build, null, cast.gm, cast.invited).parts } : {}),
         // Who was invited and can no longer be found, and the words the maker shows for it.
         // A sealed build says that somebody is missing, never who.
         ...(build.kind === 'kamige' ? { castMissing, ...(castMissing.length ? { castMissingNote: castMissingMessage(cast.problems, { sealed: build.sealed }) } : {}) } : {}),
@@ -562,7 +562,7 @@ function patchInterview(current, incoming) {
  * other: unlocks first, then words (each recorded against the parts upstream
  * of it), then locks. A part left as it was keeps its status.
  */
-function openPatch(saved, body, at, notices = []) {
+function openPatch(saved, body, at, notices = [], castOf = undefined) {
     const current = withKeys(withSceneBasis(saved));
     let next = clone(current);
     if (body.title !== undefined) next.title = body.title;
@@ -580,7 +580,7 @@ function openPatch(saved, body, at, notices = []) {
         next = setPart(next, part, change.value, { by: { kind: 'player', label: '' }, at, basis: basisFor(next, part) });
     }
     for (const part of partIds) if (changes[part]?.locked === true) next = setLock(next, part, true);
-    const adjusted = current.kind === 'kamige' ? withMeters(withRenames(withKeys(next, current), current), current, notices) : next;
+    const adjusted = current.kind === 'kamige' ? withMeters(withRenames(withKeys(next, current), current), current, notices, castOf) : next;
     assertLockedUnchanged(next, adjusted);
     return markStale(withSceneBasis(adjusted, current));
 }
@@ -616,13 +616,14 @@ export async function layFrame(root, id, body, { at = nowIso(), directories = nu
         notices = [];
         if (current.kind !== 'kamige' || current.sealed) throw new StoreError(409, 'no_frame', 'Only an open kamige has chapters to lay out.');
         await assertCastPresent(root, current, directories);
-        const { parts, brief } = kamigeFrame(current, kamigeCast(root, current));
+        const cast = kamigeCast(root, current);
+        const { parts, brief } = kamigeFrame(current, cast);
         let next = clone(current);
         next.brief.kamige = framedBrief(current, brief);
         for (const part of ['scenes', 'endings', 'routes'].filter(name => parts[name])) {
             next = setPart(next, part, parts[part], { by: { kind: 'player', label: '' }, at, basis: basisFor(next, part) });
         }
-        const priced = withPrices(next, notices);
+        const priced = withPrices(next, notices, () => cast);
         assertLockedUnchanged(next, priced);
         return markStale(withSceneBasis(priced, current));
     });
@@ -642,7 +643,7 @@ export async function putBuild(root, id, body, { at = nowIso(), directories = nu
         notices = [];
         let next = current.sealed
             ? sealedPatch(current, body, isSealedKamige(current) ? sealedExtra ?? syncSealedExtra(root, current) : {})
-            : openPatch(current, body, at, notices);
+            : openPatch(current, body, at, notices, () => kamigeCast(root, { ...current, setup: { ...current.setup, ...body.setup } }));
         if (next.kind === 'kamige') next = await withInvitedCast(root, next, current, directories);
         // A card that was edited, came back or moved is asked about again.
         const castChanged = JSON.stringify(next.setup?.castSelection ?? null) !== JSON.stringify(current.setup?.castSelection ?? null);

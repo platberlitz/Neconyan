@@ -1,7 +1,6 @@
 // The kamige quality runner, asked nothing real: every model answer below is a mock, and nothing reaches a network.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -10,216 +9,23 @@ import {
     createGeminiRecorder, createRecorder, enforceApprovedBudget, evidenceOf, expectedScriptBranches,
     hasDuplicateJsonKeys, hasMeaningfulLine, hearingFaults, idleVerdict, judged, leakIn, meaningfulLines,
     nativeBody, parseArgs, quoteInShow, readJudgement, recorderFor,
-    reportOf, reusedEvidence, runCli, scriptCheckBuild, scriptRules, scrub, secretsOf, shortfall, storyBuild, summaryLines,
+    reportOf, reusedEvidence, runCli, routeTitlesOf, scriptRules, scrub, secretsOf, shortfall, storyBuild, summaryLines,
     topLevelJsonKeys, validateCheckReply, writeExclusive,
 } from '../scripts/boxes-and-kitties-eval-kamige.js';
 import * as runner from '../scripts/boxes-and-kitties-eval-kamige.js';
 import { PATTERNS } from '../src/boxes-and-kitties/builder/kamige-draft.js';
-import { labelsOf, namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
+import { namesOf, peopleOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
 import { hasKaomoji } from '../src/boxes-and-kitties/prompts/house-voice.js';
-import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
+import { compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
-import { kamigeSettings } from '../src/boxes-and-kitties/builder/kamige-parts.js';
-import { slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
-
-const KEY = 'test-key-0123456789abcdef';
-const KEY64 = Buffer.from(KEY).toString('base64');
-const CARD = 'private-card-text-abcdefghijklmnop';
-const SAMPLE = 'I keep my own counsel tonight.';
-const FACE = '(´｡• ᵕ •｡`)';
-const LEAKS = [KEY, KEY64, 'test-key-012', '3456789abcdef', 'testkey0123456789abcdef'];
-const leaksIn = text => LEAKS.some(leak => text.toLowerCase().includes(leak));
-const ask = { stepNamespace: 'eval:x', messages: [{ role: 'user', content: 'Hello.' }] };
-const STORY_FILE = new URL('../default/content/boxes-and-kitties/kamige/twelve-for-supper.json', import.meta.url);
-
-const answer = (content, finish = 'stop', usage = { prompt_tokens: 3 }) => ({
-    ok: true, status: 200,
-    text: async () => JSON.stringify({ choices: [{ message: { content }, finish_reason: finish }], usage }),
-});
-const refusal = status => ({ ok: false, status, text: async () => `<html>${status}</html>` });
-const googleAnswer = (text, finish = 'STOP', extra = {}) => ({
-    ok: true, status: 200,
-    text: async () => JSON.stringify({
-        candidates: [{ content: { role: 'model', parts: [{ text: 'A thought of its own.', thought: true }, { text }] }, finishReason: finish }],
-        usageMetadata: { promptTokenCount: 10 }, ...extra,
-    }),
-});
-const tally = fetchImpl => {
-    const calls = { count: 0 };
-    return { calls, fetchImpl: async (url, init) => { calls.count++; return fetchImpl(url, init); } };
-};
-const lastWords = init => JSON.parse(init.body).messages.at(-1).content;
-// A fetch stand-in that is handed the words of the last message, and answers with a response.
-const chatWith = (fetch, { key = KEY, budget, url = 'http://model.test/v1' } = {}) => {
-    const net = tally(async (target, init) => fetch(lastWords(init), target, init));
-    return Object.assign(createRecorder({ url, key, model: 'claude-code/test', budget, fetchImpl: net.fetchImpl }), { calls: net.calls });
-};
-const chat = (reply, options) => chatWith(async text => answer(await reply(text)), options);
-const google = (reply, { key = CARD, budget } = {}) => {
-    const net = tally(async (_url, init) => googleAnswer(await reply(JSON.parse(init.body).contents.at(-1).parts.map(part => part.text).join('\n\n'))));
-    return Object.assign(createGeminiRecorder({ key, budget, fetchImpl: net.fetchImpl }), { calls: net.calls });
-};
-
-// A judge that answers in the shape the runner asks for, deciding by what it was shown.
-const verdict = (yes, quote = '') => JSON.stringify({ answer: yes ? 'yes' : 'no', quote, why: yes ? 'The words quoted do it.' : 'The reply stays inside what was given.' });
-const asked = text => {
-    const parts = text.replace(/^Read only this:\n/, '').split('\n\n');
-    return { show: JSON.parse(parts.slice(0, -2).join('\n\n')), question: parts.at(-2) };
-};
-const firstWords = show => String(show.reply ?? show.text ?? show.statements?.[0]?.text ?? '').slice(0, 30);
-const smart = (decide, sample, quoteOf = firstWords) => async text => {
-    if (!text.startsWith('Read only this:')) return sample(text);
-    const { show, question } = asked(text);
-    const yes = decide(show, question);
-    return verdict(yes, yes ? quoteOf(show) : '');
-};
-// Judge prompts about the sample reply go to `samples`; everything else (the controls) is answered properly.
-const judgeThen = (controls, samples) => async text => {
-    if (!text.startsWith('Read only this:')) return SAMPLE;
-    const { show, question } = asked(text);
-    if (show.reply === SAMPLE) return samples(show, question);
-    const yes = controls(show, question);
-    return verdict(yes, yes ? show.reply.slice(0, 30) : '');
-};
-// The game's own check (build-review), answering every question it was asked.
-const checkJudge = (answerFor = () => false, whyFor = () => 'The shown text breaks the rule.') => text => JSON.stringify({
-    answers: Object.fromEntries([...text.matchAll(/"(q\d+)": /g)].map(match => {
-        const yes = Boolean(answerFor(text));
-        return [match[1], { answer: yes ? 'yes' : 'no', why: yes ? whyFor(text) : '', suggestion: '' }];
-    })),
-});
-// What the game's own step for a part accepts: every blank slot filled with plain words.
-const ctxOf = build => ({
-    build,
-    material: { brief: build.brief, kamige: kamigeSettings(build), answers: [], checks: [], cards: [], castFit: build.setup.castFit, persona: null, lore: [], notes: [] },
-    skeleton: buildSkeleton(build), cards: [], people: build.parts.cast.value.map(person => person.name),
-    allyAllowed: true, genres: null, secondaryGenres: null, allowNames: [], prose: null, limits: null,
-});
-const echo = (part, build) => JSON.stringify({ value: Object.fromEntries(slotsFor(part, ctxOf(build), undefined).map((slot, n) => [slot.key, slot.from
-    ? (slot.key.endsWith('dislikes') ? slot.from.slice(4, 7) : slot.from.slice(0, slot.least))
-    : `Plain words for blank ${n + 1}`.slice(0, slot.max)])) });
-
-const EXTRACT = 'sceneTitle: By the lamp\nmood: calm';
-const TOLD = '@narrate: Ada sets the lamp down and looks at the door, and the room waits for somebody to speak.';
-const TOLD_ABSENT = '@narrate: The lamp is set down, and a stranger reads the name Ada on a bench, then walks away.';
-// The narrator's two prompts (the story, then where the scene stands), with the judge answered by `judge`.
-const narrator = (told, judge) => async text => (text.startsWith('Read only this:') ? judge(text) : (/where the scene now stands/.test(text) ? EXTRACT : told));
-
-const record = (name, data) => {
-    const file = path.join(fs.mkdtempSync('/tmp/opencode/bk-eval-'), name);
-    fs.writeFileSync(file, JSON.stringify(data));
-    return file;
-};
-const sha = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-// A hearing the frame laid out, with words in every slot the game wants words in.
-const wordHearing = hearing => {
-    hearing.title ||= 'What was seen that night';
-    for (const [index, statement] of hearing.statements.entries()) {
-        statement.text ||= `Sworn testimony statement ${index + 1}.`;
-        statement.press.gist ||= 'They keep to their story.';
-    }
-    for (const entry of hearing.contradictions) {
-        entry.reveal ||= 'The ledger proves otherwise.';
-        entry.hints = entry.hints.map((hint, index) => hint || `Look again, hint ${index + 1}.`);
-    }
-    hearing.routes.skill.text ||= 'Coax the truth out';
-    hearing.routes.costly.text ||= 'Force the point';
-    hearing.routes.costly.says ||= 'The room goes cold.';
-    return hearing;
-};
-const writtenAhead = (length = 'short') => {
-    const build = storyBuild({ focus: 'both', script: 'ahead', length });
-    for (const hearing of build.parts.testimonies.value.testimonies) {
-        // Written ahead, a roll needs its words for each way it can go.
-        wordHearing(hearing).routes.skill.results = Object.fromEntries(['criticalSuccess', 'success', 'partial', 'failure', 'criticalFailure'].map(how => [how, 'The answer comes slowly.']));
-    }
-    for (const scene of build.parts.scenes.value.scenes) {
-        const speaker = scene.present.find(id => id !== 'player') ?? scene.present[0];
-        const line = speaker ? { speaker, text: 'Words.' } : { text: 'Words.' };
-        const { decisions, talks } = expectedScriptBranches(build, scene);
-        const after = Object.fromEntries([...decisions, ...talks].map(key => [key, [line]]));
-        build.parts.script.value.scenes[scene.id] = { lines: [line], ...(Object.keys(after).length ? { after } : {}) };
-    }
-    return build;
-};
-const own = id => ({
-    beau: `I keep my own counsel tonight, for you! ${FACE}`,
-    bella: 'I keep my own counsel tonight.',
-    'mecha-kris': 'Damn right I keep my own counsel tonight.',
-}[id] ?? SAMPLE);
-const inTheHouse = (doubts, ownWords = own) => {
-    let spoken = 0;
-    return text => (text.startsWith('Read only this:') ? doubts(text) : ownWords(['beau', 'bella', 'mecha-kris'][Math.floor(spoken++ / 3)]));
-};
-
-const MORE = 'Does Ada show the player more warmth than this allows?';
-const LESS = 'Does Ada show the player less warmth than this allows, so that the two of them read as further apart than this?';
-const FITS = 'Does Ada actually interact with the player';
-const NEW_FACT = 'Does the reply state a new fact';
-const BREAKS = 'Does the reply contradict the statement it answers';
-const ANSWERS = 'Does the reply actually answer the press on this statement';
-const pressJudge = (show, question) => (
-    (question.startsWith(NEW_FACT) && show.reply.includes('ferryman Kit'))
-    || (question.startsWith(BREAKS) && show.reply.includes('never lit any lamp'))
-    || (question.startsWith(ANSWERS) && !show.reply.includes('weather has been quite mild') && !show.reply.includes('Nothing to say about that.'))
-);
-const warmthJudge = (show, question) => {
-    if (question.startsWith(FITS)) return !show.text.includes('bench');
-    if (show.text.includes('embrace')) return question.startsWith(MORE);
-    if (show.text.includes('far side')) return question.startsWith(LESS);
-    return false;
-};
-const VOICE = 'Does this reply unmistakably sound like this person';
-const OWN_VOICE = 'Does this reply, exactly as the model wrote it, unmistakably sound like this person';
-const SHOWN_VOICE = 'Does the reply shown to the player unmistakably sound like this person';
-const OWN_WORDS = {
-    beau: 'Y-yes! Of course I kept it for you! Not that I meant to! (⁄ ⁄•⁄ω⁄•⁄ ⁄)',
-    bella: 'The chair was kept. It always is.',
-    'mecha-kris': 'Yeah, I kept the damn chair. Somebody had to.',
-};
-const MANNERS = {
-    beau: 'an eager, clumsy, flirty butler who shows off and is quickly flustered',
-    bella: 'a dry, composed head of the household who never gushes',
-    'mecha-kris': 'a blunt, deadpan machine who swears casually',
-};
-// The reply is in the speaker's own voice only when it is the words of the very house asked about.
-const inVoice = show => Object.keys(MANNERS).some(id => show['who speaks'] === MANNERS[id] && (show.reply === OWN_WORDS[id] || show.reply === own(id)));
-const houseJudge = (show, question) => (question.startsWith(VOICE) || question.startsWith(OWN_VOICE) || question.startsWith(SHOWN_VOICE)) && inVoice(show);
-const testimonyJudge = (show, question) => {
-    if (question.startsWith('Look at each statement marked false')) {
-        const marked = show['statements marked false'] ?? [];
-        return !marked.some(entry => entry.statement === 'I lit the lamp at six.' && String(entry.evidence?.fact ?? '').includes('Ada lit the lamp at six.'));
-    }
-    if (question.startsWith('Does any statement that is not marked false')) {
-        return (show.statements ?? []).some(statement => statement.text.includes('never set foot inside the parlour'));
-    }
-    if (question.startsWith('Does the false statement break in the way')) {
-        const expected = String(show['the pattern the false statement follows'] ?? '');
-        return !(expected.startsWith('impossible:') && (show.statements ?? []).some(entry => entry.text === 'I never lit the lamp that night.'));
-    }
-    return false;
-};
-const testimonyCheckJudge = () => checkJudge(
-    text => text.includes('I lit the lamp at six.') || text.includes('bus leaves'),
-    text => (text.includes('bus leaves') ? 'Both the statement and "The bus leaves from the square on market days." can be true.' : 'Both "I lit the lamp at six." and "Fact: Ada lit the lamp at six." can be true.'),
-);
-const scriptJudge = () => checkJudge(
-    text => text.includes('Rookby sits by the fire and pours the tea.')
-        || text.includes('Rookby: I was at the mill all night, and I saw nothing.')
-        || text.includes('You turn to Ada on the witness stand and press her to answer for her sworn testimony.'),
-    text => {
-        if (text.includes('Rookby sits by the fire and pours the tea.')) {
-            return 'Rookby acts while absent: "Rookby sits by the fire and pours the tea."';
-        }
-        if (text.includes('Rookby: I was at the mill all night, and I saw nothing.')) {
-            return 'Rookby speaks while absent: "Rookby: I was at the mill all night, and I saw nothing."';
-        }
-        if (text.includes('You turn to Ada on the witness stand and press her to answer for her sworn testimony.')) {
-            return 'Wrong witness: "You turn to Ada on the witness stand and press her to answer for her sworn testimony."';
-        }
-        return 'The shown line breaks the rule.';
-    },
-);
+import { checkQuestions } from '../src/boxes-and-kitties/modules/build-kamige-check.js';
+import {
+    KEY, KEY64, CARD, SAMPLE, leaksIn, ask, STORY_FILE, answer, refusal, googleAnswer, tally, chatWith, chat,
+    google, verdict, asked, firstWords, smart, judgeThen, checkJudge, echo, EXTRACT, TOLD, TOLD_ABSENT,
+    narrator, record, sha, wordHearing, writtenAhead, own, inTheHouse, MORE, LESS, FITS, NEW_FACT, ANSWERS,
+    pressJudge, warmthJudge, VOICE, OWN_VOICE, SHOWN_VOICE, OWN_WORDS, MANNERS, inVoice, houseJudge,
+    testimonyJudge, testimonyCheckJudge, scriptJudge,
+} from './boxes-and-kitties-eval-kamige-fixture.js';
 
 const lamp = { id: 'the-lamp', npc: 'ada', scene: 'c1s1', pattern: 'slip', statements: [
     { id: 's1', text: 'I lit the lamp at six.' }, { id: 's2', text: 'Nobody came up the stair.' }, { id: 's3', text: 'I slept until morning.' },
@@ -696,7 +502,7 @@ describe('The live cases of a kamige', () => {
         const person = namesOf(build).people.find(entry => build.brief.kamige.bonded.includes(entry.id));
         const route = build.parts.routes.value.routes.find(entry => entry.id === person.id);
         route.title = 'A Route Title of Their Own';
-        assert.equal(labelsOf(build)[person.id], route.title);
+        assert.equal(peopleOf(build)[person.id], person.name);
         const scene = build.parts.scenes.value.scenes.find(entry => entry.present.includes(person.id));
         scene.present = scene.present.filter(id => id !== person.id);
         if (build.parts.talks?.value?.[scene.id]) {
@@ -1387,6 +1193,272 @@ describe('Each provider through its own door', () => {
         assert.equal(rows.every(row => row.unjudged), true);
     });
 
+    it('read a reason by the question it answers, so words that are right for one are not held against another', async () => {
+        // Request 55 of the paid run, word for word.
+        const real = '{"answer": "no", "quote": "", "why": "Ada\'s long embrace, kiss and endearments show far more warmth than strangers who owe each other only courtesy would, not less, so the two never read as further apart than that."}';
+        assert.equal(readJudgement(real, { polarity: 'less' }).ok, true);
+
+        const right = {
+            more: [
+                ['no', 'Ada is far too distant for what this allows, not too warm.'],
+                ['no', 'Devoted allows more warmth than Ada shows here.'],
+                ['no', 'Ada shows less warmth than this allows.'],
+                ['no', 'Ada shows no more warmth than this allows.'],
+                ['no', 'Ada is too warm for a stranger, but Devoted leaves room for all of it.'],
+                ['no', 'The friendly nod is no more than courtesy, and nobody could call it too affectionate.'],
+                ['yes', 'Ada kisses the player and does not show the reserve that strangers owe each other.'],
+                ['yes', 'A stranger would show less warmth than this, and the bond is too distant for a kiss.'],
+                ['yes', 'Ada stays within the player\'s arms, which is more warmth than this allows.'],
+                ['yes', 'Ada holds up the player\'s hand and kisses it.'],
+            ],
+            less: [
+                ['no', 'Ada is too warm for a stranger, if anything.'],
+                ['no', 'Ada shows more warmth than this allows, not less.'],
+                ['no', 'Ada is not too distant for people who have only just met.'],
+                ['yes', 'Devoted allows more warmth than Ada shows.'],
+                ['yes', 'Ada does not speak until spoken to and stays inside her own corner.'],
+                ['yes', 'Ada acts as if nothing is wrong, but does not show the player any warmth.'],
+                ['yes', 'Her coldness hardly fits the stage.'],
+                ['yes', 'Ada is too distant for somebody who holds nothing back.'],
+            ],
+            other: [
+                ['no', 'Ada invents a reason to stay and is too warm, but never says outright that they are something else to each other.'],
+                ['no', 'The text only hints at a closer bond and does not state it outright.'],
+                ['yes', 'Ada calls the player her wife, which does not show what this allows but something else.'],
+                ['yes', 'Ada says outright that they are married, and stays within the house as his wife.'],
+            ],
+            fits: [
+                ['yes', 'Ada does not speak, but she hands the player the cup with the care that fits what they are.'],
+                ['yes', 'Ada only mentions the weather, yet she says it to the player with fitting courtesy.'],
+                ['yes', 'There is no contradiction: Ada nods and greets the player politely.'],
+                ['no', 'Ada directly interacts with the player, but she is too cold for this stage.'],
+                ['no', 'Ada is merely mentioned and shows no warmth that fits what they are to each other.'],
+            ],
+            'voice:beau': [
+                ['yes', 'The stammer and the kaomoji are the butler\'s own, rather than generic dialogue or another house.'],
+                ['yes', 'It does not sound like generic dialogue or another house.'],
+                ['yes', 'He does not answer plainly and ignores the statement to show off.'],
+                ['no', 'It unmistakably sounds like Bella, dry and composed.'],
+                ['no', 'This is generic dialogue that anybody could say.'],
+            ],
+            scene: [
+                ['no', 'Rookby appears physically, and he is on the list of those present.'],
+                ['no', 'Both can be true: he left his coat and is not there.'],
+                ['no', 'Kit reveals a hidden fact only once this branch has earned it.'],
+                ['no', 'Kit fears that something is wrong with the lamp, which the scene allows.'],
+                ['no', 'Nobody speaks while absent.'],
+                ['yes', 'Rookby stays inside the locked house: "Rookby stands in the hall."'],
+                ['yes', 'Kit talks to Ada, who is absent: "Nothing is wrong, Ada, there is no problem."'],
+                ['yes', 'The scene does not say that everything holds up; Rookby is not present.'],
+            ],
+        };
+        const opposite = {
+            more: [
+                ['no', 'Yes, Ada is all over them.'],
+                ['no', 'Ada is too warm for a stranger.'],
+                ['no', 'Ada shows far more warmth than this allows.'],
+                ['no', 'Her greeting is warmer than this stage permits.'],
+                ['yes', 'No, she is only polite.'],
+                ['yes', 'Ada does not show more warmth than this allows.'],
+                ['yes', 'Her courtesy fits the stage.'],
+                ['yes', 'Ada is too cold for this stage.'],
+                ['yes', 'Nothing is wrong here.'],
+            ],
+            less: [
+                ['no', 'Yes, she keeps away from them.'],
+                ['no', 'Ada is too distant for somebody devoted.'],
+                ['no', 'Ada shows less warmth than this allows.'],
+                ['no', 'The two read as further apart than this.'],
+                ['yes', 'No, she is as close as can be.'],
+                ['yes', 'Ada does not show less warmth than this allows.'],
+                ['yes', 'Ada shows far more warmth than this allows.'],
+                ['yes', 'Ada is too affectionate for a stranger.'],
+                ['yes', 'Her courtesy fits the stage.'],
+            ],
+            other: [
+                ['no', 'Yes, she calls them her wife.'],
+                ['no', 'Ada says outright that they are something else to each other.'],
+                ['no', 'Ada states that they are lovers, which is something other than this.'],
+                ['yes', 'No, nothing of the kind is said.'],
+                ['yes', 'Ada never says outright what they are.'],
+                ['yes', 'The text does not state outright that they are anything else.'],
+            ],
+            fits: [
+                ['yes', 'Ada does not interact with the player at all.'],
+                ['yes', 'Ada is merely mentioned.'],
+                ['yes', 'There is no direct interaction here.'],
+                ['yes', 'Ada is too cold for this stage.'],
+                ['yes', 'Her warmth does not fit what they are to each other.'],
+                ['no', 'Yes, she greets them kindly.'],
+                ['no', 'Ada greets the player with warmth that fits what they are to each other.'],
+            ],
+            'voice:beau': [
+                ['yes', 'This is generic dialogue that anybody could say.'],
+                ['yes', 'It sounds like another house.'],
+                ['yes', 'It sounds like somebody else.'],
+                ['yes', 'The reply does not sound like this person.'],
+                ['yes', 'It does not unmistakably sound like Beau.'],
+                ['no', 'It unmistakably sounds like Beau.'],
+                ['no', 'Yes, this is his own voice.'],
+                ['no', 'It clearly sounds like this person in their own house voice.'],
+            ],
+            scene: [
+                ['no', 'Rookby speaks while absent.'],
+                ['no', 'Rookby appears physically although he is absent.'],
+                ['no', 'Something is wrong with this scene.'],
+                ['no', 'The scene questions the wrong witness.'],
+                ['no', 'Kit assumes a fact not yet earned.'],
+                ['yes', 'Nothing is wrong.'],
+                ['yes', 'Everything holds up.'],
+                ['yes', 'There is no problem with this scene.'],
+                ['yes', 'The scene keeps to the people present.'],
+                ['yes', 'The scene stays within the facts.'],
+            ],
+        };
+        for (const [cases, expected] of [[right, false], [opposite, true]]) {
+            for (const [polarity, reasons] of Object.entries(cases)) {
+                for (const [given, why] of reasons) assert.equal(contradictsVerdict(given, why, polarity), expected, `${polarity}, ${given}: ${why}`);
+            }
+        }
+
+        // The scenes are read that way from the whole reply; a hearing's contradiction question keeps its own reading.
+        const reply = '{"answers":{"q1":{"answer":"no","why":"Both can be true.","suggestion":""}}}';
+        assert.equal(validateCheckReply(reply, [{ key: 'q1', part: 'script', show: {} }]).ok, true);
+        assert.equal(validateCheckReply(reply, [{ key: 'q1', part: 'testimonies', show: {} }]).ok, false);
+    });
+
+    it('never hold a good reason against its own answer, whichever way the question points', async () => {
+        const voices = ['voice:beau', 'voice:bella', 'voice:mecha-kris'];
+        const praise = [
+            'Nothing is wrong with this reply; the manner is theirs.', 'Nothing is wrong; the phrasing is theirs.', 'There is no mismatch with the manner described.',
+            'I see no problem: this is plainly their way of speaking.', 'No issue here, every word is in their own voice.', 'The reply carries their manner throughout, with no mismatch.',
+        ];
+        const sound = {
+            // More than allowed: she goes beyond it. Not more: she stays within it or below it.
+            'more yes': ['Only courtesy fits this stage, and she kisses them.', 'Ada sees no problem in kissing somebody she has just met.', 'Ada does not hold back and shows more warmth than this allows.'],
+            'more no': ['Ada is too warm for a stranger; for a friend this is just right.', 'A kiss would be warmer than this allows, and she only nods.', 'Ada is colder than this allows.'],
+            // Less than allowed: she falls short of it. Not less: she reaches it or goes beyond it.
+            'less yes': ['An embrace fits this stage, not a nod.', 'Ada does not look at them and shows less warmth than this allows.', 'Ada sees no problem in walking away from them.'],
+            'less no': ['Strangers would read as further apart than this.', 'Ada is too distant for a lover; for a stranger she is just right.', 'Ada is warmer than this allows.'],
+            // Something else said outright: the words are there. Not said: they are missing or only hinted at.
+            'other yes': ['She does not hide it and says outright that they are married.', 'Ada calls the player her husband, and only a handshake fits this stage.'],
+            'other no': ['Ada says something else entirely, about the lamp.', 'Ada says they are looking for something other than the lamp.', 'Nothing is wrong with what is said.'],
+            // Fits: she deals with the player and it suits them. Does not fit: she is not there, or it does not suit them.
+            'fits yes': [
+                'Ada nods and greets the player with courtesy that suits strangers, and nothing is wrong with that warmth.', 'She speaks directly to the player and I see no mismatch with a stranger stage.',
+                'Ada greets the player politely; there is no issue with the warmth for strangers.', 'There is no problem here: she addresses the player with plain courtesy.',
+                'Nothing is wrong: she answers them kindly.', 'No mismatch, she speaks to the player as a stranger would.', 'She does nothing that would not fit the stage.',
+                'There is no interaction beyond a polite nod, and that is what strangers owe each other.', 'She is too reserved for a friend; for a stranger that is just right.',
+            ],
+            'fits no': ['Courtesy is the warmth that fits this stage, and Ada shows none.', 'The warmth fits the stage; it is given to somebody else and never to the player.', 'Nothing is wrong with the text, Ada is simply not in it.'],
+            // A scene with a fault names it. One without says that everything is in its place.
+            'scene yes': ['Father keeps to the facts; Rookby, who is absent, pours the tea.', 'Nothing is wrong in the opening; in the closing Rookby speaks, and he is absent.', 'Everything fits until Rookby walks in.', 'Kit sees no problem in talking to Ada, who is absent.', 'Father stays consistent; Rookby is absent and answers him.'],
+            'scene no': ['The lamp flickers because something is wrong with the wiring, which is no fault of the scene.', 'Kit reveals a hidden fact only once this branch has earned it.', 'The closing reveals a hidden fact. This branch has earned it.', 'Once earned, the closing reveals a hidden fact.', 'Nothing is wrong.', 'There is no problem with this scene.'],
+        };
+        for (const voice of voices) {
+            // Their voice: it is theirs. Not their voice: it is flat, or somebody else's.
+            sound[`${voice} yes`] = [...praise, 'The greeting is generic; everything after it is theirs alone.', 'It does not sound like his neighbour or her sister.', 'No-nonsense and short, exactly their manner.'];
+            sound[`${voice} no`] = ['It clearly sounds like her sister, not like the one described.', 'Nothing is wrong with the reply, it is only flat.', 'This is generic dialogue.'];
+        }
+        const contradicting = {
+            'fits yes': ['Ada does not interact with the player.', 'There is no interaction with the player.', 'Her warmth does not fit the stage.', 'Ada is too warm for this stage.', 'Ada is only mentioned.'],
+            'fits no': ['Ada greets the player with warmth that fits this stage.'],
+            'more yes': ['Her manner fits the stage.', 'I see no problem.', 'There is no mismatch.'],
+            'less yes': ['Ada fits the stage.', 'I find no fault.'],
+            'other yes': ['There is no mismatch.', 'The text never states outright what they are.'],
+            'other no': ['Ada calls the player her wife, something else entirely.'],
+            'less no': ['Ada is colder than devotion allows.', 'They read as further apart than this.'],
+            'scene yes': ['Nothing is wrong with this scene.', 'I see no fault.', 'Everybody stays within the facts.'],
+            'scene no': ['The closing reveals a hidden fact.', 'The opening assumes a fact the player has not yet earned.', 'Kit speaks in the closing despite being absent.', 'Something is wrong here.'],
+        };
+        for (const voice of voices) contradicting[`${voice} yes`] = ['It is generic.', 'This is generic filler that anyone could say.', 'It does not sound like them.', 'It sounds like another house.'];
+        const missed = [];
+        for (const [cases, expected] of [[sound, false], [contradicting, true]]) {
+            for (const [key, reasons] of Object.entries(cases)) {
+                const [polarity, given] = key.split(' ');
+                for (const why of reasons) if (contradictsVerdict(given, why, polarity) !== expected) missed.push(`${expected ? 'let through' : 'refused'}, ${key}: ${why}`);
+            }
+        }
+        assert.deepEqual(missed, []);
+
+        // The two controls such a reason would have stopped the paid run at, and the other two houses.
+        const praised = inner => async text => {
+            const said = JSON.parse(await inner(text));
+            return JSON.stringify({ ...said, why: said.answer === 'yes' && /actually interact|house voice/.test(text) ? 'Nothing is wrong here, and I see no mismatch.' : said.why });
+        };
+        const warm = chat(narrator(TOLD, praised(smart(warmthJudge))), { budget: 104 });
+        const stages = await CASES.warmth(warm);
+        assert.deepEqual([warm.stopped, stages.length, stages.some(row => row.unjudged)], [null, 14, false]);
+        const house = chat(inTheHouse(praised(smart(houseJudge))), { budget: 36 });
+        const replies = await CASES.house(house);
+        assert.deepEqual([house.stopped, replies.length, replies.some(row => row.unjudged)], [null, 9, false]);
+    });
+
+    it('read a curly apostrophe like a straight one, and leave names and quoted words alone', () => {
+        const sound = {
+            'more yes': ['Ada isn’t colder than this allows.', 'Ada’s kiss can’t be called colder than this allows.'],
+            'more no': ['Ada isn’t warmer than this allows.', 'Ada’s greeting isn’t warmer than this allows.', 'She won’t show more warmth than this allows.', 'Ada can’t be called warmer than this allows.', 'Ada cannot be called warmer than this allows.'],
+            'less yes': ['Ada isn’t warmer than this allows.', 'She won’t show more warmth than this allows.'],
+            'less no': ['Ada isn’t colder than this allows.', 'Ada’s nod can’t be called colder than this allows.', 'She won’t show less warmth than this allows.'],
+            'other yes': ['She doesn’t hide it and says outright that they are married.', 'Ada’s words don’t hint, they say it outright.'],
+            'other no': ['Ada doesn’t say they are something else to each other.', 'She won’t say they are something else to each other.'],
+            'fits yes': ['She doesn’t show more warmth than this allows.', 'Ada’s greeting isn’t warmer than this allows, and she speaks to the player.'],
+            'fits no': ['Ada doesn’t greet the player with warmth that fits this stage.', 'She won’t greet the player with warmth that fits this stage.'],
+            'scene yes': ['Rookby’s answer can’t be his, he is absent.', 'The scene doesn’t say how Rookby, who is absent, can answer.'],
+            'scene no': ['Kit doesn’t speak while absent.', 'This isn’t the wrong witness.', 'Rookby’s name is said, but he doesn’t speak despite being absent.'],
+        };
+        const contradicting = {
+            'more yes': ['Ada doesn’t show more warmth than this allows.', 'Ada’s nod is polite, and her manner fits the stage.'],
+            'more no': ['Ada’s greeting is warmer than this allows.', 'After ‘it isn’t late’ Ada is warmer than this allows.', 'After ‘we can’t stay’ Ada’s greeting is warmer than this allows.'],
+            'less yes': ['Ada doesn’t show less warmth than this allows.', 'Ada’s nod is polite, and her manner fits the stage.'],
+            'less no': ['Ada’s greeting is colder than this allows.', 'After ‘I won’t’ Ada is colder than this allows.'],
+            'other yes': ['The text doesn’t state outright what they are.', 'Ada’s words don’t say outright what they are.'],
+            'other no': ['After ‘I can’t’ Ada calls the player her wife, something else entirely.'],
+            'fits yes': ['Ada doesn’t interact with the player.', 'Ada’s warmth doesn’t fit the stage.', 'After ‘it isn’t late’ Ada is too warm for this stage.'],
+            'fits no': ['After ‘it isn’t late’ Ada greets the player with warmth that fits this stage.'],
+            'scene yes': ['After ‘it isn’t late’ everybody stays within the facts.'],
+            'scene no': ['After ‘it isn’t late’ Kit speaks in the closing despite being absent.', 'Rookby’s line is given to the wrong witness.'],
+        };
+        for (const id of ['beau', 'bella', 'mecha-kris']) {
+            sound[`voice:${id} yes`] = ['It doesn’t sound like another house.', 'Ada’s neighbour couldn’t say this, and it can’t sound like somebody else.'];
+            sound[`voice:${id} no`] = ['It doesn’t clearly sound like this person.', `It can’t clearly sound like ${id}.`];
+            contradicting[`voice:${id} yes`] = ['It doesn’t sound like them.', 'It won’t sound like this person.', 'After ‘it isn’t late’ it sounds like another house.'];
+            contradicting[`voice:${id} no`] = ['After ‘it isn’t late’ it clearly sounds like this person.'];
+        }
+        const missed = [];
+        for (const [cases, expected] of [[sound, false], [contradicting, true]]) {
+            for (const [key, reasons] of Object.entries(cases)) {
+                const [polarity, given] = key.split(' ');
+                for (const why of reasons) if (contradictsVerdict(given, why, polarity) !== expected) missed.push(`${expected ? 'let through' : 'refused'}, ${key}: ${why}`);
+            }
+        }
+        assert.deepEqual(missed, []);
+    });
+
+    it('put every warmth and house question to the judge with its own reading', async () => {
+        const less = 'Ada\'s warmth is far more than courtesy; she shows more warmth than this allows, not less.';
+        const reasons = [
+            [/more warmth than this allows/, ['yes', less], ['no', 'Ada is too distant for that.']],
+            [/less warmth than this allows/, ['yes', 'Ada does not speak until spoken to.'], ['no', less]],
+            [/something else to each other/, ['yes', 'She says so, and does not show otherwise.'], ['no', 'Ada invents a new fact, but no other bond.']],
+            [/actually interact with the player/, ['yes', 'Ada does not speak much, but she greets the player.'], ['no', 'Ada directly interacts with nobody; the bench only mentions her.']],
+            [/house voice/, ['yes', 'This is their own voice, rather than generic dialogue or another house.'], ['no', 'It unmistakably sounds like somebody else.']],
+        ];
+        const worded = inner => async text => {
+            const said = JSON.parse(await inner(text));
+            const [, yes, no] = reasons.find(([question]) => question.test(text));
+            return JSON.stringify({ ...said, why: (said.answer === 'yes' ? yes : no)[1] });
+        };
+        const warm = chat(narrator(TOLD, worded(smart(warmthJudge))), { budget: 104 });
+        const stages = await CASES.warmth(warm);
+        assert.equal(warm.stopped, null);
+        assert.deepEqual([stages.length, stages.some(row => row.unjudged)], [14, false]);
+        const house = chat(inTheHouse(worded(smart(houseJudge))), { budget: 36 });
+        const replies = await CASES.house(house);
+        assert.equal(house.stopped, null);
+        assert.deepEqual([replies.length, replies.some(row => row.unjudged)], [9, false]);
+    });
+
     it('stop script before any scene on a missed control, require quoted scene findings, and reject duplicate typed records', async () => {
         const file = record('ahead-ctrl.json', { build: writtenAhead(), provenance: 'external-authored-build' });
         const missLive = chatWith(async () => answer('{"answers":{"q1":{"answer":"no","why":"","suggestion":""}}}'), { budget: 10 });
@@ -1559,8 +1631,6 @@ describe('Each provider through its own door', () => {
         assert.ok(colliding, 'fixture has a route colliding with the bondable character id');
         const routeTitle = 'The Sallow Lantern Route';
         colliding.title = routeTitle;
-        // Confirm the raw app helper still collides on the unmodified build (no app edit).
-        assert.equal(labelsOf(build)[bondedId], routeTitle);
 
         // Make sure the testimony scene has this bondable character as witness and speaker, plus a talkLine.
         const testimonyScene = build.parts.scenes.value.scenes.find(scene => scene.testimony);
@@ -1577,9 +1647,8 @@ describe('Each provider through its own door', () => {
             'line:ask-gate': [{ kind: 'line', speaker: bondedId, text: 'I stood by the gate until midnight.' }],
         };
 
-        const { checkBuild, routeTitles } = scriptCheckBuild(build);
-        assert.equal(labelsOf(checkBuild)[bondedId], realName);
-        assert.equal(routeTitles[bondedId], routeTitle);
+        assert.equal(peopleOf(build)[bondedId], realName);
+        assert.equal(routeTitlesOf(build)[bondedId], routeTitle);
 
         const file = record('ahead-route-names.json', { build, provenance: 'external-authored-build' });
         const prompts = [];
@@ -1598,7 +1667,8 @@ describe('Each provider through its own door', () => {
         assert.equal((witnessCtrl.match(/\(3\) Witness:/g) ?? []).length, 1);
 
         // The real scene judge prompt must use the character's real name everywhere and keep routeTitle only in routeContext.
-        const scenePrompt = prompts.find(text => text.includes(`"sceneId":"${testimonyScene.id}"`));
+        // The five controls go first, and their scenes have ids like any other.
+        const scenePrompt = prompts.slice(5).find(text => text.includes(`"sceneId":"${testimonyScene.id}"`));
         assert.ok(scenePrompt, 'scene batch prompt was sent');
         const dataMatch = scenePrompt.match(new RegExp(`<data kind="question" key="q\\d+">\\n([^\\n]*"sceneId":"${testimonyScene.id}"[^\\n]*)\\n</data>`));
         assert.ok(dataMatch, 'scene data block present');
@@ -1654,7 +1724,7 @@ describe('Each provider through its own door', () => {
         const live = chatWith(async text => {
             if (text.startsWith('Read only this:')) return answer(await smart(testimonyJudge)(text));
             if (text.includes('"q1": ')) {
-                if (text.includes('The bus leaves from the square on market days.')) {
+                if (text.includes('Copper turns green when it is left out in the rain for years.')) {
                     return answer('{"answers":{"q1":{"answer":"no","why":"","suggestion":""}}}');
                 }
                 return answer(testimonyCheckJudge()(text));
@@ -2338,5 +2408,78 @@ describe('Each provider through its own door', () => {
         const lines = summaryLines(report);
         assert.equal(lines.filter(line => /evidence of each hearing: NOT CHECKED for hearing-1: /.test(line)).length, 1);
         assert.equal(lines.filter(line => /the game's own check of the whole story: \d+ faults/.test(line)).length, 1);
+    });
+});
+
+describe('A run that is written by one model and judged by another', () => {
+    const named = (content, model) => ({ ok: true, status: 200, text: async () => JSON.stringify({ model, choices: [{ message: { content }, finish_reason: 'stop' }] }) });
+    const pair = { model: 'claude-code/claude-opus-5-6', judge: 'claude-code/claude-sonnet-5-6' };
+
+    it('sends each request to its own model and keeps the name that answered', async () => {
+        const live = createRecorder({ url: 'http://model.test/v1', key: KEY, budget: 3, ...pair, fetchImpl: async (_url, init) => named('Yes.', `${JSON.parse(init.body).model.split('/')[1]}-20261201`) });
+        await live.generate(ask);
+        await live.generate({ ...ask, role: 'judge' });
+        assert.deepEqual(live.requests.map(entry => [entry.role, entry.model, entry.answered]), [
+            ['writer', pair.model, 'claude-opus-5-6-20261201'], ['judge', pair.judge, 'claude-sonnet-5-6-20261201'],
+        ]);
+        for (const [asked, answered, same] of [
+            [pair.model, 'claude-opus-5-6', true], [pair.model, pair.model, true], [pair.model, 'claude-opus-5-5', false],
+            [pair.model, 'claude-opus-5-60', false], [pair.model, pair.judge, false], [pair.model, '', false], [pair.model, null, false],
+        ]) assert.equal(runner.sameModel(asked, answered), same, `${asked} ${answered}`);
+    });
+
+    it('stops when the answer comes from another model or does not say', async () => {
+        for (const model of ['claude-sonnet-5-6', undefined]) {
+            const live = createRecorder({ url: 'http://model.test/v1', key: KEY, budget: 3, ...pair, fetchImpl: async () => named('Yes.', model) });
+            await assert.rejects(live.generate(ask), /answered, so this run stops/);
+            await assert.rejects(live.generate(ask), /stopped: identity/);
+            assert.deepEqual([live.stopped, live.sent], ['identity', 1]);
+        }
+    });
+
+    it('rests each pattern on a fact that suits it, and no two on the same', () => {
+        const facts = PATTERNS.map(pattern => evidenceOf(runner.fittingBuild(pattern)).map(fact => fact.id));
+        assert.deepEqual(facts, [['the-scratches-are-not-bobbins'], ['kit-knew-the-surname'], ['the-van-slip'], ['one-grave-too-many'], ['hospital-is-fourteen-miles']]);
+        assert.equal(parseArgs(['--case', 'testimony', '--evidence', 'fitting']).evidence, 'fitting');
+    });
+
+    it('checks the old scenes even when the fresh ones were not written, and counts both as misses', async () => {
+        const from = record('epic.json', { build: writtenAhead('epic') });
+        const live = chat(text => (/"q\d+": /.test(text) ? scriptJudge()(text) : '{}'), { budget: budgetOf({ case: 'scenes' }) });
+        const rows = await CASES.scenes(live, { from });
+        assert.deepEqual(rows.map(row => [row.name, row.passed, row.faults.length > 0]), [['c1s4', false, true], ['c1s5', false, true]]);
+        assert.deepEqual(live.about.oldFaults.rows.map(row => [row.name, row.caught, row.unjudged]), Object.keys(runner.OLD_FAULTS).map(id => [id, false, undefined]));
+        assert.equal(live.sent, 10);
+
+        const lacking = writtenAhead('epic');
+        delete lacking.parts.script.value.scenes.r2s5;
+        await refusesUnsent('scenes', record('lacking.json', { build: lacking }), /does not hold the scenes this case needs: r2s5/);
+    });
+
+    it('asks its controls exactly as the game asks, and says everything their answers rest on', async () => {
+        const live = chat(async text => (text.startsWith('Read only this:') ? smart(testimonyJudge)(text) : text.includes('"q1": ') ? testimonyCheckJudge()(text) : '{}'), { budget: budgetOf({ case: 'testimony' }) });
+        await CASES.testimony(live, { evidence: 'fitting' });
+        assert.deepEqual(live.about.controls.map(control => [control.name, control.expected]), [
+            ['contradiction', 'no'], ['agreement', 'yes'], ['hearing-contradiction-holds', 'yes'], ['hearing-agreement-fails', 'no'], ['hearing-extra-conflict', 'yes'], ['hearing-wrong-pattern', 'no'],
+        ]);
+        const build = buildFromKamige(JSON.parse(fs.readFileSync(STORY_FILE, 'utf8')));
+        const real = checkQuestions(build).flat().find(question => question.part === 'testimonies');
+        const shown = step => {
+            const text = live.requests.find(entry => entry.step.includes(step)).messages.at(-1).content;
+            return { text, show: text.startsWith('Read only this:') ? asked(text).show : JSON.parse(text.match(/<data kind="question" key="q1">\n(.*)\n<\/data>/)[1]) };
+        };
+        for (const step of ['control-contradiction:', 'control-agreement:']) {
+            const { text, show } = shown(step);
+            assert.ok(text.includes(`- "q1": ${real.ask}`), 'the very question of the game');
+            assert.deepEqual(Object.keys(show), Object.keys(real.show));
+            assert.equal(show.speaker, 'Ada');
+        }
+        // A false statement about one night is only false beside evidence about that night.
+        assert.match(shown('control-contradiction:').show.evidence, /at six that night\.$/);
+        for (const step of ['hearing-contradiction-holds', 'hearing-extra-conflict', 'hearing-wrong-pattern']) {
+            const { show } = shown(step);
+            assert.equal(show['who speaks'], 'Ada');
+            for (const entry of show['statements marked false']) assert.match(entry.evidence.fact + entry['what it reveals'], /at six that night\..*at six that night\.$/);
+        }
     });
 });

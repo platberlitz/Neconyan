@@ -13,6 +13,8 @@ import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { readReading } from '../src/boxes-and-kitties/store/reading.js';
 import { AT, ID } from './boxes-and-kitties-build-fixture.js';
+import { castGuestIdForAvatar } from '../src/boxes-and-kitties/cast-library.js';
+import { createCastSelection } from '../src/boxes-and-kitties/store/cast.js';
 import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
 import { ok } from './boxes-and-kitties-kamige-server.js';
 import { openRun } from './boxes-and-kitties-kamige-stored.js';
@@ -484,6 +486,30 @@ describe('A condition on a scene or a line', () => {
         assert.ok(said[1].startsWith(`Trust with ${person} is at least 3 and it is not so that the route is '`), said[1]);
         const sealed = await make(server, 'kneading-you', true);
         assert.equal((await ok(server, 'GET', `/builds/${sealed.id}`)).conditions, undefined);
+    });
+});
+
+describe('An invited character with a route of their own', () => {
+    it('is named in the words of a condition and of a new price, in the very save that invites them', async t => {
+        const server = await startServer(t);
+        const { id } = await make(server, 'twelve-for-supper');
+        const { build } = await ok(server, 'GET', `/builds/${id}`);
+        const guest = castGuestIdForAvatar('mira.png');
+        const { revision, manifestHash, id: selection } = createCastSelection(server.root, { items: [{ key: 'mira.png', name: 'Mira', role: 'starter' }] });
+        const scenes = structuredClone(build.parts.scenes.value);
+        scenes.scenes[0].when = { all: [{ meter: 'trust', npc: guest, op: '>=', value: 3 }, { route: guest }] };
+        const routes = structuredClone(build.parts.routes.value);
+        routes.routes.push({ id: guest, npc: guest, title: 'The Lantern Road' });
+        const saved = await ok(server, 'PUT', `/builds/${id}`, {
+            revision: build.revision,
+            setup: { ...build.setup, castSelection: { id: selection, revision, manifestHash } },
+            // Only people pay here, so the costly way of a hearing with somebody else has to name one of them.
+            brief: { ...build.brief, kamige: { ...build.brief.kamige, bonded: [guest], meters: [{ id: 'trust', name: 'Trust', icon: 'shield', role: 'safety', scope: 'person' }] } },
+            parts: { scenes: { value: scenes }, routes: { value: routes } },
+        });
+        const said = Object.entries(saved.conditions).find(([key]) => key.includes(guest) && key.includes('"trust"'))[1];
+        assert.match(said, /with Mira is at least 3 and the route is 'The Lantern Road'$/);
+        assert.ok(saved.notices.some(notice => notice.includes(' from Mira, because')), JSON.stringify(saved.notices));
     });
 });
 

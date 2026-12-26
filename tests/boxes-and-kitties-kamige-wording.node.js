@@ -10,6 +10,7 @@ import { STALE_BEFORE, acceptProposal, makeProposal, newBuild, partMoved, setPar
 import { lateBefore } from '../src/boxes-and-kitties/builder/plan.js';
 import { sampleCoverage } from '../src/boxes-and-kitties/builder/sample.js';
 import { checkQuestions, kamigeCheckModule } from '../src/boxes-and-kitties/modules/build-kamige-check.js';
+import { GM_AVATAR_ID } from '../src/boxes-and-kitties/rules/gm-avatar.js';
 import { localizeString } from '../public/scripts/ui-localization.js';
 import { AT, ID } from './boxes-and-kitties-build-fixture.js';
 
@@ -140,5 +141,50 @@ describe('What is said about an invited character who is missing', () => {
         translated(castMissingMessage([{ ...people[0], reason: 'card' }, { ...people[1], reason: 'replaced' }], { sealed: true }), []);
         const crowd = [{}, {}, {}];
         for (const bonded of [[], ['npc-gm-avatar']]) translated(crowdedError({ ...story(), brief: { kamige: { bonded } } }, crowd).message, []);
+    });
+});
+
+describe('The question whether a statement and its evidence can both be true', () => {
+    const asked = (build, people) => checkQuestions(build, people).flat().find(question => question.part === 'testimonies');
+    const heard = npc => {
+        const build = story();
+        build.parts.testimonies.value.testimonies[0].npc = npc;
+        return build;
+    };
+
+    it('says who speaks, by the name the player sees', () => {
+        const build = story();
+        const { npc, contradictions: [entry], statements } = build.parts.testimonies.value.testimonies[0];
+        const person = build.parts.cast.value.find(one => one.name.toLowerCase().replace(/[^a-z]+/g, '-') === npc);
+        assert.equal(asked(build).show.speaker, person.name);
+        assert.equal(asked(build).show.statement, statements.find(one => one.id === entry.statement).text);
+        // A route has the id of its person, and its title is not a name.
+        build.parts.routes.value.routes = [{ id: npc, npc, title: 'The Lantern Route' }];
+        assert.equal(asked(build).show.speaker, person.name);
+
+        const invited = [{ id: 'guest-miruku', name: 'Miruku', role: 'guest' }];
+        assert.equal(asked(heard('guest-miruku'), { invited }).show.speaker, 'Miruku');
+        for (const gmInStory of [true, false]) {
+            const led = heard(GM_AVATAR_ID);
+            led.setup = { ...led.setup, gm: 'beau', gmInStory };
+            assert.equal(asked(led, { gm: { name: 'butler-card', displayName: 'Kuro' } }).show.speaker, 'Kuro');
+            assert.ok(asked(led).show.speaker.length > 1);
+        }
+        // Somebody nobody has named yet is never shown by an id.
+        assert.equal(asked(heard('npc-9')).show.speaker, 'the witness');
+    });
+
+    it('says what a yes and what a no mean', () => {
+        const { ask } = asked(story());
+        assert.match(ask, /"I" in the statement is the speaker/);
+        assert.match(ask, /Can both be true\?/);
+        assert.match(ask, /When they can both be true, that is the trouble and the answer is yes/);
+        assert.match(ask, /when they cannot both be true, nothing is wrong and the answer is no/);
+    });
+
+    it('keeps the speaker out of what the game itself writes into a finding', () => {
+        const build = heard('guest-miruku');
+        const { show: _show, ...rest } = asked(build, { invited: [{ id: 'guest-miruku', name: 'Miruku' }] });
+        assert.doesNotMatch(JSON.stringify(rest), /Miruku/);
     });
 });

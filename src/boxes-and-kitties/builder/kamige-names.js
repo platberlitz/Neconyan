@@ -58,15 +58,27 @@ export function namesOf(build, { gm = null, invited = [] } = {}) {
     };
 }
 
-/** What the person who writes calls the people, routes and meters that the checks know by id. */
-export function labelsOf(build, gm = null, invited = []) {
+/** Everybody's name by id: use this wherever a person is meant. */
+export function peopleOf(build, gm = null, invited = []) {
     const people = Object.fromEntries(namesOf(build, { gm, invited }).people.filter(person => person.name).map(person => [person.id, person.name]));
     const pickedGm = gm ?? (build.setup?.gm ? housePackFor(build.setup.gm) : null);
-    // Named whenever a Game Master is picked, so a route left behind after they were turned out of the story can still be named.
+    // Named whenever a Game Master is picked, so what is left behind after they were turned out of the story can still be named.
     if (pickedGm?.displayName || pickedGm?.name) {
         people[GM_AVATAR_ID] = pickedGm.displayName || pickedGm.name;
     }
-    const routes = build.parts.routes.value.routes.map(route => [route.id, route.title || (route.npc === 'solo' ? 'Your own way' : people[route.npc])]);
+    return people;
+}
+
+/** Where `labelsOf` keeps a route. Its id is often that of its person, and no id holds a colon. */
+export const routeKey = id => `route:${id}`;
+
+/**
+ * What the person who writes calls the people, routes and meters that the checks know by id.
+ * A bare id is never a route: that one stands under its `routeKey`.
+ */
+export function labelsOf(build, gm = null, invited = []) {
+    const people = peopleOf(build, gm, invited);
+    const routes = build.parts.routes.value.routes.filter(route => route?.id).map(route => [routeKey(route.id), route.title || (route.npc === 'solo' ? 'Your own way' : people[route.npc])]);
     const meters = kamigeSettings(build).meters.map(meter => [meter.id, meter.name]);
     const { scenes } = build.parts.scenes.value;
     const { testimonies, deductions } = build.parts.testimonies.value;
