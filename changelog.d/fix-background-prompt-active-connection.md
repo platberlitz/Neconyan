@@ -1,1 +1,0 @@
-Background prompts, such as the /gen command, now work in a one-to-one chat on Chat Completion and Text Completion connections. They used to stop with 'This raw generation option cannot run on the server.'

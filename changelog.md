@@ -212,6 +212,12 @@
 - On the active connection, regex rules on AI replies no longer break **Meower** refreshes or profiles, and are no longer applied to them. On every connection, a reply that carries the model's thinking with only the closing `</think>` tag no longer spoils a refresh or a profile.
 - **Let AI choose** for **Natural activation** now picks lore for replies written on the server too, including **Text Completion** profiles and the saved main connection.
 - After a run of failed API replies, a **Roleplay** chat no longer gets stuck saying 'Another reply for this chat is still being written' even once you clear the job history; chats already stuck accept your next message, and old failed replies make room for new ones instead of filling the job list.
+- Background prompts, such as the /gen command, now work in a one-to-one chat on Chat Completion and Text Completion connections. They used to stop with 'This raw generation option cannot run on the server.'
+- When a reply you asked for in **Conversation** does not come, the app now says who did not reply and why, such as an empty reply from the model or an error from your provider, and a message that could not be sent shows a plain sentence instead of a code.
+- Restoring a lorebook from the **Litterbox** now keeps it switched on for all chats if it was before you deleted it, even if you reloaded the page in between.
+- A **Regex** rule that uses $1 when its pattern has no matching group now leaves that spot empty, instead of writing a stray number into the message or stopping with an error.
+- **Reinstall** in **Manage extensions** now works for extensions installed from a link. It downloads the new copy before replacing the old one, so a failed download changes nothing, and the extension's settings are kept.
+- The /run command now explains what to change when there is text beside its {: :} block, instead of ending in a technical error.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -455,6 +461,12 @@
 - PR #1361 (2026-12-25) `fix(meower): keep regex rules away from replies read as data`
 - PR #1362 (2026-12-25) `fix(lorebooks): choose natural lore on server replies`
 - PR #1363 (2026-12-25) `fix(roleplay): free chats stuck behind refused replies`
+- PR #1364 (2026-12-26) `fix(regex): leave missing groups empty in replacements`
+- PR #1365 (2026-12-26) `fix(slash-commands): explain text beside a /run block`
+- PR #1366 (2026-12-26) `fix(lorebooks): keep a restored lorebook on for all chats`
+- PR #1367 (2026-12-26) `fix(generation): run background prompts on the active connection`
+- PR #1368 (2026-12-26) `fix(extensions): make Reinstall work for third-party extensions`
+- PR #1369 (2026-12-26) `fix(conversation): say why a reply did not come`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
