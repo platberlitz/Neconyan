@@ -1403,7 +1403,8 @@ describe('Each provider through its own door', () => {
         assert.equal((witnessCtrl.match(/\(3\) Witness:/g) ?? []).length, 1);
 
         // The real scene judge prompt must use the character's real name everywhere and keep routeTitle only in routeContext.
-        const scenePrompt = prompts.find(text => text.includes(`"sceneId":"${testimonyScene.id}"`));
+        // The five controls go first, and their scenes have ids like any other.
+        const scenePrompt = prompts.slice(5).find(text => text.includes(`"sceneId":"${testimonyScene.id}"`));
         assert.ok(scenePrompt, 'scene batch prompt was sent');
         const dataMatch = scenePrompt.match(new RegExp(`<data kind="question" key="q\\d+">\\n([^\\n]*"sceneId":"${testimonyScene.id}"[^\\n]*)\\n</data>`));
         assert.ok(dataMatch, 'scene data block present');

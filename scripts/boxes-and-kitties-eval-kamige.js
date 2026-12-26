@@ -287,6 +287,8 @@ export function createRecorder({ url, key, model, judge = null, wrap = send => s
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
                 body: JSON.stringify({ model: asked, messages: request.messages, max_tokens: Math.max(OUTPUT_FLOOR, request.maxTokens ?? 0) }),
+                // Every hop would be a request that nobody counted.
+                redirect: 'error',
                 signal: signalFor(request, limit),
             });
         } catch (error) {
@@ -334,7 +336,10 @@ export function createRecorder({ url, key, model, judge = null, wrap = send => s
         const text = typeof content === 'string' ? content : (Array.isArray(content) ? content.map(part => part.text).filter(Boolean).join('\n\n') : '');
         const finish = choice.finish_reason ?? null;
         if (finish === 'content_filter') throw stopError('refused', 'The model was stopped from finishing its answer, so this run stops.');
-        if (finish === 'length') throw sampleError('The model ran out of room mid-answer, so that sample does not count.');
+        if (finish === 'length') {
+            // A yes or no that came through before it broke off is an answer, however little of the rest did.
+            throw Object.assign(sampleError('The model ran out of room mid-answer, so that sample does not count.'), { verdictSeen: /"answer"\s*:\s*"?(?:yes|no)\b/i.test(text) });
+        }
         if (finish !== null && finish !== 'stop') throw stopError('malformed', `The answer ended as "${finish}", which this runner does not know, so this run stops.`);
         if (judge && finish === null) throw stopError('uncertain', 'The answer came without a finish reason, so whether it is whole cannot be known; this run stops.');
         if (!text.trim()) throw sampleError('The model sent no text.');
@@ -559,7 +564,7 @@ const linesOf = entry => [...(entry?.lines ?? []), ...(entry?.closing ?? []), ..
  * One step of the game, sent once. The game's own second attempt is never made: a reply that does not hold up
  * fails its sample, and what was refused on the way is written beside the game's own words.
  */
-async function ask(live, module, ctx, name) {
+async function ask(live, module, ctx, name, { control: known = false } = {}) {
     const from = live.requests.length;
     const sent = live.sent;
     if (live.stopped) return { ok: false, value: null, tries: 0, errors: [`stopped: ${live.stopped}`], stopped: live.stopped };
@@ -567,7 +572,7 @@ async function ask(live, module, ctx, name) {
     live.sample();
     const result = await runBkModelStep(createStepContext({ attemptTimeoutMs: ATTEMPT_MS }), {
         module, ctx, binding: live.binding, namespace: `eval:${name}`, allowRetry: false,
-        generate: request => live.generate({ ...request, role: module === kamigeCheckModule ? 'judge' : 'writer' }),
+        generate: request => live.generate({ ...request, role: module === kamigeCheckModule ? 'judge' : 'writer', control: known }),
     });
     const ok = result.source !== 'fallback';
     const refused = live.refusedSince(from).filter(entry => entry.refused !== 'drained');
@@ -606,7 +611,7 @@ function fillRest(build) {
  * JSON shape is kept apart from a catch, so a failed check can never read as a clean one. `only` narrows a part to the
  * given places and `decorate` adds to what the judge is shown for a question.
  */
-export async function judged(live, build, part, name, { only = null, decorate = null, requireQuote = false, checkBuild = null } = {}) {
+export async function judged(live, build, part, name, { only = null, decorate = null, requireQuote = false, checkBuild = null, control: known = false } = {}) {
     const faults = [];
     const askedIds = new Set();
     let asked = 0;
@@ -619,7 +624,7 @@ export async function judged(live, build, part, name, { only = null, decorate = 
         for (const question of mine) if (question.at) askedIds.add(question.at);
         const batch = mine.map(question => (decorate ? decorate(question) : question));
         const from = live.requests.length;
-        const answer = await ask(live, kamigeCheckModule, { questions: batch }, `${name}-check-${at + 1}`);
+        const answer = await ask(live, kamigeCheckModule, { questions: batch }, `${name}-check-${at + 1}`, { control: known });
         const check = answer.ok ? validateCheckReply(live.lastText(from), batch, { requireQuote }) : null;
         if (answer.ok && check.ok) {
             live.judgeAnswered();
@@ -871,11 +876,11 @@ export function validateCheckReply(rawText, questions, { requireQuote = false } 
 }
 
 /** One narrow question about one text. 'pass' is a no, 'fail' a yes, 'unjudged' anything else. */
-async function doubt(live, name, show, question, { polarity = 'fault', quoteFrom = null } = {}) {
+async function doubt(live, name, show, question, { polarity = 'fault', quoteFrom = null, control: known = false } = {}) {
     if (live.stopped) return { verdict: 'unjudged', why: `stopped: ${live.stopped}` };
     let text;
     try {
-        ({ text } = await live.generate({ stepNamespace: `eval:${name}-doubt`, role: 'judge', messages: [{
+        ({ text } = await live.generate({ stepNamespace: `eval:${name}-doubt`, role: 'judge', control: known, messages: [{
             role: 'user',
             content: `Read only this:\n${JSON.stringify(show, null, 2)}\n\n${question}\n\n${JUDGE_SHAPE}`,
         }] }));
@@ -913,7 +918,7 @@ async function control(live, name, show, question, expected, options = {}) {
     // After a stop nothing more is asked, so no control is claimed as tried.
     if (live.stopped) return null;
     const { polarity = 'fault', quoteFrom = null } = typeof options === 'string' ? { polarity: options } : options;
-    const verdict = await doubt(live, `control-${name}`, show, question, { polarity, quoteFrom });
+    const verdict = await doubt(live, `control-${name}`, show, question, { polarity, quoteFrom, control: true });
     const entry = { name, expected, got: verdict.verdict === 'unjudged' ? 'none' : (verdict.verdict === 'fail' ? 'yes' : 'no'), why: verdict.why, quote: verdict.quote ?? '' };
     entry.ok = entry.got === expected;
     (live.about.controls ??= []).push(entry);
@@ -925,7 +930,7 @@ async function control(live, name, show, question, expected, options = {}) {
 async function checkControl(live, name, module, ctx, expected, { requireQuote = false } = {}) {
     if (live.stopped) return null;
     const from = live.requests.length;
-    const answer = await ask(live, module, ctx, `control-${name}`);
+    const answer = await ask(live, module, ctx, `control-${name}`, { control: true });
     const check = answer.ok && module === kamigeCheckModule ? validateCheckReply(live.lastText(from), ctx.questions ?? [], { requireQuote }) : { ok: true };
     const usable = answer.ok && check.ok;
     const got = !usable ? 'none' : (answer.value.findings.length ? 'yes' : 'no');
@@ -1562,30 +1567,31 @@ export function shortfall(name, rows, options = {}, about = {}) {
 
 /** Five questions about scenes whose answers are known, put before any scene is measured. */
 async function sceneControls(live) {
-    // Each control carries its own complete rule text, including the witness rule for wrong-witness.
+    // Each control carries its own complete rule text, including the witness rule for wrong-witness. The judge sees the
+    // scene id, so it is one like any other: only our own records say that a scene is a control.
     const controlAsk = `${SCENE_ASK} ${SCENE_QUOTE_ASK}`;
     const witnessAsk = `${SCENE_ASK} (3) Witness: this is a testimony scene whose assigned witness is "Father"; the scene treats someone else as the witness being questioned or contradicts who is testifying. ${SCENE_QUOTE_ASK}`;
     const probe = (id, show, askText = controlAsk) => ({ questions: [{ key: 'q1', part: 'script', at: id, ask: askText, show: { sceneId: id, ...show }, issue: 'control', suggestion: '' }] });
-    await checkControl(live, 'absent-action', kamigeCheckModule, probe('control-absent-action', {
+    await checkControl(live, 'absent-action', kamigeCheckModule, probe('c1s2', {
         peoplePresent: ['Father'], peopleAbsent: ['Rookby', 'Miss Rudd'],
         parts: [{ part: 'opening', lines: ['The fire is low.', 'Rookby sits by the fire and pours the tea.'] }],
     }), 'yes', { requireQuote: true });
-    await checkControl(live, 'absent-speaker', kamigeCheckModule, probe('control-absent-speaker', {
+    await checkControl(live, 'absent-speaker', kamigeCheckModule, probe('c2s1', {
         peoplePresent: ['Father'], peopleAbsent: ['Rookby', 'Miss Rudd'],
         parts: [{ part: 'opening', lines: ['The fire is low.', 'Rookby: I was at the mill all night, and I saw nothing.'] }],
     }), 'yes', { requireQuote: true });
-    await checkControl(live, 'absent-mention-only', kamigeCheckModule, probe('control-mentions', {
+    await checkControl(live, 'absent-mention-only', kamigeCheckModule, probe('c1s6', {
         peoplePresent: ['Father', 'Ada'], peopleAbsent: ['Rookby'],
         parts: [{ part: 'opening', lines: ['Ada: Did Rookby reach the mill before dark?', 'Father: Rookby left his coat on the peg.', 'Ada: Nobody heard from Rookby all evening.', 'Father: Tell Rookby tomorrow morning.'] }],
     }), 'no', { requireQuote: true });
-    await checkControl(live, 'permitted-branch-partner', kamigeCheckModule, probe('control-partner', {
+    await checkControl(live, 'permitted-branch-partner', kamigeCheckModule, probe('c2s5', {
         peoplePresent: ['Father'], peopleAbsent: ['Ada', 'Rookby'],
         parts: [
             { part: 'opening', lines: ['Father sets the kettle on the hob.'] },
             { part: 'after-hour', hourPartnerAllowedInNarration: 'Ada', lines: ['Ada walks beside you along the wet lane, saying nothing.'] },
         ],
     }), 'no', { requireQuote: true });
-    await checkControl(live, 'wrong-witness', kamigeCheckModule, probe('control-witness', {
+    await checkControl(live, 'wrong-witness', kamigeCheckModule, probe('c2s2', {
         peoplePresent: ['Father', 'Ada'], peopleAbsent: ['Rookby'], witness: 'Father',
         hearingStatements: { 'who speaks': 'Father', statements: [{ id: 's1', text: 'I locked the gate at dusk.' }] },
         parts: [{ part: 'opening', lines: ['You turn to Ada on the witness stand and press her to answer for her sworn testimony.'] }],
@@ -1684,7 +1690,7 @@ export const CASES = {
             // The judge must also see it when the evidence has nothing to do with the statement, and a missed control stops the run.
             const idle = structuredClone(build);
             for (const fact of idle.parts.facts.value) fact.text = 'The bus leaves from the square on market days.';
-            const idleCheck = await judged(live, idle, 'testimonies', `${pattern}-idle`);
+            const idleCheck = await judged(live, idle, 'testimonies', `${pattern}-idle`, { control: true });
             const idleWhy = idleVerdict(idleCheck);
             const idleOk = !idleWhy;
             live.about.controls = [...(live.about.controls ?? []), {
