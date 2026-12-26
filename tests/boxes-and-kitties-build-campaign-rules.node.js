@@ -15,6 +15,7 @@ setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.ur
 
 const { readCharacterChecks } = await import('../src/boxes-and-kitties/modules/build-shared.js');
 const { requireBuild, updateBuild } = await import('../src/boxes-and-kitties/store/builds.js');
+const { campaignKeepsakes } = await import('../src/boxes-and-kitties/builder/notes.js');
 const { makeCharacterPng } = await import('./boxes-and-kitties-build-fixture.js');
 const { PART_VALUES, call, makeBuild, readBuild, reply, run, settled, startServer } = await import('./boxes-and-kitties-build-run-fixture.js');
 
@@ -211,4 +212,28 @@ test('asking for a change to an empty campaign part says the part is empty', asy
     const made = await makeBuild(server);
     const refused = await run(server, made, { action: 'revise', parts: ['core'] });
     assert.deepEqual([refused.status, refused.data.error], [409, 'part_empty']);
+});
+
+test('gives a campaign keepsake with an owner nobody knows to the player', async (t) => {
+    const server = await startServer(t);
+    const names = { player: 'Player', ally: 'Sir Hesketh', members: [{ key: 'mira.png', avatar: 'mira.png', name: 'Mira' }] };
+    for (const [owner, kept, given] of [['mira', 'player', 'Player'], ['npc-gm-avatar', 'player', 'Player'], ['mira.png', 'mira.png', null], ['ally', 'ally', 'Sir Hesketh']]) {
+        const token = { owner, name: 'Plain token', about: 'A plain token.' };
+        const { id } = await makeBuild(server, { withCard: true, parts: { keepsakes: { value: [token], status: 'drafted' } } });
+        const build = stored(server, id);
+        assert.equal(build.parts.keepsakes.value[0].owner, kept, owner);
+        assert.deepEqual(campaignKeepsakes(build.parts.keepsakes.value, names).map(item => [item.owner, item.name]), given ? [[given, 'Plain token']] : [], owner);
+    }
+});
+
+test('reports why a campaign could not be voiced as before, sealed or not', async (t) => {
+    const server = await startServer(t);
+    server.model.answers.set('build-ask', () => { throw new Error('the line went dead'); });
+    for (const sealed of [false, true]) {
+        const { id } = await makeBuild(server, { parts: premise });
+        await updateBuild(server.root, id, {}, build => ({ ...build, sealed, setup: { ...build.setup, gm: 'beau' } }));
+        const done = await finished(server, await readBuild(server, id), { action: 'questions' });
+        assert.equal(done.result.voice.reason, 'model_error');
+        assert.match(done.result.voice.detail, /the line went dead/);
+    }
 });

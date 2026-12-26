@@ -362,7 +362,7 @@ const PART_SHAPES = {
         }
         return { direction: text(ctx, v.direction, CAPS.direction, `${where}.direction`), pinned };
     },
-    keepsakes(ctx, value, where) {
+    keepsakes(ctx, value, where, castIds = false) {
         const perOwner = new Map();
         const out = [];
         for (const [i, item] of list(ctx, value, BUILD_COUNTS.keepsakesMax, where).entries()) {
@@ -374,7 +374,7 @@ const PART_SHAPES = {
                 }
             }
             // An invited character is held by card key, or by name in a build imported from a file (plan 2.6).
-            const owner = item?.owner === 'player' || item?.owner === 'ally' || (typeof item?.owner === 'string' && (CARD_KEY.test(item.owner) || CAST_ID.test(item.owner) || NAMED_OWNER.test(item.owner))) ? item.owner : 'player';
+            const owner = item?.owner === 'player' || item?.owner === 'ally' || (typeof item?.owner === 'string' && (CARD_KEY.test(item.owner) || (castIds && CAST_ID.test(item.owner)) || NAMED_OWNER.test(item.owner))) ? item.owner : 'player';
             const count = (perOwner.get(owner) ?? 0) + 1;
             perOwner.set(owner, count);
             if (count > BUILD_COUNTS.keepsakesPerOwner) {
@@ -416,6 +416,8 @@ const KAMIGE_VARIANTS = {
         const plain = people.map(person => (isObject(person) ? Object.fromEntries(Object.entries(person).filter(([name]) => name !== 'key')) : person));
         return PART_SHAPES.cast(ctx, Array.isArray(value) ? plain : value, where).map((person, i) => (/^[a-z0-9-]{1,40}$/.test(people[i]?.key ?? '') ? { key: people[i].key, ...person } : person));
     },
+    // A kamige's people are also known by their id in the story.
+    keepsakes: (ctx, value, where) => PART_SHAPES.keepsakes(ctx, value, where, true),
     finale: (ctx, value, where) => whole(ctx, value, BUILD_COUNTS.finale, where).map((action, i) => kamigeAction(ctx, action ?? '', `${where}.${i}`) ?? ''),
     endings(ctx, value, where) {
         return whole(ctx, value, KAMIGE_ENDINGS_MAX, where).map((ending, i) => {
