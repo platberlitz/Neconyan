@@ -1,3 +1,5 @@
+/* global globalThis */
+import { readFileSync } from 'node:fs';
 import { expect, jest, test } from '@jest/globals';
 import { createDefaultPolicy, parseSlashCommandRequest, POLICY_MODES } from '../public/scripts/card-script-sandbox/allowlist.js';
 jest.unstable_mockModule('../public/script.js', () => ({ substituteParams: text => text }));
@@ -7,6 +9,8 @@ const { setSlashCommandParserSettingsGetter } = await import('../public/scripts/
 const policy = createDefaultPolicy({ mode: POLICY_MODES.ALLOWLIST });
 const { SlashCommand } = await import('../public/scripts/slash-commands/SlashCommand.js');
 const { SlashCommandArgument } = await import('../public/scripts/slash-commands/SlashCommandArgument.js');
+const { SlashCommandClosure } = await import('../public/scripts/slash-commands/SlashCommandClosure.js');
+const { SlashCommandBreakController } = await import('../public/scripts/slash-commands/SlashCommandBreakController.js');
 const { SlashCommandParserError } = await import('../public/scripts/slash-commands/SlashCommandParserError.js');
 for (const name of ['getchatname', 'audioselect', 'audiomode', 'audioplay', 'send']) SlashCommandParser.addCommand(name, jest.fn(), [], 'Test');
 SlashCommandParser.addCommandObject(SlashCommand.fromProps({ name: 'echo', rawQuotes: true, callback: jest.fn(), helpString: 'Test' }));
@@ -48,4 +52,25 @@ test('an unnamed argument that ends early names its line and column', () => {
     expect(error.line).toBe(1);
     expect(error.column).toBeGreaterThan(0);
     expect(error.hint).toContain('/splitargs');
+});
+
+describe('/run with a block', () => {
+    const commands = readFileSync(new URL('../public/scripts/slash-commands.js', import.meta.url), 'utf8');
+    const source = commands.match(/^async function runCallback\([\s\S]*?^}/m)[0];
+    const runCallback = new Function('SlashCommandClosure', 'SlashCommandBreakController', 't', 'shownError', `return ${source}`)(
+        SlashCommandClosure, SlashCommandBreakController, (strings, ...values) => String.raw({ raw: strings }, ...values), error => error.message);
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({ name: 'run', callback: runCallback, helpString: 'Test' }));
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({ name: 'say', callback: (_, value) => value, helpString: 'Test' }));
+    const run = async text => (await new SlashCommandParser().parse(text, true, { 1: false, 2: false }).execute()).pipe;
+
+    beforeAll(() => { globalThis.executeQuickReplyByName = async name => `ran ${name}`; });
+    afterAll(() => { delete globalThis.executeQuickReplyByName; });
+
+    test.each(['/run {: /say a :}x', '/run x{: /say a :}', '/run {: /say a :}{: /say b :}'])('%s is refused in a sentence', async text => {
+        await expect(run(text)).rejects.toThrow('/run takes one closure or one name.');
+    });
+
+    test.each([['/run {: /say a :} ', 'a'], ['/run {: /say a :}() ', 'ran a'], ['/run  My reply ', 'ran My reply']])('%s still runs', async (text, expected) => {
+        expect(await run(text)).toBe(expected);
+    });
 });
