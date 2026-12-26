@@ -45,21 +45,44 @@ const SCENE_TITLES = [
     'The Bell Before Midnight',
     'Ashes on the Hearthstone',
     'The House Before Dawn',
+    'Two Sets of Wet Boots', 'The Cook Counts Again', 'A Letter Under the Tray', 'Someone Else’s Umbrella',
+    'The Portrait Turned Round', 'What the Gardener Saw', 'Cold Tea at Eleven', 'The Key That Does Not Fit',
+    'A Hand on the Banister', 'The Second Knock', 'Salt on the Threshold', 'One Chair Too Many',
 ];
+const PLAIN = [
+    'She counts the forks twice and says nothing about the thirteenth.', 'He laughs a beat too late and looks at the cellar door.',
+    'The old clock says nine, though the soup has long gone cold.', 'Ask who moved the lamp from the stairs before supper began.',
+    'A muddy glove lies under the chair that nobody will sit in.', 'She offers you her shawl and does not ask for it back.',
+    'The bolt is stiff, yet somebody has oiled it since the morning.', 'He remembers the song but not who taught it to him.',
+    'Rain has washed the lane clean of every footprint but one.', 'The twelfth plate is chipped, and only the cook knows why.',
+    'You hear her humming in the pantry while the others argue.', 'Nobody wrote the letter, and everybody has read it.',
+];
+const NEATER = [
+    'She counts the forks twice, then hides the thirteenth in her sleeve.', 'His laugh comes late, and his eyes go to the cellar door.',
+    'The clock insists on nine. The soup went cold an hour ago.', 'Somebody moved the lamp from the stairs. Ask who, and when.',
+    'One muddy glove waits under the chair that everyone avoids.', 'She lends you her shawl and never asks to have it back.',
+    'The bolt is old and stiff, but the oil on it is fresh.', 'He knows every word of the song, and not who taught him.',
+    'The rain has left a single footprint in the whole lane.', 'Only the cook can say how the twelfth plate was chipped.',
+    'Her humming drifts from the pantry, under all the shouting.', 'No one admits to the letter. Everyone can quote it.',
+];
+const titles = new Map();
 
-function sceneTitleFor(key, polished) {
-    const match = /c(\d+)s(\d+)/.exec(key);
-    const index = match ? ((Number(match[1]) - 1) * 4 + (Number(match[2]) - 1)) % SCENE_TITLES.length : 0;
-    const base = SCENE_TITLES[index];
-    return polished ? `${base}, After Nine` : base;
+function sceneTitleFor(key) {
+    if (!titles.has(key)) titles.set(key, SCENE_TITLES[titles.size % SCENE_TITLES.length]);
+    return titles.get(key);
 }
 
 /** Realistic words for every blank a prompt lists. */
 function filled(prompt, polished = false) {
     const value = {};
+    let turn = 0;
     for (const [, key, size, unit, rest] of prompt.matchAll(/^- "([^"]+)" \(([^)]*?) (characters|lines[^)]*|of the list)\): (.*)$/gm)) {
         const [least, most] = size.match(/\d+/g).map(Number);
-        const cap = text => text.slice(0, most ?? least);
+        const cap = text => {
+            const cut = text.slice(0, most ?? least);
+            const whole = cut === text ? text : cut.slice(0, cut.lastIndexOf(' '));
+            return whole.length >= least ? whole : cut;
+        };
         if (unit === 'of the list') {
             const factIds = [...rest.matchAll(/\b(fact-[a-z0-9-]+):/gi)].map(match => match[1]);
             value[key] = factIds.length ? factIds.slice(0, least) : key.endsWith('dislikes') ? TAGS.slice(4, 7) : TAGS.slice(0, least);
@@ -71,7 +94,7 @@ function filled(prompt, polished = false) {
                     : 'The rain beats against the leaded panes and the candles shiver in the draft.',
             }];
         } else if (key.endsWith('.title') || key === 'title') {
-            value[key] = cap(sceneTitleFor(key, polished));
+            value[key] = cap(sceneTitleFor(key));
         } else if (key.endsWith('.goal')) {
             value[key] = cap(polished ? 'Press the guests for who bolted the hall door.' : 'Find out who bolted the dining hall door before nine.');
         } else if (key.includes('statement')) {
@@ -85,14 +108,14 @@ function filled(prompt, polished = false) {
         } else if (key.endsWith('.epilogue') || key.includes('ending')) {
             value[key] = cap(polished ? 'Morning breaks over the wet gravel as the hall door unbolts at last.' : 'At first light the hall door swings open and the guests step into the cold rain.');
         } else {
-            value[key] = cap(polished ? 'A careful word spoken low across the candlelit table.' : 'Candlelight trembles across the silver while the guests watch the door.');
+            value[key] = cap((polished ? NEATER : PLAIN)[turn++ % PLAIN.length]);
         }
     }
     return value;
 }
 
 function script() {
-    const mode = { hold: '', yes: false, pause: 0, failRevise: false };
+    const mode = { hold: '', yes: 0, pause: 0, failRevise: false };
     const seen = [];
     let release = () => {};
     let arrived = () => {};
@@ -107,18 +130,18 @@ function script() {
         }
         if (/You are checking words of a Boxes & Kitties kamige build/.test(prompt)) {
             const keys = [...new Set([...prompt.matchAll(/"(q\d+)": \{ "answer"/g)].map(match => match[1]))];
-            return {
-                answers: Object.fromEntries(keys.map((key, n) => [key, mode.yes && n === 0
-                    ? { answer: 'yes', why: 'The cellar door was bolted at nine, yet a guest walks in from the lane at ten.', suggestion: 'Say outright that the side door stayed unlatched until ten.' }
-                    : { answer: 'no', why: '', suggestion: '' }])),
-            };
+            const found = [
+                { answer: 'yes', why: 'Nobody has said yet that the lamp was moved, but the guests already talk about it.', suggestion: 'Let the cook mention the lamp one scene earlier.' },
+                { answer: 'yes', why: 'The cellar door was bolted at nine, yet a guest walks in from the lane at ten.', suggestion: 'Say outright that the side door stayed unlatched until ten.' },
+            ];
+            return { answers: Object.fromEntries(keys.map((key, n) => [key, n === 0 && mode.yes ? found[--mode.yes] : { answer: 'no', why: '', suggestion: '' }])) };
         }
         if (revising && mode.failRevise) return {};
         if (!part) return null;
         const blanks = filled(prompt, Boolean(revising || polishing));
         const told = EXTRA[part] ?? TOLD[part]?.value ?? TOLD[part];
         const value = Object.keys(blanks).length ? blanks : part === 'premise' ? { ...told, length: 'short', ...(revising ? { title: 'Thirteen for Supper' } : {}) } : told;
-        return { value, coverage: `Wrote the ${part}.`, questions: [], characterChecks: [] };
+        return { value, coverage: revising ? 'There are thirteen guests now, and the title says so.' : `Wrote the ${part}.`, questions: [], characterChecks: [] };
     };
     return {
         seen, mode,
@@ -180,10 +203,10 @@ for (const phone of [true, false]) {
             saved.extension_settings.connectionManager ??= { profiles: [] };
             saved.extension_settings.connectionManager.profiles ??= [];
             saved.extension_settings.connectionManager.profiles.push(
-                { id: 'scenes-model', name: 'Scenes planner', api: 'custom', mode: 'cc', model: 'planner-mock', 'api-url': app.provider.url },
-                { id: 'testimony-model', name: 'Cross-examiner', api: 'custom', mode: 'cc', model: 'hearing-mock', 'api-url': app.provider.url },
-                { id: 'routes-model', name: 'Bond writer', api: 'custom', mode: 'cc', model: 'bonds-mock', 'api-url': app.provider.url },
-                { id: 'script-model', name: 'Script drafter', api: 'custom', mode: 'cc', model: 'script-mock', 'api-url': app.provider.url },
+                { id: 'scenes-model', name: 'Scenes planner', api: 'custom', mode: 'cc', model: 'planner-large', 'api-url': app.provider.url },
+                { id: 'testimony-model', name: 'Cross-examiner', api: 'custom', mode: 'cc', model: 'hearing-large', 'api-url': app.provider.url },
+                { id: 'routes-model', name: 'Bond writer', api: 'custom', mode: 'cc', model: 'bonds-large', 'api-url': app.provider.url },
+                { id: 'script-model', name: 'Script drafter', api: 'custom', mode: 'cc', model: 'script-large', 'api-url': app.provider.url },
             );
         };
         const { account, page: first } = await openAccount(app, { phone, activeConnection: true, configureSettings, contextOptions: video });
@@ -192,7 +215,7 @@ for (const phone of [true, false]) {
         const watch = () => page.on('pageerror', error => faults.push(error.message));
         watch();
         const { build } = (await createBuild(featureRoot(path.join(app.dataRoot, 'default-user')), {
-            kind: 'kamige', title: 'Supper, drafted',
+            kind: 'kamige', title: 'The Well Supper',
             brief: { text: 'A supper for twelve in a house nobody leaves.', genres: ['gothic-horror'], mode: 'guided', kamige: { focus: 'both', script: 'ahead', polish: true } },
         })).body;
         const at = selector => page.locator(`${BUILDER} ${selector}`);
@@ -202,10 +225,18 @@ for (const phone of [true, false]) {
             expect(await layoutProblems(page), name).toEqual([]);
             await screenshot(page, info, `draft-${name}-${size}`);
         };
+        /** Shows a place from its first line, just under the tab row. */
         const see = async (locator, name) => {
-            await locator.scrollIntoViewIfNeeded();
+            await locator.evaluate(node => {
+                node.style.scrollMarginTop = '64px';
+                node.scrollIntoView({ block: 'start' });
+                node.style.scrollMarginTop = '';
+            });
             await show(name);
         };
+        const top = () => page.locator(BUILDER).evaluate(node => {
+            for (let box = node; box; box = box.parentElement) box.scrollTop = 0;
+        });
         const tab = async id => {
             await press(page, at(`.bk-bld-tab[data-bk-bld-tab="${id}"]`), phone);
             await expect(page.locator(PANEL)).toHaveAttribute('data-bk-bld-tab', id);
@@ -259,6 +290,7 @@ for (const phone of [true, false]) {
         await expect(at('.bk-bld-tab[data-bk-bld-tab="questions"]')).toHaveAttribute('aria-label', 'Questions, 2 waiting', { timeout: 30000 });
         await tab('questions');
         await expect(at('.bk-bld-question')).toHaveCount(2, { timeout: 30000 });
+        await top();
         await show('questions');
 
         // The job is found again after the page was closed, Stop keeps what was written, and Carry on finishes a saved, playable draft.
@@ -269,6 +301,7 @@ for (const phone of [true, false]) {
         await press(page, primary(), phone);
         await scenes.reached();
         await expect(at('.bk-bld-progress')).toHaveText(/^Writing .+: \d+ of \d+ steps done$/, { timeout: 30000 });
+        await top();
         await show('writing');
         console.log(`FILM ${size} writing ${Date.now() - began}`);
         await page.close();
@@ -284,6 +317,7 @@ for (const phone of [true, false]) {
         await press(page, primary(), phone);
         await expect(primary()).toHaveText('Carry on', { timeout: 30000 });
         await expect(at('.bk-bld-bar-note').first()).toHaveText('Stopped. Everything already written stays.');
+        await top();
         await show('stopped');
         scenes.release();
         const scriptGate = model.hold('script');
@@ -292,6 +326,7 @@ for (const phone of [true, false]) {
         await scriptGate.reached();
         await expect(at('.bk-bld-progress')).toHaveText(/^Carrying on with .+: \d+ of \d+ steps done$/, { timeout: 30000 });
         expect(await stepsDone(), 'Carry on goes on from the count at Stop').toBeGreaterThanOrEqual(doneAtStop);
+        await top();
         await show('carrying-on');
         scriptGate.release();
         await expect(primary()).toHaveText('Play', { timeout: 120000 });
@@ -302,6 +337,7 @@ for (const phone of [true, false]) {
         const fetched = await (await page.request.get(`/api/boxes-and-kitties/builds/${build.id}`)).json();
         expect(fetched.toWrite, 'no kamige parts left unwritten after Carry on').toEqual([]);
         expect(model.seen.filter(id => id === 'cast').length).toBe(before);
+        await top();
         await show('ready');
         console.log(`FILM ${size} finished ${Date.now() - opened}`);
         model.mode.pause = 0;
@@ -311,13 +347,14 @@ for (const phone of [true, false]) {
         const polishSuggest = card('layout').locator('.bk-bld-suggest');
         await expect(polishSuggest).toBeVisible({ timeout: 15000 });
         await expectSingleLineTouchable(polishSuggest.locator('.bk-bld-use'), `polish Use suggestion (${size})`);
-        await see(polishSuggest.locator('.bk-bld-use'), 'polish');
+        await see(polishSuggest, 'polish');
 
         // A locked part takes no change.
         await tab('premise');
         await press(page, card('premise').locator('.bk-bld-lock'), phone);
         await expect(card('premise').locator('.bk-bld-lock')).toHaveAttribute('aria-pressed', 'true');
         await expect(card('premise').locator('.bk-bld-change-open')).toBeHidden();
+        await top();
         await show('locked');
         await press(page, card('premise').locator('.bk-bld-lock'), phone);
         await expect(card('premise').locator('.bk-bld-lock')).toHaveAttribute('aria-pressed', 'false');
@@ -338,11 +375,18 @@ for (const phone of [true, false]) {
         await expectSingleLineTouchable(card('premise').locator('.bk-bld-suggest .bk-bld-use'), `stale Use suggestion (${size})`);
         await see(card('premise').locator('.bk-bld-suggest'), 'stale');
 
+        // The polished scenes were written from the old premise: that is said, and nobody is blamed for changing the scenes.
+        await tab('scenes');
+        const moved = card('layout').locator('.bk-bld-suggest .bk-bld-stale');
+        await expect(moved).toHaveText('Something this suggestion was written from has changed. Check the suggestion, then use it again.', { timeout: 15000 });
+        await moved.evaluate(node => node.closest('.bk-bld-suggest').scrollIntoView({ block: 'end' }));
+        await show('out-of-date');
+
         await press(page, at('.bk-bld-version'), phone);
         await tab('brief');
         await press(page, at('[data-bk-bld-fine] summary').first(), phone);
         await expect(at('.bk-bld-version-row').first()).toBeVisible({ timeout: 15000 });
-        await see(at('.bk-bld-version-row').first(), 'versions');
+        await see(at('.bk-bld-review'), 'versions');
 
         // Sample scene completes error-free, then pins cleanly on Opening.
         await tab('opening');
@@ -359,11 +403,11 @@ for (const phone of [true, false]) {
         if (await openDetails.getAttribute('aria-expanded') !== 'true') await press(page, openDetails, phone);
         await expect(page.locator(`${PANEL} [data-bk-bld-field="opening.pinned.text"]`)).toHaveValue(/Dusk settles/, { timeout: 15000 });
         await expect(at('.bk-bld-save')).toHaveText('Saved', { timeout: 15000 });
-        await see(page.locator(`${PANEL} [data-bk-bld-field="opening.pinned.text"]`), 'pinned-sample');
+        await see(page.locator(`${PANEL} .bk-field`).filter({ has: page.locator('[data-bk-bld-field="opening.pinned.text"]') }).last(), 'pinned-sample');
 
         // The check finds realistic continuity words, then nothing.
         const check = async yes => {
-            model.mode.yes = yes;
+            model.mode.yes = yes ? 2 : 0;
             await tab('brief');
             const button = at('.bk-bld-review');
             if (!await button.isVisible()) await press(page, at('[data-bk-bld-fine] summary').first(), phone);
@@ -372,6 +416,7 @@ for (const phone of [true, false]) {
         };
         await check(true);
         await expect(at('.bk-bld-finding').first()).toContainText('The cellar door was bolted at nine');
+        await expect(at('.bk-bld-finding')).toHaveCount(2);
         await expect(at('.bk-bld-findings')).not.toContainText('Plain words for');
         await see(at('.bk-bld-findings'), 'findings');
         await press(page, at('.bk-bld-findings-close'), phone);
@@ -391,6 +436,7 @@ for (const phone of [true, false]) {
         await expect(at('.bk-bld-job-alert')).toContainText('The suggestion for the premise was not written: the reply did not follow the table rules.', { timeout: 30000 });
         const failedNotice = await at('.bk-bld-job-alert').textContent();
         expect(failedNotice).not.toMatch(/value:missing|the reply could not be used/i);
+        await top();
         await show('failed-human');
         model.mode.failRevise = false;
 
