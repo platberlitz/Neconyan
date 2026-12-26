@@ -571,6 +571,10 @@ export async function executeBuildJob(job, deps) {
 
     let found = store.requireBuild(root, id);
     if (found.readOnly) throw new StoreError(409, 'build_newer', `${found.notice}. Update Neconyan to change it.`);
+    if (found.build.kind === 'kamige' && job.action === 'write' && job.doneBefore) {
+        progress.done = job.doneBefore;
+        progress.counted = true;
+    }
     let material = await gatherMaterial(root, found.build, deps.directories ?? null, { at: now() });
     report.notes.push(...material.notes);
     if (material.castMissing.length) throw castMissingError(material.castMissing, { sealed: found.build.sealed });

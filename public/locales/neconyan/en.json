@@ -29179,6 +29179,7 @@
   "Writing the kamige: ${0} of ${1} steps done": "Writing the kamige: ${0} of ${1} steps done",
   "Carrying on with ${0}: ${1} of ${2} remaining parts done": "Carrying on with ${0}: ${1} of ${2} remaining parts done",
   "Carrying on with ${0}: ${1} of ${2} remaining steps done": "Carrying on with ${0}: ${1} of ${2} remaining steps done",
+  "Carrying on with ${0}: ${1} of ${2} steps done": "Carrying on with ${0}: ${1} of ${2} steps done",
   "Your last changes are not saved yet, so no version was saved. Try again in a moment.": "Your last changes are not saved yet, so no version was saved. Try again in a moment.",
   "Your last changes are not saved yet, so that change did not go through. Try again in a moment.": "Your last changes are not saved yet, so that change did not go through. Try again in a moment.",
   "Your last changes are not saved yet, so the model did not start. Try again in a moment.": "Your last changes are not saved yet, so the model did not start. Try again in a moment.",

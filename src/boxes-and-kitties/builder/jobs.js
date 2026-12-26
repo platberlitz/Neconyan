@@ -92,7 +92,7 @@ export function createBuildJobs(host) {
      * Starts a job, or joins the live one when it was asked for the same thing.
      * @param {{revision?: number, action: string, parts?: string[], instruction?: string, chip?: string}} body
      */
-    async function start(accountRoot, id, body, { retry = false } = {}) {
+    async function start(accountRoot, id, body, { retry = false, doneBefore = 0 } = {}) {
         const root = await host.ready(accountRoot);
         const build = writableBuild(root, id, retry ? undefined : body.revision);
         const live = liveJob(root, id);
@@ -116,6 +116,7 @@ export function createBuildJobs(host) {
             buildId: id,
             action: plan.action,
             resumed: Boolean(retry),
+            doneBefore,
             parts: plan.parts,
             askedParts: body.parts ?? [],
             // A revision carries what the player asked for; the chip is the one the plan settled on.
@@ -165,7 +166,10 @@ export function createBuildJobs(host) {
         const body = { action: run.action, parts: run.parts ?? null };
         if (typeof run.instruction === 'string') body.instruction = run.instruction;
         if (typeof run.chip === 'string') body.chip = run.chip;
-        return start(accountRoot, ticket.buildId, body, { retry: true });
+        // The stopped job's count goes on from where it was, while the server still remembers that job.
+        const before = ticket.jobId ? runner.get(ticket.jobId) : null;
+        const same = before?.kind === 'build' && before.buildId === ticket.buildId && before.action === run.action;
+        return start(accountRoot, ticket.buildId, body, { retry: true, doneBefore: same ? before.progress?.done ?? 0 : 0 });
     }
 
     async function execute(job) {

@@ -33,9 +33,11 @@ export const models = state => ({
 });
 
 /** The progress line; lines and scripts take several steps each, so steps are counted. */
-export function progress({ action, progress: { running, thinking, done, total, resumed } }, list) {
+export function progress({ action, progress: { running, thinking, done, total, resumed, counted } }, list) {
     if (action === 'review') return `Checking the kamige: ${done} of ${total} questions answered`;
     if (action === 'sample-opening') return 'Writing a sample scene...';
+    // `counted`: the server still knows the stopped job's count, so this one goes on from it.
+    if (counted) return `Carrying on with ${list || 'the kamige'}: ${done} of ${total} steps done`;
     if (resumed) return `Carrying on with ${list || 'the kamige'}: ${done} of ${total} remaining steps done`;
     if (!list) return `Writing the kamige: ${done} of ${total} steps done`;
     return thinking && running.some(part => part === 'core' || part === 'scenes') ? `Thinking about ${list}: ${done} of ${total} steps done` : `Writing ${list}: ${done} of ${total} steps done`;

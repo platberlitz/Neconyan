@@ -950,7 +950,10 @@ describe('A kamige run that is disturbed', () => {
         }
         assert.equal(secondRunTotals.at(-1).total, secondRunTotals[0].total, `resumed total stayed steady through writing and polish: ${JSON.stringify(secondRunTotals)}`);
         assert.equal(polishCalls, 19, 'all 19 polish calls ran (1 scenes + 2 testimonies + 16 script steps across proofread and humanise)');
-        assert.equal(secondRunTotals[0].total, 7 + 3 + 19, 'resumed total matches 7 remaining script steps + 3 post-script parts + 19 polish calls');
+        const doneAtStop = firstRunTotals.at(-1).done;
+        assert.ok(doneAtStop > 0, JSON.stringify(firstRunTotals));
+        for (const sample of secondRunTotals) assert.ok(sample.done >= doneAtStop, `Carry on went back from ${doneAtStop}: ${JSON.stringify(secondRunTotals)}`);
+        assert.equal(secondRunTotals[0].total, doneAtStop + 7 + 3 + 19, 'resumed total is what was done before, plus 7 remaining script steps + 3 post-script parts + 19 polish calls');
         assert.deepEqual(finished.result.polished, ['scenes', 'testimonies', 'script']);
     });
 
