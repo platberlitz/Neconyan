@@ -139,7 +139,7 @@ export function attachJobs(ctx, { root, bar }) {
     const reread = () => Promise.resolve().then(() => ctx.builderApi.read(state.id)).then(answer => state.adopt(answer?.build, answer) ?? answer?.build, () => null);
     const shout = (error, text) => {
         // An earlier clean check does not stand beside a newer failure.
-        if (findings && !findings.length) {
+        if (shell && findings && !findings.length) {
             clearFindings();
             box.hidden = true;
         }
@@ -357,7 +357,7 @@ export function attachJobs(ctx, { root, bar }) {
         draw();
         // The account may still hold the older words, and a story would start from those.
         const ready = await saved('Your last changes are not saved yet, so the story did not start. Try again in a moment.');
-        box.hidden = true;
+        if (shell) box.hidden = true;
         if (ready) await Promise.resolve(state.id && ctx.onPlay(state.id)).catch(error => {
             shout(error, 'This build could not be played. Try again.');
             showProblems(error?.body?.problems);

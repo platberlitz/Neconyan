@@ -437,4 +437,37 @@ describe('human failure lines, resumed progress and failed-save guards', () => {
         expect(box.hidden).toBe(true);
         controller.abort();
     });
+
+    it.each([['campaign', true], ['kamige', false]])('leaves a clean check beside a refused Play in a campaign, as before kamige: %s', async (kind, stays) => {
+        const [root, bar] = [document.createElement('div'), document.createElement('div')];
+        const panel = document.createElement('div');
+        panel.className = 'bk-bld-panel';
+        root.append(panel, bar);
+        const done = { operationId: 'op-clean', status: 'completed', run: { action: 'review' }, result: { complete: true, stale: false, reviewedRevision: 5, findings: [] } };
+        const controller = new AbortController();
+        const ctx = {
+            state: {
+                id: 'dddddddddddddddddddd',
+                build: { id: 'dddddddddddddddddddd', kind, revision: 5, parts: { premise: { status: 'drafted' } }, brief: { text: 'A brief' }, proposals: [] },
+                dirty: false, conflict: false, flush: async () => true, chip: () => 'drafted', value: () => null, interview: () => ({ rounds: [] }), adopt: () => {}, subscribe: () => () => {},
+            },
+            api: { call: async (method, path) => (method === 'POST' ? { job: { jobId: 'op-clean' }, generation: done } : path.includes('/generations/') ? { generation: done } : { job: null, plan: { requests: 1, thinking: false } }) },
+            builderApi: { read: async () => null },
+            signal: controller.signal, settings: () => ({ values: {}, storyteller: { active: { label: 'Mock' } } }), askFirst: false, render: () => {}, announce: () => {},
+            onPlay: async () => { throw new Error('This build could not be read.'); },
+            ...(kind === 'kamige' ? { shell: { NAMES: {}, toWrite: () => [], needsWords: () => [], tell() {}, problems: () => null } } : {}),
+        };
+        const tick = () => new Promise(resolve => setTimeout(resolve, 15));
+        const jobs = job.attachJobs(ctx, { root, bar });
+        const [box, note] = ['.bk-bld-findings', '.bk-bld-bar-note.bk-quiet'].map(name => root.querySelector(name));
+        await jobs.run('review');
+        await tick();
+        expect(box.hidden).toBe(false);
+        expect(note.textContent).toBe('The check found nothing that needs a change.');
+        bar.querySelector('.bk-bld-primary').click();
+        await tick();
+        expect(root.querySelector('.bk-bld-job-alert').textContent).toBe('This build could not be read.');
+        expect([box.hidden, note.textContent]).toEqual(stays ? [false, 'The check found nothing that needs a change.'] : [true, '']);
+        controller.abort();
+    });
 });
