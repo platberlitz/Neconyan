@@ -23,7 +23,7 @@
 #bk-root .bk-bld-panel { min-width: 0; }
 #bk-root .bk-bld-panel:focus-visible { outline-offset: 4px; }
 #bk-root :is(.bk-bld-brief, .bk-bld-questions, .bk-bld-tab-body) { display: grid; gap: 1.25rem; min-width: 0; }
-#bk-root .bk-bld-section { display: grid; gap: 0.5rem; min-width: 0; }
+#bk-root .bk-bld-section { display: grid; gap: 0.5rem; min-width: 0; scroll-margin-top: max(52px, 3.5rem); }
 #bk-root .bk-bld-section > .bk-section-title { margin-bottom: 0; }
 #bk-root :is(.bk-bld-note, .bk-bld-limit, .bk-bld-empty) { margin: 0; font-size: 0.875rem; line-height: 1.4; }
 #bk-root .bk-bld-writer-name { margin: 0; font-weight: 700; overflow-wrap: anywhere; }

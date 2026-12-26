@@ -103,7 +103,10 @@ export function renderTab(_id, ctx) {
     }
 
     function draw() {
-        const { rounds = [], characterChecks = [] } = state.interview() ?? {};
+        const { rounds = [], characterChecks: every = [] } = state.interview() ?? {};
+        // A kamige asks about its Game Master only while they can be bonded with.
+        const gmBonded = !ctx.shell || (state.setup()?.gmInStory && state.brief().kamige?.bonded?.includes('npc-gm-avatar'));
+        const characterChecks = every.filter(check => gmBonded || check.subject?.kind !== 'gm');
         const [failure, busy] = [ctx.jobs?.failure('questions'), Boolean(ctx.jobs?.busy)];
         const next = JSON.stringify([rounds.map(r => [r.id, r.greeting, r.voiceFailed, r.questions.map(q => q.voiced)]), characterChecks.map(c => [checkKey(c), c.decision]), state.setup()?.gm, failure, busy]);
         if (next === shape) return;

@@ -5,6 +5,7 @@ import { createBuild, putBuild } from '../src/boxes-and-kitties/builder/commands
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
+import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { LIVE_SETTINGS, PART_VALUES, openBuild, openTab, openingScene } from './boxes-and-kitties-builder-e2e-fixture.js';
 import { ROOT, layoutProblems, openAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
 import { createCastSelection } from '../src/boxes-and-kitties/store/cast.js';
@@ -418,6 +419,10 @@ for (const phone of [true, false]) {
             cardHash: 'a'.repeat(64),
             fields: { name: 'Lady Marigold', description: 'Her amber spectacles case stays in her coat pocket.', creator_notes: 'SaffronWeatherVane private creator note.' },
         }));
+        // Somebody without a card in the library cannot be newly chosen.
+        const characters = path.join(app.dataRoot, 'default-user', 'characters');
+        fs.mkdirSync(characters, { recursive: true });
+        fs.writeFileSync(path.join(characters, 'mira.png'), makeCharacterPng({ name: 'Mira', description: 'A lamp keeper who counts every boat home.' }));
         const selection = createCastSelection(root, { items: [{ key: 'mira.png', name: 'Mira', role: 'Invited character' }] });
         const miraId = castGuestIdForAvatar('mira.png');
         const title = `Bond chooser ${size}`;

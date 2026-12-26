@@ -188,6 +188,53 @@ test('Opening guidance says what each script setting does with direction and pin
     }
 });
 
+describe('who can be bonded with on the Brief', () => {
+    const GM = 'npc-gm-avatar';
+    const open = async ({ bonded = [], people, castMissing = [], gmInStory = false }) => {
+        const { settings } = await import('../public/scripts/boxes-and-kitties/builder/kamige-form.js');
+        let brief = { kamige: { focus: 'romance', bonded } };
+        const state = {
+            brief: () => brief, editBrief: patch => { brief = { ...brief, ...patch }; }, value: () => undefined, setup: () => ({ gmInStory }),
+            names: { people }, answer: { castMissing }, flush: async () => {},
+        };
+        const live = [];
+        const host = kamigeBrief({ state }, live);
+        return {
+            state, field: id => host.querySelector(`[data-bk-bld-field="bonded.${id}"]`), saved: () => brief.kamige.bonded, shown: () => settings(state).bonded,
+            tick(id, on) { const box = this.field(id); box.checked = on; box.dispatch('change'); },
+            changed: () => live.forEach(draw => draw()),
+        };
+    };
+    const named = (...ids) => ids.map(id => ({ id, name: id.toUpperCase() }));
+
+    test('somebody whose card is gone cannot be newly chosen, can be taken out, and is offered again once back', async () => {
+        const fresh = await open({ people: named('ada', 'mira'), castMissing: [{ id: 'mira', name: 'MIRA' }] });
+        expect([fresh.field('ada').disabled, fresh.field('mira').disabled]).toEqual([false, true]);
+        fresh.state.answer = { castMissing: [] };
+        fresh.changed();
+        expect(fresh.field('mira').disabled).toBe(false);
+
+        const chosen = await open({ bonded: ['mira'], people: named('ada', 'mira'), castMissing: [{ id: 'mira', name: 'MIRA' }] });
+        expect([chosen.field('mira').hasAttribute('checked'), chosen.field('mira').disabled]).toEqual([true, false]);
+        chosen.tick('mira', false);
+        expect(chosen.saved()).toEqual([]);
+    });
+
+    test('a Game Master out of the story is out of sight, keeps their bond, and gives way when five others are chosen', async () => {
+        const out = await open({ bonded: [GM, 'ada'], people: named('ada', 'bea') });
+        expect(out.field(GM)).toBeNull();
+        expect(out.shown()).toEqual(['ada']);
+        out.tick('bea', true);
+        expect(out.saved()).toEqual([GM, 'ada', 'bea']);
+        expect((await open({ bonded: [GM, 'ada'], people: named('ada', GM), gmInStory: true })).shown()).toEqual([GM, 'ada']);
+
+        const full = await open({ bonded: [GM, 'a', 'b', 'c', 'd'], people: named('a', 'b', 'c', 'd', 'e') });
+        expect(full.field('e').disabled).toBe(false);
+        full.tick('e', true);
+        expect(full.saved()).toEqual(['a', 'b', 'c', 'd', 'e']);
+    });
+});
+
 describe('the meters on the Brief', () => {
     const shown = (kamige, simple = false) => {
         let brief = { kamige };

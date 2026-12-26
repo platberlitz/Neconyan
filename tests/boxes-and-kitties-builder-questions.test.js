@@ -207,6 +207,28 @@ describe('The Game Master\'s questions', () => {
         expect(skip.getAttribute('aria-pressed')).toBe('false');
     });
 
+    test('a kamige shows a check about its Game Master only while they are in the story to be bonded with', async () => {
+        installPage();
+        const { renderTab } = await import('../public/scripts/boxes-and-kitties/builder/questions.js');
+        const about = (id, kind) => ({ id, subject: { kind, key: id }, trait: 'relationships', asWritten: 'Keeps to himself.', proposed: 'Falls for a guest.', decision: 'keep' });
+        const shown = ({ gmInStory, bonded, shell = { SAY: {} } }) => {
+            const view = renderTab('questions', {
+                shell,
+                state: {
+                    interview: () => ({ rounds: [], characterChecks: [about('beau', 'gm'), about('mira.png', 'card')] }),
+                    setup: () => ({ gm: 'beau', gmInStory }), brief: () => ({ kamige: { bonded } }), subscribe: () => () => {},
+                },
+            });
+            const ids = [...view.element.querySelectorAll('[data-bk-check]')].map(node => node.dataset.bkCheck);
+            view.dispose();
+            return ids;
+        };
+        expect(shown({ gmInStory: true, bonded: ['npc-gm-avatar'] })).toEqual(['beau', 'mira.png']);
+        expect(shown({ gmInStory: false, bonded: ['npc-gm-avatar'] })).toEqual(['mira.png']);
+        expect(shown({ gmInStory: true, bonded: [] })).toEqual(['mira.png']);
+        expect(shown({ gmInStory: false, bonded: [], shell: null })).toEqual(['beau', 'mira.png']);
+    });
+
     test('character checks are plain, default to \'Keep as written\' and save the choice', async () => {
         const check = { id: 'check-1', subject: { kind: 'card', key: 'Mira.png', cardHash: 'h' }, trait: 'looks', asWritten: 'Silver hair, never lies.', proposed: 'Dyes her hair black for the heist.', decision: 'keep' };
         const server = fakeServer(build({ interview: { rounds: [], characterChecks: [check] } }));

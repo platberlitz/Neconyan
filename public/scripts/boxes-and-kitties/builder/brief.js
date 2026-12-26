@@ -55,6 +55,9 @@ function loreDrawer(state, lorebooks) {
 export function renderBrief(ctx) {
     const { state, api, signal } = ctx;
     const setup = state.setup();
+    // Drawn again with each change.
+    const live = [];
+    const dispose = state.subscribe?.(() => live.forEach(draw => draw()));
     const brief = textField({
         name: 'brief',
         label: 'What do you want to play?',
@@ -93,10 +96,16 @@ export function renderBrief(ctx) {
 
     const cast = drawer('Invite characters from your library (optional)', 'cast', (body, badge) => {
         // Kept above the picker, in the server's words, where the person is invited again.
-        const text = missingNote(ctx);
-        const missing = text ? [h('p', { class: 'bk-error', role: 'alert', 'data-i18n-ignore': 'true', text })] : [];
-        if (ctx.shell) missing.push(note('Room for two, or one when your Game Master is somebody to bond with.'));
-        body.append(...missing, h('p', { class: 'bk-quiet', text: 'Opening your library.' }));
+        const missing = h('p', { class: 'bk-error', role: 'alert', 'data-i18n-ignore': 'true' });
+        const tell = () => {
+            const text = missingNote(ctx) ?? '';
+            if (text !== missing.textContent) missing.textContent = text;
+            if (!text) missing.remove();
+            else if (missing.parentNode !== body) body.prepend(missing);
+        };
+        live.push(tell);
+        body.append(h('p', { class: 'bk-quiet', text: 'Opening your library.' }));
+        tell();
         import('../components/cast-picker.js').then(({ createCastPicker }) => {
             if (signal?.aborted) return;
             const picker = createCastPicker({
@@ -104,13 +113,15 @@ export function renderBrief(ctx) {
                 signal,
                 hasAuthoredCompanion: state.setup().gmInStory === true,
                 initialSelection: state.setup().castSelection?.id ?? null,
+                room: ctx.shell ? 'A kamige has room for two invited characters, or one when your Game Master is somebody to bond with.' : '',
                 onChange: next => {
                     badge.textContent = next?.count ? `${next.count} selected` : '';
                     const ref = next?.selection ?? null;
                     if (!sameRef(ref, state.setup().castSelection)) state.editSetup({ castSelection: ref });
                 },
             });
-            body.replaceChildren(...missing, picker.element);
+            body.replaceChildren(picker.element);
+            tell();
         }).catch(() => failed(body));
     });
 
@@ -171,7 +182,7 @@ export function renderBrief(ctx) {
 
     // A kamige has choices of its own here.
     const own = h('div');
-    if (ctx.shell) import('./kamige-brief.js').then(m => signal?.aborted || own.replaceChildren(m.kamigeBrief(ctx))).catch(() => failed(own));
+    if (ctx.shell) import('./kamige-brief.js').then(m => signal?.aborted || own.replaceChildren(m.kamigeBrief(ctx, live))).catch(() => failed(own));
 
     const element = h('div', { class: 'bk-bld-brief' }, [
         h('div', { class: 'bk-bld-section' }, [brief.element, limit]),
@@ -192,7 +203,7 @@ export function renderBrief(ctx) {
         h('div', { class: 'bk-bld-section' }, [fine]),
     ]);
     drawWriter();
-    return { element };
+    return { element, dispose };
 }
 
 export const renderTab = (_id, ctx) => renderBrief(ctx);

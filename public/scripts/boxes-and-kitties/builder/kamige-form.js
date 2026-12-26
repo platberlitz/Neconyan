@@ -44,11 +44,13 @@ export function settings(state) {
     const focus = saved.focus ?? 'both';
     const bonds = focus !== 'mystery' || saved.bonds === true;
     return {
-        script: 'live', loops: true, decisive: true, exactNumbers: false, bonded: [], systems: {},
+        script: 'live', loops: true, decisive: true, exactNumbers: false, systems: {},
         meters: clone(bonds ? METERS : DREAD),
         ...clone(saved),
         focus,
         bonds,
+        // A Game Master out of the story keeps their bond, out of sight until they are back.
+        bonded: (saved.bonded ?? []).filter(id => id !== 'npc-gm-avatar' || state.setup?.()?.gmInStory !== false),
     };
 }
 

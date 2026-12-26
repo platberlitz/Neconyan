@@ -12,7 +12,7 @@ export const ICONS = pairs(['heart', 'Heart'], ['shield', 'Shield'], ['eye', 'Ey
 const MEANING = pairs(['closeness', 'Closeness'], ['safety', 'Safety'], ['free', 'Free']);
 const SYSTEMS = pairs(['fights', 'Fights'], ['trading', 'Trading'], ['calamities', 'Complication cards'], ['levels', 'Levelling']);
 
-export function kamigeBrief(ctx) {
+export function kamigeBrief(ctx, live) {
     const { state } = ctx;
     const host = h('div', { class: 'bk-bld-section bk-bld-kamige' });
     const check = (name, label, checked, onChange, disabled = false) => {
@@ -58,23 +58,39 @@ export function kamigeBrief(ctx) {
         const cast = people(state);
         if (!cast.length) return note('Name the cast first. Then choose here who can be bonded with.');
         const set = (id, on) => {
-            const now = settings(state).bonded.filter(other => other !== id);
+            const saved = state.brief().kamige?.bonded ?? [];
+            // Somebody out of sight gives way when their place is needed.
+            const now = (on && saved.length >= 5 ? settings(state).bonded : saved).filter(other => other !== id);
             setBrief(state, { bonded: on ? [...now, id] : now });
             draw();
         };
+        const missing = id => state.answer?.castMissing?.some(gone => gone.id === id);
         return h('div', { class: 'bk-bld-list', role: 'group', 'aria-label': 'Who can be bonded with' }, [
             note('Two to five people. One is enough when the story has a single route.'),
             ...cast.flatMap(person => [
-                check(`bonded.${person.id}`, person.label, chosen.includes(person.id), on => set(person.id, on), !chosen.includes(person.id) && chosen.length >= 5),
+                check(`bonded.${person.id}`, person.label, chosen.includes(person.id), on => set(person.id, on), !chosen.includes(person.id) && (chosen.length >= 5 || missing(person.id))),
                 // Listed from what the build remembers, so a bond chosen before is not lost without a word.
-                state.answer?.castMissing?.some(gone => gone.id === person.id) ? note('No longer invited.') : null,
+                missing(person.id) ? note('No longer invited.') : null,
             ]),
         ]);
     }
 
+    let chooser;
+    let shown;
+    const whoIsThere = () => JSON.stringify([state.names?.people, state.answer?.castMissing]);
+    // Inviting somebody further down this tab changes who can be chosen, and nothing else here.
+    live?.push(() => {
+        const now = whoIsThere();
+        if (!chooser || shown === now) return;
+        shown = now;
+        chooser.replaceWith(chooser = bonded(settings(state).bonded));
+    });
+
     function draw() {
         const active = globalThis.document?.activeElement?.dataset?.bkBldField;
         const now = settings(state);
+        chooser = null;
+        shown = whoIsThere();
         const simple = ctx.simple?.() === true;
         host.replaceChildren(...[
             sectionTitle('Focus'),
@@ -87,7 +103,7 @@ export function kamigeBrief(ctx) {
             meters(simple),
             sectionTitle('Bonds and routes'),
             check('kamige.bonds', 'People to bond with, each with a route of their own', now.bonds, bonds => turn({ bonds }), now.focus !== 'mystery'),
-            now.bonds ? bonded(now.bonded) : null,
+            now.bonds ? (chooser = bonded(now.bonded)) : null,
             simple ? null : sectionTitle('Loops'),
             simple ? null : check('kamige.loops', 'A new telling remembers the ones before', now.loops, loops => setBrief(state, { loops })),
             drawer('More rules', () => [

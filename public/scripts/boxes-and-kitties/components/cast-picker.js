@@ -48,6 +48,8 @@ export function createCastPicker({
     onChange = null,
     initialSelection = null,
     hint = '',
+    // A kamige's own words about room. Everybody invited then stays on the list, card or no card.
+    room = '',
 }) {
     const root = el('div', { className: 'bk-cast-picker', attrs: { 'data-bk-cast-picker': 'true' } });
     const backingSelect = el('select', {
@@ -111,7 +113,7 @@ export function createCastPicker({
     const tagRail = el('div', { className: 'bk-cast-picker-tags', attrs: { hidden: 'hidden' } });
     const roleHint = el('p', {
         className: 'bk-cast-picker-hint',
-        text: hint || 'Invite as many library characters as you like. Any number of main characters can travel in the story from turn 1; in battle, 3 fight alongside you while the rest wait at camp (swappable at act breaks).',
+        text: hint || room || 'Invite as many library characters as you like. Any number of main characters can travel in the story from turn 1; in battle, 3 fight alongside you while the rest wait at camp (swappable at act breaks).',
     });
     const largeWarn = el('p', {
         className: 'bk-cast-large-warn',
@@ -274,13 +276,13 @@ export function createCastPicker({
     }
 
     function visibleRows() {
-        if (!selectedOnly) return items;
+        if (!selectedOnly && (!room || query || activeTag)) return items;
         const known = new Map(items.map(item => [item.key, item]));
         const out = [];
         for (const [key, entry] of selectedMap.entries()) {
             const match = known.get(key);
             if (match) {
-                out.push(match);
+                if (selectedOnly) out.push(match);
             } else {
                 out.push({
                     key,
@@ -291,7 +293,7 @@ export function createCastPicker({
                 });
             }
         }
-        return out;
+        return selectedOnly ? out : out.concat(items);
     }
 
     function syncBackingSelect(rows) {
@@ -534,7 +536,9 @@ export function createCastPicker({
             applyServerSelection(doc);
             renderHeader();
             renderRows();
-        }).catch(() => {});
+        }).catch(error => {
+            if (room) setFeedback(error?.message || 'Could not load your character library.');
+        });
     }
     loadLibrary({ append: false });
 
