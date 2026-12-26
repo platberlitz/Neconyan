@@ -8553,20 +8553,24 @@ export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = fals
 
     // Neconyan: a plain background prompt in a saved solo chat runs as one retained server job, so
     // closing the page cannot drop it and an unknown model outcome is never sent again. Other
-    // shapes (groups, images, structured output, loud replies) still use the page generator.
+    // shapes (groups, images, structured output, loud replies) still use the page generator, and so
+    // does a prompt with page additions the job cannot carry.
     const nativeQuiet = temperature == null && !quietToLoud && !skipWIAN && !quietImage && !quietName && forceChId === null && !jsonSchema
         && !selected_group && this_chid !== undefined && characters[this_chid]?.avatar && getCurrentChatId() && nativeOperationsReady();
-    if (nativeQuiet) {
+    const workflows = nativeQuiet ? await loadNativeRoleplayWorkflows() : null;
+    const locator = { group: false, avatar: characters[this_chid]?.avatar, chat: String(getCurrentChatId()) };
+    const page = workflows ? await workflows.capturePagePrompts('quiet') : null;
+    if (page) {
         const stop = new AbortController();
         const forwardStop = () => stop.abort('user-stop');
         quietAbortController?.signal.aborted ? forwardStop() : quietAbortController?.signal.addEventListener('abort', forwardStop, { once: true });
         try {
             const { getOperationClient } = await import('./scripts/operations-client.js');
             const client = await getOperationClient();
-            const locator = { group: false, avatar: characters[this_chid].avatar, chat: String(getCurrentChatId()) };
             const input = { prompt: String(quietPrompt ?? ''), locator, ...(Number(requestResponseLength) >= 1 ? { maxTokens: Math.min(32768, Math.floor(Number(requestResponseLength))) } : {}) };
-            const record = await runAcknowledgedGeneration(client, 'quiet-generation', input, {
+            const record = await runAcknowledgedGeneration(client, 'quiet-generation', { ...input, ...(page.length ? { page } : {}) }, {
                 // The model is part of the scope: switching models never replays another model's request.
+                // Page prompts are not: they change by themselves, and the scope is how a paid reply is found after a reload.
                 scope: `quiet:${getStringHash(JSON.stringify([getGeneratingApi(), getGeneratingModel(), input]))}`,
                 releaseFinished: true,
                 signal: stop.signal,
