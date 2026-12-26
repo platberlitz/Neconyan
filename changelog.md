@@ -218,6 +218,7 @@
 - A **Regex** rule that uses $1 when its pattern has no matching group now leaves that spot empty, instead of writing a stray number into the message or stopping with an error.
 - **Reinstall** in **Manage extensions** now works for extensions installed from a link. It downloads the new copy before replacing the old one, so a failed download changes nothing, and the extension's settings are kept.
 - The /run command now explains what to change when there is text beside its {: :} block, instead of ending in a technical error.
+- When an AI provider refuses a chat reply and quotes your API key, or an address that contains one, **Roleplay**, **Conversation** and the server log now show '[redacted]' in its place. The rest of the error stays readable.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -467,6 +468,7 @@
 - PR #1367 (2026-12-26) `fix(generation): run background prompts on the active connection`
 - PR #1368 (2026-12-26) `fix(extensions): make Reinstall work for third-party extensions`
 - PR #1369 (2026-12-26) `fix(conversation): say why a reply did not come`
+- PR #1372 (2026-12-26) `fix(privacy): hide API keys that a provider quotes in its errors`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

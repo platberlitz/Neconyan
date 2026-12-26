@@ -1,1 +1,0 @@
-When an AI provider refuses a chat reply and quotes your API key, or an address that contains one, **Roleplay**, **Conversation** and the server log now show '[redacted]' in its place. The rest of the error stays readable.
