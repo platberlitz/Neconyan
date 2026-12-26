@@ -3152,4 +3152,356 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
             'a plain unrelated sentence before a quote is not pulled in',
         );
     });
+
+    it('keeps populated setup, interview rounds, GM text and secrets out of a sealed build view while keeping public choices and answers', async t => {
+        const server = await startServer(t);
+        const created = await call(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: true, brief: { kamige: { focus: 'both', script: 'live' } } });
+        assert.equal(created.status, 201, JSON.stringify(created.data));
+        const id = created.data.build.id;
+        const gmId = seededGm(server);
+        fs.writeFileSync(
+            path.join(gmDir(server.root, gmId), 'source.json'),
+            JSON.stringify({
+                schema: GM_SOURCE_SCHEMA, avatar: 'marigold.png', cardHash: 'a'.repeat(64),
+                fields: { name: 'Lady Marigold', description: 'Lady Marigold keeps an amber spectacles case and PRIVATE-GM-MARKER-66 inside her desk.', personality: 'Composed.', scenario: '', first_mes: '', mes_example: '', creator_notes: '' },
+            }, null, 2),
+            'utf8',
+        );
+        fs.writeFileSync(
+            path.join(server.accountRoot, 'characters', 'vespera_card_77.png'),
+            makeCharacterPng({
+                name: 'Isolde Halstead',
+                description: 'Born in the flooded clocktower beneath Oakhaven with PRIVATE-CARD-MARKER-88. She is betrothed to Rowan. That story is false. She is single.',
+                personality: 'Wary and watchful.',
+            }),
+        );
+        const selection = createCastSelection(server.root, {
+            items: [{ key: 'vespera_card_77.png', name: 'Isolde Halstead', role: 'guest' }],
+        });
+        const selRef = { id: selection.id, revision: selection.revision, manifestHash: selection.manifestHash };
+
+        // Populate a sealed build directly with distinctive markers across setup, checks, parts and interview rounds.
+        await updateBuild(server.root, id, { at: '2026-12-26T00:00:00.000Z' }, current => ({
+            ...current,
+            sealed: true,
+            title: 'Lanterns by the Pier',
+            brief: {
+                ...current.brief,
+                idea: 'A quiet winter mystery by the harbour.',
+                kamige: { ...current.brief.kamige, bonded: [castGuestIdForAvatar('vespera_card_77.png')] },
+            },
+            setup: {
+                ...current.setup,
+                gm: gmId,
+                gmInStory: true,
+                tier: 'housecat',
+                length: 'short',
+                lore: { books: ['harbour-lore'], pathfinder: true },
+                castSelection: { ...selRef, people: [{ id: castGuestIdForAvatar('vespera_card_77.png'), key: 'vespera_card_77.png', name: 'Isolde Halstead' }] },
+                castFit: { 'vespera_card_77.png': 'FIT-NOTE-MARKER-42 Keep her belltower guild debt hidden until Act 3.' },
+                invited: [{ name: 'Barnaby Bramwell', role: 'guest', fingerprint: 'fp-secret-99', fit: 'INVITED-FIT-MARKER-55' }],
+                chatroom: {
+                    enabled: true,
+                    style: 'in-world',
+                    extraCards: [{ key: 'extra_spy_card.png', name: 'Countess Corvina', cardHash: 'b'.repeat(64) }],
+                },
+            },
+            parts: {
+                ...current.parts,
+                premise: {
+                    ...current.parts.premise,
+                    value: {
+                        title: 'Lanterns by the Pier',
+                        pitch: 'A quiet winter mystery.',
+                        genre: 'mystery',
+                        length: 'short',
+                        threat: 'SPOILER-TWIST-MARKER-71 The harbourmaster forged the ledger in secret.',
+                        objective: 'SPOILER-CULPRIT-MARKER-91 Recover the stolen harbour seal.',
+                    },
+                },
+            },
+            interview: {
+                rounds: [{
+                    id: 'round-1',
+                    step: 'questions',
+                    at: '2026-12-26T00:00:00.000Z',
+                    askedBy: gmId,
+                    greeting: 'Take your seat and watch Isolde Halstead from vespera_card_77.png closely.',
+                    voiceFailed: false,
+                    questions: [
+                        {
+                            id: 'q1',
+                            plain: 'Should the winter mood feel cosy or sharp?',
+                            voiced: 'Tell me plainly: should the winter mood feel cosy or sharp?',
+                            suggestions: ['Cosy lanterns', 'Sharp tension', 'Ask Isolde Halstead first', 'Use FIT-NOTE-MARKER-42'],
+                            answer: 'Cosy lanterns with slow pacing',
+                            skipped: false,
+                        },
+                        {
+                            id: 'q2',
+                            plain: 'How long should the opening linger?',
+                            voiced: 'Keep PRIVATE-CARD-MARKER-88 in mind when choosing the opening pace.',
+                            suggestions: ['Brief opening', 'Remember QUOTE-MARKER-33'],
+                            answer: 'Brief opening',
+                            skipped: false,
+                        },
+                        {
+                            id: 'q3',
+                            plain: 'Should Barnaby Bramwell appear before midnight?',
+                            voiced: 'Should Barnaby Bramwell step out before midnight?',
+                            suggestions: ['Yes', 'No'],
+                            answer: '',
+                            skipped: false,
+                        },
+                        {
+                            id: 'q4',
+                            plain: 'Does extra_spy_card.png belong in the parlour scene with Countess Corvina?',
+                            voiced: null,
+                            suggestions: ['Parlour'],
+                            answer: '',
+                            skipped: false,
+                        },
+                        {
+                            id: 'q5',
+                            plain: 'Should the rumor that She is betrothed to Rowan. That story is false. QUOTE-MARKER-33 come up?',
+                            voiced: null,
+                            suggestions: ['Keep it quiet'],
+                            answer: '',
+                            skipped: false,
+                        },
+                        {
+                            id: 'q6',
+                            plain: 'How soon should the player learn that the harbourmaster forged the ledger in secret?',
+                            voiced: 'Should SPOILER-TWIST-MARKER-71 land early?',
+                            suggestions: ['Early', 'Late'],
+                            answer: '',
+                            skipped: false,
+                        },
+                        {
+                            id: 'q7',
+                            plain: 'Should her belltower guild debt be hinted at in Act 1?',
+                            voiced: null,
+                            suggestions: ['Hint'],
+                            answer: '',
+                            skipped: false,
+                        },
+                        {
+                            id: 'q8',
+                            plain: 'Should PRIVATE-GM-MARKER-66 appear on her desk?',
+                            voiced: null,
+                            suggestions: ['On the desk'],
+                            answer: '',
+                            skipped: false,
+                        },
+                    ],
+                }],
+                characterChecks: [{
+                    id: 'check-1',
+                    subject: { kind: 'card', key: 'vespera_card_77.png', cardHash: 'c'.repeat(64) },
+                    trait: 'relationship',
+                    asWritten: 'She is betrothed to Rowan. That story is false. QUOTE-MARKER-33',
+                    proposed: 'Single and wary of suitors',
+                    decision: 'keep',
+                }],
+            },
+        }));
+
+        const fetched = await call(server, 'GET', `/builds/${id}`);
+        assert.equal(fetched.status, 200, JSON.stringify(fetched.data));
+        const text = JSON.stringify(fetched.data);
+        const forbidden = [
+            'Isolde', 'Halstead', 'vespera_card_77', 'Barnaby', 'Bramwell',
+            'Countess Corvina', 'extra_spy_card', 'FIT-NOTE-MARKER-42',
+            'belltower guild debt', 'INVITED-FIT-MARKER-55', 'fp-secret-99',
+            'QUOTE-MARKER-33', 'betrothed to Rowan', 'PRIVATE-CARD-MARKER-88',
+            'flooded clocktower', 'PRIVATE-GM-MARKER-66', 'amber spectacles case',
+            'SPOILER-TWIST-MARKER-71', 'harbourmaster forged', 'SPOILER-CULPRIT-MARKER-91',
+        ];
+        for (const marker of forbidden) {
+            assert.ok(!text.includes(marker), `sealed GET leaked secret marker: ${marker}`);
+        }
+
+        // Intended public setup choices and opaque cast selection reference stay intact.
+        const view = fetched.data.build;
+        assert.equal(view.setup.gm, gmId);
+        assert.equal(view.setup.gmInStory, true);
+        assert.equal(view.setup.tier, 'housecat');
+        assert.equal(view.setup.length, 'short');
+        assert.deepEqual(view.setup.lore, { books: ['harbour-lore'], pathfinder: true });
+        assert.deepEqual(view.setup.castSelection, selRef, 'opaque selection reference stays visible without people');
+        assert.deepEqual(view.setup.castFit, {}, 'fit notes and filenames are cleared in public view');
+        assert.deepEqual(view.setup.invited, [], 'invited list is cleared in public view');
+        assert.deepEqual(view.setup.chatroom, { enabled: true, style: 'in-world', extraCards: [] }, 'public chatroom choices stay while extraCards are cleared');
+        assert.deepEqual(view.interview.characterChecks, []);
+
+        // Clean public questions, clean suggestions, clean GM text and player answers stay intact.
+        assert.equal(view.interview.rounds.length, 1);
+        assert.equal(view.interview.rounds[0].greeting, '', 'leaking GM greeting is stripped');
+        const qIds = view.interview.rounds[0].questions.map(q => q.id);
+        assert.deepEqual(qIds, ['q1', 'q2'], 'only clean questions survive');
+        const [q1, q2] = view.interview.rounds[0].questions;
+        assert.equal(q1.voiced, 'Tell me plainly: should the winter mood feel cosy or sharp?');
+        assert.deepEqual(q1.suggestions, ['Cosy lanterns', 'Sharp tension']);
+        assert.equal(q1.answer, 'Cosy lanterns with slow pacing');
+        assert.equal(q2.voiced, null, 'leaking GM voiced line falls back to clean plain wording');
+        assert.deepEqual(q2.suggestions, ['Brief opening']);
+        assert.equal(q2.answer, 'Brief opening');
+
+        // Saving public setup choices and an interview answer preserves hidden server-side setup secrets on disk.
+        const updated = await save(server, id, {
+            setup: { ...view.setup, tier: 'feral' },
+            interview: {
+                rounds: [{
+                    ...view.interview.rounds[0],
+                    questions: view.interview.rounds[0].questions.map(q => (q.id === 'q1' ? { ...q, answer: 'Sharp winter tension' } : q)),
+                }],
+            },
+        });
+        assert.equal(updated.build.setup.tier, 'feral');
+        assert.equal(updated.build.interview.rounds[0].questions[0].answer, 'Sharp winter tension');
+        const updatedText = JSON.stringify(updated);
+        for (const marker of forbidden) {
+            assert.ok(!updatedText.includes(marker), `sealed PUT response leaked secret marker: ${marker}`);
+        }
+        const stored = requireBuild(server.root, id).build;
+        assert.equal(stored.setup.tier, 'feral');
+        assert.equal(stored.setup.castSelection.people.length, 1, 'hidden castSelection.people preserved across public setup save');
+        assert.equal(stored.setup.castFit['vespera_card_77.png'], 'FIT-NOTE-MARKER-42 Keep her belltower guild debt hidden until Act 3.');
+        assert.equal(stored.setup.invited.length, 1, 'hidden invited list preserved across public setup save');
+        assert.equal(stored.setup.chatroom.extraCards.length, 1, 'hidden chatroom.extraCards preserved across public setup save');
+        assert.equal(stored.interview.characterChecks.length, 1, 'hidden characterChecks preserved on disk');
+    });
+
+    it('keeps sealed interview generation prompts and model replies free of hidden cast, card, fit, quote and spoiler markers', async t => {
+        const server = await startServer(t);
+        const created = await call(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: true, brief: { kamige: { focus: 'both', script: 'live' } } });
+        assert.equal(created.status, 201, JSON.stringify(created.data));
+        const id = created.data.build.id;
+        const gmId = seededGm(server);
+        fs.writeFileSync(
+            path.join(gmDir(server.root, gmId), 'source.json'),
+            JSON.stringify({
+                schema: GM_SOURCE_SCHEMA, avatar: 'marigold.png', cardHash: 'a'.repeat(64),
+                fields: { name: 'Lady Marigold', description: 'Lady Marigold hides PRIVATE-GM-MARKER-66 inside her desk.', personality: 'Composed.', scenario: '', first_mes: '', mes_example: '', creator_notes: '' },
+            }, null, 2),
+            'utf8',
+        );
+        fs.writeFileSync(
+            path.join(server.accountRoot, 'characters', 'vespera_card_77.png'),
+            makeCharacterPng({
+                name: 'Isolde Halstead',
+                description: 'Born in the flooded clocktower beneath Oakhaven with PRIVATE-CARD-MARKER-88. She is betrothed to Rowan. That story is false.',
+                personality: 'Wary.',
+            }),
+        );
+        const selection = createCastSelection(server.root, {
+            items: [{ key: 'vespera_card_77.png', name: 'Isolde Halstead', role: 'guest' }],
+        });
+        await updateBuild(server.root, id, { at: '2026-12-26T00:00:00.000Z' }, current => ({
+            ...current,
+            sealed: true,
+            title: 'Lanterns by the Pier',
+            brief: {
+                ...current.brief,
+                idea: 'A quiet winter mystery by the harbour.',
+                kamige: { ...current.brief.kamige, bonded: [castGuestIdForAvatar('vespera_card_77.png')] },
+            },
+            setup: {
+                ...current.setup,
+                gm: gmId,
+                castSelection: { id: selection.id, revision: selection.revision, manifestHash: selection.manifestHash, people: [{ id: castGuestIdForAvatar('vespera_card_77.png'), key: 'vespera_card_77.png', name: 'Isolde Halstead' }] },
+                castFit: { 'vespera_card_77.png': 'FIT-NOTE-MARKER-42 Keep her belltower guild debt hidden.' },
+                invited: [{ name: 'Barnaby Bramwell', role: 'guest', fingerprint: 'fp-secret-99', fit: 'INVITED-FIT-MARKER-55' }],
+            },
+            parts: {
+                ...current.parts,
+                premise: {
+                    ...current.parts.premise,
+                    value: {
+                        title: 'Lanterns by the Pier',
+                        pitch: 'A quiet winter mystery.',
+                        genre: 'mystery',
+                        length: 'short',
+                        threat: 'SPOILER-TWIST-MARKER-71 The harbourmaster forged the ledger.',
+                    },
+                },
+            },
+            interview: {
+                rounds: [],
+                characterChecks: [{
+                    id: 'check-1',
+                    subject: { kind: 'card', key: 'vespera_card_77.png', cardHash: 'c'.repeat(64) },
+                    trait: 'relationship',
+                    asWritten: 'She is betrothed to Rowan. That story is false. QUOTE-MARKER-33',
+                    proposed: 'Single and wary',
+                    decision: 'keep',
+                }],
+            },
+        }));
+
+        const prompts = [];
+        server.model.answers.set('build-questions', request => {
+            prompts.push({ mod: 'build-questions', text: JSON.stringify(request.messages) });
+            return {
+                text: JSON.stringify({
+                    questions: [
+                        { plain: 'What mood do you prefer for the harbour night?', suggestions: ['Warm lantern glow', 'Mention Isolde Halstead'] },
+                        { plain: 'Should vespera_card_77.png reveal FIT-NOTE-MARKER-42 early?', suggestions: ['Act 1'] },
+                    ],
+                    characterChecks: [{
+                        subject: { kind: 'card', key: 'vespera_card_77.png' },
+                        trait: 'relationship',
+                        asWritten: 'She is betrothed to Rowan. That story is false.',
+                        proposed: 'Unattached',
+                    }],
+                }),
+                model: 'mock',
+            };
+        });
+        server.model.answers.set('build-ask', request => {
+            prompts.push({ mod: 'build-ask', text: JSON.stringify(request.messages) });
+            return {
+                text: JSON.stringify({
+                    greeting: 'Welcome! Mind SPOILER-TWIST-MARKER-71 while you answer.',
+                    questions: [{ id: 'q-1', text: 'Tell me what mood you prefer for the harbour night.' }],
+                }),
+                model: 'mock',
+            };
+        });
+
+        const started = await run(server, await readBuild(server, id), { action: 'questions' });
+        assert.equal(started.status, 202, JSON.stringify(started.data));
+        const done = await settled(server, started.data.generation.operationId);
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+
+        const forbidden = [
+            'Isolde', 'Halstead', 'vespera_card_77', 'Barnaby', 'Bramwell',
+            'FIT-NOTE-MARKER-42', 'belltower guild debt', 'INVITED-FIT-MARKER-55',
+            'QUOTE-MARKER-33', 'betrothed to Rowan', 'PRIVATE-CARD-MARKER-88',
+            'flooded clocktower', 'PRIVATE-GM-MARKER-66', 'SPOILER-TWIST-MARKER-71',
+            'harbourmaster forged',
+        ];
+        assert.ok(prompts.length >= 1, 'build-questions ran');
+        for (const prompt of prompts) {
+            for (const marker of forbidden) {
+                assert.ok(!prompt.text.includes(marker), `${prompt.mod} prompt received sealed secret: ${marker}`);
+            }
+        }
+
+        const fetched = await call(server, 'GET', `/builds/${id}`);
+        assert.equal(fetched.status, 200);
+        const text = JSON.stringify(fetched.data);
+        for (const marker of forbidden) {
+            assert.ok(!text.includes(marker), `sealed GET after questions job leaked secret: ${marker}`);
+        }
+        const round = fetched.data.build.interview.rounds[0];
+        assert.ok(round, 'clean question round was kept');
+        assert.equal(round.greeting, '', 'leaking GM greeting was scrubbed');
+        assert.equal(round.questions.length, 1, 'leaking question was dropped');
+        assert.equal(round.questions[0].plain, 'What mood do you prefer for the harbour night?');
+        assert.deepEqual(round.questions[0].suggestions, ['Warm lantern glow']);
+        assert.equal(round.questions[0].voiced, 'Tell me what mood you prefer for the harbour night.');
+        const stored = requireBuild(server.root, id).build;
+        assert.equal(stored.interview.characterChecks.length, 1, 'sealed questions job did not add new characterChecks');
+    });
 });

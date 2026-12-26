@@ -5,8 +5,8 @@
 // is in run.js and jobs.js, playing a build in begin.js; 'Keep this surprise'
 // and 'Keep as a build' read their world through keep.js.
 
-import { listAllMatchingKeys } from '../cast-library.js';
-import { readCard } from '../gms.js';
+import { listAllMatchingKeys, readSafeCastCard } from '../cast-library.js';
+import { readCard, readGmPack, readGmSource } from '../gms.js';
 import { listAvailableLorebooks } from '../lore.js';
 import { clone } from '../rules/canonical.js';
 import { bundledEntry, bundledWorldInput, readKamigeFile, worldShape } from '../scenarios.js';
@@ -27,6 +27,7 @@ import { withMeters, withPrices } from './kamige-meters.js';
 import { namesOf, renamedSince, withKeys, withRenames } from './kamige-names.js';
 import { checkSignature } from './kamige-parts.js';
 import { planKamigeWrite } from './kamige-run.js';
+import { mergeSealedSetup, publicInterview, publicSetup, sealedSecrets } from './sealed.js';
 import {
     emptyPartValue,
     BUILD_LIMITS,
@@ -75,14 +76,55 @@ function assertLockedUnchanged(before, after) {
 
 /**
  * What a screen may see of a build. A sealed build shows its title, pitch,
- * genre and length, the brief, the answers and the setup choices, and each
- * part's status, never a part's words and none of its character checks.
+ * genre and length, the brief, the answers and the public setup choices, and
+ * each part's status, never hidden cast details, a part's words, character
+ * checks or secret-bearing interview text.
  */
-// A sealed build never tells who was invited: those names belong to the words it hides.
-function publicSetup(setup) {
-  const shown = clone(setup);
-  delete shown?.castSelection?.people;
-  return shown;
+function syncSealedExtra(root, build) {
+    let selection = null;
+    const selectionId = build?.setup?.castSelection?.id;
+    if (selectionId) {
+        try {
+            selection = getCastSelection(root, selectionId);
+        } catch (error) {
+            if (!(error instanceof StoreError) || error.status !== 404) throw error;
+        }
+    }
+    let gm = null;
+    const gmId = build?.setup?.gm;
+    if (gmId) {
+        let source = null;
+        let pack = null;
+        try {
+            source = readGmSource(root, gmId);
+        } catch {
+            source = null;
+        }
+        try {
+            pack = readGmPack(root, gmId);
+        } catch {
+            pack = null;
+        }
+        if (source || pack) gm = { source, pack };
+    }
+    return { selection, gm };
+}
+
+async function loadSealedExtra(root, build, directories = null) {
+    const extra = syncSealedExtra(root, build);
+    if (!directories || !build?.sealed || !build?.interview?.rounds?.length) return extra;
+    const keys = new Set([
+        ...(extra.selection?.items ?? []).map(item => item?.key || item?.avatar),
+        ...(build.setup?.castSelection?.people ?? []).map(person => person?.key || person?.avatar),
+        ...Object.keys(build.setup?.castFit ?? {}),
+        ...(build.setup?.chatroom?.extraCards ?? []).map(card => card?.key),
+    ].filter(Boolean));
+    const cards = [];
+    for (const key of keys) {
+        const card = await readSafeCastCard(directories, key).catch(() => null);
+        if (card) cards.push(card);
+    }
+    return { ...extra, cards };
 }
 
 // Who was invited, kept with the build so it can still name them when the selection is gone.
@@ -108,12 +150,13 @@ function assertCastPresent(root, build) {
   if (missing.length) throw new StoreError(409, 'cast_selection_missing', castMissingMessage(missing));
 }
 
-export function buildView(build) {
+export function buildView(build, extra = {}) {
     if (!build.sealed) return clone(build);
     const premise = build.parts.premise.value;
     const brief = clone(build.brief);
     // Who can be bonded with names people of the sealed cast.
     delete brief.kamige?.bonded;
+    const secrets = build.interview?.rounds?.length ? sealedSecrets(build, extra) : null;
     return {
         schema: build.schema,
         id: build.id,
@@ -125,9 +168,9 @@ export function buildView(build) {
         sealed: true,
         ...(build.kind === 'kamige' ? { kind: 'kamige' } : {}),
         brief,
-        // A check names who was invited and quotes their card, so a sealed
-        // build shows the questions it was asked and nothing of its checks.
-        interview: { rounds: clone(build.interview.rounds), characterChecks: [] },
+        // A check names who was invited and quotes their card, and a sealed
+        // round may never leak hidden identities, filenames, fit notes or spoilers.
+        interview: publicInterview(build.interview, secrets),
         parts: Object.fromEntries(partIdsOf(build.kind).map(part => {
             const record = build.parts[part];
             const shown = { status: record.status, locked: record.locked };
@@ -146,11 +189,12 @@ function slotsOf(build) {
     return skeleton && { places: skeleton.places.map(place => place.actions.length), loot: skeleton.loot.length };
 }
 
-function answerOf(root, build) {
+function answerOf(root, build, extra = null) {
     const cast = !build.sealed && build.kind === 'kamige' ? kamigeCast(root, build) : { gm: null, invited: [], missing: [] };
     const castMissing = build.kind === 'kamige' ? (build.sealed ? missingInvited(root, build) : cast.missing) : [];
+    const viewExtra = build.sealed ? (extra ?? syncSealedExtra(root, build)) : null;
     return {
-        build: buildView(build.sealed ? build : withKeys(build)),
+        build: buildView(build.sealed ? build : withKeys(build), viewExtra ?? {}),
         progress: buildProgress(build),
         readOnly: false,
         ...(!build.sealed && staleScenes(build).length ? { staleScenes: staleScenes(build) } : {}),
@@ -186,6 +230,14 @@ export function listBuilds(root, { kind = 'campaign' } = {}) {
 export function getBuild(root, id) {
     const found = store.requireBuild(root, id);
     return found.readOnly ? newerAnswer(found) : answerOf(root, found.build);
+}
+
+/** Async read for HTTP routes so sealed builds with interview rounds can also check original card text on disk. */
+export async function getBuildForView(root, id, { directories = null } = {}) {
+    const found = store.requireBuild(root, id);
+    if (found.readOnly) return newerAnswer(found);
+    const extra = found.build.sealed ? await loadSealedExtra(root, found.build, directories) : null;
+    return answerOf(root, found.build, extra);
 }
 
 /** A premise part from one of the player's scenarios or a bundled one ('Build out'). */
@@ -410,7 +462,7 @@ function sealedPatch(current, body) {
         const settings = current.brief.kamige;
         next.brief = settings ? { ...body.brief, kamige: { ...body.brief.kamige, ...(settings.bonded ? { bonded: settings.bonded } : {}) } } : body.brief;
     }
-    if (body.setup !== undefined) next.setup = body.setup;
+    if (body.setup !== undefined) next.setup = mergeSealedSetup(current.setup, body.setup);
     if (body.interview !== undefined) {
         const rounds = Array.isArray(body.interview?.rounds) ? body.interview.rounds : [];
         for (const round of next.interview.rounds) {
@@ -562,7 +614,8 @@ export async function putBuild(root, id, body, { at = nowIso(), directories = nu
         advisories = sanitiseBuild(next).advisories;
         return next;
     });
-    return { ...answerOf(root, saved), advisories, ...(renamed ? { renamed } : {}), ...(notices.length ? { notices } : {}) };
+    const extra = saved.sealed ? await loadSealedExtra(root, saved, directories) : null;
+    return { ...answerOf(root, saved, extra), advisories, ...(renamed ? { renamed } : {}), ...(notices.length ? { notices } : {}) };
 }
 
 /** 'Duplicate': '<title> (copy)', a new id, the same seed and parts, no versions and no play history. */

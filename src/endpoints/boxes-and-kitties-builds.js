@@ -230,7 +230,7 @@ router.post('/import', route(async (request, response) => {
 }));
 
 router.get('/:id', route(async (request, response) => {
-    response.json(builds.getBuild(await featureRoot(request), request.params.id));
+    response.json(await builds.getBuildForView(await featureRoot(request), request.params.id, { directories: request.user.directories }));
 }));
 
 router.put('/:id', route(async (request, response) => {

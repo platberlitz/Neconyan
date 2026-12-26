@@ -9,7 +9,7 @@
 // changed this part while it was being written'; a locked part gets nothing.
 
 import { setGenerationOutcome } from '../generation-jobs.js';
-import { readGmSource } from '../gms.js';
+import { readGmPack, readGmSource } from '../gms.js';
 import { loadLorebookEntries } from '../lore.js';
 import { normaliseBuilderSettings } from '../model-routing.js';
 import { buildPartModule, allowedGenres } from '../modules/build-part.js';
@@ -33,6 +33,7 @@ import { castMissingMessage, invitedKamigeCast, kamigeCast } from './kamige-cast
 import { kamigeSettings } from './kamige-parts.js';
 import { planKamigeReview, planKamigeRevision, planKamigeWrite, reviewKamige, reviseKamige, writeKamige } from './kamige-run.js';
 import { checkSampleOpening, sampleCoverage } from './sample.js';
+import { filterSealedQuestions, hasSealedSecret, sealedMaterial, sealedSecrets } from './sealed.js';
 import {
     BUILD_COUNTS,
     LOCKED_PART_MESSAGE,
@@ -608,8 +609,11 @@ export async function executeBuildJob(job, deps) {
             return;
         }
         if (asker.adapting) report.notes.push('gm_voice_adapting');
-        const names = knownNames(build, material);
+        const gmPack = build.sealed && build.setup?.gm ? (() => { try { return readGmPack(root, build.setup.gm); } catch { return null; } })() : null;
+        const secrets = build.sealed ? sealedSecrets(build, { cards: material.cards, gm: material.gm || gmPack ? { ...(material.gm ?? {}), pack: gmPack } : null }) : null;
+        const names = build.sealed ? [material.persona?.name].filter(Boolean) : knownNames(build, material);
         const used = [...new Set(Object.values(namesIn(round.questions, names)).flat())];
+        const sealedAnswers = build.sealed ? sealedMaterial(material, build, secrets).answers : null;
         const questions = round.questions.map(question => ({ id: question.id, plain: question.plain }));
         progress.total += 1;
         progress.running = ['ask'];
@@ -621,7 +625,7 @@ export async function executeBuildJob(job, deps) {
                 gm: asker.gm,
                 questions,
                 names: used,
-                answers: data.answers,
+                answers: build.sealed ? sealedAnswers : data.answers,
                 kamige: Boolean(data.kamige),
                 prose: deps.prose ?? null,
                 limits,
@@ -630,6 +634,16 @@ export async function executeBuildJob(job, deps) {
                 failure = stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail });
             } else {
                 wording = checkVoicedRound(asker.gm, questions, result.value, { names, prose: deps.prose ?? null });
+                if (build.sealed && secrets) {
+                    if (hasSealedSecret(wording.greeting, secrets)) wording.greeting = '';
+                    for (const question of questions) {
+                        const line = wording.voiced[question.id];
+                        if (line && hasSealedSecret(line, secrets)) {
+                            wording.voiced[question.id] = null;
+                            wording.fallbacks.push({ id: question.id, reason: 'sealed_secret' });
+                        }
+                    }
+                }
                 if (questions.every(question => wording.voiced[question.id] === null)) failure = { reason: 'checks_failed', detail: wording.fallbacks.map(item => `${item.id}:${item.reason}`).join(', ') };
             }
         } catch (error) {
@@ -681,28 +695,33 @@ export async function executeBuildJob(job, deps) {
         progress.running = ['questions'];
         const build = store.requireBuild(root, id).build;
         const premise = build.parts.premise.value;
+        const gmPack = build.sealed && build.setup?.gm ? (() => { try { return readGmPack(root, build.setup.gm); } catch { return null; } })() : null;
+        const secrets = build.sealed ? sealedSecrets(build, { cards: material.cards, gm: material.gm || gmPack ? { ...(material.gm ?? {}), pack: gmPack } : null }) : null;
         const { result, think, resolved } = await runStep('build-questions', null, buildQuestionsModule, (data, limits) => ({
-            material: data,
+            material: build.sealed ? sealedMaterial(data, build, secrets) : data,
             premise: { title: premise.title, pitch: premise.pitch, genre: premise.genre, length: premise.length },
             prose: deps.prose ?? null,
             limits,
-        }), job.signal);
+        }), job.signal, { withLore: !build.sealed });
         stopIfAbandoned();
         progress.running = [];
         progress.done = 1;
         if (result.source === 'fallback' || !result.value) {
             report.failed.push({ part: 'questions', ...stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }) });
         } else {
+            const landedValue = build.sealed
+                ? { questions: filterSealedQuestions(result.value.questions, secrets), characterChecks: [] }
+                : result.value;
             let added = null;
             const saved = await checkpoint(root, id, current => {
-                added = land(current, { step: 'questions', ...result.value });
+                added = land(current, { step: 'questions', ...landedValue });
                 return added.round || added.checks ? added.build : null;
             }, now());
             report.round = added?.round?.id ?? null;
             report.questions = added?.round?.questions.length ?? 0;
             report.checks = added?.checks ?? 0;
             if (saved) report.revision = saved.revision;
-            await voiceRound(report.round);
+            if (report.round) await voiceRound(report.round);
         }
         return finish(job, report);
     }
@@ -808,8 +827,10 @@ export async function executeBuildJob(job, deps) {
                 continue;
             }
             const { value, coverage, questions, characterChecks } = result.value;
-            raised.questions.push(...questions);
-            raised.characterChecks.push(...characterChecks);
+            if (!found.build.sealed) {
+                raised.questions.push(...questions);
+                raised.characterChecks.push(...characterChecks);
+            }
             const by = { kind: 'model', label: String(result.route?.label ?? '').slice(0, 120) };
             if (result.route?.usedFallback) report.notes.push(`fallback:${part}`);
             let outcome = null;
@@ -948,7 +969,7 @@ export async function executeBuildJob(job, deps) {
         progress.parts[part] = outcome === 'suggested' ? 'done' : outcome;
         if (outcome === 'suggested') report.suggested.push(part);
         else if (outcome === 'locked' || outcome === 'too_many_suggestions') report.skipped.push({ part, reason: outcome });
-        await addRaised({ questions, characterChecks }, 'revise');
+        if (!found.build.sealed) await addRaised({ questions, characterChecks }, 'revise');
         return finish(job, report);
     }
 
