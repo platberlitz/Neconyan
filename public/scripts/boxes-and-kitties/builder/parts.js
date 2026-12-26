@@ -5,7 +5,7 @@
 
 import { button, h, sectionTitle } from '../ui.js';
 import { lengthLabel, ordered, tierLabel } from '../shared/labels.js';
-import { checkField, linesField, selectField, textField } from './fields.js';
+import { checkField, linesField, missingNote, note, selectField, textField } from './fields.js';
 import { changeButton, settingsLink } from './models.js';
 import { changeForm, suggestionBox } from './revise.js';
 import { CHIP_TEXT, isEmptyValue } from './state.js';
@@ -20,14 +20,14 @@ const OWNERS = pairs(['player', 'Your character'], ['ally', 'Starting ally']);
 // An invited character keeps the keepsake their card names: by card key, or by name from an imported file.
 const owners = ctx => [...OWNERS, ...[...new Set((ctx.state.value('keepsakes') ?? []).map(item => item?.owner))]
     .filter(id => id && !OWNERS.some(option => option.id === id))
-    .map(id => ({ id, label: id.startsWith('named:') ? id.slice(6) : ctx.invited?.find(item => item.key === id)?.name || id.replace(/\.png$/i, '') }))];
+    .map(id => ({ id, label: id.startsWith('named:') ? id.slice(6) : ctx.invited?.find(item => item.key === id)?.name || id.replace(/^c-\w{20}\.png$/, 'No longer invited.').replace(/\.png$/i, '') }))];
 export const SEALED_NOTE = 'This build keeps its secrets sealed. Only the brief, the answers and the setup choices can change.';
 export const EMPTY_SUMMARY = 'Nothing written yet.';
 
 export const clone = value => (value === undefined || value === null ? value : JSON.parse(JSON.stringify(value)));
 const getAt = (value, path) => path.reduce((node, key) => node?.[key], value);
 const joined = items => (items ?? []).map(item => String(item ?? '').trim()).filter(Boolean).join(', ');
-const titles = key => value => joined((value ?? []).map(item => item?.[key]));
+const titles = (value, key = 'title') => joined((value ?? []).map(item => item?.[key]));
 const BLANK = { premise: {}, core: { digest: '', places: [], acts: [] }, ally: {}, opening: { direction: '', pinned: null } };
 
 function setAt(target, path, value) {
@@ -123,16 +123,14 @@ export function rows({ label, add, max, min = 0, list, change, blank, body, fixe
 
 function listEditor(state, { part, fields, ...spec }) {
     const { read, change } = partIo(state, part);
-    return rows({ ...spec, change, asks: false, dataset: { bkBldList: part }, list: () => (Array.isArray(read()) ? read() : []), body: (_, row) => fields.map(one => field(state, one, row)) });
+    return rows({ ...spec, change, asks: false, dataset: { bkBldList: part }, list: () => (Array.isArray(read()) ? read() : []), body: (_, row) => fields.map(([kind, key, ...rest]) => field(state, [kind, part, ['#', key], ...rest], row)) });
 }
 
 function fixed(state, n, label, fields) {
     return Array.from({ length: n }, (_, row) => group(`${label} ${row + 1}`, fields.map(spec => field(state, spec, row))));
 }
 
-export const note = text => h('p', { class: 'bk-quiet bk-bld-note', text });
-
-// ---------------------------------------------------------------- cards
+// ---- cards
 
 function premiseBody(ctx) {
     const { state } = ctx;
@@ -167,22 +165,22 @@ function premiseBody(ctx) {
         io.set(['title'], value);
         state.editTitle(value);
     } });
-    const f = spec => field(state, spec);
+    const f = ([kind, key, ...rest]) => field(state, [kind, 'premise', [key], ...rest]);
     return [
         title.element,
-        f(['a', 'premise', ['pitch'], 'Pitch', 300, { hint: 'One or two sentences on the card in Mine.' }]),
-        ...(ctx.shell ? [f(['a', 'premise', ['description'], 'What players read first', 2000, { rows: 5, hint: 'On the card in Mine and before the story begins. Say here what it holds that somebody may not want to meet, such as violence or loss.' }])] : []),
+        f(['a', 'pitch', 'Pitch', 300, { hint: 'One or two sentences on the card in Mine.' }]),
+        ...(ctx.shell ? [f(['a', 'description', 'What players read first', 2000, { rows: 5, hint: 'On the card in Mine and before the story begins. Say here what it holds that somebody may not want to meet, such as violence or loss.' }])] : []),
         h('div', { class: 'bk-scn-row' }, [genre.element, second.element]),
         h('div', { class: 'bk-scn-row' }, [
-            f(['s', 'premise', ['length'], 'Length', 0, { options: lengths(ctx) }]),
-            f(['s', 'premise', ['recommendedTier'], 'Recommended difficulty', 0, { options: tiers(ctx) }]),
+            f(['s', 'length', 'Length', 0, { options: lengths(ctx) }]),
+            f(['s', 'recommendedTier', 'Recommended difficulty', 0, { options: tiers(ctx) }]),
             mood.element,
         ]),
-        f(['a', 'premise', ['setting'], 'Setting', 300, { hint: 'Where and when the story takes place.' }]),
-        f(['a', 'premise', ['playerRole'], 'Who you are', 200, { hint: 'The part your character plays.' }]),
-        f(['a', 'premise', ['objective'], 'Objective', 200, { hint: 'What winning means.' }]),
-        f(['a', 'premise', ['threat'], 'Threat', 200, { hint: 'What stands in the way.' }]),
-        f(['a', 'premise', ['notes'], 'Author notes', 2000, { rows: 4, hint: 'Guidance for the Game Master. Players never see it.' }]),
+        f(['a', 'setting', 'Setting', 300, { hint: 'Where and when the story takes place.' }]),
+        f(['a', 'playerRole', 'Who you are', 200, { hint: 'The part your character plays.' }]),
+        f(['a', 'objective', 'Objective', 200, { hint: 'What winning means.' }]),
+        f(['a', 'threat', 'Threat', 200, { hint: 'What stands in the way.' }]),
+        f(['a', 'notes', 'Author notes', 2000, { rows: 4, hint: 'Guidance for the Game Master. Players never see it.' }]),
     ];
 }
 
@@ -222,7 +220,7 @@ function invitedCard(ctx) {
                 }).element,
             ])),
             // Who was invited and can no longer be found, in the server's words, so nobody is quietly left out.
-            invited?.length ? null : state.answer?.castMissingNote ? h('p', { class: 'bk-bld-note bk-error', role: 'alert', text: state.answer.castMissingNote }) : note('Invite characters on the Brief tab, under Bring along.'),
+            invited?.length ? null : state.answer?.castMissingNote ? h('p', { class: 'bk-bld-note bk-error', role: 'alert', 'data-i18n-ignore': 'true', text: missingNote(ctx) }) : note('Invite characters on the Brief tab, under Bring along.'),
             waiting().length ? note(`Named in an imported file and not matched to a card yet: ${joined(waiting().map(item => item.name))}`) : null,
         ].filter(Boolean),
     };
@@ -324,20 +322,20 @@ const TABS = {
         },
         { id: 'facts', label: 'Facts', parts: ['facts'], sum: v => joined(v.facts), body: () => [field(state, ['l', 'facts', [], 'Things the party can learn (one per line)', 12, { each: 200, rows: 9, hint: 'Nine is the usual number.' }])] },
         {
-            id: 'bible', label: 'Bible', parts: ['bible'], sum: v => titles('title')(v.bible),
+            id: 'bible', label: 'Bible', parts: ['bible'], sum: v => titles(v.bible),
             body: () => [note('Factions, history, customs and anything else the Game Master should know. Entries add no rules.'), listEditor(state, {
                 part: 'bible', label: 'Entry', add: 'Add an entry', max: 24,
                 blank: () => ({ id: `entry-${Date.now().toString(36)}`, title: '', kind: 'other', keys: [], text: '' }),
-                fields: [['t', 'bible', ['#', 'title'], 'Title', 80], ['s', 'bible', ['#', 'kind'], 'Kind', 0, { options: KINDS }], ['k', 'bible', ['#', 'keys'], 'Keywords (comma separated)', 0, { each: 48, count: 12 }], ['a', 'bible', ['#', 'text'], 'Entry', 4000, { rows: 5 }]],
+                fields: [['t', 'title', 'Title', 80], ['s', 'kind', 'Kind', 0, { options: KINDS }], ['k', 'keys', 'Keywords (comma separated)', 0, { each: 48, count: 12 }], ['a', 'text', 'Entry', 4000, { rows: 5 }]],
             })],
         },
     ],
     cast: ctx => [
         {
-            id: 'people', label: 'People', parts: ['cast'], sum: v => titles('name')(v.cast),
+            id: 'people', label: 'People', parts: ['cast'], sum: v => titles(v.cast, 'name'),
             body: () => [note(ctx.shell ? 'Six people the player can meet.' : 'Six to eight people the party can meet.'), listEditor(ctx.state, {
                 part: 'cast', label: 'Person', add: 'Add a person', max: ctx.shell ? 6 : 8, blank: () => ({ ...(ctx.shell ? { key: fresh('person') } : {}), name: '', role: '', secret: '', disposition: 'neutral' }),
-                fields: [['t', 'cast', ['#', 'name'], 'Name', 48], ['t', 'cast', ['#', 'role'], 'Role', 60], ['a', 'cast', ['#', 'secret'], 'Secret', 200], ...(ctx.shell ? [] : [['s', 'cast', ['#', 'disposition'], 'Attitude', 0, { options: ATTITUDES }]])],
+                fields: [['t', 'name', 'Name', 48], ['t', 'role', 'Role', 60], ['a', 'secret', 'Secret', 200], ...(ctx.shell ? [] : [['s', 'disposition', 'Attitude', 0, { options: ATTITUDES }]])],
             })],
         },
         invitedCard(ctx),
@@ -352,45 +350,45 @@ const TABS = {
     ],
     story: ({ state }) => [
         {
-            id: 'chapters', label: 'Chapters', parts: ['core'], slice: v => v.core?.acts, sum: v => titles('title')(v.core?.acts),
+            id: 'chapters', label: 'Chapters', parts: ['core'], slice: v => v.core?.acts, sum: v => titles(v.core?.acts),
             body: () => fixed(state, 3, 'Chapter', [['t', 'core', ['acts', '#', 'title'], 'Title', 60], ['a', 'core', ['acts', '#', 'goal'], 'Goal', 200], ...[0, 1, 2].map(beat => ['t', 'core', ['acts', '#', 'beats', beat], `Beat ${beat + 1}`, 160])]),
         },
         {
-            id: 'calamities', label: 'Complications', parts: ['calamities'], sum: v => titles('title')(v.calamities),
+            id: 'calamities', label: 'Complications', parts: ['calamities'], sum: v => titles(v.calamities),
             body: () => [note('Four or more things that go wrong.'), listEditor(state, {
                 part: 'calamities', label: 'Complication', add: 'Add a complication', max: 20, blank: () => ({ title: '', mustDepict: '' }),
-                fields: [['t', 'calamities', ['#', 'title'], 'Title', 60], ['a', 'calamities', ['#', 'mustDepict'], 'What must be shown', 200]],
+                fields: [['t', 'title', 'Title', 60], ['a', 'mustDepict', 'What must be shown', 200]],
             })],
         },
         {
-            id: 'encounters', label: 'Encounters and creatures', parts: ['encounters', 'bestiary'], sum: v => titles('title')(v.encounters),
+            id: 'encounters', label: 'Encounters and creatures', parts: ['encounters', 'bestiary'], sum: v => titles(v.encounters),
             body: () => [
                 sectionTitle('Encounters'),
                 listEditor(state, {
                     part: 'encounters', label: 'Encounter', add: 'Add an encounter', max: 6, blank: () => ({ title: '', prompt: '', foes: [] }),
-                    fields: [['t', 'encounters', ['#', 'title'], 'Title', 60], ['a', 'encounters', ['#', 'prompt'], 'Set-up', 200], ['l', 'encounters', ['#', 'foes'], 'Foes (one per line)', 4, { each: 48 }]],
+                    fields: [['t', 'title', 'Title', 60], ['a', 'prompt', 'Set-up', 200], ['l', 'foes', 'Foes (one per line)', 4, { each: 48 }]],
                 }),
                 sectionTitle('Creatures'),
                 listEditor(state, {
                     part: 'bestiary', label: 'Creature', add: 'Add a creature', max: 12, blank: () => ({ look: '', weak: [], resist: [] }),
-                    fields: [['a', 'bestiary', ['#', 'look'], 'Look', 160], ['k', 'bestiary', ['#', 'weak'], 'Weakness (up to two)', 0, { each: 24, count: 2 }], ['k', 'bestiary', ['#', 'resist'], 'Resistance (up to two)', 0, { each: 24, count: 2 }]],
+                    fields: [['a', 'look', 'Look', 160], ['k', 'weak', 'Weakness (up to two)', 0, { each: 24, count: 2 }], ['k', 'resist', 'Resistance (up to two)', 0, { each: 24, count: 2 }]],
                 }),
             ],
         },
         { id: 'finale', label: 'Finale', parts: ['finale'], sum: v => joined(v.finale), body: () => [field(state, ['l', 'finale', [], 'The five final actions (one per line)', 5, { each: 140, rows: 5 }])] },
         {
-            id: 'endings', label: 'Endings', parts: ['endings'], sum: v => titles('title')(v.endings),
+            id: 'endings', label: 'Endings', parts: ['endings'], sum: v => titles(v.endings),
             body: () => [note('At least one win and one loss.'), listEditor(state, {
                 part: 'endings', label: 'Ending', add: 'Add an ending', max: 8, blank: () => ({ title: '', epilogue: '' }),
-                fields: [['t', 'endings', ['#', 'title'], 'Title', 60], ['a', 'endings', ['#', 'epilogue'], 'Epilogue', 200]],
+                fields: [['t', 'title', 'Title', 60], ['a', 'epilogue', 'Epilogue', 200]],
             })],
         },
         { id: 'loot', label: 'Loot', parts: ['loot'], sum: v => joined(v.loot), body: () => [field(state, ['l', 'loot', [], 'Item names (one per line)', 24, { each: 40, rows: 6, hint: 'Three or more for each chapter.' }])] },
         {
-            id: 'puzzles', label: 'Puzzles', parts: ['puzzles'], sum: v => titles('title')(v.puzzles),
+            id: 'puzzles', label: 'Puzzles', parts: ['puzzles'], sum: v => titles(v.puzzles),
             body: () => [note('Optional leads the party can follow.'), listEditor(state, {
                 part: 'puzzles', label: 'Lead', add: 'Add a lead', max: 8, blank: () => ({ title: '', goal: '', items: [], reveals: [], hints: [], skill: '', costly: '' }),
-                fields: [['t', 'puzzles', ['#', 'title'], 'Title', 400], ['a', 'puzzles', ['#', 'goal'], 'Goal', 400], ['l', 'puzzles', ['#', 'items'], 'Clues (one per line)', 8, { each: 400, rows: 3 }], ['l', 'puzzles', ['#', 'reveals'], 'What it reveals (one per line)', 8, { each: 400, rows: 3 }]],
+                fields: [['t', 'title', 'Title', 400], ['a', 'goal', 'Goal', 400], ['l', 'items', 'Clues (one per line)', 8, { each: 400, rows: 3 }], ['l', 'reveals', 'What it reveals (one per line)', 8, { each: 400, rows: 3 }]],
             })],
         },
     ],
@@ -403,10 +401,10 @@ const TABS = {
     }],
     party: ctx => [
         {
-            id: 'keepsakes', label: 'Keepsakes', parts: ['keepsakes'], sum: v => titles('name')(v.keepsakes),
+            id: 'keepsakes', label: 'Keepsakes', parts: ['keepsakes'], sum: v => titles(v.keepsakes, 'name'),
             body: () => [note('Named things to start with, up to four each. Story only: a keepsake gives no dice bonus. Invited characters carry only what their card says.'), listEditor(ctx.state, {
                 part: 'keepsakes', label: 'Keepsake', add: 'Add a keepsake', max: 8, blank: () => ({ owner: 'player', name: '', about: '' }),
-                fields: [['s', 'keepsakes', ['#', 'owner'], 'Carried by', 0, { options: owners(ctx) }], ['t', 'keepsakes', ['#', 'name'], 'Name', 60], ['a', 'keepsakes', ['#', 'about'], 'About it', 200]],
+                fields: [['s', 'owner', 'Carried by', 0, { options: owners(ctx) }], ['t', 'name', 'Name', 60], ['a', 'about', 'About it', 200]],
             })],
         },
         tableCard(ctx),
@@ -416,7 +414,7 @@ const TABS = {
     ],
 };
 
-// ---------------------------------------------------------------- the tab
+// ---- the tab
 
 export function chipOf(state, card, values) {
     if (card.chip) return card.chip(values);
@@ -503,7 +501,7 @@ export function renderTab(id, ctx, change = specs => specs) {
         const running = item.spec.parts.some(part => jobs?.partState(part) === 'running');
         const failure = item.spec.parts.map(part => jobs?.failure(part)).find(Boolean);
         const waiting = (state.build.proposals ?? []).filter(proposal => item.spec.parts.includes(proposal.part));
-        const key = JSON.stringify([waiting.map(proposal => [proposal.id, proposal.stale]), locked]);
+        const key = JSON.stringify([waiting.map(proposal => [proposal.id, proposal.stale, proposal.moved]), locked]);
         // A kamige's parts can be laid out and still hold no word.
         const open = ctx.shell ? item.spec.parts.some(part => ctx.shell.toWrite(state).includes(part)) : chip === 'empty';
         [item.write.hidden, item.change.hidden, item.update.hidden] = [locked || !open, locked || open || chip === 'empty', locked || chip !== 'stale'];
@@ -512,7 +510,7 @@ export function renderTab(id, ctx, change = specs => specs) {
         item.lock.setAttribute('aria-pressed', String(locked));
         item.lock.firstChild.className = `fa-solid ${locked ? 'fa-lock' : 'fa-lock-open'}`;
         item.state.hidden = !running && !failure;
-        item.state.textContent = running ? 'Being written now...' : failure ? jobs.failText(failure) : '';
+        item.state.replaceChildren(...(running ? ['Being written now...'] : failure ? jobs.failText(failure) : []));
         item.state.className = `bk-bld-note bk-bld-card-state ${running || !failure ? 'bk-quiet' : 'bk-error'}`;
         item.retry.hidden = running || !failure || failure.action !== 'write';
         if (locked && item.form.firstChild) toggleForm(item);
@@ -534,7 +532,9 @@ export function renderTab(id, ctx, change = specs => specs) {
             const record = part ? state.build.parts[part] : null;
             item.by.hidden = !record || sealed;
             if (record) item.byText.textContent = `Written by ${[record.by.label || 'a model', record.at && new Date(record.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })].filter(Boolean).join(', ')}`;
-            item.summary.textContent = sealed ? ctx.shell?.SEALED || 'Sealed until the campaign ends.' : (text.length > 120 ? `${text.slice(0, 117)}...` : text) || item.spec.none || EMPTY_SUMMARY;
+            // The line holds the player's words, so the game's own sentences are translated here.
+            const own = sealed ? ctx.shell?.SEALED || 'Sealed until the campaign ends.' : text ? '' : item.spec.none || EMPTY_SUMMARY;
+            item.summary.textContent = own ? ctx.translate?.(own) ?? own : text.length > 120 ? `${text.slice(0, 117)}...` : text;
             if (item.lock) drawTools(item, chip);
         }
         // A job's draft or a used suggestion reaches an open editor once the player is not typing in it.

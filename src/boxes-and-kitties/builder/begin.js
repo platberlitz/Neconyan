@@ -19,7 +19,7 @@ import { createCastSelection, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { compileBuild, layoutCast } from './compile.js';
 import { labelsOf } from './kamige-names.js';
-import { kamigeCast, castMissingMessage, missingInvited } from './kamige-cast.js';
+import { castForBegin, castMissingError, crowdedError, leftOutError, verifyInvitedCast } from './kamige-cast.js';
 import { bondsClash } from './kamige-meters.js';
 import { kamigeSettings } from './kamige-parts.js';
 import { kamigeProblems, kamigeReasons, missingProblems } from './kamige-reasons.js';
@@ -126,8 +126,9 @@ export function playPlan(build, options = {}) {
  * The setup's own copy of the build's invited characters: Begin uses up the
  * selection it is given, and the build keeps its own. A selection that is gone
  * is played without.
+ * @param {object[]|null} people a kamige's invited people as they were checked, whose names and roles the copy takes
  */
-export function copiedCast(root, ref) {
+export function copiedCast(root, ref, people = null) {
     if (!ref) return null;
     let selection;
     try {
@@ -136,9 +137,11 @@ export function copiedCast(root, ref) {
         return null;
     }
     if (!selection.items.length) return null;
-    const copy = createCastSelection(root, { items: selection.items });
-    const starters = selection.items.filter(item => item.role === 'starter').length;
-    return { id: copy.id, revision: copy.revision, manifestHash: copy.manifestHash, count: selection.items.length, starters, guests: selection.items.length - starters };
+    const checked = new Map((people ?? []).map(person => [person.key, person]));
+    const items = selection.items.map(item => (checked.has(item.key) ? { ...item, name: checked.get(item.key).name, role: checked.get(item.key).role } : item));
+    const copy = createCastSelection(root, { items });
+    const starters = items.filter(item => item.role === 'starter').length;
+    return { id: copy.id, revision: copy.revision, manifestHash: copy.manifestHash, count: items.length, starters, guests: items.length - starters };
 }
 
 /**
@@ -162,15 +165,24 @@ export function chatroomTerms(_root, room) {
     return { extraCount: room?.extraCards?.length ?? 0, left: room?.left ?? [] };
 }
 
-/** Reads a build for 'Play'. A build made by a newer version is refused. */
-export function playPlanFor(root, id) {
+/** Reads a build for 'Play'. A build made by a newer version is refused, and so is a kamige without everybody it invited. */
+export async function playPlanFor(root, id, directories = null) {
     const found = store.requireBuild(root, id);
     if (found.readOnly) throw new StoreError(409, 'build_newer', `${found.notice}. Update Neconyan to play it.`);
-    const missing = missingInvited(root, found.build);
-    if (missing.length) throw new StoreError(409, 'cast_selection_missing', castMissingMessage(missing));
+    const cast = await verifyInvitedCast(root, found.build, directories);
+    if (cast.problems.length) throw castMissingError(cast.problems, { sealed: found.build.sealed });
     const { castSelection, sheet, levels, persona, chatroom, invited } = found.build.setup;
     const gm = resolveAsker(root, found.build)?.gm ?? null;
-    return { ...playPlan(found.build, kamigeCast(root, found.build, { gm })), castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };
+    // What Begin holds the setup against. It stays on the server.
+    const people = found.build.kind === 'kamige' ? castForBegin(found.build, cast.people) : null;
+    let plan;
+    try {
+        plan = playPlan(found.build, { gm, invited: cast.invited });
+    } catch (error) {
+        if (!people || error?.code !== 'build_invalid') throw error;
+        throw crowdedError(found.build, cast.invited) ?? leftOutError(found.build, cast.invited) ?? error;
+    }
+    return { ...plan, people, castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };
 }
 
 /**

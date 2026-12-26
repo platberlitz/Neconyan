@@ -10,7 +10,8 @@ import { castGuestIdForAvatar } from '../src/boxes-and-kitties/cast-library.js';
 
 import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
-import { kamigeCast } from '../src/boxes-and-kitties/builder/kamige-cast.js';
+import { valueHash } from '../src/boxes-and-kitties/builder/model.js';
+import { crowdedError, kamigeCast, verifyInvitedCast } from '../src/boxes-and-kitties/builder/kamige-cast.js';
 import { KAMIGE_WORD_PARTS, kamigeSteps, mergeKamigeStep, slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
 import { exactFindings } from '../src/boxes-and-kitties/modules/build-kamige-check.js';
 import { kamigePolishModule } from '../src/boxes-and-kitties/modules/build-polish.js';
@@ -24,8 +25,10 @@ import { createCastSelection, deleteCastSelection } from '../src/boxes-and-kitti
 import { readDraftWorld } from '../src/boxes-and-kitties/store/drafts.js';
 import { selectJobs } from '../src/jobs/store.js';
 import { briefBlocks, kamigeRelationshipChecks } from '../src/boxes-and-kitties/modules/build-shared.js';
-import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
-import { MIRA_TEXT, PART_VALUES, call, moduleOf, readBuild, run, settled, startServer, ticket } from './boxes-and-kitties-build-run-fixture.js';
+import { BUILD_COUNTS } from '../src/boxes-and-kitties/builder/model.js';
+import { withoutRetiredWords } from '../src/boxes-and-kitties/builder/sealed.js';
+import { completeBuild, makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
+import { MIRA_TEXT, PART_VALUES, call, makeBuild, moduleOf, readBuild, run, settled, startServer, ticket } from './boxes-and-kitties-build-run-fixture.js';
 
 // A campaign begun with the Game Master out of the story narrates its opening in the background, and that job's
 // lore counter reads the server config, which the server process has set before any job runs.
@@ -391,10 +394,12 @@ describe('A kamige run that is disturbed', () => {
         const afterUpstream = await readBuild(server, id);
         const staleWaiting = afterUpstream.proposals.find(entry => entry.id === waiting[0].id);
         assert.equal(staleWaiting.stale, true, 'waiting script suggestion turns stale when upstream pinned sample changes');
+        assert.equal(staleWaiting.moved, true, 'and says that its own part did not change');
 
         const refused = await call(server, 'POST', `/builds/${id}/proposals/${staleWaiting.id}/accept`, { revision: afterUpstream.revision });
         assert.equal(refused.status, 409, JSON.stringify(refused.data));
         assert.equal(refused.data.error, 'suggestion_stale');
+        assert.match(refused.data.message, /^Something this suggestion was written from has changed\./);
         const afterRefusal = await readBuild(server, id);
         assert.equal(afterRefusal.revision, afterUpstream.revision, 'refusing a dependency-stale suggestion preserves the revision');
         assert.deepEqual(afterRefusal.parts.script.value, afterUpstream.parts.script.value, 'refusal preserves the current script words');
@@ -1244,7 +1249,8 @@ describe('A kamige run that is disturbed', () => {
         const late = after.proposals.filter(item => item.part === 'script');
         assert.equal(late.length, 1, 'both parallel responses merged into one suggestion');
         assert.equal(late[0].stale, true, 'unlocking unchanged between parallel responses cannot make a stale suggestion fresh again');
-        assert.equal(late[0].before, '0'.repeat(64), 'stale marker hash is preserved');
+        assert.notEqual(late[0].before, valueHash(after.parts.script.value), 'the marker that keeps it stale is preserved');
+        assert.equal(late[0].moved, undefined, 'nothing it was written from changed');
     });
 
     it('combines complementary scenes across first reply (A,B) and repair (B,C) into complete A,B,C', async t => {
@@ -1966,7 +1972,7 @@ describe('A sample scene of a kamige', () => {
         const parts = ['premise', 'core', 'cast', 'places', 'finale', 'facts', 'scenes', 'endings', 'bonds', 'routes', 'talks'];
         const early = await run(server, await readBuild(server, id), { action: 'sample-opening' });
         assert.equal(early.status, 409);
-        assert.match(early.data.message, /^Write the rest of the kamige first: /);
+        assert.match(early.data.message, /^Write the rest of the kamige first, starting with the .+\.$/);
         const wrote = await run(server, await readBuild(server, id), { action: 'write', parts });
         assert.equal(wrote.status, 202, JSON.stringify(wrote.data));
         assert.equal((await settled(server, wrote.data.generation.operationId)).status, 'completed');
@@ -2706,7 +2712,7 @@ describe('Participation, later choices, honest quotes and a missing selection (V
         assert.equal(opened.status, 200, JSON.stringify(opened.data));
         assert.equal(JSON.stringify(opened.data.build.parts), JSON.stringify(before.parts), 'every word stays');
         assert.deepEqual(opened.data.castMissing, [{ id: miraId, name: 'Mira', role: 'guest' }], 'the missing person is named for replacement');
-        assert.equal(opened.data.castMissingNote, 'Mira can no longer be found in your library, so this kamige cannot be written or played until you invite Mira again on the Brief tab, under Bring along. Nothing you have written has been changed.', 'the maker shows the server\'s words');
+        assert.equal(opened.data.castMissingNote, 'Mira can no longer be found in your library, so this kamige cannot be written or played until you invite Mira again on the Brief tab, under Bring along.\nNothing you have written has been changed.', 'the maker shows the server\'s words');
         assert.deepEqual(opened.data.build.brief.kamige.bonded, ['bryony-sallow', miraId], 'the stored choice is not quietly rewritten');
         const edited = await save(server, id, { title: 'Supper, revisited' });
         assert.equal(edited.build.title, 'Supper, revisited');
@@ -2721,7 +2727,7 @@ describe('Participation, later choices, honest quotes and a missing selection (V
         const sealedView = await call(server, 'GET', `/builds/${id}`);
         assert.equal(sealedView.status, 200);
         assert.deepEqual(sealedView.data.castMissing, [{ id: null, name: null, role: null }], 'a sealed build says somebody is missing without naming them');
-        assert.equal(sealedView.data.castMissingNote, 'An invited character can no longer be found in your library, so this kamige cannot be written or played until you invite them again on the Brief tab, under Bring along. Nothing you have written has been changed.', 'and the note for a sealed build names nobody');
+        assert.equal(sealedView.data.castMissingNote, 'An invited character can no longer be found in your library, so this kamige cannot be written or played until you invite them again on the Brief tab, under Bring along.\nNothing you have written has been changed.', 'and the note for a sealed build names nobody');
         assert.ok(!JSON.stringify(sealedView.data.build.setup).includes('Mira'), 'a sealed build carries no name in its setup');
         await updateBuild(server.root, id, {}, build => ({ ...build, sealed: false }));
 
@@ -2991,7 +2997,7 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
         reworded[3].asWritten = quote;
         assert.deepEqual(settledAgainst(reworded, material), [...same.slice(0, 3), ['check-4', 'card', 'keep', 'b']], 'a check whose words the card still holds stays, on the card as it is');
         // The persona is fingerprinted from its own words, as a card is, so a check on it carries that fingerprint.
-        const [check] = readCharacterChecks([{ subject: 'persona', trait: 'relationships', asWritten: quote, proposed: 'Ada may end her betrothal in this kamige.' }], { persona: { ...material.persona, cardHash: undefined } }, []);
+        const [check] = readCharacterChecks([{ subject: 'persona', trait: 'relationships', asWritten: quote, proposed: 'Ada may end her betrothal in this kamige.' }], { kamige: material.kamige, persona: { ...material.persona, cardHash: undefined } }, []);
         assert.match(check.subject.cardHash, /^[a-f0-9]{64}$/);
     });
 
@@ -3106,7 +3112,7 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
             const advisories = [];
             const [check] = readCharacterChecks(
                 [{ subject: 'guest.png', trait, asWritten, proposed: 'Adjust this trait for the campaign.' }],
-                { cards: [{ id: 'c-guest', key: 'guest.png', name: 'Guest', cardHash: 'c'.repeat(64), text: source }] },
+                { kamige: { bonded: ['c-guest'] }, cards: [{ id: 'c-guest', key: 'guest.png', name: 'Guest', cardHash: 'c'.repeat(64), text: source }] },
                 advisories,
             );
             return check?.asWritten;
@@ -3235,7 +3241,9 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
                             voiced: 'Tell me plainly: should the winter mood feel cosy or sharp?',
                             suggestions: ['Cosy lanterns', 'Sharp tension', 'Ask Isolde Halstead first', 'Use FIT-NOTE-MARKER-42'],
                             answer: 'Cosy lanterns with slow pacing',
+                            answerBy: 'player',
                             skipped: false,
+                            open: true,
                         },
                         {
                             id: 'q2',
@@ -3243,7 +3251,9 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
                             voiced: 'Keep PRIVATE-CARD-MARKER-88 in mind when choosing the opening pace.',
                             suggestions: ['Brief opening', 'Remember QUOTE-MARKER-33'],
                             answer: 'Brief opening',
+                            answerBy: 'player',
                             skipped: false,
+                            open: true,
                         },
                         {
                             id: 'q3',
@@ -3535,7 +3545,7 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
                     greeting: 'Welcome back.',
                     voiceFailed: 'INVITED-SECRET-77: raw failure detail',
                     questions: [
-                        { id: 'q-safe', plain: 'What pacing feels right for the first evening?', voiced: 'What pacing feels right for the first evening?', suggestions: ['Brisk', 'Mention Isolde Halstead'], answer: '', skipped: false },
+                        { id: 'q-safe', plain: 'What pacing feels right for the first evening?', voiced: 'What pacing feels right for the first evening?', suggestions: ['Brisk', 'Mention Isolde Halstead'], answer: '', skipped: false, open: true },
                         { id: 'q-card', plain: `Should we keep ${privateSentence}?`, voiced: null, suggestions: [], answer: 'Yes', skipped: false },
                         { id: 'q-legacy', plain: 'Any extra tone notes?', voiced: null, suggestions: [], answer: 'FIT-MARK-SECRET', skipped: false },
                     ],
@@ -3665,9 +3675,9 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
                         { id: 'q-kit', plain: 'Should Kit arrive before dinner?', voiced: null, suggestions: [], answer: '', skipped: false },
                         { id: 'q-bo', plain: 'Who helps Bo at the harbour?', voiced: null, suggestions: [], answer: '', skipped: false },
                         { id: 'q-gm', plain: 'What is SaffronWeatherVane note for the author?', voiced: null, suggestions: [], answer: '', skipped: false },
-                        { id: 'q-level', plain: 'What content level feels comfortable here?', voiced: null, suggestions: ['Gentle'], answer: '', skipped: false },
-                        { id: 'q-do', plain: 'What do you do first when the fog rolls in?', voiced: null, suggestions: ['Watch quietly'], answer: '', skipped: false },
-                        { id: 'q-ok', plain: 'Is it all right if we use short measured sentences?', voiced: null, suggestions: ['All right'], answer: '', skipped: false },
+                        { id: 'q-level', plain: 'What content level feels comfortable here?', voiced: null, suggestions: ['Gentle'], answer: '', skipped: false, open: true },
+                        { id: 'q-do', plain: 'What do you do first when the fog rolls in?', voiced: null, suggestions: ['Watch quietly'], answer: '', skipped: false, open: true },
+                        { id: 'q-ok', plain: 'Is it all right if we use short measured sentences?', voiced: null, suggestions: ['All right'], answer: '', skipped: false, open: true },
                     ],
                 }],
             },
@@ -3677,6 +3687,24 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
         assert.equal(got.status, 200);
         const ids = got.data.build.interview.rounds[0].questions.map(q => q.id);
         assert.deepEqual(ids, ['q-level', 'q-do', 'q-ok'], 'Kit, Bo and private GM note are hidden while everyday phrases and approved voiceSheet lines survive');
+
+        // The same six, written by the model this time: the check on new questions tells them apart too.
+        const fresh = await call(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: true });
+        assert.equal(fresh.status, 201, JSON.stringify(fresh.data));
+        const freshId = fresh.data.build.id;
+        const { gm, invited: brought } = requireBuild(server.root, id).build.setup;
+        await updateBuild(server.root, freshId, {}, build => ({ ...build, setup: { ...build.setup, gm, invited: brought } }), '2026-04-12T10:12:00.000Z');
+        const everyday = ['What content level feels comfortable here?', 'What do you do first when the fog rolls in?', 'Is it all right if we use short measured sentences?'];
+        server.model.answers.set('build-questions', () => ({
+            text: JSON.stringify({
+                questions: ['Should Kit arrive before dinner?', 'Who helps Bo at the harbour?', 'What is SaffronWeatherVane note for the author?', ...everyday].map(plain => ({ plain, suggestions: [] })),
+                characterChecks: [],
+            }),
+            model: 'mock',
+        }));
+        const asked = await job(server, freshId, { action: 'questions' });
+        assert.equal(asked.status, 'completed', JSON.stringify(asked));
+        assert.deepEqual((await readBuild(server, freshId)).interview.rounds.flatMap(round => round.questions.map(q => q.plain)), everyday);
     });
 
     it('sends the same safe previous answers to both build-questions and build-ask while hiding custom GM source notes', async (t) => {
@@ -3728,7 +3756,7 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
                     greeting: '',
                     voiceFailed: null,
                     questions: [
-                        { id: 'q-pub', plain: 'What mood do you prefer?', voiced: 'What mood do you prefer?', suggestions: [], answer: 'Quiet winter fog.', answerBy: 'player', skipped: false },
+                        { id: 'q-pub', plain: 'What mood do you prefer?', voiced: 'What mood do you prefer?', suggestions: [], answer: 'Quiet winter fog.', answerBy: 'player', skipped: false, open: true },
                         { id: 'q-secret', plain: 'What is SaffronWeatherVane note for the author?', voiced: null, suggestions: [], answer: 'A small gift.', answerBy: 'player', skipped: false },
                     ],
                 }],
@@ -3867,5 +3895,910 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
         assert.equal(blocks.includes('Old Rowan waiver'), false, 'stale cardHash Allow is never authorised in prompts');
         assert.equal(blocks.includes('Unrelated lamp waiver'), false, 'unrelated relationship evidence Allow is never authorised in prompts');
         assert.equal(blocks.includes('keep as written'), true);
+    });
+
+    /** A sealed kamige, and a model that asks `questions` and records every prompt it was sent. */
+    const sealedKamige = async (server) => {
+        const made = await call(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: true });
+        assert.equal(made.status, 201, JSON.stringify(made.data));
+        return made.data.build.id;
+    };
+    const asking = (server, questions, voice = { greeting: 'Welcome in.', questions: [] }) => {
+        const prompts = [];
+        server.model.answers.set('build-questions', (request) => {
+            prompts.push({ mod: 'build-questions', text: request.messages.map(message => message.content).join('\n') });
+            return { text: JSON.stringify({ questions: questions.map(plain => ({ plain, suggestions: [] })), characterChecks: [] }), model: 'mock' };
+        });
+        server.model.answers.set('build-ask', (request) => {
+            prompts.push({ mod: 'build-ask', text: request.messages.map(message => message.content).join('\n') });
+            return { text: JSON.stringify(voice), model: 'mock' };
+        });
+        return prompts;
+    };
+    const shownQuestions = build => build.interview.rounds.flatMap(round => round.questions);
+
+    it('keeps a short hidden fact and a private card sentence out of the view, both prompts and new questions', async (t) => {
+        const server = await startServer(t);
+        const gm = await seededGm(server);
+        await rewriteMira(server, 'She is single. The heir is dead. She left before dawn.');
+        const { ref } = await invited(server);
+        const id = await sealedKamige(server);
+        await updateBuild(server.root, id, {}, (build) => {
+            const next = structuredClone(build);
+            (next.parts.facts.value.facts ?? next.parts.facts.value)[0].text = 'The ring is fake.';
+            next.setup = { ...next.setup, gm, castSelection: ref };
+            next.interview = {
+                ...next.interview,
+                rounds: [{
+                    id: 'round-1', step: 'questions', askedBy: null, greeting: '', voiceFailed: '',
+                    questions: [
+                        { id: 'q-1', plain: 'What tone?', voiced: null, suggestions: [], answer: 'The ring is fake.', skipped: false },
+                        { id: 'q-2', plain: 'Should we explain that the ring is fake?', voiced: null, suggestions: [], answer: 'Later.', skipped: false },
+                        { id: 'q-3', plain: 'Where do we start?', voiced: null, suggestions: [], answer: 'The heir is dead.', skipped: false },
+                    ],
+                }],
+            };
+            return next;
+        }, '2026-04-12T10:10:00.000Z');
+        const prompts = asking(server, ['How long is the run?', 'Should we explain that the ring is fake?', 'Do you mind that the heir is dead?']);
+        const done = await job(server, id, { action: 'questions' });
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+
+        const view = await call(server, 'GET', `/builds/${id}`);
+        assert.deepEqual(shownQuestions(view.data.build).map(q => q.plain), ['How long is the run?'], 'the safe question still lands');
+        assert.deepEqual([...new Set(prompts.map(prompt => prompt.mod))].sort(), ['build-ask', 'build-questions']);
+        for (const [where, text] of [['view', JSON.stringify(view.data)], ['job', JSON.stringify(done)], ...prompts.map(prompt => [prompt.mod, prompt.text])]) {
+            assert.doesNotMatch(text, /ring is fake/i, `${where} holds the hidden fact`);
+            assert.doesNotMatch(text, /heir is dead/i, `${where} holds the private card sentence`);
+        }
+        const kept = requireBuild(server.root, id).build.interview.rounds[0].questions.map(q => q.answer);
+        assert.deepEqual(kept, ['The ring is fake.', 'Later.', 'The heir is dead.'], 'the old round stays on disk untouched');
+    });
+
+    it('gives both question prompts each plain question with the player\'s own words, and keeps them for good', async (t) => {
+        const server = await startServer(t);
+        const gm = await seededGm(server);
+        const id = await sealedKamige(server);
+        await updateBuild(server.root, id, {}, build => ({ ...build, setup: { ...build.setup, gm } }), '2026-04-12T10:10:00.000Z');
+        asking(server, ['How swift should the opening be?', 'Which hour suits you?']);
+        assert.equal((await job(server, id, { action: 'questions' })).status, 'completed');
+
+        const first = await readBuild(server, id);
+        const words = 'Make it swift; let "Kit" wait, please.';
+        const rounds = structuredClone(first.interview.rounds);
+        rounds[0].questions[0].answer = words;
+        rounds[0].questions[1].skipped = true;
+        await save(server, id, { interview: { ...first.interview, rounds } });
+
+        const prompts = asking(server, ['Where does the first scene open?']);
+        assert.equal((await job(server, id, { action: 'questions' })).status, 'completed');
+        assert.deepEqual([...new Set(prompts.map(prompt => prompt.mod))].sort(), ['build-ask', 'build-questions']);
+        for (const prompt of prompts) {
+            assert.ok(prompt.text.includes(`Q: How swift should the opening be?\nA: ${words}`), `${prompt.mod}: ${prompt.text}`);
+            assert.doesNotMatch(prompt.text, /Q: *\n/, prompt.mod);
+        }
+
+        // The story later says the same thing as the question: an answered question doesn't vanish for it.
+        await updateBuild(server.root, id, {}, (build) => {
+            const next = structuredClone(build);
+            (next.parts.facts.value.facts ?? next.parts.facts.value)[0].text = 'How swift should the opening be';
+            return next;
+        }, '2026-04-12T10:20:00.000Z');
+        const answered = build => shownQuestions(build).find(q => q.plain === 'How swift should the opening be?')?.answer;
+        const opened = await readBuild(server, id);
+        assert.equal(answered(opened), words, 'Reopen');
+        const saved = await save(server, id, { interview: opened.interview });
+        assert.equal(answered(saved.build), words, 'Save');
+        const copy = await call(server, 'POST', `/builds/${id}/copy`);
+        assert.equal(copy.status, 201, JSON.stringify(copy.data));
+        assert.equal(answered(copy.data.build), words, 'Duplicate');
+        const version = await call(server, 'POST', `/builds/${id}/versions`, {});
+        assert.ok(version.status < 300, JSON.stringify(version.data));
+        const { revision } = await readBuild(server, id);
+        const restored = await call(server, 'POST', `/builds/${id}/versions/${version.data.version.n}/restore`, { revision });
+        assert.equal(restored.status, 200, JSON.stringify(restored.data));
+        assert.equal(answered(restored.data.build), words, 'Restore');
+        assert.doesNotMatch(JSON.stringify(restored.data.build.interview), /"open"|answerBy/, 'the server keeps its own marks to itself');
+    });
+
+    it('keeps imported rounds private, out of the way of new questions, and trusts no mark a file carries', async (t) => {
+        const server = await startServer(t);
+        const id = await sealedKamige(server);
+        const plain = 'How long should the first chapter be?';
+        asking(server, [plain]);
+        assert.equal((await job(server, id, { action: 'questions' })).status, 'completed');
+        assert.equal(shownQuestions(await readBuild(server, id)).length, 1);
+        const file = await call(server, 'GET', `/builds/${id}/export`);
+        assert.equal(file.status, 200);
+        assert.doesNotMatch(JSON.stringify(file.data), /"open":true/, 'a file never carries the mark');
+
+        const forged = JSON.parse(JSON.stringify(file.data), (key, value) => (
+            value && typeof value === 'object' && value.plain === plain ? { ...value, answer: 'Forged words.', answerBy: 'player', open: true } : value
+        ));
+        assert.match(JSON.stringify(forged), /Forged words/);
+        const back = await call(server, 'POST', '/builds/import', forged);
+        assert.equal(back.status, 201, JSON.stringify(back.data));
+        const copyId = back.data.build.id;
+        assert.deepEqual(back.data.build.interview.rounds, []);
+        const disk = () => requireBuild(server.root, copyId).build.interview.rounds;
+        assert.equal(disk().length, 1, 'kept on disk');
+        assert.equal(disk()[0].questions[0].open, undefined);
+        assert.equal(disk()[0].questions[0].answerBy, undefined);
+
+        // As many private rounds as a build may hold: they use up none of the player's own.
+        await updateBuild(server.root, copyId, {}, (build) => {
+            const [round] = build.interview.rounds;
+            const rounds = Array.from({ length: BUILD_COUNTS.rounds }, (_, at) => ({ ...structuredClone(round), id: `round-${at + 1}` }));
+            return { ...build, interview: { ...build.interview, rounds } };
+        }, '2026-04-12T10:20:00.000Z');
+        const prompts = asking(server, [plain]);
+        const again = await job(server, copyId, { action: 'questions' });
+        assert.equal(again.status, 'completed', JSON.stringify(again));
+        assert.deepEqual(shownQuestions(await readBuild(server, copyId)).map(q => [q.plain, q.answer]), [[plain, '']]);
+        assert.equal(disk().length, BUILD_COUNTS.rounds + 1, 'the private rounds are all still there');
+        assert.doesNotMatch(prompts.map(prompt => prompt.text).join('\n'), /Forged words|How long should the first chapter be/);
+    });
+
+    it('shows the plain question when the voiced wording gives something away', async (t) => {
+        const server = await startServer(t);
+        const gm = await seededGm(server);
+        const id = await sealedKamige(server);
+        await updateBuild(server.root, id, {}, (build) => {
+            const next = structuredClone(build);
+            (next.parts.facts.value.facts ?? next.parts.facts.value)[0].text = 'The ring is fake.';
+            next.setup = { ...next.setup, gm };
+            return next;
+        }, '2026-04-12T10:10:00.000Z');
+        asking(server, ['How long is the run?'], { greeting: 'Sit down.', questions: [{ id: 'q-1', text: 'The ring is fake. How long is the run?' }] });
+        assert.equal((await job(server, id, { action: 'questions' })).status, 'completed');
+        const [question] = shownQuestions(await readBuild(server, id));
+        assert.equal(question.plain, 'How long is the run?');
+        assert.equal(question.voiced ?? null, null);
+    });
+
+    it('keeps separated relationship passages apart, so neither proposal is lost', async (t) => {
+        const { server, id, answer } = await begun(t, { focus: 'romance', script: 'live' });
+        await rewriteMira(server, 'She is betrothed to Rowan. The lamps burn brightly. Her brother lives abroad.');
+        const before = server.cardHash();
+        const { ref } = await invited(server);
+        const opened = await readBuild(server, id);
+        await save(server, id, { setup: { ...opened.setup, castSelection: ref }, brief: { ...opened.brief, kamige: { ...opened.brief.kamige, bonded: [miraId] } } });
+        server.model.answers.set('build-questions', () => ({
+            text: JSON.stringify({
+                questions: [],
+                characterChecks: ['End the engagement.', 'Start a courtship.'].map(proposed => ({ subject: 'mira.png', trait: 'relationships', asWritten: 'She is betrothed to Rowan.', proposed })),
+            }),
+            model: 'mock',
+        }));
+        const done = await job(server, id, { action: 'questions' });
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+        const checks = requireBuild(server.root, id).build.interview.characterChecks;
+        for (const proposed of ['End the engagement.', 'Start a courtship.']) {
+            const check = checks.find(item => item.proposed === proposed);
+            assert.ok(check, `${proposed} was dropped: ${JSON.stringify(checks)}`);
+            assert.equal(check.asWritten, 'She is betrothed to Rowan. [...] Her brother lives abroad.');
+            assert.deepEqual(check.passages, ['She is betrothed to Rowan.', 'Her brother lives abroad.']);
+            assert.equal(check.decision, 'keep');
+        }
+        assert.equal(server.cardHash(), before, 'the card file is untouched');
+        assert.ok(answer);
+    });
+
+    it('quotes a statement with the sentence that takes it back, and asks again about a shortened quote', async (t) => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'live' });
+        const whole = 'Her diary says she is married to Rowan. The entry was forged.';
+        await rewriteMira(server, whole);
+        const { ref } = await invited(server);
+        const opened = await readBuild(server, id);
+        await save(server, id, { setup: { ...opened.setup, castSelection: ref }, brief: { ...opened.brief, kamige: { ...opened.brief.kamige, bonded: [miraId] } } });
+        server.model.answers.set('build-questions', () => ({
+            text: JSON.stringify({ questions: [], characterChecks: [{ subject: 'mira.png', trait: 'relationships', asWritten: 'she is married to Rowan.', proposed: 'End the marriage.' }] }),
+            model: 'mock',
+        }));
+        assert.equal((await job(server, id, { action: 'questions' })).status, 'completed');
+        const checks = () => requireBuild(server.root, id).build.interview.characterChecks;
+        const divorce = () => checks().find(item => item.proposed === 'End the marriage.');
+        assert.equal(divorce()?.asWritten, whole);
+        assert.equal(divorce().decision, 'keep');
+
+        // An Allow given to the old, shortened quote isn't an Allow for the whole of it.
+        const held = { key: 'mira.png', name: 'Mira', cardHash: divorce().subject.cardHash, text: whole };
+        const allowed = { ...divorce(), asWritten: 'Her diary says she is married to Rowan.', decision: 'allow' };
+        const words = decision => briefBlocks({ cards: [held], checks: [{ ...decision, subjectName: 'Mira' }], kamige: true });
+        assert.equal(words({ ...divorce(), decision: 'allow' }).includes('End the marriage.'), true, 'an Allow for the whole quote counts');
+        assert.equal(words(allowed).includes('End the marriage.'), false);
+        await updateBuild(server.root, id, {}, build => ({
+            ...build, interview: { ...build.interview, characterChecks: build.interview.characterChecks.map(item => (item.proposed === 'End the marriage.' ? allowed : item)) },
+        }), '2026-04-12T10:30:00.000Z');
+        assert.equal((await job(server, id, { action: 'questions' })).status, 'completed');
+        assert.equal(divorce()?.asWritten, whole);
+        assert.equal(divorce().decision, 'keep', 'asked again');
+    });
+
+    it('drops an Allow when any one of its passages changes on the card', async (t) => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'live' });
+        await rewriteMira(server, 'She is betrothed to Rowan. The lamps burn brightly. Her brother lives abroad.');
+        const { ref } = await invited(server);
+        const opened = await readBuild(server, id);
+        await save(server, id, { setup: { ...opened.setup, castSelection: ref }, brief: { ...opened.brief, kamige: { ...opened.brief.kamige, bonded: [miraId] } } });
+        const asked = await readBuild(server, id);
+        assert.ok(asked.interview.characterChecks.length);
+        const allowed = await save(server, id, { interview: decided(asked, 'allow') });
+        assert.ok(allowed.build.interview.characterChecks.every(item => item.decision === 'allow'));
+        await rewriteMira(server, 'She is betrothed to Rowan. The lamps burn brightly. Her brother drowned at sea.');
+        server.model.answers.set('build-questions', () => ({ text: JSON.stringify({ questions: [], characterChecks: [] }), model: 'mock' }));
+        assert.equal((await job(server, id, { action: 'questions' })).status, 'completed');
+        const { characterChecks } = requireBuild(server.root, id).build.interview;
+        assert.ok(characterChecks.length);
+        assert.ok(characterChecks.every(item => item.decision === 'keep'), JSON.stringify(characterChecks));
+        assert.match(characterChecks[0].asWritten, /drowned at sea/);
+    });
+
+    it('leaves the questions of an open kamige as they were, with no server mark', async (t) => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'live' });
+        asking(server, ['How long is the run?']);
+        assert.equal((await job(server, id, { action: 'questions' })).status, 'completed');
+        const { rounds } = requireBuild(server.root, id).build.interview;
+        assert.ok(rounds.length);
+        assert.doesNotMatch(JSON.stringify(rounds), /"open"/);
+        assert.ok(shownQuestions(await readBuild(server, id)).some(q => q.plain === 'How long is the run?'));
+    });
+
+    it('says why the questions could not be voiced by a code alone in a sealed kamige', async (t) => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'live' });
+        const words = 'PROVIDER-WORDS-55 the lamplighter did it';
+        asking(server, ['How long is the run?']);
+        server.model.answers.set('build-ask', () => { throw new Error(words); });
+        const { setup } = await readBuild(server, id);
+        await save(server, id, { setup: { ...setup, gm: 'beau' } });
+        const open = await job(server, id, { action: 'questions' });
+        assert.equal(open.result.voice.reason, 'model_error', JSON.stringify(open));
+        assert.ok(open.result.voice.detail.includes(words), 'an open kamige still shows the whole error');
+
+        await updateBuild(server.root, id, {}, build => ({ ...build, sealed: true }));
+        const sealed = await job(server, id, { action: 'questions' });
+        assert.equal(sealed.result.voice.reason, 'model_error', JSON.stringify(sealed));
+        assert.equal('detail' in sealed.result.voice, false);
+        assert.doesNotMatch(JSON.stringify([sealed, await readBuild(server, id)]), /PROVIDER-WORDS-55|lamplighter/);
+    });
+});
+
+describe('Invited characters whose card is missing, replaced, renamed or shared a name (V11 cast recovery)', () => {
+    const MIRA = { name: 'Mira', description: 'Mira keeps the harbour Lantern lit. She is married to Rowan.', personality: 'Steady and watchful.' };
+    const JADE = { name: 'Jade', description: 'Jade maps the sea caves with a silver Compass. She is single.', personality: 'Restless.' };
+    const EVE = { name: 'Eve', description: 'Eve is a stranger who owns a Lantern. She is married to Hart.', personality: 'Sly.' };
+    const KEEPSAKES = { 'mira.png': 'Lantern', 'jade.png': 'Compass' };
+    const miraId = castGuestIdForAvatar('mira.png');
+    const jadeId = castGuestIdForAvatar('jade.png');
+    const fileOf = (server, key) => path.join(server.directories.characters, key);
+    const put = (server, key, card) => {
+        const png = makeCharacterPng(card);
+        fs.writeFileSync(fileOf(server, key), png);
+        return png;
+    };
+    const refOf = ({ id, revision, manifestHash }) => ({ id, revision, manifestHash });
+    const ok = (answer, status = 200) => {
+        assert.equal(answer.status, status, JSON.stringify(answer.data).slice(0, 1500));
+        return answer.data;
+    };
+    const refusal = (answer, words) => {
+        assert.deepEqual([answer.status, answer.data.error], [409, 'cast_selection_missing'], JSON.stringify(answer.data).slice(0, 1500));
+        assert.match(answer.data.message, words);
+        return answer.data.message;
+    };
+    const open = async (server, id) => ok(await call(server, 'GET', `/builds/${id}`));
+    const save = async (server, id, body) => ok(await call(server, 'PUT', `/builds/${id}`, { revision: (await readBuild(server, id)).revision, ...body }));
+    const invite = async (server, id, selection) => save(server, id, { setup: { ...(await readBuild(server, id)).setup, castSelection: refOf(selection) } });
+    /** Changes the invitation as the picker does: by file name and role, never with a name. */
+    const pick = async (server, selectionId, op, keys, role = 'guest') => ok(await call(server, 'PUT', `/cast-selections/${selectionId}`, { op, items: keys.map(key => ({ key, role })) }));
+    const picked = async (server, keys) => pick(server, ok(await call(server, 'POST', '/cast-selections', {}), 201).id, 'add', keys);
+    const play = (server, id) => call(server, 'POST', '/drafts', { buildId: id });
+    const begin = (server, draft, extra = {}) => call(server, 'POST', `/drafts/${draft.id}/begin`, {
+        revision: draft.revision, character: { name: 'Pip', archetype: 'scout' }, accept: true, tier: draft.scenario.recommendedTier, length: draft.scenario.length,
+        gm: 'beau', gmInStory: true, castSelection: refOf(draft.build.cast), ...extra,
+    });
+    const review = async (server, id) => run(server, await readBuild(server, id), { action: 'review' });
+    const checksOf = build => build.interview.characterChecks.map(check => [check.subject.key, check.decision]);
+    const allow = async (server, id) => {
+        const { interview } = await readBuild(server, id);
+        return save(server, id, { interview: { ...interview, characterChecks: interview.characterChecks.map(check => ({ ...check, decision: 'allow' })) } });
+    };
+
+    /** A whole kamige written around invited main characters, each with a bond and a keepsake off their own card. */
+    async function written(t, cards = { 'mira.png': MIRA }) {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'live' });
+        for (const [key, card] of Object.entries(cards)) put(server, key, card);
+        const keys = Object.keys(cards);
+        const selection = createCastSelection(server.root, { items: keys.map(key => ({ key, name: cards[key].name, role: 'starter' })) });
+        const init = await readBuild(server, id);
+        await save(server, id, {
+            setup: { ...init.setup, gm: 'beau', gmInStory: true, castSelection: refOf(selection) },
+            brief: { ...init.brief, kamige: { ...init.brief.kamige, bonded: keys.map(castGuestIdForAvatar) } },
+        });
+        server.model.answers.set('build-keepsakes', () => ({
+            text: JSON.stringify({ value: keys.map(key => ({ owner: key, name: KEEPSAKES[key], about: 'As always.' })), questions: [], characterChecks: [], coverage: 'Keepsakes.' }), model: 'mock',
+        }));
+        const done = await write(server, id);
+        assert.equal(done.status, 'completed', JSON.stringify(done).slice(0, 1500));
+        const build = await readBuild(server, id);
+        assert.deepEqual(build.parts.keepsakes.value.map(item => item.name).sort(), keys.map(key => KEEPSAKES[key]).sort());
+        assert.deepEqual(checksOf(build).map(([key]) => key).sort(), [...keys].sort(), 'each of them is asked about');
+        return { server, id, selection };
+    }
+
+    /** Plays and begins the build, reopens the game, and says who is in it and what they carry. */
+    async function game(server, id) {
+        const { draft } = ok(await play(server, id), 201);
+        assert.equal(JSON.stringify(draft.build).includes('needed'), false, 'what Begin checks against stays on the server');
+        const { campaignId } = ok(await begin(server, draft), 201);
+        ok(await call(server, 'GET', `/campaigns/${campaignId}`));
+        const dir = campaignDir(server.root, campaignId);
+        const { members } = JSON.parse(fs.readFileSync(path.join(dir, 'cast.json'), 'utf8'));
+        const world = readWorld(dir);
+        for (const member of members) {
+            assert.equal(world.sealed.cast.find(person => person.id === member.id)?.name, member.name, `${member.name} is the person the story means`);
+            assert.ok(world.sealed.kamige.people[member.id], `${member.name} keeps their bond`);
+        }
+        const { frozen, keepsakes } = readCampaignMeta(dir);
+        assert.equal(frozen.cast.count, members.length);
+        await testing.idle();
+        return {
+            people: members.map(member => [member.id, member.key, member.name, member.role]).sort(),
+            carried: keepsakes.map(item => [item.owner, item.name]).sort(),
+        };
+    }
+
+    it('blocks missing or replaced invited cards and deleted Play copies while allowing genuine same-card edits', async (t) => {
+        const { server, id } = await written(t);
+        const original = fs.readFileSync(fileOf(server, 'mira.png'));
+        const consent = checksOf((await allow(server, id)).build);
+        assert.deepEqual(consent, [['mira.png', 'allow']]);
+
+        // 1a. The setup's own list is gone: Begin says so and can be tried again after Play.
+        const first = ok(await play(server, id), 201).draft;
+        assert.notEqual(first.build.cast.id, (await readBuild(server, id)).setup.castSelection.id, 'Play made a list of its own');
+        ok(await call(server, 'DELETE', `/cast-selections/${first.build.cast.id}`));
+        refusal(await begin(server, first), /press Play again/);
+        const before = ok(await play(server, id), 201).draft;
+        assert.equal(before.id, first.id, 'Play again mends the same setup');
+
+        // 1b. The card is gone while the invitation stays.
+        fs.unlinkSync(fileOf(server, 'mira.png'));
+        const missing = [{ id: miraId, name: 'Mira', role: 'starter', reason: 'card' }];
+        const opened = await open(server, id);
+        assert.deepEqual(opened.castMissing, missing);
+        assert.match(opened.castMissingNote, /^Mira's card is no longer in your library, so this kamige cannot be written or played until you put it back \(mira\.png\)/);
+        const parts = JSON.stringify(opened.build.parts);
+        const saved = await save(server, id, { title: 'Lanterns Missing Mira' });
+        assert.deepEqual([saved.build.title, saved.castMissing], ['Lanterns Missing Mira', missing], 'the build can still be saved');
+        assert.equal(JSON.stringify(saved.build.parts), parts);
+        assert.deepEqual(checksOf(saved.build), consent, 'and her Allow waits for her card');
+        refusal(await play(server, id), /^Mira's card is no longer/);
+        refusal(await begin(server, before), /^Mira's card is no longer .*cannot begin/);
+        refusal(await review(server, id), /^Mira's card is no longer/);
+        refusal(await call(server, 'POST', `/builds/${id}/estimate`, { action: 'write' }), /^Mira's card is no longer/);
+
+        // The very same card put back brings everything back, her Allow with it.
+        fs.writeFileSync(fileOf(server, 'mira.png'), original);
+        const back = await save(server, id, { title: 'Lanterns' });
+        assert.deepEqual([back.castMissing, 'castMissingNote' in back, checksOf(back.build)], [[], false, consent]);
+
+        // 1c. Somebody else under her file name inherits nothing, not even after a save.
+        put(server, 'mira.png', EVE);
+        const replaced = await save(server, id, { title: 'Lanterns Replaced' });
+        assert.deepEqual(replaced.castMissing, [{ ...missing[0], reason: 'replaced' }]);
+        assert.match(replaced.castMissingNote, /^Mira's card \(mira\.png\) now holds a different character/);
+        assert.doesNotMatch(JSON.stringify(replaced), /\bEve\b/, 'the stranger is not brought into the build');
+        assert.equal(replaced.build.setup.castSelection.people[0].name, 'Mira', 'a save does not overwrite Mira with Eve');
+        assert.deepEqual(checksOf(replaced.build), consent);
+        refusal(await play(server, id), /different character/);
+        refusal(await begin(server, before), /different character/);
+        refusal(await review(server, id), /different character/);
+
+        // A sealed kamige says that somebody is missing, never who.
+        const whole = requireBuild(server.root, id).build;
+        for (const [card, words] of [[EVE, /now holds a different character/], [null, /no longer in your library/]]) {
+            if (card) put(server, 'mira.png', card);
+            else fs.unlinkSync(fileOf(server, 'mira.png'));
+            await updateBuild(server.root, id, {}, build => ({ ...build, sealed: true }));
+            const sealed = await open(server, id);
+            assert.deepEqual(sealed.castMissing, [{ id: null, name: null, role: null }]);
+            assert.match(sealed.castMissingNote, words);
+            const refused = refusal(await play(server, id), words);
+            for (const secret of [/\bMira\b/, /\bEve\b/, /mira\.png/, new RegExp(miraId)]) assert.doesNotMatch(JSON.stringify([sealed, refused]), secret);
+            await updateBuild(server.root, id, {}, build => ({ ...build, sealed: false }));
+        }
+        assert.deepEqual(requireBuild(server.root, id).build.setup.castSelection, whole.setup.castSelection);
+
+        // 1d. Mira's own card, edited: she plays on, and is asked about again.
+        const edited = put(server, 'mira.png', { ...MIRA, description: 'Mira keeps the harbour Lantern lit. She is married to Alex.' });
+        const again = await save(server, id, { title: 'Lanterns Again' });
+        assert.deepEqual(again.castMissing, []);
+        assert.equal('castMissingNote' in again, false);
+        assert.deepEqual([checksOf(again.build), again.build.interview.characterChecks[0].asWritten.includes('Alex')], [[['mira.png', 'keep']], true], 'an Allow is never carried over to other words');
+        assert.deepEqual(await game(server, id), { people: [[miraId, 'mira.png', 'Mira', 'starter']], carried: [['Mira', 'Lantern']] });
+        assert.equal(Buffer.compare(fs.readFileSync(fileOf(server, 'mira.png')), edited), 0, 'her card is exactly as it was written');
+    });
+
+    it('keeps remaining warnings on partial multi-bond re-invite and restores exact names, roles and keepsakes for both', async (t) => {
+        const { server, id, selection } = await written(t, { 'mira.png': MIRA, 'jade.png': JADE });
+        await allow(server, id);
+        const person = (guest, name) => ({ id: guest, name, role: 'starter' });
+        deleteCastSelection(server.root, selection.id);
+        const both = await open(server, id);
+        assert.deepEqual(both.castMissing, [person(miraId, 'Mira'), person(jadeId, 'Jade')]);
+        assert.match(both.castMissingNote, /^These invited characters can no longer be found .*: Mira, Jade\.$/m);
+
+        // One of them back, then only the other: the warning always names whoever is still missing.
+        for (const [key, still] of [['jade.png', person(miraId, 'Mira')], ['mira.png', person(jadeId, 'Jade')]]) {
+            const one = await invite(server, id, await picked(server, [key]));
+            assert.deepEqual(one.castMissing, [still]);
+            refusal(await play(server, id), new RegExp(`^${still.name} can no longer be found`));
+            refusal(await review(server, id), new RegExp(`^${still.name} can no longer be found`));
+        }
+
+        // Picked again by file name alone, both come back as the main characters they were.
+        const restored = await invite(server, id, await picked(server, ['mira.png', 'jade.png']));
+        assert.deepEqual([restored.castMissing, 'castMissingNote' in restored], [[], false]);
+        assert.deepEqual(checksOf(restored.build).sort(), [['jade.png', 'allow'], ['mira.png', 'allow']], 'on the same cards, both decisions stand');
+        const { items } = ok(await call(server, 'GET', `/cast-selections/${restored.build.setup.castSelection.id}`));
+        assert.deepEqual(items.map(item => [item.name, item.role]).sort(), [['Jade', 'starter'], ['Mira', 'starter']], 'the picker shows the same');
+        assert.deepEqual(await game(server, id), {
+            people: [[jadeId, 'jade.png', 'Jade', 'starter'], [miraId, 'mira.png', 'Mira', 'starter']].sort(),
+            carried: [['Jade', 'Compass'], ['Mira', 'Lantern']],
+        });
+    });
+
+    it('names each problem when several invited cards are wrong in different ways', async (t) => {
+        const { server, id } = await written(t, { 'mira.png': MIRA, 'jade.png': JADE });
+        put(server, 'mira.png', EVE);
+        fs.unlinkSync(fileOf(server, 'jade.png'));
+        const opened = await open(server, id);
+        assert.deepEqual(opened.castMissing.map(person => [person.name, person.reason]).sort(), [['Jade', 'card'], ['Mira', 'replaced']]);
+        assert.match(opened.castMissingNote, /^Jade's card is no longer in your library, so this kamige .*\nMira's card \(mira\.png\) now holds a different character, so this kamige/);
+        put(server, 'jade.png', JADE);
+        assert.deepEqual((await open(server, id)).castMissing.map(person => person.name), ['Mira'], 'one put right leaves the other');
+        put(server, 'mira.png', MIRA);
+        assert.deepEqual((await game(server, id)).carried, [['Jade', 'Compass'], ['Mira', 'Lantern']]);
+    });
+
+    it('recovers knowable identity on legacy builds without a people snapshot and fails safely when unknowable', async (t) => {
+        const { server, id, selection } = await written(t);
+        const original = fs.readFileSync(fileOf(server, 'mira.png'));
+        const forget = castSelection => updateBuild(server.root, id, {}, build => ({ ...build, setup: { ...build.setup, castSelection } }));
+        await forget(refOf(selection));
+        assert.equal(requireBuild(server.root, id).build.setup.castSelection.people, undefined, 'as a build from before anybody was written down');
+        deleteCastSelection(server.root, selection.id);
+
+        // 3a. The card her character check was made on still says who she is. Nothing says what part she had.
+        const known = await open(server, id);
+        assert.deepEqual(known.castMissing, [{ id: miraId, name: 'Mira', role: null }]);
+        assert.match(known.castMissingNote, /^Mira can no longer be found.*invite Mira again.*does not say who was a main character/s);
+
+        // 3b. With another card there, or none, she is not named after it, and it cannot be picked as her.
+        put(server, 'mira.png', EVE);
+        const unknown = await open(server, id);
+        assert.deepEqual(unknown.castMissing, [{ id: miraId, name: null, role: null }]);
+        assert.match(unknown.castMissingNote, /^The character from mira\.png can no longer be found/);
+        refusal(await play(server, id), /The character from mira\.png/);
+        const stranger = await invite(server, id, await picked(server, ['mira.png']));
+        assert.deepEqual(stranger.castMissing.map(person => [person.id, person.reason]), [[miraId, 'unsure']]);
+        refusal(await play(server, id), /may not be the character you first invited/);
+        fs.unlinkSync(fileOf(server, 'mira.png'));
+        refusal(await play(server, id), /no longer in your library/);
+
+        // 3c. Her own card back, she is Mira again, with the part the player gives her now.
+        fs.writeFileSync(fileOf(server, 'mira.png'), original);
+        const { castSelection } = (await readBuild(server, id)).setup;
+        const back = await invite(server, id, await pick(server, castSelection.id, 'roles', ['mira.png'], 'starter'));
+        assert.deepEqual(back.castMissing, []);
+        assert.deepEqual(back.build.setup.castSelection.people.map(({ id: guest, name, role }) => [guest, name, role]), [[miraId, 'Mira', 'starter']]);
+        assert.deepEqual(await game(server, id), { people: [[miraId, 'mira.png', 'Mira', 'starter']], carried: [['Mira', 'Lantern']] });
+    });
+
+    for (const [name, card, decision] of [['imported again unchanged', MIRA, 'allow'], ['renamed and back, with new words', { ...MIRA, personality: 'Steady, and tired.' }, 'keep']]) {
+        it(`knows a character whose card is now in another file: ${name}`, async (t) => {
+            const { server, id } = await written(t);
+            await allow(server, id);
+            const { castSelection } = (await readBuild(server, id)).setup;
+            const words = JSON.stringify((await readBuild(server, id)).parts.scenes);
+
+            // Renaming a character gives the card a new file as well as a new name.
+            fs.unlinkSync(fileOf(server, 'mira.png'));
+            put(server, 'Mirabel.png', { ...card, name: 'Mirabel' });
+            await pick(server, castSelection.id, 'remove', ['mira.png']);
+            const wrongName = await invite(server, id, await pick(server, castSelection.id, 'add', ['Mirabel.png']));
+            assert.deepEqual(wrongName.castMissing, [{ id: miraId, name: 'Mira', role: 'starter' }], 'nothing says that Mirabel is Mira');
+            await invite(server, id, await pick(server, castSelection.id, 'remove', ['Mirabel.png']));
+            fs.unlinkSync(fileOf(server, 'Mirabel.png'));
+
+            const png = put(server, 'Mira1.png', card);
+            const back = await invite(server, id, await pick(server, castSelection.id, 'add', ['Mira1.png']));
+            assert.deepEqual([back.castMissing, 'castMissingNote' in back], [[], false]);
+            assert.deepEqual(back.build.setup.castSelection.people.map(person => [person.id, person.key, person.name, person.role]), [[miraId, 'Mira1.png', 'Mira', 'starter']]);
+            assert.deepEqual(checksOf(back.build), [['Mira1.png', decision]], 'her check follows her, and is asked again only for other words');
+            assert.deepEqual(back.build.parts.keepsakes.value.map(item => [item.owner, item.name]), [['Mira1.png', 'Lantern']]);
+            assert.equal(JSON.stringify(back.build.parts.scenes), words, 'the story itself is not touched');
+
+            // A stranger put in her old file is somebody of their own.
+            put(server, 'mira.png', EVE);
+            const beside = await invite(server, id, await pick(server, castSelection.id, 'add', ['mira.png']));
+            assert.deepEqual(beside.castMissing, []);
+            const { people } = beside.build.setup.castSelection;
+            assert.deepEqual(people.map(person => [person.key, person.name]).sort(), [['Mira1.png', 'Mira'], ['mira.png', 'Eve']]);
+            assert.equal(new Set(people.map(person => person.id)).size, 2);
+            await invite(server, id, await pick(server, castSelection.id, 'remove', ['mira.png']));
+
+            assert.deepEqual(await game(server, id), { people: [[miraId, 'Mira1.png', 'Mira', 'starter']], carried: [['Mira', 'Lantern']] });
+            assert.equal(Buffer.compare(fs.readFileSync(fileOf(server, 'Mira1.png')), png), 0);
+        });
+    }
+
+    it('never guesses between two cards that could be the same person', async (t) => {
+        const { server, id } = await written(t);
+        const { castSelection } = (await readBuild(server, id)).setup;
+
+        // A namesake invited beside her is somebody new, whatever becomes of the invitation.
+        put(server, 'other-mira.png', { ...MIRA, description: 'This Mira sells fish and a broken Lantern.' });
+        const beside = await invite(server, id, await pick(server, castSelection.id, 'add', ['other-mira.png']));
+        assert.deepEqual([beside.castMissing, beside.build.setup.castSelection.people.map(person => person.id).includes(miraId)], [[], true]);
+        const alone = await invite(server, id, await pick(server, castSelection.id, 'remove', ['mira.png']));
+        assert.equal(alone.build.setup.castSelection.people.find(person => person.key === 'other-mira.png').id === miraId, false, 'she does not step into the other one\'s place');
+        await invite(server, id, await pick(server, castSelection.id, 'remove', ['other-mira.png']));
+        await invite(server, id, await pick(server, castSelection.id, 'add', ['mira.png'], 'starter'));
+        await invite(server, id, await pick(server, castSelection.id, 'roles', ['mira.png'], 'starter'));
+
+        // Her card gone, two new ones carry her name.
+        fs.unlinkSync(fileOf(server, 'mira.png'));
+        fs.unlinkSync(fileOf(server, 'other-mira.png'));
+        await pick(server, castSelection.id, 'remove', ['mira.png']);
+        put(server, 'Mira.png', { ...MIRA, personality: 'Steady, and tired.' });
+        put(server, 'Mira1.png', { ...MIRA, description: 'This Mira sells fish and a broken Lantern.' });
+        const unclear = await invite(server, id, await pick(server, castSelection.id, 'add', ['Mira.png', 'Mira1.png']));
+        assert.deepEqual(unclear.castMissing, [{ id: miraId, name: 'Mira', role: 'starter', reason: 'several' }]);
+        assert.match(unclear.castMissingNote, /^More than one invited card could be Mira, .*keep only the right one under Bring along/);
+        assert.equal((await save(server, id, { title: 'Two Miras' })).castMissing.length, 1, 'saving again decides nothing');
+        refusal(await play(server, id), /More than one invited card could be Mira/);
+
+        // The player keeps one, and that one is her.
+        const chosen = await invite(server, id, await pick(server, castSelection.id, 'remove', ['Mira1.png']));
+        assert.deepEqual(chosen.castMissing, []);
+        assert.deepEqual(await game(server, id), { people: [[miraId, 'Mira.png', 'Mira', 'starter']], carried: [['Mira', 'Lantern']] });
+    });
+
+    it('takes a deliberate change of part or guest list as it is made', async (t) => {
+        const { server, id } = await written(t);
+        const { castSelection } = (await readBuild(server, id)).setup;
+        const demoted = await invite(server, id, await pick(server, castSelection.id, 'roles', ['mira.png'], 'guest'));
+        assert.deepEqual(demoted.build.setup.castSelection.people.map(person => person.role), ['guest'], 'nobody is put back as a main character against the player\'s word');
+
+        // Somebody the story needs cannot be left out at Setup, and an unneeded guest can.
+        put(server, 'jade.png', JADE);
+        await invite(server, id, await pick(server, castSelection.id, 'add', ['jade.png']));
+        const { draft } = ok(await play(server, id), 201);
+        refusal(await begin(server, draft, { castSelection: undefined }), /^Mira is part of this story but is not in this setup/);
+        const without = await pick(server, draft.build.cast.id, 'remove', ['mira.png']);
+        refusal(await begin(server, draft, { castSelection: refOf(without) }), /^Mira is part of this story/);
+        const onlyMira = await picked(server, ['mira.png']);
+        const { campaignId } = ok(await begin(server, draft, { castSelection: refOf(onlyMira) }), 201);
+        const { members } = JSON.parse(fs.readFileSync(path.join(campaignDir(server.root, campaignId), 'cast.json'), 'utf8'));
+        assert.deepEqual(members.map(member => [member.id, member.name, member.role]), [[miraId, 'Mira', 'guest']]);
+        await testing.idle();
+    });
+
+    it('says who is missing in a copy, and keeps the copy\'s guest list its own', async (t) => {
+        const { server, id, selection } = await written(t);
+        const copy = ok(await call(server, 'POST', `/builds/${id}/copy`, {}), 201);
+        assert.deepEqual(copy.castMissing, []);
+        assert.notEqual(copy.build.setup.castSelection.id, selection.id);
+        assert.deepEqual(copy.build.setup.castSelection.people.map(person => [person.id, person.name, person.role]), [[miraId, 'Mira', 'starter']]);
+        deleteCastSelection(server.root, selection.id);
+        const missing = [{ id: miraId, name: 'Mira', role: 'starter' }];
+        assert.deepEqual((await open(server, id)).castMissing, missing);
+        assert.deepEqual((await open(server, copy.build.id)).castMissing, []);
+        assert.deepEqual(ok(await call(server, 'POST', `/builds/${id}/copy`, {}), 201).castMissing, missing);
+        const file = ok(await call(server, 'GET', `/builds/${copy.build.id}/export`));
+        const { cardHash } = copy.build.setup.castSelection.people[0];
+        assert.deepEqual([file.setup.castSelection, file.setup.people], [undefined, undefined]);
+        assert.equal(JSON.stringify(file.setup).includes(cardHash), false, 'what the server remembers of a card stays out of a file\'s setup');
+        assert.deepEqual((await game(server, copy.build.id)).carried, [['Mira', 'Lantern']]);
+    });
+
+    it('leaves a campaign with a missing card or guest list as it was', async (t) => {
+        const server = await startServer(t);
+        const parts = Object.fromEntries(Object.entries(completeBuild().parts).filter(([, record]) => record.status !== 'empty').map(([part, record]) => [part, { value: record.value, status: 'drafted' }]));
+        const { id } = await makeBuild(server, { withCard: true, parts });
+        fs.unlinkSync(fileOf(server, 'mira.png'));
+        const saved = await save(server, id, { title: 'Thorn court, again' });
+        assert.deepEqual(Object.keys(saved.build.setup.castSelection).sort(), ['id', 'manifestHash', 'revision'], 'a campaign writes nobody down');
+        assert.equal('castMissing' in saved, false);
+        const { draft } = ok(await play(server, id), 201);
+        assert.equal(draft.build.cast.count, 1, 'the list is copied as it is');
+        ok(await call(server, 'DELETE', `/cast-selections/${draft.build.cast.id}`));
+        const gone = await begin(server, draft, { gm: 'beau', gmInStory: false });
+        assert.deepEqual([gone.status, gone.data.error], [404, 'unknown_cast_selection']);
+        const again = ok(await play(server, id), 201).draft;
+        const { campaignId } = ok(await begin(server, again, { gmInStory: false }), 201);
+        assert.equal(readCampaignMeta(campaignDir(server.root, campaignId)).frozen.cast, undefined, 'somebody without a card is left out, as before');
+        await testing.idle();
+    });
+
+    /** How many times card files are read whole while this runs. Only the count is kept, never a picture. */
+    async function cardReads(work) {
+        const real = fs.readFileSync;
+        let count = 0;
+        fs.readFileSync = function (file, ...rest) {
+            if (typeof file === 'string' && file.endsWith('.png')) count++;
+            return real.call(this, file, ...rest);
+        };
+        try {
+            await work();
+        } finally {
+            fs.readFileSync = real;
+        }
+        return count;
+    }
+    const settledDisk = () => new Promise(resolve => setTimeout(resolve, 40));
+
+    it('reads a card again only when its file changed, and notices every change at once', async (t) => {
+        const { server, id } = await written(t, { 'mira.png': MIRA, 'jade.png': JADE });
+        const file = fileOf(server, 'mira.png');
+        const reasons = async () => (await open(server, id)).castMissing.map(person => [person.name, person.reason]);
+        await settledDisk();
+        await open(server, id);
+        assert.equal(await cardReads(() => open(server, id)), 0, 'a second open reads no card');
+        await save(server, id, { title: 'Once' });
+        assert.equal(await cardReads(() => save(server, id, { title: 'Twice' })), 0, 'nor does a second save');
+
+        // The same size, with its modified time put back.
+        const original = fs.readFileSync(file);
+        const mtime = new Date(1_700_000_000_000);
+        fs.utimesSync(file, mtime, mtime);
+        await settledDisk();
+        await open(server, id);
+        assert.equal(await cardReads(reasons), 0);
+        const other = makeCharacterPng({ ...MIRA, name: 'Evie' });
+        assert.equal(other.length, original.length);
+        fs.writeFileSync(file, other);
+        fs.utimesSync(file, mtime, mtime);
+        assert.equal(fs.statSync(file).mtimeMs, mtime.getTime());
+        assert.deepEqual(await reasons(), [['Mira', 'replaced']]);
+
+        fs.unlinkSync(file);
+        assert.deepEqual(await reasons(), [['Mira', 'card']]);
+        assert.deepEqual(await reasons(), [['Mira', 'card']]);
+        fs.writeFileSync(file, 'not a picture');
+        await settledDisk();
+        assert.deepEqual(await reasons(), [['Mira', 'unreadable']]);
+        assert.equal(await cardReads(reasons), 1, 'a read that failed is tried again');
+        fs.writeFileSync(file, original);
+        assert.deepEqual(await reasons(), []);
+        await settledDisk();
+        await open(server, id);
+        assert.equal(await cardReads(reasons), 0);
+    });
+
+    it('never shares what it read between two accounts with the same file name', async (t) => {
+        const one = await written(t);
+        await settledDisk();
+        await open(one.server, one.id);
+        const { build } = requireBuild(one.server.root, one.id);
+        const characters = fs.mkdtempSync(path.join(one.server.directories.characters, '..', 'other-'));
+        fs.writeFileSync(path.join(characters, 'mira.png'), makeCharacterPng(EVE));
+        await settledDisk();
+        const reasonsIn = async directories => (await verifyInvitedCast(one.server.root, build, directories)).problems.map(person => person.reason);
+        for (let turn = 0; turn < 2; turn++) {
+            assert.deepEqual(await reasonsIn({ ...one.server.directories, characters }), ['replaced']);
+            assert.deepEqual(await reasonsIn(one.server.directories), []);
+        }
+    });
+
+    it('reads only the new card for itself when the guest list changes, beside the one look the character checks take', async (t) => {
+        const { server, id } = await written(t);
+        const { castSelection } = (await readBuild(server, id)).setup;
+        put(server, 'jade.png', JADE);
+        await settledDisk();
+        const more = await pick(server, castSelection.id, 'add', ['jade.png']);
+        assert.equal(await cardReads(() => invite(server, id, more)), 3, 'both for the checks, and Jade once to know her');
+    });
+
+    const change = async (server, id, op, ...keys) => invite(server, id, await pick(server, (await readBuild(server, id)).setup.castSelection.id, op, keys, 'starter'));
+    const swapFiles = server => {
+        const [mira, jade] = ['mira.png', 'jade.png'].map(key => fs.readFileSync(fileOf(server, key)));
+        fs.writeFileSync(fileOf(server, 'mira.png'), jade);
+        fs.writeFileSync(fileOf(server, 'jade.png'), mira);
+    };
+    const TWO = { 'mira.png': MIRA, 'jade.png': JADE };
+    const CARRIED = [['Jade', 'Compass'], ['Mira', 'Lantern']];
+    const AT_HOME = { people: [[jadeId, 'jade.png', 'Jade', 'starter'], [miraId, 'mira.png', 'Mira', 'starter']].sort(), carried: CARRIED };
+    const SWAPPED = { people: [[jadeId, 'mira.png', 'Jade', 'starter'], [miraId, 'jade.png', 'Mira', 'starter']].sort(), carried: CARRIED };
+    /** Mira's words are allowed and Jade's are not, so a decision that changed hands would show. */
+    const allowMira = async (server, id) => {
+        const { interview } = await readBuild(server, id);
+        return save(server, id, { interview: { ...interview, characterChecks: interview.characterChecks.map(check => (check.subject.key === 'mira.png' ? { ...check, decision: 'allow' } : check)) } });
+    };
+
+    const WAYS = {
+        'taking both out, then inviting both': async (server, id) => {
+            await change(server, id, 'remove', 'mira.png', 'jade.png');
+            await change(server, id, 'add', 'mira.png', 'jade.png');
+        },
+        'both in one save': async (server, id) => {
+            const selection = (await readBuild(server, id)).setup.castSelection.id;
+            await pick(server, selection, 'remove', ['mira.png', 'jade.png'], 'starter');
+            await change(server, id, 'add', 'jade.png', 'mira.png');
+        },
+        'a fresh invitation list': async (server, id) => invite(server, id, await picked(server, ['mira.png', 'jade.png'])),
+        'one after the other': async (server, id) => {
+            await change(server, id, 'remove', 'mira.png', 'jade.png');
+            await change(server, id, 'add', 'jade.png');
+            refusal(await play(server, id), /^Jade can no longer be found/);
+            await change(server, id, 'add', 'mira.png');
+        },
+    };
+    for (const [way, act] of Object.entries(WAYS)) {
+        it(`gives two people whose card files were swapped their own card back: ${way}`, async (t) => {
+            const { server, id } = await written(t, TWO);
+            await allowMira(server, id);
+            const before = checksOf(await readBuild(server, id));
+            const miras = before.filter(([, decision]) => decision === 'allow').length;
+            assert.equal(miras, 1);
+            swapFiles(server);
+            refusal(await play(server, id), /now hold different characters.*Mira \(mira\.png\), Jade \(jade\.png\)|now hold different characters.*Jade \(jade\.png\), Mira \(mira\.png\)/);
+            await act(server, id);
+            const { build, castMissing } = await open(server, id);
+            assert.deepEqual(castMissing, []);
+            assert.deepEqual(checksOf(build).filter(([, decision]) => decision === 'allow'), [['jade.png', 'allow']], 'Mira stays allowed, on the file that holds her now, and Jade does not');
+            assert.deepEqual(await game(server, id), SWAPPED);
+        });
+    }
+
+    it('keeps two people as they were when their swapped files are put back', async (t) => {
+        const { server, id } = await written(t, TWO);
+        await allowMira(server, id);
+        const before = checksOf(await readBuild(server, id));
+        swapFiles(server);
+        refusal(await play(server, id), /put the original cards back/);
+        swapFiles(server);
+        assert.deepEqual(checksOf((await open(server, id)).build), before);
+        assert.deepEqual(await game(server, id), AT_HOME);
+
+        // Also when they had been taken out and invited again in between.
+        swapFiles(server);
+        await WAYS['taking both out, then inviting both'](server, id);
+        swapFiles(server);
+        refusal(await play(server, id), /now hold different characters/);
+        await WAYS['taking both out, then inviting both'](server, id);
+        assert.deepEqual(checksOf((await open(server, id)).build).sort(), [...before].sort());
+        assert.deepEqual(await game(server, id), AT_HOME);
+    });
+
+    it('asks again about a swapped card whose words changed, and guesses nothing when two could be her', async (t) => {
+        const { server, id } = await written(t, TWO);
+        await allow(server, id);
+        put(server, 'mira.png', JADE);
+        put(server, 'jade.png', { ...MIRA, description: 'Mira keeps the harbour Lantern lit. She is engaged to Rowan.' });
+        put(server, 'mira2.png', { ...MIRA, description: 'Mira sells Lantern oil. She is divorced.' });
+        await change(server, id, 'remove', 'mira.png', 'jade.png');
+        await change(server, id, 'add', 'mira.png', 'jade.png', 'mira2.png');
+        refusal(await play(server, id), /^More than one invited card could be Mira/);
+        await change(server, id, 'remove', 'mira2.png');
+        const { build } = await open(server, id);
+        assert.equal(checksOf(build).some(([key, decision]) => key === 'jade.png' && decision === 'allow'), false, 'her words changed, so her old answer does not count');
+        assert.deepEqual(await game(server, id), SWAPPED);
+    });
+
+    it('looks for the invited people again when a version is restored', async (t) => {
+        const { server, id } = await written(t);
+        await allow(server, id);
+        const { version } = ok(await call(server, 'POST', `/builds/${id}/versions`, { name: 'Before' }), 201);
+        const restore = async () => ok(await call(server, 'POST', `/builds/${id}/versions/${version.n}/restore`, { revision: (await readBuild(server, id)).revision }));
+        fs.renameSync(fileOf(server, 'mira.png'), fileOf(server, 'mira2.png'));
+        await change(server, id, 'remove', 'mira.png');
+        // Not invited again yet: a plain reason with what to do, straight after the restore.
+        const lost = await restore();
+        assert.deepEqual(lost.castMissing.map(person => person.name), ['Mira']);
+        refusal(await play(server, id), /^Mira can no longer be found .* invite Mira again on the Brief tab/);
+
+        await change(server, id, 'add', 'mira2.png');
+        const { build, castMissing } = await restore();
+        assert.deepEqual([castMissing, checksOf(build)], [[], [['mira2.png', 'allow']]]);
+        assert.deepEqual(await game(server, id), { people: [[miraId, 'mira2.png', 'Mira', 'starter']], carried: [['Mira', 'Lantern']] });
+    });
+
+    for (const order of [['add', 'remove'], ['remove', 'add']]) {
+        for (const stranger of [false, true]) {
+            it(`knows a renamed and edited card in either order: ${order.join(' first, then ')}${stranger ? ', with a stranger in the old file' : ''}`, async (t) => {
+                const { server, id } = await written(t);
+                await allow(server, id);
+                fs.rmSync(fileOf(server, 'mira.png'));
+                put(server, 'mira2.png', { ...MIRA, description: 'Mira keeps the harbour Lantern lit. She is engaged to Rowan.' });
+                if (stranger) put(server, 'mira.png', EVE);
+                for (const op of order) await change(server, id, op, op === 'add' ? 'mira2.png' : 'mira.png');
+                const { build, castMissing } = await open(server, id);
+                assert.deepEqual([castMissing, checksOf(build)], [[], [['mira2.png', 'keep']]], 'the new words are asked about');
+                assert.deepEqual(await game(server, id), { people: [[miraId, 'mira2.png', 'Mira', 'starter']], carried: [['Mira', 'Lantern']] });
+            });
+        }
+    }
+
+    it('says who the story still needs when somebody it is about was taken out', async (t) => {
+        const { server, id } = await written(t, TWO);
+        const { id: selection } = (await readBuild(server, id)).setup.castSelection;
+        const removed = await pick(server, selection, 'remove', ['mira.png'], 'starter');
+        const words = /^Mira is part of this story but is no longer invited, so this kamige cannot be played until you invite Mira again on the Brief tab, under Bring along\.$/m;
+        refusal(await play(server, id), words);
+        await invite(server, id, removed);
+        refusal(await play(server, id), words);
+
+        await updateBuild(server.root, id, {}, build => ({ ...build, sealed: true }));
+        const sealed = refusal(await play(server, id), /^An invited character is part of this story but is no longer invited/);
+        assert.doesNotMatch(sealed, /Mira|mira\.png|Jade/);
+        await updateBuild(server.root, id, {}, build => ({ ...build, sealed: false }));
+
+        await change(server, id, 'add', 'mira.png');
+        assert.deepEqual(await game(server, id), AT_HOME);
+    });
+
+    it('says whose card cannot be read when the story begins, and what to do', async (t) => {
+        const { server, id } = await written(t);
+        const png = fs.readFileSync(fileOf(server, 'mira.png'));
+        const { draft } = ok(await play(server, id), 201);
+        fs.writeFileSync(fileOf(server, 'mira.png'), 'not a picture');
+        refusal(await begin(server, draft), /^Mira's card \(mira\.png\) cannot be read, so this kamige cannot begin until you put a working copy back\.\nThen press Begin again\.$/);
+        fs.writeFileSync(fileOf(server, 'mira.png'), png);
+        ok(await begin(server, draft), 201);
+        await testing.idle();
+    });
+
+    it('tells two faults in a sealed kamige apart without naming anybody', async (t) => {
+        const { server, id } = await written(t, TWO);
+        await updateBuild(server.root, id, {}, build => ({ ...build, sealed: true }));
+        fs.rmSync(fileOf(server, 'mira.png'));
+        put(server, 'jade.png', EVE);
+        const message = refusal(await play(server, id), /^More than one invited character needs putting right, and each point here is about a different one\.\n/);
+        assert.match(message, /^An invited character's card is no longer in your library, .*put it back/m);
+        assert.match(message, /^An invited character's card now holds a different character, .*put the original card back/m);
+        assert.doesNotMatch(message, /Mira|Jade|Eve|\.png|c-[0-9a-f]{20}/);
+    });
+
+    it('has room for two invited characters, or one beside a bonded Game Master, and says so', async (t) => {
+        const { server, id } = await written(t, TWO);
+        assert.deepEqual(await game(server, id), AT_HOME);
+        put(server, 'eve.png', EVE);
+        const selection = (await readBuild(server, id)).setup.castSelection.id;
+        await invite(server, id, await pick(server, selection, 'add', ['eve.png']));
+        refusal(await play(server, id), /^A kamige has room for two invited characters, main characters and guests together\. Take the others out/);
+        await updateBuild(server.root, id, {}, build => ({ ...build, sealed: true }));
+        refusal(await play(server, id), /^A kamige has room for two invited characters/);
+        await updateBuild(server.root, id, {}, build => ({ ...build, sealed: false }));
+
+        const { build } = requireBuild(server.root, id);
+        build.brief.kamige.bonded.push(GM_AVATAR_ID);
+        const people = [{ id: miraId, name: 'Mira', role: 'starter' }, { id: jadeId, name: 'Jade', role: 'starter' }];
+        const full = invited => compileBuild(build, { gm: { id: 'beau', name: 'Beau' }, invited }).errors.some(error => error.code === 'cast:count');
+        assert.deepEqual([full(people.slice(0, 1)), full(people)], [false, true], 'the Game Master takes one of the two places');
+        assert.equal(crowdedError(build, people.slice(0, 1)), null);
+        assert.match(crowdedError(build, people).message, /^A kamige has room for one invited character when your Game Master is somebody to bond with\./);
+
+        await invite(server, id, await pick(server, selection, 'remove', ['eve.png']));
+        assert.deepEqual(await game(server, id), AT_HOME);
+    });
+
+    it('drops words an edited card no longer holds, and leaves what the player was never shown on disk', () => {
+        const before = { literals: ['the drowned bell'] };
+        const after = { literals: [] };
+        const asked = { open: true, plain: 'What brings you here?', voiced: 'Did the drowned bell call you?', suggestions: ['The drowned bell', 'A letter'] };
+        const secret = { ...asked, plain: 'Who rang the drowned bell?' };
+        const hidden = { ...secret, open: false };
+        const imported = { imported: true, greeting: 'The drowned bell rings.', questions: [secret] };
+        const { rounds } = withoutRetiredWords({ rounds: [{ greeting: 'The drowned bell rings.', questions: [asked, secret, { ...secret, answerBy: 'player' }, hidden] }, imported] }, before, after);
+        assert.equal(rounds[0].greeting, '');
+        assert.deepEqual(rounds[0].questions, [
+            { ...asked, voiced: null, suggestions: ['A letter'] },
+            { ...secret, answerBy: 'player', voiced: null, suggestions: ['A letter'] },
+            hidden,
+        ]);
+        assert.deepEqual(rounds[1], imported);
     });
 });

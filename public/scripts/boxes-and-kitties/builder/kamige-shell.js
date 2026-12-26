@@ -16,7 +16,7 @@ export const TAB_PARTS = {
 /** What the shared tabs and the bar say in a kamige. */
 export const SAY = {
     write: 'Write the kamige', review: 'Check the kamige',
-    sample: 'Write a sample scene', sampleTitle: 'Sample scene', sampleDone: 'A sample scene is waiting on the Opening card.', sampleFailed: 'The sample scene was not written', noSample: 'No sample scene',
+    sample: 'Write a sample scene', sampleTitle: 'Sample scene', sampleDone: 'A sample scene is waiting on the Opening card.', sampleFailed: c => `The sample scene was not written: ${c}.`, noSample: c => `No sample scene: ${c}.`,
     raised: 'Raised while the kamige was being written.', allow: 'Allow for this kamige', noQuestions: 'No questions yet. Answers are optional: you can write the kamige at any time.',
 };
 export const NAMES = { scenes: 'the scenes', talks: 'the lines', script: 'the script', testimonies: 'the testimonies', bonds: 'the bonds', routes: 'the routes', loops: 'the later tellings' };
@@ -120,7 +120,7 @@ export function follow(pending, { people = {}, places = {}, actions = {} }) {
 }
 
 /** Says above `place` what the server changed by itself, until it is pressed away. */
-export function tell(state, place) {
+export function tell({ state, localizeMessage }, place) {
     let last, box;
     state.subscribe(() => {
         const notices = state.answer?.notices;
@@ -128,7 +128,8 @@ export function tell(state, place) {
         last = notices;
         box?.remove();
         box = h('div', { class: 'bk-bld-recover', role: 'alert', dataset: { bkBldTold: 'true' } }, [
-            h('p', { 'data-i18n-ignore': 'true', text: notices.join(' ') }),
+            // Whole sentences, with the player's own names in them left as written.
+            ...notices.map(text => h('p', { 'data-i18n-ignore': 'true', text: localizeMessage?.(text) ?? text })),
             button('Got it', { onclick: () => box.remove() }),
         ]);
         place.before(box);

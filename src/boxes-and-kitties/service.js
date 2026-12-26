@@ -90,6 +90,7 @@ import {
 import { createJobRunner } from './jobs.js';
 import { resolveAsker } from './builder/ask.js';
 import { chatroomTerms, copiedCast, namesList, openingLeavesOut, playChatroom, playPlan, playPlanFor, recordPlay } from './builder/begin.js';
+import { assertBeginCast, lostCastError, unreadableCastError } from './builder/kamige-cast.js';
 import { sampleSource, writeSampleOpening } from './builder/sample.js';
 import { keepCampaign, keepSurprise } from './builder/commands.js';
 import { kamigeOutline } from './builder/kamige-compile.js';
@@ -5180,7 +5181,7 @@ function consumeBeginClaim(root, claim) {
 
 // What Begin reads before it takes the account lock: the difficulty, the
 // character, the Game Master, the powers and the invited cast. Nothing is written.
-async function beginInputs(root, body, entry, powersDraftId = null, { fromBuild = false } = {}) {
+async function beginInputs(root, body, entry, powersDraftId = null, { fromBuild = false, people = null, copyId = null } = {}) {
     const tierId = body.tier ?? entry.scenario.recommendedTier;
     const lengthId = body.length ?? entry.scenario.length;
     const tier = TIERS[tierId];
@@ -5222,7 +5223,13 @@ async function beginInputs(root, body, entry, powersDraftId = null, { fromBuild 
     let frozenCast = { manifest: null, assets: [] };
     let castSelection = null;
     if (castSelectionRef?.id) {
-        const selection = getCastSelection(root, castSelectionRef.id);
+        let selection;
+        try {
+            selection = getCastSelection(root, castSelectionRef.id);
+        } catch (error) {
+            if (people && error?.code === 'unknown_cast_selection') throw lostCastError();
+            throw error;
+        }
         castSelection = selection;
         if (castSelectionRef.revision !== undefined && Number(castSelectionRef.revision) !== selection.revision) {
             throw new StoreError(409, 'stale_cast_selection', 'Your invited character selection changed. Review it and try again.');
@@ -5232,9 +5239,16 @@ async function beginInputs(root, body, entry, powersDraftId = null, { fromBuild 
         }
         const directories = directoriesFor(root);
         if (selection.items.length > 0 && directories) {
-            frozenCast = await buildFrozenCast(selection, directories, { at: now() });
+            try {
+                frozenCast = await buildFrozenCast(selection, directories, { at: now() });
+            } catch (error) {
+                if (!people || !(error instanceof StoreError)) throw error;
+                throw await unreadableCastError(people, selection.items, directories, entry.scenario.spoilerSealed === true);
+            }
         }
     }
+    // A kamige begins with everybody its story needs, each on their own card, or not at all.
+    if (people) assertBeginCast(people, { selection: castSelection, manifest: frozenCast.manifest, copyId, sealed: entry.scenario.spoilerSealed === true });
     // Setup's levelling choices (plan 9.8): Simple Mode and Surprise Me send none and take the
     // defaults. A campaign from Setup always starts at level 1; only a build may start higher.
     const chosen = normaliseLevelChoices(body.levels, lengthId);
@@ -5372,7 +5386,7 @@ function campaignNotes(build, worldInput, world, { sheet, frozenCast, gmSource =
 }
 
 async function beginWith(root, body, entry, { powersDraftId = null, assertSetup = null, build = null, worldInput = null } = {}) {
-    const inputs = await beginInputs(root, body, entry, powersDraftId, { fromBuild: Boolean(build) });
+    const inputs = await beginInputs(root, body, entry, powersDraftId, { fromBuild: Boolean(build), people: build?.people ?? null, copyId: build?.cast?.id ?? null });
     const { tierId, snapshot, title, companion, powers, savedPowers, frozenCast, castSelection } = inputs;
     const at = now();
     return withLock(accountLockKey(root), async () => {
@@ -5698,8 +5712,9 @@ export async function createDraft(accountRoot, body) {
 // Play again refreshes the setup an earlier Play left unbegun, so Play and
 // Back never fill the setup limit; any other setup for the build goes.
 async function createBuildDraft(root, buildId) {
-    const plan = playPlanFor(root, buildId);
-    const room = await playChatroom(root, directoriesFor(root), plan.room);
+    const directories = directoriesFor(root);
+    const plan = await playPlanFor(root, buildId, directories);
+    const room = await playChatroom(root, directories, plan.room);
     // A sheet kept in the build (plan 8.4) is used only while its persona is unchanged.
     let sheetFits = false;
     if (plan.sheet?.sheet && plan.persona?.id === plan.sheet.personaId) {
@@ -5729,7 +5744,7 @@ async function createBuildDraft(root, buildId) {
         const at = now();
         const id = kept?.id ?? newId();
         if (plan.world) writeDraftWorld(root, id, plan.world);
-        const cast = copiedCast(root, plan.castRef);
+        const cast = copiedCast(root, plan.castRef, plan.people);
         const draft = writeDraft(root, {
             id,
             revision: (kept?.revision ?? 0) + 1,
@@ -5741,7 +5756,7 @@ async function createBuildDraft(root, buildId) {
             worldInputHash: plan.world ? plan.input.hash : null,
             worldJobId: null,
             stockUsed: [],
-            build: { ...plan.play, cast, chatroom: room },
+            build: { ...plan.play, cast, chatroom: room, ...(plan.people ? { people: plan.people } : {}) },
             ...(plan.levels ? { buildLevels: clone(plan.levels) } : {}),
             ...(plan.sheet && !sheetFits ? { sheetNotice: 'persona-changed' } : {}),
             disposable: true,

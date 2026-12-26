@@ -4,12 +4,14 @@
 // ids and times. Text is kept as typed (capped, control characters removed);
 // compiling and importing run the stricter cleaning.
 
+import { uiText } from '../../../public/scripts/ui-text.js';
 import { canonicalJson, clone, sha256Hex } from '../rules/canonical.js';
 import { DISPOSITIONS, LENGTHS, TIERS } from '../rules/tables/v1.js';
 import { ID_PATTERN, StoreError, isCustomStyleId } from '../store/paths.js';
 import { KAMIGE_PART_IDS, kamigeAction, kamigeEnding, kamigeFact, kamigePartValue, kamigeSettings, sanitiseKamigeBrief } from './kamige-parts.js';
 import { kamigeReasons } from './kamige-reasons.js';
 import { NAMED_OWNER } from './notes.js';
+import { isPublicRound, isSealedKamige } from './sealed.js';
 
 export const BUILD_SCHEMA = 'bk.build/2';
 export const BUILD_SCHEMA_NAME = 'bk.build';
@@ -27,6 +29,8 @@ export const BUILD_LIMITS = Object.freeze({
 
 export const NEWER_BUILD_NOTICE = 'Made by a newer version of Neconyan';
 export const BUILD_CHANGED_MESSAGE = 'This build changed on another screen. Reload it and try again.';
+/** A proposal 'before' hash that matches no value: something the suggestion was written from moved, not its part. */
+export const STALE_BEFORE = '0'.repeat(64);
 export const LOCKED_PART_MESSAGE = 'Unlock this part before accepting changes';
 
 export const PART_IDS = Object.freeze([
@@ -361,7 +365,7 @@ const PART_SHAPES = {
         }
         return { direction: text(ctx, v.direction, CAPS.direction, `${where}.direction`), pinned };
     },
-    keepsakes(ctx, value, where) {
+    keepsakes(ctx, value, where, castIds = false) {
         const perOwner = new Map();
         const out = [];
         for (const [i, item] of list(ctx, value, BUILD_COUNTS.keepsakesMax, where).entries()) {
@@ -373,7 +377,7 @@ const PART_SHAPES = {
                 }
             }
             // An invited character is held by card key, or by name in a build imported from a file (plan 2.6).
-            const owner = item?.owner === 'player' || item?.owner === 'ally' || (typeof item?.owner === 'string' && (CARD_KEY.test(item.owner) || CAST_ID.test(item.owner) || NAMED_OWNER.test(item.owner))) ? item.owner : 'player';
+            const owner = item?.owner === 'player' || item?.owner === 'ally' || (typeof item?.owner === 'string' && (CARD_KEY.test(item.owner) || (castIds && CAST_ID.test(item.owner)) || NAMED_OWNER.test(item.owner))) ? item.owner : 'player';
             const count = (perOwner.get(owner) ?? 0) + 1;
             perOwner.set(owner, count);
             if (count > BUILD_COUNTS.keepsakesPerOwner) {
@@ -415,6 +419,8 @@ const KAMIGE_VARIANTS = {
         const plain = people.map(person => (isObject(person) ? Object.fromEntries(Object.entries(person).filter(([name]) => name !== 'key')) : person));
         return PART_SHAPES.cast(ctx, Array.isArray(value) ? plain : value, where).map((person, i) => (/^[a-z0-9-]{1,40}$/.test(people[i]?.key ?? '') ? { key: people[i].key, ...person } : person));
     },
+    // A kamige's people are also known by their id in the story.
+    keepsakes: (ctx, value, where) => PART_SHAPES.keepsakes(ctx, value, where, true),
     finale: (ctx, value, where) => whole(ctx, value, BUILD_COUNTS.finale, where).map((action, i) => kamigeAction(ctx, action ?? '', `${where}.${i}`) ?? ''),
     endings(ctx, value, where) {
         return whole(ctx, value, KAMIGE_ENDINGS_MAX, where).map((ending, i) => {
@@ -542,29 +548,42 @@ function sanitiseAskedBy(ctx, raw, where) {
     };
 }
 
-function sanitiseInterview(ctx, raw) {
+/** A sealed build's private old rounds have room of their own, so they never push out one the player can see. */
+function sealedRounds(ctx, rounds) {
+    const used = { open: 0, hidden: 0 };
+    const kept = (Array.isArray(rounds) ? rounds : []).filter(round => (used[isPublicRound(round) ? 'open' : 'hidden'] += 1) <= BUILD_COUNTS.rounds);
+    if (kept.length < (rounds?.length ?? 0)) ctx.advisories.push('interview.rounds:trimmed');
+    return kept;
+}
+
+function sanitiseInterview(ctx, raw, build) {
+    const kamige = build.kind === 'kamige';
+    const sealed = isSealedKamige(build);
     known(ctx, raw, ['rounds', 'characterChecks'], 'interview');
     const r = isObject(raw) ? raw : {};
-    const rounds = list(ctx, r.rounds, BUILD_COUNTS.rounds, 'interview.rounds').map((round, i) => {
+    const kept = sealed ? sealedRounds(ctx, r.rounds) : r.rounds;
+    const rounds = list(ctx, kept, BUILD_COUNTS.rounds * (sealed ? 2 : 1), 'interview.rounds').map((round, i) => {
         const where = `interview.rounds.${i}`;
-        known(ctx, round, ['id', 'step', 'askedBy', 'greeting', 'voiceFailed', 'imported', 'questions'], where);
+        known(ctx, round, ['id', 'step', 'askedBy', 'greeting', 'voiceFailed', ...(kamige ? ['imported'] : []), 'questions'], where);
         return {
             id: smallId(round?.id) ?? `round-${i + 1}`,
             step: smallId(round?.step) ?? 'questions',
             askedBy: sanitiseAskedBy(ctx, round?.askedBy, `${where}.askedBy`),
             greeting: text(ctx, round?.greeting, CAPS.greeting, `${where}.greeting`),
             voiceFailed: typeof round?.voiceFailed === 'string' && round.voiceFailed ? line(ctx, round.voiceFailed, CAPS.reason, `${where}.voiceFailed`) : null,
-            ...(round?.imported === true ? { imported: true } : {}),
+            ...(kamige && round?.imported === true ? { imported: true } : {}),
             questions: list(ctx, round?.questions, BUILD_COUNTS.questionsPerRound, `${where}.questions`).map((question, at) => {
                 const q = `${where}.questions.${at}`;
-                known(ctx, question, ['id', 'plain', 'voiced', 'suggestions', 'answer', 'answerBy', 'skipped'], q);
+                known(ctx, question, ['id', 'plain', 'voiced', 'suggestions', 'answer', ...(kamige ? ['answerBy', 'open'] : []), 'skipped'], q);
                 return {
                     id: smallId(question?.id) ?? `q-${at + 1}`,
                     plain: text(ctx, question?.plain, CAPS.question, `${q}.plain`),
                     voiced: typeof question?.voiced === 'string' && question.voiced ? text(ctx, question.voiced, CAPS.question, `${q}.voiced`) : null,
                     suggestions: list(ctx, question?.suggestions, BUILD_COUNTS.suggestions, `${q}.suggestions`).map((chip, n) => line(ctx, chip, CAPS.suggestion, `${q}.suggestions.${n}`)).filter(Boolean),
                     answer: text(ctx, question?.answer, CAPS.answer, `${q}.answer`),
-                    ...(question?.answerBy === 'player' ? { answerBy: 'player' } : {}),
+                    ...(kamige && question?.answerBy === 'player' ? { answerBy: 'player' } : {}),
+                    // Set by the server alone: this question was written from public inputs.
+                    ...(sealed && question?.open === true && round.imported !== true ? { open: true } : {}),
                     skipped: question?.skipped === true,
                 };
             }),
@@ -572,8 +591,10 @@ function sanitiseInterview(ctx, raw) {
     });
     const characterChecks = list(ctx, r.characterChecks, BUILD_COUNTS.characterChecks, 'interview.characterChecks').map((check, i) => {
         const where = `interview.characterChecks.${i}`;
-        known(ctx, check, ['id', 'subject', 'trait', 'asWritten', 'proposed', 'decision'], where);
+        known(ctx, check, ['id', 'subject', 'trait', 'asWritten', ...(kamige ? ['passages'] : []), 'proposed', 'decision'], where);
         const subject = isObject(check?.subject) ? check.subject : {};
+        // The separate stretches a quote is made of, kept only when there is more than one.
+        const passages = kamige && Array.isArray(check?.passages) ? check.passages.slice(0, CAPS.trait).map((item, n) => text(ctx, item, CAPS.trait, `${where}.passages.${n}`)).filter(Boolean) : [];
         known(ctx, check?.subject, ['kind', 'key', 'cardHash'], `${where}.subject`);
         return {
             id: smallId(check?.id) ?? `check-${i + 1}`,
@@ -584,6 +605,7 @@ function sanitiseInterview(ctx, raw) {
             },
             trait: oneOf(check?.trait, CHECK_TRAITS, 'personality'),
             asWritten: text(ctx, check?.asWritten, CAPS.trait, `${where}.asWritten`),
+            ...(passages.length > 1 ? { passages } : {}),
             proposed: text(ctx, check?.proposed, CAPS.trait, `${where}.proposed`),
             decision: oneOf(check?.decision, CHECK_DECISIONS, null),
         };
@@ -718,18 +740,26 @@ function sanitiseSheet(ctx, raw) {
     };
 }
 
-function sanitiseSetup(ctx, raw) {
+function sanitiseSetup(ctx, raw, kind) {
     known(ctx, raw, SETUP_KEYS, 'setup');
     const r = isObject(raw) ? raw : {};
     const persona = isObject(r.persona) ? r.persona : {};
     known(ctx, r.persona, ['id', 'noteIds'], 'setup.persona');
     const cast = isObject(r.castSelection) && typeof r.castSelection.id === 'string' && ID_PATTERN.test(r.castSelection.id) ? r.castSelection : null;
-    if (cast) known(ctx, cast, ['id', 'revision', 'manifestHash', 'people'], 'setup.castSelection');
-    // Who was invited, as the server last saw the selection: the build names them once the selection is gone.
-    const people = cast && Array.isArray(cast.people) ? cast.people
+    if (cast) known(ctx, cast, ['id', 'revision', 'manifestHash', ...(kind === 'kamige' ? ['people'] : [])], 'setup.castSelection');
+    // Who a kamige's player invited, as the server last saw the selection and the cards: the build knows them by it once either is gone.
+    const people = kind === 'kamige' && cast && Array.isArray(cast.people) ? cast.people
         .filter(person => isObject(person) && typeof person.id === 'string' && CAST_ID.test(person.id))
         .slice(0, 100)
-        .map(person => ({ id: person.id, name: line(ctx, person.name, 100, 'setup.castSelection.people.name'), role: person.role === 'starter' ? 'starter' : 'guest' }))
+        .map(person => ({
+            id: person.id,
+            name: line(ctx, person.name, 100, 'setup.castSelection.people.name'),
+            role: person.role === 'starter' ? 'starter' : 'guest',
+            ...(CARD_KEY.test(person.key ?? '') ? { key: person.key } : {}),
+            ...(hash(person.cardHash) ? { cardHash: person.cardHash } : {}),
+            // Not invited at the moment: taken out by the player, or lost with their card or the selection.
+            ...(['left', 'gone'].includes(person.away) ? { away: person.away } : {}),
+        }))
         .filter(person => person.name) : [];
     const castFit = {};
     if (isObject(r.castFit)) {
@@ -901,10 +931,10 @@ export function sanitiseBuild(raw) {
         sealed: raw.sealed === true,
         seed: typeof raw.seed === 'string' && /^[A-Za-z0-9|:_-]{1,64}$/.test(raw.seed) ? raw.seed : '',
         brief: sanitiseBrief(ctx, raw.brief, raw.kind),
-        interview: sanitiseInterview(ctx, raw.interview),
+        interview: sanitiseInterview(ctx, raw.interview, raw),
         parts: Object.fromEntries(partIdsOf(raw.kind).map(part => [part, sanitisePart(ctx, part, partsRaw[part], `parts.${part}`, raw.kind)])),
         proposals: sanitiseProposals(ctx, raw.proposals, raw.kind),
-        setup: sanitiseSetup(ctx, raw.setup),
+        setup: sanitiseSetup(ctx, raw.setup, raw.kind),
         compiled: sanitiseCompiled(ctx, raw.compiled),
         plays: sanitisePlays(ctx, raw.plays),
         ...(polish ? { polish } : {}),
@@ -1059,6 +1089,9 @@ export function setLock(build, part, locked) {
     return next;
 }
 
+/** Whether the part itself changed since a suggestion was asked for. */
+export const partMoved = (build, { part, before }) => before !== null && before !== STALE_BEFORE && before !== valueHash(build.parts[part].value);
+
 /** Marks waiting suggestions whose part changed since they were asked for. */
 export function refreshProposals(build) {
     const next = clone(build);
@@ -1133,12 +1166,11 @@ export function acceptProposal(build, proposalId, { at = null, confirmStale = fa
     const proposal = build.proposals.find(item => item.id === proposalId);
     if (!proposal) throw new StoreError(404, 'unknown_proposal', 'That suggestion is no longer waiting.');
     if (build.parts[proposal.part].locked) throw lockedError();
-    const current = valueHash(build.parts[proposal.part].value);
-    const changed = proposal.before !== null && proposal.before !== current;
+    const changed = partMoved(build, proposal);
     if ((proposal.stale === true || changed) && !confirmStale) {
         const message = changed
-            ? 'You changed this part while it was being written. Check the suggestion, then use it again.'
-            : 'Something this suggestion was written from has changed. Check the suggestion, then use it again.';
+            ? uiText('You changed this part while it was being written. Check the suggestion, then use it again.')
+            : uiText('Something this suggestion was written from has changed. Check the suggestion, then use it again.');
         throw new StoreError(409, 'suggestion_stale', message);
     }
     const value = mergeProposalAfter(proposal.part, build.parts[proposal.part].value, proposal.after, proposal.only);

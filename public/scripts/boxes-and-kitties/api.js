@@ -121,6 +121,11 @@ export function createApi({ signal, kind } = {}) {
             }
         }
         if (!response.ok) {
+            // One sentence to a line, so that each can be said in the page's language.
+            if (data?.error === 'cast_selection_missing') {
+                const { localizeMessage } = await import('../i18n.js');
+                data.message = data.message.split('\n').map(line => localizeMessage(line)).join(' ');
+            }
             throw new BkRequestError(response.status, data?.error, data?.message, data || {});
         }
         if (parseError) {

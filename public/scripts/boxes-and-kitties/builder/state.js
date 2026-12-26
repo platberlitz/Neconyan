@@ -72,11 +72,7 @@ export function copyDiffers(copy, build) {
 }
 
 function localStore() {
-    try {
-        return globalThis.localStorage ?? null;
-    } catch {
-        return null;
-    }
+    try { return globalThis.localStorage ?? null; } catch { return null; }
 }
 
 export function createBuildState({ build, api, storage = localStore(), timers = globalThis, now = () => Date.now(), origin = 'mine', readOnly = false }) {
@@ -101,17 +97,14 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
     const answers = change => (change?.interview && state.rebase ? { ...change, interview: state.rebase(server.interview, change.interview) } : change);
     const own = (change, key) => Boolean(change) && Object.hasOwn(change, key);
     const notify = () => [...listeners].forEach(listener => listener(state));
-    const store = (fn) => {
-        try {
-            fn();
-        } catch { /* Private browsing can refuse storage; the account save still runs. */ }
+    const store = fn => {
+        try { fn(); } catch { /* Private browsing can refuse storage; the account save still runs. */ }
     };
 
     function writeCopy() {
         timers.clearTimeout(copyTimer);
         copyTimer = null;
-        const { saveId, ...all } = view();
-        void saveId;
+        const all = view();
         store(() => (hasAny(all)
             ? storage?.setItem(copyKey(server.id || server.draft), JSON.stringify({ v: 1, id: server.id, revision: server.revision, at: now(), pending: all }))
             : storage?.removeItem(copyKey(server.id || server.draft))));
@@ -185,11 +178,9 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
                 }
                 sending = null;
                 again = false;
-                if (hasAny(pending)) {
-                    writeCopy();
-                    schedule(0);
-                } else {
-                    writeCopy();
+                writeCopy();
+                if (hasAny(pending)) schedule(0);
+                else {
                     status = 'saved';
                     message = '';
                 }
@@ -256,8 +247,7 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
         /** The page is going away: keep the copy and let the browser finish one last save. */
         sendOnExit() {
             writeCopy();
-            const { saveId, ...all } = view();
-            void saveId;
+            const all = view();
             if (conflict || readOnly || !hasAny(all)) return false;
             if (!server.id) return api.keepalive('POST', '/builds', createBody(all));
             return api.keepalive('PUT', `/builds/${server.id}`, { revision: server.revision, saveId: newSaveId(), ...wire(answers(all)) });

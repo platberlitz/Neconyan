@@ -3,10 +3,9 @@
 // second press before it replaces anything; a locked part takes none.
 
 import { button, h } from '../ui.js';
-import { fieldId } from './fields.js';
+import { fieldId, pair } from './fields.js';
 
 export const CHIPS = Object.freeze([['darker', 'Darker'], ['funnier', 'Funnier'], ['more-detail', 'More detail'], ['rename', 'Rename'], ['tie-to-character', 'Tie it to my character']]);
-const pair = children => h('div', { class: 'bk-bld-pair', dataset: { bkPair: 'true' } }, children);
 
 /** A part's words as plain lines, for reading a suggestion. */
 export function readable(value, depth = 0) {
@@ -43,19 +42,21 @@ export function suggestionBox(ctx, proposal, { locked, after }) {
     let confirm = false;
     // A sample opening shows its scene alone; the direction beside it stays as the player wrote it.
     const sample = proposal.id.startsWith('sample-');
+    // The game says itself what a sample and polished wording are; other coverage is a model's.
+    const own = sample || proposal.id.startsWith('polish-');
     const done = async (...args) => (await ctx.jobs?.act(...args)) && after();
     const use = button('Use suggestion', { variant: 'primary', className: 'bk-bld-use', disabled: locked, onclick: () => {
         // A suggestion over the player's own later words asks a second press.
         if (proposal.stale && !confirm) {
             confirm = true;
-            use.lastChild.textContent = 'Replace my changes';
+            use.lastChild.textContent = proposal.moved ? 'Use it anyway' : 'Replace my changes';
         } else void done('POST', `/proposals/${proposal.id}/accept`, revision => ({ revision, confirmStale: confirm }));
     } });
     return h('section', { class: 'bk-bld-suggest', tabindex: '-1', 'aria-label': 'Generated suggestion', dataset: { bkProposal: proposal.id } }, [
         h('p', { class: 'bk-bld-item-title', text: sample ? ctx.shell?.SAY.sampleTitle || 'Sample opening' : 'Generated suggestion' }),
         h('p', { class: 'bk-bld-suggest-text', 'data-i18n-ignore': 'true', text: sample ? proposal.after?.pinned?.text ?? '' : ctx.shell ? ctx.shell.words(proposal.after, ctx.state.value(proposal.part)) : readable(proposal.after) }),
-        proposal.coverage ? h('p', { class: 'bk-quiet bk-bld-note' }, [!sample && 'What changed: ', h('span', { 'data-i18n-ignore': 'true', text: proposal.coverage })]) : null,
-        proposal.stale ? h('p', { class: 'bk-bld-note bk-bld-stale', text: 'You changed this part while it was being written' }) : null,
+        proposal.coverage ? h('p', { class: 'bk-quiet bk-bld-note' }, [!sample && 'What changed: ', h('span', { ...(!own && { 'data-i18n-ignore': 'true' }), text: proposal.coverage })]) : null,
+        proposal.stale ? h('p', { class: 'bk-bld-note bk-bld-stale', text: proposal.moved ? 'Something this suggestion was written from has changed. Check the suggestion, then use it again.' : 'You changed this part while it was being written' }) : null,
         locked ? h('p', { class: 'bk-bld-note bk-bld-locked-note', text: 'Unlock this part before accepting changes' }) : null,
         pair([button('Discard', { className: 'bk-bld-discard', onclick: () => void done('DELETE', `/proposals/${proposal.id}`) }), use]),
     ]);

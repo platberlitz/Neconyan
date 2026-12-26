@@ -288,9 +288,9 @@ export async function saveBuildVersion(root, id, { name = '', at = nowIso() } = 
 
 /**
  * Restores a version. The current state is saved as a version first, so a
- * restore can itself be undone.
+ * restore can itself be undone. `settle` may put the restored build right before it is written.
  */
-export async function restoreBuildVersion(root, id, n, { revision, at = nowIso() } = {}) {
+export async function restoreBuildVersion(root, id, n, { revision, at = nowIso(), settle = build => build } = {}) {
     if (!Number.isInteger(revision)) throw new StoreError(400, 'bad_revision', 'A restore needs the revision it was made against.');
     return withLock(buildLockKey(root, id), async () => {
         const current = requireWritable(root, id);
@@ -299,8 +299,8 @@ export async function restoreBuildVersion(root, id, n, { revision, at = nowIso()
         if (versionNumbers(root, id).length >= BUILD_LIMITS.versions) {
             throw versionLimit(`Restoring first saves the current build as a version, and this build already keeps ${BUILD_LIMITS.versions}. Delete one, then try again.`);
         }
+        const restored = await settle(restoredBuild(current, version.build, { at }));
         const before = writeVersion(root, id, current, { name: `Before restoring ${version.name}`.slice(0, 80), at });
-        const restored = restoredBuild(current, version.build, { at });
         const build = writeChecked(root, id, { ...restored, revision: current.revision + 1, updatedAt: at });
         return { build, snapshot: before };
     });

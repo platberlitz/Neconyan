@@ -4,6 +4,7 @@
 // contradiction, each clue about a person and each scene of a script written
 // ahead. Nothing here writes a part: a 'yes' becomes a finding on its part.
 
+import { uiText } from '../../../public/scripts/ui-text.js';
 import { compileBuild } from '../builder/compile.js';
 import { factsOf, sceneKnowledge } from '../builder/kamige-facts.js';
 import { bondsClash } from '../builder/kamige-meters.js';
@@ -55,8 +56,8 @@ function contradictionQuestions(build, factText) {
             part: 'testimonies', where: hearing.title,
             ask: 'Read only this statement and this evidence. Can both be true? The statement is meant to be false and the evidence is meant to show it: when they cannot both be true, nothing is wrong and the answer is no.',
             show: { statement, evidence: proof },
-            issue: 'The statement and what breaks it can both be true.',
-            suggestion: 'Change the false statement so that the evidence shows it cannot be true.',
+            issue: uiText('The statement and what breaks it can both be true.'),
+            suggestion: uiText('Change the false statement so that the evidence shows it cannot be true.'),
         };
     }).filter(Boolean)).map(question => [question]);
 }
@@ -71,8 +72,8 @@ function clueQuestions(build, settings, names) {
             part: 'bonds', where: `${names[id] ?? id}, ${stageName(stage)}`,
             ask: 'Read only this clue and this person. Does the clue lead the player the wrong way: towards something the person dislikes, or against what they want?',
             show: { clue, person: about },
-            issue: 'The clue leads the player the wrong way.',
-            suggestion: 'Change the clue so that it fits what this person wants and likes.',
+            issue: uiText('The clue leads the player the wrong way.'),
+            suggestion: uiText('Change the clue so that it fits what this person wants and likes.'),
         }));
     }).filter(step => step.length);
 }
@@ -192,31 +193,12 @@ function sceneQuestions(build, settings, names, invited = []) {
                 ...(recallsLines.length ? { recallsLines, ...(remembered ? { rememberedFromEarlierTellings: remembered } : {}) } : {}),
                 parts,
             },
-            issue: 'The scene breaks cast presence, witness identity, recall or what the player can know yet.',
-            suggestion: 'Keep absent people out of the room, match the assigned witness, align any recalled memory and hold back hidden or unearned facts.',
+            issue: uiText('The scene breaks cast presence, witness identity, recall or what the player can know yet.'),
+            suggestion: uiText('Keep absent people out of the room, match the assigned witness, align any recalled memory and hold back hidden or unearned facts.'),
         };
     });
     const size = KAMIGE_TABLES.script.scenesAtOnce;
     return Array.from({ length: Math.ceil(questions.length / size) }, (_, at) => questions.slice(at * size, (at + 1) * size));
-}
-
-function recallQuestions(build, settings) {
-    if (!settings.remember) return [];
-    const opens = (build.parts.loops.value?.opens ?? []).filter(open => said(open.about) || said(open.says));
-    if (!opens.length) return [];
-    const facts = factsOf(build);
-    const endings = (build.parts.endings.value ?? []).map(ending => ({
-        id: ending.id,
-        title: ending.title,
-        learned: (ending.learned ?? []).map(id => facts.find(fact => fact.id === id)?.text ?? id),
-    }));
-    return [opens.map((open, at) => ({
-        part: 'loops', at: `open-${at + 1}`, where: `Later tellings (${open.about || `entry ${at + 1}`})`,
-        ask: 'Read this later-telling recall note and the endings that can carry facts forward. Does it contradict or rely on a fact no ending can carry into a later telling?',
-        show: { open, endings },
-        issue: 'A later-telling recall note does not match what earlier endings leave behind.',
-        suggestion: 'Match the recall note to a fact or outcome an earlier ending actually leaves behind.',
-    }))];
 }
 
 /** The model's questions, step by step; every one is asked so that 'yes' means trouble. */
@@ -229,7 +211,6 @@ export function checkQuestions(build, { gm = null, invited = [] } = {}) {
         ...(settings.focus === 'romance' ? [] : contradictionQuestions(build, factText)),
         ...clueQuestions(build, settings, names),
         ...sceneQuestions(build, settings, names, invited),
-        ...recallQuestions(build, settings),
     ].map(step => step.map((question, at) => ({ key: `q${at + 1}`, ...question })));
 }
 
@@ -277,7 +258,11 @@ export const kamigeCheckModule = Object.freeze({
             if (answer !== 'yes' && answer !== 'no') errors.push(`${key}:yes-or-no`);
             if (answer !== 'yes') continue;
             const named = text => cleanLine([where, text].filter(said).join(': '), FINDING_MAX);
-            findings.push({ part, ...(at ? { at } : {}), issue: named(cleanLine(reply.why, FINDING_MAX) || issue), suggestion: named(cleanLine(reply.suggestion, FINDING_MAX) || suggestion) });
+            const own = { issue: cleanLine(reply.why, FINDING_MAX), suggestion: cleanLine(reply.suggestion, FINDING_MAX) };
+            const finding = { part, ...(at ? { at } : {}), issue: named(own.issue || issue), suggestion: named(own.suggestion || suggestion) };
+            // The game's own sentence at the end of a line, for a page to translate; everything else stays as written.
+            const fixed = Object.entries({ issue, suggestion }).filter(([field, text]) => !own[field] && finding[field].endsWith(text));
+            findings.push({ ...finding, ...(fixed.length ? { fixed: Object.fromEntries(fixed) } : {}) });
         }
         return errors.length ? { ok: false, errors } : { ok: true, value: { findings }, advisories: [] };
     },
