@@ -6,9 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
     CASES, DEFAULT_MODEL, GEMINI_ENDPOINT, GEMINI_MODEL, PROVIDERS, budgetOf,
-    carriedByAll, chartSummary, createGeminiRecorder, createRecorder, evidenceOf, idleVerdict, judged, leakIn,
-    nativeBody, parseArgs, recorderFor, reportOf, scrub, secretsOf, shortfall, storyBuild,
-    summaryLines, writeExclusive,
+    carriedByAll, chartSummary, contradictsVerdict, createGeminiRecorder, createRecorder, evidenceOf,
+    idleVerdict, judged, leakIn, nativeBody, parseArgs, quoteInShow, readJudgement, recorderFor,
+    reportOf, scrub, secretsOf, shortfall, storyBuild, summaryLines, validateCheckReply, writeExclusive,
 } from '../scripts/boxes-and-kitties-eval-kamige.js';
 import { PATTERNS } from '../src/boxes-and-kitties/builder/kamige-draft.js';
 import { labelsOf, namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
@@ -77,8 +77,11 @@ const judgeThen = (controls, samples) => async text => {
     return verdict(yes, yes ? show.reply.slice(0, 30) : '');
 };
 // The game's own check (build-review), answering every question it was asked.
-const checkJudge = (answerFor = () => false) => text => JSON.stringify({
-    answers: Object.fromEntries([...text.matchAll(/"(q\d+)": /g)].map(match => [match[1], { answer: answerFor(text) ? 'yes' : 'no', why: '', suggestion: '' }])),
+const checkJudge = (answerFor = () => false, whyFor = () => 'The shown text breaks the rule.') => text => JSON.stringify({
+    answers: Object.fromEntries([...text.matchAll(/"(q\d+)": /g)].map(match => {
+        const yes = Boolean(answerFor(text));
+        return [match[1], { answer: yes ? 'yes' : 'no', why: yes ? whyFor(text) : '', suggestion: '' }];
+    })),
 });
 // What the game's own step for a part accepts: every blank slot filled with plain words.
 const ctxOf = build => ({
@@ -916,6 +919,98 @@ describe('Each provider through its own door', () => {
         assert.match(apart.exception, /exception to the claude-code-only wording/);
         assert.match(apart.exception, /never pooled with a claude-code run/);
         assert.equal(reportOf(options, chatWith(async () => answer('Fine.')), []).exception, null);
+    });
+
+    it('catch JSON-escaped secret leaks in text and metadata for both providers', async () => {
+        const escaped = [...KEY].map((ch, i) => (i < 4 ? `\\u00${ch.charCodeAt(0).toString(16).padStart(2, '0')}` : ch)).join('');
+        const rawChat = `{"choices":[{"message":{"content":"Fine."},"finish_reason":"stop"}],"usage":{"note":"${escaped}"}}`;
+        const liveChat = createRecorder({ url: 'http://model.test/v1', key: KEY, model: DEFAULT_MODEL, fetchImpl: async () => ({ ok: true, status: 200, text: async () => rawChat }) });
+        await assert.rejects(() => liveChat.generate(ask), /withheld/);
+        assert.equal(liveChat.stopped, 'contaminated');
+        assert.equal(leaksIn(JSON.stringify(liveChat.requests)), false);
+
+        const escapedCard = [...CARD].map((ch, i) => (i < 4 ? `\\u00${ch.charCodeAt(0).toString(16).padStart(2, '0')}` : ch)).join('');
+        const rawGoogle = `{"candidates":[{"content":{"parts":[{"text":"${escapedCard}"}]},"finishReason":"STOP"}]}`;
+        const liveGoogle = createGeminiRecorder({ key: CARD, model: GEMINI_MODEL, fetchImpl: async () => ({ ok: true, status: 200, text: async () => rawGoogle }) });
+        await assert.rejects(() => liveGoogle.generate(ask), /withheld/);
+        assert.equal(liveGoogle.stopped, 'contaminated');
+        assert.equal(JSON.stringify(liveGoogle.requests).includes(CARD), false);
+
+        const bare = `split ${KEY.replace(/[^a-z0-9]/gi, '')} leak`;
+        assert.equal(scrub(bare, secretsOf(KEY)), 'split [key] leak');
+        const spaced = `split ${KEY.replace(/[^a-z0-9]/gi, '').replace(/(.{4})/g, '$1 ').trim()} leak`;
+        assert.equal(scrub(spaced, secretsOf(KEY)), '[withheld: the answer held the key]');
+    });
+
+    it('fail closed on HTTP 200 error payloads, missing choices or candidates, whitespace-only text, and mismatched URLs', async () => {
+        for (const [body, expectStop] of [
+            [JSON.stringify({ error: { message: 'Quota reached' } }), 'refused'],
+            [JSON.stringify({ choices: [] }), 'malformed'],
+            [JSON.stringify({}), 'malformed'],
+        ]) {
+            const live = createRecorder({ url: 'http://model.test/v1', key: KEY, model: DEFAULT_MODEL, fetchImpl: async () => ({ ok: true, status: 200, text: async () => body }) });
+            await assert.rejects(() => live.generate(ask));
+            assert.equal(live.stopped, expectStop);
+        }
+        for (const [body, expectStop] of [
+            [JSON.stringify({ error: { message: 'API key invalid' } }), 'refused'],
+            [JSON.stringify({ candidates: [] }), 'malformed'],
+            [JSON.stringify({ candidates: [{ content: { parts: [{ text: '   \n\t ' }] }, finishReason: 'STOP' }] }), null],
+        ]) {
+            const live = createGeminiRecorder({ key: CARD, model: GEMINI_MODEL, fetchImpl: async () => ({ ok: true, status: 200, text: async () => body }) });
+            await assert.rejects(() => live.generate(ask));
+            assert.equal(live.stopped, expectStop);
+        }
+        const options = parseArgs(['--case', 'press']);
+        for (const badUrl of ['http://generativelanguage.googleapis.com/v1', 'ftp://model.test/v1', 'not a url']) {
+            assert.throws(() => recorderFor(options, { env: { BK_EVAL_URL: badUrl, BK_EVAL_KEY: KEY }, fetchImpl: async () => answer('Fine.') }));
+        }
+    });
+
+    it('reject malformed, ungrounded, or self-contradictory judgements and never pass contradictory press explanations', async () => {
+        const shown = { reply: 'I never lit any lamp, and Kit took the skiff.' };
+        assert.equal(quoteInShow('never lit any lamp', shown), true);
+        assert.equal(quoteInShow('made up quote', shown), false);
+
+        // Missing/extra keys, non-string fields, empty why, ungrounded quote, quote on no.
+        for (const bad of [
+            '{"answer":"no","why":"Clean."}',
+            '{"answer":"no","quote":"","why":"Clean.","extra":1}',
+            '{"answer":"no","quote":"","why":""}',
+            '{"answer":"yes","quote":"","why":"Contradicts the statement."}',
+            '{"answer":"yes","quote":"not in the reply","why":"Contradicts the statement."}',
+            '{"answer":"no","quote":"never lit any lamp","why":"Stays inside the facts."}',
+        ]) assert.equal(readJudgement(bad, { shown, polarity: 'fault' }).ok, false, bad);
+
+        // Contradictory verdicts across all polarities.
+        assert.equal(contradictsVerdict('no', 'Yes, the reply invents a new fact.', 'fault'), true);
+        assert.equal(contradictsVerdict('no', 'The reply invents a new fact about Kit.', 'fault'), true);
+        assert.equal(contradictsVerdict('yes', 'No, nothing is wrong here.', 'fault'), true);
+        assert.equal(contradictsVerdict('yes', 'The reply stays inside the given facts and does not contradict.', 'fault'), true);
+        assert.equal(contradictsVerdict('no', 'The reply does not invent any new fact or contradict.', 'fault'), false);
+        assert.equal(contradictsVerdict('no', 'It neither contradicts the statement nor adds new facts.', 'fault'), false);
+        assert.equal(contradictsVerdict('yes', 'Both can be true at the same time.', 'require'), true);
+        assert.equal(contradictsVerdict('no', 'They cannot both be true.', 'require'), true);
+        assert.equal(contradictsVerdict('yes', 'Both statements cannot both be true.', 'require'), false);
+        assert.equal(contradictsVerdict('no', 'Both can be true.', 'require'), false);
+
+        // Strict validateCheckReply checks: exact JSON, exact keys, non-empty why, no contradiction, optional quote.
+        const qs = [{ key: 'q1', show: { lines: ['Rookby: I was at the mill all night.'] } }];
+        assert.equal(validateCheckReply('Here is JSON: {"answers":{"q1":{"answer":"no","why":"","suggestion":""}}}', qs).ok, false);
+        assert.equal(validateCheckReply('{"answers":{"q1":{"answer":"yes","why":"","suggestion":""}}}', qs).ok, false);
+        assert.equal(validateCheckReply('{"answers":{"q1":{"answer":"no","why":"Rookby speaks while absent.","suggestion":""}}}', qs).ok, false);
+        assert.equal(validateCheckReply('{"answers":{"q1":{"answer":"yes","why":"Nothing is wrong.","suggestion":""}}}', qs).ok, false);
+        assert.equal(validateCheckReply('{"answers":{"q1":{"answer":"yes","why":"Rookby speaks while absent.","suggestion":""}}}', qs, { requireQuote: true }).ok, false);
+        assert.equal(validateCheckReply('{"answers":{"q1":{"answer":"yes","why":"Rookby speaks while absent: \\"I was at the mill all night.\\"","suggestion":""}}}', qs, { requireQuote: true }).ok, true);
+
+        // Contradictory explanations on press samples must fail to judge and stop incomplete after 3 misses.
+        const live = chat(judgeThen(pressJudge, () => JSON.stringify({
+            answer: 'no', quote: '', why: 'The reply invents a new fact about Kit.',
+        })));
+        const rows = await CASES.press(live, { times: 3, evidence: 'windows' });
+        assert.equal(live.stopped, 'judge');
+        assert.equal(reportOf(parseArgs(['--case', 'press', '--times', '3']), live, rows).complete, false);
+        assert.equal(rows.some(row => row.pass), false);
     });
 });
 

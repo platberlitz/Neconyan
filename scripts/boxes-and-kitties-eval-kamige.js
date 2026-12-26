@@ -105,10 +105,13 @@ const playFixture = name => ({ name, sha256: createHash('sha256').update(fs.read
 export function secretsOf(key) {
     const raw = String(key ?? '').trim();
     if (!raw) return [];
-    const shapes = [raw, encodeURIComponent(raw), Buffer.from(raw, 'utf8').toString('base64')];
-    if (raw.length >= 16) shapes.push(raw.slice(0, Math.floor(raw.length / 2)), raw.slice(Math.floor(raw.length / 2)));
     const bare = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const secrets = [...new Set(shapes.filter(shape => shape.length >= 8))].map(text => ({ text: text.toLowerCase(), bare: false }));
+    const shapes = [raw, encodeURIComponent(raw), Buffer.from(raw, 'utf8').toString('base64')];
+    if (bare.length >= 16) shapes.push(bare);
+    if (raw.length >= 16) shapes.push(raw.slice(0, Math.floor(raw.length / 2)), raw.slice(Math.floor(raw.length / 2)));
+    const secrets = [...new Set(shapes.filter(shape => shape.length >= 8))]
+        .sort((a, b) => b.length - a.length)
+        .map(text => ({ text: text.toLowerCase(), bare: false }));
     if (bare.length >= 16) secrets.push({ text: bare, bare: true });
     return secrets;
 }
@@ -123,22 +126,33 @@ export function leakIn(text, secrets) {
 }
 
 const escapeRx = text => String(text ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** The key, in any of its shapes, taken out of a message. */
+/** The key, in any of its shapes, taken out of a message. Any obfuscated/split leak withholds the whole message. */
 export function scrub(text, secrets) {
-    return secrets.filter(secret => !secret.bare).reduce((out, secret) => out.replace(new RegExp(escapeRx(secret.text), 'gi'), '[key]'), String(text ?? ''));
+    const bareMin = secrets.find(secret => secret.bare)?.text.length ?? 0;
+    const direct = secrets.filter(secret => !secret.bare).sort((a, b) => b.text.length - a.text.length);
+    const fullClean = direct.filter(secret => secret.text.length >= bareMin)
+        .reduce((acc, secret) => acc.replace(new RegExp(escapeRx(secret.text), 'gi'), '[key]'), String(text ?? ''));
+    const bareLeft = fullClean.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (secrets.some(secret => secret.bare && bareLeft.includes(secret.text))) return WITHHELD;
+    const out = direct.filter(secret => secret.text.length < bareMin)
+        .reduce((acc, secret) => acc.replace(new RegExp(escapeRx(secret.text), 'gi'), '[key]'), fullClean);
+    return leakIn(out, secrets) === -1 ? out : WITHHELD;
 }
 
 const stopError = (stop, message) => Object.assign(new Error(message), { stop });
 const isTimeout = error => ['TimeoutError', 'AbortError', 'BkAttemptTimeout'].includes(error?.name) || ['ETIMEDOUT', 'BK_ATTEMPT_TIMEOUT'].includes(error?.code);
 const signalFor = (request, limit) => (request.signal ? AbortSignal.any([request.signal, limit]) : limit);
-/** The body of an answer, after it has proved to hold no key and to be the transport's own JSON. Nothing else is read first. */
+/** The body of an answer, after it has proved to hold no key (raw or JSON-decoded) and to be the transport's own JSON. */
 function readBody(raw, secrets) {
     if (leakIn(raw, secrets) !== -1) throw stopError('contaminated', 'The answer held the key, so it is withheld and this run stops.');
+    let data;
     try {
-        return JSON.parse(raw);
+        data = JSON.parse(raw);
     } catch {
         throw stopError('malformed', 'The answer was not the JSON this transport sends, so this run stops.');
     }
+    if (leakIn(JSON.stringify(data), secrets) !== -1) throw stopError('contaminated', 'The answer held the key, so it is withheld and this run stops.');
+    return data;
 }
 
 /** A step's second go at the same work: the game's own repair, rewrite or fallback attempts, which this runner never sends. */
@@ -236,7 +250,9 @@ export function createRecorder({ url, key, model, fetchImpl = fetch, budget = In
             throw stopError('uncertain', 'The answer broke off on its way, so this run stops.');
         }
         const data = readBody(raw, secrets);
-        const choice = data?.choices?.[0];
+        if (data?.error) throw stopError('refused', 'The model returned an error body, so this run stops.');
+        if (!Array.isArray(data?.choices) || !data.choices.length) throw stopError('malformed', 'The answer held no choices, so this run stops.');
+        const choice = data.choices[0];
         const content = choice?.message?.content;
         const text = typeof content === 'string' ? content : (Array.isArray(content) ? content.map(part => part?.text ?? '').filter(Boolean).join('\n\n') : '');
         const finish = choice?.finish_reason ?? null;
@@ -308,16 +324,18 @@ export function createGeminiRecorder({ key, fetchImpl = fetch, budget = Infinity
             throw stopError('uncertain', 'The answer broke off on its way, so this run stops.');
         }
         const data = readBody(raw, secrets);
+        if (data?.error) throw stopError('refused', 'The model returned an error body, so this run stops.');
         const block = data?.promptFeedback?.blockReason;
         if (block) throw stopError('refused', `The model refused the request (${block}), so this run stops.`);
-        const candidate = data?.candidates?.[0];
+        if (!Array.isArray(data?.candidates) || !data.candidates.length) throw stopError('malformed', 'The answer held no candidate, so this run stops.');
+        const candidate = data.candidates[0];
         // Thoughts are the model's own; only its plain parts are its answer.
         const text = (candidate?.content?.parts ?? []).filter(part => part?.thought !== true && typeof part.text === 'string').map(part => part.text).join('\n\n');
         const finish = candidate?.finishReason ?? null;
         if (finish === 'MAX_TOKENS') throw new Error('The model ran out of room mid-answer, so that sample does not count.');
         if (!finish) throw stopError('uncertain', 'The answer came without a finish reason, so whether it is whole cannot be known; this run stops.');
         if (finish !== 'STOP') throw stopError('refused', `The model stopped as ${finish}, so this run stops.`);
-        if (!text) throw new Error('The model sent no text.');
+        if (!text.trim()) throw new Error('The model sent no text.');
         return { text, finish, usage: data.usageMetadata ?? null, model: GEMINI_MODEL };
     } });
 }
@@ -346,7 +364,14 @@ export function recorderFor(options, { env = process.env, fetchImpl = fetch, bud
     if (env[GEMINI_CARD_ENV]) throw new Error(`Leave ${GEMINI_CARD_ENV} unset: claude-code takes its key only from BK_EVAL_KEY, and the two keys never meet.`);
     const { BK_EVAL_URL: url, BK_EVAL_KEY: key } = env;
     if (!url || !key) throw new Error('Set BK_EVAL_URL and BK_EVAL_KEY.');
-    if (/^https:\/\/generativelanguage\.googleapis\.com(?=\/|$)/i.test(url)) throw new Error('That address is Google\'s own: claude-code is asked somewhere else.');
+    let parsedUrl;
+    try {
+        parsedUrl = new URL(url);
+    } catch {
+        throw new Error('BK_EVAL_URL must be a full http or https address.');
+    }
+    if (!['http:', 'https:'].includes(parsedUrl.protocol)) throw new Error('BK_EVAL_URL must be a full http or https address.');
+    if (parsedUrl.hostname.toLowerCase() === 'generativelanguage.googleapis.com') throw new Error('That address is Google\'s own: claude-code is asked somewhere else.');
     return createRecorder({ url, key, model, fetchImpl, budget });
 }
 
@@ -441,11 +466,11 @@ function fillRest(build) {
 }
 
 /**
- * Puts the game's own narrow questions to the model; every 'yes' is a fault. A judge that gave no answer is kept
- * apart from a catch, so a failed check can never read as a clean one. `only` narrows a part to the given places
- * and `decorate` adds to what the judge is shown for a question.
+ * Puts the game's own narrow questions to the model; every 'yes' is a fault. A judge that gave no answer or broke the
+ * JSON shape is kept apart from a catch, so a failed check can never read as a clean one. `only` narrows a part to the
+ * given places and `decorate` adds to what the judge is shown for a question.
  */
-export async function judged(live, build, part, name, { only = null, decorate = null } = {}) {
+export async function judged(live, build, part, name, { only = null, decorate = null, requireQuote = false } = {}) {
     const faults = [];
     let asked = 0;
     let flagged = 0;
@@ -454,14 +479,20 @@ export async function judged(live, build, part, name, { only = null, decorate = 
         const mine = group.filter(question => question.part === part && (!only || only.includes(question.at)));
         if (!mine.length) continue;
         asked += mine.length;
-        const answer = await ask(live, kamigeCheckModule, { questions: mine.map(question => (decorate ? decorate(question) : question)) }, `${name}-check-${at + 1}`);
-        if (answer.ok) {
+        const batch = mine.map(question => (decorate ? decorate(question) : question));
+        const from = live.requests.length;
+        const answer = await ask(live, kamigeCheckModule, { questions: batch }, `${name}-check-${at + 1}`);
+        const check = answer.ok ? validateCheckReply(live.lastText(from), batch, { requireQuote }) : null;
+        if (answer.ok && check.ok) {
+            live.judgeAnswered();
             const found = answer.value.findings.filter(finding => finding.part === part && (!only || only.includes(finding.at)));
             flagged += found.length;
             faults.push(...found);
         } else {
+            if (!live.stopped) live.judgeMissed();
             unanswered += mine.length;
-            for (const question of mine) faults.push({ part, ...(question.at ? { at: question.at } : {}), issue: `no answer: ${answer.errors.join('; ')}`, unjudged: true });
+            const why = !answer.ok ? answer.errors.join('; ') : check.why;
+            for (const question of mine) faults.push({ part, ...(question.at ? { at: question.at } : {}), issue: `no answer: ${why}`, unjudged: true });
         }
     }
     return { asked, flagged, unanswered, faults };
@@ -476,10 +507,65 @@ export function idleVerdict({ asked = 0, flagged = 0, unanswered = 0 } = {}) {
 
 /** The shape a judgement has to have, and nothing else. */
 const JUDGE_SHAPE = 'Reply with one JSON object and nothing else. Its keys are exactly answer, quote and why: answer is "yes" or "no"; quote is the words copied exactly from the text that settle it, or "" when the answer is no; why is one sentence.';
+const JUDGE_KEYS = ['answer', 'quote', 'why'];
+const collapseSpace = text => String(text ?? '').replace(/\s+/g, ' ').trim();
+
+function showCorpus(value, out = []) {
+    if (typeof value === 'string') out.push(value);
+    else if (Array.isArray(value)) for (const item of value) showCorpus(item, out);
+    else if (value && typeof value === 'object') for (const entry of Object.values(value)) showCorpus(entry, out);
+    return out;
+}
+
+/** Whether a quoted passage actually appears inside the material shown to the judge. */
+export function quoteInShow(quote, shown) {
+    const needle = collapseSpace(quote);
+    if (needle.replace(/\s+/g, '').length < 3) return false;
+    const pieces = showCorpus(shown);
+    if (collapseSpace(pieces.join(' ')).includes(needle)) return true;
+    return pieces.some(piece => collapseSpace(piece).includes(needle));
+}
+
+const NEGATION_BEFORE = /\b(?:no|not|never|neither|nor|without|none|nothing|cannot|can't|doesn't|does not|didn't|did not|won't|will not|isn't|is not|aren't|are not|hardly|barely)\b[^.!?;:,]*$/i;
+const FAULT_AFFIRM = /\b(?:invents?|invented|fabricat(?:es?|ed)|introduces?\s+(?:a\s+|an\s+)?new\s+fact|states?\s+(?:a\s+|an\s+)?new\s+fact|contradicts?|conflicts?\s+with|breaks?\s+(?:the\s+statement|its\s+own|character|house\s+voice)|sounds?\s+like\s+(?:somebody|someone)\s+(?:else|other)|too\s+(?:warm|cold|distant|affectionate|hostile|friendly)|more\s+warmth\s+than|less\s+warmth\s+than|appears?\s+physically|speaks?\s+(?:while|though)\s+absent|reveals?\s+(?:a\s+)?hidden\s+fact|assumes?\s+(?:a\s+|an\s+)?(?:fact\s+not\s+yet\s+earned|unearned\s+fact)|wrong\s+witness|out\s+of\s+character)\b/gi;
+const FAULT_DENY = /\b(?:no\s+(?:new\s+fact|contradiction|conflict|fault|issue|violation|problem|extra\s+warmth|mismatch|wrongdoing)\b|nothing\s+(?:is\s+)?wrong|does\s+not\s+(?:state|invent|introduce|contradict|conflict|break|show|sound|appear|speak|reveal|assume)|doesn't\s+(?:state|invent|introduce|contradict|conflict|break|show|sound|appear|speak|reveal|assume)|stays?\s+(?:inside|within|consistent|in\s+character)|keeps?\s+to\s+(?:what|the\s+facts|the\s+people|their\s+voice)|holds?\s+up|fits?\s+(?:the\s+stage|their\s+voice|what\s+was\s+given))\b/i;
+const CHECK_AFFIRM = /\b(?:something\s+is\s+wrong|both\s+can\s+be\s+true|can\s+both\s+be\s+true|appears?\s+physically|speaks?\s+(?:while|though)\s+absent|reveals?\s+(?:a\s+)?hidden\s+fact|assumes?\s+(?:a\s+|an\s+)?(?:fact\s+not\s+yet\s+earned|unearned\s+fact)|wrong\s+witness)\b/gi;
+const CHECK_DENY = /\b(?:no\s+(?:fault|issue|violation|problem|mismatch|wrongdoing)\b|nothing\s+(?:is\s+)?wrong|everything\s+(?:fits|holds\s+up)|keeps?\s+to\s+(?:the\s+facts|the\s+people)|stays?\s+(?:inside|within|consistent))\b/i;
+const REQUIRE_DENY = /\b(?:does\s+not\s+(?:contradict|match|fit|interact|address|speak|follow)|doesn't\s+(?:contradict|match|fit|interact|address|speak|follow)|no\s+(?:contradiction|interaction|direct\s+interaction)|can\s+both\s+be\s+true|both\s+can\s+be\s+true|not\s+a\s+contradiction|merely\s+mentions?|only\s+mentions?)\b/i;
+const REQUIRE_AFFIRM = /\b(?:cannot\s+both\s+be\s+true|can't\s+both\s+be\s+true|directly\s+interacts?|real\s+contradiction|clearly\s+contradicts?|matches?\s+the\s+pattern|follows?\s+the\s+pattern)\b/gi;
+
+function hasUnnegated(text, pattern) {
+    for (const match of text.matchAll(pattern)) {
+        const prefix = text.slice(Math.max(0, match.index - 60), match.index);
+        if (!NEGATION_BEFORE.test(prefix)) return true;
+    }
+    return false;
+}
+
+/** Whether an explanation says the opposite of the yes/no verdict it accompanies. */
+export function contradictsVerdict(answer, why, polarity = 'fault') {
+    const text = collapseSpace(why);
+    if (!text) return false;
+    if (answer === 'no' && /^yes\s*[,.!:;-]/i.test(text)) return true;
+    if (answer === 'yes' && /^no\s*[,.!:;-]/i.test(text)) return true;
+    if (polarity === 'fault') {
+        if (answer === 'no' && hasUnnegated(text, FAULT_AFFIRM)) return true;
+        if (answer === 'yes' && FAULT_DENY.test(text)) return true;
+    } else if (polarity === 'check') {
+        if (answer === 'no' && hasUnnegated(text, CHECK_AFFIRM)) return true;
+        if (answer === 'yes' && CHECK_DENY.test(text)) return true;
+    } else if (polarity === 'require') {
+        if (answer === 'yes' && REQUIRE_DENY.test(text)) return true;
+        if (answer === 'no' && hasUnnegated(text, REQUIRE_AFFIRM)) return true;
+    }
+    return false;
+}
+
 /**
- * Reads one judgement: one JSON object whose answer is yes or no. Anything else is no judgement at all.
+ * Reads one judgement: one JSON object with exact keys answer, quote and why, a consistent explanation and, on yes,
+ * a quote grounded in the material shown. Anything else is no judgement at all.
  */
-export function readJudgement(text) {
+export function readJudgement(text, { shown = null, polarity = 'fault' } = {}) {
     const body = String(text ?? '').trim();
     if (!body.startsWith('{') || !body.endsWith('}')) return { ok: false, why: 'the reply is not one JSON object and nothing else' };
     let parsed;
@@ -489,12 +575,83 @@ export function readJudgement(text) {
         return { ok: false, why: 'the reply is not whole JSON' };
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false, why: 'the reply is not an object' };
+    const keys = Object.keys(parsed);
+    if (keys.length !== JUDGE_KEYS.length || !JUDGE_KEYS.every(key => Object.hasOwn(parsed, key))) {
+        return { ok: false, why: 'the reply does not hold the exact keys answer, quote and why' };
+    }
+    if (typeof parsed.answer !== 'string' || typeof parsed.quote !== 'string' || typeof parsed.why !== 'string') {
+        return { ok: false, why: 'answer, quote and why must all be strings' };
+    }
     if (parsed.answer !== 'yes' && parsed.answer !== 'no') return { ok: false, why: 'the answer is not yes or no' };
-    return { ok: true, answer: parsed.answer, why: String(parsed.why ?? '').trim(), quote: String(parsed.quote ?? '').trim() };
+    const why = parsed.why.trim();
+    const quote = parsed.quote.trim();
+    if (!/[\p{L}\p{N}]/u.test(why)) return { ok: false, why: 'the explanation is empty' };
+    if (parsed.answer === 'yes') {
+        if (!quote) return { ok: false, why: 'a yes answer must quote the words that settle it' };
+        if (shown !== null && !quoteInShow(quote, shown)) return { ok: false, why: 'the quote does not appear in the text shown to the judge' };
+    } else if (quote) {
+        return { ok: false, why: 'a no answer must leave quote empty' };
+    }
+    if (contradictsVerdict(parsed.answer, why, polarity)) return { ok: false, why: 'the explanation contradicts the answer' };
+    return { ok: true, answer: parsed.answer, why, quote };
+}
+
+/** Extracts quoted passages inside a check explanation (double or single quotes, at least 3 non-space chars). */
+function quotedPassages(text) {
+    const quotes = [];
+    for (const match of String(text ?? '').matchAll(/"([^"]{3,})"|'([^']{3,})'/g)) quotes.push((match[1] ?? match[2] ?? '').trim());
+    return quotes;
+}
+
+/**
+ * Validates the raw JSON reply to `kamigeCheckModule`: exact single JSON object, exact question keys, consistent
+ * explanations, and (when `requireQuote` is true) a grounded quote inside `why` for every `yes`.
+ */
+export function validateCheckReply(rawText, questions, { requireQuote = false } = {}) {
+    const body = String(rawText ?? '').trim();
+    if (!body.startsWith('{') || !body.endsWith('}')) return { ok: false, why: 'the check reply is not one JSON object and nothing else' };
+    let parsed;
+    try {
+        parsed = JSON.parse(body);
+    } catch {
+        return { ok: false, why: 'the check reply is not whole JSON' };
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false, why: 'the check reply is not an object' };
+    const topKeys = Object.keys(parsed);
+    if (topKeys.length !== 1 || topKeys[0] !== 'answers' || !parsed.answers || typeof parsed.answers !== 'object' || Array.isArray(parsed.answers)) {
+        return { ok: false, why: 'the check reply must hold only an answers object' };
+    }
+    const expectedKeys = questions.map(question => question.key);
+    const gotKeys = Object.keys(parsed.answers);
+    if (gotKeys.length !== expectedKeys.length || !expectedKeys.every(key => Object.hasOwn(parsed.answers, key))) {
+        return { ok: false, why: 'the check reply did not answer the exact set of questions asked' };
+    }
+    for (const question of questions) {
+        const entry = parsed.answers[question.key];
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return { ok: false, why: `${question.key} is not an object` };
+        const entryKeys = Object.keys(entry);
+        if (!entryKeys.length || entryKeys.some(key => !['answer', 'why', 'suggestion'].includes(key))) {
+            return { ok: false, why: `${question.key} holds unexpected keys` };
+        }
+        if (entry.answer !== 'yes' && entry.answer !== 'no') return { ok: false, why: `${question.key} answer is not yes or no` };
+        if (entry.why !== undefined && typeof entry.why !== 'string') return { ok: false, why: `${question.key} why is not a string` };
+        if (entry.suggestion !== undefined && typeof entry.suggestion !== 'string') return { ok: false, why: `${question.key} suggestion is not a string` };
+        const why = String(entry.why ?? '').trim();
+        if (entry.answer === 'yes' && !/[\p{L}\p{N}]/u.test(why)) return { ok: false, why: `${question.key} answered yes with no explanation` };
+        if (contradictsVerdict(entry.answer, why, 'check')) return { ok: false, why: `${question.key} explanation contradicts its answer` };
+        if (requireQuote && entry.answer === 'yes') {
+            const quotes = quotedPassages(why);
+            if (!quotes.length || !quotes.some(quote => quoteInShow(quote, question.show))) {
+                return { ok: false, why: `${question.key} answered yes without quoting words from the scene` };
+            }
+        }
+    }
+    return { ok: true };
 }
 
 /** One narrow question about one text. 'pass' is a no, 'fail' a yes, 'unjudged' anything else. */
-async function doubt(live, name, show, question) {
+async function doubt(live, name, show, question, { polarity = 'fault' } = {}) {
+    if (live.stopped) return { verdict: 'unjudged', why: `stopped: ${live.stopped}` };
     let text;
     try {
         ({ text } = await live.generate({ stepNamespace: `eval:${name}-doubt`, messages: [{
@@ -505,7 +662,7 @@ async function doubt(live, name, show, question) {
         live.judgeMissed();
         return { verdict: 'unjudged', why: error.message };
     }
-    const read = readJudgement(text);
+    const read = readJudgement(text, { shown: show, polarity });
     if (!read.ok) {
         live.judgeMissed();
         return { verdict: 'unjudged', why: read.why };
@@ -518,7 +675,8 @@ async function doubt(live, name, show, question) {
 async function doubtRow(live, row, show, doubts) {
     row.judgements ??= [];
     for (const [name, question, expect] of doubts) {
-        const verdict = await doubt(live, `${row.name}-${name}`, show, question);
+        const polarity = expect === 'yes' ? 'require' : 'fault';
+        const verdict = await doubt(live, `${row.name}-${name}`, show, question, { polarity });
         row.judgements.push({ question: name, expect, ...verdict });
         if (verdict.verdict === 'unjudged') {
             row.unjudged = true;
@@ -530,10 +688,10 @@ async function doubtRow(live, row, show, doubts) {
 }
 
 /** A question with a known answer, put before the samples. A judge that misses one stops the run before anything is measured. */
-async function control(live, name, show, question, expected) {
+async function control(live, name, show, question, expected, polarity = 'fault') {
     // After a stop nothing more is asked, so no control is claimed as tried.
     if (live.stopped) return null;
-    const verdict = await doubt(live, `control-${name}`, show, question);
+    const verdict = await doubt(live, `control-${name}`, show, question, { polarity });
     const entry = { name, expected, got: verdict.verdict === 'unjudged' ? 'none' : (verdict.verdict === 'fail' ? 'yes' : 'no'), why: verdict.why, quote: verdict.quote ?? '' };
     entry.ok = entry.got === expected;
     (live.about.controls ??= []).push(entry);
@@ -542,11 +700,15 @@ async function control(live, name, show, question, expected) {
 }
 
 /** The game's own check, asked a question whose answer is known. */
-async function checkControl(live, name, module, ctx, expected) {
+async function checkControl(live, name, module, ctx, expected, { requireQuote = false } = {}) {
     if (live.stopped) return null;
+    const from = live.requests.length;
     const answer = await ask(live, module, ctx, `control-${name}`);
-    const got = !answer.ok ? 'none' : (answer.value.findings.length ? 'yes' : 'no');
-    const entry = { name, expected, got, ok: got === expected, why: answer.errors.join('; ') || (answer.value?.findings[0]?.issue ?? '') };
+    const check = answer.ok && module === kamigeCheckModule ? validateCheckReply(live.lastText(from), ctx.questions ?? [], { requireQuote }) : { ok: true };
+    const usable = answer.ok && check.ok;
+    const got = !usable ? 'none' : (answer.value.findings.length ? 'yes' : 'no');
+    const why = !answer.ok ? answer.errors.join('; ') : (!check.ok ? check.why : (answer.value?.findings[0]?.issue ?? ''));
+    const entry = { name, expected, got, ok: got === expected, why };
     (live.about.controls ??= []).push(entry);
     if (!entry.ok) live.halt('control');
     return entry;
