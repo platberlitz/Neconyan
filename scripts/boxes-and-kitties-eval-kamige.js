@@ -160,15 +160,25 @@ function readBody(raw, secrets) {
 /** A step's second go at the same work: the game's own repair, rewrite or fallback attempts, which this runner never sends. */
 const RETRY_STEP = /:(repair|fb\d+|final|j\d+(?:-fb\d+)?)(?::.*)?$/;
 
+/** Checks that a per-case call limit is a positive finite integer before any request leaves the machine. */
+export function assertValidBudget(budget, { required = false } = {}) {
+    if (!required && budget === Infinity) return Infinity;
+    if (typeof budget !== 'number' || !Number.isInteger(budget) || budget < 1) {
+        throw new Error(`Invalid request budget (${String(budget)}): live runs require a positive finite integer per-case limit.`);
+    }
+    return budget;
+}
+
 /**
  * What both transports share: every call is written down, a refused call makes no network, and a stop holds for the
  * rest of the run. `sent` is what the provider was asked for; refused entries only say why they were not sent.
  */
 function makeLive({ secrets, budget, provider, model, send }) {
+    const limit = assertValidBudget(budget);
     const requests = [];
     const state = { stopped: null, drained: false, misses: 0 };
     const live = {
-        provider, model, budget, requests, about: {},
+        provider, model, budget: limit, requests, about: {},
         binding: { kind: 'profile', profileId: 'bk-eval' },
         get stopped() { return state.stopped; },
         get sent() { return requests.filter(entry => entry.sent).length; },
@@ -267,8 +277,15 @@ export function createRecorder({ url, key, model, fetchImpl = fetch, budget = In
         if (content !== undefined && content !== null && typeof content !== 'string' && !Array.isArray(content)) {
             throw stopError('malformed', 'The answer held malformed message content, so this run stops.');
         }
-        if (Array.isArray(content) && content.some(part => !part || typeof part !== 'object' || Array.isArray(part))) {
-            throw stopError('malformed', 'The answer held a malformed message part, so this run stops.');
+        if (Array.isArray(content)) {
+            for (const part of content) {
+                if (!part || typeof part !== 'object' || Array.isArray(part)) {
+                    throw stopError('malformed', 'The answer held a malformed message part, so this run stops.');
+                }
+                if (Object.hasOwn(part, 'text') && typeof part.text !== 'string') {
+                    throw stopError('malformed', 'The answer held a non-text message part, so this run stops.');
+                }
+            }
         }
         const text = typeof content === 'string' ? content : (Array.isArray(content) ? content.map(part => (typeof part.text === 'string' ? part.text : '')).filter(Boolean).join('\n\n') : '');
         const finish = choice.finish_reason ?? null;
@@ -356,8 +373,18 @@ export function createGeminiRecorder({ key, fetchImpl = fetch, budget = Infinity
         if (parts !== undefined && !Array.isArray(parts)) {
             throw stopError('malformed', 'The answer held malformed content parts, so this run stops.');
         }
-        if (Array.isArray(parts) && parts.some(part => !part || typeof part !== 'object' || Array.isArray(part))) {
-            throw stopError('malformed', 'The answer held a malformed content part, so this run stops.');
+        if (Array.isArray(parts)) {
+            for (const part of parts) {
+                if (!part || typeof part !== 'object' || Array.isArray(part)) {
+                    throw stopError('malformed', 'The answer held a malformed content part, so this run stops.');
+                }
+                if (Object.hasOwn(part, 'text') && typeof part.text !== 'string') {
+                    throw stopError('malformed', 'The answer held a non-text content part, so this run stops.');
+                }
+                if (Object.hasOwn(part, 'thought') && typeof part.thought !== 'boolean') {
+                    throw stopError('malformed', 'The answer held a malformed thought flag, so this run stops.');
+                }
+            }
         }
         // Thoughts are the model's own; only its plain parts are its answer.
         const text = (parts ?? []).filter(part => part.thought !== true && typeof part.text === 'string').map(part => part.text).join('\n\n');
@@ -374,7 +401,12 @@ export function createGeminiRecorder({ key, fetchImpl = fetch, budget = Infinity
  * The recorder a run needs. claude-code keeps its address and key in the environment; Google keeps apart from both
  * and takes its key only from the private card. Neither is asked with the other's name, address or key.
  */
-export function recorderFor(options, { env = process.env, fetchImpl = fetch, budget = Infinity, readCard = file => fs.readFileSync(file, 'utf8') } = {}) {
+export function recorderFor(options, deps = {}) {
+    const { env = process.env, fetchImpl = fetch, readCard = file => fs.readFileSync(file, 'utf8') } = deps;
+    const resolveLimit = () => assertValidBudget(
+        Object.hasOwn(deps, 'budget') ? deps.budget : (options.case ? enforceApprovedBudget(options) : undefined),
+        { required: true },
+    );
     const model = String(options.model ?? '').trim();
     const provider = options.provider ?? (model === GEMINI_MODEL ? 'google' : 'claude-code');
     if (!PROVIDERS.includes(provider)) throw new Error(`Choose one provider: ${PROVIDERS.join(', ')}.`);
@@ -385,9 +417,10 @@ export function recorderFor(options, { env = process.env, fetchImpl = fetch, bud
         if (env.BK_EVAL_URL) throw new Error('Leave BK_EVAL_URL unset: google/gemini-4-neon is asked only at Google\'s own address, which the runner fixes.');
         if (env.BK_EVAL_KEY) throw new Error('Leave BK_EVAL_KEY unset: google/gemini-4-neon takes its key only from the private card named in BK_EVAL_GOOGLE_CARD.');
         if (!env[GEMINI_CARD_ENV]) throw new Error('Set BK_EVAL_GOOGLE_CARD to the private card file for google/gemini-4-neon.');
+        const limit = resolveLimit();
         const key = readCard(env[GEMINI_CARD_ENV]).trim();
         if (!key) throw new Error('The private card is empty.');
-        return createGeminiRecorder({ key, fetchImpl, budget });
+        return createGeminiRecorder({ key, fetchImpl, budget: limit });
     }
     if (model === GEMINI_MODEL) throw new Error(`${GEMINI_MODEL} is asked only through Google's own address: choose --provider google.`);
     if (!model.startsWith('claude-code/')) throw new Error('claude-code answers only claude-code models.');
@@ -402,7 +435,8 @@ export function recorderFor(options, { env = process.env, fetchImpl = fetch, bud
     }
     if (!['http:', 'https:'].includes(parsedUrl.protocol)) throw new Error('BK_EVAL_URL must be a full http or https address.');
     if (parsedUrl.hostname.toLowerCase() === 'generativelanguage.googleapis.com') throw new Error('That address is Google\'s own: claude-code is asked somewhere else.');
-    return createRecorder({ url, key, model, fetchImpl, budget });
+    const limit = resolveLimit();
+    return createRecorder({ url, key, model, fetchImpl, budget: limit });
 }
 
 /** The bundled supper with its world written and its story still to come. `turn` starts the fact list at another fact. */
@@ -1778,11 +1812,15 @@ export function reportOf(options, live, rows, { seconds = 0, lacks = null } = {}
     const exception = live.provider === 'google'
         ? `${GEMINI_MODEL} through Google's own address, with Google's default settings: an exception to the claude-code-only wording, chosen case by case and never pooled with a claude-code run.`
         : null;
+    const passed = counted.filter(row => row.passed).length;
+    const complete = !why && !live.stopped;
+    const allPassed = complete && counted.length > 0 && passed === counted.length;
+    const verdict = !complete ? 'incomplete' : (allPassed ? 'pass' : 'fail');
     return {
         case: options.case, sampleSource: SAMPLE_SOURCE[options.case] ?? 'generated', provider: live.provider, model: live.model, exception,
-        passed: counted.filter(row => row.passed).length, of: counted.length,
+        passed, of: counted.length, allPassed, verdict,
         controls: { passed: controls.length - missed.length, of: controls.length, ...(missed.length ? { missed: missed.map(control => control.name) } : {}) },
-        seconds, requests: live.sent, budget: Number.isFinite(live.budget) ? live.budget : null, stop: live.stopped, complete: !why && !live.stopped, ...(why ? { lacks: why } : {}),
+        seconds, requests: live.sent, budget: Number.isFinite(live.budget) ? live.budget : null, stop: live.stopped, complete, ...(why ? { lacks: why } : {}),
         ...(Object.keys(live.about ?? {}).length ? { about: live.about } : {}),
         rows, log: live.requests,
     };
@@ -1809,6 +1847,7 @@ export function summaryLines(report) {
     if (report.exception) lines.push(`exception: ${report.exception}`);
     lines.push(`${report.case}: ${report.passed} of ${report.of} passed, ${report.requests} of ${report.budget} requests, ${report.seconds} s, ${report.provider} ${report.model}${report.sampleSource ? ` [${report.sampleSource}]` : ''}`);
     if (!report.complete) lines.push(`NOT MEASURED IN FULL: ${report.lacks || STOP_WORDS[report.stop] || 'the run stopped'}`);
+    else if (!report.allPassed) lines.push('CHECKS FAILED: all planned calls ran, but one or more checks did not pass.');
     return lines;
 }
 
@@ -1828,13 +1867,18 @@ export function writeExclusive(file, text) {
     }
 }
 
-async function main() {
-    const options = parseArgs(process.argv.slice(2));
+/** Command-line entry point, injectable for mock transport tests without any live network calls. */
+export async function runCli(argv = process.argv.slice(2), { env = process.env, fetchImpl = fetch, readCard, log = console.log, budget: overrideBudget } = {}) {
+    const options = parseArgs(argv);
     // Earlier evidence stays as it is: a record is never written over.
     if (options.out && fs.existsSync(options.out)) throw new Error(`${options.out} already holds a record. Give a new file name, so that earlier evidence stays as it was.`);
     // Approved live input bounds are enforced before any card is read or any request can leave the machine.
-    const { budget } = enforceApprovedBudget(options);
-    const live = recorderFor(options, { budget });
+    const approvedBudget = enforceApprovedBudget(options);
+    const budget = assertValidBudget(overrideBudget !== undefined ? overrideBudget : approvedBudget, { required: true });
+    if (budget > approvedBudget) {
+        throw new Error(`Requested budget ${budget} exceeds the approved limit of ${approvedBudget} for ${options.case}.`);
+    }
+    const live = recorderFor(options, { env, fetchImpl, budget, ...(readCard ? { readCard } : {}) });
     const started = performance.now();
     let rows;
     try {
@@ -1843,14 +1887,21 @@ async function main() {
         throw new Error(live.clean(error.message));
     }
     const report = reportOf(options, live, rows, { seconds: Math.round((performance.now() - started) / 1000) });
+    assertValidBudget(report.budget, { required: true });
     const json = `${JSON.stringify(report, null, 2)}\n`;
     if (live.taint(json)) throw new Error('The report held the key, so it was not written.');
     if (options.out) {
         fs.mkdirSync(path.dirname(path.resolve(options.out)), { recursive: true, mode: 0o700 });
         writeExclusive(options.out, json);
     }
-    for (const line of summaryLines(report)) console.log(live.clean(line));
-    if (!report.complete) process.exitCode = 1;
+    const lines = summaryLines(report).map(line => live.clean(line));
+    for (const line of lines) log(line);
+    return { report, lines, exitCode: report.complete ? 0 : 1 };
+}
+
+async function main() {
+    const { exitCode } = await runCli(process.argv.slice(2));
+    if (exitCode) process.exitCode = exitCode;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

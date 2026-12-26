@@ -6,10 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
     APPROVED_LIMITS, CASES, DEFAULT_MODEL, GEMINI_ENDPOINT, GEMINI_MODEL, PROVIDERS, SAMPLE_SOURCE,
-    budgetOf, budgetPlan, carriedByAll, chartSummary, contradictsVerdict, createGeminiRecorder,
-    createRecorder, enforceApprovedBudget, evidenceOf,
+    assertValidBudget, budgetOf, budgetPlan, carriedByAll, chartSummary, contradictsVerdict,
+    createGeminiRecorder, createRecorder, enforceApprovedBudget, evidenceOf,
     hasDuplicateJsonKeys, idleVerdict, judged, leakIn, nativeBody, parseArgs, quoteInShow, readJudgement, recorderFor,
-    reportOf, reusedEvidence, scriptCheckBuild, scriptRules, scrub, secretsOf, shortfall, storyBuild, summaryLines,
+    reportOf, reusedEvidence, runCli, scriptCheckBuild, scriptRules, scrub, secretsOf, shortfall, storyBuild, summaryLines,
     topLevelJsonKeys, validateCheckReply, writeExclusive,
 } from '../scripts/boxes-and-kitties-eval-kamige.js';
 import { PATTERNS } from '../src/boxes-and-kitties/builder/kamige-draft.js';
@@ -1149,7 +1149,7 @@ describe('Each provider through its own door', () => {
     });
 
     it('tell a Google run apart in its record', async () => {
-        const live = recorderFor({ model: GEMINI_MODEL }, { env: { BK_EVAL_GOOGLE_CARD: '/card' }, fetchImpl: async () => googleAnswer('Fine.'), readCard: () => CARD });
+        const live = recorderFor({ model: GEMINI_MODEL }, { env: { BK_EVAL_GOOGLE_CARD: '/card' }, budget: 1, fetchImpl: async () => googleAnswer('Fine.'), readCard: () => CARD });
         assert.equal(live.provider, 'google');
         const options = parseArgs(['--case', 'press']);
         const apart = reportOf(options, live, []);
@@ -1602,5 +1602,113 @@ describe('Each provider through its own door', () => {
         assert.equal(bigPlan.approved.withinApproved, false);
         assert.ok(bigPlan.approved.exceeds.some(line => /hearings.*6/.test(line)));
         assert.ok(bigPlan.approved.exceeds.some(line => /script scenes.*48/.test(line)));
+    });
+
+    it('enforce a finite numeric budget through the actual CLI entry path and refuse invalid limits before any call', async () => {
+        const outFile = path.join(path.dirname(record('cli-anchor.json', {})), `cli-report-${Date.now()}.json`);
+        const lines = [];
+        let calls = 0;
+        const { report, lines: summary } = await runCli(
+            ['--case', 'charts', '--focus', 'romance', '--times', '1', '--provider', 'google', '--out', outFile],
+            {
+                env: { BK_EVAL_GOOGLE_CARD: '/mock-card' },
+                readCard: () => CARD,
+                fetchImpl: async () => {
+                    calls += 1;
+                    return googleAnswer('{}');
+                },
+                log: line => lines.push(line),
+            },
+        );
+        assert.equal(calls, 1);
+        assert.equal(report.budget, 1);
+        assert.equal(report.requests, 1);
+        assert.equal(report.complete, true);
+        assert.equal(report.allPassed, false);
+        assert.equal(report.verdict, 'fail');
+        assert.match(summary.join('\n'), /1 of 1 requests/);
+        assert.equal(summary.join('\n').includes('null requests'), false);
+        assert.ok(lines.some(line => line.includes('CHECKS FAILED:')));
+        const written = JSON.parse(fs.readFileSync(outFile, 'utf8'));
+        assert.equal(written.budget, 1);
+        assert.equal(written.requests, 1);
+        assert.equal(written.allPassed, false);
+        assert.equal(written.verdict, 'fail');
+
+        // Reject invalid budgets at assertValidBudget, recorderFor, and runCli before reading card or calling fetch.
+        for (const bad of [null, undefined, 0, -1, NaN, Infinity, 1.5, '5']) {
+            assert.throws(() => assertValidBudget(bad, { required: true }), /positive finite integer/);
+            let reads = 0;
+            let fetched = 0;
+            assert.throws(
+                () => recorderFor(parseArgs(['--case', 'charts', '--focus', 'romance', '--times', '1', '--provider', 'google']), {
+                    env: { BK_EVAL_GOOGLE_CARD: '/mock-card' },
+                    budget: bad,
+                    readCard: () => { reads += 1; return CARD; },
+                    fetchImpl: async () => { fetched += 1; return googleAnswer('{}'); },
+                }),
+                /positive finite integer/,
+            );
+            assert.equal(reads, 0);
+            assert.equal(fetched, 0);
+        }
+
+        let overReads = 0;
+        let overCalls = 0;
+        await assert.rejects(
+            () => runCli(['--case', 'charts', '--focus', 'romance', '--times', '2', '--provider', 'google'], {
+                env: { BK_EVAL_GOOGLE_CARD: '/mock-card' },
+                budget: 5,
+                readCard: () => { overReads += 1; return CARD; },
+                fetchImpl: async () => { overCalls += 1; return googleAnswer('{}'); },
+            }),
+            /exceeds the approved limit of 2/,
+        );
+        assert.equal(overReads, 0);
+        assert.equal(overCalls, 0);
+    });
+
+    it('halt immediately on Google numeric/invalid part.text including mixed parts without sending a second request', async () => {
+        const badPayloads = [
+            { candidates: [{ content: { parts: [{ text: 12345 }] }, finishReason: 'STOP' }] },
+            { candidates: [{ content: { parts: [{ text: 'hello' }, { text: 12345 }] }, finishReason: 'STOP' }] },
+            { candidates: [{ content: { parts: [{ text: null }] }, finishReason: 'STOP' }] },
+            { candidates: [{ content: { parts: [{ text: { nested: 'x' } }] }, finishReason: 'STOP' }] },
+            { candidates: [{ content: { parts: [{ text: 'hello', thought: 'yes' }] }, finishReason: 'STOP' }] },
+        ];
+        for (const payload of badPayloads) {
+            let calls = 0;
+            const live = createGeminiRecorder({
+                card: CARD,
+                budget: 5,
+                fetchImpl: async () => {
+                    calls += 1;
+                    return { ok: true, status: 200, text: async () => JSON.stringify(payload) };
+                },
+            });
+            const rows = await CASES.charts(live, { focus: 'romance', times: 2 });
+            assert.equal(calls, 1, `only one call before halt for ${JSON.stringify(payload)}`);
+            assert.equal(live.sent, 1);
+            assert.equal(live.stopped, 'malformed');
+            const rep = reportOf(parseArgs(['--case', 'charts', '--focus', 'romance', '--times', '2', '--provider', 'google']), live, rows);
+            assert.equal(rep.complete, false);
+            assert.equal(rep.allPassed, false);
+            assert.equal(rep.verdict, 'incomplete');
+        }
+
+        // OpenAI-shape mixed array content parts with non-string text also halt immediately.
+        let chatCalls = 0;
+        const badChat = createRecorder({
+            url: 'http://127.0.0.1/v1/chat/completions',
+            key: KEY,
+            budget: 5,
+            fetchImpl: async () => {
+                chatCalls += 1;
+                return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: [{ text: 'ok' }, { text: 99 }] }, finish_reason: 'stop' }] }) };
+            },
+        });
+        await assert.rejects(() => badChat.generate(ask), /non-text/i);
+        assert.equal(badChat.stopped, 'malformed');
+        assert.equal(chatCalls, 1);
     });
 });
