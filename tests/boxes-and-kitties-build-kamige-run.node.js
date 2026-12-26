@@ -4138,4 +4138,22 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
         assert.doesNotMatch(JSON.stringify(rounds), /"open"/);
         assert.ok(shownQuestions(await readBuild(server, id)).some(q => q.plain === 'How long is the run?'));
     });
+
+    it('says why the questions could not be voiced by a code alone in a sealed kamige', async (t) => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'live' });
+        const words = 'PROVIDER-WORDS-55 the lamplighter did it';
+        asking(server, ['How long is the run?']);
+        server.model.answers.set('build-ask', () => { throw new Error(words); });
+        const { setup } = await readBuild(server, id);
+        await save(server, id, { setup: { ...setup, gm: 'beau' } });
+        const open = await job(server, id, { action: 'questions' });
+        assert.equal(open.result.voice.reason, 'model_error', JSON.stringify(open));
+        assert.ok(open.result.voice.detail.includes(words), 'an open kamige still shows the whole error');
+
+        await updateBuild(server.root, id, {}, build => ({ ...build, sealed: true }));
+        const sealed = await job(server, id, { action: 'questions' });
+        assert.equal(sealed.result.voice.reason, 'model_error', JSON.stringify(sealed));
+        assert.equal('detail' in sealed.result.voice, false);
+        assert.doesNotMatch(JSON.stringify([sealed, await readBuild(server, id)]), /PROVIDER-WORDS-55|lamplighter/);
+    });
 });

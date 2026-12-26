@@ -638,6 +638,11 @@ export function publicSealedReport(report, secrets) {
             return out;
         });
     }
+    // Why the Game Master's wording failed is told by its code alone, never by the error's own words.
+    if (next.voice && typeof next.voice === 'object') {
+        delete next.voice.detail;
+        if (next.voice.reason) next.voice.reason = publicVoiceFailed(next.voice.reason);
+    }
     if (Array.isArray(next.notes)) {
         next.notes = next.notes.filter(item => typeof item !== 'string' || !hasSealedSecret(item, secrets));
     }
