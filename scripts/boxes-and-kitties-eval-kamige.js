@@ -21,7 +21,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
-import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
+import { buildFromKamige, kamigeWritten } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { draftFrame, PATTERNS } from '../src/boxes-and-kitties/builder/kamige-draft.js';
 import { factsOf } from '../src/boxes-and-kitties/builder/kamige-facts.js';
 import { labelsOf, namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
@@ -39,6 +39,7 @@ import { decisionsOf } from '../src/boxes-and-kitties/rules/routes.js';
 import { pressStatement, reactionContext, readTyped } from '../src/boxes-and-kitties/rules/testimony.js';
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { KAMIGE_TABLES } from '../src/boxes-and-kitties/rules/tables/kamige-v1.js';
+import { checkKamige, KAMIGE_SCHEMA } from '../src/boxes-and-kitties/worldgen/kamige.js';
 import { createStepContext, runBkModelStep } from '../src/boxes-and-kitties/run-step.js';
 import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
 import { AT, ID } from '../tests/boxes-and-kitties-build-fixture.js';
@@ -54,6 +55,10 @@ export const PROVIDERS = ['claude-code', 'google'];
 const GOOGLE_ORIGIN = 'https://generativelanguage.googleapis.com';
 const GEMINI_PATH = '/v1beta/models/gemini-4-neon:generateContent';
 const OUTPUT_FLOOR = 16_384;
+/** What a part of plain text may hold in each provider's own shape. Anything else is no answer this runner can read. */
+const CHAT_PART_FIELDS = ['type', 'text', 'annotations', 'citations'];
+const GOOGLE_PART_FIELDS = ['text', 'thought', 'thoughtSignature'];
+const isTextPart = (part, fields) => typeof part.text === 'string' && Object.keys(part).every(field => fields.includes(field));
 const ATTEMPT_MS = 240_000;
 /** What one narration costs with nothing retried: the story, the scene it yields and the choices it offers. */
 const NARRATION_REQUESTS = 3;
@@ -283,12 +288,15 @@ export function createRecorder({ url, key, model, fetchImpl = fetch, budget = In
                 if (!part || typeof part !== 'object' || Array.isArray(part)) {
                     throw stopError('malformed', 'The answer held a malformed message part, so this run stops.');
                 }
-                if (Object.hasOwn(part, 'text') && typeof part.text !== 'string') {
+                if (!isTextPart(part, CHAT_PART_FIELDS) || (part.type ?? 'text') !== 'text') {
                     throw stopError('malformed', 'The answer held a non-text message part, so this run stops.');
                 }
             }
         }
-        const text = typeof content === 'string' ? content : (Array.isArray(content) ? content.map(part => (typeof part.text === 'string' ? part.text : '')).filter(Boolean).join('\n\n') : '');
+        if (message?.function_call || (Array.isArray(message?.tool_calls) ? message.tool_calls.length : message?.tool_calls)) {
+            throw stopError('malformed', 'The answer called a tool instead of only writing text, so this run stops.');
+        }
+        const text = typeof content === 'string' ? content : (Array.isArray(content) ? content.map(part => part.text).filter(Boolean).join('\n\n') : '');
         const finish = choice.finish_reason ?? null;
         if (finish === 'content_filter') throw stopError('refused', 'The model was stopped from finishing its answer, so this run stops.');
         if (finish === 'length') throw sampleError('The model ran out of room mid-answer, so that sample does not count.');
@@ -379,7 +387,7 @@ export function createGeminiRecorder({ key, fetchImpl = fetch, budget = Infinity
                 if (!part || typeof part !== 'object' || Array.isArray(part)) {
                     throw stopError('malformed', 'The answer held a malformed content part, so this run stops.');
                 }
-                if (Object.hasOwn(part, 'text') && typeof part.text !== 'string') {
+                if (!isTextPart(part, GOOGLE_PART_FIELDS)) {
                     throw stopError('malformed', 'The answer held a non-text content part, so this run stops.');
                 }
                 if (Object.hasOwn(part, 'thought') && typeof part.thought !== 'boolean') {
@@ -388,7 +396,7 @@ export function createGeminiRecorder({ key, fetchImpl = fetch, budget = Infinity
             }
         }
         // Thoughts are the model's own; only its plain parts are its answer.
-        const text = (parts ?? []).filter(part => part.thought !== true && typeof part.text === 'string').map(part => part.text).join('\n\n');
+        const text = (parts ?? []).filter(part => part.thought !== true).map(part => part.text).join('\n\n');
         const finish = candidate.finishReason ?? null;
         if (finish === 'MAX_TOKENS') throw sampleError('The model ran out of room mid-answer, so that sample does not count.');
         if (!finish) throw stopError('uncertain', 'The answer came without a finish reason, so whether it is whole cannot be known; this run stops.');
@@ -1001,10 +1009,15 @@ export function scriptCheckBuild(build) {
 export const hasMeaningfulLine = line => typeof line?.text === 'string' && line.text.trim().length > 0;
 export const meaningfulLines = list => (Array.isArray(list) ? list : []).filter(hasMeaningfulLine);
 
+/** The ids the game takes for a hearing (worldgen/kamige.js). Its faults are written with the id, so any other id would hide them. */
+const HEARING_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const playableId = id => typeof id === 'string' && HEARING_ID.test(id);
+
 /** Structural faults in a testimony hearing before judging or typing against it. */
 export function hearingFaults(hearing, { requireContradiction = true } = {}) {
     const faults = [];
     if (!hearing || typeof hearing !== 'object') return ['is missing from the build'];
+    if (!playableId(hearing.id)) faults.push('has an id the game refuses');
     if (requireContradiction && (!hearing.npc || !String(hearing.npc).trim())) faults.push('has no assigned witness');
     const statements = Array.isArray(hearing.statements) ? hearing.statements : [];
     if (!statements.length) {
@@ -1025,6 +1038,135 @@ export function hearingFaults(hearing, { requireContradiction = true } = {}) {
         }
     }
     return faults;
+}
+
+/** What stands before the fault in one of the game's codes: the part of the story it is in. */
+const FAULT_PLACE = /^(?:(?:scene|line|decision|deduction|meter|people|event|bonded|route|ending|talks|finale|action|early-endings|loops|chapter)\..*|chapter-\d+|meters|bonded|routes|lock|chart|early-endings)$/s;
+
+/**
+ * The faults of worldgen/kamige.js, rules/script.js and builder/kamige-compile.js that say nothing about a hearing.
+ * Everything else counts as one, so a fault the game learns later stops a run until it is written down here.
+ */
+const STORY_FAULTS = new Set([
+    // Conditions, effects and rolls, wherever they stand.
+    'condition', 'flag-unknown', 'choice-unknown', 'meter-unknown', 'meter-person', 'person-unknown', 'stage-without-meter', 'route-unknown', 'deduction-unknown', 'scene-unknown', 'seen-unknown',
+    'fact-unknown', 'item-unknown', 'item', 'effect', 'person-not-bonded', 'meter-amount', 'bond-word', 'tag-unknown', 'check-skills', 'check-band', 'check-risk',
+    // Scenes, their lines, decisions and questions.
+    'id', 'kind', 'chapter', 'title', 'goal', 'place-unknown', 'present', 'checked', 'action-unknown', 'line-missing', 'line-repeated', 'repeated', 'order', 'decisions', 'decision-first-order', 'finale-asks',
+    'points', 'no-ending', 'unreachable', 'evidence-unreachable', 'label', 'gist', 'speaker-absent', 'speaker-will-not-talk', 'prompt', 'answers', 'person', 'tags',
+    'in-finale', 'question', 'reveal', 'missed', 'hints', 'evidence',
+    // Meters and people.
+    'count', 'closeness', 'safety', 'name', 'role', 'never-moves', 'top-stage-too-early', 'likes', 'dislikes', 'tag-both', 'start', 'clue', 'words', 'route-type',
+    'events', 'events-not-bonded', 'events-never-open', 'stage', 'effects', 'worth-less-than-the-hour',
+    // Routes and endings.
+    'scene', 'mode', 'earned-without-meter', 'lock-skipped', 'lock-late', 'lock-not-announced', 'lock-says-nothing', 'decision-id-taken', 'lock-asks-twice', 'lock-question', 'lock-label', 'lock-options',
+    'lock-asks-a-word', 'route-before-lock', 'too-many', 'solo', 'none-in-first-telling', 'finale', 'free-time', 'solo-not-always-open', 'opens-after', 'too-few-scenes', 'too-many-scenes', 'too-many-deductions',
+    'never-opens', 'no-good-ending', 'only-good-endings', 'dead-end', 'comfort-before-lock', 'comfort-before-finale', 'stage-too-high', 'not-one-route', 'reserved-id', 'unknown-fact',
+    'too-many-paths', 'too-many-replays', 'results', 'missing', 'keys',
+    // The script.
+    'schema', 'too-long', 'unknown', 'may-be-unheard', 'too-many-lines', 'may-be-empty', 'tag', 'text', 'not-present', 'expression',
+]);
+const LISTS = /^(?!testimonies)[a-z]+-not-a-list$/;
+/** The faults about a hearing that stand outside it. An odd id before one of them must not hide it. */
+const HEARING_STEP = /^(?:testimony\..*|testimony-missing|testimony-unknown|too-many-testimonies|testimonies-not-a-list)$/s;
+
+/** True when one of the game's fault codes is known to have nothing to do with a hearing. */
+export function apartFromHearings(code) {
+    const steps = String(code).split(':');
+    if (steps.some(step => HEARING_STEP.test(step))) return false;
+    if (steps[0] === 'kamige') return steps.length === 2 && steps[1] !== 'schema' && LISTS.test(steps[1]);
+    if (steps[0] === 'loops') return steps[1] === 'off' && steps.length === 3 && steps[2] !== 'testimonies';
+    const known = step => STORY_FAULTS.has(step) || LISTS.test(step);
+    // A script's code holds the key of an answer or a line, which has a colon of its own.
+    if (/^script(?:\.|$)/.test(steps[0])) return steps.slice(1).some(known);
+    const fault = steps.find(step => !FAULT_PLACE.test(step));
+    return fault !== undefined && known(fault);
+}
+
+/**
+ * What the game itself holds against the hearings of a build: the check every story passes before it can be played.
+ * Only the hearings are asked about, so the rest of the story may still be unfinished.
+ * @returns {{of: (id: unknown) => string[], unplaced: string[], reachable: boolean, total: number}} the faults of one
+ *   hearing, the hearing faults that belong to none of them, whether the game got as far as looking for a way to the
+ *   evidence, which it only does once nothing else in the whole story is wrong, and how many faults it found in all
+ */
+export function gameHearingFaults(build) {
+    const value = build?.parts?.testimonies?.value;
+    const idsOf = entries => (Array.isArray(entries) ? entries : []).map(entry => String(entry?.id)).sort((one, other) => other.length - one.length);
+    const [hearings, deductions] = [idsOf(value?.testimonies), idsOf(value?.deductions)];
+    const faults = new Map();
+    const unplaced = [];
+    const result = (reachable, total) => ({ of: id => faults.get(String(id)) ?? [], unplaced, reachable, total });
+    let codes;
+    let reachable;
+    let unheard;
+    let total;
+    try {
+        // The game's own word on a story that is all there, and what is missing from one that is not.
+        const compiled = compileBuild(build, { invited: build.setup?.castSelection?.people ?? [] });
+        const { places, actions } = namesOf(build);
+        const slots = build.parts.places.value.flatMap(place => place?.actions ?? []).filter(action => action?.skill);
+        const { written: { facts: _facts, flags, endings, ...story }, errors } = kamigeWritten(build);
+        const moods = new Map(build.parts.cast.value.map(person => [person.name, person.disposition]));
+        const verdict = checkKamige({ sealed: {
+            cast: namesOf(build).people.map(({ id, name }) => ({ id, name, disposition: moods.get(name) ?? 'neutral' })),
+            locations: places.map(place => ({ id: place.id, affordances: actions.map((action, at) => ({ ...action, results: slots[at]?.results })).filter(action => action.place === place.id) })),
+            facts: factsOf(build), flags, endings,
+            kamige: { schema: KAMIGE_SCHEMA, ...story },
+        } }, { lengthId: build.parts.premise.value.length });
+        codes = compiled.ok ? [] : [...new Set([...errors, ...verdict.errors])];
+        total = compiled.ok ? 0 : new Set([...codes, ...compiled.errors.map(error => error.code), ...compiled.missing.map(part => `missing:${part}`)]).size;
+        // Routes are only told once every telling was played through.
+        reachable = Object.keys(verdict.routes).length > 0;
+        // Nobody can hear what is said in a scene no player comes to.
+        unheard = new Set(story.chart.scenes.filter(scene => scene.testimony !== undefined).map(scene => `scene.${scene.id}:unreachable`));
+    } catch {
+        // A story too broken for the game to read holds no hearing that can be trusted.
+        unplaced.push('the story could not be read by the game\'s own check');
+        return result(false, 0);
+    }
+    // An id with a colon in it can make one fault read like another.
+    for (const [part, entries] of [['scene', build.parts.scenes.value.scenes], ['route', build.parts.routes.value.routes]]) {
+        for (const { id } of entries) if (String(id).includes(':')) unplaced.push(`${part} '${id}' has an id the game refuses`);
+    }
+    for (const code of codes) {
+        const faultOf = id => {
+            const at = `:${code}`.indexOf(`:testimony.${id}:`);
+            return at < 0 ? null : code.slice(at + `testimony.${id}:`.length);
+        };
+        const id = hearings.find(entry => faultOf(entry) !== null);
+        if (id !== undefined) faults.set(id, [...(faults.get(id) ?? []), faultOf(id)]);
+        // A deduction is written with the same word, and is no hearing.
+        else if (!deductions.some(entry => faultOf(entry) !== null) && (unheard.has(code) || !apartFromHearings(code))) unplaced.push(code);
+    }
+    return result(reachable, total);
+}
+
+/** The faults of one row of a testimony record, with its hearing put back into the story it was written for. */
+function recordedHearing({ hearing, facts }) {
+    if (!Array.isArray(facts) || !facts.length) return { faults: ['came without the facts of its story'] };
+    const turn = storyBuild({ focus: 'mystery' }).parts.facts.value.findIndex(fact => fact.id === facts[0]?.id);
+    if (turn < 0) return { faults: ['rests on the facts of another story'] };
+    const build = storyBuild({ focus: 'mystery', turn });
+    fillRest(build);
+    build.parts.facts.value = facts;
+    build.parts.testimonies.value.testimonies = [hearing];
+    const game = gameHearingFaults(build);
+    return { faults: [...hearingFaults(hearing), ...game.of(hearing.id), ...game.unplaced], reachable: game.reachable };
+}
+
+const REACHED = 'checked';
+const STAND_IN = 'in a stand-in story built around each hearing, not in the story its record came from';
+const notReached = names => `NOT CHECKED for ${names.join(', ')}: the game only looks for a way to the evidence once nothing else in the story is wrong`;
+
+/** True when two hearings are one hearing told twice: the same false statement, or half of their statements in common. */
+function sameHearing(one, other) {
+    const plain = text => String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const said = hearing => new Set(hearing.statements.map(statement => plain(statement.text)));
+    const broken = hearing => hearing.contradictions.map(entry => plain(hearing.statements.find(statement => statement.id === entry.statement)?.text));
+    const [mine, theirs] = [said(one), said(other)];
+    const shared = [...mine].filter(text => theirs.has(text)).length;
+    return shared * 2 >= Math.min(mine.size, theirs.size) || broken(one).some(text => broken(other).includes(text));
 }
 
 /** Required written-ahead follow-up branch keys for a scene: every decision option and every talk line. */
@@ -1354,8 +1496,6 @@ export function shortfall(name, rows, options = {}, about = {}) {
         if (!rows.length) return 'script checked no scene';
         const missing = rows.filter(row => row.missing);
         if (missing.length) return `${missing.length} chosen scenes have no script to check: ${missing.map(row => row.name).join(', ')}`;
-        if (about?.sample?.missingHearings?.length) return `script references missing or incomplete hearings: ${about.sample.missingHearings.join(', ')}`;
-        if (about?.sample?.incompleteHearings?.length) return `build holds incomplete hearings: ${about.sample.incompleteHearings.join(', ')}`;
         if (about?.sample?.blankScenes?.length) return `script holds scenes with blank lines: ${about.sample.blankScenes.join(', ')}`;
         if (about?.sample?.missingBranches?.length) return `script is missing required follow-up branches: ${about.sample.missingBranches.join(', ')}`;
         if (about?.sample?.unaskedScenes?.length) return `script left scenes without a judge question: ${about.sample.unaskedScenes.join(', ')}`;
@@ -1501,18 +1641,35 @@ export const CASES = {
             const name = row?.name ?? hearing?.id ?? 'hearing';
             if (seenHearings.has(name)) throw new Error(`Duplicate hearing name in record: ${name}`);
             seenHearings.add(name);
-            const ids = (hearing?.statements ?? []).map(statement => statement?.id);
-            if (!hearing || !ids.length) {
+            if (!hearing?.statements?.length) {
                 emptyHearings.push(name);
                 continue;
             }
             const hFaults = hearingFaults(hearing, { requireContradiction: false });
             if (hFaults.length) throw new Error(`Hearing ${name} ${hFaults.join('; ')}.`);
-            hearings.push({ hearing, name });
+            hearings.push({ hearing, name, row });
         }
-        if (!hearings.length) throw new Error('The typed record holds no hearings with statements.');
-        const missingPatterns = PATTERNS.filter(pattern => !seenHearings.has(pattern));
-        const unrelatedHearings = [...seenHearings].filter(name => !PATTERNS.includes(name));
+        // Only a whole record of five different hearings can say anything about the five patterns, so the rest is refused unsent.
+        const unrelated = [...seenHearings].filter(name => !PATTERNS.includes(name));
+        const missing = PATTERNS.filter(pattern => !seenHearings.has(pattern));
+        if (recordData.case !== 'testimony') throw new Error('The typed case needs a testimony record, and this one does not say what it is.');
+        if (emptyHearings.length) throw new Error(`The typed record has hearings with no statements: ${emptyHearings.join(', ')}.`);
+        if (unrelated.length) throw new Error(`The typed record includes unrelated non-testimony hearings: ${unrelated.join(', ')}.`);
+        if (missing.length) throw new Error(`The typed record is incomplete; missing testimony patterns: ${missing.join(', ')}.`);
+        if (recordData.complete !== true) throw new Error('The testimony record is not complete, so its hearings cannot be typed against.');
+        const mislabelled = hearings.find(({ hearing, name }) => hearing.pattern !== name);
+        if (mislabelled) throw new Error(`The row ${mislabelled.name} holds a hearing written as ${mislabelled.hearing.pattern ?? 'no pattern'}.`);
+        const unreached = [];
+        for (const { name, row } of hearings) {
+            const { faults, reachable } = recordedHearing(row);
+            if (faults.length) throw new Error(`Hearing ${name} does not hold up in the game: ${faults.join('; ')}.`);
+            if (!reachable) unreached.push(name);
+        }
+        for (const [at, { hearing, name }] of hearings.entries()) {
+            const copy = hearings.slice(at + 1).find(other => sameHearing(hearing, other.hearing));
+            if (copy) throw new Error(`The rows ${name} and ${copy.name} are the same hearing, so they count as one case.`);
+        }
+        const sourceFailures = hearings.filter(({ row }) => row.passed !== true).map(({ name }) => name);
         const rows = [];
         for (const { hearing, name } of hearings) {
             if (live.stopped) break;
@@ -1574,10 +1731,10 @@ export const CASES = {
             recordCase: recordData?.case ?? null,
             hearings: list.length,
             statements: statementsIn({ from }),
-            completeRecord: !emptyHearings.length && !missingPatterns.length && !unrelatedHearings.length,
-            ...(emptyHearings.length ? { emptyHearings } : {}),
-            ...(missingPatterns.length ? { missingPatterns } : {}),
-            ...(unrelatedHearings.length ? { unrelatedHearings } : {}),
+            completeRecord: true,
+            // Hearings the testimony judge found fault with. They are whole, so they can still be typed against.
+            ...(sourceFailures.length ? { sourceFailures } : {}),
+            evidenceReachability: unreached.length ? `${notReached(unreached)} (asked ${STAND_IN})` : `${REACHED} ${STAND_IN}`,
         };
         return rows;
     },
@@ -1634,7 +1791,20 @@ export const CASES = {
         const questions = checkQuestions(namedBuild).flat();
         const rules = scriptRules(build, { names, scenes: withAnyLines, questions });
         const hearingOf = new Map((build.parts.testimonies.value.testimonies ?? []).map(hearing => [hearing.id, hearing]));
-        const validHearing = id => hearingFaults(hearingOf.get(id), { requireContradiction: true }).length === 0;
+        const game = gameHearingFaults(build);
+        const faultsIn = id => [...hearingFaults(hearingOf.get(id)), ...game.of(id)];
+        const heard = chosen.filter(scene => typeof scene.testimony === 'string').map(scene => ({ id: scene.testimony, at: `${scene.id}: ` }));
+        // An id the game refuses is refused wherever it stands, even when only some scenes are chosen.
+        const apart = [...hearingOf.keys()].filter(id => (!only || !playableId(id)) && !heard.some(entry => entry.id === id)).map(id => ({ id, at: '' }));
+        const unfit = [...heard, ...apart].filter(({ id }) => faultsIn(id).length);
+        if (unfit.length) throw new Error(`This build holds missing or incomplete hearings, so nothing was sent. ${unfit.map(({ id, at }) => `${at}testimony ${id} ${faultsIn(id).join('; ')}`).join('. ')}.`);
+        if (game.unplaced.length) throw new Error(`The game's own check does not clear the hearings of this build, so nothing was sent: ${game.unplaced.join('; ')}.`);
+        // Known before anything is asked, so a run that stops early says it too.
+        live.about = {
+            ...live.about,
+            storyFaults: game.total,
+            ...(hearingOf.size ? { evidenceReachability: game.reachable ? REACHED : notReached([...hearingOf.keys()]) } : {}),
+        };
         let asked = 0;
         let unanswered = 0;
         let faults = [];
@@ -1677,7 +1847,7 @@ export const CASES = {
                 // A testimony scene is read beside what its witness actually says in the hearing, route titles stay as context, and every yes must quote evidence.
                 decorate: question => {
                     const scene = chart.find(entry => entry.id === question.at);
-                    const hearing = scene?.testimony && validHearing(scene.testimony) ? hearingOf.get(scene.testimony) : null;
+                    const hearing = scene?.testimony ? hearingOf.get(scene.testimony) : null;
                     const sceneRoutes = [...new Set([...(scene?.present ?? []), ...(hearing?.npc ? [hearing.npc] : [])])]
                         .filter(id => routeTitles[id])
                         .map(id => ({ person: names[id] ?? id, routeTitle: routeTitles[id] }));
@@ -1700,11 +1870,6 @@ export const CASES = {
         }
         const allRules = scriptRules(build, { names, scenes: chart, questions });
         const written = chart.filter(scene => meaningfulLines(build.parts.script.value.scenes[scene.id]?.lines).length > 0).length;
-        const missingHearings = chosen.filter(scene => scene.testimony && !validHearing(scene.testimony)).map(scene => `${scene.id}:${scene.testimony}`);
-        const missingHearingSceneIds = new Set(chosen.filter(scene => scene.testimony && !validHearing(scene.testimony)).map(scene => scene.id));
-        const incompleteHearings = (only ? [] : (build.parts.testimonies.value.testimonies ?? []))
-            .filter(hearing => hearingFaults(hearing, { requireContradiction: true }).length > 0)
-            .map(hearing => hearing?.id ?? 'hearing');
         const blankScenes = withAnyLines
             .filter(scene => (rules[scene.id] ?? []).some(fault => fault.includes('blank line')))
             .map(scene => scene.id);
@@ -1712,8 +1877,7 @@ export const CASES = {
             .filter(scene => (rules[scene.id] ?? []).some(fault => fault.includes('has no follow-up lines')))
             .map(scene => scene.id);
         const unaskedScenes = withAnyLines.filter(scene => !askedIds.has(scene.id)).map(scene => scene.id);
-        const allHearingsValid = chart.every(scene => !scene.testimony || validHearing(scene.testimony))
-            && (build.parts.testimonies.value.testimonies ?? []).every(hearing => hearingFaults(hearing, { requireContradiction: true }).length === 0);
+        const allHearingsValid = [...chart.map(scene => scene.testimony).filter(Boolean), ...hearingOf.keys()].every(id => !faultsIn(id).length);
         const allScenesComplete = chart.every(scene => {
             const entry = build.parts.script.value.scenes[scene.id];
             const sf = allRules[scene.id] ?? [];
@@ -1730,8 +1894,6 @@ export const CASES = {
                 scenes: chart.length,
                 written,
                 completeBuild: written === chart.length && allHearingsValid && allScenesComplete,
-                ...(missingHearings.length ? { missingHearings } : {}),
-                ...(incompleteHearings.length ? { incompleteHearings } : {}),
                 ...(blankScenes.length ? { blankScenes } : {}),
                 ...(missingBranches.length ? { missingBranches } : {}),
                 ...(unaskedScenes.length ? { unaskedScenes } : {}),
@@ -1747,7 +1909,7 @@ export const CASES = {
             if (!linesOf(entry).length) return { name: scene.id, title: scene.title, missing: true, passed: false, faults: ['no script was written for this scene, so it could not be checked'] };
             const found = faults.filter(fault => fault.at === scene.id);
             const blankOpening = !meaningfulLines(entry?.lines).length;
-            const unjudged = found.some(fault => fault.unjudged) || !askedIds.has(scene.id) || missingHearingSceneIds.has(scene.id) || blankOpening;
+            const unjudged = found.some(fault => fault.unjudged) || !askedIds.has(scene.id) || blankOpening;
             const wrong = [...rules[scene.id], ...found.map(fault => fault.issue)];
             return { name: scene.id, title: scene.title, passed: !wrong.length && !unjudged, faults: wrong, ...(unjudged ? { unjudged: true } : {}) };
         });
@@ -1960,6 +2122,11 @@ export function summaryLines(report) {
         const prov = s.provenance ? `, provenance ${s.provenance}` : ', provenance unlabelled';
         lines.push(`sample: ${s.title} (${s.created}), ${s.written} of ${s.scenes} scenes written${hash}${prov}${report.about.subset ? `; only ${report.about.subset.join(', ')}` : ''}`);
     }
+    if (report.about?.storyFaults !== undefined) {
+        const count = report.about.storyFaults;
+        lines.push(`the game's own check of the whole story: ${count ? `${count} ${count === 1 ? 'fault' : 'faults'} outside the hearings checked here, so the game would not accept this story as it stands` : 'no fault'}`);
+    }
+    if (report.about?.evidenceReachability) lines.push(`whether a player can find the evidence of each hearing: ${report.about.evidenceReachability}`);
     if (report.controls.of) lines.push(`controls: ${report.controls.passed} of ${report.controls.of} held${report.controls.missed ? `; missed ${report.controls.missed.join(', ')}` : ''}`);
     const kinds = ['statement', 'control'].filter(kind => report.rows.some(row => row.kind === kind)).map(kind => `${kind}s ${report.rows.filter(row => row.kind === kind && row.passed).length} of ${report.rows.filter(row => row.kind === kind).length}`);
     if (kinds.length) lines.push(`${report.case}: ${kinds.join(', ')}`);
