@@ -249,7 +249,7 @@ router.delete('/:id', route(async (request, response) => {
 // The chapters of a kamige laid out for writing by hand.
 router.post('/:id/frame', route(async (request, response) => {
     const body = SCHEMAS.frame(request.body ?? {});
-    response.json(await builds.layFrame(await featureRoot(request), request.params.id, body));
+    response.json(await builds.layFrame(await featureRoot(request), request.params.id, body, { directories: request.user.directories }));
 }));
 
 router.post('/:id/copy', route(async (request, response) => {
@@ -286,11 +286,11 @@ router.delete('/:id/versions/:n', route(async (request, response) => {
 // a suggestion written while the player changed the part needs confirmStale.
 router.post('/:id/proposals/:proposalId/accept', route(async (request, response) => {
     const body = SCHEMAS.accept(request.body ?? {});
-    response.json(await builds.acceptSuggestion(await featureRoot(request), request.params.id, request.params.proposalId, body));
+    response.json(await builds.acceptSuggestion(await featureRoot(request), request.params.id, request.params.proposalId, body, { directories: request.user.directories }));
 }));
 
 router.delete('/:id/proposals/:proposalId', route(async (request, response) => {
-    response.json(await builds.discardSuggestion(await featureRoot(request), request.params.id, request.params.proposalId));
+    response.json(await builds.discardSuggestion(await featureRoot(request), request.params.id, request.params.proposalId, { directories: request.user.directories }));
 }));
 
 // Writing with a model (plan 3.6, 3.7). The request returns once the job is
@@ -301,7 +301,7 @@ router.post('/:id/run', route(async (request, response) => {
     const id = request.params.id;
     const submission = request.get('X-BK-Submission') ?? null;
     if (submission !== null && !SUBMISSION.test(submission)) throw new RequestError(400, 'bad_submission', 'That submission key is not valid.');
-    const kind = builds.assertModelWork(await featureRoot(request), id, body);
+    const kind = await builds.assertModelWork(await featureRoot(request), id, body, { directories: request.user.directories });
     const context = generationContext(request);
     const outcome = await generations.runGeneration({
         ...context,
@@ -327,7 +327,7 @@ router.post('/:id/run', route(async (request, response) => {
 
 router.post('/:id/estimate', route(async (request, response) => {
     const body = SCHEMAS.estimate(request.body);
-    builds.assertModelWork(await featureRoot(request), request.params.id, body);
+    await builds.assertModelWork(await featureRoot(request), request.params.id, body, { directories: request.user.directories });
     response.json(await bk.builds.estimate(accountRoot(request), request.params.id, body));
 }));
 

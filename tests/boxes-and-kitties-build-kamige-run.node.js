@@ -24,8 +24,8 @@ import { createCastSelection, deleteCastSelection } from '../src/boxes-and-kitti
 import { readDraftWorld } from '../src/boxes-and-kitties/store/drafts.js';
 import { selectJobs } from '../src/jobs/store.js';
 import { briefBlocks, kamigeRelationshipChecks } from '../src/boxes-and-kitties/modules/build-shared.js';
-import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
-import { MIRA_TEXT, PART_VALUES, call, moduleOf, readBuild, run, settled, startServer, ticket } from './boxes-and-kitties-build-run-fixture.js';
+import { completeBuild, makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
+import { MIRA_TEXT, PART_VALUES, call, makeBuild, moduleOf, readBuild, run, settled, startServer, ticket } from './boxes-and-kitties-build-run-fixture.js';
 
 // A campaign begun with the Game Master out of the story narrates its opening in the background, and that job's
 // lore counter reads the server config, which the server process has set before any job runs.
@@ -3867,5 +3867,366 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
         assert.equal(blocks.includes('Old Rowan waiver'), false, 'stale cardHash Allow is never authorised in prompts');
         assert.equal(blocks.includes('Unrelated lamp waiver'), false, 'unrelated relationship evidence Allow is never authorised in prompts');
         assert.equal(blocks.includes('keep as written'), true);
+    });
+});
+
+describe('Invited characters whose card is missing, replaced, renamed or shared a name (V11 cast recovery)', () => {
+    const MIRA = { name: 'Mira', description: 'Mira keeps the harbour Lantern lit. She is married to Rowan.', personality: 'Steady and watchful.' };
+    const JADE = { name: 'Jade', description: 'Jade maps the sea caves with a silver Compass. She is single.', personality: 'Restless.' };
+    const EVE = { name: 'Eve', description: 'Eve is a stranger who owns a Lantern. She is married to Hart.', personality: 'Sly.' };
+    const KEEPSAKES = { 'mira.png': 'Lantern', 'jade.png': 'Compass' };
+    const miraId = castGuestIdForAvatar('mira.png');
+    const jadeId = castGuestIdForAvatar('jade.png');
+    const fileOf = (server, key) => path.join(server.directories.characters, key);
+    const put = (server, key, card) => {
+        const png = makeCharacterPng(card);
+        fs.writeFileSync(fileOf(server, key), png);
+        return png;
+    };
+    const refOf = ({ id, revision, manifestHash }) => ({ id, revision, manifestHash });
+    const ok = (answer, status = 200) => {
+        assert.equal(answer.status, status, JSON.stringify(answer.data).slice(0, 1500));
+        return answer.data;
+    };
+    const refusal = (answer, words) => {
+        assert.deepEqual([answer.status, answer.data.error], [409, 'cast_selection_missing'], JSON.stringify(answer.data).slice(0, 1500));
+        assert.match(answer.data.message, words);
+        return answer.data.message;
+    };
+    const open = async (server, id) => ok(await call(server, 'GET', `/builds/${id}`));
+    const save = async (server, id, body) => ok(await call(server, 'PUT', `/builds/${id}`, { revision: (await readBuild(server, id)).revision, ...body }));
+    const invite = async (server, id, selection) => save(server, id, { setup: { ...(await readBuild(server, id)).setup, castSelection: refOf(selection) } });
+    /** Changes the invitation as the picker does: by file name and role, never with a name. */
+    const pick = async (server, selectionId, op, keys, role = 'guest') => ok(await call(server, 'PUT', `/cast-selections/${selectionId}`, { op, items: keys.map(key => ({ key, role })) }));
+    const picked = async (server, keys) => pick(server, ok(await call(server, 'POST', '/cast-selections', {}), 201).id, 'add', keys);
+    const play = (server, id) => call(server, 'POST', '/drafts', { buildId: id });
+    const begin = (server, draft, extra = {}) => call(server, 'POST', `/drafts/${draft.id}/begin`, {
+        revision: draft.revision, character: { name: 'Pip', archetype: 'scout' }, accept: true, tier: draft.scenario.recommendedTier, length: draft.scenario.length,
+        gm: 'beau', gmInStory: true, castSelection: refOf(draft.build.cast), ...extra,
+    });
+    const review = async (server, id) => run(server, await readBuild(server, id), { action: 'review' });
+    const checksOf = build => build.interview.characterChecks.map(check => [check.subject.key, check.decision]);
+    const allow = async (server, id) => {
+        const { interview } = await readBuild(server, id);
+        return save(server, id, { interview: { ...interview, characterChecks: interview.characterChecks.map(check => ({ ...check, decision: 'allow' })) } });
+    };
+
+    /** A whole kamige written around invited main characters, each with a bond and a keepsake off their own card. */
+    async function written(t, cards = { 'mira.png': MIRA }) {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'live' });
+        for (const [key, card] of Object.entries(cards)) put(server, key, card);
+        const keys = Object.keys(cards);
+        const selection = createCastSelection(server.root, { items: keys.map(key => ({ key, name: cards[key].name, role: 'starter' })) });
+        const init = await readBuild(server, id);
+        await save(server, id, {
+            setup: { ...init.setup, gm: 'beau', gmInStory: true, castSelection: refOf(selection) },
+            brief: { ...init.brief, kamige: { ...init.brief.kamige, bonded: keys.map(castGuestIdForAvatar) } },
+        });
+        server.model.answers.set('build-keepsakes', () => ({
+            text: JSON.stringify({ value: keys.map(key => ({ owner: key, name: KEEPSAKES[key], about: 'As always.' })), questions: [], characterChecks: [], coverage: 'Keepsakes.' }), model: 'mock',
+        }));
+        const done = await write(server, id);
+        assert.equal(done.status, 'completed', JSON.stringify(done).slice(0, 1500));
+        const build = await readBuild(server, id);
+        assert.deepEqual(build.parts.keepsakes.value.map(item => item.name).sort(), keys.map(key => KEEPSAKES[key]).sort());
+        assert.deepEqual(checksOf(build).map(([key]) => key).sort(), [...keys].sort(), 'each of them is asked about');
+        return { server, id, selection };
+    }
+
+    /** Plays and begins the build, reopens the game, and says who is in it and what they carry. */
+    async function game(server, id) {
+        const { draft } = ok(await play(server, id), 201);
+        assert.equal(JSON.stringify(draft.build).includes('needed'), false, 'what Begin checks against stays on the server');
+        const { campaignId } = ok(await begin(server, draft), 201);
+        ok(await call(server, 'GET', `/campaigns/${campaignId}`));
+        const dir = campaignDir(server.root, campaignId);
+        const { members } = JSON.parse(fs.readFileSync(path.join(dir, 'cast.json'), 'utf8'));
+        const world = readWorld(dir);
+        for (const member of members) {
+            assert.equal(world.sealed.cast.find(person => person.id === member.id)?.name, member.name, `${member.name} is the person the story means`);
+            assert.ok(world.sealed.kamige.people[member.id], `${member.name} keeps their bond`);
+        }
+        const { frozen, keepsakes } = readCampaignMeta(dir);
+        assert.equal(frozen.cast.count, members.length);
+        await testing.idle();
+        return {
+            people: members.map(member => [member.id, member.key, member.name, member.role]).sort(),
+            carried: keepsakes.map(item => [item.owner, item.name]).sort(),
+        };
+    }
+
+    it('blocks missing or replaced invited cards and deleted Play copies while allowing genuine same-card edits', async (t) => {
+        const { server, id } = await written(t);
+        const original = fs.readFileSync(fileOf(server, 'mira.png'));
+        const consent = checksOf((await allow(server, id)).build);
+        assert.deepEqual(consent, [['mira.png', 'allow']]);
+
+        // 1a. The setup's own list is gone: Begin says so and can be tried again after Play.
+        const first = ok(await play(server, id), 201).draft;
+        assert.notEqual(first.build.cast.id, (await readBuild(server, id)).setup.castSelection.id, 'Play made a list of its own');
+        ok(await call(server, 'DELETE', `/cast-selections/${first.build.cast.id}`));
+        refusal(await begin(server, first), /press Play again/);
+        const before = ok(await play(server, id), 201).draft;
+        assert.equal(before.id, first.id, 'Play again mends the same setup');
+
+        // 1b. The card is gone while the invitation stays.
+        fs.unlinkSync(fileOf(server, 'mira.png'));
+        const missing = [{ id: miraId, name: 'Mira', role: 'starter', reason: 'card' }];
+        const opened = await open(server, id);
+        assert.deepEqual(opened.castMissing, missing);
+        assert.match(opened.castMissingNote, /^Mira's card is no longer in your library, so this kamige cannot be written or played until you put it back \(mira\.png\)/);
+        const parts = JSON.stringify(opened.build.parts);
+        const saved = await save(server, id, { title: 'Lanterns Missing Mira' });
+        assert.deepEqual([saved.build.title, saved.castMissing], ['Lanterns Missing Mira', missing], 'the build can still be saved');
+        assert.equal(JSON.stringify(saved.build.parts), parts);
+        assert.deepEqual(checksOf(saved.build), consent, 'and her Allow waits for her card');
+        refusal(await play(server, id), /^Mira's card is no longer/);
+        refusal(await begin(server, before), /^Mira's card is no longer .*cannot begin/);
+        refusal(await review(server, id), /^Mira's card is no longer/);
+        refusal(await call(server, 'POST', `/builds/${id}/estimate`, { action: 'write' }), /^Mira's card is no longer/);
+
+        // The very same card put back brings everything back, her Allow with it.
+        fs.writeFileSync(fileOf(server, 'mira.png'), original);
+        const back = await save(server, id, { title: 'Lanterns' });
+        assert.deepEqual([back.castMissing, 'castMissingNote' in back, checksOf(back.build)], [[], false, consent]);
+
+        // 1c. Somebody else under her file name inherits nothing, not even after a save.
+        put(server, 'mira.png', EVE);
+        const replaced = await save(server, id, { title: 'Lanterns Replaced' });
+        assert.deepEqual(replaced.castMissing, [{ ...missing[0], reason: 'replaced' }]);
+        assert.match(replaced.castMissingNote, /^Mira's card \(mira\.png\) now holds a different character/);
+        assert.doesNotMatch(JSON.stringify(replaced), /\bEve\b/, 'the stranger is not brought into the build');
+        assert.equal(replaced.build.setup.castSelection.people[0].name, 'Mira', 'a save does not overwrite Mira with Eve');
+        assert.deepEqual(checksOf(replaced.build), consent);
+        refusal(await play(server, id), /different character/);
+        refusal(await begin(server, before), /different character/);
+        refusal(await review(server, id), /different character/);
+
+        // A sealed kamige says that somebody is missing, never who.
+        const whole = requireBuild(server.root, id).build;
+        for (const [card, words] of [[EVE, /now holds a different character/], [null, /no longer in your library/]]) {
+            if (card) put(server, 'mira.png', card);
+            else fs.unlinkSync(fileOf(server, 'mira.png'));
+            await updateBuild(server.root, id, {}, build => ({ ...build, sealed: true }));
+            const sealed = await open(server, id);
+            assert.deepEqual(sealed.castMissing, [{ id: null, name: null, role: null }]);
+            assert.match(sealed.castMissingNote, words);
+            const refused = refusal(await play(server, id), words);
+            for (const secret of [/\bMira\b/, /\bEve\b/, /mira\.png/, new RegExp(miraId)]) assert.doesNotMatch(JSON.stringify([sealed, refused]), secret);
+            await updateBuild(server.root, id, {}, build => ({ ...build, sealed: false }));
+        }
+        assert.deepEqual(requireBuild(server.root, id).build.setup.castSelection, whole.setup.castSelection);
+
+        // 1d. Mira's own card, edited: she plays on, and is asked about again.
+        const edited = put(server, 'mira.png', { ...MIRA, description: 'Mira keeps the harbour Lantern lit. She is married to Alex.' });
+        const again = await save(server, id, { title: 'Lanterns Again' });
+        assert.deepEqual(again.castMissing, []);
+        assert.equal('castMissingNote' in again, false);
+        assert.deepEqual([checksOf(again.build), again.build.interview.characterChecks[0].asWritten.includes('Alex')], [[['mira.png', 'keep']], true], 'an Allow is never carried over to other words');
+        assert.deepEqual(await game(server, id), { people: [[miraId, 'mira.png', 'Mira', 'starter']], carried: [['Mira', 'Lantern']] });
+        assert.equal(Buffer.compare(fs.readFileSync(fileOf(server, 'mira.png')), edited), 0, 'her card is exactly as it was written');
+    });
+
+    it('keeps remaining warnings on partial multi-bond re-invite and restores exact names, roles and keepsakes for both', async (t) => {
+        const { server, id, selection } = await written(t, { 'mira.png': MIRA, 'jade.png': JADE });
+        await allow(server, id);
+        const person = (guest, name) => ({ id: guest, name, role: 'starter' });
+        deleteCastSelection(server.root, selection.id);
+        const both = await open(server, id);
+        assert.deepEqual(both.castMissing, [person(miraId, 'Mira'), person(jadeId, 'Jade')]);
+        assert.match(both.castMissingNote, /^Mira and Jade can no longer be found/);
+
+        // One of them back, then only the other: the warning always names whoever is still missing.
+        for (const [key, still] of [['jade.png', person(miraId, 'Mira')], ['mira.png', person(jadeId, 'Jade')]]) {
+            const one = await invite(server, id, await picked(server, [key]));
+            assert.deepEqual(one.castMissing, [still]);
+            refusal(await play(server, id), new RegExp(`^${still.name} can no longer be found`));
+            refusal(await review(server, id), new RegExp(`^${still.name} can no longer be found`));
+        }
+
+        // Picked again by file name alone, both come back as the main characters they were.
+        const restored = await invite(server, id, await picked(server, ['mira.png', 'jade.png']));
+        assert.deepEqual([restored.castMissing, 'castMissingNote' in restored], [[], false]);
+        assert.deepEqual(checksOf(restored.build).sort(), [['jade.png', 'allow'], ['mira.png', 'allow']], 'on the same cards, both decisions stand');
+        const { items } = ok(await call(server, 'GET', `/cast-selections/${restored.build.setup.castSelection.id}`));
+        assert.deepEqual(items.map(item => [item.name, item.role]).sort(), [['Jade', 'starter'], ['Mira', 'starter']], 'the picker shows the same');
+        assert.deepEqual(await game(server, id), {
+            people: [[jadeId, 'jade.png', 'Jade', 'starter'], [miraId, 'mira.png', 'Mira', 'starter']].sort(),
+            carried: [['Jade', 'Compass'], ['Mira', 'Lantern']],
+        });
+    });
+
+    it('names each problem when several invited cards are wrong in different ways', async (t) => {
+        const { server, id } = await written(t, { 'mira.png': MIRA, 'jade.png': JADE });
+        put(server, 'mira.png', EVE);
+        fs.unlinkSync(fileOf(server, 'jade.png'));
+        const opened = await open(server, id);
+        assert.deepEqual(opened.castMissing.map(person => [person.name, person.reason]).sort(), [['Jade', 'card'], ['Mira', 'replaced']]);
+        assert.match(opened.castMissingNote, /^Jade's card is no longer in your library; Mira's card \(mira\.png\) now holds a different character, so this kamige/);
+        put(server, 'jade.png', JADE);
+        assert.deepEqual((await open(server, id)).castMissing.map(person => person.name), ['Mira'], 'one put right leaves the other');
+        put(server, 'mira.png', MIRA);
+        assert.deepEqual((await game(server, id)).carried, [['Jade', 'Compass'], ['Mira', 'Lantern']]);
+    });
+
+    it('recovers knowable identity on legacy builds without a people snapshot and fails safely when unknowable', async (t) => {
+        const { server, id, selection } = await written(t);
+        const original = fs.readFileSync(fileOf(server, 'mira.png'));
+        const forget = castSelection => updateBuild(server.root, id, {}, build => ({ ...build, setup: { ...build.setup, castSelection } }));
+        await forget(refOf(selection));
+        assert.equal(requireBuild(server.root, id).build.setup.castSelection.people, undefined, 'as a build from before anybody was written down');
+        deleteCastSelection(server.root, selection.id);
+
+        // 3a. The card her character check was made on still says who she is. Nothing says what part she had.
+        const known = await open(server, id);
+        assert.deepEqual(known.castMissing, [{ id: miraId, name: 'Mira', role: null }]);
+        assert.match(known.castMissingNote, /^Mira can no longer be found.*invite Mira again.*does not say who was a main character/);
+
+        // 3b. With another card there, or none, she is not named after it, and it cannot be picked as her.
+        put(server, 'mira.png', EVE);
+        const unknown = await open(server, id);
+        assert.deepEqual(unknown.castMissing, [{ id: miraId, name: null, role: null }]);
+        assert.match(unknown.castMissingNote, /^The character from mira\.png can no longer be found/);
+        refusal(await play(server, id), /The character from mira\.png/);
+        const stranger = await invite(server, id, await picked(server, ['mira.png']));
+        assert.deepEqual(stranger.castMissing.map(person => [person.id, person.reason]), [[miraId, 'unsure']]);
+        refusal(await play(server, id), /may not be the character you first invited/);
+        fs.unlinkSync(fileOf(server, 'mira.png'));
+        refusal(await play(server, id), /no longer in your library/);
+
+        // 3c. Her own card back, she is Mira again, with the part the player gives her now.
+        fs.writeFileSync(fileOf(server, 'mira.png'), original);
+        const { castSelection } = (await readBuild(server, id)).setup;
+        const back = await invite(server, id, await pick(server, castSelection.id, 'roles', ['mira.png'], 'starter'));
+        assert.deepEqual(back.castMissing, []);
+        assert.deepEqual(back.build.setup.castSelection.people.map(({ id: guest, name, role }) => [guest, name, role]), [[miraId, 'Mira', 'starter']]);
+        assert.deepEqual(await game(server, id), { people: [[miraId, 'mira.png', 'Mira', 'starter']], carried: [['Mira', 'Lantern']] });
+    });
+
+    for (const [name, card, decision] of [['imported again unchanged', MIRA, 'allow'], ['renamed and back, with new words', { ...MIRA, personality: 'Steady, and tired.' }, 'keep']]) {
+        it(`knows a character whose card is now in another file: ${name}`, async (t) => {
+            const { server, id } = await written(t);
+            await allow(server, id);
+            const { castSelection } = (await readBuild(server, id)).setup;
+            const words = JSON.stringify((await readBuild(server, id)).parts.scenes);
+
+            // Renaming a character gives the card a new file as well as a new name.
+            fs.unlinkSync(fileOf(server, 'mira.png'));
+            put(server, 'Mirabel.png', { ...card, name: 'Mirabel' });
+            await pick(server, castSelection.id, 'remove', ['mira.png']);
+            const wrongName = await invite(server, id, await pick(server, castSelection.id, 'add', ['Mirabel.png']));
+            assert.deepEqual(wrongName.castMissing, [{ id: miraId, name: 'Mira', role: 'starter' }], 'nothing says that Mirabel is Mira');
+            await invite(server, id, await pick(server, castSelection.id, 'remove', ['Mirabel.png']));
+            fs.unlinkSync(fileOf(server, 'Mirabel.png'));
+
+            const png = put(server, 'Mira1.png', card);
+            const back = await invite(server, id, await pick(server, castSelection.id, 'add', ['Mira1.png']));
+            assert.deepEqual([back.castMissing, 'castMissingNote' in back], [[], false]);
+            assert.deepEqual(back.build.setup.castSelection.people.map(person => [person.id, person.key, person.name, person.role]), [[miraId, 'Mira1.png', 'Mira', 'starter']]);
+            assert.deepEqual(checksOf(back.build), [['Mira1.png', decision]], 'her check follows her, and is asked again only for other words');
+            assert.deepEqual(back.build.parts.keepsakes.value.map(item => [item.owner, item.name]), [['Mira1.png', 'Lantern']]);
+            assert.equal(JSON.stringify(back.build.parts.scenes), words, 'the story itself is not touched');
+
+            // A stranger put in her old file is somebody of their own.
+            put(server, 'mira.png', EVE);
+            const beside = await invite(server, id, await pick(server, castSelection.id, 'add', ['mira.png']));
+            assert.deepEqual(beside.castMissing, []);
+            const { people } = beside.build.setup.castSelection;
+            assert.deepEqual(people.map(person => [person.key, person.name]).sort(), [['Mira1.png', 'Mira'], ['mira.png', 'Eve']]);
+            assert.equal(new Set(people.map(person => person.id)).size, 2);
+            await invite(server, id, await pick(server, castSelection.id, 'remove', ['mira.png']));
+
+            assert.deepEqual(await game(server, id), { people: [[miraId, 'Mira1.png', 'Mira', 'starter']], carried: [['Mira', 'Lantern']] });
+            assert.equal(Buffer.compare(fs.readFileSync(fileOf(server, 'Mira1.png')), png), 0);
+        });
+    }
+
+    it('never guesses between two cards that could be the same person', async (t) => {
+        const { server, id } = await written(t);
+        const { castSelection } = (await readBuild(server, id)).setup;
+
+        // A namesake invited beside her is somebody new, whatever becomes of the invitation.
+        put(server, 'other-mira.png', { ...MIRA, description: 'This Mira sells fish and a broken Lantern.' });
+        const beside = await invite(server, id, await pick(server, castSelection.id, 'add', ['other-mira.png']));
+        assert.deepEqual([beside.castMissing, beside.build.setup.castSelection.people.map(person => person.id).includes(miraId)], [[], true]);
+        const alone = await invite(server, id, await pick(server, castSelection.id, 'remove', ['mira.png']));
+        assert.equal(alone.build.setup.castSelection.people.find(person => person.key === 'other-mira.png').id === miraId, false, 'she does not step into the other one\'s place');
+        await invite(server, id, await pick(server, castSelection.id, 'remove', ['other-mira.png']));
+        await invite(server, id, await pick(server, castSelection.id, 'add', ['mira.png'], 'starter'));
+        await invite(server, id, await pick(server, castSelection.id, 'roles', ['mira.png'], 'starter'));
+
+        // Her card gone, two new ones carry her name.
+        fs.unlinkSync(fileOf(server, 'mira.png'));
+        fs.unlinkSync(fileOf(server, 'other-mira.png'));
+        await pick(server, castSelection.id, 'remove', ['mira.png']);
+        put(server, 'Mira.png', { ...MIRA, personality: 'Steady, and tired.' });
+        put(server, 'Mira1.png', { ...MIRA, description: 'This Mira sells fish and a broken Lantern.' });
+        const unclear = await invite(server, id, await pick(server, castSelection.id, 'add', ['Mira.png', 'Mira1.png']));
+        assert.deepEqual(unclear.castMissing, [{ id: miraId, name: 'Mira', role: 'starter', reason: 'several' }]);
+        assert.match(unclear.castMissingNote, /^More than one invited card could be Mira, .*keep only the right one under Bring along/);
+        assert.equal((await save(server, id, { title: 'Two Miras' })).castMissing.length, 1, 'saving again decides nothing');
+        refusal(await play(server, id), /More than one invited card could be Mira/);
+
+        // The player keeps one, and that one is her.
+        const chosen = await invite(server, id, await pick(server, castSelection.id, 'remove', ['Mira1.png']));
+        assert.deepEqual(chosen.castMissing, []);
+        assert.deepEqual(await game(server, id), { people: [[miraId, 'Mira.png', 'Mira', 'starter']], carried: [['Mira', 'Lantern']] });
+    });
+
+    it('takes a deliberate change of part or guest list as it is made', async (t) => {
+        const { server, id } = await written(t);
+        const { castSelection } = (await readBuild(server, id)).setup;
+        const demoted = await invite(server, id, await pick(server, castSelection.id, 'roles', ['mira.png'], 'guest'));
+        assert.deepEqual(demoted.build.setup.castSelection.people.map(person => person.role), ['guest'], 'nobody is put back as a main character against the player\'s word');
+
+        // Somebody the story needs cannot be left out at Setup, and an unneeded guest can.
+        put(server, 'jade.png', JADE);
+        await invite(server, id, await pick(server, castSelection.id, 'add', ['jade.png']));
+        const { draft } = ok(await play(server, id), 201);
+        refusal(await begin(server, draft, { castSelection: undefined }), /^Mira is part of this story but is not in this setup/);
+        const without = await pick(server, draft.build.cast.id, 'remove', ['mira.png']);
+        refusal(await begin(server, draft, { castSelection: refOf(without) }), /^Mira is part of this story/);
+        const onlyMira = await picked(server, ['mira.png']);
+        const { campaignId } = ok(await begin(server, draft, { castSelection: refOf(onlyMira) }), 201);
+        const { members } = JSON.parse(fs.readFileSync(path.join(campaignDir(server.root, campaignId), 'cast.json'), 'utf8'));
+        assert.deepEqual(members.map(member => [member.id, member.name, member.role]), [[miraId, 'Mira', 'guest']]);
+        await testing.idle();
+    });
+
+    it('says who is missing in a copy, and keeps the copy\'s guest list its own', async (t) => {
+        const { server, id, selection } = await written(t);
+        const copy = ok(await call(server, 'POST', `/builds/${id}/copy`, {}), 201);
+        assert.deepEqual(copy.castMissing, []);
+        assert.notEqual(copy.build.setup.castSelection.id, selection.id);
+        assert.deepEqual(copy.build.setup.castSelection.people.map(person => [person.id, person.name, person.role]), [[miraId, 'Mira', 'starter']]);
+        deleteCastSelection(server.root, selection.id);
+        const missing = [{ id: miraId, name: 'Mira', role: 'starter' }];
+        assert.deepEqual((await open(server, id)).castMissing, missing);
+        assert.deepEqual((await open(server, copy.build.id)).castMissing, []);
+        assert.deepEqual(ok(await call(server, 'POST', `/builds/${id}/copy`, {}), 201).castMissing, missing);
+        const file = ok(await call(server, 'GET', `/builds/${copy.build.id}/export`));
+        const { cardHash } = copy.build.setup.castSelection.people[0];
+        assert.deepEqual([file.setup.castSelection, file.setup.people], [undefined, undefined]);
+        assert.equal(JSON.stringify(file.setup).includes(cardHash), false, 'what the server remembers of a card stays out of a file\'s setup');
+        assert.deepEqual((await game(server, copy.build.id)).carried, [['Mira', 'Lantern']]);
+    });
+
+    it('leaves a campaign with a missing card or guest list as it was', async (t) => {
+        const server = await startServer(t);
+        const parts = Object.fromEntries(Object.entries(completeBuild().parts).filter(([, record]) => record.status !== 'empty').map(([part, record]) => [part, { value: record.value, status: 'drafted' }]));
+        const { id } = await makeBuild(server, { withCard: true, parts });
+        fs.unlinkSync(fileOf(server, 'mira.png'));
+        const saved = await save(server, id, { title: 'Thorn court, again' });
+        assert.deepEqual(Object.keys(saved.build.setup.castSelection).sort(), ['id', 'manifestHash', 'revision'], 'a campaign writes nobody down');
+        assert.equal('castMissing' in saved, false);
+        const { draft } = ok(await play(server, id), 201);
+        assert.equal(draft.build.cast.count, 1, 'the list is copied as it is');
+        ok(await call(server, 'DELETE', `/cast-selections/${draft.build.cast.id}`));
+        const gone = await begin(server, draft, { gm: 'beau', gmInStory: false });
+        assert.deepEqual([gone.status, gone.data.error], [404, 'unknown_cast_selection']);
+        const again = ok(await play(server, id), 201).draft;
+        const { campaignId } = ok(await begin(server, again, { gmInStory: false }), 201);
+        assert.equal(readCampaignMeta(campaignDir(server.root, campaignId)).frozen.cast, undefined, 'somebody without a card is left out, as before');
+        await testing.idle();
     });
 });

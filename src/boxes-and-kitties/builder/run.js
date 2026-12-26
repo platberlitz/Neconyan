@@ -29,11 +29,11 @@ import { buildFrozenCast, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { checkVoicedRound, knownNames, namesIn, resolveAsker, withRoundWording } from './ask.js';
 import { buildSkeleton, missingParts } from './compile.js';
-import { castMissingMessage, invitedKamigeCast, kamigeCast } from './kamige-cast.js';
+import { castMissingError, kamigeCast, verifyInvitedCast } from './kamige-cast.js';
 import { kamigeSettings } from './kamige-parts.js';
 import { planKamigeReview, planKamigeRevision, planKamigeWrite, reviewKamige, reviseKamige, writeKamige } from './kamige-run.js';
 import { checkSampleOpening, sampleCoverage } from './sample.js';
-import { filterSealedQuestions, hasSealedSecret, publicSealedReport, sealedAnswers, sealedMaterial, sealedSecrets } from './sealed.js';
+import { filterSealedQuestions, hasSealedSecret, publicSealedReport, sealedAnswers, sealedMaterial, sealedSecrets, withoutRetiredWords } from './sealed.js';
 import {
     BUILD_COUNTS,
     LOCKED_PART_MESSAGE,
@@ -176,13 +176,16 @@ function personaText(persona) {
  * the lorebooks. Cards and the persona are only read, never written.
  */
 export async function gatherMaterial(root, build, directories, { at = new Date().toISOString() } = {}) {
+    // A card that is somebody else's now is not read, and whoever it was waits for their own.
+    const cast = await verifyInvitedCast(root, build, directories);
     const material = {
         brief: build.brief,
         ...(build.kind === 'kamige' ? { kamige: kamigeSettings(build) } : {}),
         answers: build.interview.rounds.flatMap(round => round.questions.map(question => ({ plain: question.plain, answer: question.answer, skipped: question.skipped }))),
         checks: [],
         cards: [],
-        invited: build.kind === 'kamige' ? invitedKamigeCast(root, build) : [], castMissing: build.kind === 'kamige' ? kamigeCast(root, build, { gm: null }).missing : [],
+        invited: cast.invited,
+        castMissing: cast.problems,
         castFit: build.setup.castFit,
         persona: null,
         lore: [],
@@ -191,8 +194,9 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
     if (build.setup.castSelection && directories) {
         try {
             const { manifest } = await buildFrozenCast(getCastSelection(root, build.setup.castSelection.id), directories, { at });
-            material.cards = (manifest?.members ?? []).map(member => ({
-                id: member.id,
+            const people = new Map(cast.people.map(person => [person.key, person]));
+            material.cards = (manifest?.members ?? []).filter(member => !people.get(member.key)?.reason).map(member => ({
+                id: people.get(member.key)?.id ?? member.id,
                 key: member.key,
                 name: member.name,
                 role: member.role,
@@ -425,6 +429,8 @@ export function reconcileChecks(build, material) {
     };
     const current = (check, held) => Boolean(held?.cardHash) && check.subject?.cardHash === held.cardHash;
     const ids = stored.map(check => check.id);
+    // Somebody whose card is missing keeps their check as it stands: it is held against their card once that is back.
+    const waiting = new Set((material.castMissing ?? []).map(person => person.key));
     const reissue = (check) => {
         const n = nextNumber(ids, 'check');
         ids.push(`check-${n}`);
@@ -442,6 +448,7 @@ export function reconcileChecks(build, material) {
     };
     const taken = new Set();
     const settled = stored.map((check) => {
+        if (check.subject?.kind === 'card' && waiting.has(check.subject.key)) return check;
         const need = required.find(item => sameCheck(item, check));
         const held = heldOf(check);
         const heldRel = held && check.trait === 'relationships' ? relationshipSource(held.text) : null;
@@ -466,7 +473,10 @@ export function reconcileChecks(build, material) {
     });
     const checks = settled.filter(Boolean);
     const changed = checks.length !== stored.length || checks.some((check, index) => check !== stored[index]);
-    return changed ? { build: { ...build, interview: { ...build.interview, characterChecks: checks } }, added: true } : { build, added: false };
+    if (!changed) return { build, added: false };
+    const next = { ...build, interview: { ...build.interview, characterChecks: checks } };
+    if (build.sealed && build.kind === 'kamige') next.interview = withoutRetiredWords(next.interview, sealedSecrets(build), sealedSecrets(next));
+    return { build: next, added: true };
 }
 
 /** Revalidates incoming model checks against current source cards on disk right before landing. */
@@ -558,7 +568,7 @@ export async function executeBuildJob(job, deps) {
     if (found.readOnly) throw new StoreError(409, 'build_newer', `${found.notice}. Update Neconyan to change it.`);
     let material = await gatherMaterial(root, found.build, deps.directories ?? null, { at: now() });
     report.notes.push(...material.notes);
-    if (material.castMissing.length) throw new StoreError(409, 'cast_selection_missing', castMissingMessage(material.castMissing));
+    if (material.castMissing.length) throw castMissingError(material.castMissing, { sealed: found.build.sealed });
     stopIfAbandoned();
     // Who can be bonded may have changed since a job last read this build: a
     // save made before checks were raised, a card edited on disk, an Allow

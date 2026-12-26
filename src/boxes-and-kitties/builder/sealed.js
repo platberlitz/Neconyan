@@ -431,6 +431,27 @@ export function publicVoiceFailed(voiceFailed) {
     return SAFE_VOICE_REASONS.has(voiceFailed) ? voiceFailed : 'checks_failed';
 }
 
+/**
+ * Leaves out what was hidden only for words a character check no longer quotes,
+ * so an edited card never brings its old secrets into view. A question the
+ * player has answered was already seen, and stays.
+ */
+export function withoutRetiredWords(interview, before, after) {
+    const retired = text => hasSealedSecret(text, before) && !hasSealedSecret(text, after);
+    return {
+        ...interview,
+        rounds: (interview.rounds ?? []).map(round => ({
+            ...round,
+            greeting: retired(round.greeting) ? '' : round.greeting,
+            questions: (round.questions ?? []).filter(question => question.answerBy === 'player' || !retired(question.plain)).map(question => ({
+                ...question,
+                voiced: retired(question.voiced) ? null : question.voiced,
+                suggestions: (question.suggestions ?? []).filter(item => !retired(item)),
+            })),
+        })),
+    };
+}
+
 /** Filters model-generated questions for a sealed build before landing them. */
 export function filterSealedQuestions(questions, secrets) {
     return (questions ?? [])

@@ -718,18 +718,26 @@ function sanitiseSheet(ctx, raw) {
     };
 }
 
-function sanitiseSetup(ctx, raw) {
+function sanitiseSetup(ctx, raw, kind) {
     known(ctx, raw, SETUP_KEYS, 'setup');
     const r = isObject(raw) ? raw : {};
     const persona = isObject(r.persona) ? r.persona : {};
     known(ctx, r.persona, ['id', 'noteIds'], 'setup.persona');
     const cast = isObject(r.castSelection) && typeof r.castSelection.id === 'string' && ID_PATTERN.test(r.castSelection.id) ? r.castSelection : null;
-    if (cast) known(ctx, cast, ['id', 'revision', 'manifestHash', 'people'], 'setup.castSelection');
-    // Who was invited, as the server last saw the selection: the build names them once the selection is gone.
-    const people = cast && Array.isArray(cast.people) ? cast.people
+    if (cast) known(ctx, cast, ['id', 'revision', 'manifestHash', ...(kind === 'kamige' ? ['people'] : [])], 'setup.castSelection');
+    // Who a kamige's player invited, as the server last saw the selection and the cards: the build knows them by it once either is gone.
+    const people = kind === 'kamige' && cast && Array.isArray(cast.people) ? cast.people
         .filter(person => isObject(person) && typeof person.id === 'string' && CAST_ID.test(person.id))
         .slice(0, 100)
-        .map(person => ({ id: person.id, name: line(ctx, person.name, 100, 'setup.castSelection.people.name'), role: person.role === 'starter' ? 'starter' : 'guest' }))
+        .map(person => ({
+            id: person.id,
+            name: line(ctx, person.name, 100, 'setup.castSelection.people.name'),
+            role: person.role === 'starter' ? 'starter' : 'guest',
+            ...(CARD_KEY.test(person.key ?? '') ? { key: person.key } : {}),
+            ...(hash(person.cardHash) ? { cardHash: person.cardHash } : {}),
+            // Not invited at the moment: taken out by the player, or lost with their card or the selection.
+            ...(['left', 'gone'].includes(person.away) ? { away: person.away } : {}),
+        }))
         .filter(person => person.name) : [];
     const castFit = {};
     if (isObject(r.castFit)) {
@@ -904,7 +912,7 @@ export function sanitiseBuild(raw) {
         interview: sanitiseInterview(ctx, raw.interview),
         parts: Object.fromEntries(partIdsOf(raw.kind).map(part => [part, sanitisePart(ctx, part, partsRaw[part], `parts.${part}`, raw.kind)])),
         proposals: sanitiseProposals(ctx, raw.proposals, raw.kind),
-        setup: sanitiseSetup(ctx, raw.setup),
+        setup: sanitiseSetup(ctx, raw.setup, raw.kind),
         compiled: sanitiseCompiled(ctx, raw.compiled),
         plays: sanitisePlays(ctx, raw.plays),
         ...(polish ? { polish } : {}),

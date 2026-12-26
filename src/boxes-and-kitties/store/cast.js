@@ -218,6 +218,27 @@ export async function updateCastSelection(root, id, body, directories) {
 }
 
 /**
+ * Puts right the names and roles of people already in a selection; nobody joins or leaves it. Only a
+ * changed role is a change to who was invited, so a corrected name alone keeps the revision.
+ * @param {{key: string, name: string, role: string}[]} people
+ */
+export function correctCastItems(root, id, people) {
+    const file = castSelectionPath(root, id);
+    const doc = readJson(file, CAST_SELECTION_SCHEMA, { optional: true });
+    if (!doc) throw new StoreError(404, 'unknown_cast_selection', 'That cast selection was not found.');
+    const right = new Map(people.map(person => [person.key, person]));
+    doc.items = (Array.isArray(doc.items) ? doc.items : []).map(item => {
+        const person = right.get(item.key);
+        return person ? { ...item, name: person.name.slice(0, 100), role: normaliseRole(person.role) } : item;
+    });
+    const manifestHash = computeManifestHash(doc.items);
+    if (manifestHash !== doc.manifestHash) Object.assign(doc, { manifestHash, revision: (doc.revision ?? 0) + 1 });
+    doc.updatedAt = new Date().toISOString();
+    writeJsonAtomic(file, doc);
+    return summarizeSelection(doc);
+}
+
+/**
  * Builds the frozen cast manifest (`bk.cast/1`) and deduplicated metadata-free
  * portrait buffers in memory so `createCampaign` can stage and commit them
  * atomically without touching the RP character library.
