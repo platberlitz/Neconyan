@@ -11,7 +11,7 @@ import { castGuestIdForAvatar } from '../src/boxes-and-kitties/cast-library.js';
 import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { valueHash } from '../src/boxes-and-kitties/builder/model.js';
-import { kamigeCast, verifyInvitedCast } from '../src/boxes-and-kitties/builder/kamige-cast.js';
+import { crowdedError, kamigeCast, verifyInvitedCast } from '../src/boxes-and-kitties/builder/kamige-cast.js';
 import { KAMIGE_WORD_PARTS, kamigeSteps, mergeKamigeStep, slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
 import { exactFindings } from '../src/boxes-and-kitties/modules/build-kamige-check.js';
 import { kamigePolishModule } from '../src/boxes-and-kitties/modules/build-polish.js';
@@ -4600,6 +4600,189 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
         await settledDisk();
         const more = await pick(server, castSelection.id, 'add', ['jade.png']);
         assert.equal(await cardReads(() => invite(server, id, more)), 3, 'both for the checks, and Jade once to know her');
+    });
+
+    const change = async (server, id, op, ...keys) => invite(server, id, await pick(server, (await readBuild(server, id)).setup.castSelection.id, op, keys, 'starter'));
+    const swapFiles = server => {
+        const [mira, jade] = ['mira.png', 'jade.png'].map(key => fs.readFileSync(fileOf(server, key)));
+        fs.writeFileSync(fileOf(server, 'mira.png'), jade);
+        fs.writeFileSync(fileOf(server, 'jade.png'), mira);
+    };
+    const TWO = { 'mira.png': MIRA, 'jade.png': JADE };
+    const CARRIED = [['Jade', 'Compass'], ['Mira', 'Lantern']];
+    const AT_HOME = { people: [[jadeId, 'jade.png', 'Jade', 'starter'], [miraId, 'mira.png', 'Mira', 'starter']].sort(), carried: CARRIED };
+    const SWAPPED = { people: [[jadeId, 'mira.png', 'Jade', 'starter'], [miraId, 'jade.png', 'Mira', 'starter']].sort(), carried: CARRIED };
+    /** Mira's words are allowed and Jade's are not, so a decision that changed hands would show. */
+    const allowMira = async (server, id) => {
+        const { interview } = await readBuild(server, id);
+        return save(server, id, { interview: { ...interview, characterChecks: interview.characterChecks.map(check => (check.subject.key === 'mira.png' ? { ...check, decision: 'allow' } : check)) } });
+    };
+
+    const WAYS = {
+        'taking both out, then inviting both': async (server, id) => {
+            await change(server, id, 'remove', 'mira.png', 'jade.png');
+            await change(server, id, 'add', 'mira.png', 'jade.png');
+        },
+        'both in one save': async (server, id) => {
+            const selection = (await readBuild(server, id)).setup.castSelection.id;
+            await pick(server, selection, 'remove', ['mira.png', 'jade.png'], 'starter');
+            await change(server, id, 'add', 'jade.png', 'mira.png');
+        },
+        'a fresh invitation list': async (server, id) => invite(server, id, await picked(server, ['mira.png', 'jade.png'])),
+        'one after the other': async (server, id) => {
+            await change(server, id, 'remove', 'mira.png', 'jade.png');
+            await change(server, id, 'add', 'jade.png');
+            refusal(await play(server, id), /^Jade can no longer be found/);
+            await change(server, id, 'add', 'mira.png');
+        },
+    };
+    for (const [way, act] of Object.entries(WAYS)) {
+        it(`gives two people whose card files were swapped their own card back: ${way}`, async (t) => {
+            const { server, id } = await written(t, TWO);
+            await allowMira(server, id);
+            const before = checksOf(await readBuild(server, id));
+            const miras = before.filter(([, decision]) => decision === 'allow').length;
+            assert.equal(miras, 1);
+            swapFiles(server);
+            refusal(await play(server, id), /now hold different characters.*Mira \(mira\.png\), Jade \(jade\.png\)|now hold different characters.*Jade \(jade\.png\), Mira \(mira\.png\)/);
+            await act(server, id);
+            const { build, castMissing } = await open(server, id);
+            assert.deepEqual(castMissing, []);
+            assert.deepEqual(checksOf(build).filter(([, decision]) => decision === 'allow'), [['jade.png', 'allow']], 'Mira stays allowed, on the file that holds her now, and Jade does not');
+            assert.deepEqual(await game(server, id), SWAPPED);
+        });
+    }
+
+    it('keeps two people as they were when their swapped files are put back', async (t) => {
+        const { server, id } = await written(t, TWO);
+        await allowMira(server, id);
+        const before = checksOf(await readBuild(server, id));
+        swapFiles(server);
+        refusal(await play(server, id), /put the original cards back/);
+        swapFiles(server);
+        assert.deepEqual(checksOf((await open(server, id)).build), before);
+        assert.deepEqual(await game(server, id), AT_HOME);
+
+        // Also when they had been taken out and invited again in between.
+        swapFiles(server);
+        await WAYS['taking both out, then inviting both'](server, id);
+        swapFiles(server);
+        refusal(await play(server, id), /now hold different characters/);
+        await WAYS['taking both out, then inviting both'](server, id);
+        assert.deepEqual(checksOf((await open(server, id)).build).sort(), [...before].sort());
+        assert.deepEqual(await game(server, id), AT_HOME);
+    });
+
+    it('asks again about a swapped card whose words changed, and guesses nothing when two could be her', async (t) => {
+        const { server, id } = await written(t, TWO);
+        await allow(server, id);
+        put(server, 'mira.png', JADE);
+        put(server, 'jade.png', { ...MIRA, description: 'Mira keeps the harbour Lantern lit. She is engaged to Rowan.' });
+        put(server, 'mira2.png', { ...MIRA, description: 'Mira sells Lantern oil. She is divorced.' });
+        await change(server, id, 'remove', 'mira.png', 'jade.png');
+        await change(server, id, 'add', 'mira.png', 'jade.png', 'mira2.png');
+        refusal(await play(server, id), /^More than one invited card could be Mira/);
+        await change(server, id, 'remove', 'mira2.png');
+        const { build } = await open(server, id);
+        assert.equal(checksOf(build).some(([key, decision]) => key === 'jade.png' && decision === 'allow'), false, 'her words changed, so her old answer does not count');
+        assert.deepEqual(await game(server, id), SWAPPED);
+    });
+
+    it('looks for the invited people again when a version is restored', async (t) => {
+        const { server, id } = await written(t);
+        await allow(server, id);
+        const { version } = ok(await call(server, 'POST', `/builds/${id}/versions`, { name: 'Before' }), 201);
+        const restore = async () => ok(await call(server, 'POST', `/builds/${id}/versions/${version.n}/restore`, { revision: (await readBuild(server, id)).revision }));
+        fs.renameSync(fileOf(server, 'mira.png'), fileOf(server, 'mira2.png'));
+        await change(server, id, 'remove', 'mira.png');
+        // Not invited again yet: a plain reason with what to do, straight after the restore.
+        const lost = await restore();
+        assert.deepEqual(lost.castMissing.map(person => person.name), ['Mira']);
+        refusal(await play(server, id), /^Mira can no longer be found .* invite Mira again on the Brief tab/);
+
+        await change(server, id, 'add', 'mira2.png');
+        const { build, castMissing } = await restore();
+        assert.deepEqual([castMissing, checksOf(build)], [[], [['mira2.png', 'allow']]]);
+        assert.deepEqual(await game(server, id), { people: [[miraId, 'mira2.png', 'Mira', 'starter']], carried: [['Mira', 'Lantern']] });
+    });
+
+    for (const order of [['add', 'remove'], ['remove', 'add']]) {
+        for (const stranger of [false, true]) {
+            it(`knows a renamed and edited card in either order: ${order.join(' first, then ')}${stranger ? ', with a stranger in the old file' : ''}`, async (t) => {
+                const { server, id } = await written(t);
+                await allow(server, id);
+                fs.rmSync(fileOf(server, 'mira.png'));
+                put(server, 'mira2.png', { ...MIRA, description: 'Mira keeps the harbour Lantern lit. She is engaged to Rowan.' });
+                if (stranger) put(server, 'mira.png', EVE);
+                for (const op of order) await change(server, id, op, op === 'add' ? 'mira2.png' : 'mira.png');
+                const { build, castMissing } = await open(server, id);
+                assert.deepEqual([castMissing, checksOf(build)], [[], [['mira2.png', 'keep']]], 'the new words are asked about');
+                assert.deepEqual(await game(server, id), { people: [[miraId, 'mira2.png', 'Mira', 'starter']], carried: [['Mira', 'Lantern']] });
+            });
+        }
+    }
+
+    it('says who the story still needs when somebody it is about was taken out', async (t) => {
+        const { server, id } = await written(t, TWO);
+        const { id: selection } = (await readBuild(server, id)).setup.castSelection;
+        const removed = await pick(server, selection, 'remove', ['mira.png'], 'starter');
+        const words = /^Mira is part of this story but is no longer invited, so this kamige cannot be played until you invite Mira again on the Brief tab, under Bring along\.$/m;
+        refusal(await play(server, id), words);
+        await invite(server, id, removed);
+        refusal(await play(server, id), words);
+
+        await updateBuild(server.root, id, {}, build => ({ ...build, sealed: true }));
+        const sealed = refusal(await play(server, id), /^An invited character is part of this story but is no longer invited/);
+        assert.doesNotMatch(sealed, /Mira|mira\.png|Jade/);
+        await updateBuild(server.root, id, {}, build => ({ ...build, sealed: false }));
+
+        await change(server, id, 'add', 'mira.png');
+        assert.deepEqual(await game(server, id), AT_HOME);
+    });
+
+    it('says whose card cannot be read when the story begins, and what to do', async (t) => {
+        const { server, id } = await written(t);
+        const png = fs.readFileSync(fileOf(server, 'mira.png'));
+        const { draft } = ok(await play(server, id), 201);
+        fs.writeFileSync(fileOf(server, 'mira.png'), 'not a picture');
+        refusal(await begin(server, draft), /^Mira's card \(mira\.png\) cannot be read, so this kamige cannot begin until you put a working copy back\.\nThen press Begin again\.$/);
+        fs.writeFileSync(fileOf(server, 'mira.png'), png);
+        ok(await begin(server, draft), 201);
+        await testing.idle();
+    });
+
+    it('tells two faults in a sealed kamige apart without naming anybody', async (t) => {
+        const { server, id } = await written(t, TWO);
+        await updateBuild(server.root, id, {}, build => ({ ...build, sealed: true }));
+        fs.rmSync(fileOf(server, 'mira.png'));
+        put(server, 'jade.png', EVE);
+        const message = refusal(await play(server, id), /^More than one invited character needs putting right, and each point here is about a different one\.\n/);
+        assert.match(message, /^An invited character's card is no longer in your library, .*put it back/m);
+        assert.match(message, /^An invited character's card now holds a different character, .*put the original card back/m);
+        assert.doesNotMatch(message, /Mira|Jade|Eve|\.png|c-[0-9a-f]{20}/);
+    });
+
+    it('has room for two invited characters, or one beside a bonded Game Master, and says so', async (t) => {
+        const { server, id } = await written(t, TWO);
+        assert.deepEqual(await game(server, id), AT_HOME);
+        put(server, 'eve.png', EVE);
+        const selection = (await readBuild(server, id)).setup.castSelection.id;
+        await invite(server, id, await pick(server, selection, 'add', ['eve.png']));
+        refusal(await play(server, id), /^A kamige has room for two invited characters, main characters and guests together\. Take the others out/);
+        await updateBuild(server.root, id, {}, build => ({ ...build, sealed: true }));
+        refusal(await play(server, id), /^A kamige has room for two invited characters/);
+        await updateBuild(server.root, id, {}, build => ({ ...build, sealed: false }));
+
+        const { build } = requireBuild(server.root, id);
+        build.brief.kamige.bonded.push(GM_AVATAR_ID);
+        const people = [{ id: miraId, name: 'Mira', role: 'starter' }, { id: jadeId, name: 'Jade', role: 'starter' }];
+        const full = invited => compileBuild(build, { gm: { id: 'beau', name: 'Beau' }, invited }).errors.some(error => error.code === 'cast:count');
+        assert.deepEqual([full(people.slice(0, 1)), full(people)], [false, true], 'the Game Master takes one of the two places');
+        assert.equal(crowdedError(build, people.slice(0, 1)), null);
+        assert.match(crowdedError(build, people).message, /^A kamige has room for one invited character when your Game Master is somebody to bond with\./);
+
+        await invite(server, id, await pick(server, selection, 'remove', ['eve.png']));
+        assert.deepEqual(await game(server, id), AT_HOME);
     });
 
     it('drops words an edited card no longer holds, and leaves what the player was never shown on disk', () => {

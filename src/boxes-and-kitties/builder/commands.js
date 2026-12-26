@@ -755,7 +755,15 @@ export async function saveVersion(root, id, { name = '' } = {}, { at = nowIso() 
 
 /** Restore saves the current state as a version first, so it can be undone. */
 export async function restoreVersion(root, id, n, { revision } = {}, { at = nowIso(), directories = null } = {}) {
-    const { build, snapshot } = await store.restoreBuildVersion(root, id, n, { revision, at });
+    // A version remembers the cards as they were then, so its people are looked for again as on a save.
+    const settle = async restored => {
+        if (restored.kind !== 'kamige' || !directories) return restored;
+        const next = await withInvitedCast(root, restored, restored, directories);
+        const { reconcileRelationshipChecks } = await import('./run.js');
+        const checked = await reconcileRelationshipChecks(root, sanitiseBuild(next).build, directories, { at });
+        return checked.added ? { ...next, interview: checked.build.interview } : next;
+    };
+    const { build, snapshot } = await store.restoreBuildVersion(root, id, n, { revision, at, settle });
     return resolveAnswer(root, build, { directories, extras: { snapshot } });
 }
 

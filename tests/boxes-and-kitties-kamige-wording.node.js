@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { describe, it } from 'node:test';
 
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
-import { assertBeginCast, castMissingMessage, lostCastError } from '../src/boxes-and-kitties/builder/kamige-cast.js';
+import { assertBeginCast, castMissingMessage, crowdedError, leftOutError, lostCastError, unreadableCastError } from '../src/boxes-and-kitties/builder/kamige-cast.js';
 import { STALE_BEFORE, acceptProposal, makeProposal, newBuild, partMoved, setPart, valueHash } from '../src/boxes-and-kitties/builder/model.js';
 import { lateBefore } from '../src/boxes-and-kitties/builder/plan.js';
 import { sampleCoverage } from '../src/boxes-and-kitties/builder/sample.js';
@@ -123,5 +123,22 @@ describe('What is said about an invited character who is missing', () => {
                 assert.doesNotMatch(sealed, /mira|jade/i);
             }
         }
+    });
+
+    it('has them for somebody taken out, a card that cannot be read, two faults at once and a full story', async () => {
+        const ids = ['c-0123456789abcdef0123', 'c-0123456789abcdef0124'];
+        const saved = people.map((person, n) => ({ ...person, id: ids[n], away: 'left' }));
+        for (const many of [1, 2]) {
+            const build = { ...story(), setup: { castSelection: { id: 's', people: saved.slice(0, many) } } };
+            build.brief = { ...build.brief, kamige: { bonded: ids.slice(0, many) } };
+            translated(leftOutError(build, []).message, people.slice(0, many).map(person => person.name));
+            const sealed = leftOutError({ ...build, sealed: true }, []).message;
+            translated(sealed, []);
+            assert.doesNotMatch(sealed, /mira|jade/i);
+        }
+        translated((await unreadableCastError(people, [], null)).message, []);
+        translated(castMissingMessage([{ ...people[0], reason: 'card' }, { ...people[1], reason: 'replaced' }], { sealed: true }), []);
+        const crowd = [{}, {}, {}];
+        for (const bonded of [[], ['npc-gm-avatar']]) translated(crowdedError({ ...story(), brief: { kamige: { bonded } } }, crowd).message, []);
     });
 });

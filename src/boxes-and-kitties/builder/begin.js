@@ -19,7 +19,7 @@ import { createCastSelection, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { compileBuild, layoutCast } from './compile.js';
 import { labelsOf } from './kamige-names.js';
-import { castForBegin, castMissingError, verifyInvitedCast } from './kamige-cast.js';
+import { castForBegin, castMissingError, crowdedError, leftOutError, verifyInvitedCast } from './kamige-cast.js';
 import { bondsClash } from './kamige-meters.js';
 import { kamigeSettings } from './kamige-parts.js';
 import { kamigeProblems, kamigeReasons, missingProblems } from './kamige-reasons.js';
@@ -175,7 +175,14 @@ export async function playPlanFor(root, id, directories = null) {
     const gm = resolveAsker(root, found.build)?.gm ?? null;
     // What Begin holds the setup against. It stays on the server.
     const people = found.build.kind === 'kamige' ? castForBegin(found.build, cast.people) : null;
-    return { ...playPlan(found.build, { gm, invited: cast.invited }), people, castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };
+    let plan;
+    try {
+        plan = playPlan(found.build, { gm, invited: cast.invited });
+    } catch (error) {
+        if (!people || error?.code !== 'build_invalid') throw error;
+        throw crowdedError(found.build, cast.invited) ?? leftOutError(found.build, cast.invited) ?? error;
+    }
+    return { ...plan, people, castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };
 }
 
 /**

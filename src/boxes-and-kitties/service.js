@@ -90,7 +90,7 @@ import {
 import { createJobRunner } from './jobs.js';
 import { resolveAsker } from './builder/ask.js';
 import { chatroomTerms, copiedCast, namesList, openingLeavesOut, playChatroom, playPlan, playPlanFor, recordPlay } from './builder/begin.js';
-import { assertBeginCast, lostCastError } from './builder/kamige-cast.js';
+import { assertBeginCast, lostCastError, unreadableCastError } from './builder/kamige-cast.js';
 import { sampleSource, writeSampleOpening } from './builder/sample.js';
 import { keepCampaign, keepSurprise } from './builder/commands.js';
 import { kamigeOutline } from './builder/kamige-compile.js';
@@ -5239,7 +5239,12 @@ async function beginInputs(root, body, entry, powersDraftId = null, { fromBuild 
         }
         const directories = directoriesFor(root);
         if (selection.items.length > 0 && directories) {
-            frozenCast = await buildFrozenCast(selection, directories, { at: now() });
+            try {
+                frozenCast = await buildFrozenCast(selection, directories, { at: now() });
+            } catch (error) {
+                if (!people || !(error instanceof StoreError)) throw error;
+                throw await unreadableCastError(people, selection.items, directories, entry.scenario.spoilerSealed === true);
+            }
         }
     }
     // A kamige begins with everybody its story needs, each on their own card, or not at all.

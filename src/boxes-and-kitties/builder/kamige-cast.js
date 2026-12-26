@@ -12,9 +12,12 @@ import { formatLocaleSlots } from '../../../public/scripts/localization-format.j
 import { uiText } from '../../../public/scripts/ui-text.js';
 import { castGuestIdForAvatar } from '../cast-library.js';
 import { cleanField, readCard } from '../gms.js';
+import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
 import { correctCastItems, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
+import { CAST_MAX } from '../worldgen/checks.js';
 import { resolveAsker } from './ask.js';
+import { kamigeSettings } from './kamige-parts.js';
 
 /** What a sealed kamige says about an invited person it can no longer name. */
 const UNNAMED = { id: null, name: null, role: null };
@@ -72,11 +75,16 @@ function readSelection(root, id) {
  * and a card later put in their old file gets one of its own.
  */
 function idIn(people, key) {
-    const own = castGuestIdForAvatar(key);
     const held = people.find(person => person.key === key);
     if (held) return held.id;
-    return people.some(person => person.id === own && person.key && person.key !== key) ? castGuestIdForAvatar(`${key}/2`) : own;
+    for (let n = 1; ; n++) {
+        const id = castGuestIdForAvatar(n === 1 ? key : `${key}/${n}`);
+        if (!people.some(person => person.id === id && person.key && person.key !== key)) return id;
+    }
 }
+
+/** The file name kept for somebody whose own file is another person's now. No card is ever there. */
+const noFile = id => `${id}.png`;
 
 /** Every invited person the story itself names. A keepsake names its owner by card. */
 function storyPeople(build, saved) {
@@ -119,7 +127,7 @@ export function cardChanged(person, card) {
 function livePeople(items, saved, build) {
     // Somebody who moved to another file and was taken out again gives up their old file.
     const keys = new Set(items.map(item => item.key));
-    const holders = saved.map(person => (person.key && !keys.has(person.key) ? { ...person, key: undefined } : person));
+    const holders = saved.map(person => (person.key && !keys.has(person.key) && person.key !== noFile(person.id) ? { ...person, key: undefined } : person));
     const before = new Map(saved.map(person => [person.id, person]));
     const named = storyPeople(build, saved);
     const traces = cardTraces(build, saved);
@@ -197,8 +205,39 @@ async function withCard(person, directories) {
     const card = await cardOf(directories, person.key);
     if (card.reason) return { ...person, reason: card.reason };
     const changed = person.known ? cardChanged(person, card) : null;
-    if (changed && !(changed === 'unsure' && person.repicked)) return { ...person, reason: changed };
+    if (changed && !(changed === 'unsure' && person.repicked)) return { ...person, reason: changed, there: card };
     return { ...person, name: card.name, cardHash: card.cardHash };
+}
+
+/** The cards that could be this person: the very same card, or else every one with their name. */
+function matching(person, cards) {
+    const same = cards.filter(card => person.cardHash && card.cardHash === person.cardHash);
+    return same.length ? same : cards.filter(card => sameName(card, person));
+}
+
+/**
+ * Who no longer has their old file, because it holds somebody else and the player has changed the
+ * invitation since: anybody who had been taken out of it, anybody the story does not need, and
+ * people whose files were swapped, when each of their cards is certainly in the file of another.
+ * @param {boolean} touched whether the invitation changed since the build was last saved
+ */
+function withoutFile(live, named, touched) {
+    const replaced = live.filter(person => person.reason === 'replaced' && person.prev);
+    const out = replaced.filter(person => person.prev.away || (touched && !named.has(person.id)));
+    if (!touched) return out;
+    const cards = [...live.filter(person => !person.known && !person.reason), ...replaced.map(person => ({ ...person.there, key: person.key }))];
+    const claims = replaced.filter(person => !out.includes(person)).flatMap(person => {
+        const found = matching(person, cards);
+        const holder = found.length === 1 ? replaced.find(other => other.key === found[0].key) : null;
+        return holder ? [{ person, holder }] : [];
+    });
+    let swapped = claims.filter(claim => claims.filter(other => other.holder === claim.holder).length === 1);
+    for (let before = -1; before !== swapped.length;) {
+        before = swapped.length;
+        const free = [...out, ...swapped.map(claim => claim.person)];
+        swapped = swapped.filter(claim => free.includes(claim.holder));
+    }
+    return [...out, ...swapped.map(claim => claim.person)];
 }
 
 /**
@@ -222,9 +261,12 @@ async function movedPeople(live, saved, named, traces, directories) {
         if (own.reason ? own.reason !== 'card' : !changed) continue;
         // One that was only ever doubtful can still be taken out and invited again as it is.
         if (changed !== 'unsure') lost.add(person.id);
-        const same = newcomers.filter(card => person.cardHash && card.cardHash === person.cardHash);
-        const found = same.length ? same : newcomers.filter(card => sameName(card, person));
+        const found = matching(person, newcomers);
         claims.push(...found.map(card => ({ file: card.key, person: { ...person, key }, only: found.length === 1 })));
+    }
+    // A new file invited before the old one is taken out waits, and is them once it is.
+    for (const person of live.filter(entry => ['card', 'replaced'].includes(entry.reason) && named.has(entry.id))) {
+        claims.push(...matching(person, newcomers).map(card => ({ file: card.key, person, only: false })));
     }
     const certain = claims.filter(claim => claim.only && claims.filter(other => other.file === claim.file).length === 1);
     const moved = new Map(certain.map(({ file, person }) => [file, person]));
@@ -236,15 +278,17 @@ function withMovedCards(build, moved) {
     if (!moved.size) return build;
     const files = new Map([...moved].map(([key, person]) => [person.key, key]));
     const fileOf = key => files.get(key) ?? key;
+    // What was noted about the new file while nobody knew whose it was gives way to what is known of them.
+    const stays = key => files.has(key) || !moved.has(key);
     const { keepsakes } = build.parts;
     const { interview, setup } = build;
     return {
         ...build,
         ...(Array.isArray(interview?.characterChecks) ? {
-            interview: { ...interview, characterChecks: interview.characterChecks.map(check => (check?.subject?.kind === 'card' ? { ...check, subject: { ...check.subject, key: fileOf(check.subject.key) } } : check)) },
+            interview: { ...interview, characterChecks: interview.characterChecks.filter(check => check?.subject?.kind !== 'card' || stays(check.subject.key)).map(check => (check?.subject?.kind === 'card' ? { ...check, subject: { ...check.subject, key: fileOf(check.subject.key) } } : check)) },
         } : {}),
         parts: Array.isArray(keepsakes?.value) ? { ...build.parts, keepsakes: { ...keepsakes, value: keepsakes.value.map(item => ({ ...item, owner: fileOf(item.owner) })) } } : build.parts,
-        setup: { ...setup, ...(setup.castFit ? { castFit: Object.fromEntries(Object.entries(setup.castFit).map(([key, note]) => [fileOf(key), note])) } : {}) },
+        setup: { ...setup, ...(setup.castFit ? { castFit: Object.fromEntries(Object.entries(setup.castFit).filter(([key]) => stays(key)).map(([key, note]) => [fileOf(key), note])) } : {}) },
     };
 }
 
@@ -330,15 +374,28 @@ export async function withInvitedCast(root, build, earlier, directories = null, 
     const before = earlier?.setup?.castSelection ?? null;
     // The picker keeps one selection for a build and makes another only when that is gone. A new one knows nobody's part.
     const swapped = Boolean(before?.id) && before.id !== ref.id && !copy;
-    const saved = remembered(earlier).map(person => (swapped ? { away: 'gone', ...person } : person));
+    let saved = remembered(earlier).map(person => (swapped ? { away: 'gone', ...person } : person));
     const selection = readSelection(root, ref.id);
     if (!selection) return { ...build, setup: { ...setup, castSelection: { ...ref, people: saved } } };
 
     const named = storyPeople(build, saved);
-    const found = livePeople(selection.items ?? [], saved, earlier ?? build);
-    const read = directories ? await inTurn(found, person => withCard(person, directories)) : found;
+    let source = earlier ?? build;
+    const look = () => {
+        const found = livePeople(selection.items ?? [], saved, source);
+        return directories ? inTurn(found, person => withCard(person, directories)) : found;
+    };
+    let read = await look();
+    const without = new Map(withoutFile(read, named, selection.revision !== before?.revision).map(person => [person.id, person]));
+    if (without.size) {
+        const emptied = new Map([...without.values()].map(person => [noFile(person.id), { ...person, key: person.prev.key ?? person.key }]));
+        build = withMovedCards(build, emptied);
+        source = withMovedCards(source, emptied);
+        saved = saved.filter(person => !without.has(person.id) || named.has(person.id))
+            .map(person => (without.has(person.id) ? { ...person, key: noFile(person.id), away: 'gone' } : person));
+        read = await look();
+    }
     const { moved, lost, unclear } = directories
-        ? await movedPeople(read, saved, named, cardTraces(earlier ?? build, saved), directories)
+        ? await movedPeople(read, saved, named, cardTraces(source, saved), directories)
         : { moved: new Map(), lost: new Set(), unclear: new Set() };
     const live = read.map(person => {
         const was = moved.get(person.key);
@@ -401,6 +458,11 @@ const CAST_WRITE = {
     },
 };
 const CAST_BEGIN = {
+    unreadable: {
+        one: uiText('${0}\'s card (${1}) cannot be read, so this kamige cannot begin until you put a working copy back.'),
+        many: uiText('The cards of these invited characters cannot be read, so this kamige cannot begin until you put working copies back: ${0}.'),
+        unnamed: uiText('An invited character\'s card cannot be read, so this kamige cannot begin until you put a working copy back.'),
+    },
     card: {
         one: uiText('${0}\'s card is no longer in your library, so this kamige cannot begin until you put it back (${1}), or take it out under Bring along and invite the card with the same name.'),
         many: uiText('The cards of these invited characters are no longer in your library, so this kamige cannot begin until you put them back, or take them out under Bring along and invite the cards with the same names: ${0}.'),
@@ -417,6 +479,13 @@ const CAST_LEFT = {
     many: uiText('These characters are part of this story but are not in this setup, so the kamige cannot begin: ${0}.'),
     unnamed: uiText('An invited character is part of this story but is not in this setup, so the kamige cannot begin.'),
 };
+const CAST_OUT = {
+    one: uiText('${0} is part of this story but is no longer invited, so this kamige cannot be played until you invite ${1} again on the Brief tab, under Bring along.'),
+    many: uiText('These characters are part of this story but are no longer invited, so this kamige cannot be played until you invite them again on the Brief tab, under Bring along: ${0}.'),
+    unnamed: uiText('An invited character is part of this story but is no longer invited, so this kamige cannot be played until you invite them again on the Brief tab, under Bring along.'),
+};
+const UNCHANGED = uiText('Nothing you have written has been changed.');
+const BEGIN_AGAIN = uiText('Then press Begin again.');
 const PLAY_AGAIN = uiText('Go back to the build and press Play again to bring them back.');
 
 /** Whole sentences, one to a line, so that a page can translate each of them. */
@@ -435,7 +504,10 @@ function troubles(problems, sealed, texts) {
     const named = sealed ? [] : lost.filter(person => person.name);
     const nameless = lost.filter(person => !named.includes(person));
     const files = sealed ? [] : nameless.map(person => person.key).filter(Boolean);
+    // Nobody may be named here, so it has to be said that these are different people.
+    const apart = sealed && new Set(problems.map(person => person.reason ?? '')).size > 1;
     return [
+        ...(apart ? [uiText('More than one invited character needs putting right, and each point here is about a different one.')] : []),
         ...(named.length ? [castSentence(texts.gone, named.map(person => person.name))] : []),
         ...(nameless.length ? [files.length ? castSentence(texts.file, files) : texts.gone.unnamed] : []),
         ...['card', 'unreadable', 'replaced', 'unsure', 'several'].flatMap(reason => {
@@ -454,8 +526,37 @@ export function castMissingMessage(problems, { sealed = false } = {}) {
     return [
         ...troubles(problems, sealed, CAST_WRITE),
         ...(unsaid ? [uiText('This build does not say who was a main character and who a guest, so choose that again too.')] : []),
-        uiText('Nothing you have written has been changed.'),
+        UNCHANGED,
     ].join('\n');
+}
+
+/** Play's refusal when the story still needs somebody the player has taken out of the invitation, or null when it does not. */
+export function leftOutError(build, invited) {
+    const here = new Set(invited.map(person => person.id));
+    const saved = remembered(build);
+    const named = storyPeople(build, saved);
+    const out = saved.filter(person => named.has(person.id) && !here.has(person.id));
+    return out.length ? castError([castSentence(CAST_OUT, build.sealed ? [] : out.map(person => person.name)), UNCHANGED]) : null;
+}
+
+/** Play's refusal when more people are invited than a story has room for beside its own, or null when they fit. */
+export function crowdedError(build, invited) {
+    const { bonds, bonded } = kamigeSettings(build);
+    const gm = bonds && bonded.includes(GM_AVATAR_ID);
+    if ((build.parts.cast.value ?? []).length + invited.length + (gm ? 1 : 0) <= CAST_MAX) return null;
+    return castError([
+        gm
+            ? uiText('A kamige has room for one invited character when your Game Master is somebody to bond with. Take the others out on the Brief tab, under Bring along, then press Play again.')
+            : uiText('A kamige has room for two invited characters, main characters and guests together. Take the others out on the Brief tab, under Bring along, then press Play again.'),
+        UNCHANGED,
+    ]);
+}
+
+/** Begin's refusal when an invited card cannot be read. */
+export async function unreadableCastError(expected, items, directories, sealed = false) {
+    const people = await inTurn(items, async item => ({ ...(expected.find(person => person.key === item.key) ?? invitedPerson(item)), key: item.key, reason: (await cardOf(directories, item.key)).reason }));
+    const problems = people.filter(person => person.reason);
+    return castError([...(problems.length ? troubles(problems, sealed, CAST_BEGIN) : [CAST_BEGIN.unreadable.unnamed]), BEGIN_AGAIN]);
 }
 
 export function castMissingError(problems, options) {
@@ -492,7 +593,7 @@ export function assertBeginCast(expected, { selection, manifest, copyId = null, 
         return changed ? [{ ...person, reason: changed }] : [];
     });
     if (problems.length) {
-        throw castError([...troubles(problems, sealed, CAST_BEGIN), uiText('Then press Begin again.')]);
+        throw castError([...troubles(problems, sealed, CAST_BEGIN), BEGIN_AGAIN]);
     }
     // A list made afresh at Setup knows nobody's part in the story; one the player changed there does.
     if (selection && selection.id !== copyId) {

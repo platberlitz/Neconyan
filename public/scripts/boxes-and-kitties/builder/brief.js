@@ -95,6 +95,7 @@ export function renderBrief(ctx) {
         // Kept above the picker, in the server's words, where the person is invited again.
         const text = missingNote(ctx);
         const missing = text ? [h('p', { class: 'bk-error', role: 'alert', 'data-i18n-ignore': 'true', text })] : [];
+        if (ctx.shell) missing.push(note('Room for two, or one when your Game Master is somebody to bond with.'));
         body.append(...missing, h('p', { class: 'bk-quiet', text: 'Opening your library.' }));
         import('../components/cast-picker.js').then(({ createCastPicker }) => {
             if (signal?.aborted) return;

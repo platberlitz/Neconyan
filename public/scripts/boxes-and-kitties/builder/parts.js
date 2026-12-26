@@ -20,7 +20,7 @@ const OWNERS = pairs(['player', 'Your character'], ['ally', 'Starting ally']);
 // An invited character keeps the keepsake their card names: by card key, or by name from an imported file.
 const owners = ctx => [...OWNERS, ...[...new Set((ctx.state.value('keepsakes') ?? []).map(item => item?.owner))]
     .filter(id => id && !OWNERS.some(option => option.id === id))
-    .map(id => ({ id, label: id.startsWith('named:') ? id.slice(6) : ctx.invited?.find(item => item.key === id)?.name || id.replace(/\.png$/i, '') }))];
+    .map(id => ({ id, label: id.startsWith('named:') ? id.slice(6) : ctx.invited?.find(item => item.key === id)?.name || id.replace(/^c-\w{20}\.png$/, 'No longer invited.').replace(/\.png$/i, '') }))];
 export const SEALED_NOTE = 'This build keeps its secrets sealed. Only the brief, the answers and the setup choices can change.';
 export const EMPTY_SUMMARY = 'Nothing written yet.';
 
