@@ -77,6 +77,9 @@ const norm = value => String(value ?? '').toLowerCase().replace(/\s+/g, ' ').tri
 const escapeRe = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wordsOf = value => norm(value).match(/[a-z0-9]+(?:'[a-z0-9]+)?/g) ?? [];
 
+/** Whether a build keeps to the rules in this file. A sealed campaign shows and saves its interview and setup as stored. */
+export const isSealedKamige = build => build?.sealed === true && build.kind === 'kamige';
+
 /** Whether a question belongs to the public history: written here from public inputs, never imported or unverified. */
 const isPublicQuestion = (round, question) => round?.imported !== true && question?.open === true;
 

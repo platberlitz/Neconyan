@@ -274,7 +274,7 @@ export function readBuildFile(raw) {
         advisories.push('interview.characterChecks:dropped');
         delete interview.characterChecks;
     }
-    if (Array.isArray(interview.rounds)) {
+    if (kind === 'kamige' && Array.isArray(interview.rounds)) {
         for (const round of interview.rounds) {
             if (!round || typeof round !== 'object') continue;
             round.imported = true;

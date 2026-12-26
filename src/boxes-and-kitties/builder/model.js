@@ -10,7 +10,7 @@ import { ID_PATTERN, StoreError, isCustomStyleId } from '../store/paths.js';
 import { KAMIGE_PART_IDS, kamigeAction, kamigeEnding, kamigeFact, kamigePartValue, kamigeSettings, sanitiseKamigeBrief } from './kamige-parts.js';
 import { kamigeReasons } from './kamige-reasons.js';
 import { NAMED_OWNER } from './notes.js';
-import { isPublicRound } from './sealed.js';
+import { isPublicRound, isSealedKamige } from './sealed.js';
 
 export const BUILD_SCHEMA = 'bk.build/2';
 export const BUILD_SCHEMA_NAME = 'bk.build';
@@ -551,30 +551,32 @@ function sealedRounds(ctx, rounds) {
     return kept;
 }
 
-function sanitiseInterview(ctx, raw, sealed = false) {
+function sanitiseInterview(ctx, raw, build) {
+    const kamige = build.kind === 'kamige';
+    const sealed = isSealedKamige(build);
     known(ctx, raw, ['rounds', 'characterChecks'], 'interview');
     const r = isObject(raw) ? raw : {};
     const kept = sealed ? sealedRounds(ctx, r.rounds) : r.rounds;
     const rounds = list(ctx, kept, BUILD_COUNTS.rounds * (sealed ? 2 : 1), 'interview.rounds').map((round, i) => {
         const where = `interview.rounds.${i}`;
-        known(ctx, round, ['id', 'step', 'askedBy', 'greeting', 'voiceFailed', 'imported', 'questions'], where);
+        known(ctx, round, ['id', 'step', 'askedBy', 'greeting', 'voiceFailed', ...(kamige ? ['imported'] : []), 'questions'], where);
         return {
             id: smallId(round?.id) ?? `round-${i + 1}`,
             step: smallId(round?.step) ?? 'questions',
             askedBy: sanitiseAskedBy(ctx, round?.askedBy, `${where}.askedBy`),
             greeting: text(ctx, round?.greeting, CAPS.greeting, `${where}.greeting`),
             voiceFailed: typeof round?.voiceFailed === 'string' && round.voiceFailed ? line(ctx, round.voiceFailed, CAPS.reason, `${where}.voiceFailed`) : null,
-            ...(round?.imported === true ? { imported: true } : {}),
+            ...(kamige && round?.imported === true ? { imported: true } : {}),
             questions: list(ctx, round?.questions, BUILD_COUNTS.questionsPerRound, `${where}.questions`).map((question, at) => {
                 const q = `${where}.questions.${at}`;
-                known(ctx, question, ['id', 'plain', 'voiced', 'suggestions', 'answer', 'answerBy', 'open', 'skipped'], q);
+                known(ctx, question, ['id', 'plain', 'voiced', 'suggestions', 'answer', ...(kamige ? ['answerBy', 'open'] : []), 'skipped'], q);
                 return {
                     id: smallId(question?.id) ?? `q-${at + 1}`,
                     plain: text(ctx, question?.plain, CAPS.question, `${q}.plain`),
                     voiced: typeof question?.voiced === 'string' && question.voiced ? text(ctx, question.voiced, CAPS.question, `${q}.voiced`) : null,
                     suggestions: list(ctx, question?.suggestions, BUILD_COUNTS.suggestions, `${q}.suggestions`).map((chip, n) => line(ctx, chip, CAPS.suggestion, `${q}.suggestions.${n}`)).filter(Boolean),
                     answer: text(ctx, question?.answer, CAPS.answer, `${q}.answer`),
-                    ...(question?.answerBy === 'player' ? { answerBy: 'player' } : {}),
+                    ...(kamige && question?.answerBy === 'player' ? { answerBy: 'player' } : {}),
                     // Set by the server alone: this question was written from public inputs.
                     ...(sealed && question?.open === true && round.imported !== true ? { open: true } : {}),
                     skipped: question?.skipped === true,
@@ -584,10 +586,10 @@ function sanitiseInterview(ctx, raw, sealed = false) {
     });
     const characterChecks = list(ctx, r.characterChecks, BUILD_COUNTS.characterChecks, 'interview.characterChecks').map((check, i) => {
         const where = `interview.characterChecks.${i}`;
-        known(ctx, check, ['id', 'subject', 'trait', 'asWritten', 'passages', 'proposed', 'decision'], where);
+        known(ctx, check, ['id', 'subject', 'trait', 'asWritten', ...(kamige ? ['passages'] : []), 'proposed', 'decision'], where);
         const subject = isObject(check?.subject) ? check.subject : {};
         // The separate stretches a quote is made of, kept only when there is more than one.
-        const passages = Array.isArray(check?.passages) ? check.passages.slice(0, CAPS.trait).map((item, n) => text(ctx, item, CAPS.trait, `${where}.passages.${n}`)).filter(Boolean) : [];
+        const passages = kamige && Array.isArray(check?.passages) ? check.passages.slice(0, CAPS.trait).map((item, n) => text(ctx, item, CAPS.trait, `${where}.passages.${n}`)).filter(Boolean) : [];
         known(ctx, check?.subject, ['kind', 'key', 'cardHash'], `${where}.subject`);
         return {
             id: smallId(check?.id) ?? `check-${i + 1}`,
@@ -916,7 +918,7 @@ export function sanitiseBuild(raw) {
         sealed: raw.sealed === true,
         seed: typeof raw.seed === 'string' && /^[A-Za-z0-9|:_-]{1,64}$/.test(raw.seed) ? raw.seed : '',
         brief: sanitiseBrief(ctx, raw.brief, raw.kind),
-        interview: sanitiseInterview(ctx, raw.interview, raw.sealed === true),
+        interview: sanitiseInterview(ctx, raw.interview, raw),
         parts: Object.fromEntries(partIdsOf(raw.kind).map(part => [part, sanitisePart(ctx, part, partsRaw[part], `parts.${part}`, raw.kind)])),
         proposals: sanitiseProposals(ctx, raw.proposals, raw.kind),
         setup: sanitiseSetup(ctx, raw.setup),

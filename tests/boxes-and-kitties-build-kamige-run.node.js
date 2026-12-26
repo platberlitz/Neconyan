@@ -2992,7 +2992,7 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
         reworded[3].asWritten = quote;
         assert.deepEqual(settledAgainst(reworded, material), [...same.slice(0, 3), ['check-4', 'card', 'keep', 'b']], 'a check whose words the card still holds stays, on the card as it is');
         // The persona is fingerprinted from its own words, as a card is, so a check on it carries that fingerprint.
-        const [check] = readCharacterChecks([{ subject: 'persona', trait: 'relationships', asWritten: quote, proposed: 'Ada may end her betrothal in this kamige.' }], { persona: { ...material.persona, cardHash: undefined } }, []);
+        const [check] = readCharacterChecks([{ subject: 'persona', trait: 'relationships', asWritten: quote, proposed: 'Ada may end her betrothal in this kamige.' }], { kamige: material.kamige, persona: { ...material.persona, cardHash: undefined } }, []);
         assert.match(check.subject.cardHash, /^[a-f0-9]{64}$/);
     });
 
@@ -3107,7 +3107,7 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
             const advisories = [];
             const [check] = readCharacterChecks(
                 [{ subject: 'guest.png', trait, asWritten, proposed: 'Adjust this trait for the campaign.' }],
-                { cards: [{ id: 'c-guest', key: 'guest.png', name: 'Guest', cardHash: 'c'.repeat(64), text: source }] },
+                { kamige: { bonded: ['c-guest'] }, cards: [{ id: 'c-guest', key: 'guest.png', name: 'Guest', cardHash: 'c'.repeat(64), text: source }] },
                 advisories,
             );
             return check?.asWritten;

@@ -20,9 +20,14 @@ export const CHECK_TEXT_MAX = 2000;
 export const CANON_RULE = [
     '# Canon rule for the invited characters and the player character',
     'Use every invited character and the player character exactly as their card and persona are written: keep their name, looks, personality, history, relationships, how they talk and their abilities as written.',
-    'When the campaign seems to need a change to one of those, write the part without the change and ask the player instead, under "characterChecks": { "subject": the card key, "persona", or "gm" for a custom Game Master, "trait": one of name, looks, personality, history, relationships, speech, abilities, "asWritten": the card\'s own words for that trait, quoted exactly, "proposed": the change in one or two sentences }.',
+    'When the campaign seems to need a change to one of those, write the part without the change and ask the player instead, under "characterChecks": { "subject": the card key, or "persona", "trait": one of name, looks, personality, history, relationships, speech, abilities, "asWritten": the card\'s own words for that trait, quoted exactly, "proposed": the change in one or two sentences }.',
     'The only place you may write about an invited character is a note on how they fit this campaign. Your reply never changes a card or a persona.',
 ].join('\n');
+
+/** The same for a kamige, where a custom Game Master can be somebody to ask about too. */
+const KAMIGE_CANON_RULE = CANON_RULE
+    .replace('the card key, or "persona"', 'the card key, "persona", or "gm" for a custom Game Master')
+    .replaceAll('campaign', 'kamige');
 
 function clean(text, max = Infinity) {
     return sanitiseText(text, { max });
@@ -53,7 +58,7 @@ export function briefBlocks(material) {
         const lines = decided.map((check) => {
             const held = subjects.get(`${check.subject?.kind}:${check.subject?.key}`);
             let decision = check.decision;
-            if (decision === 'allow' && held) {
+            if (material.kamige && decision === 'allow' && held) {
                 const hashOk = (held.cardHash ?? null) === (check.subject?.cardHash ?? null);
                 if (!hashOk || !evidenceCurrent(held.text, check)) decision = 'keep';
             }
@@ -88,7 +93,7 @@ export function loreEvidence(material) {
 
 /** The task lines every builder step ends with when it can see people. */
 export function canonLines(material) {
-    return hasPeople(material) ? [(material?.kamige ? CANON_RULE.replaceAll('campaign', 'kamige') : CANON_RULE)] : [];
+    return hasPeople(material) ? [material?.kamige ? KAMIGE_CANON_RULE : CANON_RULE] : [];
 }
 
 function question(item) {
@@ -143,7 +148,7 @@ function subjectOf(material, subject) {
     if (!value) return null;
     const persona = material?.persona;
     if (persona && (value === 'persona' || value === flat(persona.name) || value === flat(persona.key))) {
-        return { kind: 'persona', key: persona.key ?? 'persona', name: persona.name, cardHash: persona.cardHash ?? textFingerprint(persona.text), text: persona.text };
+        return { kind: 'persona', key: persona.key ?? 'persona', name: persona.name, cardHash: material.kamige ? persona.cardHash ?? textFingerprint(persona.text) : null, text: persona.text };
     }
     const gm = material?.gm;
     if (gm?.text && (value === 'gm' || value === 'npc-gm-avatar' || value === flat(gm.key) || value === flat(gm.name))) {
@@ -156,9 +161,10 @@ function subjectOf(material, subject) {
 /**
  * Character checks from a reply. A check is kept only when it names an
  * invited card or the persona, a known trait, and quotes that card's own
- * words. When the quoted snippet drops surrounding negation or qualifying
- * context from the card, the quote is widened from the card's own text so the
- * player sees what is really written; the original card is never altered.
+ * words. In a kamige, a quote that drops surrounding negation or qualifying
+ * context is widened from the card's own text so the player sees what is
+ * really written; a campaign keeps the words as they were quoted. The
+ * original card is never altered.
  */
 export function readCharacterChecks(raw, material, advisories, where = 'characterChecks') {
     if (!Array.isArray(raw)) return [];
@@ -170,10 +176,11 @@ export function readCharacterChecks(raw, material, advisories, where = 'characte
         const proposed = cleanLine(item?.proposed, CHECK_TEXT_MAX);
         // Relationship evidence always comes from the current source card's own
         // relationship lines rather than an unrelated sentence the model quoted.
-        const currentRel = subject && trait === 'relationships' ? relationshipEvidence(subject.text) : null;
+        const currentRel = material?.kamige && subject && trait === 'relationships' ? relationshipEvidence(subject.text) : null;
         let evidence = null;
         if (subject && trait && quoted) {
-            if (currentRel?.asWritten) evidence = evidenceHeld(subject.text, { asWritten: quoted }) ? currentRel : null;
+            if (!material.kamige) evidence = flat(subject.text).includes(flat(quoted)) ? { asWritten: quoted } : null;
+            else if (currentRel?.asWritten) evidence = evidenceHeld(subject.text, { asWritten: quoted }) ? currentRel : null;
             else evidence = { asWritten: faithfulQuote(subject.text, quoted, trait) };
         }
         if (!subject || !trait || !evidence?.asWritten || !proposed) {
