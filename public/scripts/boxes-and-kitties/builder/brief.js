@@ -110,7 +110,8 @@ export function renderBrief(ctx) {
                 onChange: next => {
                     badge.textContent = next?.count ? `${next.count} selected` : '';
                     const ref = next?.selection ?? null;
-                    if (!sameRef(ref, state.setup().castSelection)) state.editSetup({ castSelection: ref });
+                    const now = state.setup().castSelection;
+                    if (ref?.id !== now?.id || ref?.revision !== now?.revision) state.editSetup({ castSelection: ref });
                 },
             });
             live.push(() => picker.follow(state.build.setup?.castSelection));

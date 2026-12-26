@@ -302,11 +302,11 @@ for (const phone of [true, false]) {
         await expect(at('.bk-bld-tab[data-bk-bld-tab="questions"]')).toHaveAttribute('aria-label', 'Questions, 2 waiting', { timeout: 30000 });
         await tab('questions');
         await expect(at('.bk-bld-question')).toHaveCount(2, { timeout: 30000 });
+        await expect(primary()).toHaveText('Write the kamige');
         await top();
         await show('questions');
 
         // The job is found again after the page was closed, Stop keeps what was written, and Carry on finishes a saved, playable draft.
-        await expect(primary()).toHaveText('Write the kamige');
         const scenes = model.hold('scenes');
         model.mode.pause = 200;
         const began = Date.now();
@@ -412,6 +412,7 @@ for (const phone of [true, false]) {
         await expect(sample).toContainText('Dusk settles', { timeout: 30000 });
         await expect(card('opening').locator('.bk-bld-card-error')).toHaveCount(0);
         await expectSingleLineTouchable(sample.locator('.bk-bld-use'), `sample Use suggestion (${size})`);
+        await expect(primary()).toHaveText('Play', { timeout: 15000 });
         await see(sample, 'sample');
         await press(page, sample.locator('.bk-bld-use'), phone);
         await expect(sample).toHaveCount(0, { timeout: 15000 });

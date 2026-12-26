@@ -123,6 +123,8 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             await press(page, play, phone);
             await expect(page.locator(`${BUILDER} .bk-bld-job-alert`)).toHaveText(state.says ?? state.refused, { timeout: 15000 });
 
+            const saves = [];
+            page.on('request', request => { if (request.method() === 'PUT' && request.url().includes('/builds/')) saves.push(request.url()); });
             const drawer = page.locator(`${BUILDER} [data-bk-bld-bring="cast"]`);
             const section = page.locator(`${BUILDER} .bk-bld-section`).filter({ has: page.locator('[data-bk-bld-bring="cast"]') });
             if (!await drawer.evaluate(node => node.open)) await press(page, drawer.locator('summary'), phone);
@@ -160,6 +162,10 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             await drawer.locator('.bk-cast-picker-row').first().evaluate(node => node.scrollIntoView({ block: 'center' }));
             await settle(page);
             await screenshot(page, info, `recover-${state.name}-list-${size}`);
+            // Looking at the list puts nothing right yet, and saves nothing: a save waits up to two seconds.
+            await page.waitForTimeout(2500);
+            expect(saves, 'opening the list saves nothing').toEqual([]);
+            await expect(page.locator(`${BUILDER} .bk-bld-job-alert`)).toHaveText(state.says ?? state.refused);
 
             state.mend?.(folder);
             await state.fix(async (key, on) => {
