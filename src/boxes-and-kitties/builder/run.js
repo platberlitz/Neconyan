@@ -17,7 +17,7 @@ import { buildAskModule } from '../modules/build-ask.js';
 import { buildQuestionsModule } from '../modules/build-questions.js';
 import { buildReviseModule } from '../modules/build-revise.js';
 import { buildReviewModule } from '../modules/build-review.js';
-import { flatWords, kamigeRelationshipChecks, relationshipSource, textFingerprint } from '../modules/build-shared.js';
+import { evidenceCurrent, evidenceHeld, kamigeRelationshipChecks, textFingerprint, withCurrentEvidence } from '../modules/build-shared.js';
 import { snapshotPersona } from '../personas.js';
 import { resolveProsePlan } from '../prompts/prose-craft.js';
 import { sanitiseText } from '../prompts/sanitise.js';
@@ -33,7 +33,7 @@ import { castMissingError, kamigeCast, verifyInvitedCast } from './kamige-cast.j
 import { kamigeSettings } from './kamige-parts.js';
 import { planKamigeReview, planKamigeRevision, planKamigeWrite, reviewKamige, reviseKamige, writeKamige } from './kamige-run.js';
 import { checkSampleOpening, sampleCoverage } from './sample.js';
-import { filterSealedQuestions, hasSealedSecret, publicSealedReport, sealedAnswers, sealedMaterial, sealedSecrets, withoutRetiredWords } from './sealed.js';
+import { filterSealedQuestions, hasSealedSecret, isPublicRound, isSealedKamige, publicRoundCount, publicSealedReport, sealedAnswers, sealedMaterial, sealedSecrets, withoutRetiredWords } from './sealed.js';
 import {
     BUILD_COUNTS,
     LOCKED_PART_MESSAGE,
@@ -90,6 +90,11 @@ function ownWorld(build, knownGenres) {
     return allowed.length === 1 && allowed[0] === OPEN_TABLE_GENRE;
 }
 
+/** Rounds that count towards the limit: a sealed kamige's private old ones never stand in the way. */
+function roundCount(build) {
+    return isSealedKamige(build) ? publicRoundCount(build.interview) : build.interview.rounds.length;
+}
+
 /** The one part a revision is for, after the checks a revision needs (plan 1.7). */
 function revisionTarget(build, parts, { instruction = '', chip = null }) {
     if (!Array.isArray(parts) || parts.length !== 1 || !partIdsOf(build.kind).includes(parts[0])) throw new StoreError(400, 'bad_part', ONE_PART_MESSAGE);
@@ -97,6 +102,7 @@ function revisionTarget(build, parts, { instruction = '', chip = null }) {
     const part = parts[0];
     const record = build.parts[part];
     if (record.locked) throw new StoreError(409, 'part_locked', LOCKED_PART_MESSAGE);
+    if (build.kind !== 'kamige' && record.status === 'empty') throw new StoreError(409, 'part_empty', EMPTY_PART_MESSAGE);
     // 'Update this part' on a part that needs another look asks for nothing more.
     const effective = chip ?? (String(instruction ?? '').trim() ? null : record.status === 'stale' ? 'update' : null);
     if (!effective && !String(instruction ?? '').trim()) throw new StoreError(400, 'no_instruction', NO_INSTRUCTION_MESSAGE);
@@ -121,7 +127,7 @@ export function planBuildRun(build, { action, parts = null, thinking = false, kn
     let writing = [];
     let revise = null;
     if (action === 'questions') {
-        if (build.interview.rounds.length >= BUILD_COUNTS.rounds) throw new StoreError(409, 'too_many_rounds', build.kind === 'kamige' ? TOO_MANY_ROUNDS_MESSAGE.replace('campaign', 'kamige') : TOO_MANY_ROUNDS_MESSAGE);
+        if (roundCount(build) >= BUILD_COUNTS.rounds) throw new StoreError(409, 'too_many_rounds', build.kind === 'kamige' ? TOO_MANY_ROUNDS_MESSAGE.replace('campaign', 'kamige') : TOO_MANY_ROUNDS_MESSAGE);
         groups = [['build-questions'], ...(voice ? [['build-ask']] : [])];
     } else if (action === 'revise') {
         revise = revisionTarget(build, parts, { instruction, chip });
@@ -256,11 +262,9 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
     material.checks = build.interview.characterChecks.map((check) => {
         const held = subjects.get(`${check.subject.kind}:${check.subject.key}`);
         let decision = check.decision;
-        if (decision === 'allow' && held) {
+        if (build.kind === 'kamige' && decision === 'allow' && held) {
             const hashOk = (held.cardHash ?? null) === (check.subject.cardHash ?? null);
-            const heldRel = check.trait === 'relationships' ? relationshipSource(held.text) : null;
-            const evidenceOk = heldRel ? flatWords(check.asWritten) === flatWords(heldRel) : flatWords(held.text).includes(flatWords(check.asWritten));
-            if (!hashOk || !evidenceOk) decision = 'keep';
+            if (!hashOk || !evidenceCurrent(held.text, check)) decision = 'keep';
         }
         return { ...check, decision, subjectName: names.get(check.subject.key) ?? check.subject.key };
     });
@@ -318,21 +322,27 @@ function nextNumber(ids, prefix) {
 /**
  * Adds a plain question round and new character checks ('Keep as written'
  * until the player says otherwise). `required` holds the plan's own checks of
- * a kamige; a check a model raises lands by `landedChecks`.
+ * a kamige; a check a model raises lands by `landedChecks`. `open` marks
+ * questions of a sealed kamige written from public inputs alone, the only ones
+ * its player sees; its other rounds are left out of repeats and limits. A
+ * campaign gets every question it is given, always in a round of their own.
  */
-export function withInterview(build, { step, questions = [], characterChecks = [], mergeOpen = false, required = [] }) {
+export function withInterview(build, { step, questions = [], characterChecks = [], mergeOpen = false, required = [], open = false }) {
     const next = { ...build, interview: { rounds: [...build.interview.rounds], characterChecks: [...build.interview.characterChecks] } };
+    const kamige = build.kind === 'kamige';
+    const sealed = isSealedKamige(build);
     let round = null;
     let dropped = 0;
     const isOpen = item => item.step === step && item.askedBy === null && !item.greeting && !item.voiceFailed
-        && item.questions.every(q => !q.answer && !q.skipped);
+        && item.questions.every(q => !q.answer && !q.skipped) && (!sealed || isPublicRound(item));
+    const mark = sealed && open ? { open: true } : {};
     const seenPlain = new Set(
         next.interview.rounds.filter(isOpen).flatMap(item => item.questions.map(q => String(q.plain ?? '').trim().toLowerCase())),
     );
     const freshQuestions = [];
     for (const question of questions) {
         const key = String(question?.plain ?? '').trim().toLowerCase();
-        if (!key || seenPlain.has(key)) continue;
+        if (kamige && (!key || seenPlain.has(key))) continue;
         seenPlain.add(key);
         freshQuestions.push(question);
     }
@@ -352,18 +362,19 @@ export function withInterview(build, { step, questions = [], characterChecks = [
                         voiced: null,
                         suggestions: question.suggestions,
                         answer: '',
+                        ...mark,
                         skipped: false,
                     })),
                 ],
             };
             next.interview.rounds[next.interview.rounds.length - 1] = merged;
             round = merged;
-        } else if (next.interview.rounds.length >= BUILD_COUNTS.rounds) {
+        } else if (roundCount(next) >= BUILD_COUNTS.rounds) {
             dropped = freshQuestions.length;
         } else {
             const n = nextNumber(next.interview.rounds.map(item => item.id), 'round');
             const taken = freshQuestions.slice(0, BUILD_COUNTS.questionsPerRound);
-            dropped = freshQuestions.length - taken.length;
+            dropped = kamige ? freshQuestions.length - taken.length : 0;
             round = {
                 id: `round-${n}`,
                 step,
@@ -376,6 +387,7 @@ export function withInterview(build, { step, questions = [], characterChecks = [
                     voiced: null,
                     suggestions: question.suggestions,
                     answer: '',
+                    ...mark,
                     skipped: false,
                 })),
             };
@@ -439,10 +451,9 @@ export function reconcileChecks(build, material) {
     // Consent given on words or relationship evidence the build no longer holds as they were.
     const consentLost = (check, held) => {
         if (!held) return check.decision === 'allow' ? reissue(check) : check;
-        if (!flatWords(held.text).includes(flatWords(check.asWritten))) return null;
-        const heldRel = check.trait === 'relationships' ? relationshipSource(held.text) : null;
+        if (!evidenceHeld(held.text, check)) return null;
         const stamped = { ...check, subject: { ...check.subject, cardHash: held.cardHash ?? null } };
-        if (heldRel && flatWords(check.asWritten) !== flatWords(heldRel)) return reissue({ ...stamped, asWritten: heldRel });
+        if (!evidenceCurrent(held.text, check)) return reissue(withCurrentEvidence(stamped, held.text));
         if (check.decision === 'allow') return reissue(stamped);
         return stamped.subject.cardHash === check.subject.cardHash ? check : stamped;
     };
@@ -451,9 +462,7 @@ export function reconcileChecks(build, material) {
         if (check.subject?.kind === 'card' && waiting.has(check.subject.key)) return check;
         const need = required.find(item => sameCheck(item, check));
         const held = heldOf(check);
-        const heldRel = held && check.trait === 'relationships' ? relationshipSource(held.text) : null;
-        const evidenceMatch = !heldRel || flatWords(check.asWritten) === flatWords(heldRel);
-        const valid = current(check, held) && evidenceMatch;
+        const valid = current(check, held) && (check.trait !== 'relationships' || evidenceCurrent(held.text, check));
         // A required check is asked again whenever its card or relationship evidence cannot be shown to match.
         const orphan = (build.kind !== 'campaign' && check.subject?.kind === 'gm' && !gmBonded)
             || (Boolean(need) && check.proposed === need.proposed && !valid && Boolean(held?.cardHash));
@@ -494,14 +503,8 @@ export async function revalidateIncomingChecks(root, build, incoming, directorie
         const held = heldOf(check);
         if (!held) continue;
         if ((held.cardHash ?? null) !== (check.subject?.cardHash ?? null)) continue;
-        const heldRel = check.trait === 'relationships' ? relationshipSource(held.text) : null;
-        if (heldRel) {
-            if (!flatWords(held.text).includes(flatWords(check.asWritten))) continue;
-            checks.push({ ...check, asWritten: heldRel, subject: { ...check.subject, cardHash: held.cardHash ?? null } });
-            continue;
-        }
-        if (!flatWords(held.text).includes(flatWords(check.asWritten))) continue;
-        checks.push(check);
+        if (!evidenceHeld(held.text, check)) continue;
+        checks.push(withCurrentEvidence(check, held.text));
     }
     return {
         checks,
@@ -574,7 +577,7 @@ export async function executeBuildJob(job, deps) {
     // save made before checks were raised, a card edited on disk, an Allow
     // given on words that have since changed. The plan's required checks are
     // settled before any step reads them, when the cards can be read at all.
-    const settled = deps.directories && (found.build.kind === 'kamige' || found.build.interview.characterChecks.length)
+    const settled = deps.directories && found.build.kind === 'kamige'
         ? reconcileChecks(found.build, material)
         : null;
     if (settled?.added) {
@@ -586,7 +589,7 @@ export async function executeBuildJob(job, deps) {
         }
     }
     const sealedSecretsFor = (build) => {
-        if (!build?.sealed) return null;
+        if (!isSealedKamige(build)) return null;
         const gmSource = build.setup?.gm ? (() => { try { return readGmSource(root, build.setup.gm); } catch { return null; } })() : null;
         const gm = gmSource ? { source: gmSource } : (material.gm?.source ? { source: material.gm.source } : null);
         return sealedSecrets(build, { cards: material.cards, gm });
@@ -619,7 +622,7 @@ export async function executeBuildJob(job, deps) {
             namespace: ['bk-build', id, job.id, label].filter(Boolean).join(':'),
             think,
         });
-        if (moduleId === 'build-premise' && result.value && typeof result.value === 'object') {
+        if (found.build.kind === 'kamige' && moduleId === 'build-premise' && result.value && typeof result.value === 'object') {
             // The player may have changed who takes part or who can be bonded
             // while the premise was being written. The live build decides.
             const live = store.requireBuild(root, id).build;
@@ -667,7 +670,9 @@ export async function executeBuildJob(job, deps) {
         if (!roundId) return;
         const build = store.requireBuild(root, id).build;
         const round = build.interview.rounds.find(item => item.id === roundId);
-        if (!round) return;
+        const sealed = isSealedKamige(build);
+        if (!round || (sealed && !isPublicRound(round))) return;
+        const asked = sealed ? round.questions.filter(question => question.open === true) : round.questions;
         const asker = resolveAsker(root, build);
         if (!asker) {
             report.voice = { round: roundId, state: 'no_gm' };
@@ -679,10 +684,10 @@ export async function executeBuildJob(job, deps) {
         }
         if (asker.adapting) report.notes.push('gm_voice_adapting');
         const secrets = sealedSecretsFor(build);
-        const names = build.sealed ? [material.persona?.name].filter(Boolean) : knownNames(build, material);
-        const used = [...new Set(Object.values(namesIn(round.questions, names)).flat())];
-        const safeAnswers = build.sealed ? sealedAnswers(build, secrets) : null;
-        const questions = round.questions.map(question => ({ id: question.id, plain: question.plain }));
+        const names = sealed ? [material.persona?.name].filter(Boolean) : knownNames(build, material);
+        const used = [...new Set(Object.values(namesIn(asked, names)).flat())];
+        const safeAnswers = sealed ? sealedAnswers(build, secrets) : null;
+        const questions = asked.map(question => ({ id: question.id, plain: question.plain }));
         progress.total += 1;
         progress.running = ['ask'];
         touch();
@@ -693,7 +698,7 @@ export async function executeBuildJob(job, deps) {
                 gm: asker.gm,
                 questions,
                 names: used,
-                answers: build.sealed ? safeAnswers : data.answers,
+                answers: sealed ? safeAnswers : data.answers,
                 kamige: Boolean(data.kamige),
                 prose: deps.prose ?? null,
                 limits,
@@ -702,7 +707,7 @@ export async function executeBuildJob(job, deps) {
                 failure = stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail });
             } else {
                 wording = checkVoicedRound(asker.gm, questions, result.value, { names, prose: deps.prose ?? null });
-                if (build.sealed && secrets) {
+                if (sealed && secrets) {
                     if (hasSealedSecret(wording.greeting, secrets)) wording.greeting = '';
                     for (const question of questions) {
                         const line = wording.voiced[question.id];
@@ -743,9 +748,9 @@ export async function executeBuildJob(job, deps) {
         const isOpen = item => item.step === step && item.askedBy === null && !item.greeting && !item.voiceFailed
             && item.questions.every(q => !q.answer && !q.skipped);
         const currentBuild = store.requireBuild(root, id).build;
-        const openBefore = includeOpen ? currentBuild.interview.rounds.findLast(isOpen) ?? null : null;
+        const openBefore = includeOpen && !currentBuild.sealed ? currentBuild.interview.rounds.findLast(isOpen) ?? null : null;
         if (!raised.questions.length && !raised.characterChecks.length && !openBefore) return;
-        const liveChecks = !currentBuild.sealed && raised.characterChecks.length
+        const liveChecks = currentBuild.kind === 'kamige' && !currentBuild.sealed && raised.characterChecks.length
             ? await revalidateChecks(currentBuild, raised.characterChecks)
             : { checks: raised.characterChecks, required: requiredChecks, reconcile: null };
         let added = null;
@@ -768,13 +773,13 @@ export async function executeBuildJob(job, deps) {
         progress.running = ['questions'];
         const build = store.requireBuild(root, id).build;
         const premise = build.parts.premise.value;
-        const secrets = sealedSecretsFor(build);
+        const sealed = isSealedKamige(build);
         const { result, think, resolved } = await runStep('build-questions', null, buildQuestionsModule, (data, limits) => ({
-            material: build.sealed ? sealedMaterial(data, build, secrets) : data,
+            material: sealed ? sealedMaterial(data, build, sealedSecretsFor(build)) : data,
             premise: { title: premise.title, pitch: premise.pitch, genre: premise.genre, length: premise.length },
             prose: deps.prose ?? null,
             limits,
-        }), job.signal, { withLore: !build.sealed });
+        }), job.signal, { withLore: !sealed });
         stopIfAbandoned();
         progress.running = [];
         progress.done = 1;
@@ -782,16 +787,19 @@ export async function executeBuildJob(job, deps) {
             report.failed.push({ part: 'questions', ...stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }) });
         } else {
             const latest = store.requireBuild(root, id).build;
-            const liveChecks = !latest.sealed && (result.value.characterChecks?.length || latest.interview.characterChecks.length)
+            const liveChecks = latest.kind === 'kamige' && !latest.sealed && (result.value.characterChecks?.length || latest.interview.characterChecks.length)
                 ? await revalidateChecks(latest, result.value.characterChecks ?? [])
                 : { checks: [], required: requiredChecks, reconcile: null };
-            const landedValue = latest.sealed
-                ? { questions: filterSealedQuestions(result.value.questions, secrets), characterChecks: [] }
-                : { questions: result.value.questions, characterChecks: liveChecks.checks, required: liveChecks.required };
+            // The story may have changed while the questions were written, so
+            // they are held against everything it hides now.
+            if (isSealedKamige(latest)) material = await gatherMaterial(root, latest, deps.directories ?? null, { at: now() });
+            const landedValue = current => isSealedKamige(current)
+                ? { questions: filterSealedQuestions(result.value.questions, sealedSecretsFor(current)), characterChecks: [], open: true }
+                : { questions: result.value.questions, characterChecks: latest.kind === 'kamige' ? liveChecks.checks : result.value.characterChecks, required: liveChecks.required };
             let added = null;
             const saved = await checkpoint(root, id, current => {
                 const synced = liveChecks.reconcile ? liveChecks.reconcile(current) : current;
-                added = land(synced, { step: 'questions', ...landedValue });
+                added = land(synced, { step: 'questions', ...landedValue(current) });
                 return added.round || added.checks || synced !== current ? added.build : null;
             }, now());
             report.round = added?.round?.id ?? null;
@@ -800,7 +808,7 @@ export async function executeBuildJob(job, deps) {
             if (saved) report.revision = saved.revision;
             if (report.round) await voiceRound(report.round);
         }
-        return finish(job, build.sealed ? publicSealedReport(report, secrets) : report);
+        return finish(job, sealed ? publicSealedReport(report, sealedSecretsFor(store.requireBuild(root, id).build)) : report);
     }
 
     if (job.action === 'revise') return reviseJob();
@@ -904,7 +912,7 @@ export async function executeBuildJob(job, deps) {
                 continue;
             }
             const { value, coverage, questions, characterChecks } = result.value;
-            if (!found.build.sealed) {
+            if (!isSealedKamige(found.build)) {
                 raised.questions.push(...questions);
                 raised.characterChecks.push(...characterChecks);
             }

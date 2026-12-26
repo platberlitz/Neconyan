@@ -27,7 +27,7 @@ import { withMeters, withPrices } from './kamige-meters.js';
 import { namesOf, renamedSince, withKeys, withRenames } from './kamige-names.js';
 import { checkSignature } from './kamige-parts.js';
 import { planKamigeWrite } from './kamige-run.js';
-import { hasSealedSecret, mergeSealedSetup, patchSealedInterview, publicInterview, publicSealedReport, publicSetup, sealedSecrets } from './sealed.js';
+import { hasSealedSecret, isSealedKamige, mergeSealedSetup, patchSealedInterview, publicInterview, publicSealedReport, publicSetup, sealedSecrets } from './sealed.js';
 import {
     emptyPartValue,
     BUILD_LIMITS,
@@ -76,9 +76,9 @@ function assertLockedUnchanged(before, after) {
 
 /**
  * What a screen may see of a build. A sealed build shows its title, pitch,
- * genre and length, the brief, the answers and the public setup choices, and
- * each part's status, never hidden cast details, a part's words, character
- * checks or secret-bearing interview text.
+ * genre and length, the brief, the answers and the setup choices, and each
+ * part's status, never a part's words. A sealed kamige also leaves out hidden
+ * cast details, character checks and secret-bearing interview text.
  */
 function syncSealedExtra(root, build) {
     let selection = null;
@@ -106,7 +106,7 @@ function syncSealedExtra(root, build) {
 
 async function loadSealedExtra(root, build, directories = null) {
     const extra = syncSealedExtra(root, build);
-    if (!directories || !build?.sealed) return extra;
+    if (!directories || !isSealedKamige(build)) return extra;
     const keys = new Set([
         ...(extra.selection?.items ?? []).map(item => item?.key || item?.avatar),
         ...(build.setup?.castSelection?.people ?? []).map(person => person?.key || person?.avatar),
@@ -131,7 +131,7 @@ async function loadSealedExtra(root, build, directories = null) {
 /** Single explicit sealed public view for any build response, including extras, notices, advisories and cards. */
 function sealedPublicResponse(root, build, extra = {}, extras = {}, verified = null) {
     const base = answerOf(root, build, extra, verified);
-    if (!build.sealed) return { ...base, ...extras };
+    if (!isSealedKamige(build)) return { ...base, ...extras };
     const secrets = sealedSecrets(build, extra);
     const safeNotices = Array.isArray(extras.notices)
         ? extras.notices.filter(notice => typeof notice === 'string' && !hasSealedSecret(notice, secrets))
@@ -155,15 +155,15 @@ function sealedPublicResponse(root, build, extra = {}, extras = {}, verified = n
 }
 
 export async function resolveAnswer(root, build, { directories = null, extras = {} } = {}) {
-    const extra = build.sealed ? await loadSealedExtra(root, build, directories) : {};
+    const extra = isSealedKamige(build) ? await loadSealedExtra(root, build, directories) : {};
     return sealedPublicResponse(root, build, extra, extras, build.kind === 'kamige' ? await verifyInvitedCast(root, build, directories) : null);
 }
 
-/** Scrub a job object for a sealed build so job reads never expose secret details or errors. */
+/** Scrub a job object for a sealed kamige so job reads never expose secret details or errors. */
 export async function publicJobView(root, id, job, { directories = null } = {}) {
     if (!job || typeof job !== 'object') return job;
     const found = store.readBuild(root, id);
-    if (!found || found.readOnly || !found.build?.sealed) return job;
+    if (!found || found.readOnly || !isSealedKamige(found.build)) return job;
     const extra = await loadSealedExtra(root, found.build, directories);
     const secrets = sealedSecrets(found.build, extra);
     return {
@@ -185,7 +185,8 @@ export function buildView(build, extra = {}) {
     const brief = clone(build.brief);
     // Who can be bonded with names people of the sealed cast.
     delete brief.kamige?.bonded;
-    const secrets = build.interview?.rounds?.length ? sealedSecrets(build, extra) : null;
+    const hides = isSealedKamige(build);
+    const secrets = hides && build.interview?.rounds?.length ? sealedSecrets(build, extra) : null;
     return {
         schema: build.schema,
         id: build.id,
@@ -197,9 +198,9 @@ export function buildView(build, extra = {}) {
         sealed: true,
         ...(build.kind === 'kamige' ? { kind: 'kamige' } : {}),
         brief,
-        // A check names who was invited and quotes their card, and a sealed
+        // A check names who was invited and quotes their card, and a sealed kamige's
         // round may never leak hidden identities, filenames, fit notes or spoilers.
-        interview: publicInterview(build.interview, secrets),
+        interview: hides ? publicInterview(build.interview, secrets) : clone(build.interview),
         parts: Object.fromEntries(partIdsOf(build.kind).map(part => {
             const record = build.parts[part];
             const shown = { status: record.status, locked: record.locked };
@@ -207,7 +208,7 @@ export function buildView(build, extra = {}) {
             return [part, shown];
         })),
         proposals: [],
-        setup: publicSetup(build.setup),
+        setup: hides ? publicSetup(build.setup) : clone(build.setup),
         plays: clone(build.plays),
     };
 }
@@ -221,7 +222,7 @@ function slotsOf(build) {
 function answerOf(root, build, extra = null, verified = null) {
     const cast = build.kind === 'kamige' ? { ...kamigeCast(root, build, build.sealed ? { gm: null } : {}), ...verified } : { gm: null, invited: [], missing: [], problems: [] };
     const castMissing = publicMissing(build, cast.missing);
-    const viewExtra = build.sealed ? (extra ?? syncSealedExtra(root, build)) : null;
+    const viewExtra = isSealedKamige(build) ? (extra ?? syncSealedExtra(root, build)) : null;
     return {
         build: buildView(build.sealed ? build : withKeys(build), viewExtra ?? {}),
         progress: buildProgress(build),
@@ -481,6 +482,23 @@ export async function keepSurprise(root, { draft, world, input }, { at = nowIso(
     return { status: 201, body: await resolveAnswer(root, await createOwned(root, init, { at }), { directories, extras: { notices: kept.notices } }) };
 }
 
+/** A sealed campaign takes its setup as sent, and an answer for any question by its round and id. */
+function sealedCampaignPatch(next, body) {
+    if (body.setup !== undefined) next.setup = body.setup;
+    const rounds = Array.isArray(body.interview?.rounds) ? body.interview.rounds : [];
+    for (const round of next.interview.rounds) {
+        const sent = rounds.find(item => item?.id === round.id);
+        if (!sent) continue;
+        for (const question of round.questions) {
+            const answer = Array.isArray(sent.questions) ? sent.questions.find(item => item?.id === question.id) : null;
+            if (!answer) continue;
+            if (typeof answer.answer === 'string') question.answer = answer.answer;
+            if (typeof answer.skipped === 'boolean') question.skipped = answer.skipped;
+        }
+    }
+    return next;
+}
+
 /** Lays the screen's changes over a sealed build: the brief, the answers and the setup choices only. */
 function sealedPatch(current, body, extra = {}) {
     if (body.title !== undefined || body.parts !== undefined) throw sealedError();
@@ -489,6 +507,7 @@ function sealedPatch(current, body, extra = {}) {
         const settings = current.brief.kamige;
         next.brief = settings ? { ...body.brief, kamige: { ...body.brief.kamige, ...(settings.bonded ? { bonded: settings.bonded } : {}) } } : body.brief;
     }
+    if (!isSealedKamige(current)) return sealedCampaignPatch(next, body);
     if (body.setup !== undefined) next.setup = mergeSealedSetup(current.setup, body.setup);
     if (body.interview !== undefined) {
         const secrets = sealedSecrets(current, extra);
@@ -540,7 +559,7 @@ function openPatch(saved, body, at, notices = []) {
     let next = clone(current);
     if (body.title !== undefined) next.title = body.title;
     if (body.brief !== undefined) next.brief = body.brief;
-    if (body.interview !== undefined) next.interview = patchInterview(current, body.interview);
+    if (body.interview !== undefined) next.interview = current.kind === 'kamige' ? patchInterview(current, body.interview) : body.interview;
     if (body.setup !== undefined) next.setup = body.setup;
     const changes = body.parts ?? {};
     const partIds = partIdsOf(current.kind);
@@ -608,13 +627,13 @@ export async function putBuild(root, id, body, { at = nowIso(), directories = nu
     let renamed = null;
     let notices = [];
     const existing = store.readBuild(root, id);
-    const sealedExtra = existing && !existing.readOnly && existing.build?.sealed
+    const sealedExtra = existing && !existing.readOnly && isSealedKamige(existing.build)
         ? await loadSealedExtra(root, existing.build, directories)
         : null;
     const saved = await store.updateBuild(root, id, { revision: body.revision, at, saveId: body.saveId ?? null }, async current => {
         notices = [];
         let next = current.sealed
-            ? sealedPatch(current, body, sealedExtra ?? syncSealedExtra(root, current))
+            ? sealedPatch(current, body, isSealedKamige(current) ? sealedExtra ?? syncSealedExtra(root, current) : {})
             : openPatch(current, body, at, notices);
         if (next.kind === 'kamige') next = await withInvitedCast(root, next, current, directories);
         // A card that was edited, came back or moved is asked about again.
@@ -627,7 +646,7 @@ export async function putBuild(root, id, body, { at = nowIso(), directories = nu
             const before = (current.interview?.characterChecks ?? []).find(item => item.id === check.id);
             return check.decision === 'allow' && before?.decision !== 'allow';
         });
-        if (directories && ((next.kind === 'kamige' && (castChanged || checkSignature(next) !== checkSignature(current))) || allowedChanged)) {
+        if (directories && next.kind === 'kamige' && (castChanged || checkSignature(next) !== checkSignature(current) || allowedChanged)) {
             // Loaded here rather than beside the other imports: the job
             // runner's own imports read the server config as they load, which
             // a test of these commands has not set.
