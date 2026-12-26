@@ -879,6 +879,16 @@ const sceneBatches = (build, wanted = '') => {
     return checkQuestions(build).filter(group => group.some(question => question.part === 'script' && ids.has(question.at))).length;
 };
 
+export const SAMPLE_SOURCE = Object.freeze({
+    testimony: 'generated',
+    typed: 'generated-from-record',
+    charts: 'generated',
+    script: 'external-build',
+    warmth: 'generated',
+    press: 'generated',
+    house: 'generated',
+});
+
 /** The most requests a case may send, controls included. A run stops there, so this is also the most a key can be asked for. */
 export function budgetOf(options) {
     const times = options.times ?? 10;
@@ -893,6 +903,100 @@ export function budgetOf(options) {
         case 'house': return 9 + Object.keys(HOUSE).length * HOUSE_LINES.length * 3;
         default: return 0;
     }
+}
+
+/**
+ * Realistic per-case and total call limits for an approved run, distinguishing freshly generated samples
+ * from the read-only external written-ahead build check. Defaults match 5 hearings, a complete 45-scene
+ * ahead build, and Mystery excluded (historic 10/10 kept separate).
+ */
+export function budgetPlan({
+    hearings = 5, aheadScenes = 45, focuses = ['romance', 'both'], chartTimes = 10, pressTimes = 3,
+    typedFrom = '', scriptFrom = '', scenes = '',
+} = {}) {
+    const hearingsPerStory = KAMIGE_TABLES.testimonies.count.short;
+    const maxContradictions = KAMIGE_TABLES.testimonies.contradictions.at(-1);
+    const minContradictions = KAMIGE_TABLES.testimonies.contradictions[0];
+    const typedCount = typedFrom ? budgetOf({ case: 'typed', from: typedFrom }) : hearings;
+    const pressRuns = Math.max(1, Math.min(pressTimes, 3));
+    const houseSamples = Object.keys(HOUSE).length * HOUSE_LINES.length;
+    const batchSize = KAMIGE_TABLES.script.scenesAtOnce;
+    let batches;
+    let sceneCount = aheadScenes;
+    if (scriptFrom) {
+        const { build } = readRecord(scriptFrom);
+        batches = sceneBatches(build, scenes);
+        sceneCount = chosenOf(build, scenes).scenes.filter(scene => linesOf(build.parts.script.value.scenes[scene.id]).length).length;
+    } else {
+        batches = Math.ceil(aheadScenes / batchSize);
+    }
+    const testJudgeMax = PATTERNS.length * hearingsPerStory * (2 * maxContradictions + HEARING_DOUBTS);
+    const testJudgeTypical = PATTERNS.length * hearingsPerStory * (2 * minContradictions + HEARING_DOUBTS);
+    const cases = [
+        {
+            case: 'testimony', sampleSource: SAMPLE_SOURCE.testimony,
+            controls: 6, generation: PATTERNS.length, typicalGeneration: PATTERNS.length,
+            judging: testJudgeMax, typicalJudging: testJudgeTypical,
+            max: 6 + PATTERNS.length + testJudgeMax, typical: 6 + PATTERNS.length + testJudgeTypical,
+        },
+        {
+            case: 'typed', sampleSource: SAMPLE_SOURCE.typed,
+            controls: 0, generation: typedCount, typicalGeneration: typedCount,
+            judging: 0, typicalJudging: 0,
+            max: typedCount, typical: typedCount,
+        },
+        ...focuses.map(focus => ({
+            case: `charts:${focus}`, focus, sampleSource: SAMPLE_SOURCE.charts,
+            controls: 0, generation: chartTimes, typicalGeneration: chartTimes,
+            judging: 0, typicalJudging: 0,
+            max: chartTimes, typical: chartTimes,
+        })),
+        {
+            case: 'script', sampleSource: SAMPLE_SOURCE.script,
+            controls: 5, generation: 0, typicalGeneration: 0,
+            judging: batches, typicalJudging: batches,
+            max: 5 + batches, typical: 5 + batches,
+            scenes: sceneCount, batches,
+            note: 'Read-only against a separately generated written-ahead build; fresh build generation is a separate server job outside this budget.',
+        },
+        {
+            case: 'warmth', sampleSource: SAMPLE_SOURCE.warmth,
+            controls: 6, generation: STAGE_WORDS.length * NARRATION_REQUESTS, typicalGeneration: STAGE_WORDS.length * 2,
+            judging: STAGE_WORDS.length * 4, typicalJudging: STAGE_WORDS.length * 4,
+            max: 6 + STAGE_WORDS.length * (NARRATION_REQUESTS + 4), typical: 6 + STAGE_WORDS.length * (2 + 4),
+        },
+        {
+            case: 'press', sampleSource: SAMPLE_SOURCE.press,
+            controls: 6, generation: 3 * pressRuns, typicalGeneration: 3 * pressRuns,
+            judging: 3 * pressRuns * 3, typicalJudging: 3 * pressRuns * 3,
+            max: 6 + 3 * pressRuns * 4, typical: 6 + 3 * pressRuns * 4,
+        },
+        {
+            case: 'house', sampleSource: SAMPLE_SOURCE.house,
+            controls: 9, generation: houseSamples, typicalGeneration: houseSamples,
+            judging: houseSamples * 2, typicalJudging: houseSamples * 2,
+            max: 9 + houseSamples * 3, typical: 9 + houseSamples * 3,
+        },
+    ];
+    const sum = (list, key) => list.reduce((total, row) => total + row[key], 0);
+    const generatedCases = cases.filter(row => row.sampleSource !== 'external-build');
+    const externalCases = cases.filter(row => row.sampleSource === 'external-build');
+    return {
+        cases,
+        totals: {
+            controls: sum(cases, 'controls'),
+            generation: sum(cases, 'generation'),
+            typicalGeneration: sum(cases, 'typicalGeneration'),
+            judging: sum(cases, 'judging'),
+            typicalJudging: sum(cases, 'typicalJudging'),
+            max: sum(cases, 'max'),
+            typical: sum(cases, 'typical'),
+            generatedCasesMax: sum(generatedCases, 'max'),
+            generatedCasesTypical: sum(generatedCases, 'typical'),
+            externalBuildMax: sum(externalCases, 'max'),
+            externalBuildTypical: sum(externalCases, 'typical'),
+        },
+    };
 }
 
 /** One focus on its own, first attempts only. Ten charts make a claim; fewer make none. */
@@ -1421,7 +1525,7 @@ export function reportOf(options, live, rows, { seconds = 0, lacks = null } = {}
         ? `${GEMINI_MODEL} through Google's own address, with Google's default settings: an exception to the claude-code-only wording, chosen case by case and never pooled with a claude-code run.`
         : null;
     return {
-        case: options.case, provider: live.provider, model: live.model, exception,
+        case: options.case, sampleSource: SAMPLE_SOURCE[options.case] ?? 'generated', provider: live.provider, model: live.model, exception,
         passed: counted.filter(row => row.passed).length, of: counted.length,
         controls: { passed: controls.length - missed.length, of: controls.length, ...(missed.length ? { missed: missed.map(control => control.name) } : {}) },
         seconds, requests: live.sent, budget: Number.isFinite(live.budget) ? live.budget : null, stop: live.stopped, complete: !why && !live.stopped, ...(why ? { lacks: why } : {}),
@@ -1439,11 +1543,17 @@ export function summaryLines(report) {
     for (const [focus, { of, passed, verdict }] of Object.entries(report.about?.byFocus ?? {})) lines.push(`${focus}: ${passed} of ${of} on the first try, ${verdict}`);
     if (report.about?.support) lines.push(report.about.support);
     if (report.about?.evidence) lines.push(`evidence: ${report.about.evidence.mode}; shared by every pattern: ${report.about.evidence.sharedByAll.join(', ') || 'none'}`);
-    if (report.about?.sample) lines.push(`sample: ${report.about.sample.title} (${report.about.sample.created}), ${report.about.sample.written} of ${report.about.sample.scenes} scenes written${report.about.subset ? `; only ${report.about.subset.join(', ')}` : ''}`);
+    if (report.about?.sample) {
+        const s = report.about.sample;
+        const hash = s.sha256 ? `, sha256 ${s.sha256.slice(0, 12)}` : '';
+        const prov = s.provenance ? `, provenance ${s.provenance}` : ', provenance unlabelled';
+        lines.push(`sample: ${s.title} (${s.created}), ${s.written} of ${s.scenes} scenes written${hash}${prov}${report.about.subset ? `; only ${report.about.subset.join(', ')}` : ''}`);
+    }
     if (report.controls.of) lines.push(`controls: ${report.controls.passed} of ${report.controls.of} held${report.controls.missed ? `; missed ${report.controls.missed.join(', ')}` : ''}`);
     const kinds = ['statement', 'control'].filter(kind => report.rows.some(row => row.kind === kind)).map(kind => `${kind}s ${report.rows.filter(row => row.kind === kind && row.passed).length} of ${report.rows.filter(row => row.kind === kind).length}`);
     if (kinds.length) lines.push(`${report.case}: ${kinds.join(', ')}`);
-    lines.push(`${report.case}: ${report.passed} of ${report.of} passed, ${report.requests} of ${report.budget} requests, ${report.seconds} s, ${report.provider} ${report.model}`);
+    if (report.exception) lines.push(`exception: ${report.exception}`);
+    lines.push(`${report.case}: ${report.passed} of ${report.of} passed, ${report.requests} of ${report.budget} requests, ${report.seconds} s, ${report.provider} ${report.model}${report.sampleSource ? ` [${report.sampleSource}]` : ''}`);
     if (!report.complete) lines.push(`NOT MEASURED IN FULL: ${report.lacks || STOP_WORDS[report.stop] || 'the run stopped'}`);
     return lines;
 }

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-    CASES, DEFAULT_MODEL, GEMINI_ENDPOINT, GEMINI_MODEL, PROVIDERS, budgetOf,
+    CASES, DEFAULT_MODEL, GEMINI_ENDPOINT, GEMINI_MODEL, PROVIDERS, SAMPLE_SOURCE, budgetOf, budgetPlan,
     carriedByAll, chartSummary, contradictsVerdict, createGeminiRecorder, createRecorder, evidenceOf,
     idleVerdict, judged, leakIn, nativeBody, parseArgs, quoteInShow, readJudgement, recorderFor,
     reportOf, reusedEvidence, scriptRules, scrub, secretsOf, shortfall, storyBuild, summaryLines,
@@ -245,6 +245,7 @@ describe('The live cases of a kamige', () => {
             ['clean-fact', true], ['clean-holds', true], ['clean-answers', true],
         ]);
         const report = reportOf(parseArgs(['--case', 'press']), live, rows);
+        assert.equal(report.sampleSource, 'generated');
         assert.equal(report.passed, 9);
         assert.equal(report.of, 9);
         assert.deepEqual(report.controls, { passed: 6, of: 6 });
@@ -253,7 +254,7 @@ describe('The live cases of a kamige', () => {
         assert.equal(report.requests, 42);
         assert.equal(report.budget, 42);
         const lines = summaryLines(report);
-        assert.ok(lines.includes('press: 9 of 9 passed, 42 of 42 requests, 0 s, claude-code claude-code/test'));
+        assert.ok(lines.includes('press: 9 of 9 passed, 42 of 42 requests, 0 s, claude-code claude-code/test [generated]'));
         assert.equal(lines.some(line => line.startsWith('NOT MEASURED')), false);
     });
 
@@ -625,6 +626,7 @@ describe('The live cases of a kamige', () => {
         const live = chatWith(async () => answer(GOOD_LINES), { budget: 1 });
         const report = reportOf(options, live, await CASES.typed(live, { from: one }), { seconds: 1 });
         assert.equal(report.case, 'typed');
+        assert.equal(report.sampleSource, 'generated-from-record');
         assert.equal(report.provider, 'claude-code');
         assert.equal(report.model, 'claude-code/test');
         assert.equal(report.passed, 3);
@@ -637,7 +639,7 @@ describe('The live cases of a kamige', () => {
         assert.equal(report.log, live.requests);
         const lines = summaryLines(report);
         assert.ok(lines.includes('typed: statements 3 of 3, controls 4 of 4'));
-        assert.equal(lines.at(-1), 'typed: 3 of 3 passed, 1 of 1 requests, 1 s, claude-code claude-code/test');
+        assert.equal(lines.at(-1), 'typed: 3 of 3 passed, 1 of 1 requests, 1 s, claude-code claude-code/test [generated-from-record]');
 
         const refused = chatWith(async () => refusal(429), { budget: 1 });
         const cut = reportOf(options, refused, await CASES.typed(refused, { from: one }));
@@ -645,6 +647,56 @@ describe('The live cases of a kamige', () => {
         assert.equal(cut.complete, false);
         assert.equal(cut.lacks, 'typed covered 0 of 3 statements');
         assert.equal(summaryLines(cut).at(-1), 'NOT MEASURED IN FULL: typed covered 0 of 3 statements');
+    });
+
+    it('compute realistic per-case and total call budgets, distinguishing generated samples from read-only builds', () => {
+        // Default plan: 5 hearings, 45 written-ahead scenes, Mystery excluded (historic 10/10 kept separate).
+        const plan = budgetPlan();
+        const byCase = Object.fromEntries(plan.cases.map(row => [row.case, row]));
+        assert.deepEqual(Object.keys(byCase), ['testimony', 'typed', 'charts:romance', 'charts:both', 'script', 'warmth', 'press', 'house']);
+        assert.equal(byCase.testimony.max, 56);
+        assert.equal(byCase.testimony.typical, 36);
+        assert.equal(byCase.typed.max, 5);
+        assert.equal(byCase['charts:romance'].max, 10);
+        assert.equal(byCase['charts:both'].max, 10);
+        assert.equal(byCase.script.max, 20);
+        assert.equal(byCase.script.generation, 0);
+        assert.equal(byCase.script.sampleSource, 'external-build');
+        assert.equal(byCase.warmth.max, 104);
+        assert.equal(byCase.warmth.typical, 90);
+        assert.equal(byCase.press.max, 42);
+        assert.equal(byCase.house.max, 36);
+        assert.equal(plan.totals.max, 283);
+        assert.equal(plan.totals.typical, 249);
+        assert.equal(plan.totals.controls, 32);
+        assert.equal(plan.totals.generatedCasesMax, 263);
+        assert.equal(plan.totals.generatedCasesTypical, 229);
+        assert.equal(plan.totals.externalBuildMax, 20);
+        assert.equal(SAMPLE_SOURCE.script, 'external-build');
+        assert.equal(SAMPLE_SOURCE.testimony, 'generated');
+
+        // Including all three chart focuses adds 10 calls.
+        const full = budgetPlan({ focuses: ['mystery', 'romance', 'both'] });
+        assert.equal(full.totals.max, 293);
+        assert.equal(full.totals.typical, 259);
+
+        // Sparse scene selections compute exact question batches from the supplied build.
+        const from = record('budget-ahead.json', { build: writtenAhead() });
+        const ids = JSON.parse(fs.readFileSync(from, 'utf8')).build.parts.scenes.value.scenes.map(scene => scene.id);
+        const sparse = budgetPlan({ scriptFrom: from, scenes: ids.slice(0, 4).join(',') });
+        const scriptRow = sparse.cases.find(row => row.case === 'script');
+        assert.equal(scriptRow.batches, 2);
+        assert.equal(scriptRow.max, 7);
+        assert.equal(scriptRow.max, budgetOf({ case: 'script', from, scenes: ids.slice(0, 4).join(',') }));
+
+        // Google exception and script provenance surface in summaryLines.
+        const gOpts = parseArgs(['--case', 'charts', '--focus', 'romance', '--provider', 'google', '--times', '1']);
+        const gLive = createGeminiRecorder({ key: CARD, budget: 1, fetchImpl: async () => googleAnswer('ok') });
+        const gReport = reportOf(gOpts, gLive, [{ name: 'romance 1', focus: 'romance', passed: true, tries: 1, faults: [] }], { seconds: 1 });
+        assert.equal(gReport.sampleSource, 'generated');
+        const gLines = summaryLines(gReport);
+        assert.ok(gLines.some(line => line.startsWith('exception: google/gemini-4-neon')));
+        assert.ok(gLines.at(-1).includes('[generated]'));
     });
 });
 
