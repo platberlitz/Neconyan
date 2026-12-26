@@ -683,7 +683,7 @@ Measured on 26 and 27 December 2026 with real models. Claude Opus 5.6 wrote and 
 
 ### Steps and time
 
-Measured earlier with Claude Opus 5.5, for 'Mystery and romance' with every scene written ahead. One request is one step of the writing.
+Measured earlier with Claude Opus 5.5, before the new wording for goals, for 'Mystery and romance' with every scene written ahead. One request is one step of the writing. All four rows were checked against the raw records of those runs, and the requests, times and results agree.
 
 | Build | Requests | Time | Result |
 | --- | --- | --- | --- |
@@ -710,8 +710,12 @@ These come from Claude Opus 5.5, which judged its own work, so they are weaker e
 
 - One small sample of each kind. The figures say what happened once, not how often it will.
 - Whether goals stay under 200 characters with other models, or over many more charts. The retry that names each goal's length was never needed in the extra run, so no real model has answered it.
-- Whether an independent judge would tell the three house voices apart, and whether they hold over a whole story.
+- Whether an impossible witness is written well. That testimony was not judged.
+- Whether an independent judge would tell the three house voices apart, and whether they hold over a whole story. They were read by a person, not judged.
 - Whether a real model keeps absent people out of scenes over a whole story.
+- Pressing a statement, typed answers and the Mystery charts with the 5.6 models. They were not measured again. The older model wrote them, and it judged its own work on presses and typed answers.
+- How long a build takes with Claude Opus 5.6 and the new wording for goals. The four times above come from Claude Opus 5.5 and the old wording.
+- A real sleeping phone. One test imitates it at 393x852 in Chromium with a mock model: the page is told it is hidden and loses its connection, some words are typed, and the run finishes on the server. When the connection is back, the page shows the finished parts and the result without a reload, the words are saved and no second run has started. The test does not freeze the page, lock a screen or use an iPhone.
 
 ## Repeating the shell measurement
 
