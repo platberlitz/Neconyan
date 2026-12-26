@@ -6,6 +6,7 @@ import express from 'express';
 
 import { readSecret, SECRET_KEYS } from './secrets.js';
 import { abortOnRequestClose, readAllChunks, extractFileFromZipBuffer, forwardFetchResponse } from '../util.js';
+import { withCleanProviderErrors } from './backends/provider-rejections.js';
 
 const API_NOVELAI = 'https://api.novelai.net';
 const TEXT_NOVELAI = 'https://text.novelai.net';
@@ -266,7 +267,7 @@ export async function handleNovelGenerate(req, res) {
     try {
         const baseURL = (req.body.model.includes('kayra') || req.body.model.includes('erato')) ? TEXT_NOVELAI : API_NOVELAI;
         const url = req.body.streaming ? `${baseURL}/ai/generate-stream` : `${baseURL}/ai/generate`;
-        const response = await (req.fetch ?? fetch)(url, { method: 'POST', ...args });
+        const response = await withCleanProviderErrors(req, req.fetch ?? fetch)(url, { method: 'POST', ...args });
 
         if (req.body.streaming) {
             // Pipe remote SSE stream to Express response

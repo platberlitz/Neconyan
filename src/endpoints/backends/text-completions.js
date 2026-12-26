@@ -20,6 +20,8 @@ import { createHash } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { uiText } from '../../../public/scripts/ui-text.js';
 import { formatLocaleSlots } from '../../../public/scripts/localization-format.js';
+import { withCleanProviderErrors } from './provider-rejections.js';
+import { cleanProviderText } from '../../provider-error-cleaner.js';
 
 export const router = express.Router();
 
@@ -95,7 +97,7 @@ async function parseOllamaStream(jsonStream, request, response, onDisconnect = n
                     break;
                 }
                 if (json.error && response.reportStreamError) {
-                    response.reportStreamError(new Error(formatLocaleSlots(uiText('Ollama reported an error: ${0}'), String(json.error).slice(0, 500))));
+                    response.reportStreamError(new Error(formatLocaleSlots(uiText('Ollama reported an error: ${0}'), cleanProviderText(request, String(json.error)).slice(0, 500))));
                     return closeStream();
                 }
                 const text = json.response || '';
@@ -539,12 +541,12 @@ export async function handleTextCompletionsGenerate(request, response) {
         }
 
         if (request.body.api_type === TEXTGEN_TYPES.OLLAMA && request.body.stream) {
-            const stream = await (request.fetch || fetch)(url, args);
+            const stream = await withCleanProviderErrors(request, request.fetch || fetch)(url, args);
             // Report a refused stream's status and bounded reason without exposing other upstream fields.
             if (!stream.ok) return await sendUpstreamError(stream, response, true);
             parseOllamaStream(stream, request, response, () => controller.abort());
         } else if (request.body.stream) {
-            const completionsStream = await (request.fetch || fetch)(url, args);
+            const completionsStream = await withCleanProviderErrors(request, request.fetch || fetch)(url, args);
             // Pipe remote SSE stream to Express response
             await forwardFetchResponse(completionsStream, response, request, async () => {
                 if (request.body.api_type === TEXTGEN_TYPES.KOBOLDCPP && !response.writableEnded) {
@@ -553,7 +555,7 @@ export async function handleTextCompletionsGenerate(request, response) {
                 controller.abort();
             });
         } else {
-            const completionsReply = await (request.fetch || fetch)(url, args);
+            const completionsReply = await withCleanProviderErrors(request, request.fetch || fetch)(url, args);
 
             if (completionsReply.ok) {
                 /** @type {any} */

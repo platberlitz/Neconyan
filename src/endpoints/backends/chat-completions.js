@@ -19,7 +19,8 @@ import { applyGenerationRequestControls, requestUsesReasoning } from '../../../p
 import { checkChatReasoningEffort, getCustomFallbackEfforts, getNativeReasoningRoute, GOOGLE_IMAGE_GENERATION_MODELS, resolveKnownInvalidNoneEffort, stripModelBracketTags } from '../../../public/scripts/chat-reasoning-capabilities.js';
 import { coerceRequestBoolean } from '../../../public/scripts/chat-preset-request.js';
 import { applyOpenAiGpt6RequestConstraints } from './openai-gpt6-constraints.js';
-import { DROPPED_PARAMETERS_HEADER, withParameterResend } from './provider-rejections.js';
+import { DROPPED_PARAMETERS_HEADER, withCleanProviderErrors, withParameterResend } from './provider-rejections.js';
+import { cleanProviderData, cleanProviderText, hideCredentials, onlyHidden } from '../../provider-error-cleaner.js';
 import { CUSTOM_API_FORMATS, normalizeCustomApiFormat, resolveChatProtocolSource } from '../../../public/scripts/custom-api-format.js';
 import { GOOGLE_SIGNATURE_PLACEHOLDER, buildCustomThoughtRequestFields, mergeCustomThoughtRequestFields, normalizeCustomReply } from '../../../public/scripts/custom-reasoning-protocol.js';
 import { attachCustomCapabilities, peekCustomCapabilityRecord } from './custom-capability-discovery.js';
@@ -570,7 +571,10 @@ function getYamlKeys(yamlString) {
 function wrapProviderFetch(request, response, background) {
     const { chat_completion_source: source, model } = request.body;
     // LinkAPI streams choose their own transport under Bun by looking at request.fetch.
-    if (source === CHAT_COMPLETION_SOURCES.LINKAPI) return;
+    if (source === CHAT_COMPLETION_SOURCES.LINKAPI) {
+        if (!request.body.stream) request.fetch = withCleanProviderErrors(request, request.fetch || fetch);
+        return;
+    }
     let send = request.fetch || fetch;
     if (request.customApi) {
         const headers = {};
@@ -581,7 +585,7 @@ function wrapProviderFetch(request, response, background) {
     }
     request.automaticBodyKeys = new Set();
     const isCustom = Boolean(request.customApi) || source === CHAT_COMPLETION_SOURCES.CUSTOM;
-    request.fetch = withParameterResend(send, {
+    request.fetch = withCleanProviderErrors(request, withParameterResend(send, {
         scope: [request.user?.profile?.handle, source, model].join('|'),
         protectedKeys: isCustom ? getYamlKeys(request.body.custom_include_body) : new Set(),
         automaticKeys: request.automaticBodyKeys,
@@ -594,7 +598,7 @@ function wrapProviderFetch(request, response, background) {
             request.reasoningEffortStepDown = stepDown;
             if (!response.headersSent) response.setHeader?.(REASONING_STEP_DOWN_HEADER, encodeURIComponent(JSON.stringify(stepDown)));
         },
-    });
+    }));
 }
 
 /** Keeps only the reasoning fields a Chat Completions endpoint can have sent itself. */
@@ -2272,7 +2276,7 @@ async function sendCustomNativeStatus(request, statusResponse, { format, apiKey,
     const modelsUrl = assertSameOriginHttpUrl(new URL(urlJoin(root, '/models')), base, 'API base URL');
     modelsUrl.searchParams.set(isGemini ? 'pageSize' : 'limit', '1000');
     if (isGemini && apiKey) modelsUrl.searchParams.set('key', apiKey);
-    const response = await (request.fetch || fetch)(modelsUrl, {
+    const response = await withCleanProviderErrors(request, request.fetch || fetch)(modelsUrl, {
         method: 'GET',
         headers: {
             ...(isGemini ? {} : { 'anthropic-version': '2023-06-01', ...(apiKey ? { 'x-api-key': apiKey } : {}) }),
@@ -2296,6 +2300,12 @@ async function sendCustomNativeStatus(request, statusResponse, { format, apiKey,
     if (!models.length) return fail(uiText('The endpoint returned no models in this API format. Check API Format and the URL.'));
     console.info('Available models:', models.map(model => model.id));
     return statusResponse.send({ data: models });
+}
+
+/** Why a connection check failed. Without readable saved keys the cause still shows, because it is often the reason itself. */
+function connectionFailureText(request, text) {
+    const cleaned = cleanProviderText(request, text);
+    return onlyHidden(cleaned) ? hideCredentials(text) : cleaned;
 }
 
 export async function handleChatCompletionsStatus(request, statusResponse) {
@@ -2480,7 +2490,8 @@ export async function handleChatCompletionsStatus(request, statusResponse) {
                     return statusResponse.send({ error: true, bypass: true, data: { data: [] } });
                 }
             } catch (error) {
-                console.error('Error fetching Google AI Studio models:', error);
+                // The key travels in the request URL, which a network failure quotes in its message.
+                console.error('Error fetching Google AI Studio models:', connectionFailureText(request, nodeUtil.inspect(error)));
                 return statusResponse.send({ error: true, bypass: true, data: { data: [] } });
             }
         } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.VERTEXAI) {
@@ -2614,7 +2625,7 @@ export async function handleChatCompletionsStatus(request, statusResponse) {
 
             try {
                 // ---- A) GET /models: fast sanity check for endpoint + api key + api version ----
-                const apiConfigTest = await fetch(modelsUrl, {
+                const apiConfigTest = await withCleanProviderErrors(request, fetch)(modelsUrl, {
                     method: 'GET',
                     headers: { 'api-key': apiKey, 'Accept': 'application/json' },
                 });
@@ -2743,7 +2754,7 @@ export async function handleChatCompletionsStatus(request, statusResponse) {
         Object.keys(queryParams).forEach(key => {
             modelsUrl.searchParams.append(key, queryParams[key]);
         });
-        const response = await (request.fetch || fetch)(modelsUrl, {
+        const response = await withCleanProviderErrors(request, request.fetch || fetch)(modelsUrl, {
             method: 'GET',
             headers: {
                 'Authorization': 'Bearer ' + apiKey,
@@ -2785,7 +2796,8 @@ export async function handleChatCompletionsStatus(request, statusResponse) {
                     force: request.body.refresh_capabilities === true,
                 });
             }
-            return statusResponse.send(data);
+            // Some proxies answer 200 with an error inside.
+            return statusResponse.send(cleanProviderData(request, data));
         }
 
         if (response.ok) {
@@ -2852,14 +2864,15 @@ export async function handleChatCompletionsStatus(request, statusResponse) {
             statusResponse.send({ error: true, data: { data: [] } });
         }
     } catch (e) {
-        console.error(e);
+        // A Custom endpoint in Gemini format has its key in the request URL too.
+        console.error(connectionFailureText(request, nodeUtil.inspect(e)));
 
         if (!statusResponse.headersSent) {
             if (request.body?.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM) {
                 const timedOut = e?.name === 'TimeoutError' || e?.name === 'AbortError';
                 const message = timedOut
                     ? formatLocaleSlots(uiText('The endpoint did not answer within ${0} seconds. Check the URL and that the server is reachable.'), Math.round(CUSTOM_STATUS_TIMEOUT_MS / 1000))
-                    : formatLocaleSlots(uiText('The endpoint could not be reached: ${0}.'), e?.cause?.message || e?.message || 'unknown error');
+                    : formatLocaleSlots(uiText('The endpoint could not be reached: ${0}.'), connectionFailureText(request, e?.cause?.message || e?.message || 'unknown error'));
                 return statusResponse.send({ error: true, bypass: true, data: [], message });
             }
             if (isProviderUrlValidationError(e)) {
@@ -3242,7 +3255,7 @@ function forwardResponsesApiStream(fetchResponse, expressResponse, request, onDi
                     }
                     if (event.type === 'response.failed' || event.type === 'error') {
                         const message = event.response?.error?.message || event.error?.message || event.message || uiText('The reply could not be completed.');
-                        writeDelta({ error: { message } });
+                        writeDelta({ error: { message: cleanProviderText(request, message) } });
                         finishStream();
                         break;
                     }
