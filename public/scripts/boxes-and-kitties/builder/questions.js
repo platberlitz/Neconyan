@@ -12,6 +12,8 @@ const byId = (list, id) => list?.find(item => item.id === id);
 const note = text => h('p', { class: 'bk-quiet bk-bld-note', text });
 const ignored = (tag, text, extra = {}) => h(tag, { ...extra, 'data-i18n-ignore': 'true', text });
 
+const checkKey = c => c && JSON.stringify([c.id, c.subject?.kind, c.subject?.key, c.subject?.cardHash ?? null, c.trait, c.asWritten, c.proposed]);
+
 /** The player's answers and decisions over newer rounds and checks, so a round a job added is never lost. */
 export function answersOver(fresh, mine) {
     if (!fresh || !mine) return mine ?? fresh;
@@ -21,7 +23,10 @@ export function answersOver(fresh, mine) {
             const own = byId(byId(mine.rounds, round.id)?.questions, question.id);
             return own ? { ...question, answer: own.answer, skipped: own.skipped } : question;
         }) })),
-        characterChecks: fresh.characterChecks.map(check => ({ ...check, decision: byId(mine.characterChecks, check.id)?.decision ?? check.decision })),
+        characterChecks: fresh.characterChecks.map(check => {
+            const own = byId(mine.characterChecks, check.id);
+            return { ...check, decision: checkKey(check) === checkKey(own) ? own.decision ?? check.decision : check.decision };
+        }),
     };
 }
 
@@ -100,7 +105,7 @@ export function renderTab(_id, ctx) {
     function draw() {
         const { rounds = [], characterChecks = [] } = state.interview() ?? {};
         const [failure, busy] = [ctx.jobs?.failure('questions'), Boolean(ctx.jobs?.busy)];
-        const next = JSON.stringify([rounds.map(round => [round.id, round.greeting, round.voiceFailed, round.questions.map(question => question.voiced)]), characterChecks.map(check => check.id), state.setup()?.gm, failure, busy]);
+        const next = JSON.stringify([rounds.map(r => [r.id, r.greeting, r.voiceFailed, r.questions.map(q => q.voiced)]), characterChecks.map(c => [checkKey(c), c.decision]), state.setup()?.gm, failure, busy]);
         if (next === shape) return;
         shape = next;
         const focused = globalThis.document?.activeElement?.closest?.('[data-bk-question]')?.dataset.bkQuestion;

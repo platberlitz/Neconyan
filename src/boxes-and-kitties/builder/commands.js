@@ -427,6 +427,39 @@ function sealedPatch(current, body) {
     return next;
 }
 
+/** A pending decision only applies when the saved check still names the same subject, card version, trait and words. */
+function sameCheckIdentity(a, b) {
+    if (!a || !b || a.id !== b.id) return false;
+    return a.trait === b.trait
+        && a.asWritten === b.asWritten
+        && a.proposed === b.proposed
+        && a.subject?.kind === b.subject?.kind
+        && a.subject?.key === b.subject?.key
+        && (a.subject?.cardHash ?? null) === (b.subject?.cardHash ?? null);
+}
+
+/**
+ * Applies player answers from a save onto the server's interview: rounds come
+ * from the save, while character checks keep their server-authored subject,
+ * card hash and wording, taking a player decision only for the exact same check.
+ */
+function patchInterview(current, incoming) {
+    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return incoming;
+    const savedChecks = Array.isArray(current.interview?.characterChecks) ? current.interview.characterChecks : [];
+    const sentChecks = Array.isArray(incoming.characterChecks) ? incoming.characterChecks : [];
+    const characterChecks = savedChecks.map((check) => {
+        const match = sentChecks.find(item => item?.id === check.id);
+        if (!sameCheckIdentity(check, match)) return check;
+        if (match.decision !== 'keep' && match.decision !== 'allow') return check;
+        return { ...check, decision: match.decision };
+    });
+    return {
+        ...incoming,
+        rounds: incoming.rounds === undefined ? current.interview?.rounds ?? [] : incoming.rounds,
+        characterChecks,
+    };
+}
+
 /**
  * The player's own changes, part by part in the order parts depend on each
  * other: unlocks first, then words (each recorded against the parts upstream
@@ -437,7 +470,7 @@ function openPatch(saved, body, at, notices = []) {
     let next = clone(current);
     if (body.title !== undefined) next.title = body.title;
     if (body.brief !== undefined) next.brief = body.brief;
-    if (body.interview !== undefined) next.interview = body.interview;
+    if (body.interview !== undefined) next.interview = patchInterview(current, body.interview);
     if (body.setup !== undefined) next.setup = body.setup;
     const changes = body.parts ?? {};
     const partIds = partIdsOf(current.kind);
@@ -511,7 +544,11 @@ export async function putBuild(root, id, body, { at = nowIso(), directories = nu
         // Making somebody bondable raises the plan's relationship check at
         // once, whenever that choice is made, and turning the Game Master out
         // of the story takes theirs away.
-        if (next.kind === 'kamige' && directories && checkSignature(next) !== checkSignature(current)) {
+        const allowedChanged = body.interview !== undefined && (next.interview?.characterChecks ?? []).some((check) => {
+            const before = (current.interview?.characterChecks ?? []).find(item => item.id === check.id);
+            return check.decision === 'allow' && before?.decision !== 'allow';
+        });
+        if (directories && ((next.kind === 'kamige' && checkSignature(next) !== checkSignature(current)) || allowedChanged)) {
             // Loaded here rather than beside the other imports: the job
             // runner's own imports read the server config as they load, which
             // a test of these commands has not set.

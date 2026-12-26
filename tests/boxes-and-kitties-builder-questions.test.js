@@ -232,6 +232,74 @@ describe('The Game Master\'s questions', () => {
         expect(merged.rounds[0].questions[0].voiced).toBe('So, how grim are we going tonight?');
         expect(merged.characterChecks.map(item => item.decision)).toEqual(['allow', 'keep']);
     });
+
+    test('pending Allow never applies to a replacement check with the same id or a new card hash', () => {
+        const base = {
+            id: 'check-1',
+            subject: { kind: 'card', key: 'mira.png', cardHash: 'a'.repeat(64) },
+            trait: 'relationships',
+            asWritten: 'She is betrothed to Rowan.',
+            proposed: 'Mira may bond in this kamige.',
+            decision: 'keep',
+        };
+        const mine = { rounds: [], characterChecks: [{ ...base, decision: 'allow' }] };
+        // Identical check keeps pending Allow.
+        expect(questions.answersOver({ rounds: [], characterChecks: [base] }, mine).characterChecks[0].decision).toBe('allow');
+        // Any change in proposal, quote, trait, subject, cardHash, or id drops the stale Allow.
+        for (const changed of [
+            { ...base, proposed: 'Mira ends her betrothal to Rowan.' },
+            { ...base, asWritten: 'She is betrothed to Rowan. That story is false.' },
+            { ...base, trait: 'personality' },
+            { ...base, subject: { ...base.subject, key: 'other.png' } },
+            { ...base, subject: { ...base.subject, cardHash: 'b'.repeat(64) } },
+            { ...base, id: 'check-2' },
+        ]) {
+            const merged = questions.answersOver({ rounds: [], characterChecks: [changed] }, mine);
+            expect(merged.characterChecks[0].decision).toBe('keep');
+        }
+    });
+
+    test('pending Allow race across 409 conflict drops stale consent and redraws Keep as written', async () => {
+        const initialCheck = {
+            id: 'check-1',
+            subject: { kind: 'card', key: 'mira.png', cardHash: 'a'.repeat(64) },
+            trait: 'relationships',
+            asWritten: 'She is betrothed to Rowan.',
+            proposed: 'Mira may bond in this kamige.',
+            decision: 'keep',
+        };
+        const replacedCheck = {
+            ...initialCheck,
+            subject: { ...initialCheck.subject, cardHash: 'b'.repeat(64) },
+            proposed: 'Mira breaks off her betrothal to Rowan.',
+        };
+        const server = fakeServer(build({ revision: 1, interview: { rounds: [], characterChecks: [initialCheck] } }));
+        let conflicted = false;
+        server.builderApi.save = async (_id, body) => {
+            server.saves.push(body);
+            if (!conflicted) {
+                conflicted = true;
+                server.build = { ...server.build, revision: 2, interview: { rounds: [], characterChecks: [replacedCheck] } };
+                const err = new Error('Changed');
+                err.status = 409;
+                err.code = 'build_changed';
+                throw err;
+            }
+            server.build = { ...server.build, revision: server.build.revision + 1, interview: body.interview ?? server.build.interview };
+            return { build: server.build };
+        };
+        const view = await open(server);
+        // Mirrors job.js while a background job is active: a 409 triggers recover -> adopt -> retry.
+        view.bkBuilder.state.recover = async () => (await server.builderApi.read()).build;
+        await openQuestions(view);
+        const choices = () => view.querySelectorAll('[data-bk-check=\'check-1\'] [data-bk-decision]');
+        choices()[1].click();
+        expect(choices()[1].getAttribute('aria-pressed')).toBe('true');
+        await view.bkBuilder.state.flush();
+        await waitFor(() => server.saves.length >= 2);
+        expect(server.saves.at(-1).interview.characterChecks[0].decision).toBe('keep');
+        expect(choices().map(node => node.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+    });
 });
 
 describe('Asking for questions', () => {

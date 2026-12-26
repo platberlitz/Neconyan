@@ -366,6 +366,9 @@ export function withInterview(build, { step, questions = [], characterChecks = [
     // One rule for every check a model raises: it takes the place of the
     // plan's required check for the same person and trait while that one is
     // still waiting, and stands aside for one the player has already decided.
+    // Retired ids stay spent so a pending Allow on an earlier check can never
+    // match its replacement by id.
+    const usedIds = next.interview.characterChecks.map(item => item.id);
     const { checks: landing, retired } = landedChecks(next.interview.characterChecks, required, characterChecks);
     if (retired.length) next.interview.characterChecks = next.interview.characterChecks.filter(check => !retired.includes(check.id));
     const seen = new Set(next.interview.characterChecks.map(check => `${check.subject.key}|${check.trait}|${check.proposed}`));
@@ -374,8 +377,9 @@ export function withInterview(build, { step, questions = [], characterChecks = [
         const key = `${check.subject.key}|${check.trait}|${check.proposed}`;
         if (seen.has(key) || next.interview.characterChecks.length >= BUILD_COUNTS.characterChecks) continue;
         seen.add(key);
-        const n = nextNumber(next.interview.characterChecks.map(item => item.id), 'check');
-        next.interview.characterChecks.push({ id: `check-${n}`, ...check, decision: 'keep' });
+        const id = `check-${nextNumber(usedIds, 'check')}`;
+        usedIds.push(id);
+        next.interview.characterChecks.push({ id, ...check, decision: 'keep' });
         checks += 1;
     }
     return { build: next, round, checks, dropped };
@@ -400,7 +404,7 @@ export function reconcileChecks(build, material) {
     const gmBonded = material.kamige?.bonded.includes(GM_AVATAR_ID) ?? false;
     // The server's own copy of who a check is about, never the check's word for it.
     const heldOf = (check) => {
-        if (check.subject?.kind === 'gm') return gmBonded && material.gm?.key === check.subject.key ? material.gm : null;
+        if (check.subject?.kind === 'gm') return (build.kind === 'campaign' || gmBonded) && material.gm?.key === check.subject.key ? material.gm : null;
         if (check.subject?.kind === 'persona') return material.persona?.key === check.subject.key ? material.persona : null;
         return material.cards?.find(card => card.key === check.subject?.key) ?? null;
     };
@@ -425,7 +429,7 @@ export function reconcileChecks(build, material) {
         const held = heldOf(check);
         const valid = current(check, held);
         // A required check is asked again whenever its card cannot be shown to be the one it was written on.
-        const orphan = (check.subject?.kind === 'gm' && !gmBonded)
+        const orphan = (build.kind !== 'campaign' && check.subject?.kind === 'gm' && !gmBonded)
             || (Boolean(need) && check.proposed === need.proposed && !valid && Boolean(held?.cardHash));
         if (!orphan) return valid ? check : consentLost(check, held);
         const at = required.findIndex((item, index) => !taken.has(index) && sameCheck(item, check));

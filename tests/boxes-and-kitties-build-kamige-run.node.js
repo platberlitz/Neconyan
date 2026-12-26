@@ -3010,4 +3010,65 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
         assert.equal(quoteOf(MIRA_TEXT), MIRA_TEXT, 'a card without those words still has its opening line quoted as it stands');
         assert.equal(quoteOf(''), undefined, 'no words, no check');
     });
+
+    it('never reuses a retired check id and rejects stale Allow saves across proposal or card changes', async t => {
+        const { server, id } = await begun(t, { focus: 'romance', script: 'live' });
+        const quote = 'She is betrothed to Rowan.';
+        rewriteMira(server, `Mira keeps the south lantern. ${quote}`);
+        const { ref } = invited(server);
+        const init = await readBuild(server, id);
+        await save(server, id, { setup: { ...init.setup, castSelection: ref }, brief: { ...init.brief, kamige: { ...init.brief.kamige, bonded: [miraId] } } });
+        const placeholder = (await readBuild(server, id)).interview.characterChecks[0];
+        assert.equal(placeholder.id, 'check-1', 'mandatory check starts as check-1');
+        assert.equal(placeholder.decision, 'keep');
+
+        // A model replacement retires check-1; the replacement must receive a fresh id, never check-1.
+        const nextProposal = 'Mira breaks off her betrothal to Rowan in this kamige.';
+        server.model.answers.set('build-questions', JSON.stringify({
+            questions: [{ plain: 'What kind of route suits the lamplighter?', suggestions: ['Slow Burn'] }],
+            characterChecks: [{ subject: 'mira.png', trait: 'relationships', asWritten: quote, proposed: nextProposal }],
+        }));
+        await job(server, id, { action: 'questions' });
+        const afterReplace = (await readBuild(server, id)).interview.characterChecks;
+        assert.equal(afterReplace.length, 1);
+        assert.notEqual(afterReplace[0].id, placeholder.id, 'retiring check-1 must never mint check-1 again');
+        assert.equal(afterReplace[0].id, 'check-2');
+        assert.equal(afterReplace[0].decision, 'keep');
+
+        // A stale PUT trying to apply Allow meant for retired check-1 must not overwrite check-2 or grant Allow.
+        const staleRetired = await save(server, id, {
+            interview: { ...(await readBuild(server, id)).interview, characterChecks: [{ ...placeholder, decision: 'allow' }] },
+        });
+        assert.deepEqual(
+            staleRetired.build.interview.characterChecks.map(c => [c.id, c.proposed, c.decision]),
+            [['check-2', nextProposal, 'keep']],
+            'stale Allow for retired check-1 cannot overwrite or approve check-2',
+        );
+
+        // Even targeting check-2's id with an older proposal, quote, trait, or cardHash must not grant Allow.
+        const current = await readBuild(server, id);
+        const liveCheck = current.interview.characterChecks[0];
+        for (const [label, forged] of [
+            ['different proposal', { ...liveCheck, proposed: 'Old proposal.', decision: 'allow' }],
+            ['different quote', { ...liveCheck, asWritten: 'Mira keeps the south lantern.', decision: 'allow' }],
+            ['different trait', { ...liveCheck, trait: 'personality', decision: 'allow' }],
+            ['different cardHash', { ...liveCheck, subject: { ...liveCheck.subject, cardHash: '9'.repeat(64) }, decision: 'allow' }],
+        ]) {
+            const res = await save(server, id, {
+                interview: { ...(await readBuild(server, id)).interview, characterChecks: [forged] },
+            });
+            assert.equal(res.build.interview.characterChecks[0].decision, 'keep', `stale PUT with ${label} must not grant Allow`);
+            assert.equal(res.build.interview.characterChecks[0].proposed, nextProposal, `stale PUT with ${label} cannot alter server proposal`);
+        }
+
+        // Editing the character card on disk before a pending Allow lands must invalidate that Allow.
+        const beforeEdit = await readBuild(server, id);
+        const oldCheck = beforeEdit.interview.characterChecks[0];
+        rewriteMira(server, `Mira keeps the south lantern. ${quote} She swore an oath at the harbour.`);
+        const afterCardEdit = await save(server, id, {
+            interview: { ...beforeEdit.interview, characterChecks: [{ ...oldCheck, decision: 'allow' }] },
+        });
+        assert.equal(afterCardEdit.build.interview.characterChecks.every(c => c.decision === 'keep'), true, 'pending Allow from an earlier card version must not survive a card edit on disk');
+        assert.notEqual(afterCardEdit.build.interview.characterChecks[0].subject.cardHash, oldCheck.subject.cardHash, 'reconciled check carries the updated card hash');
+    });
 });
