@@ -5,7 +5,7 @@
 import { isCampaignId } from '../shared/ids.js';
 
 const BASE = '/api/boxes-and-kitties';
-export const BUILD_FILE_PATTERN = /^bk\.build-file\/\d+$/;
+const BUILD_FILE_PATTERN = /^bk\.build-file\/\d+$/;
 export const BUILD_FILE_MAX_BYTES = 2 * 1024 * 1024;
 
 let tokenPromise = null;

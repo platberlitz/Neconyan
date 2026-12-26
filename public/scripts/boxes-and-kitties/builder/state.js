@@ -3,14 +3,14 @@
 // parts only. A refused save keeps the device copy. While a job writes, a save
 // refused as stale reads the build again once and goes again (state.recover).
 
-export const DEVICE_COPY_MS = 150;
+const DEVICE_COPY_MS = 150;
 export const SAVE_DELAY_MS = 500;
 export const SAVE_MAX_WAIT_MS = 5000;
 export const BRIEF_MAX = 8000;
 export const BUILD_CHANGED = 'This build changed on another screen. Reload it and try again.';
-export const BRIEF_TOO_LONG = 'The brief is longer than 8,000 characters. Shorten it, then save again.';
+const BRIEF_TOO_LONG = 'The brief is longer than 8,000 characters. Shorten it, then save again.';
 export const SAVE_FAILED = 'This build could not be saved to your account. Try again in a moment.';
-export const SAVE_TEXT = Object.freeze({ saved: 'Saved', saving: 'Saving...', device: 'Saved on this device only' });
+const SAVE_TEXT = Object.freeze({ saved: 'Saved', saving: 'Saving...', device: 'Saved on this device only' });
 export const CHIP_TEXT = Object.freeze({ empty: 'Empty', drafted: 'Drafted', edited: 'Edited by you', locked: 'Locked', stale: 'Needs another look' });
 export const copyKey = id => `neconyan:boxes-and-kitties:build-copy:v1:${id || 'new'}`;
 

@@ -11,8 +11,8 @@ import { BRIEF_MAX } from './state.js';
 
 export { writerLabel };
 
-export const BRIEF_HINT = 'A setting, a fandom, a mood, a single scene. A few words is enough.';
-export const BRIEF_LIMIT = 'The brief holds up to 8,000 characters. Shorten it to add more.';
+const BRIEF_HINT = 'A setting, a fandom, a mood, a single scene. A few words is enough.';
+const BRIEF_LIMIT = 'The brief holds up to 8,000 characters. Shorten it to add more.';
 
 function drawer(title, key, open, dataset = { bkBldBring: key }) {
     const body = h('div', { class: 'bk-setup-extra-body' });

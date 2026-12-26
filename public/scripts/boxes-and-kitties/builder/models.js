@@ -7,8 +7,8 @@ import { MERGE_NOTE, fillProfileSelect, usesSingleMessage } from '../components/
 import { putSettingsPatch, settingsFailure } from '../components/settings-patch.js';
 
 export const JOBS = [['questions', 'Questions and planning'], ['world', 'World and places'], ['cast', 'Cast and factions'], ['plot', 'Chapters and endings'], ['opening', 'Opening scene'], ['review', 'Checking']];
-export const THINK_LABEL = 'Let the model think while planning';
-export const THINK_HINT = 'Used for the questions, the chapters and the check. It follows the thinking level set on each connection profile. Slower, and most providers bill thinking as output.';
+const THINK_LABEL = 'Let the model think while planning';
+const THINK_HINT = 'Used for the questions, the chapters and the check. It follows the thinking level set on each connection profile. Slower, and most providers bill thinking as output.';
 const valueOf = choice => (choice?.kind === 'profile' ? `profile:${choice.profileId}` : choice?.kind || '');
 const choiceOf = value => (!value ? null : value.startsWith('profile:') ? { kind: 'profile', profileId: value.slice(8) } : { kind: value });
 export const isSimple = () => Boolean(globalThis.document?.documentElement?.classList?.contains('neconyan-simple-mode'));

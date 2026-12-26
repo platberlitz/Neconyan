@@ -21,8 +21,8 @@ const OWNERS = pairs(['player', 'Your character'], ['ally', 'Starting ally']);
 const owners = ctx => [...OWNERS, ...[...new Set((ctx.state.value('keepsakes') ?? []).map(item => item?.owner))]
     .filter(id => id && !OWNERS.some(option => option.id === id))
     .map(id => ({ id, label: id.startsWith('named:') ? id.slice(6) : ctx.invited?.find(item => item.key === id)?.name || id.replace(/^c-\w{20}\.png$/, 'No longer invited.').replace(/\.png$/i, '') }))];
-export const SEALED_NOTE = 'This build keeps its secrets sealed. Only the brief, the answers and the setup choices can change.';
-export const EMPTY_SUMMARY = 'Nothing written yet.';
+const SEALED_NOTE = 'This build keeps its secrets sealed. Only the brief, the answers and the setup choices can change.';
+const EMPTY_SUMMARY = 'Nothing written yet.';
 
 export const clone = value => (value === undefined || value === null ? value : JSON.parse(JSON.stringify(value)));
 const getAt = (value, path) => path.reduce((node, key) => node?.[key], value);
@@ -457,7 +457,10 @@ export function renderTab(id, ctx, change = specs => specs) {
             });
             item.change = tool('Ask for a change', 'fa-pen', 'bk-bld-change-open', () => toggleForm(item), { 'aria-expanded': 'false' });
             // The padlock is a toggle: it locks or unlocks every part on the card.
-            item.lock = tool('', 'fa-lock-open', 'bk-bld-lock', () => void ctx.jobs?.act('PUT', '', revision => ({ revision, parts: Object.fromEntries(spec.parts.map(part => [part, { locked: item.lock.getAttribute('aria-pressed') !== 'true' }])) })), { 'aria-pressed': 'false', 'aria-label': `Lock ${spec.label}`, title: 'Lock' });
+            item.lock = tool('', 'fa-lock-open', 'bk-bld-lock', () => {
+                const unlock = item.lock.getAttribute('aria-pressed') === 'true';
+                void ctx.jobs?.act('PUT', '', revision => ({ revision, parts: Object.fromEntries(spec.parts.map(part => [part, { locked: !unlock }])) }), unlock);
+            }, { 'aria-pressed': 'false', 'aria-label': `Lock ${spec.label}`, title: 'Lock' });
             item.state = h('p', { hidden: true });
             item.retry = tool('Try again', 'fa-rotate-right', 'bk-bld-retry', write, { hidden: true });
             // How the first scene of a campaign from this build reads, as a suggestion on the card.

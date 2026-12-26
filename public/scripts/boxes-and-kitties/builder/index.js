@@ -5,10 +5,10 @@ import { button, h } from '../ui.js';
 import { createBuilderApi } from './api-builder.js';
 import { copyDiffers, createBuildState, readCopy } from './state.js';
 
-export const BUILDER_STYLESHEET = 'css/neconyan-boxes-and-kitties-builder.css';
+const BUILDER_STYLESHEET = 'css/neconyan-boxes-and-kitties-builder.css';
 export const SIMPLE_MODE_CLASS = 'neconyan-simple-mode';
 export const SIMPLE_MODE_EVENT = 'neconyan:simple-mode-changed';
-export const NEW_TITLE = 'New campaign build';
+const NEW_TITLE = 'New campaign build';
 // The parts on each tab, for the dot that marks a waiting suggestion.
 const TAB_PARTS = {
     premise: ['premise'],
@@ -24,11 +24,11 @@ export function isSimpleMode(doc = globalThis.document) {
 }
 
 /** Questions still waiting for an answer or a skip. */
-export function waitingQuestions(interview) {
+function waitingQuestions(interview) {
     return (interview?.rounds ?? []).reduce((total, round) => total + (round.questions ?? []).filter(item => !item.skipped && !String(item.answer ?? '').trim()).length, 0);
 }
 
-export function loadBuilderStyles() {
+function loadBuilderStyles() {
     const loading = loadStylesheetAsync(BUILDER_STYLESHEET, { id: 'bk-builder-stylesheet', priority: 'high' });
     const link = document.getElementById('bk-builder-stylesheet');
     const vars = document.getElementById('bk-ui-vars');
@@ -54,7 +54,7 @@ export async function openBuilder(options) {
     return renderBuilder({ translate, localizeMessage, ...options, builderApi, answer: await legible(answer), jobs, shell });
 }
 
-export function renderBuilder(options) {
+function renderBuilder(options) {
     const { answer, builderApi, onClose, storage, timers, signal = null, translate = text => text, shell } = options;
     const maker = shell?.MAKER || 'Campaign Builder';
     const tabParts = { ...TAB_PARTS, ...shell?.TAB_PARTS };

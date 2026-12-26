@@ -7,8 +7,8 @@ import { reasonClause } from '../components/storyteller.js';
 import { spriteUrl } from '../shared/gm-face.js';
 import { note } from './fields.js';
 
-export const NO_GM = 'Pick a Game Master and they will ask the questions.';
-export const TRAITS = Object.freeze({ name: 'Name', looks: 'Looks', personality: 'Personality', history: 'History', relationships: 'Relationships', speech: 'How they talk', abilities: 'Abilities' });
+const NO_GM = 'Pick a Game Master and they will ask the questions.';
+const TRAITS = Object.freeze({ name: 'Name', looks: 'Looks', personality: 'Personality', history: 'History', relationships: 'Relationships', speech: 'How they talk', abilities: 'Abilities' });
 const byId = (list, id) => list?.find(item => item.id === id);
 const ignored = (tag, text, extra = {}) => h(tag, { ...extra, 'data-i18n-ignore': 'true', text });
 

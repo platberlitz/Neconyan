@@ -5,7 +5,7 @@
 import { button, h } from '../ui.js';
 import { fieldId, pair } from './fields.js';
 
-export const CHIPS = Object.freeze([['darker', 'Darker'], ['funnier', 'Funnier'], ['more-detail', 'More detail'], ['rename', 'Rename'], ['tie-to-character', 'Tie it to my character']]);
+const CHIPS = Object.freeze([['darker', 'Darker'], ['funnier', 'Funnier'], ['more-detail', 'More detail'], ['rename', 'Rename'], ['tie-to-character', 'Tie it to my character']]);
 
 /** A part's words as plain lines, for reading a suggestion. */
 export function readable(value, depth = 0) {

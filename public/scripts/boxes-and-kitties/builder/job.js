@@ -7,7 +7,7 @@ import { reasonClause } from '../components/storyteller.js';
 import { buildPath } from './api-builder.js';
 import { connected, fallbacks, openModelSheet, settingsLink } from './models.js';
 
-export const ASK_FIRST_KEY = 'neconyan:boxes-and-kitties:builder-ask-first';
+const ASK_FIRST_KEY = 'neconyan:boxes-and-kitties:builder-ask-first';
 export const PART_NAMES = Object.freeze({
     premise: 'the premise', core: 'the chapters', cast: 'the cast', places: 'the places', loot: 'the loot', calamities: 'the complications',
     finale: 'the finale', endings: 'the endings', facts: 'the facts', ally: 'the starting ally', encounters: 'the encounters',
@@ -149,8 +149,9 @@ export function attachJobs(ctx, { root, bar }) {
     /** Typing is saved first; `text` says what waits when that did not work. */
     const saved = async text => {
         await state.flush();
-        if (state.dirty && !state.conflict) shout(null, text);
-        return !state.dirty && !state.conflict;
+        if (state.conflict) return false;
+        if (state.dirty) shout(null, text);
+        return !state.dirty;
     };
 
     /** Each line leads to the place that needs work. */
@@ -317,8 +318,7 @@ export function attachJobs(ctx, { root, bar }) {
         return start(async () => {
             if (!await saved(UNSAVED_RUN)) return null;
             if (!state.id) throw new Error('Write a brief first, then try again.');
-            const clearKeys = action === 'write' ? (extra.parts ?? Object.keys(failures)) : action === 'sample-opening' ? ['sample-opening', 'opening'] : [extra.parts?.[0] ?? action];
-            for (const key of clearKeys) delete failures[key];
+            for (const key of action === 'write' ? extra.parts ?? Object.keys(failures) : action === 'sample-opening' ? [action, 'opening'] : [extra.parts?.[0] ?? action]) delete failures[key];
             if (action === 'review' || (findings && !findings.length)) clearFindings();
             const body = { revision: state.build.revision, action, ...extra };
             const key = `bk.build.${Date.now().toString(36)}.${Math.round(performance.now() * 1e3).toString(36)}`;
@@ -391,13 +391,14 @@ export function attachJobs(ctx, { root, bar }) {
         get busy() { return Boolean(job || busy); },
         failure: part => failures[part],
         partState: part => job?.progress?.parts?.[part],
-        /** Lock, 'Use suggestion', 'Discard': the build the route returns is adopted. */
-        async act(method, suffix, body) {
-            if (!await saved('Your last changes are not saved yet, so that change did not go through. Try again in a moment.') || !state.id) return false;
+        /** Lock, 'Use suggestion', 'Discard': the build the route returns is adopted. An unlock never waits: unsaved words may need it. */
+        async act(method, suffix, body, unlock) {
+            if (!(await saved('Your last changes are not saved yet, so that change did not go through. Try again in a moment.') || unlock && !state.conflict) || !state.id) return false;
             alert.textContent = note.textContent = '';
             try {
-                const answer = await own(method, suffix, typeof body === 'function' ? body(state.build.revision) : body);
+                const answer = await own(method, suffix, body?.(state.build.revision));
                 state.adopt(answer?.build, answer);
+                if (unlock) void state.flush();
                 return true;
             } catch (error) {
                 return shout(error, 'That did not go through. Try again.') ?? false;

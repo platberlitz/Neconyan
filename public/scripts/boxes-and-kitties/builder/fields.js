@@ -37,17 +37,22 @@ function counted(id, label, control, hint, read, size, onInput) {
     return { control, element: shell(id, label, control, foot(hint, counter)) };
 }
 
-export function textField({ name = 'text', label, value = '', max, hint = '', area = false, rows = 2, onInput }) {
-    const id = fieldId(name);
-    const control = h(area ? 'textarea' : 'input', {
+/** A box to type in: one line, or as many as `rows` says. */
+function box(id, name, max, rows) {
+    return h(rows ? 'textarea' : 'input', {
         id,
-        class: area ? 'text_pole bk-input bk-scn-textarea' : 'text_pole bk-input',
-        type: area ? null : 'text',
-        rows: area ? String(rows) : null,
+        class: rows ? 'text_pole bk-input bk-scn-textarea' : 'text_pole bk-input',
+        type: rows ? null : 'text',
+        rows: rows ? String(rows) : null,
         maxlength: String(max),
         autocomplete: 'off',
         dataset: { bkBldField: name },
     });
+}
+
+export function textField({ name = 'text', label, value = '', max, hint = '', area = false, rows = 2, onInput }) {
+    const id = fieldId(name);
+    const control = box(id, name, max, area && rows);
     control.value = value ?? '';
     return counted(id, label, control, hint, () => control.value, () => `${control.value.length} / ${max.toLocaleString('en-GB')}`, onInput);
 }
@@ -55,14 +60,7 @@ export function textField({ name = 'text', label, value = '', max, hint = '', ar
 /** One item per line, each capped; blank lines are left out of what is saved. */
 export function linesField({ name = 'lines', label, value = [], max, each, hint = '', rows = 4, onInput }) {
     const id = fieldId(name);
-    const control = h('textarea', {
-        id,
-        class: 'text_pole bk-input bk-scn-textarea',
-        rows: String(rows),
-        maxlength: String(max * (each + 1)),
-        autocomplete: 'off',
-        dataset: { bkBldField: name },
-    });
+    const control = box(id, name, max * (each + 1), rows);
     control.value = (Array.isArray(value) ? value : []).join('\n');
     const read = () => control.value.split('\n').map(item => item.trim().slice(0, each)).filter(Boolean).slice(0, max);
     return counted(id, label, control, hint, read, () => `${read().length} of ${max}`, onInput);
