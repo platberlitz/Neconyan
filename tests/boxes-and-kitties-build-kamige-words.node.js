@@ -7,6 +7,7 @@ import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/co
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { draftFrame } from '../src/boxes-and-kitties/builder/kamige-draft.js';
 import { factsBy, sceneKnowledge } from '../src/boxes-and-kitties/builder/kamige-facts.js';
+import { namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
 import { checkQuestions } from '../src/boxes-and-kitties/modules/build-kamige-check.js';
 import { kamigePolishModule } from '../src/boxes-and-kitties/modules/build-polish.js';
 import { emptyPartValue, newBuild } from '../src/boxes-and-kitties/builder/model.js';
@@ -192,8 +193,14 @@ describe('The words of a kamige', () => {
         const q1 = qs.find(q => q.part === 'script' && q.at === s1.id);
         const q2 = qs.find(q => q.part === 'script' && q.at === s2.id);
         assert.ok(q1 && q2, 'both duplicate-title scenes receive distinct questions by id');
-        assert.notEqual(q1.where, q2.where, 'duplicate scene titles are disambiguated with scene id');
-        assert.ok(q2.where.includes(s2.id));
+        const inChapter = one => build.parts.scenes.value.scenes.filter(scene => scene.act === one.act).indexOf(one) + 1;
+        assert.deepEqual([q1.where, q2.where], [s1, s2].map(one => `The Parlour (chapter ${one.act}, scene ${inChapter(one)})`), 'scenes that share a title are told apart as the Scenes tab counts them');
+        assert.notEqual(q1.where, q2.where);
+        const untitled = structuredClone(build);
+        untitled.parts.scenes.value.scenes.find(one => one.id === s2.id).title = ' ';
+        const heads = checkQuestions(untitled).flat().filter(q => [s1.id, s2.id].includes(q.at)).map(q => q.where);
+        assert.deepEqual(heads, ['The Parlour', `Chapter ${s2.act}, scene ${inChapter(s2)}`], 'a title nobody shares stands alone, and a scene without one is still named');
+        for (const head of [q1.where, q2.where, ...heads]) for (const one of [s1, s2]) assert.ok(!head.includes(one.id), head);
         assert.ok(q2.show.parts[0].factsNotYetEarned?.includes(f2.text), 'opening flags unearned optional earlier facts');
         assert.ok(q2.show.parts.find(p => p.part === 'line:cond-talk')?.factsRequiredHere?.includes(f2.text), 'conditional branch lists required fact');
         assert.ok(q2.show.parts.find(p => p.part === 'line:cond-talk')?.factsNotYetEarned?.includes(f3.text), 'conditional branch still flags other unearned facts');
@@ -216,6 +223,19 @@ describe('The words of a kamige', () => {
         const scene = build.parts.scenes.value.scenes[0];
         assert.deepEqual(refusal('script', { [`${scene.id}.lines`]: [{ tag: 'say', speaker: 'nobody-here', text: 'Hello.' }] }, [scene.id]), [`${scene.id}.lines.1:speaker-not-there`]);
         assert.deepEqual(refusal('script', { [`${scene.id}.lines`]: [{ tag: 'narrate', text: 'x'.repeat(601) }] }, [scene.id]), [`${scene.id}.lines.1:too-long`]);
+    });
+
+    it('tell scenes of the last chapter apart by route when they share a title', () => {
+        const build = drafted('short', { focus: 'romance', script: 'ahead' });
+        const { routes } = build.parts.routes.value;
+        const { people } = namesOf(build);
+        const { scenes } = build.parts.scenes.value;
+        const firsts = routes.map(route => scenes.find(scene => scene.act === 3 && scene.route === route.id));
+        for (const scene of firsts) scene.title = 'The Last Night';
+        const asked = checkQuestions(build).flat();
+        const heads = firsts.map(scene => asked.find(question => question.at === scene.id).where);
+        assert.deepEqual(heads, routes.map(route => `The Last Night (chapter 3, scene 1, ${route.npc === 'solo' ? 'your own way' : `the route of ${people.find(person => person.id === route.npc).name}`})`));
+        assert.equal(new Set(heads).size, routes.length);
     });
 
     it('leave room for the longest replies', () => {

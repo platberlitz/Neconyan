@@ -81,6 +81,27 @@ function clueQuestions(build, settings, names) {
     }).filter(step => step.length);
 }
 
+/** What a player knows each scene by: its title, and its place as the Scenes tab counts it when the title alone does not say which. */
+function sceneHeads(build, names) {
+    const { scenes } = build.parts.scenes.value;
+    const { routes } = build.parts.routes.value;
+    const titleOf = scene => scene.title?.trim() ?? '';
+    const shared = new Map();
+    for (const scene of scenes) shared.set(titleOf(scene), (shared.get(titleOf(scene)) ?? 0) + 1);
+    const counts = new Map();
+    return new Map(scenes.map(scene => {
+        // The last chapter is counted anew on every route.
+        const own = scene.act === 3 ? scene.route : '';
+        const key = `${scene.act}|${own}`;
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+        const route = routes.find(entry => entry?.id === own);
+        const whose = !route ? '' : route.npc === 'solo' ? ', your own way' : names[route.npc] ? `, the route of ${names[route.npc]}` : route.title ? `, the route '${route.title}'` : '';
+        const place = `hapter ${scene.act}, scene ${counts.get(key)}${whose}`;
+        const title = titleOf(scene);
+        return [scene.id, !title ? `C${place}` : shared.get(title) > 1 ? `${title} (c${place})` : title];
+    }));
+}
+
 function sceneQuestions(build, settings, names, invited = []) {
     if (settings.script !== 'ahead') return [];
     const written = build.parts.script.value.scenes ?? {};
@@ -93,8 +114,7 @@ function sceneQuestions(build, settings, names, invited = []) {
         ...(settings.bonds && settings.bonded.includes(GM_AVATAR_ID) && names[GM_AVATAR_ID] ? [{ id: GM_AVATAR_ID, name: names[GM_AVATAR_ID] }] : []),
     ];
     const lineOf = line => (line.speaker ? `${names[line.speaker] ?? line.speaker}: ${line.text}` : line.text);
-    const titleCount = new Map();
-    for (const scene of scenes) titleCount.set(scene.title, (titleCount.get(scene.title) ?? 0) + 1);
+    const headOf = sceneHeads(build, names);
     const remembered = settings.loops ? {
         opens: Object.entries(build.parts.loops.value?.opens ?? {}).flatMap(([route, endingIds]) => (endingIds ?? []).map(endingId => ({
             route,
@@ -174,9 +194,8 @@ function sceneQuestions(build, settings, names, invited = []) {
             ask: line.label,
             answer: line.gist,
         }));
-        const where = titleCount.get(scene.title) > 1 ? `${scene.title} (${scene.id})` : scene.title;
         return {
-            part: 'script', at: scene.id, where,
+            part: 'script', at: scene.id, where: headOf.get(scene.id),
             ask: [
                 'Check this scene part by part (opening, each follow-up branch and closing). Answer yes if ANY of these happen:',
                 '(1) Knowledge: a part contradicts factsGuaranteed/factsKnownBeforeScene or factsThatMaySurface, assumes a fact in its factsNotYetEarned as already known when it was only optional and not required by this branch, or reveals or assumes a fact from its own factsStillHidden (facts learned during this scene stay hidden in opening and in sibling branches).',
