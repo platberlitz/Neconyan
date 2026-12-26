@@ -46,7 +46,6 @@ import {
     setPart,
     valueHash,
 } from './model.js';
-import { resolveAsker } from './ask.js';
 import { keptBuild, keptPremise } from './keep.js';
 import { basisFor, markStale, staleScenes, stepOrder, withSceneBasis } from './plan.js';
 import { assertShallow, buildFileName, exportBuildFile, readBuildFile } from './transfer.js';
