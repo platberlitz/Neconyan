@@ -164,20 +164,69 @@ export function readCharacterChecks(raw, material, advisories, where = 'characte
     return out;
 }
 
-const RELATIONSHIP_WORDS = /\b(relationships?|romance|romantic|love|lovers?|partners?|betrothed|engaged|courting|suitor|suitors?|widow|widower|divorced|married|marriage|wife|husband|spouse|single|dating|attracted|attraction|sweetheart|darling|friends?|family|kin|relatives?|siblings?|brothers?|sisters?|sons?|daughters?|mothers?|fathers?|parents?|children)\b/i;
+const RELATIONSHIP_WORDS = /\b(relationships?|romance|romantic|loves?|loved|lovers?|partners?|betrothed|engaged|courting|courtship|suitor|suitors?|widow|widower|divorced|married|marriage|wedding|wife|husband|spouse|single|unmarried|dating|attracted|attraction|sweetheart|darling|beloved|girlfriend|boyfriend|bride|groom|friends?|family|kin|relatives?|siblings?|brothers?|sisters?|sons?|daughters?|mothers?|fathers?|parents?|children)\b/i;
+// A sentence that opens with one of these, or hedges and denies inside itself,
+// changes what a relationship statement means, so it is quoted with it.
+const QUALIFIER_START = /^(?:but|or|and|yet|so|only|except|unless|until|at least|not|never|perhaps|maybe|however|still|though|although|instead|otherwise|rather|that|this|these|those|it|if|when|despite|while|since|even|in truth|in name|on paper|for now|supposedly|or so|besides|apart from|after all)\b/i;
+const HEDGE_WORDS = /\b(not|never|nothing|nobody|false|untrue|untruth|lie|lies|lied|rumou?r|supposedly|perhaps|maybe|only|merely|except|unless|until|though|although|however|yet|still|actually|former|formerly|longer|anymore)\b/i;
+const LEADS_IN = /^(?:although|though|even if|if|when|unless|until|despite|while|since)\b/i;
+// A sentence left unfinished, or an abbreviation such as 'Mr.', runs on into the next one.
+const UNFINISHED = /[:;,—–-]$/;
+const ABBREVIATION = /^\S{1,3}\.$/;
+
+/** The source cut into its sentences and lines, each with its place in the original text. */
+function unitsOf(source) {
+    const units = [];
+    const ends = /[.!?…]+["'”’)\]]*(?=\s|$)|\r?\n+/g;
+    const keep = (start, raw) => {
+        const text = raw.trim();
+        if (text) units.push({ start: start + raw.indexOf(text), end: start + raw.indexOf(text) + text.length, text });
+    };
+    let cursor = 0;
+    for (const match of source.matchAll(ends)) {
+        const at = match.index + match[0].length;
+        keep(cursor, source.slice(cursor, at));
+        cursor = at;
+    }
+    keep(cursor, source.slice(cursor));
+    return units;
+}
 
 /**
- * The source's own words about relationships, quoted exactly. The words
- * above only choose which lines to quote. A card that never uses them can
- * still say who somebody is to somebody ('She is betrothed to Rowan'), so
- * when no line matches the card's opening line is quoted as it stands. This
+ * The source's own words about relationships, quoted exactly. Each stretch
+ * is one run of the card's own text: a sentence that uses one of the words
+ * above, with up to two sentences after it that qualify it ('That story is
+ * false. She is single.') and a clause that leads into it. Stretches that
+ * do not touch are shown apart, with [...] between them, so two lines that
+ * were never next to each other are never read as one sentence. The words
+ * only choose where to quote: a card that never uses them still says who
+ * somebody is to somebody, so its opening line is quoted as it stands. This
  * is never a statement about what the card does or does not say.
  */
 function relationshipSource(text) {
-    const lines = String(text ?? '').split(/\n+|(?<=[.!?])\s+/).map(line => line.trim()).filter(Boolean);
-    if (!lines.length) return '';
-    const relevant = lines.filter(line => RELATIONSHIP_WORDS.test(line));
-    return clean(relevant.length ? relevant.join(' ') : lines[0], CHECK_TEXT_MAX);
+    const source = String(text ?? '');
+    const units = unitsOf(source);
+    if (!units.length) return '';
+    const hit = unit => RELATIONSHIP_WORDS.test(unit.text);
+    const context = unit => QUALIFIER_START.test(unit.text) || HEDGE_WORDS.test(unit.text) || UNFINISHED.test(unit.text) || ABBREVIATION.test(unit.text);
+    const leadsIn = unit => Boolean(unit) && (LEADS_IN.test(unit.text) || UNFINISHED.test(unit.text));
+    const spans = [];
+    for (let at = 0; at < units.length; at += 1) {
+        if (!hit(units[at])) continue;
+        let last = at;
+        for (let extra = 0, end = at + 1; end < units.length && extra < 2; end += 1) {
+            if (hit(units[end])) last = end;
+            else if (context(units[end])) {
+                last = end;
+                extra += 1;
+            } else break;
+        }
+        const previous = spans.at(-1);
+        if (previous && previous.end >= at - 1) previous.end = Math.max(previous.end, last);
+        else spans.push({ start: leadsIn(units[at - 1]) ? at - 1 : at, end: last });
+    }
+    if (!spans.length) return clean(units[0].text, CHECK_TEXT_MAX);
+    return clean(spans.map(({ start, end }) => source.slice(units[start].start, units[end].end).trim()).join(' [...] '), CHECK_TEXT_MAX);
 }
 
 /**

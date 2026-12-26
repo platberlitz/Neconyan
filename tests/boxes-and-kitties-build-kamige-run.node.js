@@ -2995,4 +2995,19 @@ describe('Sealed privacy, one landing rule, consent that follows the card and ex
         assert.match(check.subject.cardHash, /^[a-f0-9]{64}$/);
     });
 
+    it('quotes relationship wording as it stands, with the words that qualify it', () => {
+        const text = 'She is betrothed to Rowan. She keeps the lighthouse ledger alone. Her brother tends the bar.';
+        const quoteOf = (source) => {
+            const [check] = kamigeRelationshipChecks({ kamige: { bonded: ['c-guest'] }, cards: [{ id: 'c-guest', key: 'guest.png', name: 'Guest', cardHash: 'c'.repeat(64), text: source }] });
+            return check?.asWritten;
+        };
+        assert.equal(quoteOf('She is betrothed to Rowan. That story is false. She is single.'), 'She is betrothed to Rowan. That story is false. She is single.', 'a qualifier that follows is kept');
+        assert.equal(quoteOf('She is betrothed to Rowan.\nOr so the villagers say.'), 'She is betrothed to Rowan.\nOr so the villagers say.', 'across a line break too');
+        const apart = quoteOf(text);
+        assert.equal(apart, 'She is betrothed to Rowan. [...] Her brother tends the bar.', 'lines that are not next to each other are never shown as one run of words');
+        for (const span of apart.split(' [...] ')) assert.ok(text.includes(span), `an exact stretch of the card: ${span}`);
+        assert.equal(quoteOf('Mira never lies.\n\nShe is betrothed to Rowan.'), 'She is betrothed to Rowan.', 'a plain sentence before is not context');
+        assert.equal(quoteOf(MIRA_TEXT), MIRA_TEXT, 'a card without those words still has its opening line quoted as it stands');
+        assert.equal(quoteOf(''), undefined, 'no words, no check');
+    });
 });
