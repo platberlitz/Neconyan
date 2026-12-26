@@ -1067,15 +1067,18 @@ const STORY_FAULTS = new Set([
     'schema', 'too-long', 'unknown', 'may-be-unheard', 'too-many-lines', 'may-be-empty', 'tag', 'text', 'not-present', 'expression',
 ]);
 const LISTS = /^(?!testimonies)[a-z]+-not-a-list$/;
+/** The faults about a hearing that stand outside it. An odd id before one of them must not hide it. */
+const HEARING_STEP = /^(?:testimony\..*|testimony-missing|testimony-unknown|too-many-testimonies|testimonies-not-a-list)$/s;
 
 /** True when one of the game's fault codes is known to have nothing to do with a hearing. */
 export function apartFromHearings(code) {
     const steps = String(code).split(':');
+    if (steps.some(step => HEARING_STEP.test(step))) return false;
     if (steps[0] === 'kamige') return steps.length === 2 && steps[1] !== 'schema' && LISTS.test(steps[1]);
     if (steps[0] === 'loops') return steps[1] === 'off' && steps.length === 3 && steps[2] !== 'testimonies';
     const known = step => STORY_FAULTS.has(step) || LISTS.test(step);
     // A script's code holds the key of an answer or a line, which has a colon of its own.
-    if (/^script(?:\.|$)/.test(steps[0])) return !steps.includes('testimony-unknown') && steps.slice(1).some(known);
+    if (/^script(?:\.|$)/.test(steps[0])) return steps.slice(1).some(known);
     const fault = steps.find(step => !FAULT_PLACE.test(step));
     return fault !== undefined && known(fault);
 }
@@ -1097,16 +1100,22 @@ export function gameHearingFaults(build) {
     let codes;
     let reachable;
     let unheard;
+    let total;
     try {
+        // The game's own word on a story that is all there, and what is missing from one that is not.
+        const compiled = compileBuild(build, { invited: build.setup?.castSelection?.people ?? [] });
+        const { places, actions } = namesOf(build);
+        const slots = build.parts.places.value.flatMap(place => place?.actions ?? []).filter(action => action?.skill);
         const { written: { facts: _facts, flags, endings, ...story }, errors } = kamigeWritten(build);
         const moods = new Map(build.parts.cast.value.map(person => [person.name, person.disposition]));
         const verdict = checkKamige({ sealed: {
             cast: namesOf(build).people.map(({ id, name }) => ({ id, name, disposition: moods.get(name) ?? 'neutral' })),
-            locations: story.chart.scenes.map(scene => ({ id: scene.place })),
+            locations: places.map(place => ({ id: place.id, affordances: actions.map((action, at) => ({ ...action, results: slots[at]?.results })).filter(action => action.place === place.id) })),
             facts: factsOf(build), flags, endings,
             kamige: { schema: KAMIGE_SCHEMA, ...story },
         } }, { lengthId: build.parts.premise.value.length });
-        codes = [...new Set([...errors, ...verdict.errors])];
+        codes = compiled.ok ? [] : [...new Set([...errors, ...verdict.errors])];
+        total = compiled.ok ? 0 : new Set([...codes, ...compiled.errors.map(error => error.code), ...compiled.missing.map(part => `missing:${part}`)]).size;
         // Routes are only told once every telling was played through.
         reachable = Object.keys(verdict.routes).length > 0;
         // Nobody can hear what is said in a scene no player comes to.
@@ -1115,6 +1124,10 @@ export function gameHearingFaults(build) {
         // A story too broken for the game to read holds no hearing that can be trusted.
         unplaced.push('the story could not be read by the game\'s own check');
         return result(false, 0);
+    }
+    // An id with a colon in it can make one fault read like another.
+    for (const [part, entries] of [['scene', build.parts.scenes.value.scenes], ['route', build.parts.routes.value.routes]]) {
+        for (const { id } of entries) if (String(id).includes(':')) unplaced.push(`${part} '${id}' has an id the game refuses`);
     }
     for (const code of codes) {
         const faultOf = id => {
@@ -1126,7 +1139,7 @@ export function gameHearingFaults(build) {
         // A deduction is written with the same word, and is no hearing.
         else if (!deductions.some(entry => faultOf(entry) !== null) && (unheard.has(code) || !apartFromHearings(code))) unplaced.push(code);
     }
-    return result(reachable, codes.length);
+    return result(reachable, total);
 }
 
 /** The faults of one row of a testimony record, with its hearing put back into the story it was written for. */

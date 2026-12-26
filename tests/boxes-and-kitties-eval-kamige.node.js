@@ -17,7 +17,7 @@ import * as runner from '../scripts/boxes-and-kitties-eval-kamige.js';
 import { PATTERNS } from '../src/boxes-and-kitties/builder/kamige-draft.js';
 import { labelsOf, namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
 import { hasKaomoji } from '../src/boxes-and-kitties/prompts/house-voice.js';
-import { buildSkeleton } from '../src/boxes-and-kitties/builder/compile.js';
+import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { kamigeSettings } from '../src/boxes-and-kitties/builder/kamige-parts.js';
 import { slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
@@ -2275,6 +2275,57 @@ describe('Each provider through its own door', () => {
                 assert.ok(line.includes(`${count} faults`) && line.endsWith('so the game would not accept this story as it stands'), line);
             } else assert.equal(line.includes('would not accept'), count > 0, line);
         }
+    });
+
+    it('find no fault in a story the game accepts, and count an action nobody wrote', async () => {
+        const folder = new URL('../default/content/boxes-and-kitties/kamige/', import.meta.url);
+        const files = fs.readdirSync(folder).filter(file => file.endsWith('.json'));
+        assert.ok(files.length >= 2);
+        for (const file of files) {
+            const build = buildFromKamige(JSON.parse(fs.readFileSync(new URL(file, folder), 'utf8')));
+            assert.equal(compileBuild(build).ok, true, `${file} is a story the game accepts`);
+            assert.deepEqual([runner.gameHearingFaults(build).total, runner.gameHearingFaults(build).unplaced], [0, []], file);
+
+            const odd = structuredClone(build);
+            const scene = odd.parts.scenes.value.scenes.find(entry => entry.kind === 'story');
+            scene.checked = ['never-written-tinker'];
+            assert.equal(compileBuild(odd).ok, false);
+            assert.equal(runner.gameHearingFaults(odd).total, 1, `${file}: one unknown action is one fault`);
+            // A story that is not whole is held against its own places and actions too.
+            const rough = structuredClone(build);
+            rough.parts.premise.status = 'empty';
+            const lacking = compileBuild(rough).missing.length;
+            assert.ok(lacking > 0);
+            assert.equal(runner.gameHearingFaults(rough).total, lacking, `${file}: only the part that is missing`);
+        }
+        const ahead = buildFromKamige(JSON.parse(fs.readFileSync(new URL('kneading-you.json', folder), 'utf8')));
+        const live = chat(scriptJudge(), { budget: 20 });
+        const rows = await CASES.script(live, { from: record('kneading.json', { build: ahead }) });
+        const report = reportOf(parseArgs(['--case', 'script', '--from', 'x']), live, rows);
+        assert.ok(summaryLines(report).includes('the game\'s own check of the whole story: no fault'));
+    });
+
+    it('refuse a scene or route whose id could hide a fault', async () => {
+        const finished = buildFromKamige(JSON.parse(fs.readFileSync(STORY_FILE, 'utf8')));
+        for (const [name, whole] of [['finished', finished], ['unfinished', writtenAhead()]]) {
+            for (const id of ['x:title', 'x:anything', ':', 'a:testimony']) {
+                const gone = structuredClone(whole);
+                const scene = gone.parts.scenes.value.scenes.find(entry => entry.testimony);
+                const scripts = gone.parts.script.value.scenes;
+                scripts[id] = scripts[scene.id];
+                delete scripts[scene.id];
+                Object.assign(scene, { id, kind: 'testimony' });
+                delete scene.testimony;
+                gone.parts.testimonies.value.testimonies = [];
+                await refusesUnsent('script', record(`${name}-colon.json`, { build: gone }), /nothing was sent.*id the game refuses/);
+
+                const routed = structuredClone(whole);
+                routed.parts.routes.value.routes[0].id = id;
+                await refusesUnsent('script', record(`${name}-route.json`, { build: routed }), /nothing was sent.*id the game refuses/);
+            }
+        }
+        // Whatever stands before it, a fault about a hearing is one.
+        for (const code of ['scene.x:title:testimony-missing', 'route.a:title:too-many-testimonies', 'scene.s:line.a:title:testimony-unknown:h', 'ending.e:title:testimony-unknown:h']) assert.equal(runner.apartFromHearings(code), false, code);
     });
 
     it('say what was not checked in a run that stops early too', async () => {
