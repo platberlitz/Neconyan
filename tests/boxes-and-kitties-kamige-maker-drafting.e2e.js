@@ -65,6 +65,13 @@ const NEATER = [
     'The rain has left a single footprint in the whole lane.', 'Only the cook can say how the twelfth plate was chipped.',
     'Her humming drifts from the pantry, under all the shouting.', 'No one admits to the letter. Everyone can quote it.',
 ];
+const GOALS = [
+    ['Find out who bolted the dining hall door before nine.', 'Press the guests for who bolted the hall door.'],
+    ['Learn why the cook laid one place too many.', 'Get the cook to explain the extra place.'],
+    ['Search the pantry before anybody clears the table.', 'Reach the pantry before the table is cleared.'],
+    ['Walk her home and hear what she could not say inside.', 'See her home, and let her say the rest.'],
+    ['Decide whom to trust with the cellar key.', 'Choose who carries the cellar key tonight.'],
+];
 const titles = new Map();
 
 function sceneTitleFor(key) {
@@ -76,6 +83,7 @@ function sceneTitleFor(key) {
 function filled(prompt, polished = false) {
     const value = {};
     let turn = 0;
+    let goal = 0;
     for (const [, key, size, unit, rest] of prompt.matchAll(/^- "([^"]+)" \(([^)]*?) (characters|lines[^)]*|of the list)\): (.*)$/gm)) {
         const [least, most] = size.match(/\d+/g).map(Number);
         const cap = text => {
@@ -96,7 +104,7 @@ function filled(prompt, polished = false) {
         } else if (key.endsWith('.title') || key === 'title') {
             value[key] = cap(sceneTitleFor(key));
         } else if (key.endsWith('.goal')) {
-            value[key] = cap(polished ? 'Press the guests for who bolted the hall door.' : 'Find out who bolted the dining hall door before nine.');
+            value[key] = cap(GOALS[goal++ % GOALS.length][polished ? 1 : 0]);
         } else if (key.includes('statement')) {
             value[key] = cap(polished ? 'I stayed beside the hearth until the clock stopped.' : 'I never left the parlour after the nine o’clock bell.');
         } else if (key.includes('answer') || key.includes('reply') || key.includes('press')) {
@@ -279,6 +287,10 @@ for (const phone of [true, false]) {
         await sheet.evaluate(el => { el.scrollTop = el.scrollHeight; });
         const sheetScrollable = await sheet.evaluate(el => el.scrollHeight > el.clientHeight);
         expect(sheetScrollable, 'model sheet visibly scrolls when Several models is open').toBe(true);
+        await sheet.locator('.bk-field').filter({ has: page.locator('[data-bk-builder-model="scenes"]') }).last().evaluate(node => {
+            node.style.scrollMarginTop = '28px';
+            node.scrollIntoView({ block: 'start' });
+        });
         await show('models');
         await press(page, sheet.locator('[data-bk-builder-mode="one"]'), phone);
         await expect(sheet.locator('.bk-models-popup-status')).toContainText('Saved to your account.', { timeout: 15000 });
@@ -379,14 +391,18 @@ for (const phone of [true, false]) {
         await tab('scenes');
         const moved = card('layout').locator('.bk-bld-suggest .bk-bld-stale');
         await expect(moved).toHaveText('Something this suggestion was written from has changed. Check the suggestion, then use it again.', { timeout: 15000 });
-        await moved.evaluate(node => node.closest('.bk-bld-suggest').scrollIntoView({ block: 'end' }));
+        await moved.evaluate(node => {
+            const box = node.closest('.bk-bld-suggest');
+            box.style.scrollMarginBottom = '140px';
+            box.scrollIntoView({ block: 'end' });
+        });
         await show('out-of-date');
 
         await press(page, at('.bk-bld-version'), phone);
         await tab('brief');
         await press(page, at('[data-bk-bld-fine] summary').first(), phone);
         await expect(at('.bk-bld-version-row').first()).toBeVisible({ timeout: 15000 });
-        await see(at('.bk-bld-review'), 'versions');
+        await see(at('[data-bk-bld-fine] .bk-field').first(), 'versions');
 
         // Sample scene completes error-free, then pins cleanly on Opening.
         await tab('opening');
@@ -403,7 +419,7 @@ for (const phone of [true, false]) {
         if (await openDetails.getAttribute('aria-expanded') !== 'true') await press(page, openDetails, phone);
         await expect(page.locator(`${PANEL} [data-bk-bld-field="opening.pinned.text"]`)).toHaveValue(/Dusk settles/, { timeout: 15000 });
         await expect(at('.bk-bld-save')).toHaveText('Saved', { timeout: 15000 });
-        await see(page.locator(`${PANEL} .bk-field`).filter({ has: page.locator('[data-bk-bld-field="opening.pinned.text"]') }).last(), 'pinned-sample');
+        await see(card('opening').getByText('Start at the locked dining hall door').first(), 'pinned-sample');
 
         // The check finds realistic continuity words, then nothing.
         const check = async yes => {
