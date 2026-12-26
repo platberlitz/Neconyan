@@ -712,6 +712,143 @@ router.post('/install', async (request, response) => {
 });
 
 /**
+ * Reads where an installed extension came from, and the branch or tag it is on, without a Git program.
+ * @param {string} extensionPath
+ * @param {boolean} isGlobal
+ * @param {{ allowPrivate?: boolean }} options
+ * @returns {Promise<{ remoteUrl: string, branch: string }>} An empty branch means the default one
+ */
+async function readExtensionSource(extensionPath, isGlobal, { allowPrivate = false } = {}) {
+    let remoteUrl = '';
+    let branch = '';
+    if (fs.lstatSync(path.join(extensionPath, '.git'), { throwIfNoEntry: false })) {
+        if (!hasRealExtensionGitDir(extensionPath)) {
+            throw publicGitError(400, EXISTING_METADATA_ERROR);
+        }
+        let remoteUrls;
+        try {
+            const { default: git } = await import('isomorphic-git');
+            const repo = { fs, dir: extensionPath };
+            remoteUrls = await git.getConfigAll({ ...repo, path: 'remote.origin.url' });
+            branch = await git.currentBranch(repo) || '';
+            if (!branch) {
+                const head = await git.resolveRef({ ...repo, ref: 'HEAD' });
+                for (const tag of await git.listTags(repo)) {
+                    const { oid } = await git.readCommit({ ...repo, oid: await git.resolveRef({ ...repo, ref: `refs/tags/${tag}` }) });
+                    if (oid === head) {
+                        branch = tag;
+                        break;
+                    }
+                }
+            }
+        } catch (error) {
+            throw publicGitError(400, EXISTING_METADATA_ERROR, error);
+        }
+        if (remoteUrls.length !== 1) {
+            throw publicGitError(400, uiText('The extension must have one http:// or https:// Git address.'));
+        }
+        if (!isValidGitRefName(branch)) {
+            throw publicGitError(400, uiText('This copy is not on a branch or tag, so the same version cannot be downloaded again.'));
+        }
+        remoteUrl = remoteUrls[0];
+    } else if (isGlobal) {
+        remoteUrl = getManifestRepoUrl(await getManifest(extensionPath).catch(() => null));
+    }
+    if (!remoteUrl) {
+        throw publicGitError(400, NOT_MANAGED_WITH_GIT);
+    }
+    await validateExtensionRemote(remoteUrl, { allowPrivate });
+    return { remoteUrl, branch };
+}
+
+/**
+ * Downloads a fresh copy of an installed extension and swaps it in. The installed copy is only
+ * replaced once the new one is complete, so a failure leaves it as it was.
+ * @param {string} extensionPath
+ * @param {{ remoteUrl: string, branch: string }} source
+ * @param {{ allowPrivate?: boolean }} options
+ */
+async function reinstallExtension(extensionPath, { remoteUrl, branch }, { allowPrivate = false } = {}) {
+    // Beside the installed copy, so both renames stay on one volume.
+    const stagingPath = fs.mkdtempSync(path.join(path.dirname(extensionPath), EXTENSION_REPO_STAGING_PREFIX));
+    const freshPath = path.join(stagingPath, '.download');
+    const previousPath = path.join(stagingPath, path.basename(extensionPath));
+    let keepStaging = false;
+    try {
+        try {
+            await gitClient.createGitClient({ backend: gitBackend }).clone(remoteUrl, freshPath, { depth: 1, branch, remotePolicy: { allowPrivate } });
+        } catch (cloneError) {
+            throw describeCloneFailure(cloneError);
+        }
+        await readClonedExtensionManifest(freshPath);
+
+        fs.renameSync(extensionPath, previousPath);
+        try {
+            fs.renameSync(freshPath, extensionPath);
+        } catch (swapError) {
+            try {
+                fs.renameSync(previousPath, extensionPath);
+            } catch {
+                keepStaging = true;
+                throw publicGitError(500, formatLocaleSlots(uiText('The new copy could not be put in place, and the old one could not be put back. The old copy is kept on the server in ${0}.'), path.resolve(previousPath)), swapError);
+            }
+            throw swapError;
+        }
+        console.info(`Extension has been reinstalled at ${extensionPath}`);
+    } finally {
+        if (!keepStaging) {
+            await fs.promises.rm(stagingPath, { recursive: true, force: true, maxRetries: 3 })
+                .catch(error => console.warn(`Could not remove temporary extension files at ${stagingPath}`, error));
+        }
+    }
+}
+
+/**
+ * Replaces an installed extension with a fresh copy from its own address. With `check`, only answers
+ * what would be downloaded, or why it cannot be, and changes nothing.
+ */
+router.post('/reinstall', async (request, response) => {
+    try {
+        if (typeof request.body.extensionName !== 'string') {
+            return response.status(400).send(uiText('Choose an extension first.'));
+        }
+
+        const { extensionName, global } = request.body;
+        const extensionNameSanitized = sanitize(extensionName);
+        if (!extensionNameSanitized) {
+            return response.status(400).send(uiText('Choose an extension first.'));
+        }
+        if (rejectBundledThirdPartyExtension(extensionNameSanitized, response, 'installed')) {
+            return;
+        }
+
+        if (global && !request.user.profile.admin) {
+            console.error(`User ${request.user.profile.handle} does not have permission to reinstall global extensions.`);
+            return response.status(403).send(uiText('You do not have permission to install extensions for all users.'));
+        }
+
+        const basePath = global ? PUBLIC_DIRECTORIES.globalExtensions : request.user.directories.extensions;
+        const extensionPath = path.join(basePath, extensionNameSanitized);
+        if (!fs.existsSync(extensionPath)) {
+            return response.status(404).send(uiText('That extension folder is missing.'));
+        }
+
+        const allowPrivate = request.user?.profile?.admin === true;
+        const source = await readExtensionSource(extensionPath, Boolean(global), { allowPrivate });
+        if (request.body.check !== true) {
+            await reinstallExtension(extensionPath, source, { allowPrivate });
+        }
+        return response.send(source);
+    } catch (error) {
+        console.error('Reinstalling extension failed', error);
+        if (error?.publicStatus) {
+            return response.status(error.publicStatus).send(error.message);
+        }
+        return response.status(500).send(uiText('Could not install the extension. Try again in a moment.'));
+    }
+});
+
+/**
  * HTTP POST handler function to pull the latest updates from a git repository
  * based on the extension name provided in the request body. It returns the latest commit hash,
  * the path of the extension, the status of the repository (whether it's up-to-date or not),
@@ -1260,6 +1397,7 @@ router.get('/discover', async function (request, response) {
     // Get all folders in local extensions folder
     const userExtensions = fs
         .readdirSync(path.join(request.user.directories.extensions))
+        .filter(f => !f.startsWith(EXTENSION_REPO_STAGING_PREFIX))
         .filter(f => isAccessibleDirectory(path.join(request.user.directories.extensions, f)))
         .filter(f => {
             if (!isNativeExtension(f)) {

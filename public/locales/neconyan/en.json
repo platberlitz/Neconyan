@@ -36676,6 +36676,8 @@
   "Server-side text rules for AI replies cannot run some macros, such as {{random}} or, outside Conversation and Roleplay, {{user}}. Remove them or use a rule that only changes the prompt.": "Server-side text rules for AI replies cannot run some macros, such as {{random}} or, outside Conversation and Roleplay, {{user}}. Remove them or use a rule that only changes the prompt.",
   "This extension is not managed with Git.": "This extension is not managed with Git.",
   "The extension contains symbolic links or special files, so it was not installed.": "The extension contains symbolic links or special files, so it was not installed.",
+  "This copy is not on a branch or tag, so the same version cannot be downloaded again.": "This copy is not on a branch or tag, so the same version cannot be downloaded again.",
+  "The new copy could not be put in place, and the old one could not be put back. The old copy is kept on the server in ${0}.": "The new copy could not be put in place, and the old one could not be put back. The old copy is kept on the server in ${0}.",
   "The extension must have one http:// or https:// Git address.": "The extension must have one http:// or https:// Git address.",
   "${0} comes with Neconyan, so it cannot be installed from the extension updater.": "${0} comes with Neconyan, so it cannot be installed from the extension updater.",
   "${0} comes with Neconyan, so it cannot be updated from the extension updater.": "${0} comes with Neconyan, so it cannot be updated from the extension updater.",

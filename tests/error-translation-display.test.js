@@ -213,7 +213,7 @@ describe('the changed lines are in the source as planned', () => {
         ['public/scripts/utils.js', 'toastr.error(error?.message || String(error), \'Could not prepare the file name\');'],
         // Extension reinstall.
         ['public/scripts/extensions.js', 'import { addLocaleData, getCurrentLocale, localizeMessage, t } from \'./i18n.js\';'],
-        ['public/scripts/extensions.js', 'toastr.error(t`Could not reinstall ${extensionName}: ${localizeMessage(error.message)}`, t`Could not reinstall`);'],
+        ['public/scripts/extensions.js', 'toastr.error(t`Could not reinstall ${folderName}: ${localizeMessage(error.message)}`, t`Could not reinstall`, { timeOut: 0, extendedTimeOut: 0 });'],
         // Narration queue.
         ['public/scripts/extensions/tts/index.js', 'import { applyLocale, localizeMessage, t } from \'/scripts/i18n.js\';'],
         // Missing translations count.

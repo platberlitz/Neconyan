@@ -1,0 +1,1 @@
+**Reinstall** in **Manage extensions** now works for extensions installed from a link. It downloads the new copy before replacing the old one, so a failed download changes nothing, and the extension's settings are kept.
