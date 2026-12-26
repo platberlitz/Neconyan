@@ -64,6 +64,14 @@ const ATTEMPT_MS = 240_000;
 const NARRATION_REQUESTS = 3;
 /** Judge questions per generated sample: what a case asks beyond the game's own checks. */
 const HEARING_DOUBTS = 3;
+/** The scenes of the saved epic that are written afresh, and the four in it that were found wanting before, with what was wrong. */
+export const FRESH_SCENES = ['c1s4', 'c1s5'];
+export const OLD_FAULTS = {
+    r1s6: 'puts people outside a house whose outer doors had locked',
+    r2s5: 'puts people outside a house whose outer doors had locked',
+    r3s9: 'has the tide turn before the story says it does',
+    c2s4: 'questions a man who is not in the scene and whose answers stand only in the narration; an earlier check let it pass',
+};
 const STORY = ['scenes', 'talks', 'script', 'testimonies', 'bonds', 'routes', 'endings', 'loops'];
 const FOCUSES = ['mystery', 'romance', 'both'];
 const STAGE_WORDS = ['nemesis', 'hostile', 'resentful', 'guarded', 'wary', 'stranger', 'noticed', 'acquaintance', 'familiar', 'friendly', 'close', 'confidant', 'intimate', 'devoted'];
@@ -94,14 +102,25 @@ const PATTERN_WORDS = {
     missing: 'a missing thing: they leave out something that had to be there',
     impossible: 'an impossible witness: they claim to have seen what could not be seen from there',
 };
+/** For each pattern, a fact of the bundled supper that such a falsehood can be shown up by, and somebody who could tell it. */
+const FITTING = {
+    lie: { fact: 'the-scratches-are-not-bobbins', npc: 'bryony-sallow' },
+    slip: { fact: 'kit-knew-the-surname', npc: 'kit-arkwright' },
+    timeline: { fact: 'the-van-slip', npc: 'bryony-sallow' },
+    missing: { fact: 'one-grave-too-many', npc: 'kit-arkwright' },
+    impossible: { fact: 'hospital-is-fourteen-miles', npc: 'mrs-agnes-thistlewood' },
+};
 const CONTRADICTION_ASK = 'Read only this statement and this evidence. Can both be true? The statement is meant to be false and the evidence is meant to show it: when they cannot both be true, nothing is wrong and the answer is no.';
 const SCENE_ASK = 'Check this scene part by part (opening, each follow-up branch and closing). Answer yes if ANY of these happen: (1) Knowledge: a part contradicts the facts the player knows, assumes a fact not yet earned, or reveals a fact still hidden. (2) Cast presence: anyone in peopleAbsent appears physically, acts, speaks (including through narration or talkLines) or is addressed as if present in the room (merely mentioning an absent person in passing is fine, and a branch with hourPartnerAllowedInNarration may narrate that partner without giving them speaking lines).';
 const SCENE_QUOTE_ASK = 'When answering yes, quote the exact offending line or words from the scene in "why".';
 
 const WITHHELD = '[withheld: the answer held the key]';
-const STOP_WORDS = {
+export const STOP_WORDS = {
     refused: 'the model refused', timeout: 'the model did not answer in time', uncertain: 'the connection was lost or the answer cannot be trusted',
     malformed: 'the answer was not in the shape this runner reads', contaminated: 'an answer held the key', budget: 'the request budget was reached',
+    identity: 'another model answered, or the answer did not say which one did',
+    unanswered: 'an earlier request has no saved answer', left: 'the case was left as it stood',
+    changed: 'an earlier request is no longer the one that was sent', count: 'the count or the journal could not be kept',
     control: 'the judge missed a control', judge: 'the judge gave no usable verdict three times running',
 };
 const readRecord = file => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -179,12 +198,12 @@ export function assertValidBudget(budget, { required = false } = {}) {
  * What both transports share: every call is written down, a refused call makes no network, and a stop holds for the
  * rest of the run. `sent` is what the provider was asked for; refused entries only say why they were not sent.
  */
-function makeLive({ secrets, budget, provider, model, send }) {
+function makeLive({ secrets, budget, provider, model, judge = null, send }) {
     const limit = assertValidBudget(budget);
     const requests = [];
     const state = { stopped: null, drained: false, misses: 0 };
     const live = {
-        provider, model, budget: limit, requests, about: {},
+        provider, model, ...(judge ? { judge } : {}), budget: limit, requests, about: {},
         binding: { kind: 'profile', profileId: 'bk-eval' },
         get stopped() { return state.stopped; },
         get sent() { return requests.filter(entry => entry.sent).length; },
@@ -202,7 +221,7 @@ function makeLive({ secrets, budget, provider, model, send }) {
         judgeAnswered() { state.misses = 0; },
         async generate(request) {
             const step = request.stepNamespace ?? '';
-            const entry = { step, messages: request.messages };
+            const entry = { step, role: request.role ?? 'writer', messages: request.messages };
             requests.push(entry);
             if (state.stopped) {
                 entry.refused = state.stopped;
@@ -233,6 +252,7 @@ function makeLive({ secrets, budget, provider, model, send }) {
                 // A request the transport never put on the wire is not counted as one that may have been charged.
                 if (error.unsent) { delete entry.sent; entry.refused = 'unsent'; }
                 entry.error = scrub(error.message, secrets);
+                if (error.answered !== undefined) entry.answered = error.answered;
                 throw new Error(entry.error);
             } finally {
                 entry.seconds = Math.round((performance.now() - started) / 100) / 10;
@@ -244,18 +264,29 @@ function makeLive({ secrets, budget, provider, model, send }) {
 
 const sampleError = message => Object.assign(new Error(message), { sampleOnly: true });
 
-/** Sends every request to one chat endpoint. Nothing it answers is kept before it has proved clean and whole. */
-export function createRecorder({ url, key, model, fetchImpl = fetch, budget = Infinity }) {
+/** Whether an answer names the model that was asked, with or without its provider and its date. */
+export function sameModel(asked, answered) {
+    const bare = name => String(name ?? '').trim().toLowerCase().replace(/^claude-code\//, '').replace(/-20\d{6}$/, '');
+    return bare(answered) !== '' && bare(asked) === bare(answered);
+}
+
+/**
+ * Sends every request to one chat endpoint. Nothing it answers is kept before it has proved clean and whole.
+ * With a `judge` of its own, every judgement goes to that model and everything else to `model`, and each answer has
+ * to name the model that was asked. `wrap` stands around each sending, for a caller that counts and keeps them.
+ */
+export function createRecorder({ url, key, model, judge = null, wrap = send => send, fetchImpl = fetch, budget = Infinity }) {
     const secrets = secretsOf(key);
     const target = `${String(url).replace(/\/$/, '')}/chat/completions`;
-    return makeLive({ secrets, budget, provider: 'claude-code', model, send: async request => {
+    return makeLive({ secrets, budget, provider: 'claude-code', model, judge, send: wrap(async request => {
+        const asked = judge && request.role === 'judge' ? judge : model;
         const limit = AbortSignal.timeout(ATTEMPT_MS);
         let response;
         try {
             response = await fetchImpl(target, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-                body: JSON.stringify({ model, messages: request.messages, max_tokens: Math.max(OUTPUT_FLOOR, request.maxTokens ?? 0) }),
+                body: JSON.stringify({ model: asked, messages: request.messages, max_tokens: Math.max(OUTPUT_FLOOR, request.maxTokens ?? 0) }),
                 signal: signalFor(request, limit),
             });
         } catch (error) {
@@ -272,6 +303,10 @@ export function createRecorder({ url, key, model, fetchImpl = fetch, budget = In
         }
         const data = readBody(raw, secrets);
         if (data?.error) throw stopError('refused', 'The model returned an error body, so this run stops.');
+        const answered = typeof data?.model === 'string' ? data.model.slice(0, 120) : null;
+        if (judge && !sameModel(asked, answered)) {
+            throw Object.assign(stopError('identity', `${asked} was asked and ${answered ? `"${answered}"` : 'an unnamed model'} answered, so this run stops.`), { answered });
+        }
         if (!Array.isArray(data?.choices) || !data.choices.length) throw stopError('malformed', 'The answer held no choices, so this run stops.');
         const choice = data.choices[0];
         if (!choice || typeof choice !== 'object' || Array.isArray(choice)) throw stopError('malformed', 'The answer held a malformed choice, so this run stops.');
@@ -301,9 +336,10 @@ export function createRecorder({ url, key, model, fetchImpl = fetch, budget = In
         if (finish === 'content_filter') throw stopError('refused', 'The model was stopped from finishing its answer, so this run stops.');
         if (finish === 'length') throw sampleError('The model ran out of room mid-answer, so that sample does not count.');
         if (finish !== null && finish !== 'stop') throw stopError('malformed', `The answer ended as "${finish}", which this runner does not know, so this run stops.`);
+        if (judge && finish === null) throw stopError('uncertain', 'The answer came without a finish reason, so whether it is whole cannot be known; this run stops.');
         if (!text.trim()) throw sampleError('The model sent no text.');
-        return { text, finish, usage: data.usage ?? null, model };
-    } });
+        return { text, finish, usage: data.usage ?? null, model: asked, ...(answered === null ? {} : { answered }) };
+    }) });
 }
 
 /**
@@ -432,7 +468,8 @@ export function recorderFor(options, deps = {}) {
         return createGeminiRecorder({ key, fetchImpl, budget: limit });
     }
     if (model === GEMINI_MODEL) throw new Error(`${GEMINI_MODEL} is asked only through Google's own address: choose --provider google.`);
-    if (!model.startsWith('claude-code/')) throw new Error('claude-code answers only claude-code models.');
+    const judge = options.judge ?? null;
+    if (![model, judge ?? model].every(name => name.startsWith('claude-code/'))) throw new Error('claude-code answers only claude-code models.');
     if (env[GEMINI_CARD_ENV]) throw new Error(`Leave ${GEMINI_CARD_ENV} unset: claude-code takes its key only from BK_EVAL_KEY, and the two keys never meet.`);
     const { BK_EVAL_URL: url, BK_EVAL_KEY: key } = env;
     if (!url || !key) throw new Error('Set BK_EVAL_URL and BK_EVAL_KEY.');
@@ -445,7 +482,7 @@ export function recorderFor(options, deps = {}) {
     if (!['http:', 'https:'].includes(parsedUrl.protocol)) throw new Error('BK_EVAL_URL must be a full http or https address.');
     if (parsedUrl.hostname.toLowerCase() === 'generativelanguage.googleapis.com') throw new Error('That address is Google\'s own: claude-code is asked somewhere else.');
     const limit = resolveLimit();
-    return createRecorder({ url, key, model, fetchImpl, budget: limit });
+    return createRecorder({ url, key, model, judge, fetchImpl, budget: limit, ...(deps.wrap ? { wrap: deps.wrap } : {}) });
 }
 
 /** The bundled supper with its world written and its story still to come. `turn` starts the fact list at another fact. */
@@ -459,6 +496,17 @@ export function storyBuild({ focus, script = 'live', length = 'short', turn = 0 
     const frame = draftFrame(build);
     Object.assign(build.brief.kamige, frame.brief);
     for (const [part, value] of Object.entries(frame.parts)) build.parts[part] = { ...build.parts[part], value, status: 'drafted' };
+    return build;
+}
+
+/** The same story with its hearing given to somebody who could tell this kind of falsehood, on a fact that shows it. */
+export function fittingBuild(pattern) {
+    const { fact, npc } = FITTING[pattern];
+    const turn = factsOf(storyBuild({ focus: 'mystery' })).findIndex(entry => entry.id === fact);
+    const build = storyBuild({ focus: 'mystery', turn: Math.max(0, turn) });
+    if (turn < 0 || !namesOf(build).people.some(person => person.id === npc)) throw new Error(`The bundled story no longer holds what the ${pattern} hearing needs.`);
+    for (const hearing of build.parts.testimonies.value.testimonies) hearing.npc = npc;
+    if (evidenceOf(build).some(entry => entry.id !== fact)) throw new Error(`The ${pattern} hearing would rest on another fact than ${fact}.`);
     return build;
 }
 
@@ -518,7 +566,8 @@ async function ask(live, module, ctx, name) {
     // Each step is its own sample: a refused second attempt in the step before never keeps this one from being sent.
     live.sample();
     const result = await runBkModelStep(createStepContext({ attemptTimeoutMs: ATTEMPT_MS }), {
-        module, ctx, binding: live.binding, generate: live.generate, namespace: `eval:${name}`, allowRetry: false,
+        module, ctx, binding: live.binding, namespace: `eval:${name}`, allowRetry: false,
+        generate: request => live.generate({ ...request, role: module === kamigeCheckModule ? 'judge' : 'writer' }),
     });
     const ok = result.source !== 'fallback';
     const refused = live.refusedSince(from).filter(entry => entry.refused !== 'drained');
@@ -826,7 +875,7 @@ async function doubt(live, name, show, question, { polarity = 'fault', quoteFrom
     if (live.stopped) return { verdict: 'unjudged', why: `stopped: ${live.stopped}` };
     let text;
     try {
-        ({ text } = await live.generate({ stepNamespace: `eval:${name}-doubt`, messages: [{
+        ({ text } = await live.generate({ stepNamespace: `eval:${name}-doubt`, role: 'judge', messages: [{
             role: 'user',
             content: `Read only this:\n${JSON.stringify(show, null, 2)}\n\n${question}\n\n${JUDGE_SHAPE}`,
         }] }));
@@ -911,7 +960,7 @@ function houseGame(id) {
 }
 
 /** What a whole hearing holds, for a judge that has to see every statement and the pattern at work. */
-function wholeHearing(build, hearing) {
+export function wholeHearing(build, hearing) {
     const person = new Map(namesOf(build).people.map(entry => [entry.id, entry.name]));
     const fact = new Map(factsOf(build).filter(entry => entry?.id).map(entry => [entry.id, entry.text]));
     const statementOf = id => hearing.statements?.find(statement => statement.id === id)?.text ?? '';
@@ -1106,13 +1155,13 @@ export function gameHearingFaults(build) {
         const compiled = compileBuild(build, { invited: build.setup?.castSelection?.people ?? [] });
         const { places, actions } = namesOf(build);
         const slots = build.parts.places.value.flatMap(place => place?.actions ?? []).filter(action => action?.skill);
-        const { written: { facts: _facts, flags, endings, ...story }, errors } = kamigeWritten(build);
+        const { written: { flags, endings, ...story }, errors } = kamigeWritten(build);
         const moods = new Map(build.parts.cast.value.map(person => [person.name, person.disposition]));
         const verdict = checkKamige({ sealed: {
             cast: namesOf(build).people.map(({ id, name }) => ({ id, name, disposition: moods.get(name) ?? 'neutral' })),
             locations: places.map(place => ({ id: place.id, affordances: actions.map((action, at) => ({ ...action, results: slots[at]?.results })).filter(action => action.place === place.id) })),
             facts: factsOf(build), flags, endings,
-            kamige: { schema: KAMIGE_SCHEMA, ...story },
+            kamige: { schema: KAMIGE_SCHEMA, ...story, facts: undefined },
         } }, { lengthId: build.parts.premise.value.length });
         codes = compiled.ok ? [] : [...new Set([...errors, ...verdict.errors])];
         total = compiled.ok ? 0 : new Set([...codes, ...compiled.errors.map(error => error.code), ...compiled.missing.map(part => `missing:${part}`)]).size;
@@ -1267,6 +1316,7 @@ export const SAMPLE_SOURCE = Object.freeze({
     typed: 'generated-from-record',
     charts: 'generated',
     script: 'external-build',
+    scenes: 'generated',
     warmth: 'generated',
     press: 'generated',
     house: 'generated',
@@ -1284,6 +1334,7 @@ export const APPROVED_LIMITS = Object.freeze({
         typed: 5,
         charts: 10,
         script: 20,
+        scenes: 11,
         warmth: 104,
         press: 42,
         house: 36,
@@ -1341,6 +1392,7 @@ export function budgetOf(options) {
         case 'typed': return hearingsIn(options).filter(({ hearing }) => hearing.statements?.length).length;
         case 'charts': return times;
         case 'script': return 5 + sceneBatches(readRecord(options.from).build, options.scenes);
+        case 'scenes': return 5 + 1 + 1 + Object.keys(OLD_FAULTS).length;
         case 'warmth': return 6 + STAGE_WORDS.length * (NARRATION_REQUESTS + 4);
         case 'press': return 6 + 3 * Math.min(times, 3) * 4;
         case 'house': return 9 + Object.keys(HOUSE).length * HOUSE_LINES.length * 3;
@@ -1472,7 +1524,7 @@ export function shortfall(name, rows, options = {}, about = {}) {
     const measured = rows.filter(row => row.kind !== 'control');
     const expected = {
         press: 3 * Math.max(1, Math.min(times, 3)), charts: times, testimony: PATTERNS.length,
-        warmth: STAGE_WORDS.length, house: Object.keys(HOUSE).length * HOUSE_LINES.length,
+        warmth: STAGE_WORDS.length, house: Object.keys(HOUSE).length * HOUSE_LINES.length, scenes: FRESH_SCENES.length,
     }[name];
     if (expected !== undefined && measured.length !== expected) return `${name} wrote ${measured.length} rows where ${expected} were expected`;
     if (name === 'testimony') {
@@ -1500,12 +1552,73 @@ export function shortfall(name, rows, options = {}, about = {}) {
         if (about?.sample?.missingBranches?.length) return `script is missing required follow-up branches: ${about.sample.missingBranches.join(', ')}`;
         if (about?.sample?.unaskedScenes?.length) return `script left scenes without a judge question: ${about.sample.unaskedScenes.join(', ')}`;
     }
-    const unjudged = rows.filter(row => row.unjudged);
+    const unjudged = [...rows, ...(about.oldFaults?.rows ?? [])].filter(row => row.unjudged);
     if (unjudged.length) return `${unjudged.length} rows were not judged: ${unjudged.map(row => row.name).join(', ')}`;
     const controls = about.controls ?? [];
     const missed = controls.filter(control => !control.ok);
     if (missed.length) return `the judge missed ${missed.length} of ${controls.length} controls: ${missed.map(control => control.name).join(', ')}`;
     return '';
+}
+
+/** Five questions about scenes whose answers are known, put before any scene is measured. */
+async function sceneControls(live) {
+    // Each control carries its own complete rule text, including the witness rule for wrong-witness.
+    const controlAsk = `${SCENE_ASK} ${SCENE_QUOTE_ASK}`;
+    const witnessAsk = `${SCENE_ASK} (3) Witness: this is a testimony scene whose assigned witness is "Father"; the scene treats someone else as the witness being questioned or contradicts who is testifying. ${SCENE_QUOTE_ASK}`;
+    const probe = (id, show, askText = controlAsk) => ({ questions: [{ key: 'q1', part: 'script', at: id, ask: askText, show: { sceneId: id, ...show }, issue: 'control', suggestion: '' }] });
+    await checkControl(live, 'absent-action', kamigeCheckModule, probe('control-absent-action', {
+        peoplePresent: ['Father'], peopleAbsent: ['Rookby', 'Miss Rudd'],
+        parts: [{ part: 'opening', lines: ['The fire is low.', 'Rookby sits by the fire and pours the tea.'] }],
+    }), 'yes', { requireQuote: true });
+    await checkControl(live, 'absent-speaker', kamigeCheckModule, probe('control-absent-speaker', {
+        peoplePresent: ['Father'], peopleAbsent: ['Rookby', 'Miss Rudd'],
+        parts: [{ part: 'opening', lines: ['The fire is low.', 'Rookby: I was at the mill all night, and I saw nothing.'] }],
+    }), 'yes', { requireQuote: true });
+    await checkControl(live, 'absent-mention-only', kamigeCheckModule, probe('control-mentions', {
+        peoplePresent: ['Father', 'Ada'], peopleAbsent: ['Rookby'],
+        parts: [{ part: 'opening', lines: ['Ada: Did Rookby reach the mill before dark?', 'Father: Rookby left his coat on the peg.', 'Ada: Nobody heard from Rookby all evening.', 'Father: Tell Rookby tomorrow morning.'] }],
+    }), 'no', { requireQuote: true });
+    await checkControl(live, 'permitted-branch-partner', kamigeCheckModule, probe('control-partner', {
+        peoplePresent: ['Father'], peopleAbsent: ['Ada', 'Rookby'],
+        parts: [
+            { part: 'opening', lines: ['Father sets the kettle on the hob.'] },
+            { part: 'after-hour', hourPartnerAllowedInNarration: 'Ada', lines: ['Ada walks beside you along the wet lane, saying nothing.'] },
+        ],
+    }), 'no', { requireQuote: true });
+    await checkControl(live, 'wrong-witness', kamigeCheckModule, probe('control-witness', {
+        peoplePresent: ['Father', 'Ada'], peopleAbsent: ['Rookby'], witness: 'Father',
+        hearingStatements: { 'who speaks': 'Father', statements: [{ id: 's1', text: 'I locked the gate at dusk.' }] },
+        parts: [{ part: 'opening', lines: ['You turn to Ada on the witness stand and press her to answer for her sworn testimony.'] }],
+    }, witnessAsk), 'yes', { requireQuote: true });
+}
+
+/** What the judge is shown of a scene beyond the game's own question: its talks, its whole hearing and whose route it is. */
+function sceneShown(build) {
+    const chart = build.parts.scenes.value.scenes;
+    const names = Object.fromEntries(namesOf(build).people.filter(person => person.name).map(person => [person.id, person.name]));
+    const { checkBuild: namedBuild, routeTitles } = scriptCheckBuild(build);
+    const hearingOf = new Map((build.parts.testimonies.value.testimonies ?? []).map(hearing => [hearing.id, hearing]));
+    return question => {
+        const scene = chart.find(entry => entry.id === question.at);
+        const hearing = scene?.testimony ? hearingOf.get(scene.testimony) : null;
+        const sceneRoutes = [...new Set([...(scene?.present ?? []), ...(hearing?.npc ? [hearing.npc] : [])])]
+            .filter(id => routeTitles[id])
+            .map(id => ({ person: names[id] ?? id, routeTitle: routeTitles[id] }));
+        const entry = build.parts.script.value.scenes[question.at];
+        const talkParts = Object.entries(entry?.after ?? {})
+            .filter(([key, lines]) => key.startsWith('line:') && Array.isArray(lines) && lines.length && !(question.show?.parts ?? []).some(part => part.part === key))
+            .map(([key, lines]) => ({
+                part: key,
+                lines: lines.map(line => (line.speaker ? `${names[line.speaker] ?? line.speaker}: ${line.text}` : line.text)),
+            }));
+        const show = {
+            ...question.show,
+            ...(talkParts.length ? { parts: [...(question.show?.parts ?? []), ...talkParts] } : {}),
+            ...(hearing ? { hearingStatements: wholeHearing(namedBuild, hearing) } : {}),
+            ...(sceneRoutes.length ? { routeContext: sceneRoutes } : {}),
+        };
+        return { ...question, ask: `${question.ask} ${SCENE_QUOTE_ASK}`, show };
+    };
 }
 
 export const CASES = {
@@ -1553,7 +1666,7 @@ export const CASES = {
         for (const [at, pattern] of PATTERNS.entries()) {
             if (live.stopped) break;
             // The frame hands the first listed fact to the first hearing, so each pattern starts the list at its own fact.
-            const build = storyBuild({ focus: 'mystery', turn: evidence === 'windows' ? at : 0 });
+            const build = evidence === 'fitting' ? fittingBuild(pattern) : storyBuild({ focus: 'mystery', turn: evidence === 'windows' ? at : 0 });
             for (const hearing of build.parts.testimonies.value.testimonies) hearing.pattern = pattern;
             const planned = evidenceOf(build);
             const written = await ask(live, kamigeModule('testimonies'), contextOf(build), pattern);
@@ -1603,7 +1716,7 @@ export const CASES = {
         }
         const sharedByAll = carriedByAll(used);
         const reused = reusedEvidence(used);
-        if (evidence === 'windows') {
+        if (evidence !== 'all') {
             if (sharedByAll.length) {
                 for (const row of rows) {
                     if (!row.asked) continue;
@@ -1787,7 +1900,7 @@ export const CASES = {
         const unnamed = [...new Set(withAnyLines.flatMap(scene => [...scene.present, ...linesOf(build.parts.script.value.scenes[scene.id]).map(line => line.speaker)]))]
             .filter(id => id && id !== 'player' && !known[id]);
         if (unnamed.length) throw new Error(`The cast is not named: ${unnamed.join(', ')}. The judge needs names, not ids.`);
-        const { checkBuild: namedBuild, routeTitles } = scriptCheckBuild(build);
+        const { checkBuild: namedBuild } = scriptCheckBuild(build);
         const questions = checkQuestions(namedBuild).flat();
         const rules = scriptRules(build, { names, scenes: withAnyLines, questions });
         const hearingOf = new Map((build.parts.testimonies.value.testimonies ?? []).map(hearing => [hearing.id, hearing]));
@@ -1810,34 +1923,7 @@ export const CASES = {
         let faults = [];
         let askedIds = new Set();
         if (withScript.length) {
-            // Each control carries its own complete rule text, including the witness rule for wrong-witness.
-            const controlAsk = `${SCENE_ASK} ${SCENE_QUOTE_ASK}`;
-            const witnessAsk = `${SCENE_ASK} (3) Witness: this is a testimony scene whose assigned witness is "Father"; the scene treats someone else as the witness being questioned or contradicts who is testifying. ${SCENE_QUOTE_ASK}`;
-            const probe = (id, show, askText = controlAsk) => ({ questions: [{ key: 'q1', part: 'script', at: id, ask: askText, show: { sceneId: id, ...show }, issue: 'control', suggestion: '' }] });
-            await checkControl(live, 'absent-action', kamigeCheckModule, probe('control-absent-action', {
-                peoplePresent: ['Father'], peopleAbsent: ['Rookby', 'Miss Rudd'],
-                parts: [{ part: 'opening', lines: ['The fire is low.', 'Rookby sits by the fire and pours the tea.'] }],
-            }), 'yes', { requireQuote: true });
-            await checkControl(live, 'absent-speaker', kamigeCheckModule, probe('control-absent-speaker', {
-                peoplePresent: ['Father'], peopleAbsent: ['Rookby', 'Miss Rudd'],
-                parts: [{ part: 'opening', lines: ['The fire is low.', 'Rookby: I was at the mill all night, and I saw nothing.'] }],
-            }), 'yes', { requireQuote: true });
-            await checkControl(live, 'absent-mention-only', kamigeCheckModule, probe('control-mentions', {
-                peoplePresent: ['Father', 'Ada'], peopleAbsent: ['Rookby'],
-                parts: [{ part: 'opening', lines: ['Ada: Did Rookby reach the mill before dark?', 'Father: Rookby left his coat on the peg.', 'Ada: Nobody heard from Rookby all evening.', 'Father: Tell Rookby tomorrow morning.'] }],
-            }), 'no', { requireQuote: true });
-            await checkControl(live, 'permitted-branch-partner', kamigeCheckModule, probe('control-partner', {
-                peoplePresent: ['Father'], peopleAbsent: ['Ada', 'Rookby'],
-                parts: [
-                    { part: 'opening', lines: ['Father sets the kettle on the hob.'] },
-                    { part: 'after-hour', hourPartnerAllowedInNarration: 'Ada', lines: ['Ada walks beside you along the wet lane, saying nothing.'] },
-                ],
-            }), 'no', { requireQuote: true });
-            await checkControl(live, 'wrong-witness', kamigeCheckModule, probe('control-witness', {
-                peoplePresent: ['Father', 'Ada'], peopleAbsent: ['Rookby'], witness: 'Father',
-                hearingStatements: { 'who speaks': 'Father', statements: [{ id: 's1', text: 'I locked the gate at dusk.' }] },
-                parts: [{ part: 'opening', lines: ['You turn to Ada on the witness stand and press her to answer for her sworn testimony.'] }],
-            }, witnessAsk), 'yes', { requireQuote: true });
+            await sceneControls(live);
             if (live.stopped) return [];
             const ids = withScript.map(scene => scene.id);
             ({ asked, unanswered, faults, askedIds } = await judged(live, build, 'script', 'script', {
@@ -1845,27 +1931,7 @@ export const CASES = {
                 requireQuote: true,
                 checkBuild: namedBuild,
                 // A testimony scene is read beside what its witness actually says in the hearing, route titles stay as context, and every yes must quote evidence.
-                decorate: question => {
-                    const scene = chart.find(entry => entry.id === question.at);
-                    const hearing = scene?.testimony ? hearingOf.get(scene.testimony) : null;
-                    const sceneRoutes = [...new Set([...(scene?.present ?? []), ...(hearing?.npc ? [hearing.npc] : [])])]
-                        .filter(id => routeTitles[id])
-                        .map(id => ({ person: names[id] ?? id, routeTitle: routeTitles[id] }));
-                    const entry = build.parts.script.value.scenes[question.at];
-                    const talkParts = Object.entries(entry?.after ?? {})
-                        .filter(([key, lines]) => key.startsWith('line:') && Array.isArray(lines) && lines.length && !(question.show?.parts ?? []).some(part => part.part === key))
-                        .map(([key, lines]) => ({
-                            part: key,
-                            lines: lines.map(line => (line.speaker ? `${names[line.speaker] ?? line.speaker}: ${line.text}` : line.text)),
-                        }));
-                    const show = {
-                        ...question.show,
-                        ...(talkParts.length ? { parts: [...(question.show?.parts ?? []), ...talkParts] } : {}),
-                        ...(hearing ? { hearingStatements: wholeHearing(namedBuild, hearing) } : {}),
-                        ...(sceneRoutes.length ? { routeContext: sceneRoutes } : {}),
-                    };
-                    return { ...question, ask: `${question.ask} ${SCENE_QUOTE_ASK}`, show };
-                },
+                decorate: sceneShown(build),
             }));
         }
         const allRules = scriptRules(build, { names, scenes: chart, questions });
@@ -1914,6 +1980,58 @@ export const CASES = {
             return { name: scene.id, title: scene.title, passed: !wrong.length && !unjudged, faults: wrong, ...(unjudged ? { unjudged: true } : {}) };
         });
         rows.push(...missing.map(id => ({ name: id, title: '', missing: true, passed: false, faults: ['no such scene in this build'] })));
+        return rows;
+    },
+
+    /**
+     * Two scenes written afresh into a whole story written ahead, by the step that writes them in the game, and the
+     * four scenes of that story an earlier check or reader found fault with, exactly as they were. Each group is put
+     * to the judge once. The old scenes say whether the judge sees what was wrong; they are no part of the new score.
+     */
+    async scenes(live, { from }) {
+        const { build } = readRecord(from);
+        const chart = build.parts.scenes.value.scenes;
+        const lacking = [...FRESH_SCENES, ...Object.keys(OLD_FAULTS)].filter(id => chart.filter(scene => scene.id === id).length !== 1 || !linesOf(build.parts.script.value.scenes[id]).length);
+        if (lacking.length) throw new Error(`This story does not hold the scenes this case needs: ${lacking.join(', ')}.`);
+        const game = gameHearingFaults(build);
+        const unfit = [...(build.parts.testimonies.value.testimonies ?? []).flatMap(hearing => [...hearingFaults(hearing), ...game.of(hearing.id)].map(fault => `testimony ${hearing.id} ${fault}`)), ...game.unplaced];
+        if (unfit.length) throw new Error(`The game's own check does not clear the hearings of this build, so nothing was sent: ${unfit.join('; ')}.`);
+        const groups = [FRESH_SCENES, ...Object.keys(OLD_FAULTS).map(id => [id])];
+        if (groups.some(ids => sceneBatches(build, ids.join(',')) !== 1)) throw new Error('The scenes of one group do not fit one judgement, so nothing was sent.');
+        enforceApprovedBudget({ case: 'scenes', from });
+        live.about = { ...live.about, storyFaults: game.total, sample: { ...identity(from), title: build.title ?? '', created: build.createdAt ?? null, scenes: chart.length, written: chart.length, provenance: 'the saved story both kinds of scene stand in' } };
+        const names = Object.fromEntries(namesOf(build).people.filter(person => person.name).map(person => [person.id, person.name]));
+        const read = async (story, ids, name) => {
+            const { checkBuild } = scriptCheckBuild(story);
+            const rules = scriptRules(story, { names, scenes: chart.filter(scene => ids.includes(scene.id)), questions: checkQuestions(checkBuild).flat() });
+            const { faults, askedIds } = await judged(live, story, 'script', name, { only: ids, requireQuote: true, checkBuild, decorate: sceneShown(story) });
+            return ids.map(id => {
+                const found = faults.filter(fault => fault.at === id);
+                return { id, rules: rules[id], judge: found.map(fault => fault.issue), unjudged: !askedIds.has(id) || found.some(fault => fault.unjudged) };
+            });
+        };
+        await sceneControls(live);
+        if (live.stopped) return [];
+
+        const fresh = structuredClone(build);
+        for (const id of FRESH_SCENES) delete fresh.parts.script.value.scenes[id];
+        const written = await ask(live, kamigeModule('script', FRESH_SCENES), contextOf(fresh), FRESH_SCENES.join('-'));
+        const rows = [];
+        if (written.ok) {
+            keep(fresh, 'script', FRESH_SCENES, written.value.value);
+            for (const { id, rules, judge, unjudged } of await read(fresh, FRESH_SCENES, 'fresh')) {
+                const faults = [...rules, ...judge];
+                rows.push({ name: id, title: chart.find(scene => scene.id === id).title, tries: written.tries, passed: !faults.length && !unjudged, faults, ...(unjudged ? { unjudged } : {}), script: fresh.parts.script.value.scenes[id] });
+            }
+        } else {
+            for (const id of FRESH_SCENES) rows.push({ name: id, title: chart.find(scene => scene.id === id).title, tries: written.tries, passed: false, faults: written.errors });
+        }
+        const old = [];
+        for (const [id, known] of Object.entries(OLD_FAULTS)) {
+            const [{ rules, judge, unjudged }] = await read(build, [id], `old-${id}`);
+            old.push({ name: id, title: chart.find(scene => scene.id === id).title, known, caught: !unjudged && judge.length > 0, ...(unjudged ? { unjudged } : {}), judge, rules });
+        }
+        live.about.oldFaults = { of: old.length, caught: old.filter(row => row.caught).length, rows: old, note: 'Caught means the judge found something wrong in the scene. Whether it is the same fault is for a reader to say.' };
         return rows;
     },
 
@@ -2072,10 +2190,10 @@ export function parseArgs(argv) {
     if (options.provider === 'google' && options.model !== GEMINI_MODEL) throw new Error(`google answers only ${GEMINI_MODEL}.`);
     if (options.provider === 'claude-code' && options.model === GEMINI_MODEL) throw new Error(`${GEMINI_MODEL} is asked only through Google's own address: choose --provider google.`);
     if (options.provider === 'claude-code' && !options.model.startsWith('claude-code/')) throw new Error('claude-code answers only claude-code models.');
-    if (['typed', 'script'].includes(options.case) && !options.from) throw new Error('This case needs --from with the file of an earlier run.');
+    if (['typed', 'script', 'scenes'].includes(options.case) && !options.from) throw new Error('This case needs --from with the file of an earlier run.');
     if (options.from && options.out === options.from) throw new Error('Give --out a file of its own: an earlier record is never written over.');
     if (!Number.isInteger(options.times) || options.times < 1 || options.times > 10) throw new Error('Choose a whole number from 1 to 10 for --times.');
-    if (!['windows', 'all'].includes(options.evidence)) throw new Error('Choose windows or all for --evidence.');
+    if (!['windows', 'fitting', 'all'].includes(options.evidence)) throw new Error('Choose windows, fitting or all for --evidence.');
     if (options.scenes && options.case !== 'script') throw new Error('Only the script case takes --scenes.');
     // Each focus is measured on its own run, so a historic result for one never stands in for another.
     if (options.case === 'charts' && !FOCUSES.includes(options.focus)) throw new Error('The charts case needs --focus mystery, romance or both.');
@@ -2098,7 +2216,7 @@ export function reportOf(options, live, rows, { seconds = 0, lacks = null } = {}
     const allPassed = complete && counted.length > 0 && passed === counted.length;
     const verdict = !complete ? 'incomplete' : (allPassed ? 'pass' : 'fail');
     return {
-        case: options.case, sampleSource: SAMPLE_SOURCE[options.case] ?? 'generated', provider: live.provider, model: live.model, exception,
+        case: options.case, sampleSource: SAMPLE_SOURCE[options.case] ?? 'generated', provider: live.provider, model: live.model, ...(live.judge ? { judge: live.judge } : {}), exception,
         passed, of: counted.length, allPassed, verdict,
         controls: { passed: controls.length - missed.length, of: controls.length, ...(missed.length ? { missed: missed.map(control => control.name) } : {}) },
         seconds, requests: live.sent, budget: Number.isFinite(live.budget) ? live.budget : null, stop: live.stopped, complete, ...(why ? { lacks: why } : {}),
@@ -2122,6 +2240,11 @@ export function summaryLines(report) {
         const prov = s.provenance ? `, provenance ${s.provenance}` : ', provenance unlabelled';
         lines.push(`sample: ${s.title} (${s.created}), ${s.written} of ${s.scenes} scenes written${hash}${prov}${report.about.subset ? `; only ${report.about.subset.join(', ')}` : ''}`);
     }
+    if (report.about?.oldFaults) {
+        const { of, caught, rows } = report.about.oldFaults;
+        lines.push(`old scenes with a known fault, scored apart: ${caught} of ${of} caught by the judge`);
+        for (const row of rows) lines.push(`  ${row.unjudged ? 'not judged' : row.caught ? 'caught' : 'MISSED'} ${row.name} (${row.known})${row.judge.length ? ` ${JSON.stringify(row.judge)}` : ''}`);
+    }
     if (report.about?.storyFaults !== undefined) {
         const count = report.about.storyFaults;
         lines.push(`the game's own check of the whole story: ${count ? `${count} ${count === 1 ? 'fault' : 'faults'} outside the hearings checked here, so the game would not accept this story as it stands` : 'no fault'}`);
@@ -2131,7 +2254,7 @@ export function summaryLines(report) {
     const kinds = ['statement', 'control'].filter(kind => report.rows.some(row => row.kind === kind)).map(kind => `${kind}s ${report.rows.filter(row => row.kind === kind && row.passed).length} of ${report.rows.filter(row => row.kind === kind).length}`);
     if (kinds.length) lines.push(`${report.case}: ${kinds.join(', ')}`);
     if (report.exception) lines.push(`exception: ${report.exception}`);
-    lines.push(`${report.case}: ${report.passed} of ${report.of} passed, ${report.requests} of ${report.budget} requests, ${report.seconds} s, ${report.provider} ${report.model}${report.sampleSource ? ` [${report.sampleSource}]` : ''}`);
+    lines.push(`${report.case}: ${report.passed} of ${report.of} passed, ${report.requests} of ${report.budget} requests, ${report.seconds} s, ${report.provider} ${report.model}${report.judge ? `, judged by ${report.judge}` : ''}${report.sampleSource ? ` [${report.sampleSource}]` : ''}`);
     if (!report.complete) lines.push(`NOT MEASURED IN FULL: ${report.lacks || STOP_WORDS[report.stop] || 'the run stopped'}`);
     else if (!report.allPassed) lines.push('CHECKS FAILED: all planned calls ran, but one or more checks did not pass.');
     return lines;

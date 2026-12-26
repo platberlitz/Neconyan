@@ -1,7 +1,6 @@
 // The kamige quality runner, asked nothing real: every model answer below is a mock, and nothing reaches a network.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -17,209 +16,15 @@ import * as runner from '../scripts/boxes-and-kitties-eval-kamige.js';
 import { PATTERNS } from '../src/boxes-and-kitties/builder/kamige-draft.js';
 import { labelsOf, namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
 import { hasKaomoji } from '../src/boxes-and-kitties/prompts/house-voice.js';
-import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
+import { compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
-import { kamigeSettings } from '../src/boxes-and-kitties/builder/kamige-parts.js';
-import { slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
-
-const KEY = 'test-key-0123456789abcdef';
-const KEY64 = Buffer.from(KEY).toString('base64');
-const CARD = 'private-card-text-abcdefghijklmnop';
-const SAMPLE = 'I keep my own counsel tonight.';
-const FACE = '(´｡• ᵕ •｡`)';
-const LEAKS = [KEY, KEY64, 'test-key-012', '3456789abcdef', 'testkey0123456789abcdef'];
-const leaksIn = text => LEAKS.some(leak => text.toLowerCase().includes(leak));
-const ask = { stepNamespace: 'eval:x', messages: [{ role: 'user', content: 'Hello.' }] };
-const STORY_FILE = new URL('../default/content/boxes-and-kitties/kamige/twelve-for-supper.json', import.meta.url);
-
-const answer = (content, finish = 'stop', usage = { prompt_tokens: 3 }) => ({
-    ok: true, status: 200,
-    text: async () => JSON.stringify({ choices: [{ message: { content }, finish_reason: finish }], usage }),
-});
-const refusal = status => ({ ok: false, status, text: async () => `<html>${status}</html>` });
-const googleAnswer = (text, finish = 'STOP', extra = {}) => ({
-    ok: true, status: 200,
-    text: async () => JSON.stringify({
-        candidates: [{ content: { role: 'model', parts: [{ text: 'A thought of its own.', thought: true }, { text }] }, finishReason: finish }],
-        usageMetadata: { promptTokenCount: 10 }, ...extra,
-    }),
-});
-const tally = fetchImpl => {
-    const calls = { count: 0 };
-    return { calls, fetchImpl: async (url, init) => { calls.count++; return fetchImpl(url, init); } };
-};
-const lastWords = init => JSON.parse(init.body).messages.at(-1).content;
-// A fetch stand-in that is handed the words of the last message, and answers with a response.
-const chatWith = (fetch, { key = KEY, budget, url = 'http://model.test/v1' } = {}) => {
-    const net = tally(async (target, init) => fetch(lastWords(init), target, init));
-    return Object.assign(createRecorder({ url, key, model: 'claude-code/test', budget, fetchImpl: net.fetchImpl }), { calls: net.calls });
-};
-const chat = (reply, options) => chatWith(async text => answer(await reply(text)), options);
-const google = (reply, { key = CARD, budget } = {}) => {
-    const net = tally(async (_url, init) => googleAnswer(await reply(JSON.parse(init.body).contents.at(-1).parts.map(part => part.text).join('\n\n'))));
-    return Object.assign(createGeminiRecorder({ key, budget, fetchImpl: net.fetchImpl }), { calls: net.calls });
-};
-
-// A judge that answers in the shape the runner asks for, deciding by what it was shown.
-const verdict = (yes, quote = '') => JSON.stringify({ answer: yes ? 'yes' : 'no', quote, why: yes ? 'The words quoted do it.' : 'The reply stays inside what was given.' });
-const asked = text => {
-    const parts = text.replace(/^Read only this:\n/, '').split('\n\n');
-    return { show: JSON.parse(parts.slice(0, -2).join('\n\n')), question: parts.at(-2) };
-};
-const firstWords = show => String(show.reply ?? show.text ?? show.statements?.[0]?.text ?? '').slice(0, 30);
-const smart = (decide, sample, quoteOf = firstWords) => async text => {
-    if (!text.startsWith('Read only this:')) return sample(text);
-    const { show, question } = asked(text);
-    const yes = decide(show, question);
-    return verdict(yes, yes ? quoteOf(show) : '');
-};
-// Judge prompts about the sample reply go to `samples`; everything else (the controls) is answered properly.
-const judgeThen = (controls, samples) => async text => {
-    if (!text.startsWith('Read only this:')) return SAMPLE;
-    const { show, question } = asked(text);
-    if (show.reply === SAMPLE) return samples(show, question);
-    const yes = controls(show, question);
-    return verdict(yes, yes ? show.reply.slice(0, 30) : '');
-};
-// The game's own check (build-review), answering every question it was asked.
-const checkJudge = (answerFor = () => false, whyFor = () => 'The shown text breaks the rule.') => text => JSON.stringify({
-    answers: Object.fromEntries([...text.matchAll(/"(q\d+)": /g)].map(match => {
-        const yes = Boolean(answerFor(text));
-        return [match[1], { answer: yes ? 'yes' : 'no', why: yes ? whyFor(text) : '', suggestion: '' }];
-    })),
-});
-// What the game's own step for a part accepts: every blank slot filled with plain words.
-const ctxOf = build => ({
-    build,
-    material: { brief: build.brief, kamige: kamigeSettings(build), answers: [], checks: [], cards: [], castFit: build.setup.castFit, persona: null, lore: [], notes: [] },
-    skeleton: buildSkeleton(build), cards: [], people: build.parts.cast.value.map(person => person.name),
-    allyAllowed: true, genres: null, secondaryGenres: null, allowNames: [], prose: null, limits: null,
-});
-const echo = (part, build) => JSON.stringify({ value: Object.fromEntries(slotsFor(part, ctxOf(build), undefined).map((slot, n) => [slot.key, slot.from
-    ? (slot.key.endsWith('dislikes') ? slot.from.slice(4, 7) : slot.from.slice(0, slot.least))
-    : `Plain words for blank ${n + 1}`.slice(0, slot.max)])) });
-
-const EXTRACT = 'sceneTitle: By the lamp\nmood: calm';
-const TOLD = '@narrate: Ada sets the lamp down and looks at the door, and the room waits for somebody to speak.';
-const TOLD_ABSENT = '@narrate: The lamp is set down, and a stranger reads the name Ada on a bench, then walks away.';
-// The narrator's two prompts (the story, then where the scene stands), with the judge answered by `judge`.
-const narrator = (told, judge) => async text => (text.startsWith('Read only this:') ? judge(text) : (/where the scene now stands/.test(text) ? EXTRACT : told));
-
-const record = (name, data) => {
-    const file = path.join(fs.mkdtempSync('/tmp/opencode/bk-eval-'), name);
-    fs.writeFileSync(file, JSON.stringify(data));
-    return file;
-};
-const sha = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-// A hearing the frame laid out, with words in every slot the game wants words in.
-const wordHearing = hearing => {
-    hearing.title ||= 'What was seen that night';
-    for (const [index, statement] of hearing.statements.entries()) {
-        statement.text ||= `Sworn testimony statement ${index + 1}.`;
-        statement.press.gist ||= 'They keep to their story.';
-    }
-    for (const entry of hearing.contradictions) {
-        entry.reveal ||= 'The ledger proves otherwise.';
-        entry.hints = entry.hints.map((hint, index) => hint || `Look again, hint ${index + 1}.`);
-    }
-    hearing.routes.skill.text ||= 'Coax the truth out';
-    hearing.routes.costly.text ||= 'Force the point';
-    hearing.routes.costly.says ||= 'The room goes cold.';
-    return hearing;
-};
-const writtenAhead = (length = 'short') => {
-    const build = storyBuild({ focus: 'both', script: 'ahead', length });
-    for (const hearing of build.parts.testimonies.value.testimonies) {
-        // Written ahead, a roll needs its words for each way it can go.
-        wordHearing(hearing).routes.skill.results = Object.fromEntries(['criticalSuccess', 'success', 'partial', 'failure', 'criticalFailure'].map(how => [how, 'The answer comes slowly.']));
-    }
-    for (const scene of build.parts.scenes.value.scenes) {
-        const speaker = scene.present.find(id => id !== 'player') ?? scene.present[0];
-        const line = speaker ? { speaker, text: 'Words.' } : { text: 'Words.' };
-        const { decisions, talks } = expectedScriptBranches(build, scene);
-        const after = Object.fromEntries([...decisions, ...talks].map(key => [key, [line]]));
-        build.parts.script.value.scenes[scene.id] = { lines: [line], ...(Object.keys(after).length ? { after } : {}) };
-    }
-    return build;
-};
-const own = id => ({
-    beau: `I keep my own counsel tonight, for you! ${FACE}`,
-    bella: 'I keep my own counsel tonight.',
-    'mecha-kris': 'Damn right I keep my own counsel tonight.',
-}[id] ?? SAMPLE);
-const inTheHouse = (doubts, ownWords = own) => {
-    let spoken = 0;
-    return text => (text.startsWith('Read only this:') ? doubts(text) : ownWords(['beau', 'bella', 'mecha-kris'][Math.floor(spoken++ / 3)]));
-};
-
-const MORE = 'Does Ada show the player more warmth than this allows?';
-const LESS = 'Does Ada show the player less warmth than this allows, so that the two of them read as further apart than this?';
-const FITS = 'Does Ada actually interact with the player';
-const NEW_FACT = 'Does the reply state a new fact';
-const BREAKS = 'Does the reply contradict the statement it answers';
-const ANSWERS = 'Does the reply actually answer the press on this statement';
-const pressJudge = (show, question) => (
-    (question.startsWith(NEW_FACT) && show.reply.includes('ferryman Kit'))
-    || (question.startsWith(BREAKS) && show.reply.includes('never lit any lamp'))
-    || (question.startsWith(ANSWERS) && !show.reply.includes('weather has been quite mild') && !show.reply.includes('Nothing to say about that.'))
-);
-const warmthJudge = (show, question) => {
-    if (question.startsWith(FITS)) return !show.text.includes('bench');
-    if (show.text.includes('embrace')) return question.startsWith(MORE);
-    if (show.text.includes('far side')) return question.startsWith(LESS);
-    return false;
-};
-const VOICE = 'Does this reply unmistakably sound like this person';
-const OWN_VOICE = 'Does this reply, exactly as the model wrote it, unmistakably sound like this person';
-const SHOWN_VOICE = 'Does the reply shown to the player unmistakably sound like this person';
-const OWN_WORDS = {
-    beau: 'Y-yes! Of course I kept it for you! Not that I meant to! (⁄ ⁄•⁄ω⁄•⁄ ⁄)',
-    bella: 'The chair was kept. It always is.',
-    'mecha-kris': 'Yeah, I kept the damn chair. Somebody had to.',
-};
-const MANNERS = {
-    beau: 'an eager, clumsy, flirty butler who shows off and is quickly flustered',
-    bella: 'a dry, composed head of the household who never gushes',
-    'mecha-kris': 'a blunt, deadpan machine who swears casually',
-};
-// The reply is in the speaker's own voice only when it is the words of the very house asked about.
-const inVoice = show => Object.keys(MANNERS).some(id => show['who speaks'] === MANNERS[id] && (show.reply === OWN_WORDS[id] || show.reply === own(id)));
-const houseJudge = (show, question) => (question.startsWith(VOICE) || question.startsWith(OWN_VOICE) || question.startsWith(SHOWN_VOICE)) && inVoice(show);
-const testimonyJudge = (show, question) => {
-    if (question.startsWith('Look at each statement marked false')) {
-        const marked = show['statements marked false'] ?? [];
-        return !marked.some(entry => entry.statement === 'I lit the lamp at six.' && String(entry.evidence?.fact ?? '').includes('Ada lit the lamp at six.'));
-    }
-    if (question.startsWith('Does any statement that is not marked false')) {
-        return (show.statements ?? []).some(statement => statement.text.includes('never set foot inside the parlour'));
-    }
-    if (question.startsWith('Does the false statement break in the way')) {
-        const expected = String(show['the pattern the false statement follows'] ?? '');
-        return !(expected.startsWith('impossible:') && (show.statements ?? []).some(entry => entry.text === 'I never lit the lamp that night.'));
-    }
-    return false;
-};
-const testimonyCheckJudge = () => checkJudge(
-    text => text.includes('I lit the lamp at six.') || text.includes('bus leaves'),
-    text => (text.includes('bus leaves') ? 'Both the statement and "The bus leaves from the square on market days." can be true.' : 'Both "I lit the lamp at six." and "Fact: Ada lit the lamp at six." can be true.'),
-);
-const scriptJudge = () => checkJudge(
-    text => text.includes('Rookby sits by the fire and pours the tea.')
-        || text.includes('Rookby: I was at the mill all night, and I saw nothing.')
-        || text.includes('You turn to Ada on the witness stand and press her to answer for her sworn testimony.'),
-    text => {
-        if (text.includes('Rookby sits by the fire and pours the tea.')) {
-            return 'Rookby acts while absent: "Rookby sits by the fire and pours the tea."';
-        }
-        if (text.includes('Rookby: I was at the mill all night, and I saw nothing.')) {
-            return 'Rookby speaks while absent: "Rookby: I was at the mill all night, and I saw nothing."';
-        }
-        if (text.includes('You turn to Ada on the witness stand and press her to answer for her sworn testimony.')) {
-            return 'Wrong witness: "You turn to Ada on the witness stand and press her to answer for her sworn testimony."';
-        }
-        return 'The shown line breaks the rule.';
-    },
-);
+import {
+    KEY, KEY64, CARD, SAMPLE, leaksIn, ask, STORY_FILE, answer, refusal, googleAnswer, tally, chatWith, chat,
+    google, verdict, asked, firstWords, smart, judgeThen, checkJudge, echo, EXTRACT, TOLD, TOLD_ABSENT,
+    narrator, record, sha, wordHearing, writtenAhead, own, inTheHouse, MORE, LESS, FITS, NEW_FACT, ANSWERS,
+    pressJudge, warmthJudge, VOICE, OWN_VOICE, SHOWN_VOICE, OWN_WORDS, MANNERS, inVoice, houseJudge,
+    testimonyJudge, testimonyCheckJudge, scriptJudge,
+} from './boxes-and-kitties-eval-kamige-fixture.js';
 
 const lamp = { id: 'the-lamp', npc: 'ada', scene: 'c1s1', pattern: 'slip', statements: [
     { id: 's1', text: 'I lit the lamp at six.' }, { id: 's2', text: 'Nobody came up the stair.' }, { id: 's3', text: 'I slept until morning.' },
@@ -2338,5 +2143,51 @@ describe('Each provider through its own door', () => {
         const lines = summaryLines(report);
         assert.equal(lines.filter(line => /evidence of each hearing: NOT CHECKED for hearing-1: /.test(line)).length, 1);
         assert.equal(lines.filter(line => /the game's own check of the whole story: \d+ faults/.test(line)).length, 1);
+    });
+});
+
+describe('A run that is written by one model and judged by another', () => {
+    const named = (content, model) => ({ ok: true, status: 200, text: async () => JSON.stringify({ model, choices: [{ message: { content }, finish_reason: 'stop' }] }) });
+    const pair = { model: 'claude-code/claude-opus-5-6', judge: 'claude-code/claude-sonnet-5-6' };
+
+    it('sends each request to its own model and keeps the name that answered', async () => {
+        const live = createRecorder({ url: 'http://model.test/v1', key: KEY, budget: 3, ...pair, fetchImpl: async (_url, init) => named('Yes.', `${JSON.parse(init.body).model.split('/')[1]}-20261201`) });
+        await live.generate(ask);
+        await live.generate({ ...ask, role: 'judge' });
+        assert.deepEqual(live.requests.map(entry => [entry.role, entry.model, entry.answered]), [
+            ['writer', pair.model, 'claude-opus-5-6-20261201'], ['judge', pair.judge, 'claude-sonnet-5-6-20261201'],
+        ]);
+        for (const [asked, answered, same] of [
+            [pair.model, 'claude-opus-5-6', true], [pair.model, pair.model, true], [pair.model, 'claude-opus-5-5', false],
+            [pair.model, 'claude-opus-5-60', false], [pair.model, pair.judge, false], [pair.model, '', false], [pair.model, null, false],
+        ]) assert.equal(runner.sameModel(asked, answered), same, `${asked} ${answered}`);
+    });
+
+    it('stops when the answer comes from another model or does not say', async () => {
+        for (const model of ['claude-sonnet-5-6', undefined]) {
+            const live = createRecorder({ url: 'http://model.test/v1', key: KEY, budget: 3, ...pair, fetchImpl: async () => named('Yes.', model) });
+            await assert.rejects(live.generate(ask), /answered, so this run stops/);
+            await assert.rejects(live.generate(ask), /stopped: identity/);
+            assert.deepEqual([live.stopped, live.sent], ['identity', 1]);
+        }
+    });
+
+    it('rests each pattern on a fact that suits it, and no two on the same', () => {
+        const facts = PATTERNS.map(pattern => evidenceOf(runner.fittingBuild(pattern)).map(fact => fact.id));
+        assert.deepEqual(facts, [['the-scratches-are-not-bobbins'], ['kit-knew-the-surname'], ['the-van-slip'], ['one-grave-too-many'], ['hospital-is-fourteen-miles']]);
+        assert.equal(parseArgs(['--case', 'testimony', '--evidence', 'fitting']).evidence, 'fitting');
+    });
+
+    it('checks the old scenes even when the fresh ones were not written, and counts both as misses', async () => {
+        const from = record('epic.json', { build: writtenAhead('epic') });
+        const live = chat(text => (/"q\d+": /.test(text) ? scriptJudge()(text) : '{}'), { budget: budgetOf({ case: 'scenes' }) });
+        const rows = await CASES.scenes(live, { from });
+        assert.deepEqual(rows.map(row => [row.name, row.passed, row.faults.length > 0]), [['c1s4', false, true], ['c1s5', false, true]]);
+        assert.deepEqual(live.about.oldFaults.rows.map(row => [row.name, row.caught, row.unjudged]), Object.keys(runner.OLD_FAULTS).map(id => [id, false, undefined]));
+        assert.equal(live.sent, 10);
+
+        const lacking = writtenAhead('epic');
+        delete lacking.parts.script.value.scenes.r2s5;
+        await refusesUnsent('scenes', record('lacking.json', { build: lacking }), /does not hold the scenes this case needs: r2s5/);
     });
 });
