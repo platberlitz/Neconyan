@@ -24,7 +24,7 @@ import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/co
 import { buildFromKamige, kamigeWritten } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { draftFrame, PATTERNS } from '../src/boxes-and-kitties/builder/kamige-draft.js';
 import { factsOf } from '../src/boxes-and-kitties/builder/kamige-facts.js';
-import { labelsOf, namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
+import { namesOf, peopleOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
 import { kamigeSettings } from '../src/boxes-and-kitties/builder/kamige-parts.js';
 import { emptyPartValue, newBuild } from '../src/boxes-and-kitties/builder/model.js';
 import { checkQuestions, CONTRADICTION_ASK, kamigeCheckModule } from '../src/boxes-and-kitties/modules/build-kamige-check.js';
@@ -610,13 +610,13 @@ function fillRest(build) {
  * JSON shape is kept apart from a catch, so a failed check can never read as a clean one. `only` narrows a part to the
  * given places and `decorate` adds to what the judge is shown for a question.
  */
-export async function judged(live, build, part, name, { only = null, decorate = null, requireQuote = false, checkBuild = null, control: known = false } = {}) {
+export async function judged(live, build, part, name, { only = null, decorate = null, requireQuote = false, control: known = false } = {}) {
     const faults = [];
     const askedIds = new Set();
     let asked = 0;
     let flagged = 0;
     let unanswered = 0;
-    for (const [at, group] of checkQuestions(checkBuild ?? build).entries()) {
+    for (const [at, group] of checkQuestions(build).entries()) {
         const mine = group.filter(question => question.part === part && (!only || only.includes(question.at)));
         if (!mine.length) continue;
         asked += mine.length;
@@ -1035,27 +1035,11 @@ export function topLevelJsonKeys(text) {
     return keys;
 }
 
-/**
- * Clones a build with colliding person-id route titles set to the person's own name so `checkQuestions` always uses
- * real character names in dialogue, presence lists and witness instructions, while keeping route titles as metadata.
- */
-export function scriptCheckBuild(build) {
-    const people = Object.fromEntries(namesOf(build).people.filter(person => person.name).map(person => [person.id, person.name]));
-    const routes = build.parts?.routes?.value?.routes ?? [];
-    const routeTitles = {};
-    let collides = false;
-    for (const route of routes) {
-        if (!route?.title) continue;
-        const ownerId = route.npc && route.npc !== 'solo' ? route.npc : (Object.hasOwn(people, route.id) ? route.id : null);
-        if (ownerId && people[ownerId]) routeTitles[ownerId] = route.title;
-        if (Object.hasOwn(people, route.id) && route.title !== people[route.id]) collides = true;
-    }
-    if (!collides) return { checkBuild: build, routeTitles };
-    const checkBuild = structuredClone(build);
-    for (const route of checkBuild.parts.routes.value.routes) {
-        if (Object.hasOwn(people, route.id)) route.title = people[route.id];
-    }
-    return { checkBuild, routeTitles };
+/** The title of each person's route, by the person's id: the judge reads it as background, never as a name. */
+export function routeTitlesOf(build) {
+    const people = peopleOf(build);
+    const titled = (build.parts?.routes?.value?.routes ?? []).filter(route => route?.title);
+    return Object.fromEntries(titled.map(route => [route.npc && route.npc !== 'solo' ? route.npc : route.id, route.title]).filter(([id]) => people[id]));
 }
 
 /** True when a script line carries non-whitespace prose. */
@@ -1601,7 +1585,7 @@ async function sceneControls(live) {
 function sceneShown(build) {
     const chart = build.parts.scenes.value.scenes;
     const names = Object.fromEntries(namesOf(build).people.filter(person => person.name).map(person => [person.id, person.name]));
-    const { checkBuild: namedBuild, routeTitles } = scriptCheckBuild(build);
+    const routeTitles = routeTitlesOf(build);
     const hearingOf = new Map((build.parts.testimonies.value.testimonies ?? []).map(hearing => [hearing.id, hearing]));
     return question => {
         const scene = chart.find(entry => entry.id === question.at);
@@ -1619,7 +1603,7 @@ function sceneShown(build) {
         const show = {
             ...question.show,
             ...(talkParts.length ? { parts: [...(question.show?.parts ?? []), ...talkParts] } : {}),
-            ...(hearing ? { hearingStatements: wholeHearing(namedBuild, hearing) } : {}),
+            ...(hearing ? { hearingStatements: wholeHearing(build, hearing) } : {}),
             ...(sceneRoutes.length ? { routeContext: sceneRoutes } : {}),
         };
         return { ...question, ask: `${question.ask} ${SCENE_QUOTE_ASK}`, show };
@@ -1903,12 +1887,11 @@ export const CASES = {
         // A person is named by their real character name in every judge prompt, never overwritten by a colliding route title.
         const named = namesOf(build).people;
         const names = Object.fromEntries(named.filter(person => person.name).map(person => [person.id, person.name]));
-        const known = { ...labelsOf(build), ...names };
+        const known = peopleOf(build);
         const unnamed = [...new Set(withAnyLines.flatMap(scene => [...scene.present, ...linesOf(build.parts.script.value.scenes[scene.id]).map(line => line.speaker)]))]
             .filter(id => id && id !== 'player' && !known[id]);
         if (unnamed.length) throw new Error(`The cast is not named: ${unnamed.join(', ')}. The judge needs names, not ids.`);
-        const { checkBuild: namedBuild } = scriptCheckBuild(build);
-        const questions = checkQuestions(namedBuild).flat();
+        const questions = checkQuestions(build).flat();
         const rules = scriptRules(build, { names, scenes: withAnyLines, questions });
         const hearingOf = new Map((build.parts.testimonies.value.testimonies ?? []).map(hearing => [hearing.id, hearing]));
         const game = gameHearingFaults(build);
@@ -1936,7 +1919,6 @@ export const CASES = {
             ({ asked, unanswered, faults, askedIds } = await judged(live, build, 'script', 'script', {
                 only: ids,
                 requireQuote: true,
-                checkBuild: namedBuild,
                 // A testimony scene is read beside what its witness actually says in the hearing, route titles stay as context, and every yes must quote evidence.
                 decorate: sceneShown(build),
             }));
@@ -2009,9 +1991,8 @@ export const CASES = {
         live.about = { ...live.about, storyFaults: game.total, sample: { ...identity(from), title: build.title ?? '', created: build.createdAt ?? null, scenes: chart.length, written: chart.length, provenance: 'the saved story both kinds of scene stand in' } };
         const names = Object.fromEntries(namesOf(build).people.filter(person => person.name).map(person => [person.id, person.name]));
         const read = async (story, ids, name) => {
-            const { checkBuild } = scriptCheckBuild(story);
-            const rules = scriptRules(story, { names, scenes: chart.filter(scene => ids.includes(scene.id)), questions: checkQuestions(checkBuild).flat() });
-            const { faults, askedIds } = await judged(live, story, 'script', name, { only: ids, requireQuote: true, checkBuild, decorate: sceneShown(story) });
+            const rules = scriptRules(story, { names, scenes: chart.filter(scene => ids.includes(scene.id)), questions: checkQuestions(story).flat() });
+            const { faults, askedIds } = await judged(live, story, 'script', name, { only: ids, requireQuote: true, decorate: sceneShown(story) });
             return ids.map(id => {
                 const found = faults.filter(fault => fault.at === id);
                 return { id, rules: rules[id], judge: found.map(fault => fault.issue), unjudged: !askedIds.has(id) || found.some(fault => fault.unjudged) };

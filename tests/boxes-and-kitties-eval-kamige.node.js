@@ -9,12 +9,12 @@ import {
     createGeminiRecorder, createRecorder, enforceApprovedBudget, evidenceOf, expectedScriptBranches,
     hasDuplicateJsonKeys, hasMeaningfulLine, hearingFaults, idleVerdict, judged, leakIn, meaningfulLines,
     nativeBody, parseArgs, quoteInShow, readJudgement, recorderFor,
-    reportOf, reusedEvidence, runCli, scriptCheckBuild, scriptRules, scrub, secretsOf, shortfall, storyBuild, summaryLines,
+    reportOf, reusedEvidence, runCli, routeTitlesOf, scriptRules, scrub, secretsOf, shortfall, storyBuild, summaryLines,
     topLevelJsonKeys, validateCheckReply, writeExclusive,
 } from '../scripts/boxes-and-kitties-eval-kamige.js';
 import * as runner from '../scripts/boxes-and-kitties-eval-kamige.js';
 import { PATTERNS } from '../src/boxes-and-kitties/builder/kamige-draft.js';
-import { labelsOf, namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
+import { namesOf, peopleOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
 import { hasKaomoji } from '../src/boxes-and-kitties/prompts/house-voice.js';
 import { compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
@@ -502,7 +502,7 @@ describe('The live cases of a kamige', () => {
         const person = namesOf(build).people.find(entry => build.brief.kamige.bonded.includes(entry.id));
         const route = build.parts.routes.value.routes.find(entry => entry.id === person.id);
         route.title = 'A Route Title of Their Own';
-        assert.equal(labelsOf(build)[person.id], route.title);
+        assert.equal(peopleOf(build)[person.id], person.name);
         const scene = build.parts.scenes.value.scenes.find(entry => entry.present.includes(person.id));
         scene.present = scene.present.filter(id => id !== person.id);
         if (build.parts.talks?.value?.[scene.id]) {
@@ -1365,8 +1365,6 @@ describe('Each provider through its own door', () => {
         assert.ok(colliding, 'fixture has a route colliding with the bondable character id');
         const routeTitle = 'The Sallow Lantern Route';
         colliding.title = routeTitle;
-        // Confirm the raw app helper still collides on the unmodified build (no app edit).
-        assert.equal(labelsOf(build)[bondedId], routeTitle);
 
         // Make sure the testimony scene has this bondable character as witness and speaker, plus a talkLine.
         const testimonyScene = build.parts.scenes.value.scenes.find(scene => scene.testimony);
@@ -1383,9 +1381,8 @@ describe('Each provider through its own door', () => {
             'line:ask-gate': [{ kind: 'line', speaker: bondedId, text: 'I stood by the gate until midnight.' }],
         };
 
-        const { checkBuild, routeTitles } = scriptCheckBuild(build);
-        assert.equal(labelsOf(checkBuild)[bondedId], realName);
-        assert.equal(routeTitles[bondedId], routeTitle);
+        assert.equal(peopleOf(build)[bondedId], realName);
+        assert.equal(routeTitlesOf(build)[bondedId], routeTitle);
 
         const file = record('ahead-route-names.json', { build, provenance: 'external-authored-build' });
         const prompts = [];

@@ -1,6 +1,8 @@
 // Turns the codes of the kamige checks into sentences a person can act on: what is
 // wrong, where, and the first thing to change. The codes themselves stay in the answer.
 
+import { routeKey } from './kamige-names.js';
+
 const PARTS = Object.freeze({
     scenes: 'Scenes', talks: 'Lines', script: 'Script', testimonies: 'Testimonies', bonds: 'Bonds', routes: 'Routes', loops: 'Loops',
     endings: 'Endings', facts: 'Facts', finale: 'Finale', places: 'Places', brief: 'Brief', core: 'Core', cast: 'Cast', loot: 'Items', premise: 'Premise',
@@ -95,6 +97,9 @@ const REASONS = [
 /** Codes of the shape checks begin with the part and end with one of those words. */
 const SHAPE_CODE = /^(?!routes:too-many$)(?:scenes|talks|script|testimonies|bonds|routes|loops|endings|facts|finale|places|brief)[.:](?:.*:)?(?:shape|id|too-many|too-deep|name|(?<!^script:)too-long)$/;
 
+/** Codes that begin with a route. Everywhere else an id that a route shares is its person's. */
+const ROUTE_CODE = /^(?:route|loops\.opens)\./;
+
 /** Where the thing a code begins with is written. */
 const HOLDERS = Object.freeze({
     action: 'places', scene: 'scenes', decision: 'scenes', testimony: 'testimonies', deduction: 'testimonies', line: 'talks',
@@ -112,9 +117,10 @@ export function kamigeReason(code, names = {}) {
     if (fault) return { part: partIn(text), code: whole, text: fault(labelOf(partIn(text))) };
     // This one is about the id itself.
     const known = text.endsWith(':reserved-id') ? {} : names;
+    const called = (id, n) => [...(n === 1 && ROUTE_CODE.test(text) ? [routeKey(id)] : []), id].filter(key => Object.hasOwn(known, key)).map(key => known[key])[0] ?? id;
     for (const [pattern, part, sentence] of REASONS) {
         const match = pattern.exec(text);
-        if (match) return { part: part ?? partIn(text), code: whole, ...(match[1] ? { id: match[1] } : {}), text: sentence.replace(/\$(\d)/g, (_, n) => (Object.hasOwn(known, match[Number(n)] ?? '') ? known[match[Number(n)]] : match[Number(n)] ?? '')) };
+        if (match) return { part: part ?? partIn(text), code: whole, ...(match[1] ? { id: match[1] } : {}), text: sentence.replace(/\$(\d)/g, (_, n) => called(match[Number(n)] ?? '', Number(n))) };
     }
     const part = partIn(text);
     return { part, code: whole, text: `${labelOf(part) ?? 'This build'} does not work as it is written. Check it, then try again.` };

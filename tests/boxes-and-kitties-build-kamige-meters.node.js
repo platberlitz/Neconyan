@@ -331,6 +331,23 @@ describe('What a change of meters does unasked', () => {
         assert.deepEqual(story.notices, []);
     });
 
+    it('says by name who pays now, whatever their route is called', () => {
+        for (const guest of [null, { id: 'guest-miruku', name: 'Miruku', role: 'starter' }]) {
+            const build = laidOut({ length: 'short', kind: 'both', meters: SETS.both });
+            const [first, second] = build.brief.kamige.bonded;
+            const { people } = namesOf(build);
+            const payer = guest ?? people.find(person => person.id === second);
+            build.parts.testimonies.value.testimonies[0].npc = people.find(person => !build.brief.kamige.bonded.includes(person.id)).id;
+            priceOf(build)[0].npc = first;
+            build.parts.routes.value.routes.push({ id: payer.id, npc: payer.id, title: 'The Lantern Road' });
+            const notices = [];
+            const next = { ...build, brief: { ...build.brief, kamige: { ...build.brief.kamige, bonded: [payer.id] } } };
+            withMeters(next, build, notices, () => ({ gm: null, invited: guest ? [guest] : [] }));
+            assert.equal(notices.length, 1);
+            assert.ok(notices[0].includes(` from ${payer.name}, because`), notices[0]);
+        }
+    });
+
     it('saves a half-written story whose points cannot be counted', () => {
         const story = JSON.parse(fs.readFileSync(new URL('../default/content/boxes-and-kitties/kamige/kneading-you.json', import.meta.url), 'utf8'));
         const { build } = newBuild({ id: ID, seed: 'seed', at: AT, ...buildFromKamige(story) });

@@ -4,10 +4,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 import { compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
+import { playPlan } from '../src/boxes-and-kitties/builder/begin.js';
+import { conditionsOf } from '../src/boxes-and-kitties/builder/kamige-conditions.js';
 import { kamigeReason } from '../src/boxes-and-kitties/builder/kamige-reasons.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { labelsOf, namesOf, renamesBetween, withRenames } from '../src/boxes-and-kitties/builder/kamige-names.js';
 import { newBuild } from '../src/boxes-and-kitties/builder/model.js';
+import { checkQuestions, exactFindings } from '../src/boxes-and-kitties/modules/build-kamige-check.js';
+import { GM_AVATAR_ID } from '../src/boxes-and-kitties/rules/gm-avatar.js';
 import { AT, ID } from './boxes-and-kitties-build-fixture.js';
 
 const STORIES = ['kneading-you', 'twelve-for-supper'];
@@ -118,5 +122,70 @@ describe('The names in a kamige build', () => {
         const { ok, errors } = compileBuild(build);
         assert.equal(ok, false);
         assert.ok(errors.every(({ code }) => kamigeReason(code).part === 'endings'), JSON.stringify(errors));
+    });
+});
+
+describe('Somebody whose route has a title of its own', () => {
+    const TITLE = 'The Lantern Road';
+    const WHO = {
+        'a written person': () => ({}),
+        'an invited person': () => ({ id: 'guest-miruku', name: 'Miruku', cast: { invited: [{ id: 'guest-miruku', name: 'Miruku', role: 'starter' }] } }),
+        'a Game Master in the story': () => ({ id: GM_AVATAR_ID, name: 'Kuro', cast: { gm: { name: 'butler-card', displayName: 'Kuro' } } }),
+    };
+
+    for (const [who, whose] of Object.entries(WHO)) {
+        it(`is called by name wherever ${who} is meant, and the route by its title`, () => {
+            const build = buildOf('twelve-for-supper');
+            const [first] = namesOf(build).people;
+            const { id = first.id, name = first.name, cast = {} } = whose();
+            if (cast.gm) build.setup = { ...build.setup, gm: 'beau', gmInStory: true };
+            build.brief.kamige.bonded = [id];
+            build.parts.routes.value.routes = [{ id, npc: id, title: TITLE }];
+            build.parts.bonds.value.people = { [id]: { clues: { warm: 'Ask about the lamps.' } } };
+            const scene = build.parts.scenes.value.scenes.find(entry => !entry.testimony);
+            scene.present = [id];
+            scene.when = { all: [{ meter: 'trust', npc: id, op: '>=', value: 3 }, { stage: true, npc: id, op: '>=', value: 'warm' }, { route: id }] };
+            build.parts.talks.value = { [scene.id]: [{ id: 'ask-lamps', npc: id, kind: 'ask', label: 'Ask about the lamps', gist: 'They were lit.' }] };
+            build.parts.script.value.scenes = { [scene.id]: { lines: [{ speaker: id, text: 'They were lit.' }] } };
+
+            const labels = labelsOf(build, cast.gm, cast.invited);
+            for (const code of [`bonded.${id}:repeated`, `people.${id}:likes`]) {
+                const { text } = kamigeReason(code, labels);
+                assert.ok(text.includes(`'${name}'`) && !text.includes(TITLE), text);
+            }
+            assert.match(kamigeReason(`testimony.h:person-unknown:${id}`, labels).text, new RegExp(`asks for '${name}'`));
+            for (const code of [`route.${id}:no-good-ending`, `route.${id}:repeated`, `loops.opens.${id}:unknown`]) {
+                assert.ok(kamigeReason(code, labels).text.includes(`'${TITLE}'`), code);
+            }
+
+            const said = conditionsOf(build, cast)[JSON.stringify(scene.when)];
+            assert.match(said, new RegExp(`with ${name} is at least 3, the stage with ${name} is .* and the route is '${TITLE}'$`));
+
+            const questions = checkQuestions(build, cast).flat();
+            assert.equal(JSON.stringify(questions).includes(TITLE), false);
+            assert.ok(questions.find(question => question.part === 'bonds').where.startsWith(`${name}, `));
+            const { show } = questions.find(question => question.at === scene.id);
+            assert.deepEqual([show.peoplePresent, show.talkLines[0].speaker, show.parts[0].lines], [[name], name, [`${name}: They were lit.`]]);
+        });
+    }
+
+    it('is named in what the check finds and in what Play refuses', () => {
+        // Chapters the game lays out give a route the id of its person.
+        const build = JSON.parse(JSON.stringify(buildOf('twelve-for-supper')).replaceAll('"bryony"', '"bryony-sallow"'));
+        const route = build.parts.routes.value.routes.find(entry => entry.id === entry.npc);
+        const { name } = namesOf(build).people.find(person => person.id === route.npc);
+        route.title = TITLE;
+        build.parts.bonds.value.people[route.npc].likes = ['no-such-tag'];
+        const about = exactFindings(build).map(finding => finding.issue).filter(text => text.startsWith('Bonds has something'));
+        assert.deepEqual(about, [`Bonds has something about '${name}' that the game cannot use. Check their likes, their stages and their heart events.`]);
+        assert.throws(() => playPlan(build), error => error.message.includes(`'${name}'`) && !error.message.includes(TITLE));
+    });
+
+    it('never lends the title to somebody who is no longer there', () => {
+        const build = buildOf('twelve-for-supper');
+        build.parts.routes.value.routes = [{ id: 'npc-9', npc: 'npc-9', title: TITLE }];
+        const labels = labelsOf(build);
+        assert.equal(kamigeReason('bonded.npc-9:person-unknown', labels).text.includes(TITLE), false);
+        assert.ok(kamigeReason('route.npc-9:repeated', labels).text.includes(TITLE));
     });
 });
