@@ -5,9 +5,9 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-    CASES, DEFAULT_MODEL, GEMINI_ENDPOINT, GEMINI_MODEL, budgetOf,
+    CASES, DEFAULT_MODEL, GEMINI_ENDPOINT, GEMINI_MODEL, PROVIDERS, budgetOf,
     carriedByAll, chartSummary, createGeminiRecorder, createRecorder, evidenceOf, idleVerdict, judged, leakIn,
-    nativeBody, parseArgs, reportOf, scrub, secretsOf, shortfall, storyBuild,
+    nativeBody, parseArgs, recorderFor, reportOf, scrub, secretsOf, shortfall, storyBuild,
     summaryLines, writeExclusive,
 } from '../scripts/boxes-and-kitties-eval-kamige.js';
 import { PATTERNS } from '../src/boxes-and-kitties/builder/kamige-draft.js';
@@ -153,7 +153,7 @@ const BAD_LINES = '{"s1":"The boat never left the quay.","s2":"Did Kit say there
 describe('The live cases of a kamige', () => {
     it('take one case at a time, with the flags that case needs', () => {
         assert.deepEqual(parseArgs(['--case', 'press', '--out', 'x.json']), {
-            case: 'press', out: 'x.json', from: '', model: DEFAULT_MODEL, times: 10, evidence: 'windows', scenes: '', focus: '',
+            case: 'press', out: 'x.json', from: '', provider: 'claude-code', model: DEFAULT_MODEL, times: 10, evidence: 'windows', scenes: '', focus: '',
         });
         assert.equal(GEMINI_ENDPOINT, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent');
         assert.throws(() => parseArgs(['--case', 'everything', '--out', 'x.json']), /Choose one case/);
@@ -839,6 +839,83 @@ describe('What the kamige quality cases claim', () => {
         assert.deepEqual(Object.keys(live.about.evidence.perPattern), PATTERNS);
         const shown = live.requests.find(entry => entry.step === 'eval:lie-contradicts-doubt').messages[0].content;
         assert.ok(shown.includes('"statements"') && shown.includes('"statements marked false"'));
+    });
+});
+
+// ---- Each provider through its own door: dropped whole for the fail-closed commit ----
+describe('Each provider through its own door', () => {
+    it('keep claude-code as the default, and take Google only when its provider is named', () => {
+        assert.deepEqual(PROVIDERS, ['claude-code', 'google']);
+        assert.equal(parseArgs(['--case', 'press']).provider, 'claude-code');
+        assert.equal(parseArgs(['--case', 'press']).model, DEFAULT_MODEL);
+        const googleRun = parseArgs(['--case', 'press', '--provider', 'google']);
+        assert.equal(googleRun.provider, 'google');
+        assert.equal(googleRun.model, GEMINI_MODEL);
+        assert.throws(() => parseArgs(['--case', 'press', '--provider', 'bing']), /Choose one provider: claude-code, google\./);
+        assert.throws(() => parseArgs(['--case', 'press', '--model', 'google/gemini-4-neon']), /choose --provider google\./);
+        assert.throws(() => parseArgs(['--case', 'press', '--provider', 'google', '--model', 'claude-code/x']), /google answers only google\/gemini-4-neon\./);
+        for (const name of ['google/gemini-4-pro', 'gemini-4-neon', 'Google/Gemini-4-Neon', 'gcp.vertex/gemini-4-neon']) {
+            assert.throws(() => parseArgs(['--case', 'press', '--provider', 'google', '--model', name]), /Only google\/gemini-4-neon goes to Google/);
+        }
+        assert.throws(() => parseArgs(['--case', 'press', '--model', 'other/model']), /claude-code answers only claude-code models\./);
+    });
+
+    it('ask Google only through its own address and its own card', async () => {
+        const options = parseArgs(['--case', 'press', '--provider', 'google']);
+        let reads = 0;
+        const readCard = () => { reads++; return CARD; };
+        const fetchImpl = async () => googleAnswer('Fine.');
+        const refuse = (env, pattern) => assert.throws(() => recorderFor(options, { env, fetchImpl, readCard }), pattern);
+        refuse({ BK_EVAL_URL: 'http://model.test/v1' }, /Leave BK_EVAL_URL unset/);
+        refuse({ BK_EVAL_KEY: 'a-key' }, /Leave BK_EVAL_KEY unset/);
+        refuse({}, /BK_EVAL_GOOGLE_CARD/);
+        assert.equal(reads, 0);
+        assert.throws(() => recorderFor(options, { env: { BK_EVAL_GOOGLE_CARD: '/card' }, fetchImpl, readCard: () => '   ' }), /The private card is empty\./);
+        const sent = [];
+        const live = recorderFor(options, { env: { BK_EVAL_GOOGLE_CARD: '/card' }, readCard: file => { assert.equal(file, '/card'); return `  ${CARD}\n`; }, fetchImpl: async (url, init) => { sent.push({ url, init }); return googleAnswer('Fine.'); } });
+        await live.generate(ask);
+        assert.equal(sent[0].url, GEMINI_ENDPOINT);
+        assert.equal(sent[0].init.headers['x-goog-api-key'], CARD);
+        assert.equal(live.provider, 'google');
+        assert.equal(live.sent, 1);
+        assert.equal(JSON.stringify(live.requests).includes(CARD), false);
+    });
+
+    it('ask claude-code only through its own address and key', async () => {
+        const options = parseArgs(['--case', 'press']);
+        const fetchImpl = async () => answer('Fine.');
+        const refuse = (model, env, pattern) => assert.throws(() => recorderFor({ ...options, model }, { env, fetchImpl }), pattern);
+        refuse(DEFAULT_MODEL, {}, /Set BK_EVAL_URL and BK_EVAL_KEY\./);
+        refuse(DEFAULT_MODEL, { BK_EVAL_URL: 'http://model.test/v1', BK_EVAL_KEY: 'a-key', BK_EVAL_GOOGLE_CARD: '/card' }, /Leave BK_EVAL_GOOGLE_CARD unset/);
+        refuse(DEFAULT_MODEL, { BK_EVAL_URL: 'https://generativelanguage.googleapis.com/v1', BK_EVAL_KEY: 'a-key' }, /That address is Google's own/);
+        refuse(GEMINI_MODEL, { BK_EVAL_URL: 'http://model.test/v1', BK_EVAL_KEY: 'a-key' }, /choose --provider google/);
+        const sent = [];
+        const live = recorderFor(options, { env: { BK_EVAL_URL: 'http://model.test/v1/', BK_EVAL_KEY: 'a-key' }, fetchImpl: async (url, init) => { sent.push({ url, init }); return answer('Fine.'); } });
+        assert.deepEqual(await live.generate(ask), { text: 'Fine.', model: DEFAULT_MODEL, usage: { prompt_tokens: 3 } });
+        assert.equal(sent[0].url, 'http://model.test/v1/chat/completions');
+        assert.equal(sent[0].init.headers.Authorization, 'Bearer a-key');
+        assert.deepEqual(JSON.parse(sent[0].init.body), { model: DEFAULT_MODEL, messages: ask.messages, max_tokens: 16_384 });
+        assert.equal(live.provider, 'claude-code');
+    });
+
+    it('refuse any other Google name before the card is read', () => {
+        const options = parseArgs(['--case', 'press', '--provider', 'google']);
+        let reads = 0;
+        const readCard = () => { reads++; return CARD; };
+        for (const name of ['google/gemini-4-pro', 'gemini-4-neon', 'Google/Gemini-4-Neon', 'gcp.vertex/gemini-4-neon']) {
+            assert.throws(() => recorderFor({ ...options, model: name }, { env: { BK_EVAL_GOOGLE_CARD: '/card' }, fetchImpl: async () => googleAnswer('Fine.'), readCard }), error => error.message === `Only ${GEMINI_MODEL} goes to Google, and only through its own address.`);
+        }
+        assert.equal(reads, 0);
+    });
+
+    it('tell a Google run apart in its record', async () => {
+        const live = recorderFor({ model: GEMINI_MODEL }, { env: { BK_EVAL_GOOGLE_CARD: '/card' }, fetchImpl: async () => googleAnswer('Fine.'), readCard: () => CARD });
+        assert.equal(live.provider, 'google');
+        const options = parseArgs(['--case', 'press']);
+        const apart = reportOf(options, live, []);
+        assert.match(apart.exception, /exception to the claude-code-only wording/);
+        assert.match(apart.exception, /never pooled with a claude-code run/);
+        assert.equal(reportOf(options, chatWith(async () => answer('Fine.')), []).exception, null);
     });
 });
 

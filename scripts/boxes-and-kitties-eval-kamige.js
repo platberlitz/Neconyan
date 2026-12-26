@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Live quality cases for kamige (plan 4.6), one at a time. They are never part of a test run: they need a model,
-// so the address and the key come from the environment and are never printed. claude-code is the default;
-// Google is chosen case by case through its own address, and the two never share an address, a key or a run.
+// so the address and the key come from the environment and are never printed. claude-code is the default provider;
+// Google is chosen case by case with --provider google, and the two never share an address, a key or a run.
 //
 //   BK_EVAL_URL=http://127.0.0.1:8317/v1 BK_EVAL_KEY=... node scripts/boxes-and-kitties-eval-kamige.js --case testimony
-//   BK_EVAL_GOOGLE_CARD=/path/to/a/private/card node scripts/boxes-and-kitties-eval-kamige.js --case press --model google/gemini-4-neon
+//   BK_EVAL_GOOGLE_CARD=/path/to/a/private/card node scripts/boxes-and-kitties-eval-kamige.js --case press --provider google
 //
 // What every run holds to:
 // - Fail closed. A refusal (a status other than 200, a blocked answer), a timeout, a lost connection, a reply that is
@@ -49,6 +49,7 @@ export const DEFAULT_MODEL = 'claude-code/claude-opus-5-5';
 export const GEMINI_MODEL = 'google/gemini-4-neon';
 export const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent';
 export const GEMINI_CARD_ENV = 'BK_EVAL_GOOGLE_CARD';
+export const PROVIDERS = ['claude-code', 'google'];
 const GOOGLE_ORIGIN = 'https://generativelanguage.googleapis.com';
 const GEMINI_PATH = '/v1beta/models/gemini-4-neon:generateContent';
 const OUTPUT_FLOOR = 16_384;
@@ -327,9 +328,12 @@ export function createGeminiRecorder({ key, fetchImpl = fetch, budget = Infinity
  */
 export function recorderFor(options, { env = process.env, fetchImpl = fetch, budget = Infinity, readCard = file => fs.readFileSync(file, 'utf8') } = {}) {
     const model = String(options.model ?? '').trim();
+    const provider = options.provider ?? (model === GEMINI_MODEL ? 'google' : 'claude-code');
+    if (!PROVIDERS.includes(provider)) throw new Error(`Choose one provider: ${PROVIDERS.join(', ')}.`);
     // Another Google name would be sent somewhere it does not belong, so it is refused before anything is read.
     if (/google|gemini/i.test(model) && model !== GEMINI_MODEL) throw new Error(`Only ${GEMINI_MODEL} goes to Google, and only through its own address.`);
-    if (model === GEMINI_MODEL) {
+    if (provider === 'google') {
+        if (model !== GEMINI_MODEL) throw new Error(`google answers only ${GEMINI_MODEL}.`);
         if (env.BK_EVAL_URL) throw new Error('Leave BK_EVAL_URL unset: google/gemini-4-neon is asked only at Google\'s own address, which the runner fixes.');
         if (env.BK_EVAL_KEY) throw new Error('Leave BK_EVAL_KEY unset: google/gemini-4-neon takes its key only from the private card named in BK_EVAL_GOOGLE_CARD.');
         if (!env[GEMINI_CARD_ENV]) throw new Error('Set BK_EVAL_GOOGLE_CARD to the private card file for google/gemini-4-neon.');
@@ -337,7 +341,8 @@ export function recorderFor(options, { env = process.env, fetchImpl = fetch, bud
         if (!key) throw new Error('The private card is empty.');
         return createGeminiRecorder({ key, fetchImpl, budget });
     }
-    if (!model.startsWith('claude-code/') && model !== GEMINI_MODEL) throw new Error('claude-code answers only claude-code models.');
+    if (model === GEMINI_MODEL) throw new Error(`${GEMINI_MODEL} is asked only through Google's own address: choose --provider google.`);
+    if (!model.startsWith('claude-code/')) throw new Error('claude-code answers only claude-code models.');
     if (env[GEMINI_CARD_ENV]) throw new Error(`Leave ${GEMINI_CARD_ENV} unset: claude-code takes its key only from BK_EVAL_KEY, and the two keys never meet.`);
     const { BK_EVAL_URL: url, BK_EVAL_KEY: key } = env;
     if (!url || !key) throw new Error('Set BK_EVAL_URL and BK_EVAL_KEY.');
@@ -1034,17 +1039,20 @@ export const CASES = {
 };
 
 export function parseArgs(argv) {
-    const options = { case: '', out: '', from: '', model: '', times: 10, evidence: 'windows', scenes: '', focus: '' };
+    const options = { case: '', out: '', from: '', provider: 'claude-code', model: '', times: 10, evidence: 'windows', scenes: '', focus: '' };
     for (let at = 0; at < argv.length; at += 2) {
         const name = String(argv[at] ?? '').replace(/^--/, '');
         if (!(name in options) || argv[at + 1] === undefined) throw new Error(`Unknown or empty argument: ${argv[at]}`);
         options[name] = name === 'times' ? Number(argv[at + 1]) : argv[at + 1];
     }
     if (!CASES[options.case]) throw new Error(`Choose one case: ${Object.keys(CASES).join(', ')}`);
-    // The default stays claude-code, named in full; Google is chosen for a case by naming its model.
-    options.model = options.model || DEFAULT_MODEL;
+    if (!PROVIDERS.includes(options.provider)) throw new Error(`Choose one provider: ${PROVIDERS.join(', ')}.`);
+    // The default stays claude-code, named in full; Google is chosen for a case by naming its provider.
+    options.model = options.model || (options.provider === 'google' ? GEMINI_MODEL : DEFAULT_MODEL);
     if (/google|gemini/i.test(options.model) && options.model !== GEMINI_MODEL) throw new Error(`Only ${GEMINI_MODEL} goes to Google, and only through its own address.`);
-    if (!options.model.startsWith('claude-code/') && options.model !== GEMINI_MODEL) throw new Error('claude-code answers only claude-code models.');
+    if (options.provider === 'google' && options.model !== GEMINI_MODEL) throw new Error(`google answers only ${GEMINI_MODEL}.`);
+    if (options.provider === 'claude-code' && options.model === GEMINI_MODEL) throw new Error(`${GEMINI_MODEL} is asked only through Google's own address: choose --provider google.`);
+    if (options.provider === 'claude-code' && !options.model.startsWith('claude-code/')) throw new Error('claude-code answers only claude-code models.');
     if (['typed', 'script'].includes(options.case) && !options.from) throw new Error('This case needs --from with the file of an earlier run.');
     if (options.from && options.out === options.from) throw new Error('Give --out a file of its own: an earlier record is never written over.');
     if (!Number.isInteger(options.times) || options.times < 1 || options.times > 10) throw new Error('Choose a whole number from 1 to 10 for --times.');
@@ -1062,8 +1070,12 @@ export function reportOf(options, live, rows, { seconds = 0, lacks = null } = {}
     const counted = rows.filter(row => row.kind !== 'control');
     const missed = controls.filter(control => !control.ok);
     const why = lacks ?? shortfall(options.case, rows, options, live.about);
+    // A Google run stands on its own: it is an exception to the claude-code-only wording of the plan, never pooled.
+    const exception = live.provider === 'google'
+        ? `${GEMINI_MODEL} through Google's own address, with Google's default settings: an exception to the claude-code-only wording, chosen case by case and never pooled with a claude-code run.`
+        : null;
     return {
-        case: options.case, provider: live.provider, model: live.model,
+        case: options.case, provider: live.provider, model: live.model, exception,
         passed: counted.filter(row => row.passed).length, of: counted.length,
         controls: { passed: controls.length - missed.length, of: controls.length, ...(missed.length ? { missed: missed.map(control => control.name) } : {}) },
         seconds, requests: live.sent, budget: Number.isFinite(live.budget) ? live.budget : null, stop: live.stopped, complete: !why && !live.stopped, ...(why ? { lacks: why } : {}),
