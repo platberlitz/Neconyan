@@ -81,6 +81,22 @@ export async function press(page, locator, phone) {
     else await locator.click();
 }
 
+/**
+ * Opens a tab of the Campaign Builder or Kamige™ Maker and waits for its own content. The panel is
+ * named after the new tab at once and its content follows when that tab's module has loaded, so the
+ * old content is marked before the press and has to be gone.
+ */
+export async function openBuilderTab(page, id, phone) {
+    const panel = page.locator(`${ROOT} .bk-bld .bk-bld-panel`);
+    await panel.evaluate(node => {
+        for (const child of node.children) child.dataset.beforePress = '';
+    });
+    await press(page, page.locator(`${ROOT} .bk-bld .bk-bld-tab[data-bk-bld-tab='${id}']`), phone);
+    await expect(panel).toHaveAttribute('data-bk-bld-tab', id);
+    await expect(panel.locator('> [data-before-press]')).toHaveCount(0);
+    await expect(panel.locator('> *')).toHaveCount(1);
+}
+
 export async function goToSetupStep(page, step, phone) {
     const tab = page.locator(`${ROOT} .bk-wizard-step[data-bk-setup-step='${step}']`);
     if (await tab.getAttribute('aria-current') !== 'step') {

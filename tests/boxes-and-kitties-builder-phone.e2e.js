@@ -1,7 +1,7 @@
 /* global document, getComputedStyle, innerHeight, window */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, layoutProblems, openMode, openWebKitAccount, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, layoutProblems, openBuilderTab, openMode, openWebKitAccount, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
 import { IPHONE_SAFARI_CONTEXT, applyIOSOnlyCss, installIPhoneSafari } from './ios-safari-emulation.js';
 
 // The Campaign Builder on a phone (plan 4.3 and 4.6): the bottom bar sits above the home indicator
@@ -24,11 +24,7 @@ async function startBuild(page) {
     await page.locator(`${BUILDER} [data-bk-bld-field='brief']`).blur();
 }
 
-async function openTab(page, id) {
-    await press(page, page.locator(`${BUILDER} .bk-bld-tab[data-bk-bld-tab='${id}']`), true);
-    await expect(page.locator(`${BUILDER} .bk-bld-panel`)).toHaveAttribute('data-bk-bld-tab', id);
-    await expect(page.locator(`${BUILDER} .bk-bld-panel > *`)).toHaveCount(1);
-}
+const openTab = (page, id) => openBuilderTab(page, id, true);
 
 async function openCard(page, id) {
     const opener = page.locator(`${BUILDER} [data-bk-bld-card='${id}'] .bk-bld-open`);

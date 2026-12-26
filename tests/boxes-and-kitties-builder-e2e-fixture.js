@@ -4,7 +4,7 @@
 
 import { expect } from '@playwright/test';
 import { CROWN, completeBuild } from './boxes-and-kitties-build-fixture.js';
-import { ROOT, press } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, openBuilderTab, press } from './boxes-and-kitties-e2e-helpers.js';
 
 export const BUILDER = `${ROOT} .bk-bld`;
 export const SEED = 'fixture-seed';
@@ -110,10 +110,7 @@ export async function openBuild(page, title, phone) {
     await expect(page.locator(`${BUILDER} .bk-bld-primary`)).toBeVisible();
 }
 
-export async function openTab(page, id, phone) {
-    await press(page, page.locator(`${BUILDER} .bk-bld-tab[data-bk-bld-tab='${id}']`), phone);
-    await expect(page.locator(`${BUILDER} .bk-bld-panel`)).toHaveAttribute('data-bk-bld-tab', id);
-}
+export const openTab = openBuilderTab;
 
 export async function build(page, id) {
     return (await (await page.request.get(`/api/boxes-and-kitties/builds/${id}`)).json()).build;

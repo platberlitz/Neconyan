@@ -1,6 +1,6 @@
 /* global document */
 import { expect } from '@playwright/test';
-import { ROOT, chooseBest, goToSetupStep, layoutProblems, press, screenshot, tableState, takeAdvance } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, chooseBest, goToSetupStep, layoutProblems, openBuilderTab, press, screenshot, tableState, takeAdvance } from './boxes-and-kitties-e2e-helpers.js';
 import { closeStageCard, follow, lastRoll, phase, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // Making a kamige by hand, for the Maker's browser tests.
@@ -31,11 +31,7 @@ export function hands(page, info) {
         await expect.poll(async () => `${await page.locator(`${BUILDER} .bk-bld-save`).textContent()} | ${await page.locator(`${BUILDER} .bk-bld-alert`).textContent()}`, { timeout: 20000 }).toBe('Saved | ');
     };
     const field = name => page.locator(`${PANEL} [data-bk-bld-field="${name}"]`);
-    const tab = async id => {
-        await press(page, page.locator(`${BUILDER} .bk-bld-tab[data-bk-bld-tab="${id}"]`), phone);
-        await expect(page.locator(PANEL)).toHaveAttribute('data-bk-bld-tab', id);
-        await expect(page.locator(`${PANEL} > *`)).toHaveCount(1);
-    };
+    const tab = id => openBuilderTab(page, id, phone);
     const card = async id => {
         const opener = page.locator(`${PANEL} [data-bk-bld-card="${id}"] .bk-bld-open`);
         if (await opener.getAttribute('aria-expanded') !== 'true') await press(page, opener, phone);

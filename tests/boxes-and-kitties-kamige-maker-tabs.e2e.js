@@ -7,7 +7,7 @@ import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { requireBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { carryPath, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, contrastProblems, goToSetupStep, layoutProblems, openAccount, press, screenshot, settle, useAccent, useTheme } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, contrastProblems, goToSetupStep, layoutProblems, openAccount, openBuilderTab, press, screenshot, settle, useAccent, useTheme } from './boxes-and-kitties-e2e-helpers.js';
 import { openKamige } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // The Maker's screen for kamige (milestone V10): its tabs, shutters, Simple Mode, typing that never
@@ -46,11 +46,7 @@ for (const phone of [true, false]) {
             await press(page, page.locator(`${GALLERY} [data-bk-scn-tab="mine"]`), phone);
         };
         const cardOf = id => page.locator(`${GALLERY} .bk-scn-card[data-build-id="${id}"]`);
-        const tab = async id => {
-            await press(page, page.locator(`${BUILDER} .bk-bld-tab[data-bk-bld-tab="${id}"]`), phone);
-            await expect(page.locator(PANEL)).toHaveAttribute('data-bk-bld-tab', id);
-            await expect(page.locator(`${PANEL} > *`)).toHaveCount(1);
-        };
+        const tab = id => openBuilderTab(page, id, phone);
         const card = async id => {
             const opener = page.locator(`${PANEL} [data-bk-bld-card="${id}"] .bk-bld-open`);
             if (await opener.getAttribute('aria-expanded') !== 'true') await press(page, opener, phone);

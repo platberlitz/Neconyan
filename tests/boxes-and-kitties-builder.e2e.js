@@ -1,7 +1,7 @@
 /* global document, localStorage, window */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, contrastProblems, layoutProblems, openAccount, openMode, press, screenshot, settle, useAccent, useStyle, useTheme } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, contrastProblems, layoutProblems, openAccount, openBuilderTab as openTab, openMode, press, screenshot, settle, useAccent, useStyle, useTheme } from './boxes-and-kitties-e2e-helpers.js';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 
 // The Campaign Builder by hand (milestone M4): 'Build a campaign' and 'Build out' open the builder,
@@ -44,12 +44,6 @@ async function actionGrid(card, { play = false } = {}) {
 async function saved(page) {
     // A refused save names its reason in the alert line; show it when this fails.
     await expect.poll(async () => [await page.locator(`${BUILDER} .bk-bld-save`).textContent(), await page.locator(`${BUILDER} .bk-bld-alert`).textContent()].join(' | '), { timeout: 15000 }).toBe('Saved | ');
-}
-
-async function openTab(page, id, phone) {
-    await press(page, page.locator(`${BUILDER} .bk-bld-tab[data-bk-bld-tab='${id}']`), phone);
-    await expect(page.locator(`${BUILDER} .bk-bld-panel`)).toHaveAttribute('data-bk-bld-tab', id);
-    await expect(page.locator(`${BUILDER} .bk-bld-panel > *`)).toHaveCount(1);
 }
 
 async function openCard(page, id, phone) {

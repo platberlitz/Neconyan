@@ -7,7 +7,7 @@ import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { LIVE_SETTINGS, PART_VALUES, openBuild, openTab, openingScene } from './boxes-and-kitties-builder-e2e-fixture.js';
-import { ROOT, layoutProblems, openAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, layoutProblems, openAccount, openBuilderTab, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
 import { createCastSelection } from '../src/boxes-and-kitties/store/cast.js';
 import { castGuestIdForAvatar } from '../src/boxes-and-kitties/cast-library.js';
 import { GM_SOURCE_SCHEMA, gmDir, writeGmPack } from '../src/boxes-and-kitties/gms.js';
@@ -256,8 +256,7 @@ test('a run finishes while the page is hidden and offline, and the page catches 
     expect([saved.brief.text, toWrite], 'the words are saved beside the finished parts').toEqual([words, []]);
     await settle(page);
     await screenshot(page, info, 'draft-after-sleep-phone');
-    await press(page, at('.bk-bld-tab[data-bk-bld-tab="premise"]'), true);
-    await expect(page.locator(PANEL)).toHaveAttribute('data-bk-bld-tab', 'premise');
+    await openBuilderTab(page, 'premise', true);
     await expect(page.locator(`${PANEL} [data-bk-bld-card="premise"]`)).toContainText('Drafted');
     await press(page, page.locator(`${PANEL} [data-bk-bld-card="premise"]`).getByRole('button', { name: 'Open', exact: true }), true);
     await expect.poll(() => page.locator(`${PANEL} :is(input, textarea)`).evaluateAll(fields => fields.map(field => field.value))).toContain(saved.parts.premise.value.title);
@@ -314,11 +313,7 @@ for (const phone of [true, false]) {
         const top = () => page.locator(BUILDER).evaluate(node => {
             for (let box = node; box; box = box.parentElement) box.scrollTop = 0;
         });
-        const tab = async id => {
-            await press(page, at(`.bk-bld-tab[data-bk-bld-tab="${id}"]`), phone);
-            await expect(page.locator(PANEL)).toHaveAttribute('data-bk-bld-tab', id);
-            await expect(page.locator(`${PANEL} > *`)).toHaveCount(1);
-        };
+        const tab = id => openBuilderTab(page, id, phone);
         const card = id => page.locator(`${PANEL} [data-bk-bld-card="${id}"]`);
         const open = async () => {
             await openKamige(page);

@@ -1,7 +1,7 @@
 /* global document, window */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, layoutProblems, openAccount, openMode, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, layoutProblems, openAccount, openBuilderTab, openMode, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
 
 // Who writes a campaign build (milestone M5): 'Written by' with 'Change' on the Brief tab, the
 // sheet with 'One model' and 'Several models', 'Let the model think while planning', the same
@@ -142,8 +142,8 @@ for (const device of ['phone', 'desktop']) {
             document.documentElement.classList.add('neconyan-simple-mode');
             window.dispatchEvent(new CustomEvent('neconyan:simple-mode-changed', { detail: { enabled: true } }));
         });
-        await press(page, page.locator(`${BUILDER} .bk-bld-tab[data-bk-bld-tab='premise']`), phone);
-        await press(page, page.locator(`${BUILDER} .bk-bld-tab[data-bk-bld-tab='brief']`), phone);
+        await openBuilderTab(page, 'premise', phone);
+        await openBuilderTab(page, 'brief', phone);
         await expect(writerNow.locator('.bk-bld-note')).toHaveText([/^Chapters and endings:/, /^Checking: Durable fixture/]);
         await press(page, writerNow.locator('.bk-bld-change'), phone);
         await expect(sheetNow.locator('[data-bk-builder-model=\'primary\']')).toBeVisible();
