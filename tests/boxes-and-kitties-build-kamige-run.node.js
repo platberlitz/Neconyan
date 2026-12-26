@@ -5156,11 +5156,15 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
             files.delete(key);
         };
         const selectionOf = async () => (await readBuild(server, id)).setup.castSelection;
-        const invited = async () => getCastSelection(server.root, (await selectionOf()).id).items.map(item => item.key);
+        const invited = async () => {
+            const selection = await selectionOf();
+            return selection ? getCastSelection(server.root, selection.id).items.map(item => item.key) : [];
+        };
         const change = async (op, keys) => {
             trace.push(`${op} ${keys}`);
             const { setup } = await readBuild(server, id);
-            const chosen = await pick(server, setup.castSelection.id, op, keys, 'starter');
+            // An imported kamige has no invitation list yet.
+            const chosen = setup.castSelection ? await pick(server, setup.castSelection.id, op, keys, 'starter') : await picked(server, keys);
             await save(server, id, { setup: { ...setup, castSelection: chosen.items.length ? refOf(chosen) : null } });
         };
         const called = (key, who) => files.get(key)?.png && cards[files.get(key).who].name === cards[who].name;
@@ -5219,9 +5223,38 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
                 files.set(key, { ...files.get(key), png: null });
                 trace.push(`  ${key}`);
             },
-            version: async () => versions.push(await saveVersion(server, id)),
-            restore: () => versions.length && restoreVersion(server, id, oneOf(versions)),
+            version: async () => versions.push({ saved: await saveVersion(server, id), then: [...held] }),
+            restore: () => {
+                if (!versions.length) return null;
+                const { saved, then } = oneOf(versions);
+                for (const [who, was] of then) held.set(who, was);
+                return restoreVersion(server, id, saved);
+            },
+            'export and import': async () => {
+                const file = ok(await call(server, 'GET', `/builds/${id}/export`));
+                for (const who of base) {
+                    const entry = file.cards.find(card => card.id === ids[who]);
+                    assert.ok(entry, `${who} is in the file | ${show()}`);
+                    const was = held.get(who);
+                    const card = prints.get(entry.fingerprint) ?? was.card;
+                    if (card.who !== who && !taken.has(who)) {
+                        assert.ok(card.who === 'other' && files.get(was.key) === card, `${who} leaves as ${card.who}${card.v} | ${show()}`);
+                        taken.set(who, 'saved over');
+                    }
+                    // The file knows one card of hers. When that is not the first one, the first one is no longer certain.
+                    if (card.who !== who || card.v) changed.add(who);
+                    held.set(who, { key: null, card });
+                }
+                id = ok(await call(server, 'POST', '/builds/import', file), 201).build.id;
+                versions.length = 0;
+                imported = true;
+            },
         };
+        let imported = false;
+        const changed = new Set();
+        /** The file and the card the build has noted for each person, and who has become somebody else of their name. */
+        const held = new Map(base.map(who => [who, { key: `${who}.png`, card: first.get(who) }]));
+        const taken = new Map();
         const show = () => `${trace.join('; ')} | library ${[...files].map(([key, card]) => `${key}=${card.who}${card.v}${card.png ? '' : '!'}`)}`;
 
         /** The step a refusal asks for, done as it says. Where it leaves a choice, either one is taken. */
@@ -5230,7 +5263,7 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
             const here = await invited();
             // The one refusal that is about the number of people, and names nobody.
             if (/^A kamige has room for/.test(message)) {
-                const { people } = await selectionOf();
+                const people = (await selectionOf())?.people ?? [];
                 const extra = here.filter(key => !base.some(name => people.find(person => person.key === key)?.id === ids[name]));
                 return change('remove', [oneOf(extra)]);
             }
@@ -5270,7 +5303,7 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
                         lay(aside, card);
                     }
                     trace.push(`  ${key} holds the original again`);
-                    const { people } = await selectionOf();
+                    const people = (await selectionOf())?.people ?? [];
                     const then = people.find(person => person.key === key);
                     return lay(key, seen.get(then?.cardHash) ?? first.get(who));
                 }
@@ -5297,12 +5330,42 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
             }
         };
 
+        /**
+         * Whose card each person has now. Another character of their name may only take their place in two ways: their
+         * noted file held that card when the build was saved, which looks like an edit, or the noted card had left that
+         * file and nobody else of their name was invited, which is the player's own choice.
+         */
+        const watch = async () => {
+            await note();
+            const people = (await selectionOf())?.people ?? [];
+            for (const who of base) {
+                const person = people.find(item => item.id === ids[who]);
+                const card = prints.get(person?.cardHash);
+                if (!card) continue;
+                const was = held.get(who);
+                held.set(who, { key: person.key, card });
+                if (card.who === who) {
+                    taken.delete(who);
+                    continue;
+                }
+                assert.equal(card.who, 'other', `${who} has become ${card.who} | ${show()}`);
+                if (taken.has(who)) continue;
+                if (person.key !== was.key) {
+                    assert.notEqual(files.get(was.key), was.card, `${who} was given away while her card is in ${was.key} | ${show()}`);
+                    const hers = (await invited()).filter(key => files.get(key)?.png && files.get(key).who === who);
+                    assert.deepEqual(hers, [], `${who} was given away while her own card is invited | ${show()}`);
+                }
+                taken.set(who, person.key === was.key ? 'saved over' : 'chosen');
+            }
+        };
+
         const count = 2 + under(6);
         for (let n = 0; n < count; n++) {
             const step = oneOf(Object.keys(steps));
             trace.push(step);
             await note();
             await steps[step]();
+            await watch();
         }
         for (let asked = 0; ; asked++) {
             await note();
@@ -5325,20 +5388,26 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
                     // Two files can hold the very same card; then either of them is hers.
                     const same = members.filter(item => files.get(item.key) === first.get(who) || (files.get(item.key).who === who && files.get(item.key).v === 0));
                     const exact = same.includes(member) ? member : same[0];
-                    assert.ok(!exact || exact === member, `${who} is ${member.key} while her own card is ${exact?.key} | ${show()}`);
+                    assert.ok(!exact || exact === member || changed.has(who), `${who} is ${member.key} while her own card is ${exact?.key} | ${show()}`);
                     assert.equal(build.parts.keepsakes.value.find(item => item.name === KEEPSAKES[`${who}.png`]).owner, member.key, `${who}'s keepsake | ${show()}`);
                     const allowed = permits.includes(member.key);
                     assert.ok(!allowed || exact === member, `${who} keeps a permission given for another card | ${show()}`);
-                    if (exact && !allowed) kept++;
+                    // A file carries no permission, so after an import it is asked again.
+                    if (exact && !allowed && !imported) kept++;
+                    const card = files.get(member.key);
+                    if (card.who === who) taken.delete(who);
+                    else if (card.who === 'other' && member.key === held.get(who).key) taken.set(who, taken.get(who) ?? 'saved over');
+                    assert.ok(card.who === who || (card.who === 'other' && taken.has(who)), `${who} is in the game as ${card.who}${card.v} | ${show()}`);
                 }
                 for (const key of permits) assert.equal(files.get(key).v, 0, `${key} has a permission of somebody else | ${show()}`);
-                return { asked, kept, trace: show() };
+                return { asked, kept, taken: [...taken.values()], trace: show() };
             }
             assert.equal(played.data.error, 'cast_selection_missing', `${JSON.stringify(played.data).slice(0, 400)} | ${show()}`);
             const [message] = played.data.message.split('\n');
             trace.push(`PLAY: ${message.slice(0, 110)}`);
             assert.ok(asked < 6, `doing what Play says does not lead to a game | ${show()}`);
             await obey(message);
+            await watch();
         }
     }
 
@@ -5354,6 +5423,7 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
             for (const [from, to] of places) fs.cpSync(from, to, { recursive: true });
             const failed = [];
             let [longest, kept] = [0, 0];
+            const taken = { 'saved over': 0, chosen: 0 };
             for (let n = from; n < from + walks; n++) {
                 for (const [to, copy] of places) {
                     fs.rmSync(to, { recursive: true, force: true });
@@ -5371,13 +5441,14 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
                     const done = await walk(server, id, base, random);
                     longest = Math.max(longest, done.asked);
                     kept += done.kept;
+                    for (const how of done.taken) taken[how]++;
                     if (done.kept && process.env.BK_CAST_WALKS) console.log('WALK asked again', n, done.trace);
                 } catch (error) {
                     failed.push(`${n}: ${error.message}`);
                     if (process.env.BK_CAST_WALKS) console.log('WALK failed', n, (error.code === 'ERR_ASSERTION' ? error.message : error.stack).slice(0, 1800));
                 }
             }
-            if (process.env.BK_CAST_WALKS) console.log(`WALK ${base}: seed ${seed}, ${walks} walks from ${from}, ${failed.length} failed, at most ${longest} refusals before a game, ${kept} permissions asked again`);
+            if (process.env.BK_CAST_WALKS) console.log(`WALK ${base}: seed ${seed}, ${walks} walks from ${from}, ${failed.length} failed, at most ${longest} refusals before a game, ${kept} permissions asked again, another of the name: ${taken['saved over']} saved over, ${taken.chosen} chosen`);
             assert.deepEqual(failed, []);
         });
     }
