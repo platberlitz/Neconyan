@@ -137,7 +137,14 @@ export function attachJobs(ctx, { root, bar }) {
     shell?.tell(ctx, box);
     const emptyParts = () => shell?.needsWords(state) ?? Object.keys(state.build.parts ?? {}).filter(part => state.chip(part) === 'empty' && !(part === 'ally' && state.value('premise')?.genre === 'open-table'));
     const reread = () => Promise.resolve().then(() => ctx.builderApi.read(state.id)).then(answer => state.adopt(answer?.build, answer) ?? answer?.build, () => null);
-    const shout = (error, text) => { alert.textContent = error?.message || text; };
+    const shout = (error, text) => {
+        // An earlier clean check does not stand beside a newer failure.
+        if (findings && !findings.length) {
+            clearFindings();
+            box.hidden = true;
+        }
+        alert.textContent = error?.message || text;
+    };
     /** Typing is saved first; `text` says what waits when that did not work. */
     const saved = async text => {
         await state.flush();

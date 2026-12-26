@@ -151,6 +151,8 @@ describe('human failure lines, resumed progress and failed-save guards', () => {
             .toBe('Carrying on with the opening: 0 of 3 remaining parts done');
         expect(kamigeShell.progress({ action: 'write', progress: { running: ['scenes'], done: 2, total: 21, resumed: true } }, 'the scenes'))
             .toBe('Carrying on with the scenes: 2 of 21 remaining steps done');
+        expect(kamigeShell.progress({ action: 'write', progress: { running: ['scenes'], done: 18, total: 39, resumed: true, counted: true } }, 'the scenes'))
+            .toBe('Carrying on with the scenes: 18 of 39 steps done');
     });
 
     test('blocks drafting, version saves and suggestion actions while ordinary edits remain unsaved', async () => {
@@ -419,6 +421,20 @@ describe('human failure lines, resumed progress and failed-save guards', () => {
         await tick();
         expect(box.hidden).toBe(false);
         expect(box.textContent).toContain('Incomplete check; some parts were not checked.');
+
+        // 7. A clean check does not stand beside a newer refusal to play.
+        nextJob = { id: 'op-clean-again', status: 'completed', run: { action: 'review' }, result: { complete: true, stale: false, reviewedRevision: 6, findings: [] } };
+        await jobs.run('review');
+        await tick();
+        expect(box.textContent).toContain('Everything fits together. Nothing was changed.');
+        ctx.onPlay = async () => { throw new Error('Mira is part of this story but is no longer invited.'); };
+        notify();
+        expect(bar.querySelector('.bk-bld-primary').textContent).toBe('Play');
+        bar.querySelector('.bk-bld-primary').click();
+        await tick();
+        expect(root.querySelector('.bk-bld-job-alert').textContent).toBe('Mira is part of this story but is no longer invited.');
+        expect(root.querySelector('.bk-bld-bar-note.bk-quiet').textContent).toBe('');
+        expect(box.hidden).toBe(true);
         controller.abort();
     });
 });
