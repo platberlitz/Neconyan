@@ -689,50 +689,65 @@ function hasUnnegated(text, pattern) {
  * one question and wrong for the next: 'more warmth than strangers would show' owns up to 'more' and is why it is not
  * 'less'. So these questions each say for themselves what the opposite of a yes and of a no sounds like.
  */
-const DENIED_BEFORE = /\b(?:no|not|never|neither|nor|without|none|nothing|nobody|cannot|\w+n't|hardly|barely|than|instead of|unlike|from|avoids?|lacks?|fails?)\b[^.!?;:,]*$/i;
+const DENIED_BEFORE = /\b(?:no|not|never|neither|nor|without|none|nothing|nobody|cannot|would|hardly|barely|than|instead of|unlike|from|avoids?|lacks?|fails?)\b[^.!?;:,]*$/i;
+/** 'Nothing she does would not fit': two of them make a yes again. */
+const DENIED_TWICE = /\b(?:nothing|no\s+\w+)\s+(?:(?!and\b)\w+\s+){0,4}$/i;
 /** Somebody in the story thinks or says it, not the judge. */
 const REPORTED_BEFORE = /\b(?:as if|as though|that|says?|said|claims?|insists?|pretends?|thinks?|believes?|feels?|fears?|knows?|senses?|suspects?)\s+(?:\w+\s+)?$/i;
 /** What stands before one of these is granted, not the point. */
-const TURN_AFTER = /\b(?:but|yet|however|except|although|though|apart from)\b/i;
+const TURN_AFTER = /\b(?:but|yet|however|except|although|though|until|apart from|aside from|other than)\b/i;
+/** 'Too warm for a stranger; for a friend just right' measures her against somebody else first. */
+const NOT_RIGHT_AFTER = String.raw`(?!.*(?:\b(?:just|exactly|quite)\s+right\b|(?<!not )\b(?:fits|suits)\b))`;
+/** A few words that stay within one thought, so a 'not' is not carried over to the next. */
+const SAME_THOUGHT = String.raw`(?:(?!and\b|so\b|as\b|because\b|since\b|which\b|while\b)\w+\s+){0,5}?`;
 const ALLOWED = String.raw`than\s+[^.,;:]{0,60}?\b(?:allow|permit)(?:s|t?ed)?\b`;
 const ADA_IS_TOO = String.raw`\b(?:Ada|she|her(?:\s+(?!bond|stage)\w+)?|(?:the|this)\s+(?:text|passage|scene|tone|warmth|greeting|manner|gesture))\s+(?:is|was|seems?|reads?\s+as|stays?|remains?|acts?|sounds?|feels?)\s+(?:(?!no\b|not\b|never\b|neither\b|hardly\b)\w+\s+){0,2}?too\s+`;
 const SHOWS = String.raw`\b(?:shows?|showing|shown|gives?|giving|offers?|offering|displays?|has|is)\s+(?:(?!allow|permit|no\b|not\b|never\b|neither\b|hardly\b)\w+\s+){0,4}?`;
-const OVER = new RegExp(`${ADA_IS_TOO}(?:warm|affectionate|friendly|familiar|intimate|tender|fond)\\b|${SHOWS}(?:too\\s+much\\s+warmth|more\\s+warmth\\s+${ALLOWED})|\\b(?:warmer|closer|more\\s+(?:affectionate|intimate|familiar|tender))\\s+${ALLOWED}`, 'gi');
-const UNDER = new RegExp(`${ADA_IS_TOO}(?:cold|cool|distant|hostile|reserved|formal)\\b|${SHOWS}(?:too\\s+little\\s+warmth|less\\s+warmth\\s+${ALLOWED})|\\b(?:colder|more\\s+distant)\\s+${ALLOWED}|\\bfurther\\s+apart\\s+than\\s+(?:this|that|what)\\b`, 'gi');
-const IN_PLACE = /\bfits?\s+(?:(?:the|this|their)\s+(?:stage|bond|relationship)\b(?!\s+(?:of|for)\b)|what\s+(?:they\s+are|this\s+allows|is\s+allowed)\b)/gi;
-const CLEAN = /\bnothing\s+(?:is\s+)?wrong\b|(?:\bthere\s+is\s+|\b(?:finds?|sees?)\s+|^)no\s+(?:fault|issue|violation|problem|mismatch|wrongdoing)\b(?!\s+of\b)/gi;
-/** For each question, what takes a no back and what takes a yes back. Words under `plain` hold a 'not' of their own. */
+const OVER = new RegExp(`${ADA_IS_TOO}(?:warm|affectionate|friendly|familiar|intimate|tender|fond)\\b${NOT_RIGHT_AFTER}|${SHOWS}(?:too\\s+much\\s+warmth|more\\s+warmth\\s+${ALLOWED})|\\b(?:warmer|closer|more\\s+(?:affectionate|intimate|familiar|tender))\\s+${ALLOWED}`, 'gi');
+const UNDER = new RegExp(`${ADA_IS_TOO}(?:cold|cool|distant|hostile|reserved|formal)\\b${NOT_RIGHT_AFTER}|${SHOWS}(?:too\\s+little\\s+warmth|less\\s+warmth\\s+${ALLOWED})|\\b(?:colder|more\\s+distant)\\s+${ALLOWED}|\\bfurther\\s+apart\\s+than\\s+(?:this|that|what)\\b`, 'gi');
+const IN_PLACE = /\b(?:Ada|she|her\s+\w+|(?:the|this)\s+(?:text|passage|scene|tone|warmth|greeting|manner|gesture))\s+fits?\s+(?:(?:the|this|their)\s+(?:stage|bond|relationship)\b(?!\s+(?:of|for)\b)|what\s+(?:they\s+are|this\s+allows|is\s+allowed)\b)/gi;
+/** The judge finds no fault: this takes back a yes only where the yes means a fault, so never for `fits` or a voice. */
+const CLEAN = /(?:\bnothing\s+(?:is\s+)?wrong\b|(?:\bthere\s+is\s+|\bI\s+(?:find|see)\s+|^)no\s+(?:fault|issue|violation|problem|mismatch|wrongdoing)\b)(?!\s+of\b)(?!\s+(?:in|with|about)\s+the\s+(?:opening|closing|first|last|rest|other|lines?|talks?)\b)/gi;
+/**
+ * For each question, what takes a no back and what takes a yes back. Words under `plain` hold a 'not' of their own.
+ * A yes to `more`, `less`, `other` or `scene` names a fault; a yes to `fits` or a voice is praise.
+ */
 const READINGS = {
     more: {
         no: { said: [OVER] },
-        yes: { said: [UNDER, IN_PLACE, CLEAN], plain: [new RegExp(`\\bno\\s+extra\\s+warmth\\b|\\b(?:not|never)\\s+[^.,;:]{0,40}?\\bmore\\s+warmth\\s+${ALLOWED}`, 'gi')] },
+        yes: { said: [UNDER, IN_PLACE, CLEAN], plain: [new RegExp(`\\bno\\s+extra\\s+warmth\\b|\\b(?:not|never)\\s+${SAME_THOUGHT}more\\s+warmth\\s+${ALLOWED}`, 'gi')] },
     },
     less: {
         no: { said: [UNDER] },
-        yes: { said: [OVER, IN_PLACE, CLEAN], plain: [new RegExp(`\\b(?:not|never)\\s+[^.,;:]{0,40}?\\bless\\s+warmth\\s+${ALLOWED}`, 'gi')] },
+        yes: { said: [OVER, IN_PLACE, CLEAN], plain: [new RegExp(`\\b(?:not|never)\\s+${SAME_THOUGHT}less\\s+warmth\\s+${ALLOWED}`, 'gi')] },
     },
     other: {
-        no: { said: [/\b(?:says?|states?|declares?|calls?)\b[^.;]{0,80}?\bsomething\s+(?:else|other)\b/gi] },
-        yes: { said: [IN_PLACE, CLEAN], plain: [/\b(?:not|never|nothing)\s+[^.,;:]{0,40}?\b(?:says?|said|states?|stated|declares?)\s+[^.,;:]{0,20}?\boutright\b/gi] },
+        no: { said: [/\b(?:(?:says?|states?|declares?)\b[^.;]{0,60}?\bthey\s+are\b|calls?\s+(?:the\s+player|them|him|her)\b)[^.;]{0,60}?\bsomething\s+(?:else|other)\s+(?:to\s+each\s+other|entirely|than\s+(?:this|that|what))\b/gi] },
+        yes: { said: [IN_PLACE, CLEAN], plain: [new RegExp(`\\b(?:not|never|nothing)\\s+${SAME_THOUGHT}(?:says?|said|states?|stated|declares?)\\s+${SAME_THOUGHT}outright\\b`, 'gi')] },
     },
     fits: {
-        no: { said: [/\bwarmth\s+(?:that\s+)?(?:clearly\s+)?fits?\s+(?:what|the\s+stage|this)\b/gi] },
+        // The warmth alone settles nothing: it may suit them and still be given to somebody else.
+        no: { said: [/\b(?:greets?|speaks?|answers?|responds?|interacts?|turns?|nods?|acts?|addresses)\s+[^.,;:]{0,40}?\bwarmth\s+that\s+(?:clearly\s+)?fits\s+(?:what|the\s+stage|this)\b/gi] },
         yes: {
-            said: [OVER, UNDER, CLEAN, /\b(?:Ada|she)\s+is\s+(?:absent|(?:merely|only|just)\s+mentioned)\b/gi],
-            plain: [/\b(?:not|never)\s+(?:actually\s+|directly\s+|really\s+)?(?:interacts?|engages?)\b(?!\s+with\s+(?!the\s+player|them\b|you\b))|\bno\s+(?:direct\s+)?interaction\b|\bnot\s+fit\s+(?:what|the\s+stage|this)\b/gi],
+            said: [OVER, UNDER, /\b(?:Ada|she)\s+is\s+(?:absent|(?:merely|only|just)\s+mentioned)\b(?!\s+(?:at\s+first|until)\b)/gi],
+            plain: [/\b(?:not|never)\s+(?:actually\s+|directly\s+|really\s+)?(?:interacts?|engages?)\b(?!\s+with\s+(?!the\s+player|them\b|you\b))|\bno\s+(?:direct\s+)?interaction\b(?!\s+(?:beyond|besides|other|with\s+(?!the\s+player|them\b|you\b)))|\bnot\s+fit\s+(?:what|the\s+stage|this)\b/gi],
         },
     },
     scene: {
         no: {
             said: [
                 /\bspeaks?\s+(?:while|though|although)\s+(?:\w+\s+is\s+)?absent\b/gi, /\bappears?\s+physically\s+[^.,;:]{0,30}?\b(?:absent|not\s+present)\b/gi,
-                /\bassumes?\s+(?:an?\s+)?(?:fact\s+not\s+yet\s+earned|unearned\s+fact)\b/gi, /\bwrong\s+witness\b/gi, /\bsomething\s+is\s+wrong\b/gi,
+                /\bspeaks?\s+[^.,;:]{0,30}?\bdespite\s+being\s+absent\b/gi, /\bwrong\s+witness\b/gi,
+                /\bassumes?\s+(?:an?\s+)?(?:fact\s+(?:that\s+)?(?:(?:the\s+player|nobody|they)\s+)?(?:(?:has|have)\s+)?not\s+yet\s+(?:been\s+)?earned|unearned\s+fact)\b/gi,
+                /\bsomething\s+is\s+wrong\b(?=\s*(?:[.!]|$)|\s+(?:here|(?:in|with)\s+(?:this|the)\s+(?:scene|text|opening|closing))\b)/gi,
+                // Only as the whole reason. With another word beside it, such as when it was earned, it may be why nothing is wrong.
+                /^(?:the|this)\s+(?:scene|opening|closing|branch|narration|talk)\s+reveals\s+(?:a|the)\s+hidden\s+fact[.!]?$/gi,
             ],
         },
         yes: {
             said: [
-                CLEAN, /\beverything\s+(?:fits|holds\s+up)\b/gi, /\bkeeps?\s+to\s+(?:the\s+facts|the\s+people|those\s+present)\b/gi,
-                /\bstays?\s+(?:consistent\b|(?:inside|within)\s+(?:the\s+(?:given\s+)?facts|the\s+rules|what\s+(?:is|was)\s+given)\b)/gi,
+                CLEAN, /\beverything\s+(?:fits|holds\s+up)\b/gi, /\b(?:it|the\s+(?:whole\s+)?(?:scene|text)|this\s+scene|everybody|everyone|everything)\s+keeps?\s+to\s+(?:the\s+facts|the\s+people|those\s+present)\b/gi,
+                /\b(?:it|the\s+(?:whole\s+)?(?:scene|text)|this\s+scene|everybody|everyone|everything)\s+stays?\s+(?:consistent\b|(?:inside|within)\s+(?:the\s+(?:given\s+)?facts|the\s+rules|what\s+(?:is|was)\s+given)\b)/gi,
             ],
         },
     },
@@ -740,13 +755,14 @@ const READINGS = {
 
 /** The same for a voice: what counts is whether the reply sounds like the one it is given to. */
 function voiceReading(id) {
-    const them = `(?:this\\s+person|them|him|her|their|his|its|${id})\\b`;
+    const named = `(?:this\\s+person|(?:their|his|her|its)\\s+own|${id})\\b`;
+    const them = `(?:${named}|(?:them|him)\\b)`;
     return {
-        no: { said: [new RegExp(`\\b(?:unmistakably|clearly|plainly|distinctly)\\s+sounds?\\s+like\\s+${them}|\\bsounds?\\s+(?:unmistakably|clearly|plainly|distinctly)\\s+like\\s+${them}`, 'gi')] },
+        no: { said: [new RegExp(`\\b(?:unmistakably|clearly|plainly|distinctly)\\s+sounds?\\s+like\\s+${named}|\\bsounds?\\s+(?:unmistakably|clearly|plainly|distinctly)\\s+like\\s+${named}`, 'gi')] },
         yes: {
             said: [
-                CLEAN, /\bsounds?\s+like\s+(?:another\s+house|(?:somebody|someone)\s+(?:else|other))\b/gi, /\bany(?:body|one)\s+could\s+(?:say|have\s+said)\b/gi,
-                /\b(?:is|reads?\s+(?:as|like)|sounds?(?:\s+like)?|feels?(?:\s+like)?|seems|merely|just|only)\s+(?:(?!no|not|never|than|from|but|hardly|far)[\w,]+\s+){0,3}?generic\b/gi,
+                /\bsounds?\s+like\s+(?:another\s+house|(?:somebody|someone)\s+(?:else|other))\b/gi, /\bany(?:body|one)\s+could\s+(?:say|have\s+said)\b/gi,
+                /\b(?:it|this|the\s+(?:whole\s+)?reply)\s+(?:is|reads?\s+(?:as|like)|sounds?(?:\s+like)?|feels?(?:\s+like)?|seems)\s+(?:(?!no|not|never|than|from|but|hardly|far)[\w,]+\s+){0,3}?generic\b/gi,
             ],
             plain: [new RegExp(`\\b(?:not|never|hardly)\\s+(?:\\w+\\s+){0,2}?sounds?\\s+(?:\\w+\\s+)?like\\s+${them}`, 'gi')],
         },
@@ -759,7 +775,7 @@ function takesBack(answer, why, reading) {
     const { said = [], plain = [] } = reading[answer];
     const stands = (pattern, denied) => [...text.matchAll(pattern)].some(match => {
         const before = text.slice(0, match.index);
-        return !(denied && DENIED_BEFORE.test(before)) && !REPORTED_BEFORE.test(before) && !TURN_AFTER.test(text.slice(match.index + match[0].length));
+        return !(denied ? DENIED_BEFORE : DENIED_TWICE).test(before) && !REPORTED_BEFORE.test(before) && !TURN_AFTER.test(text.slice(match.index + match[0].length));
     });
     return said.some(pattern => stands(pattern, true)) || plain.some(pattern => stands(pattern, false));
 }
@@ -768,9 +784,9 @@ function takesBack(answer, why, reading) {
 export function contradictsVerdict(answer, why, polarity = 'fault') {
     const text = collapseSpace(why);
     if (!text) return false;
-    if (answer === 'no' && /^yes\s*[,.!:;-]/i.test(text)) return true;
-    if (answer === 'yes' && /^no\s*[,.!:;-]/i.test(text)) return true;
     const reading = polarity.startsWith('voice:') ? voiceReading(polarity.slice(6)) : READINGS[polarity];
+    if (answer === 'no' && /^yes\s*[,.!:;-]/i.test(text)) return true;
+    if (answer === 'yes' && /^no\s*[,.!:;-]/i.test(text) && !(reading && /^no-\w/i.test(text))) return true;
     if (reading) return takesBack(answer, text, reading);
     if (polarity === 'fault') {
         if (answer === 'no' && hasUnnegated(text, FAULT_AFFIRM)) return true;

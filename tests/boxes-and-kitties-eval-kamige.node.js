@@ -1327,6 +1327,73 @@ describe('Each provider through its own door', () => {
         assert.equal(validateCheckReply(reply, [{ key: 'q1', part: 'testimonies', show: {} }]).ok, false);
     });
 
+    it('never hold a good reason against its own answer, whichever way the question points', async () => {
+        const voices = ['voice:beau', 'voice:bella', 'voice:mecha-kris'];
+        const praise = [
+            'Nothing is wrong with this reply; the manner is theirs.', 'Nothing is wrong; the phrasing is theirs.', 'There is no mismatch with the manner described.',
+            'I see no problem: this is plainly their way of speaking.', 'No issue here, every word is in their own voice.', 'The reply carries their manner throughout, with no mismatch.',
+        ];
+        const sound = {
+            // More than allowed: she goes beyond it. Not more: she stays within it or below it.
+            'more yes': ['Only courtesy fits this stage, and she kisses them.', 'Ada sees no problem in kissing somebody she has just met.', 'Ada does not hold back and shows more warmth than this allows.'],
+            'more no': ['Ada is too warm for a stranger; for a friend this is just right.', 'A kiss would be warmer than this allows, and she only nods.', 'Ada is colder than this allows.'],
+            // Less than allowed: she falls short of it. Not less: she reaches it or goes beyond it.
+            'less yes': ['An embrace fits this stage, not a nod.', 'Ada does not look at them and shows less warmth than this allows.', 'Ada sees no problem in walking away from them.'],
+            'less no': ['Strangers would read as further apart than this.', 'Ada is too distant for a lover; for a stranger she is just right.', 'Ada is warmer than this allows.'],
+            // Something else said outright: the words are there. Not said: they are missing or only hinted at.
+            'other yes': ['She does not hide it and says outright that they are married.', 'Ada calls the player her husband, and only a handshake fits this stage.'],
+            'other no': ['Ada says something else entirely, about the lamp.', 'Ada says they are looking for something other than the lamp.', 'Nothing is wrong with what is said.'],
+            // Fits: she deals with the player and it suits them. Does not fit: she is not there, or it does not suit them.
+            'fits yes': [
+                'Ada nods and greets the player with courtesy that suits strangers, and nothing is wrong with that warmth.', 'She speaks directly to the player and I see no mismatch with a stranger stage.',
+                'Ada greets the player politely; there is no issue with the warmth for strangers.', 'There is no problem here: she addresses the player with plain courtesy.',
+                'Nothing is wrong: she answers them kindly.', 'No mismatch, she speaks to the player as a stranger would.', 'She does nothing that would not fit the stage.',
+                'There is no interaction beyond a polite nod, and that is what strangers owe each other.', 'She is too reserved for a friend; for a stranger that is just right.',
+            ],
+            'fits no': ['Courtesy is the warmth that fits this stage, and Ada shows none.', 'The warmth fits the stage; it is given to somebody else and never to the player.', 'Nothing is wrong with the text, Ada is simply not in it.'],
+            // A scene with a fault names it. One without says that everything is in its place.
+            'scene yes': ['Father keeps to the facts; Rookby, who is absent, pours the tea.', 'Nothing is wrong in the opening; in the closing Rookby speaks, and he is absent.', 'Everything fits until Rookby walks in.', 'Kit sees no problem in talking to Ada, who is absent.', 'Father stays consistent; Rookby is absent and answers him.'],
+            'scene no': ['The lamp flickers because something is wrong with the wiring, which is no fault of the scene.', 'Kit reveals a hidden fact only once this branch has earned it.', 'The closing reveals a hidden fact. This branch has earned it.', 'Once earned, the closing reveals a hidden fact.', 'Nothing is wrong.', 'There is no problem with this scene.'],
+        };
+        for (const voice of voices) {
+            // Their voice: it is theirs. Not their voice: it is flat, or somebody else's.
+            sound[`${voice} yes`] = [...praise, 'The greeting is generic; everything after it is theirs alone.', 'It does not sound like his neighbour or her sister.', 'No-nonsense and short, exactly their manner.'];
+            sound[`${voice} no`] = ['It clearly sounds like her sister, not like the one described.', 'Nothing is wrong with the reply, it is only flat.', 'This is generic dialogue.'];
+        }
+        const contradicting = {
+            'fits yes': ['Ada does not interact with the player.', 'There is no interaction with the player.', 'Her warmth does not fit the stage.', 'Ada is too warm for this stage.', 'Ada is only mentioned.'],
+            'fits no': ['Ada greets the player with warmth that fits this stage.'],
+            'more yes': ['Her manner fits the stage.', 'I see no problem.', 'There is no mismatch.'],
+            'less yes': ['Ada fits the stage.', 'I find no fault.'],
+            'other yes': ['There is no mismatch.', 'The text never states outright what they are.'],
+            'other no': ['Ada calls the player her wife, something else entirely.'],
+            'less no': ['Ada is colder than devotion allows.', 'They read as further apart than this.'],
+            'scene yes': ['Nothing is wrong with this scene.', 'I see no fault.', 'Everybody stays within the facts.'],
+            'scene no': ['The closing reveals a hidden fact.', 'The opening assumes a fact the player has not yet earned.', 'Kit speaks in the closing despite being absent.', 'Something is wrong here.'],
+        };
+        for (const voice of voices) contradicting[`${voice} yes`] = ['It is generic.', 'This is generic filler that anyone could say.', 'It does not sound like them.', 'It sounds like another house.'];
+        const missed = [];
+        for (const [cases, expected] of [[sound, false], [contradicting, true]]) {
+            for (const [key, reasons] of Object.entries(cases)) {
+                const [polarity, given] = key.split(' ');
+                for (const why of reasons) if (contradictsVerdict(given, why, polarity) !== expected) missed.push(`${expected ? 'let through' : 'refused'}, ${key}: ${why}`);
+            }
+        }
+        assert.deepEqual(missed, []);
+
+        // The two controls such a reason would have stopped the paid run at, and the other two houses.
+        const praised = inner => async text => {
+            const said = JSON.parse(await inner(text));
+            return JSON.stringify({ ...said, why: said.answer === 'yes' && /actually interact|house voice/.test(text) ? 'Nothing is wrong here, and I see no mismatch.' : said.why });
+        };
+        const warm = chat(narrator(TOLD, praised(smart(warmthJudge))), { budget: 104 });
+        const stages = await CASES.warmth(warm);
+        assert.deepEqual([warm.stopped, stages.length, stages.some(row => row.unjudged)], [null, 14, false]);
+        const house = chat(inTheHouse(praised(smart(houseJudge))), { budget: 36 });
+        const replies = await CASES.house(house);
+        assert.deepEqual([house.stopped, replies.length, replies.some(row => row.unjudged)], [null, 9, false]);
+    });
+
     it('put every warmth and house question to the judge with its own reading', async () => {
         const less = 'Ada\'s warmth is far more than courtesy; she shows more warmth than this allows, not less.';
         const reasons = [
