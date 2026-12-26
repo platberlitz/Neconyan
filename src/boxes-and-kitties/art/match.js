@@ -1092,12 +1092,14 @@ export function matchCampaignArt({
                     actorSprites[slot] = match.url;
                     actorFocus[slot] = actorFocusEntry(match.focus);
                     if (match.expressions) {
+                        const fighter = kind === 'enemy' ? actor : kind === 'party' && fighters.find(entry => entry?.id === actor.id);
                         for (const [expr, exprUrl] of Object.entries(match.expressions)) {
+                            // The browser fetches listed combat pictures at once, so only those a fight can need are listed.
+                            if (expr.startsWith('combat-') && !fighter && (kind !== 'party' || expr !== 'combat-ready')) continue;
                             actorSprites[`${slot}:${expr}`] = exprUrl;
                             actorFocus[`${slot}:${expr}`] = actorFocus[slot];
                         }
                         // The battle screen asks for the plain slot, so that slot wears the combat face meanwhile.
-                        const fighter = kind === 'enemy' ? actor : kind === 'party' && fighters.find(entry => entry?.id === actor.id);
                         const face = combatFace(fighter, match.expressions);
                         if (face) {
                             actorSprites[`${slot}:neutral`] = match.url;

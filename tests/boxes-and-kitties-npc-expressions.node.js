@@ -75,10 +75,24 @@ describe('Boxes & Kitties prebuilt NPC expressions', () => {
         });
         assert.equal(actorSprites['cast:wil'], `${ASSET}${WIL}`);
         assert.ok(actorFocus['cast:wil'].headH > 0);
-        for (const expression of EXPRESSIONS) {
+        for (const expression of EXPRESSIONS.filter(name => !name.startsWith('combat'))) {
             assert.equal(actorSprites[`cast:wil:${expression}`], `${ASSET}${WIL}-${expression}`);
             assert.deepEqual(actorFocus[`cast:wil:${expression}`], actorFocus['cast:wil'], expression);
         }
+    });
+
+    it('lists combat pictures only for people a fight can need, since the browser fetches those at once', () => {
+        const combat = (state) => {
+            const { actorSprites, actorFocus } = matchCampaignArt({ campaign: CROWN, state, installedChapters: PACK });
+            const slots = Object.keys(actorSprites).filter(slot => /^(?:cast|party|enemy):.+:combat/.test(slot)).sort();
+            for (const slot of slots) assert.deepEqual(actorFocus[slot], actorFocus[slot.replace(/:combat.*/, '')], slot);
+            return slots;
+        };
+        const party = { active: ['wil'], members: { wil: { id: 'wil', name: 'Wil Harrow' } } };
+        assert.deepEqual(combat({ cast: { wil: { id: 'wil', name: 'Wil Harrow' } } }), []);
+        assert.deepEqual(combat({ party }), ['party:wil:combat-ready']);
+        const actors = { wil: { id: 'wil', name: 'Wil Harrow', side: 'party', hp: 9, hpMax: 10 }, troll: { id: 'troll', name: 'Hill Troll', side: 'foe', hp: 9, hpMax: 10 } };
+        assert.deepEqual(combat({ party, battle: { actors } }), ['enemy:troll:combat-ready', 'enemy:troll:combat-struck', 'party:wil:combat-ready', 'party:wil:combat-struck']);
     });
 
     it('shows combat faces in battle by health, and the neutral face again afterwards', () => {

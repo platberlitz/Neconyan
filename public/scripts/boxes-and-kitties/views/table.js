@@ -242,17 +242,21 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     // Fetching pictures ahead is no part of the first page, so its code comes after it.
     let sprites = null;
     let spritesLoading = null;
-    const fetchAhead = () => { if (currentPerf !== 'lite') sprites?.ahead(view, gm); };
+    let pageFaces = [];
+    const fetchAhead = () => {
+        for (const url of pageFaces) sprites?.load(url);
+        if (currentPerf !== 'lite') sprites?.ahead(view, gm);
+    };
+    function addFace(url) {
+        if (faces.has(url)) return;
+        if (faces.size === 0) clear(crestDisc);
+        const image = makeFaceImage(url);
+        faces.set(url, image);
+        crestDisc.append(image);
+        crestDisc.dataset.bkPortrait = 'true';
+    }
     function preloadAllSprites() {
-        const activeSprites = view.frozen?.gm?.sprites || gm.sprites;
-        for (const url of distinctSprites(activeSprites)) {
-            if (faces.has(url)) continue;
-            if (faces.size === 0) clear(crestDisc);
-            const image = makeFaceImage(url);
-            faces.set(url, image);
-            crestDisc.append(image);
-            crestDisc.dataset.bkPortrait = 'true';
-        }
+        for (const url of distinctSprites(view.frozen?.gm?.sprites || gm.sprites)) addFace(url);
         fetchAhead();
     }
     preloadAllSprites();
@@ -343,6 +347,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         choicesBox,
         kittyless,
         onBeatChange: showBeat,
+        onFaces: (urls) => { pageFaces = urls; fetchAhead(); },
         onOpenLog: trigger => openStoryLog(trigger),
     });
     // Mounted before the first page is drawn, so a line is never seen whole and then hidden.
@@ -1183,9 +1188,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             return;
         }
         const currentUrl = img.getAttribute('src') || '';
-        const hasPainted = Boolean(currentUrl && !slot.hidden && img.complete && img.naturalWidth > 0);
-        // Another speaker never borrows the previous one's picture.
-        if (hasPainted && d.bkActorId === actor.actorId && currentUrl !== url && !sprites?.ready(url) && typeof Image === 'function') {
+        const painted = currentUrl && !slot.hidden && img.complete && img.naturalWidth > 0;
+        // Another speaker waits in their own plain picture.
+        const plain = painted && d.bkActorId === actor.actorId ? currentUrl : url.replace(/-\w+$/, '');
+        if (currentUrl !== url && !sprites?.ready(url) && (plain === currentUrl || sprites?.ready(plain)) && typeof Image === 'function') {
+            setImageSource(img, plain);
             img.dataset.bkWantUrl = url;
             spritesLoading.then(() => sprites?.load(url)).then((ok) => {
                 if (destroyed || img.dataset.bkWantUrl !== url) return;
@@ -1272,13 +1279,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         const expression = activeBeatExpression || expressionFor(view);
         const shown = spriteFor(activeSprites, expression);
-        if (shown && !faces.has(shown)) {
-            if (faces.size === 0) clear(crestDisc);
-            const image = makeFaceImage(shown);
-            faces.set(shown, image);
-            crestDisc.append(image);
-            crestDisc.dataset.bkPortrait = 'true';
-        }
+        if (shown) addFace(shown);
         for (const [url, image] of faces) {
             image.hidden = url !== shown;
         }

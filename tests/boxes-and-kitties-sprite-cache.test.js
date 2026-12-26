@@ -48,6 +48,25 @@ describe('Stage pictures fetched ahead', () => {
         expect(made).toHaveLength(4);
     });
 
+    it('leaves the story faces to the pages that show them', async () => {
+        const cache = createSpriteCache();
+        const art = 'api/boxes-and-kitties/art/asset/sc-x';
+        cache.ahead({
+            art: {
+                actorSprites: {
+                    'cast:wil': `${art}-wil`, 'cast:wil:grim': `${art}-wil-grim`, 'cast:wil:smug': `${art}-wil-smug`,
+                    'party:ada': `${art}-ada`, 'party:ada:grim': `${art}-ada-grim`, 'party:ada:combat-ready': `${art}-ada-combat-ready`,
+                    'gm:beau:combat-struck': `${art}-beau-combat-struck`, 'pc:grim': `${art}-pc-grim`,
+                },
+            },
+        }, {});
+        await settle();
+        expect(made.map(image => image.src).sort()).toEqual(['ada', 'ada-combat-ready', 'beau-combat-struck', 'pc-grim', 'wil'].map(name => `/${art}-${name}`));
+        made.forEach(image => image.onload());
+        await settle();
+        expect(cache.ready(`/${art}-wil`)).toBe(true);
+    });
+
     it('counts every picture as ready where pictures cannot be fetched', () => {
         delete global.Image;
         const cache = createSpriteCache();
