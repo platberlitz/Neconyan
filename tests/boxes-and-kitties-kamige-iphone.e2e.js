@@ -103,7 +103,7 @@ async function jump(app, page, npc, until) {
 async function keptFrom(page, locator, { button = true } = {}) {
     await locator.scrollIntoViewIfNeeded();
     await settle(page);
-    return locator.evaluate((node, isButton) => {
+    const look = () => locator.evaluate((node, isButton) => {
         const words = node.textContent.trim().slice(0, 40) || node.className;
         const box = node.getBoundingClientRect();
         const floor = Math.min(window.innerHeight, window.visualViewport.height);
@@ -117,6 +117,18 @@ async function keptFrom(page, locator, { button = true } = {}) {
         }
         return '';
     }, button);
+    if (!await look()) return '';
+    // WebKit leaves a thing where it is once any of it is in sight, also under a sticky bar: scroll on, as a finger would.
+    await locator.evaluate(node => {
+        let list = node.parentElement;
+        while (list && !(/auto|scroll/.test(getComputedStyle(list).overflowY) && list.scrollHeight > list.clientHeight)) list = list.parentElement;
+        if (!list) return;
+        const [box, frame] = [node.getBoundingClientRect(), list.getBoundingClientRect()];
+        const [top, floor] = [Math.max(frame.top, 0), Math.min(frame.bottom, window.visualViewport.height)];
+        list.scrollTop += (box.top + box.bottom - top - floor) / 2;
+    });
+    await settle(page);
+    return look();
 }
 
 async function allInReach(page, locator) {
