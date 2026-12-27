@@ -605,8 +605,6 @@ body.reduced-motion #bk-root[data-bk-dice] .bk-tray[data-bk-fresh='true'] :is(.b
 #bk-root[data-bk-fit='contain'] .bk-crest-disc[data-bk-frame='portrait'] .bk-gm-face { object-fit: contain; object-position: 50% 50%; }
 #bk-root[data-bk-fit='cover'] .bk-crest-disc[data-bk-frame='portrait'] .bk-gm-face { object-position: var(--bk-focus-x) var(--bk-focus-y); }
 #bk-root .bk-crest-disc:not([data-bk-frame='portrait']) .bk-gm-face { top: calc(-2% + var(--bk-sprite-shift)); left: var(--bk-focus-x); width: calc(260% * var(--bk-sprite-scale) / 0.86); }
-#bk-root .bk-voice { color: color-mix(in oklch, var(--bk-accent-ink) calc(var(--bk-voice-strength) * 45%), var(--bk-ink)); font-style: italic; }
-#bk-root[data-bk-voice='subtle'] .bk-voice { font-style: normal; }
 #bk-root[data-bk-atmosphere='on'] { --bk-rule: color-mix(in oklch, color-mix(in oklch, var(--neco-border) 70%, var(--neco-ginger)) 82%, oklch(62% 0.12 var(--bk-genre-hue))); }
 #bk-root[data-bk-atmosphere='on'] .bk-seal { border-color: color-mix(in oklch, oklch(62% 0.14 var(--bk-genre-hue)) 18%, var(--bk-accent-line)); }
 /* Widgets */

@@ -6,7 +6,7 @@ import { button, h } from '../ui.js';
 import { MERGE_NOTE, fillProfileSelect, usesSingleMessage } from '../components/storyteller.js';
 import { putSettingsPatch, settingsFailure } from '../components/settings-patch.js';
 
-export const JOBS = [['questions', 'Questions and planning'], ['world', 'World and places'], ['cast', 'Cast and factions'], ['plot', 'Chapters and endings'], ['opening', 'Opening scene'], ['review', 'Checking']];
+const JOBS = [['questions', 'Questions and planning'], ['world', 'World and places'], ['cast', 'Cast and factions'], ['plot', 'Chapters and endings'], ['opening', 'Opening scene'], ['review', 'Checking']];
 const THINK_LABEL = 'Let the model think while planning';
 const THINK_HINT = 'Used for the questions, the chapters and the check. It follows the thinking level set on each connection profile. Slower, and most providers bill thinking as output.';
 const valueOf = choice => (choice?.kind === 'profile' ? `profile:${choice.profileId}` : choice?.kind || '');

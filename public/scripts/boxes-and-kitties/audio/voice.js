@@ -268,7 +268,7 @@ async function setMode(id) {
     scan();
 }
 
-export function voiceControls() {
+function voiceControls() {
     const group = h('div', { class: 'bk-voice-modes', role: 'group', 'aria-label': 'Voices' });
     const hint = h('p', { class: 'bk-sound-hint' });
     const section = h('section', { class: 'bk-voice-controls', 'aria-label': 'Voices' }, [sectionTitle('Voices'), group, hint]);

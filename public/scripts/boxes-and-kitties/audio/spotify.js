@@ -208,7 +208,7 @@ function createSpotify(state) {
     }, { once: true });
 
     return {
-        /** Own music for a Spotify mood: null while Spotify or its Embed plays it, undefined for the default music. */
+        /** Own music for a Spotify mood: null while Spotify plays it, undefined for the default. */
         route(next) {
             if (slot?.uri !== next.uri) {
                 fallback = false;

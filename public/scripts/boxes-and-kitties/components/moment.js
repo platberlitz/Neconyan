@@ -65,7 +65,7 @@ export function createMomentStage({ stage, campaignId, announce = () => {}, pick
     return {
         update(view, busy = false) {
             const moment = view?.moment;
-            // A fight's picture opens once, before the first move, never over something else.
+            // A fight's picture opens once, before the first move.
             if (moment?.battle && !busy && moment.key !== seen && view.state?.mode === 'battle' && !(view.state.battle?.round > 1)
                 && !document.querySelector('dialog[open]') && !document.activeElement?.matches('input, textarea')) {
                 writeSeen(campaignId, moment.key);

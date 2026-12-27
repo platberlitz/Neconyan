@@ -2,7 +2,7 @@
 // Only track, playlist and album links are accepted, either as open.spotify.com addresses or
 // as spotify: URIs. Everything else is refused, so a slot can never point at another site.
 
-export const SPOTIFY_KINDS = Object.freeze(['track', 'playlist', 'album']);
+const SPOTIFY_KINDS = Object.freeze(['track', 'playlist', 'album']);
 export const SPOTIFY_LINK_HINT = 'Paste a Spotify track, playlist or album link.';
 
 const ID = /^[A-Za-z0-9]{22}$/;

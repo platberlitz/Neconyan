@@ -177,7 +177,7 @@ export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, a
         if (held) [...page.querySelectorAll('[data-bk-hold]')].find(node => node.dataset.bkHold === held)?.focus({ preventScroll: true });
     }
 
-    /** All the page shows. If none of it changed, the page is left alone, so a press on it still counts. */
+    /** All the page shows. Unchanged, the page is left alone, so a press still counts. */
     function shown() {
         const { bonds, meters, route } = kamige();
         const people = bonds.map(({ npc }) => [nameOf(npc), resolveActorArt(view(), { id: npc, npcId: npc, name: nameOf(npc) })?.url]);

@@ -15,7 +15,7 @@ export const STAGE_PROP_LIMITS = Object.freeze({
     maxNodes: 24,
 });
 
-export const STAGE_PROP_INSPECT_LABELS = Object.freeze({
+const STAGE_PROP_INSPECT_LABELS = Object.freeze({
     poster: 'Inspect poster',
     letter: 'Inspect letter',
     flyer: 'Inspect flyer',
@@ -23,7 +23,7 @@ export const STAGE_PROP_INSPECT_LABELS = Object.freeze({
     clue: 'Inspect clue',
 });
 
-export const STAGE_PROP_KIND_LABELS = Object.freeze({
+const STAGE_PROP_KIND_LABELS = Object.freeze({
     poster: 'Poster',
     letter: 'Letter',
     flyer: 'Flyer',

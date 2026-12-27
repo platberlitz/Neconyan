@@ -73,7 +73,7 @@ function parseRgbCss(raw) {
     return null;
 }
 
-export function sampleSurfaceInfo(root) {
+function sampleSurfaceInfo(root) {
     const toneAttr = document.documentElement?.dataset?.sbSurfaceTone || '';
     const fallbackDark = toneAttr !== 'light';
     const fallbackHex = fallbackDark ? '#1e1c24' : '#f6efe4';
@@ -132,7 +132,7 @@ export function extractSpeakersFromView(view) {
     return [...byKey.values()];
 }
 
-export function writeLookCustomCss(state, ui) {
+function writeLookCustomCss(state, ui) {
     const node = document.getElementById('bk-look-custom');
     const style = ui?.style;
     if (state.look.safeBypass) {
@@ -273,7 +273,7 @@ function scheduleSpeakerContrast(root) {
     });
 }
 
-export function writeDialogueColoursCss(state, values, ui) {
+function writeDialogueColoursCss(state, values, ui) {
     const node = document.getElementById('bk-dialogue-colours');
     const dialogue = values?.dialogue ?? {};
     const { surfaceHex, isDarkSurface } = sampleSurfaceInfo(state.root);

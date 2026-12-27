@@ -13,7 +13,7 @@ import {
 import { bandLabel, roleLabel, stanceLabel } from '../shared/core-labels.js';
 import { resolveActorArt } from '../shared/actor-art.js';
 
-export const DECK_PHONE_CARDS = 6;
+const DECK_PHONE_CARDS = 6;
 const PHONE_FOES = 3;
 
 const namesOf = b => Object.fromEntries((b?.actors || []).map(a => [a.id, a.name]));

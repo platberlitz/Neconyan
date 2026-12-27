@@ -17,7 +17,7 @@ const ENDING_ICONS = Object.freeze({
     continued: 'fa-rotate-left',
 });
 
-export function sealCode(seal) {
+function sealCode(seal) {
     const hash = String(seal?.headHash || '');
     return hash ? hash.slice(0, 8).toUpperCase() : '';
 }

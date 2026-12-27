@@ -20,7 +20,7 @@ function thumbnail(persona) {
 }
 
 // The first ticked note with a portrait, else the persona's avatar.
-export function previewPortrait(persona, noteIds) {
+function previewPortrait(persona, noteIds) {
     const ticked = new Set(noteIds || []);
     const note = (persona?.notes || []).find(item => ticked.has(item.id) && item.portraitUrl);
     return note ? { from: 'note', url: note.portraitUrl } : { from: 'persona', url: thumbnail(persona) };

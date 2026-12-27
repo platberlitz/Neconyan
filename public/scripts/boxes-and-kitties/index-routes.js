@@ -127,7 +127,7 @@ export function runActivateCampaignAction(ctx, state, campaign, trigger) {
     });
 }
 
-// Setup imports several files deep, so they are fetched while the Hall is read, not after 'New game'.
+// Setup's files are fetched while the Hall is read, not after 'New game'.
 export function warmSetup() {
     return import('./views/setup.js');
 }

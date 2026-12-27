@@ -470,7 +470,7 @@ function actionFields(ctx, part, name, find) {
 
 const action = value => (typeof value === 'object' && value ? value : { skill: 'notice', text: value || '' });
 
-/** Drawn again when the game needs something else: a new genre or length, even with a card open. */
+/** Drawn again for a new genre or length, even with a card open. */
 function live(state, needs, draw) {
     const host = listBox();
     let drawn = needs();

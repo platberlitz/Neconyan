@@ -602,7 +602,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     const seqBody = extra => ({ seq: view.state.seq, ...extra });
     const reroll = () => view.state.phase === 'awaiting-choice' ? intent(() => api.reroll(view.id, seqBody())) : undefined;
-    // A background note can move the count mid-press: sent again while its question and the party stand.
+    // A background note can move the count mid-press: sent again if still valid.
     const who = state => String(state.party?.active?.map(member => member.id));
     const again = (send, body, key, part, party = who(view.state)) => intent(() => send(view.id, body).catch(error => {
         const now = error?.code === 'stale_seq' && error.body?.state;

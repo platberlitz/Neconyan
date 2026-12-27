@@ -52,7 +52,7 @@ function eventRow(item, look, attrs) {
 }
 
 /** One row. `vote` makes a poll's options buttons; without it they are only read. */
-export function roomRow(item, look = 'in-world', vote = null) {
+function roomRow(item, look = 'in-world', vote = null) {
     const id = lookOf(look);
     const rule = LOOKS[id];
     const attrs = { dataset: { bkRow: item.kind, ...(item.tone ? { bkTone: item.tone } : {}), ...(/\bfine print\b/i.test(item.label ?? '') ? { bkFine: 'true' } : {}) } };

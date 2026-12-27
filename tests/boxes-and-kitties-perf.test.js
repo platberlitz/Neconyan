@@ -15,7 +15,6 @@ import {
     describePerf,
     perfSummaryText,
     readLowMemorySignals,
-    resolvePerf,
     setPerfChoice,
     subscribePerfChanges,
 } from '../public/scripts/boxes-and-kitties/perf.js';
@@ -255,9 +254,9 @@ describe('Boxes & Kitties performance tiers & memory hooks (M5.1)', () => {
     });
 
     test('switches Auto to Lite for both prefers-reduced-motion and body.reduced-motion', () => {
-        expect(resolvePerf(makeEnv({ reducedMotion: true, deviceMemory: 16, cores: 12 }))).toBe('lite');
-        expect(resolvePerf(makeEnv({ bodyClasses: ['reduced-motion'], deviceMemory: 16, cores: 12 }))).toBe('lite');
-        expect(resolvePerf(makeEnv({ deviceMemory: 16, cores: 12 }))).toBe('rich');
+        expect(describePerf(makeEnv({ reducedMotion: true, deviceMemory: 16, cores: 12 })).resolved).toBe('lite');
+        expect(describePerf(makeEnv({ bodyClasses: ['reduced-motion'], deviceMemory: 16, cores: 12 })).resolved).toBe('lite');
+        expect(describePerf(makeEnv({ deviceMemory: 16, cores: 12 })).resolved).toBe('rich');
     });
 
     test('persists manual tier choices and notifies subscribers on perf and low-memory-mode changes', () => {

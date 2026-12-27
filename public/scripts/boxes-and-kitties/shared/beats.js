@@ -213,7 +213,7 @@ export function collectPortraitUrls(beats, view) {
     return [...urls];
 }
 
-export const PHONE_CHAR_LIMITS = Object.freeze({
+const PHONE_CHAR_LIMITS = Object.freeze({
     'phantom-stage': 220, 'cinema-dock': 220, 'standing-stage': 220,
     'casebook-column': 0, 'pantheon-plaque': 240, 'classic-adv': 220,
     'nvl-overlay': 520, 'storybook-folio': 260, 'tactical-minimal': 260,

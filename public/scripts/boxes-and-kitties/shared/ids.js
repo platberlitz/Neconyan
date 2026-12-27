@@ -1,4 +1,4 @@
-export const CAMPAIGN_ID_PATTERN = /^[a-z2-7]{20}$/;
+const CAMPAIGN_ID_PATTERN = /^[a-z2-7]{20}$/;
 
 export function isCampaignId(value) {
     return typeof value === 'string' && CAMPAIGN_ID_PATTERN.test(value);

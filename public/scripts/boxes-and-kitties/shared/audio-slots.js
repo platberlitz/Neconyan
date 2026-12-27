@@ -47,7 +47,7 @@ export const SFX_CUE_MAP = Object.freeze(Object.fromEntries(SFX_CUES.map(cue => 
 /** Small interface clicks that 'Fewer sounds' leaves out. */
 export const QUIET_CUES = Object.freeze(new Set(['ui-tap', 'ui-open', 'ui-close', 'ui-back', 'page-next', 'page-prev', 'choice-tap', 'choice-deal', 'dice-land', 'save-done']));
 
-export const OUTCOME_CUES = Object.freeze({
+const OUTCOME_CUES = Object.freeze({
     'CRITICAL SUCCESS': 'crit-success',
     SUCCESS: 'success',
     'PARTIAL SUCCESS': 'partial',

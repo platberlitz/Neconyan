@@ -8,15 +8,6 @@ export const BUBBLE_THEMES = Object.freeze([
     'parchment',
 ]);
 
-export const BUBBLE_TONES = Object.freeze([
-    'normal',
-    'exclaim',
-    'question',
-    'whisper',
-    'thought',
-    'callout',
-]);
-
 export const AUTO_COMIC_MODES = Object.freeze(['auto', 'on', 'off']);
 
 export function normalizeBubbleTheme(value) {
@@ -29,12 +20,10 @@ export function normalizeAutoComic(value) {
     return AUTO_COMIC_MODES.includes(value) ? value : 'auto';
 }
 
-export const normalizeAutoComicMode = normalizeAutoComic;
-
 // Comic cues: on in Comic/Manga, opt-in elsewhere.
 export function isAutoComicEnabled(input = {}) {
     const theme = normalizeBubbleTheme(input?.theme ?? input?.bubble?.theme);
-    const mode = normalizeAutoComicMode(input?.autoComic ?? input?.bubble?.autoComic);
+    const mode = normalizeAutoComic(input?.autoComic ?? input?.bubble?.autoComic);
     if (mode === 'on') return true;
     if (mode === 'off') return false;
     return theme === 'comic-manga';
@@ -140,8 +129,4 @@ export function classifyBubbleToneDetail(beatOrText, options = {}) {
     if (hasQ) return { tone: 'question', mixed: false };
     if (hasE) return { tone: 'exclaim', mixed: false };
     return normal;
-}
-
-export function classifyBubbleTone(beatOrText, options = {}) {
-    return classifyBubbleToneDetail(beatOrText, options).tone;
 }

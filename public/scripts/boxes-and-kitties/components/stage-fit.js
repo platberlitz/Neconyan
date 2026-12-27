@@ -74,7 +74,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             const url = img.src;
             const speaker = d.bkSpeaker || '';
             if (!ready(img)) {
-                // The last picture stays until the next arrives, so a character keeps their place.
+                // The last picture stays until the next arrives.
                 const placed = d.bkFit === 'head' && d.bkFitSig?.startsWith(`${layout}|${phone}|`) && d.bkFitSig.includes(`|${speaker}|`);
                 if (!placed) d.bkFit = 'pending';
                 continue;

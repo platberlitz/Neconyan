@@ -151,7 +151,7 @@ export function fitPair(figures) {
         const figure = figures[i];
         const { layout, phone, stageH, index, head } = figure;
         const shrunk = fitFigure({ ...figure, size: pair / (stageSpot(layout, phone, true, index).head * stageH) });
-        // A smaller figure drops to the floor; where dialogue covers the stage, its face stops where the lone face sat.
+        // A smaller figure drops to the floor, or its face stops where the lone face sat.
         const face = dockReference(layout, phone, stageH) < stageH ? round(fit.top + fit.head - pair + head.top * (fit.height - shrunk.height)) : Infinity;
         return { ...shrunk, top: Math.min(shrunk.top, face), pair };
     });

@@ -8,7 +8,7 @@ import {
 import { button, h } from '../ui.js';
 import { rebase, same } from './settings-patch.js';
 
-export const TROPE_GUARD_UI_DEFAULTS = Object.freeze({
+const TROPE_GUARD_UI_DEFAULTS = Object.freeze({
     enabled: false,
     tropes: [],
     mode: 'prevent-and-check',

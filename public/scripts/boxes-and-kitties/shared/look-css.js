@@ -1,9 +1,9 @@
 export const LOOK_CSS_MAX_BYTES = 4096;
-export const LOOK_CSS_MAX_RULES = 32;
-export const LOOK_CSS_MAX_DECLS = 128;
-export const LOOK_CSS_MAX_SELECTORS_PER_RULE = 4;
-export const LOOK_CSS_MAX_VALUE_LEN = 160;
-export const LOOK_SCOPES = Object.freeze(['play', 'preview', 'history']);
+const LOOK_CSS_MAX_RULES = 32;
+const LOOK_CSS_MAX_DECLS = 128;
+const LOOK_CSS_MAX_SELECTORS_PER_RULE = 4;
+const LOOK_CSS_MAX_VALUE_LEN = 160;
+const LOOK_SCOPES = Object.freeze(['play', 'preview', 'history']);
 
 export const ALLOWED_LOOK_CLASSES = Object.freeze([
     '.bk-bubble',
@@ -35,7 +35,7 @@ const ALLOWED_ATTRS = Object.freeze({
     'data-bk-bubble': new Set(['storybook', 'classic-vn', 'crisp-pill', 'comic-manga', 'parchment']),
 });
 
-export const ALLOWED_LOOK_PROPERTIES = Object.freeze([
+const ALLOWED_LOOK_PROPERTIES = Object.freeze([
     'background',
     'background-color',
     'color',
