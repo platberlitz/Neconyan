@@ -237,7 +237,7 @@ async function everyRoute({ ids, ask, maker, game }, state) {
     await game('POST /campaigns/:id/present', { ...act, evidence: { fact: 'nothing-anybody-knows' } });
     await game('POST /campaigns/:id/hint', { ...act, puzzleId: 'nothing-here' });
     await game('POST /campaigns/:id/choose', { seq, choiceId: 'nothing-here' });
-    await game('POST /campaigns/:id/say-check', { seq, say: 'Who took the ledger?' });
+    await game('POST /campaigns/:id/say-check', { seq, say: 'Who took the money?' });
     await game('POST /campaigns/:id/item', { ...act, verb: 'use', itemKey: 'nothing-here' });
     await game('POST /campaigns/:id/trade', { ...act, action: 'buy' });
     await game('POST /campaigns/:id/opt-in', { ...act, kind: 'levels' });
