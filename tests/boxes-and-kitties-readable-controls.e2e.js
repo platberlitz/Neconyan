@@ -295,6 +295,28 @@ test('More below keeps the focus of the keyboard while it stays', async ({ app }
     expect(seen).toEqual(Object.fromEntries(Object.keys(cases).map(name => [name, kept])));
 });
 
+test('nothing can push the story out of its frame on a desktop', async ({ app }) => {
+    test.setTimeout(240000);
+    const { page } = await openAccount(app);
+    await openKamige(page);
+    await beginStory(page, 'Kneading You', false);
+    await closeStageCard(page, false);
+    const pushed = [];
+    for (const layout of LAYOUTS) {
+        await layOut(page, layout);
+        await settleCssTransitions(page);
+        await settle(page);
+        const top = await page.locator(`${ROOT} .bk-left`).evaluate(node => {
+            node.scrollTop = 999;
+            const reached = node.scrollTop;
+            node.scrollTop = 0;
+            return getComputedStyle(node).overflowY === 'auto' ? 0 : reached;
+        });
+        if (top) pushed.push(`${layout}: ${top}`);
+    }
+    expect(pushed).toEqual([]);
+});
+
 test('the last choice under a hearing can be brought above the bar and pressed in every layout on a phone', async ({ app }, info) => {
     test.setTimeout(270000);
     const { page } = await openAccount(app, { phone: true });
