@@ -16,7 +16,7 @@ export function createHearing(options) {
     const parts = () => options.view().state.kamige || {};
 
     function load() {
-        // Safari never asks again for a file that failed inside another one, so each is asked for by itself.
+        // Safari never asks again for a file that failed inside another one: each is asked for alone.
         loading ??= Promise.all([import('../api-play.js'), import('../components/present-picker.js'), import('../shared/lead-labels.js')])
             .then(() => import('./kamige-testimony.js')).then(module => {
                 hearing = module.createHearing(options);

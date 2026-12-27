@@ -42,7 +42,7 @@ export function kamigeBrief(ctx, live) {
                 side(
                     choice(`meters.${at}.icon`, 'Icon', meter.icon, ICONS, icon => change(list => { list[at].icon = icon; }), SET),
                     choice(`meters.${at}.role`, 'What it means', meter.role ?? 'free', MEANING, role => {
-                        // Closeness and Safety each belong to a person, and there is one of each at most.
+                        // Closeness and Safety each belong to a person, one of each at most.
                         change(list => {
                             for (const other of list) if (other === list[at] || other.role === role) { delete other.role; other.scope = 'story'; }
                             if (role !== 'free') Object.assign(list[at], { role, scope: 'person' });
@@ -69,7 +69,7 @@ export function kamigeBrief(ctx, live) {
             note('Two to five people. One is enough when the story has a single route.'),
             ...cast.flatMap(person => [
                 check(`bonded.${person.id}`, person.label, chosen.includes(person.id), on => set(person.id, on), !chosen.includes(person.id) && (chosen.length >= 5 || missing(person.id))),
-                // Listed from what the build remembers, so a bond chosen before is not lost without a word.
+                // Listed from what the build remembers, so no bond is lost without a word.
                 missing(person.id) ? note('No longer invited.') : null,
             ]),
         ]);

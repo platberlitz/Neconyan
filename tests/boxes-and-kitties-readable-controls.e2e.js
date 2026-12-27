@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, createImageBitmap, OffscreenCanvas */
+/* global document, getComputedStyle, createImageBitmap, innerHeight, OffscreenCanvas */
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { createBuild } from '../src/boxes-and-kitties/builder/commands.js';
@@ -218,6 +218,35 @@ test('no layout shows page dots on a phone', async ({ app }) => {
         await expect(page.locator(`${ROOT} .bk-story-pager .bk-pager-counter`), layout).toBeVisible();
         await expect(page.locator(`${ROOT} .bk-story-pager .bk-pager-dots`), layout).toBeHidden();
     }
+});
+
+test('More below never hides words that fit without it on a phone', async ({ app }) => {
+    test.setTimeout(240000);
+    const { page } = await openAccount(app, { phone: true });
+    await openKamige(page);
+    await beginStory(page, 'Kneading You', true);
+    await closeStageCard(page, true);
+    const seen = [];
+    // From too low for the page to high enough: the button is there from the start and has to go in time.
+    for (let height = 480; height <= 800; height += 16) {
+        await page.setViewportSize({ width: 393, height });
+        await settleCssTransitions(page);
+        await settle(page);
+        await settle(page);
+        seen.push(await page.evaluate(() => {
+            const open = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
+            const more = document.querySelector('#bk-root .bk-story-pager .bk-more-below');
+            const over = () => open.scrollHeight - open.clientHeight > 4;
+            const [shown, needed] = [!more.hidden, over()];
+            more.style.display = 'none';
+            const without = over();
+            more.style.display = '';
+            return { height: innerHeight, shown, needed, without };
+        }));
+    }
+    expect(seen.some(row => row.shown), 'the button was there on a low screen').toBe(true);
+    expect(seen.at(-1).shown, 'and gone on a high one').toBe(false);
+    expect(seen.filter(row => row.shown !== row.without || row.needed !== row.shown)).toEqual([]);
 });
 
 test('the last choice under a hearing can be brought above the bar and pressed in every layout on a phone', async ({ app }, info) => {

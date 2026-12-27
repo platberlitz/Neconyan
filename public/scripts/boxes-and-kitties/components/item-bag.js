@@ -288,7 +288,7 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
         const armed = dropArmed === key;
         const arm = next => () => { dropArmed = next; render(); node.querySelector('[data-bk-deal="drop"]')?.focus(); };
         const off = busy || !canDeal('drop');
-        // Dropping asks once more: the row turns into Keep and Drop it, so a stray tap never loses an item.
+        // Dropping asks once more, so a stray tap never loses an item.
         return h('div', armed ? { class: 'bk-bag-deals', role: 'group', 'aria-label': `Drop ${entry.name} for good?` } : { class: 'bk-bag-deals' }, armed ? [
             button('Keep', { className: 'bk-bag-deal', iconName: 'fa-hand-fist', dataset: { bkDeal: 'keep' }, onclick: arm(null) }),
             button('Drop it', { className: 'bk-bag-deal bk-bag-deal-armed', iconName: 'fa-trash-can', dataset: { bkDeal: 'drop' }, disabled: off, onclick: () => deal({ action: 'drop', itemKey: key }, entry.name) }),

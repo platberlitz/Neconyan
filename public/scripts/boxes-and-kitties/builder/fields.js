@@ -6,7 +6,7 @@ import { h } from '../ui.js';
 export const note = text => h('p', { class: 'bk-quiet bk-bld-note', text });
 export const pair = children => h('div', { class: 'bk-bld-pair', dataset: { bkPair: 'true' } }, children);
 
-// Who was invited and can no longer be found: the server puts each sentence on a line, and names stay as written.
+// Who was invited and can no longer be found: one sentence a line, names as written.
 export const missingNote = ({ state, localizeMessage }) => state.answer?.castMissingNote?.split('\n').map(text => localizeMessage?.(text) ?? text).join(' ');
 
 let count = 0;

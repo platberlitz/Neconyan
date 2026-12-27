@@ -264,7 +264,7 @@ export function createStoryPages({
         onFaces?.(collectPortraitUrls(allBeats, view));
         const prevIndex = pager.index();
         const sameContent = contentKey === lastContentKey;
-        // A late piece of the table draws the same story again: a page that comes out alike stays as it is.
+        // A late piece of the table draws the same story again: a page that comes out alike stays.
         const next = pages.map(({ kind, node }) => ({ node, html: kind === 'beat' && !liveBuilt && node.outerHTML }));
         const kept = [choicesPage];
         if (sameContent) {

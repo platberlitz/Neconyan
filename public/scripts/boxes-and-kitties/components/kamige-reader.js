@@ -224,7 +224,7 @@ export function createReader({ host, root, logButton = null, tools = null }) {
         if (target) {
             begin(target);
         } else {
-            // The Choices page, or one still being written: nothing to reveal, and Auto stops here.
+            // The Choices page, or one still being written: Auto stops here.
             finish();
             line = null;
         }

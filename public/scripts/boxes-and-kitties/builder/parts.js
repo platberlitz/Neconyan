@@ -219,7 +219,7 @@ function invitedCard(ctx) {
                     onInput: value => state.editSetup({ castFit: { ...state.setup().castFit, [item.key]: value } }),
                 }).element,
             ])),
-            // Who was invited and can no longer be found, in the server's words, so nobody is quietly left out.
+            // Who was invited and can no longer be found, in the server's words.
             invited?.length ? null : state.answer?.castMissingNote ? h('p', { class: 'bk-bld-note bk-error', role: 'alert', 'data-i18n-ignore': 'true', text: missingNote(ctx) }) : note('Invite characters on the Brief tab, under Bring along.'),
             waiting().length ? note(`Named in an imported file and not matched to a card yet: ${joined(waiting().map(item => item.name))}`) : null,
         ].filter(Boolean),

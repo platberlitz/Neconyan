@@ -95,7 +95,7 @@ export function createHearing({ api, view, intent, update, cue, say }) {
             say([notice, result.text].filter(Boolean).join(' '));
             update({ ...view(), state });
         }).then(() => {
-            // The picker is taller than the hearing, so its page may be left scrolled past the outcome.
+            // The picker is taller: its page may be left scrolled past the outcome.
             const page = node.closest('.bk-page');
             if (page) page.scrollTop = 0;
             (node.querySelector('.bk-hearing-present:not([disabled])') || node.querySelector('.bk-hearing-number[aria-current]'))?.focus({ preventScroll: true });

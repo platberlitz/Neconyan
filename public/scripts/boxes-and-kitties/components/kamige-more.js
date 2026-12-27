@@ -39,7 +39,13 @@ export function mountMore(host, root, scroller = null) {
             .filter(item => item.playState === 'running' && Number.isFinite(item.effect?.getComputedTiming().endTime));
         if (moving.length) return void Promise.allSettled(moving.map(item => item.finished)).then(soon);
         const above = open.scrollTop > SLACK;
-        const below = open.scrollHeight - open.clientHeight - open.scrollTop > SLACK;
+        const goesOn = () => open.scrollHeight - open.clientHeight - open.scrollTop > SLACK;
+        let below = goesOn();
+        // The button can take the room the words need.
+        if (below && !above && !element.hidden) {
+            element.hidden = true;
+            below = goesOn();
+        }
         const more = above && below ? 'both' : below ? 'below' : above ? 'above' : '';
         if ((open.dataset.bkMore ?? '') !== more) {
             if (more) open.dataset.bkMore = more;
