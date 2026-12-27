@@ -671,6 +671,15 @@ describe('P1-19, P1-21 and P2-23 the pending ruling and the roll strip', () => {
         expect(note.classList.contains('bk-story-length-warn')).toBe(true);
         expect(note.textContent).toContain('16-turn cap');
 
+        // Changed by another save or another device: the menu follows, and locks when it has to.
+        panel.setStory({}, { current: 'long', starting: 'standard', canEdit: true, pastTurnCap: false, turn: 18, turnCap: 48 });
+        expect(sel.value).toBe('long');
+        expect(sel.disabled).toBe(false);
+        expect(note.textContent).toContain('48-turn cap');
+        panel.setStory({}, { current: 'short', starting: 'standard', canEdit: false, pastTurnCap: true, turn: 18, turnCap: 16 });
+        expect(sel.value).toBe('short');
+        expect(sel.disabled).toBe(true);
+
         const sealedPanel = controls.createStoryControls({
             initial: {},
             mode: 'campaign',

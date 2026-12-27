@@ -783,7 +783,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 if (polish && polish !== opened.polishMode && polish !== (cur.prose?.polishMode || 'auto')) prosePatch.polishMode = polish;
                 if (gInline !== opened.groundedInline && gInline !== (cur.prose?.groundedInline === true)) prosePatch.groundedInline = gInline;
                 if (gInlineText !== opened.groundedInlineText && gInlineText !== String(cur.prose?.groundedInlineText ?? '')) prosePatch.groundedInlineText = gInlineText;
-                if (Object.keys(prosePatch).length) patch.prose = { ...(cur.prose || {}), ...prosePatch };
+                if (Object.keys(prosePatch).length) patch.prose = prosePatch;
                 if (Object.keys(patch).length) {
                     savedSettings = await putSettingsPatch(api, savedSettings, patch).catch(failure => {
                         if (failure?.data?.settings) savedSettings = failure.data.settings;
@@ -857,11 +857,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
 
     async function saveSetupToneDefault(toneId, text) {
         if (!api?.putSettings) return {};
-        savedSettings = await putSettingsPatch(api, savedSettings, { toneInstructionDefaults: { [toneId]: text } }).catch(failure => {
-            savedSettings = failure.data?.settings ?? savedSettings;
-            throw failure;
-        });
-        return savedSettings?.values?.toneInstructionDefaults ?? {};
+        return (await saveSetupGlobal({ toneInstructionDefaults: { [toneId]: text } }))?.values?.toneInstructionDefaults ?? {};
     }
 
     const storyPanel = createStoryControls({
@@ -880,9 +876,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         storyPanel.element,
     ]);
 
-    async function saveSetupGlobalProse(patch) {
-        if (!api?.putSettings) return null;
-        savedSettings = await putSettingsPatch(api, savedSettings, patch);
+    async function saveSetupGlobal(patch) {
+        savedSettings = await putSettingsPatch(api, savedSettings, patch).catch(failure => {
+            savedSettings = failure.data?.settings ?? savedSettings;
+            throw failure;
+        });
         return savedSettings;
     }
 
@@ -897,7 +895,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         onChange: next => {
             draft.prose = next;
         },
-        onSaveGlobal: api?.putSettings ? saveSetupGlobalProse : null,
+        onSaveGlobal: api?.putSettings ? saveSetupGlobal : null,
     });
     const proseField = h('div', { class: 'bk-field bk-setup-prose' }, [
         sectionTitle('Prose polish & banned names'),

@@ -58,7 +58,7 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
         // Saving the table answers { seq, state, campaign }; only the full campaign view carries the art.
         const adoptCampaign = next => {
             const fresh = next?.campaign?.state ? next.campaign : next;
-            if (fresh?.state && fresh.id === campaignId) { liveView = fresh; sc.setStory(fresh.state.table?.story); onViewUpdate?.(fresh); }
+            if (fresh?.state && fresh.id === campaignId) { liveView = fresh; sc.setStory(fresh.state.table?.story, campaignLengthState(fresh)); onViewUpdate?.(fresh); }
         };
         const save = change => putTable(api, campaignId, () => liveView.state, adoptCampaign, change);
         const sc = createStoryControls({
@@ -77,7 +77,7 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
                 },
             },
             onSaveCampaign: async change => {
-                await save(change);
+                await save(table => ({ story: change(table.story) }));
                 say?.('Story settings saved.');
             },
         });
@@ -92,7 +92,7 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
         polishSelect.disabled = true;
         polishMsg.textContent = '';
         try {
-            await patchGlobal({ prose: { ...(read()?.values?.prose || {}), polishMode: polishSelect.value } });
+            await patchGlobal(() => ({ prose: { polishMode: polishSelect.value } }));
             polishMsg.textContent = 'Saved global Proofreader and Dialogue Humaniser setting.';
         } catch (err) {
             polishSelect.value = read()?.values?.prose?.polishMode || 'auto';

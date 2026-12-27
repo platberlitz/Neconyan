@@ -224,9 +224,9 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
         const toggle = (key, label) => {
             const input = h('input', { type: 'checkbox', checked: Boolean(auto[key]), disabled: busy || !canMutate() });
             input.addEventListener('change', () => run('Updating automatic art...', async () => {
-                const next = { ...auto, [key]: input.checked, limit: 4 };
-                const res = await patchTable(api, campaignId, data, { autoArt: next });
-                data.autoArt = res?.campaign?.table?.autoArt || next;
+                const change = { [key]: input.checked, limit: 4 };
+                const res = await patchTable(api, campaignId, data, { autoArt: change });
+                const next = data.autoArt = res?.campaign?.state?.table?.autoArt || { ...auto, ...change };
                 await refresh();
                 say(next.backgrounds || next.sprites
                     ? 'Automatic Quick Image Gen updated (backgrounds capped at 4 per story; missing sprite expressions reuse your Library first and draw up to 3 new images per turn via your image provider).'
@@ -270,9 +270,9 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
                     className: 'bk-as-use-downloaded',
                     disabled: busy || !canMutate(),
                     onclick: () => run('Switching to downloaded art...', async () => {
-                        const next = { ...auto, backgrounds: false, sprites: false };
-                        const res = await patchTable(api, campaignId, data, { useArtPacks: true, autoArt: next });
-                        data.autoArt = res?.campaign?.table?.autoArt || next;
+                        const change = { backgrounds: false, sprites: false };
+                        const res = await patchTable(api, campaignId, data, { useArtPacks: true, autoArt: change });
+                        data.autoArt = res?.campaign?.state?.table?.autoArt || { ...auto, ...change };
                         await refresh();
                         say('Switched to downloaded art. Automatic drawing is off for this story.');
                     }),

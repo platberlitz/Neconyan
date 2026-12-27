@@ -1,14 +1,34 @@
-// After a revision conflict, saves again only when no other screen changed the same fields.
+export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// What turned `base` into `next`, done to `fresh` instead. Lists are compared entry by entry.
+export function rebase(base, next, fresh) {
+    if (same(base, next)) return fresh;
+    // Colours have their places, so the later palette stays whole.
+    if (same(base, fresh) || /^#/.test(next?.[0])) return next;
+    if (Array.isArray(next)) {
+        const was = base ?? [], now = fresh ?? [];
+        return [...now.filter(x => next.includes(x) || !was.includes(x)), ...next.filter(x => !was.includes(x) && !now.includes(x))];
+    }
+    if (![base, next, fresh].every(x => x && typeof x === 'object')) return next;
+    return Object.fromEntries(Object.keys({ ...fresh, ...next }).map(key => [key, rebase(base[key], next[key], fresh[key])]).filter(([, x]) => x !== undefined));
+}
+
+// Only the settings that were changed.
+export const changes = (base, next, fresh) => Object.fromEntries(Object.keys(next).filter(key => !same(base[key], next[key])).map(key => [key, rebase(base[key], next[key], fresh?.[key])]));
+
+// After a revision conflict a function is asked again; a plain patch is refused if another screen changed the same fields.
 export async function putSettingsPatch(api, saved, patch) {
+    const merges = typeof patch === 'function';
+    const put = at => api.putSettings(at?.revision ?? 0, merges ? patch(at?.values ?? {}) : patch);
     try {
-        return await api.putSettings(saved?.revision ?? 0, patch);
+        return await put(saved);
     } catch (error) {
         const fresh = error?.code === 'settings_conflict' && error.data?.settings;
         if (!fresh) throw error;
-        if (Object.keys(patch).some(key => JSON.stringify(fresh.values?.[key]) !== JSON.stringify(saved?.values?.[key]))) {
+        if (!merges && Object.keys(patch).some(key => !same(fresh.values?.[key], saved?.values?.[key]))) {
             throw Object.assign(new Error('This changed on another screen. Check it, then save again.'), { data: error.data });
         }
-        return api.putSettings(fresh.revision ?? 0, patch);
+        return put(fresh);
     }
 }
 
@@ -23,7 +43,7 @@ export function settingsFailure(error, adopt, say) {
 export async function putTable(api, id, state, adopt, change) {
     const send = async () => {
         const { seq = 0, table } = state() ?? {};
-        adopt(await api.putTable(id, { seq, ...(typeof change === 'function' ? { story: change(table?.story) } : change) }));
+        adopt(await api.putTable(id, { seq, ...(typeof change === 'function' ? change(table ?? {}) : change) }));
     };
     try {
         await send();

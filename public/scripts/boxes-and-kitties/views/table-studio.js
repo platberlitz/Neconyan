@@ -16,7 +16,7 @@ import { createLookEditor } from '../components/look-editor.js';
 import { createDialogueColoursPanel } from '../components/dialogue-colours.js';
 import { renderAside, renderBubble } from '../components/bubble.js';
 import { editStylesButton, styleOptions } from '../components/room-style-controls.js';
-import { putSettingsPatch, putTable } from '../components/settings-patch.js';
+import { changes, putSettingsPatch, putTable, rebase, same } from '../components/settings-patch.js';
 import { classifyBubbleToneDetail, isAutoComicEnabled } from '../shared/bubble-tone.js';
 import {
     DEFAULT_DESKTOP_PRESET,
@@ -299,6 +299,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     let campaignOwn = Boolean(campaignId && current.campaignId === campaignId && current.campaignUi);
     let deviceOwn = Boolean(!campaignOwn && current.device);
     let ui = safeUi(campaignOwn ? current.campaignUi : (current.device ?? current.ui));
+    // The look being edited, as it was last saved.
+    let savedUi = ui;
     let editDevice = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 768px)')?.matches ? 'phone' : 'desktop';
     let previewMode = 'dialogue';
     let previewGmId = 'beau';
@@ -320,7 +322,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         api,
         read: () => ({ revision: look.get().revision, values: look.get().values, storyteller }),
         adopt: saved => {
-            look.adopt(saved);
+            adoptSettings(saved);
             if (saved?.storyteller) storyteller = saved.storyteller;
             if (saved?.decisionStatus) decisionStatus = saved.decisionStatus;
             decisionPicker.draw();
@@ -331,7 +333,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     const concurrency = concurrencyField({
         api,
         read: () => ({ revision: look.get().revision, values: look.get().values }),
-        adopt: saved => look.adopt(saved),
+        adopt: saved => adoptSettings(saved),
         say: text => say(text),
         id: 'bk-studio-concurrency',
     });
@@ -339,7 +341,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         api,
         read: () => ({ revision: look.get().revision, values: look.get().values, storyteller, decisionStatus }),
         adopt: saved => {
-            look.adopt(saved);
+            adoptSettings(saved);
             if (saved?.storyteller) storyteller = saved.storyteller;
             if (saved?.decisionStatus) decisionStatus = saved.decisionStatus;
             narrator.draw();
@@ -459,8 +461,10 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         actions.audio ? { id: 'sound', label: 'Sound' } : null,
     ].filter(Boolean);
     let activeTab = focus === 'storyteller' || focus === 'web-search' || focus === 'chatroom' ? 'table' : (focus === 'story' ? 'notes' : (focus === 'sound' && actions.audio ? 'sound' : 'layout'));
+    const group = (id, head, ...body) => h('section', { class: 'bk-studio-group', dataset: { bkGroup: id } }, [h('div', { class: 'bk-studio-group-head' }, head), ...body]);
+    const panel = (id, body) => h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: id } }, body);
     const studioPanels = {
-        layout: h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'layout' } }, [
+        layout: panel('layout', [
             h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'layout' } }, [
                 h('div', { class: 'bk-studio-group-head' }, [
                     sectionTitle('Layout'),
@@ -472,75 +476,35 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             ]),
             surfaceGroups,
         ]),
-        table: h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'table' } }, [
-            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'storyteller' } }, [
-                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Storyteller')]),
-                narrator.element,
-                concurrency.element,
-            ]),
-            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'web-search' } }, [
-                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Web Search')]),
-                webSearchHost,
-            ]),
-            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'chatroom' } }, [
-                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Chatroom')]),
-                chatroomHost,
-            ]),
-            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'persona-voice' } }, [
-                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Persona voice')]),
-                personaVoiceHost,
-            ]),
-            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'art-packs' } }, [
-                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Downloaded art')]),
-                artPacksHost,
-            ]),
-            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'decision' } }, [
-                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Decision checks')]),
-                decisionHost,
-            ]),
-            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'performance' } }, [
-                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Performance')]),
-                perfControl.element,
-            ]),
+        table: panel('table', [
+            group('storyteller', [sectionTitle('Storyteller')], narrator.element, concurrency.element),
+            group('web-search', [sectionTitle('Web Search')], webSearchHost),
+            group('chatroom', [sectionTitle('Chatroom')], chatroomHost),
+            group('persona-voice', [sectionTitle('Persona voice')], personaVoiceHost),
+            group('art-packs', [sectionTitle('Downloaded art')], artPacksHost),
+            group('decision', [sectionTitle('Decision checks')], decisionHost),
+            group('performance', [sectionTitle('Performance')], perfControl.element),
         ]),
-        notes: h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'notes' } }, [
-            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'story' } }, [
-                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Story & prose')]),
-                storyHost,
-            ]),
-            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'prose' } }, [
-                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Prose polish & banned names')]),
-                proseHost,
-            ]),
-            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'trope-guard' } }, [
-                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Trope Guard')]),
-                tropeGuardHost,
-            ]),
-            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'prompt' } }, [
-                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Rules & narrator notes')]),
-                promptHost,
-            ]),
-            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'art-instructions' } }, [
-                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Image generation instructions')]),
-                artInstructionsHost,
-            ]),
+        notes: panel('notes', [
+            group('story', [sectionTitle('Story & prose')], storyHost),
+            group('prose', [sectionTitle('Prose polish & banned names')], proseHost),
+            group('trope-guard', [sectionTitle('Trope Guard')], tropeGuardHost),
+            group('prompt', [sectionTitle('Rules & narrator notes')], promptHost),
+            group('art-instructions', [sectionTitle('Image generation instructions')], artInstructionsHost),
         ]),
-        'stage-type': h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'stage-type' } }, [
+        'stage-type': panel('stage-type', [
             stageTypeGroups,
             dialogueColours.element,
         ]),
-        'choices-widgets': h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'choices-widgets' } }, [
+        'choices-widgets': panel('choices-widgets', [
             choicesGroups,
         ]),
-        looks: h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'looks' } }, [
+        looks: panel('looks', [
             looks,
             lookEditor.element,
         ]),
-        sound: h('div', { class: 'bk-studio-panel', role: 'tabpanel', dataset: { bkStudioPanel: 'sound' } }, [
-            h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'sound' } }, [
-                h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Sound')]),
-                soundHost,
-            ]),
+        sound: panel('sound', [
+            group('sound', [sectionTitle('Sound')], soundHost),
         ]),
     };
     const studioTabButtons = STUDIO_TABS.map(tabDef => h('button', {
@@ -688,8 +652,24 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         say(`Copied ${PRESET_LABELS[preset]} to ${editDevice === 'phone' ? 'Desktop' : 'Phone'}.`);
     }
 
+    // Shows the look saved now, with the presses made since `sent`.
+    function settle(sent, stored) {
+        const next = safeUi(rebase(sent, ui, stored));
+        savedUi = stored;
+        if (!same(next, stored)) look.draw(campaignOwn ? { campaignId, campaignUi: next } : { ui: next });
+        if (same(next, ui)) return;
+        ui = next;
+        render();
+    }
+
+    function adoptSettings(settings, sent = savedUi) {
+        look.adopt(settings);
+        if (!campaignOwn && !deviceOwn) settle(sent, safeUi(settings.ui));
+        refreshPanels();
+    }
+
     function snapshotSave() {
-        return { campaignOwn, campaignId, deviceOwn, ui: structuredClone(ui) };
+        return { campaignOwn, campaignId, deviceOwn, ui: structuredClone(ui), savedUi };
     }
 
     function queueSave() {
@@ -708,15 +688,19 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
 
     async function save(target = null) {
         const job = target ?? snapshotSave();
-        const state = look.get();
+        const live = () => job.campaignOwn === campaignOwn && job.deviceOwn === deviceOwn;
+        const [from, sent] = live() ? [savedUi, ui] : [job.savedUi, job.ui];
+        const onto = fresh => (fresh ? safeUi(rebase(from, sent, safeUi(fresh))) : sent);
         if (!target) {
             dirty = false;
             pendingSave = null;
         }
         try {
             if (job.campaignOwn && job.campaignId) {
-                await api.putCampaignLook(job.campaignId, job.ui);
-                look.setCampaignLook?.(job.campaignId, job.ui);
+                const stored = onto((await api.campaignLook(job.campaignId))?.ui);
+                await api.putCampaignLook(job.campaignId, stored);
+                look.setCampaignLook?.(job.campaignId, stored);
+                if (live()) settle(sent, stored);
                 say('Saved for this adventure.');
                 return;
             }
@@ -725,20 +709,14 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 say('Saved for this device.');
                 return;
             }
-            const settings = await api.putUi(state.revision, job.ui);
-            look.adopt(settings);
+            adoptSettings(await api.putUi(look.get().revision, sent).catch(error => {
+                const fresh = error?.code === 'settings_conflict' && error.data?.settings;
+                if (!fresh) throw error;
+                return api.putUi(fresh.revision, onto(fresh.ui));
+            }), sent);
             say('Saved.');
         } catch (error) {
             if (error?.name === 'AbortError') return;
-            if (error?.code === 'settings_conflict' && error.data?.settings) {
-                look.adopt(error.data.settings);
-                if (!campaignOwn && !deviceOwn) {
-                    ui = safeUi(look.get().ui);
-                    render();
-                }
-                say('Your look changed on another device. Showing the latest.');
-                return;
-            }
             say(error?.message || 'That look could not be saved.');
         }
     }
@@ -777,7 +755,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     async function refreshChatroomSettings() {
         const fresh = await Promise.resolve(api.settings?.()).catch(() => null);
         if (fresh?.values) {
-            look.adopt(fresh);
+            adoptSettings(fresh);
             syncGlobalSettingsMeta(fresh);
             drawChatroom();
         }
@@ -886,8 +864,10 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         if (campaignSwitch) campaignSwitch.setAttribute('aria-pressed', campaignOwn ? 'true' : 'false');
         try {
             if (campaignOwn) {
+                ui = safeUi((await api.campaignLook(campaignId))?.ui ?? ui);
                 await api.putCampaignLook(campaignId, ui);
                 look.setCampaignLook?.(campaignId, ui);
+                savedUi = ui;
                 say('This adventure now keeps its own look.');
             } else {
                 await api.putCampaignLook(campaignId, null);
@@ -895,7 +875,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 const latest = look.get();
                 deviceOwn = Boolean(latest.device);
                 deviceSwitch.setAttribute('aria-pressed', deviceOwn ? 'true' : 'false');
-                ui = safeUi(latest.device ?? latest.ui);
+                savedUi = ui = safeUi(latest.device ?? latest.ui);
                 say('This adventure follows your usual look again.');
             }
         } catch (error) {
@@ -910,7 +890,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         await flush();
         try {
             await look.resetCustomCss?.(campaignId);
-            ui = stripLookStyle(ui);
+            savedUi = ui = stripLookStyle(ui);
             render();
             say('Custom CSS cleared. Safe look restored.');
         } catch (error) {
@@ -931,7 +911,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             say('This device now keeps its own look.');
         } else {
             look.draw({ device: null });
-            ui = safeUi(look.get().ui);
+            savedUi = ui = safeUi(look.get().ui);
             say('This device follows your account look again.');
         }
         render();
@@ -1368,8 +1348,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         try {
             const result = await api.deleteUiProfile(profile.id);
             profiles = result.profiles || [];
-            if (result.settings) look.adopt(result.settings);
-            if (!deviceOwn) ui = safeUi(look.get().ui);
+            if (result.settings) adoptSettings(result.settings);
             render();
             say(`Deleted '${profile.name}'.`);
         } catch (error) {
@@ -1450,12 +1429,12 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         await flush();
         const saved = await putSettingsPatch(api, look.get(), patch).catch(error => {
             if (error?.data?.settings) {
-                look.adopt(error.data.settings);
+                adoptSettings(error.data.settings);
                 syncGlobalSettingsMeta(error.data.settings);
             }
             throw error;
         });
-        look.adopt(saved);
+        adoptSettings(saved);
         syncGlobalSettingsMeta(saved);
         return saved;
     }
@@ -1464,7 +1443,14 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         const next = payload?.campaign ?? payload;
         if (!next?.state || next.id !== campaignId || next.state.seq < activeCampaign?.state?.seq) return;
         activeCampaign = next;
-        storyPanel?.setStory(next.state.table?.story);
+        refreshPanels();
+    }
+
+    // The story, prose and Trope Guard settings show what is saved now.
+    function refreshPanels() {
+        if (activeCampaign) storyPanel?.setStory(activeCampaign.state.table?.story, campaignLengthState(activeCampaign));
+        prosePanel?.set(savedProse(), look.get().values);
+        tropePanel?.setValue(savedTropeGuard());
     }
     // A save begun before the studio was closed and opened again is shown here too.
     openStudio = adoptCampaign;
@@ -1589,7 +1575,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     async function saveCampaignStory(change) {
-        await putCampaignTable(change);
+        await putCampaignTable(table => ({ story: change(table.story) }));
         say('Story settings saved.');
     }
 
@@ -1600,6 +1586,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     let storyPanel = null;
+    let prosePanel = null;
+    let tropePanel = null;
 
     async function saveCampaignLength(next) {
         if (!campaignId || !api.putTable) return null;
@@ -1624,82 +1612,74 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         storyHost.replaceChildren(storyPanel.element);
     }
 
-    async function saveDefaultProse(next) {
-        await putGlobalSetting({ prose: next });
+    async function saveDefaultProse(next, base) {
+        await putGlobalSetting(values => ({ prose: changes(base, next, values.prose) }));
         return told('Default prose settings saved.');
     }
 
-    async function saveCampaignProse(next) {
-        if (!campaignId || !api.putTable) return saveDefaultProse(next);
-        await putCampaignTable({ prose: next });
-        if (next?.polishMode && api.settings) {
-            const refreshed = await api.settings().catch(() => null);
-            if (refreshed) look.adopt(refreshed);
-        }
+    async function saveCampaignProse(next, base) {
+        if (!campaignId || !api.putTable) return saveDefaultProse(next, base);
+        await putCampaignTable(table => ({ prose: changes(base, next, table.prose) }));
+        // The account keeps the polish passes, so they are read again.
+        const refreshed = api.settings && await api.settings().catch(() => null);
+        if (refreshed) adoptSettings(refreshed);
+        openStudio(activeCampaign);
         return told('Campaign prose settings saved.');
+    }
+
+    function savedProse() {
+        const { isCampaign, isSealed } = scope();
+        const own = look.get().values?.prose;
+        const story = activeCampaign?.state?.table?.prose;
+        if (!isCampaign) return own;
+        const polish = own?.polishMode;
+        const chosen = story?.polishMode && story.polishMode !== 'auto';
+        return !isSealed && polish && (polish !== 'auto' || !chosen) ? { ...story, polishMode: polish } : story;
     }
 
     function mountProsePanel(savedSettings) {
         const { isCampaign, isSealed } = scope();
-        const globalProse = savedSettings?.values?.prose ?? look.get().values?.prose;
-        const campaignProse = activeCampaign?.state?.table?.prose;
-        const effectiveGlobalPolish = globalProse?.polishMode;
-        const hasExplicitCampaignPolish = Boolean(campaignProse?.polishMode && campaignProse.polishMode !== 'auto');
-        const initial = isCampaign
-            ? (isSealed
-                ? campaignProse
-                : {
-                    ...(campaignProse || {}),
-                    ...(effectiveGlobalPolish && (effectiveGlobalPolish !== 'auto' || !hasExplicitCampaignPolish)
-                        ? { polishMode: effectiveGlobalPolish }
-                        : {}),
-                })
-            : globalProse;
-        const orchestration = savedSettings?.values?.orchestration ?? look.get().values?.orchestration ?? 'swift';
-        const proseDefaults = savedSettings?.proseDefaults ?? look.get()?.proseDefaults ?? null;
-        const storyLanguage = savedSettings?.values?.storyLanguage ?? look.get()?.values?.storyLanguage ?? null;
-        const globalAllowNames = savedSettings?.values?.globalAllowNames ?? look.get()?.values?.globalAllowNames ?? [];
-        const panel = createProseControls({
-            initial,
-            orchestration,
+        const values = look.get().values;
+        prosePanel = createProseControls({
+            initial: savedProse(),
+            orchestration: values?.orchestration ?? 'swift',
             readOnly: isSealed,
             compact: false,
             idPrefix: 'bk-studio-prose',
             saveLabel: isCampaign ? 'Save campaign prose settings' : 'Save default prose settings',
-            proseDefaults,
-            storyLanguage,
-            globalAllowNames,
+            proseDefaults: savedSettings?.proseDefaults ?? look.get().proseDefaults ?? null,
+            storyLanguage: values?.storyLanguage,
+            globalAllowNames: values?.globalAllowNames,
             onSave: isCampaign ? saveCampaignProse : saveDefaultProse,
             onSaveGlobal: isSealed ? null : putGlobalSetting,
         });
-        proseHost.replaceChildren(panel.element);
+        proseHost.replaceChildren(prosePanel.element);
     }
 
-    async function saveDefaultTropeGuard(next) {
-        const saved = await putGlobalSetting({ tropeGuard: next });
+    async function saveDefaultTropeGuard(next, base) {
+        const saved = await putGlobalSetting(values => ({ tropeGuard: changes(base, next, values.tropeGuard) }));
         say('Default Trope Guard settings saved.');
         return saved?.values?.tropeGuard ?? next;
     }
 
-    async function saveCampaignTropeGuard(next) {
-        if (!campaignId || !api.putTable) return saveDefaultTropeGuard(next);
-        await putCampaignTable({ tropeGuard: next });
+    async function saveCampaignTropeGuard(next, base) {
+        if (!campaignId || !api.putTable) return saveDefaultTropeGuard(next, base);
+        await putCampaignTable(table => ({ tropeGuard: changes(base, next, table.tropeGuard) }));
         say('Campaign Trope Guard settings saved.');
         return activeCampaign?.state?.table?.tropeGuard ?? next;
     }
 
-    function mountTropeGuardPanel(savedSettings) {
+    const savedTropeGuard = () => (scope().isCampaign ? activeCampaign.state?.table?.tropeGuard : look.get().values?.tropeGuard);
+
+    function mountTropeGuardPanel() {
         const { isCampaign, isSealed } = scope();
-        const initial = isCampaign
-            ? activeCampaign.state?.table?.tropeGuard
-            : (savedSettings?.values?.tropeGuard ?? look.get().values?.tropeGuard);
-        const panel = createTropeGuardControls({
-            value: initial,
+        tropePanel = createTropeGuardControls({
+            value: savedTropeGuard(),
             readOnly: isSealed,
             saveLabel: isCampaign ? 'Save campaign Trope Guard' : 'Save default Trope Guard',
             onSave: isCampaign ? saveCampaignTropeGuard : saveDefaultTropeGuard,
         });
-        tropeGuardHost.replaceChildren(panel.node);
+        tropeGuardHost.replaceChildren(tropePanel.node);
     }
 
     function mountPromptPanel(savedSettings) {
@@ -1776,9 +1756,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     ]);
     // Fresh settings: other screens save them too.
     if (loadedSettings?.values) {
-        look.adopt(loadedSettings);
+        adoptSettings(loadedSettings);
         syncGlobalSettingsMeta(loadedSettings);
-        if (!campaignOwn && !deviceOwn) ui = safeUi(look.get().ui);
     }
     rulesMeta = loadedRules;
     decisionRules = loadedRules?.decision ?? null;
@@ -1791,7 +1770,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     mountArtPacks(loadedSettings);
     mountStoryPanel(loadedSettings);
     mountProsePanel(loadedSettings);
-    mountTropeGuardPanel(loadedSettings);
+    mountTropeGuardPanel();
     mountPromptPanel(loadedSettings);
     mountArtInstructions(loadedSettings);
     render();

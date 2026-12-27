@@ -6,6 +6,7 @@ import {
     toggleTropeGuardTag,
 } from '../../extensions/in-chat-agents/companion/companion-shared.js';
 import { button, h } from '../ui.js';
+import { rebase, same } from './settings-patch.js';
 
 export const TROPE_GUARD_UI_DEFAULTS = Object.freeze({
     enabled: false,
@@ -39,6 +40,10 @@ export function createTropeGuardControls({
     saveLabel = 'Save Trope Guard',
 } = {}) {
     let current = normaliseTropeGuardUi(value);
+    let saved = current;
+    // What came in from outside while a save was running.
+    let waiting = null;
+    let busy = false;
 
     const status = h('span', { class: 'bk-muted', role: 'status' });
 
@@ -85,7 +90,7 @@ export function createTropeGuardControls({
                 className: 'bk-tg-preset-chip',
                 'aria-pressed': 'false',
                 onclick: () => {
-                    const nextText = toggleTropeGuardTag(tropesArea.value, preset);
+                    const nextText = toggleTropeGuardTag(tropesArea.value, preset).value;
                     tropesArea.value = nextText;
                     if (!enabledBox.checked && parseTropeGuardTags(nextText).length) {
                         enabledBox.checked = true;
@@ -106,19 +111,21 @@ export function createTropeGuardControls({
             onclick: async () => {
                 saveBtn.disabled = true;
                 status.textContent = 'Saving...';
+                const base = saved;
+                busy = true;
                 try {
-                    const saved = await onSave(read());
-                    if (saved) setValue(saved);
+                    saved = read();
+                    waiting = (await onSave(saved, base)) || waiting;
                     status.textContent = 'Saved.';
                 } catch (error) {
+                    saved = base;
                     status.textContent = error?.message || 'Could not save Trope Guard settings.';
-                    saveBtn.disabled = false;
                 }
+                busy = false;
+                setValue(waiting ?? saved);
             },
         })
         : null;
-
-    tropesArea.value = current.tropes.join('\n');
 
     function syncVisuals() {
         const text = String(tropesArea.value ?? '');
@@ -166,13 +173,19 @@ export function createTropeGuardControls({
     tropesArea.addEventListener('input', commitChange);
 
     function setValue(next) {
-        current = normaliseTropeGuardUi(next);
+        waiting = next;
+        if (busy) return;
+        waiting = null;
+        const fresh = normaliseTropeGuardUi(next);
+        // Changes not saved yet stay in the form.
+        current = rebase(saved, read(), fresh);
+        saved = fresh;
         enabledBox.checked = current.enabled;
         modeSelect.value = current.mode;
         showCardBox.checked = current.showCard;
         autoRewriteBox.checked = current.autoRewrite;
-        tropesArea.value = current.tropes.join('\n');
-        if (saveBtn) saveBtn.disabled = true;
+        if (!same(parseTropeGuardTags(tropesArea.value), current.tropes)) tropesArea.value = current.tropes.join('\n');
+        if (saveBtn) saveBtn.disabled = same(current, saved);
         syncVisuals();
     }
 

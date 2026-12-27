@@ -243,10 +243,9 @@ export function createStoryControls({
         }
     }
 
-    function setStory(story) {
-        const next = normaliseStoryUi(story);
-        if (JSON.stringify(next) === JSON.stringify(saved)) return;
-        saved = next;
+    function setStory(story, length) {
+        if (lenState) lenState = { ...lenState, ...length };
+        saved = normaliseStoryUi(story);
         value = changed(changed(saved, sending), pressed);
         syncUi();
     }
