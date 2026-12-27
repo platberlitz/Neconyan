@@ -146,6 +146,7 @@ export function createStoryControls({
     const maxNote = Number(catalog?.limits?.toneNoteChars) || 160;
     const isDefaultsOnly = mode === 'defaults';
     const isCampaign = mode === 'campaign';
+    const savesStory = isCampaign && typeof onSaveCampaign === 'function';
 
     let savedDefaults = {};
     for (const id of TONE_IDS) {
@@ -171,28 +172,36 @@ export function createStoryControls({
     }
 
     // A press made while a save is on its way waits for it rather than being lost.
+    // Once nothing waits, the controls go back to what was saved, whichever save failed.
     function enqueue(run) {
         waiting += 1;
         lock(true);
         const save = async () => {
-            await run();
-            waiting -= 1;
-            if (!waiting) lock(false);
+            try {
+                await run();
+            } finally {
+                waiting -= 1;
+                if (!waiting) {
+                    lock(false);
+                    if (unsaved()) restore();
+                }
+            }
         };
-        return queue = waiting > 1 ? queue.then(save) : save();
+        return queue = (waiting > 1 ? queue.then(save) : save()).catch(console.error);
     }
+
+    const unsaved = () => savesStory && value !== saved;
 
     async function persistCampaign(next, notice = 'Saved for this story; applies from the next turn.') {
         value = normaliseStoryUi(next);
         syncUi();
         onChange?.(cloneStory(value));
-        if (!isCampaign || typeof onSaveCampaign !== 'function') return;
+        if (!savesStory) return;
         return enqueue(async () => {
             status.textContent = 'Saving...';
             try {
                 status.textContent = await saveStory() || notice;
             } catch (error) {
-                restore();
                 status.textContent = error?.message || 'Story settings could not be saved.';
             }
         });
@@ -205,9 +214,7 @@ export function createStoryControls({
         return msg;
     }
 
-    // A save still waiting carries this change too, so only the last failure goes back.
     function restore() {
-        if (waiting > 1) return;
         value = saved;
         syncUi();
         onChange?.(cloneStory(value));
@@ -488,9 +495,12 @@ export function createStoryControls({
         toneMeta.textContent = `${badge} · ${current.length}/${maxTone} characters`;
     }
 
+    // Text typed for this tone stays in the box until it is saved.
+    let shown = '';
     function syncEditor(forceValue = false) {
+        const typed = editToneSelect.value === selectedTone && toneTextarea.value !== shown;
         editToneSelect.value = selectedTone;
-        if (forceValue || document.activeElement !== toneTextarea) toneTextarea.value = effectiveText(selectedTone);
+        if (forceValue || !typed) shown = toneTextarea.value = effectiveText(selectedTone);
         updateEditorMeta();
     }
 
@@ -530,7 +540,7 @@ export function createStoryControls({
             else savedDefaults[id] = text;
             if (!isDefaultsOnly && !readOnly) {
                 value = normaliseStoryUi(withToneText(id, isBuiltIn ? '' : text));
-                if (isCampaign && typeof onSaveCampaign === 'function') await saveStory();
+                if (savesStory) await saveStory();
                 onChange?.(cloneStory(value));
             }
             status.textContent = isBuiltIn
@@ -538,10 +548,10 @@ export function createStoryControls({
                 : `${label} saved as your default for future campaigns.`;
             syncEditor(true);
         } catch (error) {
-            if (defaultSaved) restore();
             status.textContent = defaultSaved
                 ? `${label} saved as your default, but this campaign could not be updated.`
                 : error?.message || 'Tone default could not be saved.';
+            if (!defaultSaved && unsaved()) status.append(' Story settings could not be saved.');
         }
     }
 
@@ -688,10 +698,6 @@ export function createStoryControls({
     return {
         element,
         value: () => cloneStory(value),
-        set(next) {
-            saved = value = normaliseStoryUi(next);
-            syncUi();
-        },
         setCampaignLength(next) {
             if (!lenState || !next) return;
             lenState = { ...lenState, ...next };
