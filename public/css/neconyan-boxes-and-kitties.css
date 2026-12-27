@@ -60,6 +60,8 @@ body.bk-open #bk-delete-confirm .menu_button:focus-visible { outline: 2px solid 
 #bk-root .bk-hall-head { display: grid; grid-template-columns: auto minmax(var(--bk-t, 0px), 1fr) auto; align-items: center; gap: 1rem; padding: 1.25rem 1.5rem; border-radius: var(--bk-radius-page); background: var(--bk-page) var(--bk-grain); box-shadow: var(--bk-shadow); }
 #bk-root .bk-hall-mark { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border: 2px solid var(--bk-accent-line); border-radius: 50%; color: var(--bk-accent-line); font-size: 1.5rem; }
 #bk-root .bk-hall-titles { display: grid; gap: 0.25rem; min-width: 0; }
+/* Holds the tour button's row */
+#bk-root:not([data-bk-kind], [data-sb-tour-buttons-hidden] *) .bk-hall-titles:not(:has(button))::after { height: 32px; content: ''; }
 #bk-root .bk-hall-title { font-size: 2rem; }
 #bk-root .bk-hall-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
 #bk-root .bk-limit { color: var(--bk-ink-quiet); font-size: 0.875rem; }
@@ -372,7 +374,7 @@ body.bk-open #bk-delete-confirm .menu_button:focus-visible { outline: 2px solid 
 #bk-root :is(.bk-table-notice, .bk-gm-notice, .bk-powers-notice):empty { display: none; }
 #bk-root .bk-table-notice { margin-block: 0.75rem; }
 @media (min-width: 1001px) { #bk-root .bk-table-notice .bk-storyteller-notice-actions > * { min-height: 36px; padding: 0.25rem 0.6rem; font-size: 0.875rem; } }
-/* Battle (lazy rules live in neconyan-boxes-and-kitties-battle.css; keep hidden-when-not-battle + shared tabular numerals here) */
+/* Battle: what shows outside the battle sheet */
 #bk-root .bk-table-view:not([data-bk-mode='battle']) :is(.bk-battle-holder, .bk-battle-side-holder) { display: none; }
 #bk-root .bk-num { font-variant-numeric: tabular-nums; }
 #bk-root .bk-studio-segment:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -887,7 +889,7 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
   #bk-root .bk-deck-head .bk-act-speak-pill { flex-shrink: 0; white-space: nowrap; }
 }
 
-/* Free action & callouts */
+/* Free action */
 #bk-root :is(.bk-act-speak-pill, .bk-free-action-pill) { min-height: 44px; border-color: var(--bk-rule); border-radius: 999px; padding-inline: 0.875rem; }
 #bk-root .bk-free-action-bar { display: grid; gap: 0.5rem; flex: 1 1 100%; padding: 0.625rem 0.75rem; border: 1px solid var(--bk-rule); border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); color: var(--bk-ink); }
 #bk-root .bk-free-action-row { display: flex; align-items: flex-start; gap: 0.5rem; }
@@ -929,7 +931,7 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
 #bk-root .bk-as-gm-outfit { display: grid; gap: 0.5rem; padding: 0.75rem; border: 1px solid var(--bk-rule); border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); color: var(--bk-ink); }
 #bk-root .bk-as-gm-outfit .bk-as-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
-/* Story & prose controls (Setup & Table Studio) */
+/* Story controls */
 #bk-root .bk-setup-story { display: grid; gap: 0.75rem; min-width: 0; }
 #bk-root .bk-story-controls { display: grid; gap: 0.875rem; min-width: 0; }
 #bk-root .bk-story-status { margin: 0; color: var(--bk-accent-ink); font-size: 0.8125rem; font-weight: 600; line-height: 1.35; }
