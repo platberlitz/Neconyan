@@ -59,7 +59,7 @@
   #bk-root .bk-plaque.bk-plaque-plain { min-height: 3.5rem; }
   /* A question with four answers fits above the page buttons. */
   #bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-story-pager .bk-page--choices[data-bk-active='true'] { max-height: min(23.5rem, 45dvh); }
-  #bk-root[data-bk-kind='kamige'] .bk-topbar { height: auto; min-height: var(--bk-topbar-height); }
+  #bk-root[data-bk-kind='kamige'] .bk-topbar { container-type: inline-size; height: auto; min-height: var(--bk-topbar-height); }
   #bk-root[data-bk-kind='kamige'] .bk-topbar-title { width: 0; min-width: 100%; overflow-wrap: anywhere; line-height: 1.15; white-space: normal; }
 }
 
@@ -191,16 +191,22 @@
   #bk-root .bk-bonds-switch-btn[aria-pressed='true'] { border-color: var(--neco-ginger); background: var(--neco-ginger); color: var(--neco-on-accent); }
 }
 /* The bar holds two buttons more than a campaign's: it gives up their words first, then the difficulty, which the sheet shows too. */
-@container (width <= 897px) {
+@container (width <= 56.0625rem) {
   #bk-root[data-bk-kind='kamige'] .bk-topbar .bk-icon-btn > span { font-size: 0; }
 }
-@container (width <= 703px) {
+@container (width <= 43.9375rem) {
   #bk-root .bk-bonds-switch-btn > span:not(.bk-room-dot) { font-size: 0; }
 }
-@container (width <= 576px) {
+@media not all and (max-width: 768px) {
+  @container (width <= 36rem) {
+    #bk-root[data-bk-kind='kamige'] .bk-topbar .bk-tier-badge { display: none; }
+    #bk-root .bk-bonds-switch-btn { padding-inline: 0.5rem; }
+    #bk-root[data-bk-kind='kamige'] .bk-topbar-meta { overflow: hidden; text-overflow: ellipsis; }
+  }
+}
+/* Large text on a phone */
+@container (width <= 18rem) {
   #bk-root[data-bk-kind='kamige'] .bk-topbar .bk-tier-badge { display: none; }
-  #bk-root .bk-bonds-switch-btn { padding-inline: 0.5rem; }
-  #bk-root[data-bk-kind='kamige'] .bk-topbar-meta { overflow: hidden; text-overflow: ellipsis; }
 }
 #bk-root .bk-tab[data-bk-tab='bonds']:not([data-bk-unread='true']) > .bk-room-dot, #bk-root .bk-bonds-switch-btn:not([data-bk-unread='true']) > .bk-room-dot { display: none; }
 #bk-root .bk-bonds-switch-btn > .bk-room-dot { position: absolute; top: 0.25rem; inset-inline-end: 0.375rem; width: 0.5rem; margin: 0; }

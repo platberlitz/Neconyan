@@ -50,6 +50,45 @@ const outOfReach = page => page.evaluate(async () => {
     return problems;
 });
 
+/** What overlaps or leaves its place in the top bar and in the sheet's numbers. */
+const outOfPlace = page => page.evaluate(() => {
+    const problems = [];
+    const words = node => (node.textContent.trim() || node.getAttribute('aria-label') || node.className).slice(0, 24);
+    const ink = node => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const box = range.getBoundingClientRect();
+        const { overflowX } = getComputedStyle(node);
+        const own = node.getBoundingClientRect();
+        return overflowX === 'visible' ? box : { left: Math.max(box.left, own.left), right: Math.min(box.right, own.right), top: box.top, bottom: box.bottom, width: box.width };
+    };
+    const bar = document.querySelector('#bk-root .bk-topbar');
+    const frame = bar.getBoundingClientRect();
+    const parts = [...bar.querySelectorAll('button, .bk-topbar-title, .bk-topbar-meta, .bk-topbar-clocks, .bk-badge')]
+        .filter(node => node.getClientRects().length && !getComputedStyle(node).clipPath.startsWith('inset') && ink(node).width > 0)
+        .map(node => ({ node, box: node.matches('button, .bk-badge') ? node.getBoundingClientRect() : ink(node) }));
+    for (const { node, box } of parts) {
+        const out = Math.round(Math.max(frame.left - box.left, box.right - Math.min(frame.right, innerWidth)));
+        if (out > 0) problems.push(`top bar, ${words(node)}: ${out} px outside`);
+        const tall = Math.round(Math.max(frame.top - box.top, box.bottom - frame.bottom));
+        if (tall > 2) problems.push(`top bar, ${words(node)}: ${tall} px above or below`);
+        for (const other of parts) {
+            if (other.node === node || !(node.compareDocumentPosition(other.node) & 4) || node.contains(other.node)) continue;
+            const across = Math.round(Math.min(box.right, other.box.right) - Math.max(box.left, other.box.left));
+            const down = Math.min(box.bottom, other.box.bottom) - Math.max(box.top, other.box.top);
+            if (across > 1 && down > 3) problems.push(`top bar, ${words(node)}: ${across} px over ${words(other.node)}`);
+        }
+    }
+    for (const node of document.querySelectorAll('#bk-root .bk-right :is(.bk-vital, .bk-vital *)')) {
+        if (!node.getClientRects().length || ![...node.childNodes].some(child => child.nodeType === 3 && child.data.trim())) continue;
+        const holder = node.closest('.bk-vital').getBoundingClientRect();
+        const box = ink(node);
+        const out = Math.round(Math.max(holder.left - box.left, box.right - holder.right, holder.top - box.top, box.bottom - holder.bottom));
+        if (out > 1) problems.push(`sheet, ${words(node)}: ${out} px outside its box`);
+    }
+    return problems;
+});
+
 /** Opens the table of a kamige, a campaign or a battle, and then sets the browser's text to 24 px. */
 async function openTable(app, kind, phone = false) {
     const { page } = await openAccount(app, { phone });
@@ -89,9 +128,26 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
                     await settle(page);
                     await settle(page);
                     await screenshot(page, info, `large-${kind}-${pages.slice(4)}-${width}-${layout}`);
-                    problems.push(...(await outOfReach(page)).map(problem => `${pages}, ${width}x${height}, ${layout}: ${problem}`));
+                    problems.push(...[...await outOfPlace(page), ...await outOfReach(page)].map(problem => `${pages}, ${width}x${height}, ${layout}: ${problem}`));
                 }
             }
+        }
+        expect(problems).toEqual([]);
+    });
+}
+
+for (const kind of ['kamige', 'campaign', 'battle']) {
+    test(`large text fits the top bar of a phone: ${kind}`, async ({ app }, info) => {
+        test.setTimeout(180000);
+        const page = await openTable(app, kind, true);
+        const problems = [];
+        for (const layout of LAYOUTS) {
+            await page.evaluate(id => { document.querySelector('#bk-root').dataset.bkLayout = id; }, layout);
+            await settleCssTransitions(page);
+            await settle(page);
+            await settle(page);
+            if (layout === LAYOUTS[0]) await screenshot(page, info, `large-${kind}-phone`);
+            problems.push(...(await outOfPlace(page)).map(problem => `${layout}: ${problem}`));
         }
         expect(problems).toEqual([]);
     });
