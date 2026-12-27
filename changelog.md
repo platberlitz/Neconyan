@@ -221,6 +221,7 @@
 - When an AI provider refuses a chat reply and quotes your API key, or an address that contains one, **Roleplay**, **Conversation** and the server log now show '[redacted]' in its place. The rest of the error stays readable.
 - The **Visual Map** agent's 'You are here', 'Beyond the map' and 'Whereabouts unknown' labels no longer cover the icon and name of the place under them, and on phones the map no longer splits names and notes in the middle of a word.
 - **Agents** now say plainly where a companion's notes go: **Sent to the main chat model** covers what the model writing your replies gets, **Connections** covers what other companions get, the ? explanations are rewritten, **Preview newest notes** shows only what is really sent, and note clean-up now asks for the total **Notes to keep for each companion, newest included**, so your saved number shows one higher but keeps the same notes.
+- Opening Neconyan again after the first visit is quicker, most noticeably over a slow or distant connection: it no longer asks the server whether every bundled extension file has changed, fetches the extension list earlier and stops repainting your theme colours over and over while it loads.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -473,6 +474,7 @@
 - PR #1372 (2026-12-26) `fix(privacy): hide API keys that a provider quotes in its errors`
 - PR #1373 (2026-12-27) `fix(agents): keep Visual Map labels clear and words whole`
 - PR #1374 (2026-12-27) `fix(agents): say which model gets a companion's notes`
+- PR #1375 (2026-12-27) `perf(startup): speed up repeat visits`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
