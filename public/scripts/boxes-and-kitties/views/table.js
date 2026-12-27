@@ -496,12 +496,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const changed = stanceChanges();
         if (changed) body.stances = changed;
         choosing = true;
-        // A background note can move the count on mid-press: the same choice is sent again.
-        const result = await intent(() => api.choose(view.id, body).catch(error => {
-            const now = error?.code === 'stale_seq' && error.body?.state;
-            if (now?.phase !== 'awaiting-choice' || !JSON.stringify(now.choices).includes(JSON.stringify(choice))) throw error;
-            return api.choose(view.id, { ...body, seq: now.seq });
-        })).finally(() => { choosing = false; });
+        const result = await again(api.choose, body, 'choices', choice).finally(() => { choosing = false; });
         if (!result) {
             renderChoices();
             return;
@@ -593,8 +588,14 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     const seqBody = extra => ({ seq: view.state.seq, ...extra });
     const reroll = () => view.state.phase === 'awaiting-choice' ? intent(() => api.reroll(view.id, seqBody())) : undefined;
-    const advance = ({ advanceId, rest }) => intent(() => api.advance(view.id, seqBody({ advanceId, rest })));
-    const setParty = active => intent(() => api.party(view.id, seqBody({ active })));
+    // A background note can move the count on mid-press: the same press is sent again while what it answers still stands.
+    const again = (send, body, key, part) => intent(() => send(view.id, body).catch(error => {
+        const now = error?.code === 'stale_seq' && error.body?.state;
+        if (!now?.[key] || !JSON.stringify(now[key]).includes(JSON.stringify(part))) throw error;
+        return send(view.id, { ...body, seq: now.seq });
+    }));
+    const advance = body => again(api.advance, seqBody(body), 'advance', view.state.advance);
+    const setParty = active => again(api.party, seqBody({ active }), 'party', view.state.party);
     const resume = () => intent(() => api.resume(view.id, seqBody()));
 
     function isOpeningWaiting(target = view) {
