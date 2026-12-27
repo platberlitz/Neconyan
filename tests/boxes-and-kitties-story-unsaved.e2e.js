@@ -55,13 +55,16 @@ for (const phone of [true, false]) {
         const saved = async act => {
             const answer = page.waitForResponse(response => lost(new URL(response.url())) && response.ok());
             await act();
-            return (await answer).request().postDataJSON().story;
+            const response = await answer;
+            return { sent: response.request().postDataJSON().story, kept: (await response.json()).state.table.story };
         };
-        expect(await saved(() => words.press('Enter'))).toMatchObject({ targetWords: 900 });
+        expect((await saved(() => words.press('Enter'))).sent).toEqual({ targetWords: 900 });
         await expect(mark(words)).toBeHidden();
-        expect(await saved(() => note.press('Enter'))).toMatchObject({ targetWords: 900, note: 'more puns' });
+        const { sent, kept } = await saved(() => note.press('Enter'));
+        expect(sent).toEqual({ note: 'more puns' });
+        expect(kept).toMatchObject({ targetWords: 900, note: 'more puns' });
         await expect(mark(note)).toBeHidden();
-        expect(await saved(() => press(page, story.locator('[data-bk-story-action="save-campaign"]'), phone))).toMatchObject({ toneInstructions: { comedy: 'Dry asides.' } });
+        expect((await saved(() => press(page, story.locator('[data-bk-story-action="save-campaign"]'), phone))).kept).toMatchObject({ targetWords: 900, note: 'more puns', toneInstructions: { comedy: 'Dry asides.' } });
         await expect(meta).toHaveText(/^Custom for this story/);
     });
 }
