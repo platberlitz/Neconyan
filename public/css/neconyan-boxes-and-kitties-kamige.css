@@ -9,6 +9,8 @@
 #bk-root[data-bk-kind='kamige'] .bk-story-pager .bk-pager-bar > button { min-width: fit-content; white-space: normal; overflow-wrap: anywhere; }
 #bk-root .bk-table-view .bk-reader > button:focus-visible { outline: 2px solid var(--neco-ginger); outline-offset: 2px; }
 #bk-root .bk-table-view .bk-reader > button[aria-pressed='true'] { border-color: var(--neco-ginger); box-shadow: inset 0 0 0 1px var(--neco-ginger); }
+/* Clean Minimal takes the fill from Log alone, and here it lies on the picture. */
+:root[data-sb-theme='clean-minimal'] #bk-root#bk-root:not([data-bk-layout='storybook-folio'], [data-bk-layout='tactical-minimal'], [data-bk-layout='nvl-overlay']) .bk-reader > .bk-relog-btn { background: var(--neco-raised); }
 
 #bk-root .bk-plaque.bk-plaque-plain { grid-template-areas: 'text odds'; grid-template-columns: minmax(0, 1fr) auto; }
 /* The edge of a card stands out from the card with any accent, and stays quieter than the pointed one. */
