@@ -156,6 +156,7 @@ export function createStoryControls({
     let selectedTone = value.tones[0] || tones[0]?.id || 'comedy';
     let saved = value;
     let waiting = 0;
+    let savingDefault = false;
     let queue = Promise.resolve();
 
     const status = h('p', { class: 'bk-quiet bk-studio-note bk-story-status', role: 'status', 'aria-live': 'polite' });
@@ -172,12 +173,13 @@ export function createStoryControls({
     // A press made while a save is on its way waits for it rather than being lost.
     function enqueue(run) {
         waiting += 1;
-        return queue = queue.then(async () => {
-            lock(true);
+        lock(true);
+        const save = async () => {
             await run();
             waiting -= 1;
-            lock(false);
-        });
+            if (!waiting) lock(false);
+        };
+        return queue = waiting > 1 ? queue.then(save) : save();
     }
 
     async function persistCampaign(next, notice = 'Saved for this story; applies from the next turn.') {
@@ -506,9 +508,13 @@ export function createStoryControls({
     }
 
     async function saveToneAsDefault() {
+        // The text is locked until it is saved, so a second press has nothing new to say.
+        if (savingDefault) return;
+        savingDefault = true;
         const id = selectedTone;
         const text = clean(toneTextarea.value, maxTone);
         await enqueue(() => saveDefault(id, text));
+        savingDefault = false;
     }
 
     async function saveDefault(id, text) {
