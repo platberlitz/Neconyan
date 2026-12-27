@@ -8,9 +8,9 @@ import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './i
 import { searchAgentList, showAllAgents } from './in-chat-agents-e2e-helpers.js';
 import { startNativeReply } from './native-roleplay-helpers.js';
 
-const exclusionName = 'Keep this companion out of the chat prompt';
-const historyName = 'Include note history in the prompt';
-const promptSummary = 'What the chat model sees';
+const exclusionName = 'Send nothing to the main chat model';
+const historyName = 'Send note history';
+const promptSummary = 'Sent to the main chat model';
 
 async function saveFixtureChat(account, request, messages) {
     const vacant = await account.context.request.post('/api/chats/get', { headers: account.headers, data: { ...request, allow_create: true } });
@@ -313,12 +313,15 @@ test('editor and Quick settings save prompt exclusion separately from the agent 
     const previewContent = page.locator('dialog .ica--prompt-preview pre');
     const preview = () => editor.locator('#ica--editor-companion-preview-feedback').click();
     await preview();
-    await expect(previewContent).toContainText(oldNote);
+    // The saved note counts as note history, so the separate block has nothing to send.
+    await expect(previewContent).toContainText('There are no separate notes to send.');
+    await expect(previewContent).not.toContainText(oldNote);
+    await expect(page.locator('dialog .ica--prompt-preview .ica--regex-note')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(previewContent).toBeHidden();
     await exclude(editor).check();
     await preview();
-    await expect(previewContent).toHaveText('Kept out of the chat prompt');
+    await expect(previewContent).toHaveText('Nothing is sent to the main chat model');
     await page.keyboard.press('Escape');
     await editor.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(editor).toBeHidden();
@@ -333,7 +336,7 @@ test('editor and Quick settings save prompt exclusion separately from the agent 
     await openEditor();
     await expect(exclude(editor)).toBeChecked();
     await preview();
-    await expect(previewContent).toHaveText('Kept out of the chat prompt');
+    await expect(previewContent).toHaveText('Nothing is sent to the main chat model');
     await page.keyboard.press('Escape');
     await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(editor).toBeHidden();
@@ -355,8 +358,26 @@ test('editor and Quick settings save prompt exclusion separately from the agent 
     await assertIntact();
     await openEditor();
     await preview();
-    await expect(previewContent).toContainText(oldNote);
+    await expect(previewContent).toContainText('There are no separate notes to send.');
+    await expect(previewContent).not.toContainText(oldNote);
     await page.keyboard.press('Escape');
+    await expect(previewContent).toBeHidden();
+    const markAsHistory = included => page.evaluate(async ({ agentId, value }) => {
+        const { chat } = await import('/script.js');
+        for (const message of chat) {
+            for (const extra of [message.extra, message.swipe_info?.[message.swipe_id]?.extra]) {
+                const note = extra?.inChatAgentCompanionResults?.[agentId];
+                if (note) note.includeInChatHistory = value;
+            }
+        }
+    }, { agentId: id, value: included });
+    await markAsHistory(false);
+    await preview();
+    await expect(previewContent).toContainText(oldNote);
+    await expect(page.locator('dialog .ica--prompt-preview .ica--regex-note')).toHaveText('These newest notes go to the main chat model with the next reply.');
+    await page.keyboard.press('Escape');
+    await expect(previewContent).toBeHidden();
+    await markAsHistory(true);
     await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(editor).toBeHidden();
 

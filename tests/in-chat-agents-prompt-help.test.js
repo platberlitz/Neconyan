@@ -32,7 +32,7 @@ beforeAll(async () => {
 const KEYS = ['exclude', 'paused', 'history', 'historyCount', 'all', 'feedback', 'feedbackDepth', 'placement', 'insertDepth', 'hiddenHost'];
 
 describe('prompt help text', () => {
-    test('every setting under "What the chat model sees" has an explanation, and unknown keys have none', () => {
+    test('every setting under "Sent to the main chat model" has an explanation, and unknown keys have none', () => {
         for (const key of KEYS) {
             expect(String(help.getPromptHelpText(key, { category: 'companion' })).trim()).not.toBe('');
         }
@@ -42,9 +42,8 @@ describe('prompt help text', () => {
 
     test('excluding a companion says what still works, and Dice Roller has no notes to keep', () => {
         expect(help.getPromptHelpText('exclude', { category: 'companion' })).toBe(
-            'The chat model gets none of this companion’s notes while this is on. '
-            + 'This companion can still run, remember its notes and show them where you chose. '
-            + 'Untick this to send them again.',
+            'The main chat model gets nothing from this companion while this is on. Other companions linked under Connections can still read its notes. '
+            + 'This companion can still run, remember its notes and show them where you chose.',
         );
         expect(help.getPromptHelpText('exclude', { id: 'tpl-dice-roller-companion', category: 'companion' })).toContain('You can still roll and see the results.');
         expect(help.getPromptExclusionFollowUp({ category: 'companion' })).toBe('This companion can still run, remember its notes and show them where you chose.');
@@ -52,35 +51,50 @@ describe('prompt help text', () => {
     });
 
     test('the paused line, the tracker note and the block note follow the state they describe', () => {
-        expect(help.getPromptHelpText('paused')).toMatch(/^This companion is kept out of the chat prompt/);
-        expect(help.getPromptHelpText('paused', {}, { draft: true })).toMatch(/^Saved like this, the chat model gets none/);
+        expect(help.getPromptHelpText('paused')).toMatch(/^While this is on, the main chat model gets nothing from this companion\./);
         expect(help.getPromptHelpText('feedback', { category: 'companion' })).not.toContain('Converting a tracker to a companion turns this on.');
         expect(help.getPromptHelpText('feedback', { category: 'tracker' })).toContain('Converting a tracker to a companion turns this on.');
-        expect(help.getPromptHelpText('placement')).not.toContain('One labelled block uses');
-        expect(help.getPromptHelpText('placement', {}, { block: true })).toContain('A labelled block uses the agent\'s Position, Depth, Role, and World Info scan fields under What it changes.');
-        expect(help.getPromptHelpText('insertDepth')).toContain('Leave it blank to use the agent’s Position and Depth.');
+        const guidance = 'This companion sends its guidance even with this off.';
+        expect(help.getPromptHelpText('feedback', { category: 'companion' })).not.toContain(guidance);
+        expect(help.getPromptHelpText('feedback', { sourceTemplateId: 'tpl-plot-compass-companion' })).toContain(guidance);
+        expect(help.getPromptHelpText('feedback', { sourceTemplateId: 'tpl-trope-guard-companion' })).toContain(guidance);
+        const blockNote = 'The block uses the settings under What it changes. A Block depth replaces its Position and Depth.';
+        expect(help.getPromptHelpText('placement')).not.toContain(blockNote);
+        expect(help.getPromptHelpText('placement', {}, { block: true })).toContain(blockNote);
+        expect(help.getPromptHelpText('insertDepth')).toContain('Leave it blank to use Position and Depth under What it changes.');
     });
 
-    test('a blank History count is offered as all only on the companion card and panel', () => {
-        const opening = 'Choose all completed notes or set how many recent notes to include.';
-        const later = 'A new count applies once the companion has kept its next note.';
+    test('each explanation names the main chat model, and none claims a change waits for the next note here', () => {
+        for (const key of ['exclude', 'paused', 'history', 'historyCount', 'all', 'feedback']) {
+            expect(help.getPromptHelpText(key)).toContain('main chat model');
+        }
+        // Saving rewrites the notes already in the open chat (syncCompanionChatHistoryConfig).
+        for (const key of ['historyCount', 'hiddenHost']) {
+            expect(help.getPromptHelpText(key)).toContain('applies to this chat straight away');
+        }
+        const card = quick.buildCompanionQuickControlsHtml({ id: 'a', name: 'Alpha', execution: 'companion', companion: {} }, { scope: 'card' });
+        expect(card).toContain('This is the model that writes your replies. To share notes with other companions, use Connections.');
+    });
+
+    test('a blank How many history notes is offered as all only on the companion card and panel', () => {
+        const opening = 'How many saved notes the main chat model gets, counting back from the newest.';
+        const later = 'Once saved, a change applies to this chat straight away and to other chats after the companion’s next note there.';
         // Quick settings and the editor keep the saved number when the field is cleared.
         expect(help.getPromptHelpText('historyCount')).toBe(`${opening} ${later}`);
-        expect(help.getPromptHelpText('historyCount', {}, { draft: true })).toBe(`${opening} ${later}`);
-        expect(help.getPromptHelpText('historyCount')).not.toContain('Leave the count blank');
+        expect(help.getPromptHelpText('historyCount')).not.toContain('Leave it blank to send all of them.');
         // There, clearing the field turns it into all notes.
-        expect(help.getPromptHelpText('historyCount', {}, { compact: true })).toBe(`${opening} Leave the count blank for all of them. ${later}`);
+        expect(help.getPromptHelpText('historyCount', {}, { compact: true })).toBe(`${opening} Leave it blank to send all of them. ${later}`);
         const card = quick.buildCompanionQuickControlsHtml(
             { id: 'a', name: 'Alpha', execution: 'companion', companion: { includeInChatHistory: true } },
             { scope: 'card' },
         );
-        expect(card).toContain('Leave the count blank for all of them.');
+        expect(card).toContain('Leave it blank to send all of them.');
     });
 
     test('explanations go through the translator', () => {
-        translations = { 'Include current notes in the prompt': 'Aktuelle Notizen einbeziehen' };
+        translations = { 'Send the newest notes': 'Aktuelle Notizen einbeziehen' };
         try {
-            expect(help.getPromptHelpLabel('Include current notes in the prompt')).toBe('Aktuelle Notizen einbeziehen: more information');
+            expect(help.getPromptHelpLabel('Send the newest notes')).toBe('Aktuelle Notizen einbeziehen: more information');
         } finally {
             translations = {};
         }
@@ -89,10 +103,10 @@ describe('prompt help text', () => {
 
 describe('prompt help markup', () => {
     test('one button and one tooltip, named after the setting, starting closed', () => {
-        const html = help.buildPromptHelpHtml({ label: 'History count', text: 'Choose all <completed> notes.' });
-        expect(html).toContain('<button type="button" class="ica--prompt-help-btn" aria-label="History count: more information"');
-        expect(html).toMatch(/aria-describedby="(ica--prompt-help-History-count)" aria-controls="\1" aria-expanded="false" data-prompt-help><\/button>/);
-        expect(html).toContain('<span class="ica--prompt-help-tip" id="ica--prompt-help-History-count"');
+        const html = help.buildPromptHelpHtml({ label: 'How many history notes', text: 'Choose all <completed> notes.' });
+        expect(html).toContain('<button type="button" class="ica--prompt-help-btn" aria-label="How many history notes: more information"');
+        expect(html).toMatch(/aria-describedby="(ica--prompt-help-How-many-history-notes)" aria-controls="\1" aria-expanded="false" data-prompt-help><\/button>/);
+        expect(html).toContain('<span class="ica--prompt-help-tip" id="ica--prompt-help-How-many-history-notes"');
         // The text sits in a body of its own, so the body can scroll without cutting off the box's arrow.
         expect(html).toContain('role="tooltip" popover="manual" hidden data-i18n-ignore><span class="ica--prompt-help-tip-body">Choose all &lt;completed&gt; notes.</span></span>');
         expect(help.buildPromptHelpHtml({ label: 'A', text: 'a', id: 'tip-a' })).toContain('id="tip-a" role="tooltip"');
@@ -114,10 +128,10 @@ describe('prompt help markup', () => {
     });
 
     test('the same help drawn again has the same id, with or without an explicit one', () => {
-        const first = help.buildPromptHelpHtml({ label: 'History count', text: 'Choose all <completed> notes.' });
-        const again = help.buildPromptHelpHtml({ label: 'History count', text: 'Choose all <completed> notes.' });
+        const first = help.buildPromptHelpHtml({ label: 'How many history notes', text: 'Choose all <completed> notes.' });
+        const again = help.buildPromptHelpHtml({ label: 'How many history notes', text: 'Choose all <completed> notes.' });
         expect(again).toBe(first);
-        expect(first).toContain('id="ica--prompt-help-History-count"');
+        expect(first).toContain('id="ica--prompt-help-How-many-history-notes"');
         // A companion panel compares its markup with what it was drawn from, so the ids must repeat.
         const agent = { id: 'a', name: 'Alpha', execution: 'companion', companion: { includeInChatHistory: true, feedback: { enabled: true } } };
         const card = quick.buildCompanionQuickControlsHtml(agent, { scope: 'card' });
@@ -185,7 +199,7 @@ describe('prompt help markup', () => {
         }
         // The paused note takes a line of its own, under the switch it explains.
         const source = fs.readFileSync(new URL('../public/scripts/extensions/in-chat-agents/companion/companion-quick-controls.js', import.meta.url), 'utf8');
-        expect(source).toContain('<span class="ica--prompt-line"><small>Kept out of the chat prompt</small>${promptHelp(\'paused\', \'Kept out of the chat prompt\')}</span>');
+        expect(source).toContain('<span class="ica--prompt-line"><small>Nothing is sent to the main chat model</small>${promptHelp(\'paused\', \'Nothing is sent to the main chat model\')}</span>');
     });
 
     test('the phone rules keep each button a disc at the end of its line', () => {
@@ -224,8 +238,8 @@ describe('prompt help markup', () => {
             // Each tip starts closed and carries the key its text is refreshed from.
             expect(wrap).toContain(`<span class="ica--prompt-help-tip" id="${describedBy}" role="tooltip" popover="manual" hidden data-i18n-ignore data-prompt-help-key="`);
         }
-        // A cleared History count keeps the saved number here, so it is never offered as all.
-        expect(wraps.find(wrap => wrap.includes('id="ica--companion-history-count-help"'))).not.toContain('Leave the count blank');
+        // A cleared How many history notes keeps the saved number here, so it is never offered as all.
+        expect(wraps.find(wrap => wrap.includes('id="ica--companion-history-count-help"'))).not.toContain('Leave it blank to send all of them.');
     });
 
     test('Escape focuses the button before it closes the tooltip, so a tooltip opened by a hover stays closed', () => {
@@ -240,7 +254,7 @@ describe('prompt help markup', () => {
         }
     });
 
-    test('What the chat model sees stacks full-width prompt lines, trims mobile paper radius, and clears disabled brightness filter', () => {
+    test('Sent to the main chat model stacks full-width prompt lines, trims mobile paper radius, and clears disabled brightness filter', () => {
         const css = fs.readFileSync(new URL('../public/scripts/extensions/in-chat-agents/style.css', import.meta.url), 'utf8');
         const neconyanCss = fs.readFileSync(new URL('../public/css/neconyan.css', import.meta.url), 'utf8');
         const mobileShellCss = fs.readFileSync(new URL('../public/css/neconyan-mobile-shell.css', import.meta.url), 'utf8');

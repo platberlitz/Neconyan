@@ -177,32 +177,33 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
     let exclusion;
     const initiallyExcluded = !bulk && companions.length > 0 && isCompanionPromptExcluded(first.id);
     if (view === 'settings' && companions.length) {
-        const history = addSection('What the chat model sees');
+        const history = addSection('Sent to the main chat model');
+        history.append($('<p class="ica--profile-help">').text('This is the model that writes your replies. To share notes with other companions, use Connections.'));
         let paused;
         let pausedLine;
         if (!bulk) {
             exclusion = $('<input type="checkbox" name="companionExcludePrompt">').prop('checked', initiallyExcluded);
-            const exclusionLabel = 'Keep this companion out of the chat prompt';
+            const exclusionLabel = 'Send nothing to the main chat model';
             const exclusionHelp = withPromptHelp(
                 $('<label class="checkbox_label ica--quick-checkbox">').append(exclusion, $('<span>').text(exclusionLabel)).appendTo(history),
                 exclusionLabel, 'exclude');
             exclusion.attr('aria-describedby', exclusionHelp.find('.ica--prompt-help-tip').attr('id'));
-            paused = $('<p class="ica--profile-help">Kept out of the chat prompt</p>').appendTo(history);
-            pausedLine = withPromptHelp(paused, 'Kept out of the chat prompt', 'paused');
+            paused = $('<p class="ica--profile-help">Nothing is sent to the main chat model</p>').appendTo(history);
+            pausedLine = withPromptHelp(paused, 'Nothing is sent to the main chat model', 'paused');
         }
         const firstHistoryField = fields.length;
-        const historyLabel = bulk ? 'Include note history in the prompt' : getCompanionHistoryPromptLabel(first.category);
+        const historyLabel = bulk ? 'Send note history' : getCompanionHistoryPromptLabel(first.category);
         addToggle(history, 'includeInChatHistory', historyLabel, config.includeInChatHistory, true);
         withPromptHelp($(fields.at(-1).input).parent(), historyLabel, 'history');
         if (!bulk) {
-            addToggle(history, 'enabled', 'Include current notes in the prompt', config.feedback.enabled, 'feedback');
-            withPromptHelp($(fields.at(-1).input).parent(), 'Include current notes in the prompt', 'feedback');
-            addNumber(history, 'depth', 'Recent notes to include', config.feedback.depth, 1, 10, 'feedback');
-            withPromptHelp($(fields.at(-1).input).parent(), 'Recent notes to include', 'feedbackDepth', null, { stacked: true });
+            addToggle(history, 'enabled', 'Send the newest notes', config.feedback.enabled, 'feedback');
+            withPromptHelp($(fields.at(-1).input).parent(), 'Send the newest notes', 'feedback');
+            addNumber(history, 'depth', 'How many newest notes', config.feedback.depth, 1, 10, 'feedback');
+            withPromptHelp($(fields.at(-1).input).parent(), 'How many newest notes', 'feedbackDepth', null, { stacked: true });
         }
-        const all = addToggle(history, 'includeAllChatHistory', 'Include all completed notes', config.includeAllChatHistory, true);
-        withPromptHelp(all.parent(), 'Include all completed notes', 'all');
-        addNumber(history, 'chatHistoryDepth', 'History count', config.chatHistoryDepth, 1, null, true);
+        const all = addToggle(history, 'includeAllChatHistory', 'Send the whole history', config.includeAllChatHistory, true);
+        withPromptHelp(all.parent(), 'Send the whole history', 'all');
+        addNumber(history, 'chatHistoryDepth', 'How many history notes', config.chatHistoryDepth, 1, null, true);
         const countField = fields.at(-1);
         let historyCount;
         if (!bulk) {
@@ -211,10 +212,10 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
             historyCount = prepareCompanionHistoryCount(count[0], all[0], latest[0]);
             countField.read = historyCount.read;
         }
-        withPromptHelp($(countField.input).parent(), 'History count', 'historyCount', null, { stacked: true });
-        const placement = addSelect(history, 'chatHistoryPlacement', 'Where kept notes go', [['latest', 'Newest reply'], ['source', 'Each note\'s own reply'], ['block', 'One labelled block']], config.chatHistoryPlacement, true);
+        withPromptHelp($(countField.input).parent(), 'How many history notes', 'historyCount', null, { stacked: true });
+        const placement = addSelect(history, 'chatHistoryPlacement', 'Where history notes go', [['latest', 'Newest reply'], ['source', 'Each note\'s own reply'], ['block', 'One labelled block']], config.chatHistoryPlacement, true);
         const placementOptions = { block: config.chatHistoryPlacement === 'block' };
-        const placementHelp = withPromptHelp(placement.parent(), 'Where kept notes go', 'placement', getPromptHelpText('placement', first, placementOptions), { stacked: true });
+        const placementHelp = withPromptHelp(placement.parent(), 'Where history notes go', 'placement', getPromptHelpText('placement', first, placementOptions), { stacked: true });
         const placementTip = placementHelp.find('.ica--prompt-help-tip')[0];
         placement.on('change', () => {
             placementOptions.block = placement.val() === 'block';
@@ -223,8 +224,8 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
         addNumber(history, 'chatHistoryInsertDepth', 'Block depth', config.chatHistoryInsertDepth ?? '', 0, 99, true);
         fields.at(-1).nullable = true;
         withPromptHelp($(fields.at(-1).input).parent(), 'Block depth', 'insertDepth', null, { stacked: true });
-        addToggle(history, 'keepInChatHistoryWhenHostHidden', 'Keep notes when the reply is hidden', config.keepInChatHistoryWhenHostHidden, true);
-        withPromptHelp($(fields.at(-1).input).parent(), 'Keep notes when the reply is hidden', 'hiddenHost');
+        addToggle(history, 'keepInChatHistoryWhenHostHidden', 'Send notes from hidden replies', config.keepInChatHistoryWhenHostHidden, true);
+        withPromptHelp($(fields.at(-1).input).parent(), 'Send notes from hidden replies', 'hiddenHost');
         if (!bulk) {
             const promptFields = fields.slice(firstHistoryField);
             const updatePromptControls = () => {

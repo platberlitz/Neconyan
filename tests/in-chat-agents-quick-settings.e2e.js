@@ -1,7 +1,7 @@
 /* global window, document */
 import { expect, test } from '@playwright/test';
 
-const historyName = 'Include note history in the prompt';
+const historyName = 'Send note history';
 
 async function openCardConnections(card) {
     const links = card.locator('.ica--companion-quick-links');
@@ -193,8 +193,8 @@ for (const width of [393, 1280]) {
                 }, ids[0])).toBe(true);
                 await first.getByRole('button', { name: 'Quick settings', exact: true }).click();
                 const settings = page.getByRole('dialog', { name: 'Quick settings', exact: true });
-                await settings.getByLabel('Include all completed notes', { exact: true }).uncheck();
-                await settings.getByRole('spinbutton', { name: 'History count', exact: true }).fill('3');
+                await settings.getByLabel('Send the whole history', { exact: true }).uncheck();
+                await settings.getByRole('spinbutton', { name: 'How many history notes', exact: true }).fill('3');
                 await settings.getByLabel('Order', { exact: true }).fill('42');
                 await page.route('**/api/in-chat-agents/save', async route => {
                     await page.unroute('**/api/in-chat-agents/save');
@@ -202,7 +202,7 @@ for (const width of [393, 1280]) {
                 });
                 await settings.getByRole('button', { name: 'Save changes' }).click();
                 await expect(settings.getByRole('alert')).toBeVisible();
-                await expect(settings.getByRole('spinbutton', { name: 'History count', exact: true })).toHaveValue('3');
+                await expect(settings.getByRole('spinbutton', { name: 'How many history notes', exact: true })).toHaveValue('3');
                 expect((await readAgents())[0].companion.chatHistoryDepth).toBe(1);
                 await settings.getByRole('button', { name: 'Save changes' }).click();
                 await expect(settings).toHaveCount(0);

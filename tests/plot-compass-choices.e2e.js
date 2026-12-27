@@ -56,7 +56,7 @@ test('excluded Plot Compass and Dice Roller keep their picks and rolls while bot
     const setExclusion = async (id, name, excluded) => {
         await page.evaluate(() => window.NeconyanShell.openTab('left', 'agents'));
         await searchAgentList(page, name, { agentId: id, count: 1 });
-        const checkbox = page.locator(`.ica--agent-card[data-agent-id="${id}"]`).getByRole('checkbox', { name: 'Keep this companion out of the chat prompt', exact: true });
+        const checkbox = page.locator(`.ica--agent-card[data-agent-id="${id}"]`).getByRole('checkbox', { name: 'Send nothing to the main chat model', exact: true });
         await checkbox.setChecked(excluded);
         await expect.poll(async () => {
             const ids = JSON.parse((await account.post('/api/settings/get')).settings).extension_settings.inChatAgents?.excludedCompanionPromptIds;

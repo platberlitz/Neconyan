@@ -169,9 +169,9 @@ describe('companion quick controls', () => {
     test.each(['', '1', '2', '21'])('the standalone notes label precedes its accessible history input with value "%s"', value => {
         const agent = quick.applyCompanionQuickChange(companion('a', 'Alpha'), { kind: 'depth', value });
         const html = quick.buildCompanionQuickControlsHtml(agent);
-        expect(html).toMatch(/<span>History count<\/span>\s*(?:<span aria-hidden="true">Latest<\/span>\s*)?<input type="number"[^>]+data-quick-depth/);
+        expect(html).toMatch(/<span>How many history notes<\/span>\s*(?:<span aria-hidden="true">Latest<\/span>\s*)?<input type="number"[^>]+data-quick-depth/);
         expect(html).toContain(`min="1" step="1" inputmode="numeric" placeholder="All" value="${value}" data-quick-depth`);
-        expect(quick.describePausedCompanionSummary(agent, [])).toBe(`Note history in the prompt: ${value ? 'Latest ' + value : 'All'}`);
+        expect(quick.describePausedCompanionSummary(agent, [])).toBe(`Note history sent to the main chat model: ${value ? 'Latest ' + value : 'All'}`);
         expect(quick.describePausedCompanionSummary(companion('a', 'Alpha'), [])).toBe('Note history is off');
     });
 
@@ -183,7 +183,7 @@ describe('companion quick controls', () => {
         const paused = quick.buildCompanionQuickControlsHtml(agents[0], { scope: 'card', enabled: false });
         expect(paused).toContain('ica--companion-quick--paused');
         expect(paused).toContain('data-companion-quick-paused="true"');
-        expect(paused).toContain('Note history in the prompt: Latest 3 · Runs after Beta');
+        expect(paused).toContain('Note history sent to the main chat model: Latest 3 · Runs after Beta');
         expect(paused).not.toContain('data-quick-keep');
         expect(paused).not.toContain('ica--companion-quick-links');
 
@@ -206,15 +206,15 @@ describe('companion quick controls', () => {
         try {
             const html = quick.buildCompanionQuickControlsHtml(agent);
             expect(html).toContain('data-quick-exclude checked>');
-            expect(html).toContain('Kept out of the chat prompt');
-            expect(html).toContain('Include tracker history in the prompt');
+            expect(html).toContain('Nothing is sent to the main chat model');
+            expect(html).toContain('Send tracker history');
             expect(html).toContain('data-quick-keep checked disabled');
             expect(html).toContain('value="4" data-quick-depth disabled');
             expect(html).toContain('<span aria-hidden="true">Latest</span>');
             expect(html).toContain('value="2" data-quick-insert-depth disabled');
             expect(html).toContain('data-quick-feedback disabled');
             expect(html).toContain('value="3" data-quick-feedback-depth disabled');
-            expect(quick.describePausedCompanionSummary(agent, [])).toBe('Kept out of the chat prompt');
+            expect(quick.describePausedCompanionSummary(agent, [])).toBe('Nothing is sent to the main chat model');
         } finally {
             excluded.delete(agent.id);
         }
@@ -277,7 +277,7 @@ describe('companion quick controls', () => {
         try {
             quick.bindCompanionQuickControls(root, { scope: 'panel', save, refreshPromptControls });
             expect(readDisclosure(alpha)).toMatch(/data-quick-prompt-settings>$/);
-            expect(panelHtml(alpha)).toContain('aria-label="What the chat model sees">What the chat model sees</summary>');
+            expect(panelHtml(alpha)).toContain('aria-label="Sent to the main chat model">Sent to the main chat model</summary>');
             expect(quick.buildCompanionQuickControlsHtml(alpha)).not.toContain('data-quick-prompt-settings');
             expect(quick.buildCompanionQuickControlsHtml(alpha, { scope: 'dashboard' })).not.toContain('data-quick-prompt-settings');
 
@@ -350,12 +350,12 @@ describe('companion quick controls', () => {
         const one = companion('a', 'Alpha', { includeInChatHistory: true, includeAllChatHistory: false, chatHistoryDepth: 1 });
         const five = companion('a', 'Alpha', { includeInChatHistory: true, includeAllChatHistory: false, chatHistoryDepth: 5 });
         try {
-            expect(quick.describePausedCompanionSummary(one, [])).toBe('Note history in the prompt: Latest 1');
-            expect(quick.describePausedCompanionSummary(five, [])).toBe('Note history in the prompt: Latest 5');
+            expect(quick.describePausedCompanionSummary(one, [])).toBe('Note history sent to the main chat model: Latest 1');
+            expect(quick.describePausedCompanionSummary(five, [])).toBe('Note history sent to the main chat model: Latest 5');
 
             currentLocale = 'fr-fr';
             translations = {
-                'Note history in the prompt: ${0}': 'Historique des notes dans le prompt : ${0}',
+                'Note history sent to the main chat model: ${0}': 'Historique des notes dans le prompt : ${0}',
                 'scoped.count.ica_latest_notes_one': 'La dernière (${0})',
                 'scoped.count.ica_latest_notes_other': 'Les ${0} dernières',
             };
@@ -364,7 +364,7 @@ describe('companion quick controls', () => {
 
             currentLocale = 'de-de';
             translations = {
-                'Note history in the prompt: ${0}': 'Notizverlauf im Prompt: ${0}',
+                'Note history sent to the main chat model: ${0}': 'Notizverlauf im Prompt: ${0}',
                 'scoped.count.ica_latest_notes_one': 'Die neueste Notiz (${0})',
                 'scoped.count.ica_latest_notes_other': 'Die neuesten ${0} Notizen',
             };
@@ -376,11 +376,11 @@ describe('companion quick controls', () => {
         }
     });
 
-    test('wraps What the chat model sees in a framed group and marks paused rows', () => {
+    test('wraps Sent to the main chat model in a framed group and marks paused rows', () => {
         agents = [companion('a', 'Alpha', { includeInChatHistory: true, chatHistoryDepth: 3, feedback: { enabled: true, depth: 2 } })];
         const activeCard = quick.buildCompanionQuickControlsHtml(agents[0], { scope: 'card' });
-        expect(activeCard).toContain('class="ica--companion-prompt-group" role="group" aria-label="What the chat model sees"');
-        expect(activeCard).toContain('<div class="ica--companion-prompt-header"><strong>What the chat model sees</strong></div>');
+        expect(activeCard).toContain('class="ica--companion-prompt-group" role="group" aria-label="Sent to the main chat model"');
+        expect(activeCard).toContain('<div class="ica--companion-prompt-header"><strong>Sent to the main chat model</strong></div>');
         expect(activeCard).toContain('class="ica--companion-quick-history ica--companion-quick-history--exclude"');
         expect(activeCard).toContain('class="ica--companion-quick-history ica--companion-quick-history--group"');
         expect(activeCard).not.toContain('data-prompt-disabled="true"');
@@ -388,7 +388,7 @@ describe('companion quick controls', () => {
         excluded.add('a');
         try {
             const pausedCard = quick.buildCompanionQuickControlsHtml(agents[0], { scope: 'card' });
-            expect(pausedCard).toContain('class="ica--companion-prompt-group" role="group" aria-label="What the chat model sees"');
+            expect(pausedCard).toContain('class="ica--companion-prompt-group" role="group" aria-label="Sent to the main chat model"');
             expect(pausedCard.match(/data-prompt-disabled="true"/g)).toHaveLength(2);
 
             const pausedPanel = quick.buildCompanionQuickControlsHtml(agents[0], { scope: 'panel' });
