@@ -11,7 +11,7 @@ import { createCastSelection } from '../src/boxes-and-kitties/store/cast.js';
 import { buildDir } from '../src/boxes-and-kitties/store/paths.js';
 import { buildLockKey, requireBuild, updateBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { isLocked, withLock } from '../src/boxes-and-kitties/store/lock.js';
-import { call, makeBuild, PART_VALUES, startServer } from './boxes-and-kitties-build-run-fixture.js';
+import { call, makeBuild, PART_VALUES, settled, startServer } from './boxes-and-kitties-build-run-fixture.js';
 import { ok } from './boxes-and-kitties-kamige-server.js';
 import { beginBuild, finishWriting, withoutParts, writeAnything, writtenCampaign } from './boxes-and-kitties-kamige-writer.js';
 
@@ -187,6 +187,39 @@ describe('Play before it writes', () => {
             assert.match(await refused(server, build.id), /'Build it with me'/);
         });
     }
+
+    it('asks again before it carries on with writing that was stopped', async t => {
+        const server = await startServer(t);
+        writeAnything(server);
+        const { id } = (await ok(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: false })).build;
+        await withoutParts(server, id, ['finale', 'loot']);
+        server.model.hold('build-loot');
+        const { data } = await run(server, id);
+        await server.model.waitFor('build-loot');
+        await ok(server, 'POST', `/generations/${data.generation.operationId}/stop`, {});
+        server.model.releaseAll();
+        await settled(server, data.generation.operationId);
+        const places = structuredClone(stored(server, id).parts.places);
+        change(server, id, build => {
+            build.parts.places.value[0].actions[0] = 'Look behind the curtain';
+        });
+        const before = { sent: server.model.requests.length, kept: (await versions(server, id)).length, bytes: bytes(server, id) };
+        const played = await play(server, id);
+        assert.equal(played.status, 409);
+        const refusedAgain = await call(server, 'POST', `/generations/${data.generation.operationId}/retry`, {});
+        assert.equal(refusedAgain.status, 409, JSON.stringify(refusedAgain.data).slice(0, 300));
+        assert.equal(refusedAgain.data.message, played.data.message);
+        assert.deepEqual({ sent: server.model.requests.length, kept: (await versions(server, id)).length, bytes: bytes(server, id) }, before);
+
+        change(server, id, build => {
+            build.parts.places = places;
+        });
+        const again = await call(server, 'POST', `/generations/${data.generation.operationId}/retry`, {});
+        assert.equal(again.status, 202, JSON.stringify(again.data).slice(0, 300));
+        const done = await settled(server, again.data.generation.operationId);
+        assert.equal(done.status, 'completed');
+        await beginBuild(server, id);
+    });
 
     it('names Play when no version can be saved before it writes', async t => {
         const server = await startServer(t);

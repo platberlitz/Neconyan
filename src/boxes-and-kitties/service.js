@@ -92,7 +92,7 @@ import { resolveAsker } from './builder/ask.js';
 import { chatroomTerms, copiedCast, namesList, openingLeavesOut, playChatroom, playPlan, playPlanFor, recordPlay } from './builder/begin.js';
 import { assertBeginCast, lostCastError, unreadableCastError } from './builder/kamige-cast.js';
 import { sampleSource, writeSampleOpening } from './builder/sample.js';
-import { deleteBuild, keepCampaign, keepSurprise, looseSurprises } from './builder/commands.js';
+import { assertModelWork, deleteBuild, keepCampaign, keepSurprise, looseSurprises } from './builder/commands.js';
 import { isLooseSurprise } from './builder/model.js';
 import { kamigeOutline } from './builder/kamige-compile.js';
 import { campaignBible, campaignKeepsakes, campaignOpeningDirection } from './builder/notes.js';
@@ -4082,6 +4082,15 @@ async function stopGenerationWork(accountRoot, ticket) {
     return { state: 'cancelled', reason: 'skipped', retryable: false };
 }
 
+async function mayRetryGeneration(accountRoot, ticket) {
+    if (ticket.kind !== 'build' || !ticket.run?.finish || !ticket.buildId) return;
+    const root = await ready(accountRoot);
+    await assertModelWork(root, ticket.buildId, ticket.run, {
+        directories: accountDirectories.get(root) ?? null,
+        writing: Boolean(buildJobs.liveJob(root, ticket.buildId)),
+    });
+}
+
 async function retryGenerationWork(accountRoot, ticket) {
     if (ticket.kind === 'build') return buildJobs.retry(accountRoot, ticket);
     const id = ticket.campaignId;
@@ -4325,6 +4334,7 @@ export const builds = Object.freeze({
 configureGenerationJobs({
     findLiveJob: findLiveGenerationJob,
     stop: stopGenerationWork,
+    mayRetry: mayRetryGeneration,
     retry: retryGenerationWork,
     abortAccount: (accountRoot, reason) => abortAccountWork(rootFor(accountRoot), reason),
 });

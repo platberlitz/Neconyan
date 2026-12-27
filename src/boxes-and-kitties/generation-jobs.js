@@ -33,6 +33,7 @@ const fencedRoots = new Map(); // account root -> open fence count
 const hooks = {
     findLiveJob: null,
     stop: null,
+    mayRetry: null,
     retry: null,
     abortAccount: null,
 };
@@ -381,13 +382,19 @@ export async function stopGenerationBySubmission({ root, directories, owner, sub
 
 /** Retry runs the same ticket again as a new attempt, never a second ticket. */
 export async function retryGeneration({ root, directories, owner, id }) {
-    if (isAccountFenced(root)) throw new GenerationError(409, 'account_busy', 'This account is being replaced. Try again in a moment.');
-    const record = readGenerationRecord(directories, owner, id, root);
-    if (!record) throw new GenerationError(404, 'unknown_generation', 'That request is no longer known here.');
-    const ticket = generationTicket(record);
-    if (!ticket.retryable || typeof hooks.retry !== 'function') {
-        throw new GenerationError(409, 'not_retryable', 'This request cannot be tried again from here.');
-    }
+    const retryable = () => {
+        if (isAccountFenced(root)) throw new GenerationError(409, 'account_busy', 'This account is being replaced. Try again in a moment.');
+        const record = readGenerationRecord(directories, owner, id, root);
+        if (!record) throw new GenerationError(404, 'unknown_generation', 'That request is no longer known here.');
+        const ticket = generationTicket(record);
+        if (!ticket.retryable || typeof hooks.retry !== 'function') {
+            throw new GenerationError(409, 'not_retryable', 'This request cannot be tried again from here.');
+        }
+        return { record, ticket };
+    };
+    // Refused before anything is written, the request can still be tried again; another retry may have come first meanwhile.
+    await hooks.mayRetry?.(root, retryable().ticket);
+    const { record, ticket } = retryable();
     const attempt = (record.bk.attempt ?? 1) + 1;
     writeGenerationRecord(directories, id, current => ({
         ...progressPatch(current, { stage: 'accepted', attempt }),
