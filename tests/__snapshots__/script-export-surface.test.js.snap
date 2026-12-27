@@ -128,6 +128,7 @@ exports[`public/script.js named export surface matches the parser-derived export
   "getMediaDisplay",
   "getMediaIndex",
   "getMessageExpressionAvatar",
+  "getMessageTextHTML",
   "getMobileThumbnailUrl",
   "getNeconyanFrontendIconSrc",
   "getNextMessageId",
