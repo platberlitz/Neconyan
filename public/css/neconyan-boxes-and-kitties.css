@@ -1085,7 +1085,7 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
   #bk-root[data-bk-layout='nvl-overlay'][data-bk-mode='battle'] .bk-left { contain: none; }
   /* Too tall for the picture: it scrolls */
   #bk-root .bk-topbar { container-type: inline-size; }
-  #bk-root:is([data-bk-layout$='-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']):not([data-bk-mode='battle']) .bk-manuscript { overflow-y: auto; }
+  #bk-root:is([data-bk-layout$='-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']):not([data-bk-mode='battle']) .bk-manuscript { min-width: min(19rem - 28px, 100%); overflow-y: auto; }
 }
 #bk-root#bk-root:is([data-bk-perf='lite'], [data-bk-motion='off']) :is(.bk-plaque, .bk-bust-motion, .bk-medallion, .bk-table-notice > *, .bk-right),
 #bk-root#bk-root:is([data-bk-perf='lite'], [data-bk-motion='off']) .bk-actor .bk-medallion::after,
