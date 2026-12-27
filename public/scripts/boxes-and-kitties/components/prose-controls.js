@@ -99,12 +99,13 @@ export function createProseControls({
         const previous = value, sent = normaliseProseUi(next);
         value = sent;
         // An error on the page holds up no save.
-        const draw = () => {
-            try {
-                syncUi();
-                notify();
-            } catch (error) { console.error(error); }
+        const safely = work => {
+            try { work(); } catch (error) { console.error(error); }
         };
+        const draw = () => safely(() => {
+            syncUi();
+            notify();
+        });
         if (!onSave) {
             draw();
             return true;
@@ -127,7 +128,7 @@ export function createProseControls({
             status.textContent = said;
             for (const [from, to] of failed) value = rebase(from, to, value);
             failed = [];
-            if (waiting) set(...waiting);
+            if (waiting) safely(() => set(...waiting));
             if (!ok) draw();
             return ok;
         }).catch(console.error);

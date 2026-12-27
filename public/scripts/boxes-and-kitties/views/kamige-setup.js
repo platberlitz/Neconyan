@@ -24,7 +24,7 @@ export function createKamigeSetup(cards = []) {
         onchange: event => saveReadingPrefs({ auto: event.target.checked }),
     });
     const again = h('li', { text: 'You\'ve finished this one before. You\'ll start from the beginning, but you\'ll remember a few things.' });
-    // A build can come here straight from the Maker, so what it warns of is said once more before Begin.
+    // A build can come straight from the Maker, so its warnings are said again before Begin.
     const warns = h('li', { 'data-i18n-ignore': 'true' });
     const bonds = h('p');
     const show = card => {

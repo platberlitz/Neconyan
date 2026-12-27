@@ -58,7 +58,7 @@ export function createBuilderApi(api, kind = '') {
                 }).catch(() => {});
                 return true;
             } catch {
-                // Browsers refuse keepalive bodies over 64 KiB; the device copy still holds the typing.
+                // Browsers refuse keepalive bodies over 64 KiB; the device copy holds the typing.
                 return false;
             }
         },

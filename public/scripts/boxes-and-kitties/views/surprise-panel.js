@@ -144,7 +144,7 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
             await onBuild({ sealed, brief: { text, genres: [...ticked], mode: text && mode.value === 'random' ? 'pack' : 'auto' }, setup: context?.() || {} });
             askBuild(false);
         } catch (error) {
-            // The brief stays as typed; the real reason shows, and Retry asks again the same way.
+            // The brief stays as typed, the real reason shows, and Retry asks the same again.
             buildRow.replaceChildren(
                 h('p', { class: 'bk-error', role: 'alert', text: [error?.message || 'The build could not start.', 'Your brief is kept.'].join(' ') }),
                 h('div', { class: 'bk-srp-actions' }, [button('Retry', { iconName: 'fa-rotate-right', className: 'bk-srp-build-retry', onclick: () => void buildWith(sealed) })]),

@@ -61,7 +61,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
         const bias = root?.dataset.bkSpriteBias || 'left';
         const size = Number.parseFloat(root?.style.getPropertyValue('--bk-actor-scale')) || 1;
         const duo = present.length > 1;
-        // A pair shares one head size: a placed figure holds still while its partner's picture loads.
+        // A pair shares one head size: a placed figure waits while its partner's picture loads.
         const waiting = duo && present.some(slot => !ready(slot.querySelector('img')));
         const jobs = [];
         for (const slot of slots) {

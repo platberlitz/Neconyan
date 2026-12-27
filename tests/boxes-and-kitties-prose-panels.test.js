@@ -96,6 +96,34 @@ describe('Boxes & Kitties prose settings', () => {
         errors.mockRestore();
     });
 
+    test.each([
+        ['saved', [], true, 'Custom instructions saved.'],
+        ['refused', [true], false, 'No connection.'],
+    ])('an error while newer settings are drawn does not change what is said of %s instructions', async (_what, fails, closed, words) => {
+        const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const { server, panel, find } = prose(fails);
+        find('[data-bk-prose-grounded-edit]').click();
+        enter(find('[data-bk-prose-grounded-input]'), 'Keep it short.');
+        find('[data-bk-prose-grounded-save]').click();
+        // The newer settings wait for the save, and cannot be drawn when it ends.
+        panel.set({ ...server.stored, directorStyle: 'minimal' });
+        const button = find('[data-bk-prose-director="minimal"]');
+        const draw = button.setAttribute.bind(button);
+        let broken = 0;
+        button.setAttribute = (...args) => {
+            broken += 1;
+            if (broken === 1) throw new Error('The page could not be drawn.');
+            draw(...args);
+        };
+        await settle();
+        expect(broken).toBeGreaterThan(0);
+        expect(server.stored.groundedInlineText).toBe(closed ? 'Keep it short.' : '');
+        expect(find('[data-bk-prose-grounded-editor]').hidden).toBe(closed);
+        expect(find('[data-bk-prose-grounded-error]').hidden).toBe(closed);
+        expect((closed ? find('[data-bk-prose-grounded-status]') : find('[data-bk-prose-grounded-error]')).textContent).toBe(words);
+        errors.mockRestore();
+    });
+
     test('on and off in quick succession ends off', async () => {
         const { server, find } = prose();
         const button = find('[data-bk-prose-toggle="groundedInline"]');

@@ -331,7 +331,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
                     try {
                         await api?.deleteNote(oldId);
                     } catch {
-                        // Replacement is already safely saved; keep user informed if cleanup failed.
+                        // The replacement is saved; say if the cleanup failed.
                     }
                 }
                 lastStatus = oldId ? `Updated "${name}".` : `Saved "${name}".`;

@@ -182,7 +182,7 @@ export function createStoryControls({
         return value.toneInstructions[id] || builtIn(id);
     }
 
-    // A press waits for the save before it. Once nothing waits, the controls show what was saved.
+    // A press waits for the save before it; then the controls show what was saved.
     function enqueue(run) {
         waiting += 1;
         lock(true);

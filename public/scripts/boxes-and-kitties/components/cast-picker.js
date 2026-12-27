@@ -90,7 +90,7 @@ export function createCastPicker({
         text: 'Undo',
         attrs: { type: 'button', hidden: 'hidden' },
     });
-    // With a hint of its own the list is a plain pick: no roles, and nobody added by the hundred.
+    // With a hint of its own the list is a plain pick: no roles, no 'Add all'.
     actionsRow.append(...[selectedOnlyBtn, hint ? null : addAllBtn, clearBtn, undoBtn].filter(Boolean));
     header.append(statusPill, actionsRow);
 
