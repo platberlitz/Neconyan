@@ -22,7 +22,8 @@ body.neconyan :is(.nn-litterbox, .nn-litterbox-drawer) .menu_button {
     box-sizing: border-box; font-size: 13px; line-height: 1.2; white-space: nowrap;
 }
 body.neconyan :is(.nn-litterbox, .nn-litterbox-drawer) .menu_button.notes-primary { border-color: var(--neco-ginger); background: var(--neco-ginger); color: var(--neco-on-accent); font-weight: 700; }
-body.neconyan :is(.nn-litterbox, .nn-litterbox-drawer) .menu_button[aria-pressed='true'] {
+/* `:not(.disabled)` lifts this above the hover rule for primary buttons, which would put the solid accent under this ink. */
+body.neconyan :is(.nn-litterbox, .nn-litterbox-drawer) .menu_button[aria-pressed='true']:not(.disabled) {
     border-color: var(--neco-ginger); background: color-mix(in srgb, var(--neco-ginger) 24%, var(--neco-surface)); color: var(--neco-ink); font-weight: 700;
 }
 body.neconyan .nn-litterbox .menu_button:disabled { opacity: .55; cursor: default; }
