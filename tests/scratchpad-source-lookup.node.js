@@ -311,6 +311,27 @@ test('built asset stacks map back to the original file, and a missing map falls 
     assert.match(lost.note, /no source map was found/, 'a manifest entry whose map file is gone says so');
 });
 
+test('plain app addresses resolve to the original line whether the page ran the built or the original file', async t => {
+    const s = await sourceRoot(t);
+    const column = throwColumn(s.minified);
+    const address = 'http://localhost:8000/scripts/scratchpad/demo.js';
+    const readFrom = (stack, options = {}) => lookup.gatherSourceForQuestion({ question: 'Why?', evidence: `at renderThing (${stack})` }, { ...s.options, ...options });
+    const label = size => `${size.toString(36)}-mfa1b2c3-9z8y7`;
+
+    const built = readFrom(`${address}?v=${label(Buffer.byteLength(s.minified))}:1:${column}`, { builtFrontend: false });
+    assert.equal(built.items.length, 1);
+    assert.equal(built.items[0].stack, 'public/scripts/scratchpad/demo.js:7');
+    assert.match(built.items[0].reason, /^\/scripts\/scratchpad\/demo\.js:1:\d+ maps to public\/scripts\/scratchpad\/demo\.js:7/);
+
+    const original = readFrom(`${address}?v=${label(Buffer.byteLength(DEMO))}:59:12`, { builtFrontend: true });
+    assert.equal(original.items[0].stack, 'public/scripts/scratchpad/demo.js:59', 'the label names the original file');
+
+    assert.equal(readFrom(`${address}:1:${column}`, { builtFrontend: true }).items[0].stack, 'public/scripts/scratchpad/demo.js:7');
+    assert.equal(readFrom(`${address}:59:12`, { builtFrontend: false }).items[0].stack, 'public/scripts/scratchpad/demo.js:59');
+    assert.equal(readFrom(`${s.root}/public/scripts/scratchpad/demo.js:59:12`, { builtFrontend: true }).items[0].stack,
+        'public/scripts/scratchpad/demo.js:59', 'a path on disk is always the original file');
+});
+
 test('deterministic resolution covers dev URLs, repo paths, API routes and error codes', async t => {
     const s = await sourceRoot(t);
     const references = lookup.findSourceReferences([

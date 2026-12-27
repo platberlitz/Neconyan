@@ -243,15 +243,29 @@ function shouldMinifyAsModule(relativePath, ext) {
     return ext === '.mjs' || moduleAssets.has(toPosix(relativePath));
 }
 
+/**
+ * The app loads its modules from their plain paths, so those paths get the small
+ * copy too. Bundled libraries (a lib/ folder or a .min.js file) are already built
+ * for release and stay as their authors shipped them.
+ */
+function servesMinifiedCopy(relativePath) {
+    const source = toPosix(relativePath);
+    return /\.m?js$/i.test(source) && !/(?:^|\/)lib\//i.test(source) && !/\.min\.m?js$/i.test(source);
+}
+
 function getMinifyOptions(module, sourceMap = null) {
     return {
         module,
+        // Crash reports show function and error class names.
+        keep_fnames: true,
+        keep_classnames: true,
         compress: {
             passes: 1,
         },
         mangle: true,
         format: {
-            comments: false,
+            // Licence notices only.
+            comments: 'some',
         },
         ...(sourceMap ? { sourceMap } : {}),
     };
@@ -351,7 +365,7 @@ async function build() {
             const { buffer, map } = await optimizeAssetWithMap(inputPath, relativePath, ext, warnings, sourceBuffer, { sourceMap: !sourceBuffer });
             const hash = getHash(buffer);
             const output = getOutputName(relativePath, hash);
-            await writeFile(inputPath, relativePath, sourceBuffer ? buffer : null);
+            await writeFile(inputPath, relativePath, sourceBuffer || servesMinifiedCopy(relativePath) ? buffer : null);
             await fs.mkdir(path.dirname(path.join(distRoot, output)), { recursive: true });
             await fs.writeFile(path.join(distRoot, output), buffer);
             const mapOutput = map ? `${sourceMapDirectory}/${toPosix(output)}.map` : '';
@@ -397,7 +411,7 @@ async function build() {
     warnings.forEach(warning => console.warn(warning));
 }
 
-export { minifyCss, optimizeAsset, optimizeAssetWithMap };
+export { minifyCss, optimizeAsset, optimizeAssetWithMap, servesMinifiedCopy };
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     build().catch((error) => {
