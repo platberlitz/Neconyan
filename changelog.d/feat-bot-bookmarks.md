@@ -1,0 +1,1 @@
+**BotSearcher** has bookmarks: press the bookmark icon on a card to keep it for later without importing it, then find it again under **Bookmarks**. Its blur setting works again too, so pictures that are sensitive or have no rating stay blurred until you choose to look.

@@ -22,12 +22,12 @@ import {
 import { asWritten, el, setText, setImgSafe } from './render.js';
 import { formatLocaleSlots } from '../../../../localization-format.js';
 import {
-    getSettings, updateSettings, isSourceEnabled, rememberQuery, simpleModeActive, skipsReview,
+    bookmarkKeys, getSettings, updateSettings, isSourceEnabled, rememberQuery, simpleModeActive, skipsReview,
     saveNamedSearch, removeNamedSearch, subscribeSettings, MAX_NAMED_SEARCH_NAME,
     jannyBrowserControl, buildQuickSettings, JANNY_BROWSER_SOURCES,
 } from './settings.js';
 import { createResultCache } from './cache.js';
-import { showDetail } from './detail.js';
+import { bookmarkButton, refreshBookmarkButton, showDetail } from './detail.js';
 import { showBulkImport, showIntake } from './intake.js';
 import {
     availabilityCopy,
@@ -166,8 +166,8 @@ async function openBrowserOnce(options) {
             }
             const root = popup.content?.querySelector?.('.sbbs-root');
             const view = root?.dataset.view;
-            if (view === 'detail' || view === 'intake' || view === 'settings') {
-                popup.content.querySelector(`#sbbs_${view === 'settings' ? 'settings_view' : view} .sbbs-back`)?.click();
+            if (['detail', 'intake', 'settings', 'bookmarks'].includes(view)) {
+                popup.content.querySelector(`#sbbs_${['settings', 'bookmarks'].includes(view) ? `${view}_view` : view} .sbbs-back`)?.click();
                 return false;
             }
             // Selecting cards is a mode of the grid; Esc leaves the mode before
@@ -234,6 +234,9 @@ function wireBrowser(popup, health, options, hooks = {}) {
         root: root.querySelector('.sbbs-root'),
         settingsOpen: root.querySelector('#sbbs_settings_open'),
         settingsView: root.querySelector('#sbbs_settings_view'),
+        bookmarksOpen: root.querySelector('#sbbs_bookmarks_open'),
+        bookmarksCount: root.querySelector('#sbbs_bookmarks_open span'),
+        bookmarksView: root.querySelector('#sbbs_bookmarks_view'),
         form: root.querySelector('#sbbs_search_form'),
         bar: root.querySelector('.sbbs-bar'),
         source: root.querySelector('#sbbs_source'),
@@ -409,6 +412,150 @@ function wireBrowser(popup, health, options, hooks = {}) {
     }
 
     dom.settingsOpen.addEventListener('click', () => openSettingsView(dom.settingsOpen));
+
+    /** Shows one card's details in place of the results or the bookmarks, and returns there on Back. */
+    function openDetail(record, open, returnTo, filterByTag) {
+        state.detailController?.abort();
+        const detailController = new AbortController();
+        state.detailController = detailController;
+        state.detailSource = record.source.id;
+        const current = () => !state.disposed && !detailController.signal.aborted
+            && state.detailController === detailController;
+        dom.root.dataset.view = 'detail';
+        void showDetail(dom.detail, record.item, record.source, () => {
+            if (!current()) {
+                return;
+            }
+            detailController.abort();
+            state.detailController = null;
+            state.detailSource = null;
+            dom.root.dataset.view = returnTo;
+            dom.detail.replaceChildren();
+            // Return focus where it was, so keyboard and screen-reader
+            // users are not dropped back at the top of the dialog.
+            if (open.isConnected) {
+                open.focus();
+            }
+        }, {
+            signal: detailController.signal,
+            // Filtering from the detail pane only makes sense back in
+            // the grid, so it returns there rather than leaving the user
+            // on a card while the results behind it change.
+            onTag: !filterByTag ? undefined : (tag) => {
+                if (!current() || !state.filters?.set('tags', tag)) {
+                    return;
+                }
+                detailController.abort();
+                state.detailController = null;
+                state.detailSource = null;
+                dom.root.dataset.view = 'grid';
+                dom.detail.replaceChildren();
+                dom.filters.hidden = false;
+                dom.filtersToggle.setAttribute('aria-expanded', 'true');
+                onFilterChange();
+                dom.filterFields.querySelector('#sbbs_filter_tags')?.focus();
+            },
+            onDirect: (reason) => {
+                if (current()) {
+                    useDirectRouting(record.source, reason);
+                }
+            },
+            isSourceDirect: (sourceId) => state.directSources.has(sourceId),
+            // The detail pane stays mounted behind the intake screen, so
+            // Back returns to the card the user was already reading.
+            onIntake: (request) => {
+                if (current()) {
+                    openIntake(request, 'detail');
+                }
+            },
+        });
+    }
+
+    /** Open button -> bookmark, for the cards the Bookmarks view is showing. */
+    const bookmarkCards = new Map();
+
+    /**
+     * Shows the bookmarked cards in place of the results. Nothing is asked of a source until a card
+     * is opened: a removed card would otherwise count as a failure of the whole site.
+     */
+    function openBookmarksView() {
+        if (state.disposed) {
+            return;
+        }
+        clearTimeout(state.typingTimer);
+        const settingsNow = getSettings();
+        const sfwOnly = dom.sfw.checked || settingsNow.sfwOnlyDefault;
+        const shown = settingsNow.bookmarks.filter((entry) => !sfwOnly || entry.contentRating !== 'sensitive');
+        const hidden = settingsNow.bookmarks.length - shown.length;
+
+        const back = el('button', 'menu_button sbbs-back');
+        back.type = 'button';
+        const icon = el('i', 'fa-solid fa-arrow-left');
+        icon.setAttribute('aria-hidden', 'true');
+        back.append(icon, el('span', undefined, 'Back'));
+        back.addEventListener('click', closeBookmarksView);
+        const header = el('div', 'sbbs-detail-header sbbs-settings-view-header');
+        header.append(back, el('h2', 'sbbs-settings-view-title', 'Bookmarks'));
+        dom.bookmarksView.replaceChildren(header);
+
+        if (settingsNow.bookmarks.length === 0) {
+            dom.bookmarksView.append(el('div', 'sbbs-state', 'No bookmarks yet. Press the bookmark button on a card to keep it here without importing it.'));
+        }
+        if (hidden > 0) {
+            dom.bookmarksView.append(el('p', 'sbbs-setting-note', `Hidden by SFW only: ${hidden}`));
+        }
+
+        const keys = bookmarkKeys();
+        const list = el('ul', 'sbbs-grid');
+        list.setAttribute('role', 'list');
+        bookmarkCards.clear();
+        for (const entry of shown) {
+            const source = sources.find((candidate) => candidate.id === entry.source);
+            const usableSource = enabledSources.includes(source);
+            const { card, open } = buildCard(
+                entry,
+                source ?? { id: entry.source, label: entry.source, clientHosts: [] },
+                usableSource ? settingsNow : { ...settingsNow, imageMode: 'off' },
+                true,
+                state.directSources.has(entry.source),
+            );
+            open.disabled = !usableSource;
+            if (!usableSource) {
+                card.append(el('p', 'sbbs-bookmark-note', source
+                    ? 'Turn this site on under Sources and logins to open the card.'
+                    : 'BotSearcher no longer offers this site.'));
+            }
+            open.addEventListener('click', () => openDetail({ item: entry, source }, open, 'bookmarks', false));
+            // Pressing it again puts the card back, so a slip costs nothing until the view closes.
+            card.append(bookmarkButton(entry, keys));
+            bookmarkCards.set(open, entry);
+            const item = el('li');
+            item.append(card);
+            list.append(item);
+        }
+        dom.bookmarksView.append(list);
+        dom.root.dataset.view = 'bookmarks';
+        back.focus();
+    }
+
+    function closeBookmarksView() {
+        dom.root.dataset.view = 'grid';
+        dom.bookmarksView.replaceChildren();
+        bookmarkCards.clear();
+        dom.bookmarksOpen.focus();
+    }
+
+    dom.bookmarksOpen.addEventListener('click', openBookmarksView);
+    const unsubscribeBookmarks = subscribeSettings((value) => {
+        setText(dom.bookmarksCount, `Bookmarks (${value.bookmarks.length})`);
+        const keys = bookmarkKeys();
+        for (const [open, card] of [...[...records].map(([button, record]) => [button, record.item]), ...bookmarkCards]) {
+            const button = open.parentElement?.querySelector('.sbbs-bookmark-toggle');
+            if (button) {
+                refreshBookmarkButton(button, card, keys);
+            }
+        }
+    });
 
     /**
      * Resolves a pasted card URL to the source that can import it.
@@ -602,7 +749,9 @@ function wireBrowser(popup, health, options, hooks = {}) {
         }
         return () => {
             state.disposed = true;
+            state.detailController?.abort();
             state.intakeController?.abort();
+            unsubscribeBookmarks();
         };
     }
 
@@ -1777,6 +1926,7 @@ function wireBrowser(popup, health, options, hooks = {}) {
     function appendCards(items, selection) {
         const settingsNow = getSettings();
         const merged = mergedSources().length > 0;
+        const keys = bookmarkKeys();
         for (const item of items) {
             // In a merged search each card belongs to its own source: that is
             // what supplies its image hosts, its filters and its importer.
@@ -1807,7 +1957,9 @@ function wireBrowser(popup, health, options, hooks = {}) {
                 }
                 updateShortlist();
             });
-            card.append(shortlist);
+            const actions = el('div', 'sbbs-card-actions');
+            actions.append(shortlist, bookmarkButton(item, keys));
+            card.append(actions);
 
             // Clicking a tag narrows the search instead of opening the card.
             // Only offered when the source declares a tag filter, so it never
@@ -1833,60 +1985,7 @@ function wireBrowser(popup, health, options, hooks = {}) {
                     updateSelectionBar();
                     return;
                 }
-                state.detailController?.abort();
-                const detailController = new AbortController();
-                state.detailController = detailController;
-                state.detailSource = record.source.id;
-                const current = () => !state.disposed && !detailController.signal.aborted
-                    && state.detailController === detailController;
-                dom.root.dataset.view = 'detail';
-                void showDetail(dom.detail, record.item, record.source, () => {
-                    if (!current()) {
-                        return;
-                    }
-                    detailController.abort();
-                    state.detailController = null;
-                    state.detailSource = null;
-                    dom.root.dataset.view = 'grid';
-                    dom.detail.replaceChildren();
-                    // Return focus where it was, so keyboard and screen-reader
-                    // users are not dropped back at the top of the dialog.
-                    if (open.isConnected) {
-                        open.focus();
-                    }
-                }, {
-                    signal: detailController.signal,
-                    // Filtering from the detail pane only makes sense back in
-                    // the grid, so it returns there rather than leaving the user
-                    // on a card while the results behind it change.
-                    onTag: merged ? undefined : (tag) => {
-                        if (!current() || !state.filters?.set('tags', tag)) {
-                            return;
-                        }
-                        detailController.abort();
-                        state.detailController = null;
-                        state.detailSource = null;
-                        dom.root.dataset.view = 'grid';
-                        dom.detail.replaceChildren();
-                        dom.filters.hidden = false;
-                        dom.filtersToggle.setAttribute('aria-expanded', 'true');
-                        onFilterChange();
-                        dom.filterFields.querySelector('#sbbs_filter_tags')?.focus();
-                    },
-                    onDirect: (reason) => {
-                        if (current()) {
-                            useDirectRouting(record.source, reason);
-                        }
-                    },
-                    isSourceDirect: (sourceId) => state.directSources.has(sourceId),
-                    // The detail pane stays mounted behind the intake screen, so
-                    // Back returns to the card the user was already reading.
-                    onIntake: (request) => {
-                        if (current()) {
-                            openIntake(request, 'detail');
-                        }
-                    },
-                });
+                openDetail(record, open, 'grid', !merged);
             });
             if (dom.root.dataset.selecting === 'true') {
                 setSelected(open, false);
@@ -1935,6 +2034,7 @@ function wireBrowser(popup, health, options, hooks = {}) {
         state.streams.clear();
         unsubscribeAccount();
         unsubscribeSettings();
+        unsubscribeBookmarks();
     };
 }
 

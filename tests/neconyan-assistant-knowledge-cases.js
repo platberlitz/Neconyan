@@ -908,6 +908,8 @@ export const refreshedKnowledgeCases = [
     ['Does Rerun agents under the saved reply warning run Companions too?', 'agents.rerun-saved-reply', 'then its enabled automatic Companions'],
     ['A Reply interrupted notice saved my text but my Agents never ran, can I rerun them?', 'agents.rerun-saved-reply', 'Reply interrupted notice'],
     ['How do I log in to BotBooru in BotSearcher?', 'tools.botsearcher', 'holds the BotBooru, Saucepan.ai and JannyAI logins'],
+    ['How do I bookmark a card in BotSearcher?', 'tools.botsearcher-bookmarks', 'press the bookmark icon beside Shortlist'],
+    ['Can I save a card for later without importing it?', 'tools.botsearcher-bookmarks', 'without importing it'],
     ['How do I turn a BotSearcher source off?', 'tools.botsearcher', 'ticks which sites BotSearcher uses'],
     ['Does Windows 98 follow my accent colour?', 'appearance.windows-98', 'tints the grey window faces'],
     ['Why does Windows 98 stay plain silver with the theme accent?', 'appearance.windows-98', 'keeps the classic silver'],
