@@ -1758,4 +1758,24 @@ describe('bundled catalogue revision', () => {
         expect(getBundledAgentLatestTemplatePlan([edited], [template]).updates).toEqual([]);
         expect(edited.prompt).toBe('My own map prompt.');
     });
+
+    test('the room under the Visual Map labels reaches untouched copies and leaves an edited copy alone', async () => {
+        const { getBundledAgentLatestTemplatePlan, normalizeAgent } = await importAgentStore();
+        const template = readTemplate('visual-map-companion.json');
+        const old = { ...template, id: 'installed-copy', sourceTemplateId: template.id, version: 2 };
+        old.regexScripts = template.regexScripts.map(script => ({ ...script, replaceString: script.replaceString
+            .replaceAll('--vm-label-room:1em;', '').replace(/var\(--vm-label-room,(\d+px)\)/g, '$1') }));
+        const styling = agent => agent.regexScripts.find(script => script.id === 'visual-map-map-open').replaceString;
+        expect(styling(old)).not.toContain('--vm-label-room');
+        for (const label of ['You are here', 'Beyond the map', 'Whereabouts unknown']) {
+            expect(styling(template)).toContain(`--vm-label-room:1em;--vm-badge:"${label}"`);
+        }
+
+        const [update] = getBundledAgentLatestTemplatePlan([normalizeAgent(old)], [template]).updates;
+        expect(styling(update.agent)).toBe(styling(template));
+
+        const edited = normalizeAgent({ ...old, phaseLocked: true });
+        expect(getBundledAgentLatestTemplatePlan([edited], [template]).updates).toEqual([]);
+        expect(styling(edited)).toBe(styling(old));
+    });
 });
