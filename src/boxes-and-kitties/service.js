@@ -344,6 +344,7 @@ import storySummaryModule, { parseStorySummary } from './modules/story-summary.j
 import artPickModule from './modules/art-pick.js';
 import { contextBudgetFor } from './prompts/compiler.js';
 import { openStoryPicture, storyEndingArt, storyMoments, storyMomentView, storyPictureList } from './art/story-view.js';
+import { CHAPTER_MAP } from './art/manifest.js';
 import { storyChapterId } from './art/story-art.js';
 import { ART_PICK_BATCH, artPickCatalogue, installedPacksKey, readArtPicks, saveArtPicks, undecidedArtTargets } from './art/art-picks.js';
 import { MAX_NOTES, PERSONA_CAPS, listPersonas, notePortrait, personaDetail, snapshotPersona } from './personas.js';
@@ -8474,7 +8475,14 @@ const kamigeCards = root => [
     ...listBuilds(root, { kind: 'kamige' }).filter(card => card.kind === 'kamige' && (fs.existsSync(carryPath(root, card.id)) || fs.existsSync(readRecordPath(root, card.id)))),
 ];
 
-const keepEndedStories = root => keepEndedStoryMoments(root, (campaign, state) => storyMoments(campaign, state, resolveArtDataRoot(root)));
+function keepEndedStories(root) {
+    const dataRoot = resolveArtDataRoot(root);
+    keepEndedStoryMoments(
+        root,
+        (campaign, state) => storyMoments(campaign, state, dataRoot),
+        key => (isChapterInstalled(storyChapterId(key), dataRoot) ? CHAPTER_MAP.get(storyChapterId(key))?.sha256 : null),
+    );
+}
 
 export async function kamigeAlbum(accountRoot) {
     const root = await ready(accountRoot);

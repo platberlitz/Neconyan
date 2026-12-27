@@ -1,5 +1,5 @@
 // The story pictures of the bundled campaigns and kamige: which one shows when, and what stays hidden.
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -16,7 +16,7 @@ import { advance } from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { bundledEntry, bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { forgetTellings } from '../src/boxes-and-kitties/store/carry.js';
-import { campaignDir } from '../src/boxes-and-kitties/store/paths.js';
+import { archiveDir, campaignDir, carryPath } from '../src/boxes-and-kitties/store/paths.js';
 import { sealCampaign } from '../src/boxes-and-kitties/store/seal.js';
 import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
 import { begin, ok } from './boxes-and-kitties-kamige-server.js';
@@ -25,6 +25,7 @@ import { finish, requestId } from './boxes-and-kitties-kamige-tellings.js';
 
 const PICTURES = JSON.parse(fs.readFileSync(new URL('../src/boxes-and-kitties/art/story-pictures.json', import.meta.url), 'utf8')).stories;
 const CROWN = 'crown-of-thistles';
+const KNEADING = bundledKamige().entries['kneading-you'];
 const SUPPER = bundledKamige().entries['twelve-for-supper'];
 const DRAWN = new Set(ART_MANIFEST.assets.map(asset => asset.id));
 const worldOf = id => (bundledEntry(id) ?? bundledKamige().entries[id]).world;
@@ -348,6 +349,46 @@ describe('Story pictures', () => {
         install(path.dirname(server.accountRoot), storyChapterId(SUPPER.scenario.id));
         assert.equal((await entry()).download, undefined);
         assert.ok((await entry()).pictures.length > 0);
+    });
+
+    it('reads a finished game once for its pictures, and again only when its story has another pack', async t => {
+        const server = await startServer(t);
+        const dataRoot = path.dirname(server.accountRoot);
+        const played = [];
+        for (const [entry, ending] of [[SUPPER, 'a-place-laid-for-you'], [KNEADING, 'lease-expired-cat-retained']]) {
+            const id = await begin(server, entry);
+            finish(server.root, id, entry, ending);
+            played.push({ id, story: entry.scenario.id, dir: archiveDir(server.root, id) });
+        }
+        const album = async () => (await ok(server, 'GET', '/kamige/album')).kamige;
+        const reads = async () => {
+            const spy = mock.method(fs, 'readFileSync');
+            try {
+                await album();
+                return played.map(({ dir }) => spy.mock.calls.filter(({ arguments: [file] }) => String(file).startsWith(dir) && /state\.json$/.test(String(file))).length);
+            } finally {
+                spy.mock.restore();
+            }
+        };
+        await album();
+        assert.deepEqual(await reads(), [0, 0], 'without a pack there is nothing to look for');
+
+        install(dataRoot, ...played.map(({ story }) => storyChapterId(story)));
+        assert.ok((await reads()).every(count => count > 0), 'the packs have arrived');
+        assert.deepEqual(await reads(), [0, 0], 'also when a game reached none of its pictures');
+
+        const file = carryPath(server.root, SUPPER.scenario.id);
+        const carry = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const [name] = Object.keys(carry.pictures);
+        for (const mark of [true, 'an earlier pack']) {
+            const older = structuredClone(carry);
+            delete older.pictures[name];
+            older.runs[played[0].id].storyPictures = mark;
+            fs.writeFileSync(file, JSON.stringify(older));
+            const { pictures } = (await album()).find(entry => entry.id === SUPPER.scenario.id);
+            assert.equal(pictures.length, Object.keys(carry.pictures).length, 'a picture the pack gained is found');
+        }
+        assert.deepEqual(await reads(), [0, 0]);
     });
 });
 

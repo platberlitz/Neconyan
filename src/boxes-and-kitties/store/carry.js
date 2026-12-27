@@ -111,18 +111,22 @@ export function keepStoryMoments(root, id, cgs) {
     writeCarry(root, carry);
 }
 
-/** The same for ended games, once each, also when their pack arrived after the ending. */
-export function keepEndedStoryMoments(root, cgsOf) {
+/**
+ * The same for ended games, also when their pack arrived after the ending. `packOf` names the
+ * pack a kamige has now, or null. A game is read once for each pack, whether it had pictures or not.
+ */
+export function keepEndedStoryMoments(root, cgsOf, packOf) {
     for (const carry of syncCarry(root).values()) {
-        if (carry.damaged) continue;
+        const pack = carry.damaged ? null : packOf(carry.key);
+        if (!pack) continue;
         let changed = false;
         for (const [id, run] of Object.entries(carry.runs)) {
             const dir = archiveDir(root, id);
-            if (run.storyPictures || !exists(dir)) continue;
+            if (run.storyPictures === pack || !exists(dir)) continue;
             const cgs = attempt(() => cgsOf(readCampaignMeta(dir), loadState(dir, id, { repair: false }).state));
-            if (!cgs?.length) continue;
+            if (!cgs) continue;
             noteStoryPictures(carry, run.family, cgs, run.endedAt ?? null);
-            run.storyPictures = true;
+            run.storyPictures = pack;
             changed = true;
         }
         if (changed) writeCarry(root, carry);
