@@ -225,6 +225,9 @@
 - The Android and iPhone apps, and any install that serves the packaged frontend, now load compact copies of Neconyan's own scripts instead of the full-size ones, so there's less to download and read on opening. Crash reports still point at the right line.
 - New **Usage** page in the sidebar: see the tokens, reply times and cost of your replies by day, model, preset or feature. Counting starts with your next reply, costs marked 'about' are estimates, and everything stays on your own server.
 - Selected buttons in the **Litterbox** stay readable while you point at them, whatever your accent colour.
+- **BotSearcher** has bookmarks: press the bookmark icon on a card to keep it for later without importing it, then find it again under **Bookmarks**. Its blur setting works again too, so pictures that are sensitive or have no rating stay blurred until you choose to look.
+- **Usage** now estimates the cost of models from proxies and custom endpoints: a name with something added, such as `proxy/gemini-3.5-flash`, gets that model's public API price, and grouping by **Model** shows which one it used.
+- Agent cards such as **NPC Profile Cards**, **Direction Menu**, **Relationship Tracker** and **The Census** now draw in full when the model indents the block or leaves blank lines in it, and on phones they no longer split words like 'Acquaintance' in half. The compass on the **Visual Map** shows its whole N again.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -481,6 +484,9 @@
 - PR #1376 (2026-12-27) `perf(build): serve compact scripts in the packaged frontend`
 - PR #1377 (2026-12-27) `fix(litterbox): keep selected buttons readable on hover`
 - PR #1378 (2026-12-27) `feat(usage): add a page for tokens, reply times and cost`
+- PR #1379 (2026-12-27) `feat(botsearcher): bookmark cards for later`
+- PR #1380 (2026-12-27) `fix(usage): price models from proxies and custom endpoints`
+- PR #1381 (2026-12-27) `fix(agents): draw cards from untidy blocks and keep words whole`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
