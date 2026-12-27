@@ -41,10 +41,11 @@ export function mountMore(host, root, scroller = null) {
         const above = open.scrollTop > SLACK;
         const goesOn = () => open.scrollHeight - open.clientHeight - open.scrollTop > SLACK;
         let below = goesOn();
-        // The button can take the room the words need.
+        // The button can take the words' room. Hiding it to measure would lose the focus.
         if (below && !above && !element.hidden) {
-            element.hidden = true;
+            element.style.position = 'absolute';
             below = goesOn();
+            element.style.position = '';
         }
         const more = above && below ? 'both' : below ? 'below' : above ? 'above' : '';
         if ((open.dataset.bkMore ?? '') !== more) {

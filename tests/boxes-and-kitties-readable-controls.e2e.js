@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, createImageBitmap, innerHeight, OffscreenCanvas */
+/* global document, window, getComputedStyle, createImageBitmap, innerHeight, OffscreenCanvas */
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { createBuild } from '../src/boxes-and-kitties/builder/commands.js';
@@ -247,6 +247,52 @@ test('More below never hides words that fit without it on a phone', async ({ app
     expect(seen.some(row => row.shown), 'the button was there on a low screen').toBe(true);
     expect(seen.at(-1).shown, 'and gone on a high one').toBe(false);
     expect(seen.filter(row => row.shown !== row.without || row.needed !== row.shown)).toEqual([]);
+});
+
+test('More below keeps the focus of the keyboard while it stays', async ({ app }) => {
+    test.setTimeout(240000);
+    const { page } = await openAccount(app, { phone: true });
+    await openKamige(page);
+    await beginStory(page, 'Kneading You', true);
+    await closeStageCard(page, true);
+    const more = page.locator(`${ROOT} .bk-story-pager .bk-more-below`);
+    const open = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`);
+    const rest = async () => {
+        await settleCssTransitions(page);
+        for (let frame = 0; frame < 3; frame += 1) await settle(page);
+    };
+    await page.setViewportSize({ width: 393, height: 480 });
+    await rest();
+    await expect(more).toBeVisible();
+    await page.keyboard.press('Tab');
+    const cases = {
+        'the window changes': () => page.setViewportSize({ width: 393, height: 470 }),
+        'words are added': () => open.evaluate(node => { node.append(Object.assign(document.createElement('p'), { textContent: 'More words.' })); }),
+        'the page is scrolled and brought back': async () => {
+            await open.evaluate(node => { node.scrollTop = 40; });
+            await rest();
+            await open.evaluate(node => { node.scrollTop = 0; });
+        },
+    };
+    const seen = {};
+    for (const [name, change] of Object.entries(cases)) {
+        await more.evaluate(node => {
+            node.focus({ preventScroll: true });
+            window.lostFocus = 0;
+            node.addEventListener('blur', () => { window.lostFocus += 1; });
+        });
+        const before = await more.evaluate(node => [getComputedStyle(node).outlineStyle, node.matches(':focus-visible')]);
+        await change();
+        await rest();
+        seen[name] = await more.evaluate((node, was) => ({
+            shown: !node.hidden, focused: document.activeElement === node, lost: window.lostFocus,
+            ring: JSON.stringify([getComputedStyle(node).outlineStyle, node.matches(':focus-visible')]) === JSON.stringify(was),
+            top: document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]').scrollTop,
+        }), before);
+        expect(before[1], 'the ring was there to begin with').toBe(true);
+    }
+    const kept = { shown: true, focused: true, lost: 0, ring: true, top: 0 };
+    expect(seen).toEqual(Object.fromEntries(Object.keys(cases).map(name => [name, kept])));
 });
 
 test('the last choice under a hearing can be brought above the bar and pressed in every layout on a phone', async ({ app }, info) => {
