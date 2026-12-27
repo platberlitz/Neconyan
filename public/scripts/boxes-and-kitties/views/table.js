@@ -588,10 +588,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     const seqBody = extra => ({ seq: view.state.seq, ...extra });
     const reroll = () => view.state.phase === 'awaiting-choice' ? intent(() => api.reroll(view.id, seqBody())) : undefined;
-    // A background note can move the count on mid-press: the same press is sent again while what it answers still stands.
-    const again = (send, body, key, part) => intent(() => send(view.id, body).catch(error => {
+    // A background note can move the count on mid-press: the same press is sent again while what it answers, and who travels along, still stand.
+    const who = state => String(state.party?.active?.map(member => member.id));
+    const again = (send, body, key, part, party = who(view.state)) => intent(() => send(view.id, body).catch(error => {
         const now = error?.code === 'stale_seq' && error.body?.state;
-        if (!now?.[key] || !JSON.stringify(now[key]).includes(JSON.stringify(part))) throw error;
+        if (!now?.[key] || who(now) !== party || !JSON.stringify(now[key]).includes(JSON.stringify(part))) throw error;
         return send(view.id, { ...body, seq: now.seq });
     }));
     const advance = body => again(api.advance, seqBody(body), 'advance', view.state.advance);

@@ -99,6 +99,7 @@ describe('Boxes & Kitties presses that meet a background note', () => {
     test.each([
         ['an advance at another act break', pressAdvance, atBreak({ seq: 5, act: 2, advance: { ...atBreak().advance, act: 2 } })],
         ['an advance when the story has gone on', pressAdvance, inStory({ seq: 5, act: 2 })],
+        ['an advance when another device has changed the party', pressAdvance, atBreak({ seq: 5, party: party([bella], [beau, ivy]) })],
         ['a party when another device has changed it', pressParty, atBreak({ seq: 5, party: party([bella, ivy], [beau]) })],
         ['a choice that is no longer offered', pressChoice, inStory({ seq: 5, choices: { set: 1, offered: [plaque('c', 'Run')] } })],
         ['a choice whose words have changed', pressChoice, inStory({ seq: 5, choices: { set: 0, offered: [plaque('a', 'Close the door')] } })],
@@ -107,6 +108,22 @@ describe('Boxes & Kitties presses that meet a background note', () => {
         await waitFor(read);
         await later();
         expect(sent).toHaveLength(1);
+        table.destroy();
+    });
+
+    test('after another device changed the party, the act break shows the new one with nothing picked', async () => {
+        const { sent, find, read, table } = await pressAdvance([atBreak({ seq: 5, party: party([bella], [beau, ivy]) })]);
+        await waitFor(read);
+        await waitFor(() => find('.bk-act-break .bk-party-toggle[aria-pressed="false"]'));
+        expect(sent).toHaveLength(1);
+        expect(find('.bk-advance-go').disabled).toBe(true);
+        table.destroy();
+    });
+
+    test('a new portrait in the party does not stop an advance', async () => {
+        const { sent, table } = await pressAdvance([atBreak({ seq: 5, party: party([{ ...bella, portrait: '/new.png' }, beau], [ivy]) })]);
+        await waitFor(() => sent.length === 2);
+        expect(sent[1][1].seq).toBe(5);
         table.destroy();
     });
 
