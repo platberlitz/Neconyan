@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { ART_MANIFEST, PACK_RECEIPT_FILE, PACK_RECEIPT_SCHEMA, chapterDir } from '../src/boxes-and-kitties/art/packs.js';
+import { campaignAssetUrl, saveCampaignAsset } from '../src/boxes-and-kitties/art/store.js';
 import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignsDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
@@ -18,6 +19,7 @@ import { playToLastCard } from './boxes-and-kitties-kamige-tellings.js';
 // file is a plain picture of the size the pack promises.
 
 const { 'twelve-for-supper': SUPPER } = bundledKamige().entries;
+const OWN_SPRITE = process.env.NECONYAN_BK_OWN_SPRITE || new URL('../public/img/ai4.png', import.meta.url);
 const PLAIN = Buffer.from('UklGRigAAABXRUJQVlA4IBwAAABQAQCdASoQAAkADMDOJQBWACgAAP6tBFSIAAAA', 'base64');
 const DRAWINGS = process.env.NECONYAN_BK_STORY_ART || '';
 const VIEWER = `${ROOT} dialog.bk-picture-view`;
@@ -182,7 +184,10 @@ for (const phone of [true, false]) {
         await expect(stage).not.toHaveAttribute('data-bk-moment', 'on');
 
         ({ state, campaign } = loadCampaign(root, id));
-        commitEvents(root, id, state, [{ type: 'ending.triggered', turn: state.turn, data: {
+        const slot = 'npc:wil-harrow';
+        const item = saveCampaignAsset(root, id, { bytes: fs.readFileSync(OWN_SPRITE), label: 'My own Wil', kind: 'sprite', source: 'upload', slot });
+        const asset = { assetId: item.id, url: campaignAssetUrl(id, item.id), kind: 'sprite', source: 'upload', label: 'My own Wil' };
+        commitEvents(root, id, state, [{ type: 'asset.assigned', turn: state.turn, data: { slot, asset } }, { type: 'ending.triggered', turn: state.turn, data: {
             class: 'triumph', id: 'end-triumph', title: 'The Crown Blooms', cause: 'Ended the story', turn: state.turn, at: '2026-12-27T00:00:00.000Z',
         } }], { campaign });
         await reopen(page, phone);
@@ -199,13 +204,23 @@ for (const phone of [true, false]) {
 
         await press(page, ending.locator('.bk-open-chronicle'), phone);
         const kept = page.locator(`${ROOT} .bk-chronicle-artwork .bk-picture-open`);
-        await expect(kept).toHaveCount(2, { timeout: 30000 });
+        await expect(kept).toHaveCount(3, { timeout: 30000 });
         await page.locator(`${ROOT} .bk-chronicle .bk-book-jump`).selectOption({ label: 'Campaign artwork' });
         await kept.last().scrollIntoViewIfNeeded();
         await expect(kept.last().locator('img')).toHaveJSProperty('complete', true);
+        const shapes = await kept.evaluateAll(tiles => tiles.map(tile => {
+            const { width, height } = tile.querySelector('img').getBoundingClientRect();
+            const card = tile.closest('figure').getBoundingClientRect();
+            const words = tile.closest('figure').querySelector('figcaption').getBoundingClientRect();
+            return { shape: (width / height).toFixed(2), above: Math.round(words.top - tile.getBoundingClientRect().bottom), below: Math.round(card.bottom - words.bottom) };
+        }));
+        expect(shapes.map(({ shape }) => shape), 'an own picture stays square, a story picture has no empty bands').toEqual(['1.00', '1.78', '1.78']);
+        for (const { above, below } of shapes) expect(Math.max(above, below), 'nothing empty inside a card').toBeLessThan(16);
         expect(await layoutProblems(page)).toEqual([]);
         await show(page, info, 'chronicle');
-        await press(page, kept.first(), phone);
+        await kept.first().scrollIntoViewIfNeeded();
+        await show(page, info, 'chronicle-own');
+        await press(page, kept.nth(1), phone);
         await expectWholePicture(page, 'The reins', 'Close');
         // A tap anywhere puts the picture away.
         await page.locator(`${VIEWER} img`).click();

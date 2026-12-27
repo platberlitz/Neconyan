@@ -7,6 +7,10 @@
 
 #bk-root .bk-as-card .bk-picture-open img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: inherit; }
 
+#bk-root img.bk-chronicle-art-wide { aspect-ratio: 16 / 9; }
+
+#bk-root .bk-chronicle-art-card:has(.bk-chronicle-art-wide) { align-self: start; }
+
 #bk-root .bk-moment-whole { flex: none; width: 44px; min-height: 44px; margin: 0 0 0 auto; padding: 0; border-radius: 999px; }
 
 #bk-root .bk-moment-whole span { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); white-space: nowrap; }

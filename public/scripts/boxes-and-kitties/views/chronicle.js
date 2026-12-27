@@ -226,7 +226,7 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, ch
         .concat(result?.storyPictures ?? []);
     const frozenGallery = pictures.length ? page('Campaign artwork', 'bk-chronicle-artwork', [
         h('div', { class: 'bk-chronicle-art-grid' }, pictures.map(picture => h('figure', { class: 'bk-chronicle-art-card' }, [
-            pictureButton(picture, 'bk-chronicle-art-thumb'),
+            pictureButton(picture, `bk-chronicle-art-thumb${picture.uprightUrl ? ' bk-chronicle-art-wide' : ''}`),
             h('figcaption', { class: 'bk-quiet', text: picture.caption || picture.label }),
         ]))),
     ]) : null;
