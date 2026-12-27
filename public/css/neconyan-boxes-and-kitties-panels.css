@@ -368,7 +368,7 @@
 #bk-root .bk-vt-skills strong,
 #bk-root .bk-vt-stats strong {
     font-variant-numeric: tabular-nums;
-    color: var(--neco-ginger);
+    color: var(--bk-accent-ink);
 }
 
 #bk-root .bk-vt-inventory,
@@ -402,7 +402,7 @@
 #bk-root .bk-vt-item-bonus {
     font-size: 0.78rem;
     font-weight: 600;
-    color: var(--neco-ginger);
+    color: var(--bk-accent-ink);
 }
 
 #bk-root .bk-vt-pills {

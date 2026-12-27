@@ -5,7 +5,7 @@ import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
     ROOT, beginCampaign, chooseBest, contrastProblems, currentTurnNumber, goToChoicesPage, layoutProblems, openAccount, openMode, screenshot,
-    useStyle, useTheme, waitForChoices,
+    useAccent, useStyle, useTheme, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
 // Every Shell Style draws the table in its own craft: system styles bevel, plain styles drop
@@ -65,6 +65,38 @@ test('every Shell Style draws the table in its craft on desktop', async ({ app }
     } finally {
         await page.evaluate(() => window.NeconyanShell.setCompactMode(false));
         await useStyle(page, 'calico');
+    }
+    expect(failures).toEqual([]);
+});
+
+test('scores and item bonuses on the character sheet stay readable with every accent', async ({ app }, info) => {
+    test.setTimeout(240000);
+    const { page } = await openAccount(app);
+    await openMode(page);
+    await beginCampaign(page, { phone: false });
+    await waitForChoices(page);
+    const names = ['.bk-vt-stats strong', '.bk-vt-item-bonus'];
+    // Nobody starts with a bonus on an item, and the bag may be folded: a visible row of the same kind gets the label.
+    await page.locator(`${ROOT} .bk-right .bk-vt-inv:visible > li > span`).first().evaluate(node => {
+        const bonus = document.createElement('span');
+        bonus.className = 'bk-quiet bk-vt-item-bonus';
+        bonus.textContent = ' +1 Notice';
+        node.after(bonus);
+    });
+    for (const name of names) await expect(page.locator(`${ROOT} ${name}`).first(), name).toBeVisible();
+    const failures = [];
+    for (const tone of ['Neconyan Calico', 'Neconyan Calico Dark']) {
+        for (const [accent, rgba] of [['default', null], ['mint', 'rgba(110,231,183,1)'], ['plum', 'rgba(126,34,206,1)']]) {
+            await useTheme(page, tone);
+            if (rgba) await useAccent(page, rgba);
+            for (const id of ['calico', 'windows-98', 'kittyless']) {
+                await useStyle(page, id);
+                await settleCssTransitions(page);
+                const problems = await contrastProblems(page, { text: names });
+                if (problems.length) failures.push(`${tone}, ${accent}, ${id}: ${problems.join(', ')}`);
+                if (id === 'calico') await screenshot(page, info, `sheet-scores-${tone.endsWith('Dark') ? 'dark' : 'light'}-${accent}`);
+            }
+        }
     }
     expect(failures).toEqual([]);
 });
