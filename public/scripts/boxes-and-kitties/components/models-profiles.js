@@ -87,11 +87,11 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
             },
             onSaveCampaign: async next => {
                 await putTable({ story: next });
-                say?.('Story settings saved for this campaign.');
-                return 'Saved for this campaign; applies from the next turn.';
+                say?.('Story settings saved for this story.');
+                return 'Saved for this story; applies from the next turn.';
             },
         });
-        return sec('Story length', 'Campaign, turn and dialogue length for this campaign. Also in Table Studio.', [sc.element], 'story-length');
+        return sec('Story length', 'Campaign, turn and dialogue length for this story. Also in Table Studio.', [sc.element], 'story-length');
     })() : null;
 
     const polishSelect = h('select', { id: 'bk-mp-polish-mode', class: 'text_pole bk-input' },

@@ -92,9 +92,9 @@ for (const phone of [true, false]) {
         await campLen.selectOption('long');
         await expect(storySection).toContainText('Campaign length saved.');
         await turnLen.selectOption('long');
-        await expect(storySection).toContainText('Saved for this campaign; applies from the next turn.');
+        await expect(storySection).toContainText('Saved for this story; applies from the next turn.');
         await dialDepth.selectOption('extended');
-        await expect(storySection).toContainText('Saved for this campaign; applies from the next turn.');
+        await expect(storySection).toContainText('Saved for this story; applies from the next turn.');
 
         // Close Models & profiles.
         await press(page, page.locator('dialog.popup .popup-button-ok').last(), phone);

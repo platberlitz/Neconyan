@@ -168,7 +168,7 @@ export function createStoryControls({
         return value.toneInstructions[id] || builtIn(id);
     }
 
-    async function persistCampaign(next, notice = 'Saved for this campaign; applies from the next turn.') {
+    async function persistCampaign(next, notice = 'Saved for this story; applies from the next turn.') {
         const prev = cloneStory(value);
         value = normaliseStoryUi(next);
         syncUi();
@@ -472,7 +472,7 @@ export function createStoryControls({
         const badge = isDefaultsOnly
             ? (saved ? 'Saved as your default' : 'Built-in default')
             : (value.toneInstructions[selectedTone] && value.toneInstructions[selectedTone] !== def
-                ? (value.toneInstructions[selectedTone] === saved ? 'Using your saved default' : 'Custom for this campaign')
+                ? (value.toneInstructions[selectedTone] === saved ? 'Using your saved default' : 'Custom for this story')
                 : 'Built-in default');
         toneMeta.textContent = `${badge} · ${current.length}/${maxTone} characters`;
     }
@@ -493,7 +493,7 @@ export function createStoryControls({
     async function saveToneForCampaign() {
         if (busy || readOnly) return;
         const text = clean(toneTextarea.value, maxTone);
-        await persistCampaign(withToneText(selectedTone, text), `${toneById[selectedTone]?.label || 'Tone'} instruction saved for this campaign.`);
+        await persistCampaign(withToneText(selectedTone, text), `${toneById[selectedTone]?.label || 'Tone'} instruction saved for this story.`);
         syncEditor(true);
     }
 
@@ -539,12 +539,12 @@ export function createStoryControls({
             await saveToneAsDefault();
             return;
         }
-        await persistCampaign(withToneText(selectedTone, ''), `${toneById[selectedTone]?.label || 'Tone'} reset to built-in for this campaign.`);
+        await persistCampaign(withToneText(selectedTone, ''), `${toneById[selectedTone]?.label || 'Tone'} reset to built-in for this story.`);
         syncEditor(true);
     }
 
     const toneActions = h('div', { class: 'bk-story-tone-actions' }, [
-        isCampaign && !readOnly ? button('Save for this campaign', {
+        isCampaign && !readOnly ? button('Save for this story', {
             iconName: 'fa-check',
             className: 'bk-story-btn-campaign',
             dataset: { bkStoryAction: 'save-campaign' },
@@ -579,7 +579,7 @@ export function createStoryControls({
             }
         },
         onchange: () => {
-            if (isCampaign && !readOnly) void persistCampaign({ ...value, note: clean(noteInput.value, maxNote) }, 'Tone note saved for this campaign.');
+            if (isCampaign && !readOnly) void persistCampaign({ ...value, note: clean(noteInput.value, maxNote) }, 'Tone note saved for this story.');
         },
     });
 

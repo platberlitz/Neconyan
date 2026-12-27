@@ -1548,7 +1548,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         const text = String(next ?? '');
         await putCampaignTable({ customPrompt: text });
         // The default notes lead the prompt, so a failed default save is reported, not hidden.
-        const said = await putGlobalSetting({ customPrompt: text }).then(() => 'Campaign narrator notes saved.', error => `Saved for this campaign, but your default notes still apply: ${error?.message || 'they could not be saved'}`);
+        const said = await putGlobalSetting({ customPrompt: text }).then(() => 'Campaign narrator notes saved.', error => `Saved for this story, but your default notes still apply: ${error?.message || 'they could not be saved'}`);
         say(said);
         return said;
     }
@@ -1615,7 +1615,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         const enabled = Boolean(next);
         try {
             await putCampaignTable({ useArtPacks: enabled });
-            say(enabled ? 'Downloaded art packs enabled for this campaign.' : 'Downloaded art packs disabled for this campaign.');
+            say(enabled ? 'Downloaded art packs enabled for this story.' : 'Downloaded art packs disabled for this story.');
         } catch (error) {
             if (error?.name === 'AbortError') return;
             say(error?.message || 'That setting could not be saved.');
@@ -1666,8 +1666,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     async function saveCampaignStory(next) {
         if (!campaignId || !api.putTable) return '';
         await putCampaignTable({ story: next });
-        say('Story settings saved for this campaign.');
-        return 'Saved for this campaign; applies from the next turn.';
+        say('Story settings saved for this story.');
+        return 'Saved for this story; applies from the next turn.';
     }
 
     async function saveToneDefault(toneId, text) {

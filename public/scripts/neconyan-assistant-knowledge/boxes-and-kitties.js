@@ -555,7 +555,7 @@ export default [
             bk + 'builder/parts.js',
             bkServer + 'rules/tables/levels-v1.js',
         ],
-        anchors: ['Levelling', 'Fewer level-ups', 'More level-ups', 'Continue', 'marks to level', 'The highest level for this campaign', 'Perk slot open', 'Upgrade a power', 'Starting level', 'Levelling on'],
+        anchors: ['Levelling', 'Fewer level-ups', 'More level-ups', 'Continue', 'marks to level', 'The highest level for this story', 'Perk slot open', 'Upgrade a power', 'Starting level', 'Levelling on'],
         content: 'New campaigns level up from milestones the rules read from play, never from the story text: finishing act 1 or act 2 is a level, and marks come from a showdown or boss won, a mystery solved (two each), surviving a deadly check or battle, someone turning devoted, and using one skill six times in an act (one each). A level needs three marks at Standard pace, four at Slow and two at Fast. A level trains the two skills you used most and restores some Health (none on Ironcat); levels 5 and 9 raise an attribute, 4 and 8 a speciality, 3, 5, 7 and 9 open a perk slot that fills when you earn it, and 3, 6 and 9 let you Upgrade a power from the Sheet (Devastating only from level 6, once). The cap follows the length: short 4, standard 5, long 7, epic 9. A card shows each level after the turn is told, with Continue; an act end shows it on the act break instead. In Setup, the Levelling drawer on the Rules step picks Off, Slow, Standard or Fast; Simple Mode uses Standard. A Campaign Builder build can also set a Starting level of 1 to 3.',
     },
     {

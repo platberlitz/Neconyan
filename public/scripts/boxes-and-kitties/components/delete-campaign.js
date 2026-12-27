@@ -11,7 +11,7 @@ export async function confirmAndRemoveCampaign({ api, campaign, trigger = null }
     const isArchived = campaign?.status === 'archived';
     const save = await api.campaignSave(id).catch(() => null) || campaign?.save || {};
     const baseCopy = isArchived
-        ? 'This permanently removes the archived Chronicle and any artwork made just for this campaign. This cannot be undone.'
+        ? 'This permanently removes the archived Chronicle and any artwork made just for this story. This cannot be undone.'
         : 'This stops any active job and permanently removes the campaign along with any artwork made just for it. This cannot be undone.';
     // Name every part the server removes.
     const others = Number(save.chronicles) - (isArchived ? 1 : 0);

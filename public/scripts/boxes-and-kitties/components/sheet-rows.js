@@ -27,7 +27,7 @@ export function sheetRows(sheet, levels, { fights = true } = {}) {
         sectionTitle(levels ? `Level ${Number(sheet.level) || 1}` : 'Attributes and skills'),
         // Levelling (plan 9.6): the marks towards the next level, and anything waiting.
         levels ? h('p', { class: 'bk-quiet', dataset: { bkWidget: 'level' } }, [
-            levels.atCap ? 'The highest level for this campaign' : `${levels.marks} of ${levels.needed} marks to level ${levels.level + 1}`,
+            levels.atCap ? 'The highest level for this story' : `${levels.marks} of ${levels.needed} marks to level ${levels.level + 1}`,
             levels.heldPerkSlots > 0 && h('span', { class: 'bk-badge', text: 'Perk slot open' }),
             levels.pendingPowerUpgrades > 0 && button('Upgrade a power', { iconName: 'fa-arrow-up', dataset: { bkPowerUpgrade: 'true' } }),
         ]) : null,

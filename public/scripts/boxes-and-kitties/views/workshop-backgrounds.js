@@ -229,7 +229,7 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
                 await refresh();
                 say(next.backgrounds || next.sprites
                     ? 'Automatic Quick Image Gen updated (backgrounds capped at 4 per story; missing sprite expressions reuse your Library first and draw up to 3 new images per turn via your image provider).'
-                    : 'Automatic Quick Image Gen turned off for this campaign.');
+                    : 'Automatic Quick Image Gen turned off for this story.');
             }));
             return h('label', { class: 'bk-as-check' }, [input, h('span', { text: label })]);
         };
@@ -273,7 +273,7 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
                         const res = await patchTable(api, campaignId, data, { useArtPacks: true, autoArt: next });
                         data.autoArt = res?.campaign?.table?.autoArt || next;
                         await refresh();
-                        say('Switched to downloaded art. Automatic drawing is off for this campaign.');
+                        say('Switched to downloaded art. Automatic drawing is off for this story.');
                     }),
                 }),
             ]),

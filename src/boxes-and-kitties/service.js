@@ -4877,7 +4877,7 @@ export async function draftStorySummary(accountRoot, id, { signal = null } = {})
     const root = await ready(accountRoot);
     const key = streamKey(root, id);
     if (storySummaryDrafts.has(key)) {
-        throw new StoreError(409, 'summary_busy', 'A Story so far is already being written for this campaign.');
+        throw new StoreError(409, 'summary_busy', 'A Story so far is already being written.');
     }
     const loaded = openLive(root, id);
     if (loaded.state.status !== 'active') {
