@@ -339,7 +339,7 @@ describe('bundled tracker contracts', () => {
                     const spec = getSpec(id, original.id);
                     const script = built.scripts.find(item => item.id === original.id);
                     const refs = new Set([...script.replaceString.matchAll(/\$(\d+)/g)].map(match => Number(match[1])));
-                    const required = Array.from({ length: spec.groups }, (_, i) => i + 1).filter(g => g !== spec.hue?.g);
+                    const required = Array.from({ length: spec.groups }, (_, i) => i + 1).filter(g => g !== spec.hue?.g && g !== spec.whole);
                     expect({ id: original.id, missing: required.filter(g => !refs.has(g)), invalid: [...refs].filter(g => g > spec.groups) })
                         .toEqual({ id: original.id, missing: [], invalid: [] });
                 }

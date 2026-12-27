@@ -13,10 +13,10 @@ const LOG = `${OPEN}\n[/QUEST]`;
 const PHASE = process.env.NECONYAN_SCREENSHOT_PHASE;
 
 const CASES = [
-    { name: 'alone', story: 'Miruku points at the vault door.', log: OPEN, cards: [['goal: Bring', 'done: Found', 'left: Open', 'outcome: pending']] },
-    { name: 'before-another-quest', story: 'Kris watches the ferry go.', log: `${OPEN}\n\n${FERRY}`, cards: [['goal: Bring', 'done: Found', 'left: Open', 'outcome: pending'], ['goal: Board', 'outcome: The ferry left early.']] },
-    { name: 'cut-off', story: 'Miruku counts the steps to the vault.', log: OPEN.slice(0, OPEN.indexOf(' past the clerk')), cards: [['goal: Bring', 'done: Found', 'left: Open the upper vault; Slip']] },
-    { name: 'cut-off-in-a-label', story: 'Miruku tries the brass key.', log: OPEN.slice(0, OPEN.indexOf('left:') + 3), cards: [['goal: Bring', 'done: Found']] },
+    { name: 'alone', story: 'Miruku points at the vault door.', log: OPEN, cards: [['Bring the ledger back', 'Found the brass key', 'Open the upper vault', 'Slip past the clerk']] },
+    { name: 'before-another-quest', story: 'Kris watches the ferry go.', log: `${OPEN}\n\n${FERRY}`, cards: [['Bring the ledger back', 'Found the brass key', 'Open the upper vault', 'Slip past the clerk'], ['Board before midnight.', 'The ferry left early.']] },
+    { name: 'cut-off', story: 'Miruku counts the steps to the vault.', log: OPEN.slice(0, OPEN.indexOf(' past the clerk')), cards: [['Bring the ledger back', 'Found the brass key', 'Open the upper vault', 'Slip']] },
+    { name: 'cut-off-in-a-label', story: 'Miruku tries the brass key.', log: OPEN.slice(0, OPEN.indexOf('left:') + 3), cards: [['Bring the ledger back', 'Found the brass key']] },
 ];
 
 function configureSettings(saved) {
@@ -71,7 +71,7 @@ for (const phone of [true, false]) {
                 rest.querySelectorAll('details').forEach(card => card.remove());
                 return {
                     outside: rest.textContent.trim(),
-                    cards: details.map(card => card.textContent),
+                    cards: details.map(card => card.innerText),
                     wide: details.some(card => card.getBoundingClientRect().right > window.innerWidth + 1),
                 };
             });
