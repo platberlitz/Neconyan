@@ -1,6 +1,6 @@
 /* global document */
 import { beforeAll, beforeEach, describe, expect, test } from '@jest/globals';
-import { publicStoryCatalog } from '../src/boxes-and-kitties/prompts/story-controls.js';
+import { normaliseStorySettings, publicStoryCatalog } from '../src/boxes-and-kitties/prompts/story-controls.js';
 import { MiniEvent, installMiniDom, waitFor } from './boxes-and-kitties-mini-dom.js';
 
 // A press on a story setting while the one before it is still being saved is kept, not dropped.
@@ -16,6 +16,11 @@ beforeAll(async () => {
     ({ createStoryControls, personaModeField } = await import('../public/scripts/boxes-and-kitties/components/story-controls.js'));
 });
 
+// What the real server does with a story sent to it, and what the page then hears back.
+const store = (server, sent) => {
+    server.story = normaliseStorySettings(typeof sent === 'function' ? sent(server.story) : sent, server.story);
+    panel.setStory?.(server.story);
+};
 const root = () => document.getElementById('bk-root') ?? page.mount(Object.assign(document.createElement('div'), { id: 'bk-root' }));
 const find = selector => panel.element.querySelector(selector);
 const toggle = key => find(`[data-bk-story-toggle="${key}"]`);
@@ -29,7 +34,17 @@ const tick = box => {
 beforeEach(() => {
     saves = [];
     const held = story => new Promise((resolve, reject) => { saves.push({ story, resolve, reject }); });
-    panel = createStoryControls({ mode: 'campaign', onSaveCampaign: held, onSaveToneDefault: (id, text) => held({ id, text }) });
+    let kept = {};
+    panel = createStoryControls({
+        mode: 'campaign',
+        onSaveCampaign: async change => {
+            const patch = change(kept);
+            await held(patch);
+            kept = normaliseStorySettings(patch, kept);
+            panel.setStory(kept);
+        },
+        onSaveToneDefault: (id, text) => held({ id, text }),
+    });
     root().replaceChildren(panel.element);
 });
 
@@ -48,8 +63,8 @@ describe('Boxes & Kitties story settings pressed while a save is on its way', ()
 
         saves[0].resolve('');
         await waitFor(() => saves.length === 2);
-        expect(saves[1].story).toMatchObject({
-            nsfwMode: true, goonerMode: true, tones: ['comedy', 'angst'], switches: { friction: true }, styledObjects: false, dialogueReplies: 'quick',
+        expect(saves[1].story).toEqual({
+            goonerMode: true, tones: ['comedy', 'angst'], switches: { friction: true }, styledObjects: false, dialogueReplies: 'quick',
         });
         expect(toggle('goonerMode').getAttribute('aria-checked')).toBe('true');
     });
@@ -94,9 +109,10 @@ describe('Boxes & Kitties story settings pressed while a save is on its way', ()
         expect(saves).toHaveLength(1);
         saves[0].resolve({ comedy: 'Dry asides.' });
         await waitFor(() => saves.length === 2);
+        expect(saves[1].story).toEqual({ nsfwMode: true, toneInstructions: { comedy: 'Dry asides.' } });
         saves[1].resolve('');
-        await waitFor(() => saves.length === 3);
-        expect(saves[2].story).toMatchObject({ nsfwMode: true, toneInstructions: { comedy: 'Dry asides.' } });
+        await waitFor(() => status().startsWith('Saved'));
+        expect(saves).toHaveLength(2);
     });
 
     test('a tone default the story could not take does not undo a switch pressed meanwhile', async () => {
@@ -108,7 +124,7 @@ describe('Boxes & Kitties story settings pressed while a save is on its way', ()
         await waitFor(() => saves.length === 2);
         saves[1].reject(new Error('offline'));
         await waitFor(() => saves.length === 3);
-        expect(saves[2].story).toMatchObject({ nsfwMode: true, toneInstructions: { comedy: 'Dry asides.' } });
+        expect(saves[2].story).toEqual({ nsfwMode: true, toneInstructions: { comedy: 'Dry asides.' } });
         saves[2].resolve('');
         await waitFor(() => status().startsWith('Saved'));
         expect(toggle('nsfwMode').getAttribute('aria-checked')).toBe('true');
@@ -132,7 +148,7 @@ describe('Boxes & Kitties story settings and tone defaults that fail', () => {
         };
         panel = createStoryControls({
             mode: 'campaign',
-            onSaveCampaign: story => answer(() => { server.story = story; return ''; }),
+            onSaveCampaign: sent => answer(() => store(server, sent)),
             onSaveToneDefault: (id, text) => answer(() => { server.defaults = { [id]: text }; return { ...server.defaults }; }),
         });
         root().replaceChildren(panel.element);
@@ -270,7 +286,7 @@ describe.each([
             mode: 'campaign',
             catalog,
             initial: server.story,
-            onSaveCampaign: story => answer(() => { server.story = story; return ''; }),
+            onSaveCampaign: sent => answer(() => store(server, sent)),
             onSaveToneDefault: (id, text) => answer(() => { server.defaults[id] = text; return Object.fromEntries(Object.entries(server.defaults).filter(([, kept]) => kept)); }),
         });
         root().replaceChildren(panel.element);
@@ -418,7 +434,7 @@ describe.each([
         expect(find('.bk-story-tone-meta').textContent).toMatch(/^Not saved yet/);
         press(action);
         await settle();
-        expect(server.story.toneInstructions.comedy).toBe(null);
+        expect(server.story.toneInstructions.comedy).toBeUndefined();
         expect(box().value).toBe(wording('comedy'));
         expect(find('.bk-story-tone-meta').textContent).toMatch(/^Built-in default/);
     });
@@ -496,4 +512,139 @@ test('Write for me says what the chosen way does, and goes back when its save fa
     expect(said()).toMatch(/^Full character: .* From the next turn\.$/);
     await waitFor(() => list.value === 'brief');
     expect(said()).toMatch(/^Brief reactions/);
+});
+
+describe('Boxes & Kitties story settings changed on another screen meanwhile', () => {
+    const CHANGES = {
+        nsfwMode: { nsfwMode: true },
+        focus: { focus: 'farce' },
+        switches: { switches: { friction: true } },
+        note: { note: 'more puns' },
+        targetWords: { targetWords: 500 },
+        dialogueReplies: { dialogueReplies: 'quick' },
+        toneInstructions: { toneInstructions: { angst: 'Sigh a lot.' } },
+    };
+    const settle = async () => { for (let turn = 0; turn < 16; turn += 1) await new Promise(resolve => setTimeout(resolve, 0)); };
+    const chosen = () => CATALOG.tones.map(entry => entry.id).filter(id => tone(id).getAttribute('aria-pressed') === 'true');
+
+    /** An open screen over a campaign that another screen can change; the answers say which saves work. */
+    function open(initial = {}, answers = []) {
+        const left = [...answers];
+        const server = { story: normaliseStorySettings(initial), defaults: {}, sent: [] };
+        server.elsewhere = patch => { server.story = normaliseStorySettings(patch, server.story); };
+        document.activeElement = document.body;
+        panel = createStoryControls({
+            mode: 'campaign',
+            catalog: CATALOG,
+            initial: server.story,
+            onSaveCampaign: async sent => {
+                server.sent.push(typeof sent === 'function' ? sent(server.story) : sent);
+                await settle();
+                if (left.shift() === false) throw new Error('offline');
+                store(server, sent);
+            },
+            onSaveToneDefault: async (id, text) => {
+                server.defaults[id] = text;
+                return { ...server.defaults };
+            },
+        });
+        root().replaceChildren(panel.element);
+        return server;
+    }
+
+    test.each(Object.keys(CHANGES))('a press leaves %s from another screen alone, and shows it', async key => {
+        const server = open();
+        server.elsewhere(CHANGES[key]);
+        toggle('goonerMode').click();
+        await settle();
+        await settle();
+        expect(server.story).toEqual(normaliseStorySettings({ ...CHANGES[key], goonerMode: true }));
+        expect(server.sent).toEqual([{ goonerMode: true }]);
+        expect(panel.value()).toMatchObject({ ...CHANGES[key], goonerMode: true });
+    });
+
+    test('each control sends only itself', async () => {
+        const server = open({ tones: ['comedy'] });
+        const change = (selector, text) => { const node = find(selector); node.value = text; node.dispatchEvent(new MiniEvent('change')); };
+        const presses = [
+            [() => toggle('nsfwMode').click(), { nsfwMode: true }],
+            [() => change('[data-bk-story-focus]', 'farce'), { focus: 'farce' }],
+            [() => tick(find('[data-bk-story-switch="callbacks"]')), { switches: { callbacks: true } }],
+            [() => tick(find('[data-bk-story-styled]')), { styledObjects: false }],
+            [() => find('[data-bk-value="quick"]').click(), { dialogueReplies: 'quick' }],
+            [() => change('[data-bk-story-pace="targetWords"]', 'long'), { targetWords: 500 }],
+            [() => change('[data-bk-story-note]', 'more puns'), { note: 'more puns' }],
+            [() => { find('textarea').value = 'Dry asides.'; find('[data-bk-story-action="save-campaign"]').click(); }, { toneInstructions: { comedy: 'Dry asides.' } }],
+            [() => find('[data-bk-story-action="reset-tone"]').click(), { toneInstructions: { comedy: null } }],
+            [() => { find('textarea').value = 'Puns.'; find('[data-bk-story-action="save-default"]').click(); }, { toneInstructions: { comedy: 'Puns.' } }],
+        ];
+        for (const [press, sent] of presses) {
+            press();
+            await settle();
+            await settle();
+            expect(server.sent.at(-1)).toEqual(sent);
+        }
+        expect(server.sent).toHaveLength(presses.length);
+    });
+
+    test('a tone turned on or off does not undo another tone', async () => {
+        let server = open({ tones: ['comedy'] });
+        server.elsewhere({ tones: ['comedy', 'angst'] });
+        tone('comedy').click();
+        await settle();
+        await settle();
+        expect([server.story.tones, chosen()]).toEqual([['angst'], ['angst']]);
+
+        server = open();
+        server.elsewhere({ tones: ['angst'] });
+        tone('comedy').click();
+        await settle();
+        await settle();
+        expect([server.story.tones, chosen()]).toEqual([['angst', 'comedy'], ['comedy', 'angst']]);
+
+        server = open({ tones: ['comedy', 'angst'] });
+        server.elsewhere({ tones: [] });
+        tone('comedy').click();
+        await settle();
+        await settle();
+        expect([server.story.tones, chosen()]).toEqual([[], []]);
+    });
+
+    test('a third tone is refused with the usual words, and what was pressed with it is saved', async () => {
+        const server = open({}, [false]);
+        toggle('nsfwMode').click();
+        tone('comedy').click();
+        server.elsewhere({ tones: ['angst', 'grit'] });
+        await settle();
+        await settle();
+        await settle();
+        expect([server.story.tones, server.story.nsfwMode]).toEqual([['angst', 'grit'], true]);
+        expect(chosen()).toEqual(['angst', 'grit']);
+        expect(status()).toBe('Two tones are on. Turn one off to choose another.');
+    });
+
+    test('the same setting changed twice: the later press wins, also when it looked unchanged here', async () => {
+        const server = open({ toneInstructions: { comedy: 'Old comedy.' } });
+        server.elsewhere({ focus: 'quiet', toneInstructions: { comedy: 'Other comedy.' } });
+        find('[data-bk-story-focus]').value = 'farce';
+        find('[data-bk-story-focus]').dispatchEvent(new MiniEvent('change'));
+        find('[data-bk-story-action="save-campaign"]').click();
+        await settle();
+        await settle();
+        await settle();
+        expect([server.story.focus, server.story.toneInstructions.comedy]).toEqual(['farce', 'Old comedy.']);
+    });
+
+    test('a failed press shows what is saved, and a change heard of later is shown at once', async () => {
+        const server = open({ tones: ['comedy'] }, [false]);
+        toggle('nsfwMode').click();
+        await settle();
+        await settle();
+        expect([toggle('nsfwMode').getAttribute('aria-checked'), status()]).toEqual(['false', 'offline']);
+        server.elsewhere({ goonerMode: true });
+        find('textarea').value = 'Dry asides.';
+        panel.setStory(server.story);
+        expect(toggle('goonerMode').getAttribute('aria-checked')).toBe('true');
+        expect(find('textarea').value).toBe('Dry asides.');
+    });
 });

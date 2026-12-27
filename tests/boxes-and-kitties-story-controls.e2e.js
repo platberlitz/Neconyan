@@ -213,7 +213,7 @@ for (const device of ['phone', 'desktop']) {
             await expect(nsfwToggle).toHaveAttribute('aria-checked', 'true');
             await expect(goonerToggle).toHaveAttribute('aria-checked', 'true');
             answerSave();
-            expect((await secondSave).postDataJSON().story).toMatchObject({ nsfwMode: true, goonerMode: true });
+            expect((await secondSave).postDataJSON().story).toEqual({ goonerMode: true });
             await press(page, nsfwToggle, phone);
             await expect(nsfwToggle).toHaveAttribute('aria-checked', 'false');
             await expect(goonerToggle).toHaveAttribute('aria-checked', 'true');
@@ -236,10 +236,10 @@ for (const device of ['phone', 'desktop']) {
             await expect(paceNote).toHaveText('The Game Master sets the length of each turn.');
             const lengthSave = page.waitForRequest(r => r.url().includes('/table') && r.method() === 'PUT');
             await lengthSelect.selectOption('long');
-            expect((await lengthSave).postDataJSON().story).toMatchObject({ targetWords: 500, minExchanges: 0 });
+            expect((await lengthSave).postDataJSON().story).toEqual({ targetWords: 500 });
             const depthSave = page.waitForRequest(r => r.url().includes('/table') && r.method() === 'PUT');
             await depthSelect.selectOption('extended');
-            expect((await depthSave).postDataJSON().story).toMatchObject({ targetWords: 500, minExchanges: 20 });
+            expect((await depthSave).postDataJSON().story).toEqual({ minExchanges: 20 });
             await expect(paceNote).toHaveText('About 500 words. At least 20 exchanges means 40 spoken lines.');
             await lengthSelect.selectOption('custom');
             const customWords = studioStory.locator('[data-bk-story-pace="targetWords-custom"]');
@@ -247,7 +247,7 @@ for (const device of ['phone', 'desktop']) {
             const customSave = page.waitForRequest(r => r.url().includes('/table') && r.method() === 'PUT');
             await customWords.fill('300');
             await customWords.blur();
-            expect((await customSave).postDataJSON().story).toMatchObject({ targetWords: 300, minExchanges: 20 });
+            expect((await customSave).postDataJSON().story).toEqual({ targetWords: 300 });
             await expect(paceNote).toHaveText('About 400 words. Raised to fit the exchanges. At least 20 exchanges means 40 spoken lines.');
             await expect(lengthSelect).toHaveValue('custom');
             await settle(page);

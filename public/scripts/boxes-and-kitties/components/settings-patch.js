@@ -18,3 +18,18 @@ export function settingsFailure(error, adopt, say) {
     adopt(error.data.settings);
     say('Your settings changed on another device. Showing the latest.');
 }
+
+// Saves campaign settings. The change is worked out again on what the server holds now if this screen was out of date.
+export async function putTable(api, id, state, adopt, change) {
+    const send = async () => {
+        const { seq = 0, table } = state() ?? {};
+        adopt(await api.putTable(id, { seq, ...(typeof change === 'function' ? { story: change(table?.story) } : change) }));
+    };
+    try {
+        await send();
+    } catch (error) {
+        if (error?.code !== 'stale_seq') throw error;
+        adopt(await api.campaign(id));
+        await send();
+    }
+}

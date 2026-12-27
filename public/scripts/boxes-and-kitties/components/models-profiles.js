@@ -3,7 +3,7 @@ import { h } from '../ui.js';
 import { fillProfileSelect, storytellerField } from './storyteller.js';
 import { decisionPickerField } from './decision-picker.js';
 import { createStoryControls, campaignLengthState } from './story-controls.js';
-import { putSettingsPatch } from './settings-patch.js';
+import { putSettingsPatch, putTable } from './settings-patch.js';
 import { surpriseChoice, surpriseValue } from '../shared/surprise-adopt.js';
 
 const bkRoot = () => document.getElementById('bk-root');
@@ -58,18 +58,9 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
         // Saving the table answers { seq, state, campaign }; only the full campaign view carries the art.
         const adoptCampaign = next => {
             const fresh = next?.campaign?.state ? next.campaign : next;
-            if (fresh?.state && fresh.id === campaignId) { liveView = fresh; onViewUpdate?.(fresh); }
+            if (fresh?.state && fresh.id === campaignId) { liveView = fresh; sc.setStory(fresh.state.table?.story); onViewUpdate?.(fresh); }
         };
-        const putTable = async patch => {
-            const send = async () => adoptCampaign(await api.putTable(campaignId, { seq: liveView.state.seq, ...patch }));
-            try {
-                await send();
-            } catch (e) {
-                if (e?.code !== 'stale_seq') throw e;
-                adoptCampaign(await api.campaign(campaignId));
-                await send();
-            }
-        };
+        const save = change => putTable(api, campaignId, () => liveView.state, adoptCampaign, change);
         const sc = createStoryControls({
             catalog: rules?.story ?? null,
             initial: liveView.state?.table?.story,
@@ -80,15 +71,14 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
             campaignLength: {
                 ...campaignLengthState(liveView),
                 onSave: async next => {
-                    await putTable({ length: next });
+                    await save({ length: next });
                     say?.('Campaign length updated.');
                     return campaignLengthState(liveView);
                 },
             },
-            onSaveCampaign: async next => {
-                await putTable({ story: next });
+            onSaveCampaign: async change => {
+                await save(change);
                 say?.('Story settings saved.');
-                return 'Saved for this story; applies from the next turn.';
             },
         });
         return sec('Story length', 'Campaign, turn and dialogue length for this story. Also in Table Studio.', [sc.element], 'story-length');

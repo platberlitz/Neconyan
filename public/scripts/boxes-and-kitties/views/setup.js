@@ -857,7 +857,10 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
 
     async function saveSetupToneDefault(toneId, text) {
         if (!api?.putSettings) return {};
-        savedSettings = await putSettingsPatch(api, savedSettings, { toneInstructionDefaults: { [toneId]: text } });
+        savedSettings = await putSettingsPatch(api, savedSettings, { toneInstructionDefaults: { [toneId]: text } }).catch(failure => {
+            savedSettings = failure.data?.settings ?? savedSettings;
+            throw failure;
+        });
         return savedSettings?.values?.toneInstructionDefaults ?? {};
     }
 

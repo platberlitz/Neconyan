@@ -122,7 +122,16 @@ function cloneStory(v) {
     return { ...v, switches: { ...v.switches }, tones: [...v.tones], toneInstructions: { ...v.toneInstructions } };
 }
 
-const wireStory = v => ({ ...cloneStory(v), toneInstructions: Object.fromEntries(TONE_IDS.map(id => [id, v.toneInstructions[id] || null])) });
+// A change holds only what was pressed; switches, tone texts and tones (on or off) go by id.
+function merge(a, b) {
+    const all = { ...a, ...b };
+    for (const key of ['switches', 'toneInstructions', 'tones']) if (a[key] && b[key]) all[key] = { ...a[key], ...b[key] };
+    return all;
+}
+
+const pickTones = (was, change = {}) => [...was.filter(id => change[id] !== false), ...Object.keys(change).filter(id => change[id] && !was.includes(id))];
+const changed = (story, change) => normaliseStoryUi({ ...merge(story, change), tones: pickTones(story.tones, change.tones) });
+const TWO_TONES = 'Two tones are on. Turn one off to choose another.';
 
 export function createStoryControls({
     catalog = null,
@@ -156,6 +165,9 @@ export function createStoryControls({
     let value = normaliseStoryUi(initial, mode === 'setup' ? savedDefaults : null);
     let selectedTone = value.tones[0] || tones[0]?.id || 'comedy';
     let saved = value;
+    let pressed = {};
+    let sending = {};
+    let tooMany;
     let waiting = 0;
     let queue = Promise.resolve();
 
@@ -188,17 +200,23 @@ export function createStoryControls({
         return queue = (waiting > 1 ? queue.then(save) : save()).catch(console.error);
     }
 
-    const unsaved = () => savesStory && value !== saved;
+    const unsaved = () => savesStory && Object.keys(pressed).length > 0;
 
-    async function persistCampaign(next, notice = 'Saved for this story; applies from the next turn.') {
-        value = normaliseStoryUi(next);
+    function press(change) {
+        value = changed(value, change);
+        pressed = merge(pressed, change);
+    }
+
+    async function persistCampaign(change) {
+        press(change);
         syncUi();
         onChange?.(cloneStory(value));
         if (!savesStory) return;
         return enqueue(async () => {
             status.textContent = 'Saving...';
             try {
-                status.textContent = await saveStory() || notice;
+                await saveStory();
+                status.textContent = tooMany ? TWO_TONES : 'Saved for this story; applies from the next turn.';
             } catch (error) {
                 status.textContent = error?.message || 'Story settings could not be saved.';
             }
@@ -206,15 +224,37 @@ export function createStoryControls({
     }
 
     async function saveStory() {
-        const sent = value;
-        const msg = await onSaveCampaign(wireStory(sent));
-        saved = sent;
-        return msg;
+        tooMany = false;
+        if (!unsaved()) return;
+        sending = pressed;
+        pressed = {};
+        try {
+            await onSaveCampaign(story => {
+                if (!sending.tones) return sending;
+                const picked = pickTones(story?.tones ?? [], sending.tones);
+                tooMany = picked.length > 2;
+                return { ...sending, tones: picked.slice(0, 2) };
+            });
+        } catch (error) {
+            pressed = merge(sending, pressed);
+            throw error;
+        } finally {
+            sending = {};
+        }
+    }
+
+    function setStory(story) {
+        const next = normaliseStoryUi(story);
+        if (JSON.stringify(next) === JSON.stringify(saved)) return;
+        saved = next;
+        value = changed(changed(saved, sending), pressed);
+        syncUi();
     }
 
     function restore() {
         const lost = value;
         value = saved;
+        pressed = {};
         for (const entry of typed) entry.giveBack(lost[entry.key]);
         if (lost.toneInstructions[selectedTone] !== saved.toneInstructions[selectedTone]) shown = null;
         syncUi();
@@ -223,7 +263,7 @@ export function createStoryControls({
 
     // What a failed save gives back stays in its field, marked, until it is saved or given up.
     const typed = [];
-    function typedField(key, input, read, notice) {
+    function typedField(key, input, read) {
         const mark = hint('Not saved yet.', '', { hidden: true, dataset: { bkUnsaved: 'true' } });
         let byHand = false;
         let kept = false;
@@ -237,7 +277,7 @@ export function createStoryControls({
             if (next === null || next === value[key]) return;
             kept = false;
             byHand = true;
-            void persistCampaign({ ...value, [key]: next }, notice);
+            void persistCampaign({ [key]: next });
         };
         input.addEventListener('change', send);
         // The same words again are no change, so Enter tries them once more.
@@ -275,7 +315,7 @@ export function createStoryControls({
             dataset: { bkStoryToggle: key },
             disabled: readOnly,
             onclick: () => {
-                void persistCampaign({ ...value, [key]: !value[key] });
+                void persistCampaign({ [key]: !value[key] });
             },
         }, [h('span', { class: 'bk-studio-flag-knob', 'aria-hidden': 'true' }), h('span', { class: 'bk-story-flag-state' })]);
         return {
@@ -293,7 +333,7 @@ export function createStoryControls({
         dataset: { bkStoryFocus: 'true' },
         disabled: readOnly,
         onchange: event => {
-            void persistCampaign({ ...value, focus: event.target.value });
+            void persistCampaign({ focus: event.target.value });
         },
     }, focuses.map(f => h('option', { value: f.id, text: f.label })));
     const focusSummary = hint(undefined, FOCUS_NOTE);
@@ -326,7 +366,7 @@ export function createStoryControls({
                 const picked = presets.find(p => p[0] === event.target.value);
                 if (picked && picked.length > 2) {
                     entry.drop();
-                    void persistCampaign({ ...value, [key]: picked[2] });
+                    void persistCampaign({ [key]: picked[2] });
                     return;
                 }
                 custom.hidden = false;
@@ -368,8 +408,7 @@ export function createStoryControls({
                 lenSelect.disabled = true;
                 try {
                     const updated = await lenState.onSave?.(next);
-                    if (updated) lenState = { ...lenState, ...updated };
-                    else lenState = { ...lenState, current: next };
+                    lenState = { ...lenState, ...(updated || { current: next }) };
                     status.textContent = lenState.pastTurnCap
                         ? `Campaign length set to ${CAMPAIGN_LENGTHS.find(l => l[0] === lenState.current)?.[1] || lenState.current}. Turn ${lenState.turn} is past the new cap.`
                         : 'Campaign length saved.';
@@ -404,7 +443,7 @@ export function createStoryControls({
             class: 'bk-accept-box',
             dataset,
             disabled: readOnly,
-            onchange: event => void persistCampaign({ ...value, ...change(Boolean(event.target.checked)) }),
+            onchange: event => void persistCampaign(change(Boolean(event.target.checked))),
         });
         return { input, node: h('label', { class: 'bk-accept bk-story-switch-row', for: input.id }, [input, h('span', { class: 'bk-story-switch-text' }, words)]) };
     }
@@ -414,7 +453,7 @@ export function createStoryControls({
         ...tick(`sw-${sw.id}`, { bkStorySwitch: sw.id }, [
             h('strong', { text: sw.label }),
             sw.summary ? h('span', { class: 'bk-quiet', text: ` - ${sw.summary}` }) : null,
-        ], on => ({ switches: { ...value.switches, [sw.id]: on } })),
+        ], on => ({ switches: { [sw.id]: on } })),
     }));
 
     const styled = tick('styled', { bkStoryStyled: 'true' }, [
@@ -429,7 +468,7 @@ export function createStoryControls({
         dataset: { bkValue: id },
         disabled: readOnly,
         onclick: () => {
-            if (value.dialogueReplies !== id) void persistCampaign({ ...value, dialogueReplies: id });
+            if (value.dialogueReplies !== id) void persistCampaign({ dialogueReplies: id });
         },
     }, [h('span', { text: label })]));
 
@@ -441,19 +480,14 @@ export function createStoryControls({
             dataset: { bkStoryTone: tone.id },
             disabled: readOnly,
             onclick: () => {
-                const idx = value.tones.indexOf(tone.id);
-                if (idx >= 0) {
-                    const nextTones = value.tones.filter(id => id !== tone.id);
-                    void persistCampaign({ ...value, tones: nextTones });
-                    return;
-                }
-                if (value.tones.length >= 2) {
-                    status.textContent = 'Two tones are on. Turn one off to choose another.';
+                const on = !value.tones.includes(tone.id);
+                if (on && value.tones.length >= 2) {
+                    status.textContent = TWO_TONES;
                     return;
                 }
                 // Unsaved text keeps the box.
-                if (isSaved() && !toneActions.querySelector(':disabled')) selectedTone = tone.id;
-                void persistCampaign({ ...value, tones: [...value.tones, tone.id] });
+                if (on && isSaved() && !toneActions.querySelector(':disabled')) selectedTone = tone.id;
+                void persistCampaign({ tones: { [tone.id]: on } });
             },
         }, [h('span', { class: 'bk-story-tone-name', text: tone.label }), rank]);
         return { id: tone.id, btn, rank };
@@ -513,17 +547,9 @@ export function createStoryControls({
         updateEditorMeta();
     }
 
-    function withToneText(id, text) {
-        const nextMap = { ...value.toneInstructions };
-        if (text && text !== builtIn(id)) nextMap[id] = text;
-        else delete nextMap[id];
-        return { ...value, toneInstructions: nextMap };
-    }
+    const toneText = (id, text) => ({ toneInstructions: { [id]: text && text !== builtIn(id) ? text : null } });
 
-    async function saveToneForCampaign() {
-        const text = typedTone();
-        await persistCampaign(withToneText(selectedTone, text), `${toneById[selectedTone]?.label || 'Tone'} instruction saved for this story.`);
-    }
+    const saveToneForCampaign = () => persistCampaign(toneText(selectedTone, typedTone()));
 
     async function saveToneAsDefault() {
         const args = [selectedTone, typedTone()];
@@ -542,7 +568,7 @@ export function createStoryControls({
             else if (isBuiltIn) delete savedDefaults[id];
             else savedDefaults[id] = text;
             if (!isDefaultsOnly && !readOnly) {
-                value = normaliseStoryUi(withToneText(id, isBuiltIn ? '' : text));
+                press(toneText(id, text));
                 if (savesStory) await saveStory();
                 onChange?.(cloneStory(value));
             }
@@ -560,7 +586,7 @@ export function createStoryControls({
     async function resetToneInstruction() {
         toneTextarea.value = builtIn(selectedTone);
         if (isDefaultsOnly) await saveToneAsDefault();
-        else await persistCampaign(withToneText(selectedTone, ''), `${toneById[selectedTone]?.label || 'Tone'} reset to built-in for this story.`);
+        else await persistCampaign(toneText(selectedTone));
         syncEditor(true);
     }
 
@@ -574,25 +600,11 @@ export function createStoryControls({
         if (document.activeElement === document.body) pressed.focus({ preventScroll: true });
     }
 
+    const act = (text, iconName, className, bkStoryAction, run) => button(text, { iconName, className, dataset: { bkStoryAction }, onclick: event => toneAction(run, event) });
     const toneActions = h('div', { class: 'bk-story-tone-actions' }, [
-        isCampaign && !readOnly ? button('Save for this story', {
-            iconName: 'fa-check',
-            className: 'bk-story-btn-campaign',
-            dataset: { bkStoryAction: 'save-campaign' },
-            onclick: event => toneAction(saveToneForCampaign, event),
-        }) : null,
-        typeof onSaveToneDefault === 'function' && (!readOnly || isDefaultsOnly) ? button('Save as my default', {
-            iconName: 'fa-bookmark',
-            className: 'bk-story-btn-default',
-            dataset: { bkStoryAction: 'save-default' },
-            onclick: event => toneAction(saveToneAsDefault, event),
-        }) : null,
-        !readOnly || isDefaultsOnly ? button('Reset to built-in', {
-            iconName: 'fa-rotate-left',
-            className: 'bk-story-btn-reset',
-            dataset: { bkStoryAction: 'reset-tone' },
-            onclick: event => toneAction(resetToneInstruction, event),
-        }) : null,
+        isCampaign && !readOnly ? act('Save for this story', 'fa-check', 'bk-story-btn-campaign', 'save-campaign', saveToneForCampaign) : null,
+        typeof onSaveToneDefault === 'function' && (!readOnly || isDefaultsOnly) ? act('Save as my default', 'fa-bookmark', 'bk-story-btn-default', 'save-default', saveToneAsDefault) : null,
+        !readOnly || isDefaultsOnly ? act('Reset to built-in', 'fa-rotate-left', 'bk-story-btn-reset', 'reset-tone', resetToneInstruction) : null,
     ].filter(Boolean));
 
     const noteInput = h('input', {
@@ -610,7 +622,7 @@ export function createStoryControls({
             }
         },
     });
-    const noteEntry = typedField('note', noteInput, () => (isCampaign ? clean(noteInput.value, maxNote) : null), 'Tone note saved for this story.');
+    const noteEntry = typedField('note', noteInput, () => (isCampaign ? clean(noteInput.value, maxNote) : null));
 
     const editorBody = h('div', { class: 'bk-story-editor-body' }, [
         field('Tone to edit', editToneSelect.id, [editToneSelect], ''),
@@ -691,10 +703,6 @@ export function createStoryControls({
     return {
         element,
         value: () => cloneStory(value),
-        setCampaignLength(next) {
-            if (!lenState || !next) return;
-            lenState = { ...lenState, ...next };
-            syncCampaignLength();
-        },
+        setStory,
     };
 }

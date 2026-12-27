@@ -16,7 +16,7 @@ import { createLookEditor } from '../components/look-editor.js';
 import { createDialogueColoursPanel } from '../components/dialogue-colours.js';
 import { renderAside, renderBubble } from '../components/bubble.js';
 import { editStylesButton, styleOptions } from '../components/room-style-controls.js';
-import { putSettingsPatch } from '../components/settings-patch.js';
+import { putSettingsPatch, putTable } from '../components/settings-patch.js';
 import { classifyBubbleToneDetail, isAutoComicEnabled } from '../shared/bubble-tone.js';
 import {
     DEFAULT_DESKTOP_PRESET,
@@ -292,6 +292,8 @@ function numberText(rule, value) {
     return Number.isInteger(rule.step) ? String(value) : Number(value).toFixed(2);
 }
 
+let openStudio;
+
 export async function renderTableStudio({ api, look, webSearchStatus = null, campaignId = '', perf = 'rich', kittyless = false, signal, focus = '', actions }) {
     let current = look.get();
     let campaignOwn = Boolean(campaignId && current.campaignId === campaignId && current.campaignUi);
@@ -312,7 +314,6 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     let rulesMeta = null;
     let storyteller = null;
     let activeCampaign = null;
-    let activeSeq = 0;
 
     const status = h('p', { class: 'bk-quiet bk-studio-status', role: 'status', 'aria-live': 'polite' });
     const narrator = storytellerField({
@@ -1460,25 +1461,18 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     function adoptCampaign(payload) {
-        if (payload?.campaign) activeCampaign = payload.campaign;
-        else if (payload?.state) activeCampaign = { ...(activeCampaign || {}), state: payload.state };
-        const nextSeq = Number(payload?.seq ?? payload?.state?.seq ?? payload?.campaign?.state?.seq);
-        if (Number.isFinite(nextSeq) && nextSeq > 0) activeSeq = nextSeq;
-        storyPanel?.setCampaignLength?.(campaignLengthState());
+        const next = payload?.campaign ?? payload;
+        if (!next?.state || next.id !== campaignId || next.state.seq < activeCampaign?.state?.seq) return;
+        activeCampaign = next;
+        storyPanel?.setStory(next.state.table?.story);
     }
+    // A save begun before the studio was closed and opened again is shown here too.
+    openStudio = adoptCampaign;
 
-    async function putCampaignTable(patch) {
-        try {
-            adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, ...patch }));
-        } catch (error) {
-            if (error?.code === 'stale_seq') {
-                adoptCampaign(await api.campaign(campaignId));
-                adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, ...patch }));
-            } else {
-                throw error;
-            }
-        }
-    }
+    const putCampaignTable = change => putTable(api, campaignId, () => activeCampaign?.state, payload => {
+        adoptCampaign(payload);
+        openStudio(payload);
+    }, change);
 
     async function saveDefaultCustomPrompt(next) {
         await putGlobalSetting({ customPrompt: String(next ?? '') });
@@ -1594,11 +1588,9 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         );
     }
 
-    async function saveCampaignStory(next) {
-        if (!campaignId || !api.putTable) return '';
-        await putCampaignTable({ story: next });
+    async function saveCampaignStory(change) {
+        await putCampaignTable(change);
         say('Story settings saved.');
-        return 'Saved for this story; applies from the next turn.';
     }
 
     async function saveToneDefault(toneId, text) {
@@ -1792,8 +1784,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     decisionRules = loadedRules?.decision ?? null;
     storyteller = loadedSettings?.storyteller ?? null;
     decisionStatus = loadedSettings?.decisionStatus ?? null;
-    activeCampaign = loadedCampaign?.campaign || loadedCampaign || null;
-    activeSeq = Number(activeCampaign?.state?.seq) || 0;
+    adoptCampaign(loadedCampaign);
     drawWebSearch();
     drawChatroom();
     mountPersonaVoice(loadedSettings);
