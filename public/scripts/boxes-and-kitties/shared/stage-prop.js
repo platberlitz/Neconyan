@@ -2,11 +2,7 @@
 
 export const STAGE_PROP_SCHEMA = 'bk.prop/1';
 
-export const STAGE_PROP_KINDS = Object.freeze(['poster', 'letter', 'flyer', 'terminal', 'clue']);
-export const STAGE_PROP_SKINS = Object.freeze(['paper', 'ink', 'signal']);
-export const STAGE_PROP_ANCHORS = Object.freeze(['stage', 'side', 'overlay']);
 export const STAGE_PROP_TAGS = Object.freeze(['p', 'strong', 'em', 'code', 'br']);
-export const STAGE_PROP_BLOCK_TAGS = Object.freeze(['p', 'strong', 'em', 'code']);
 
 export const STAGE_PROP_LIMITS = Object.freeze({
     titleMin: 1,
@@ -34,12 +30,6 @@ export const STAGE_PROP_KIND_LABELS = Object.freeze({
     terminal: 'Terminal',
     clue: 'Clue',
 });
-
-const PROP_ID_RE = /^[a-z0-9][a-z0-9_-]{1,47}$/;
-
-export function isStagePropId(value) {
-    return typeof value === 'string' && PROP_ID_RE.test(value);
-}
 
 export function inspectLabelForProp(prop) {
     const kind = typeof prop?.kind === 'string' ? prop.kind : '';
@@ -78,20 +68,4 @@ export function stagePropPlainLines(prop) {
         if (text) out.push(text);
     }
     return out;
-}
-
-export function stagePropPlainText(prop) {
-    if (!prop || typeof prop !== 'object') return '';
-    const title = stripStagePropMarkup(prop.title ?? '');
-    const lines = stagePropPlainLines(prop);
-    if (!title && !lines.length) return '';
-    const prefix = `[${kindLabelForProp(prop)}: ${title}]`;
-    return lines.length ? `${prefix}\n${lines.join('\n')}` : prefix;
-}
-
-export function utf8ByteLength(text) {
-    if (typeof TextEncoder !== 'undefined') {
-        return new TextEncoder().encode(String(text ?? '')).length;
-    }
-    return String(text ?? '').length;
 }

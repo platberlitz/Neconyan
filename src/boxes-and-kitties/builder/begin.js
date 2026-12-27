@@ -22,6 +22,7 @@ import { labelsOf } from './kamige-names.js';
 import { castForBegin, castMissingError, crowdedError, leftOutError, verifyInvitedCast } from './kamige-cast.js';
 import { bondsClash } from './kamige-meters.js';
 import { kamigeSettings } from './kamige-parts.js';
+import { unfinishedParts } from './kamige-run.js';
 import { kamigeProblems, kamigeReasons, missingProblems } from './kamige-reasons.js';
 import { BUILD_COUNTS } from './model.js';
 import { campaignBible, campaignOpeningDirection } from './notes.js';
@@ -80,14 +81,18 @@ export function playPlan(build, options = {}) {
     if (!kamige && compiled.missing.includes('premise')) throw new StoreError(409, 'needs_premise', PREMISE_FIRST_MESSAGE);
     const clash = kamige && !build.sealed ? bondsClash(build) : null;
     if (clash) throw new StoreError(409, 'build_invalid', kamigeReasons([clash]), { errors: [clash], problems: kamigeProblems([clash]) });
-    if (kamige && compiled.missing.length) {
-        throw new StoreError(409, 'build_unfinished', `This kamige still needs ${namesList(compiled.missing.map(part => PART_LABELS[part]))} before it can be played. Open it, write those parts, then press Play again.`, { problems: missingProblems(compiled.missing) });
+    // Lines nobody has laid out yet are not asked of a person: a kamige plays without them.
+    const missing = kamige && !compiled.ok ? unfinishedParts(build).filter(part => part !== 'talks' || build.parts.talks.status !== 'empty') : [];
+    // A part that is there but has gaps leads to the gap itself; a sealed kamige has no place to lead to.
+    if (missing.length && (compiled.missing.length || build.sealed)) {
+        throw new StoreError(409, 'build_unfinished', `This kamige still needs ${namesList(missing.map(part => PART_LABELS[part]))} before it can be played. Open it, write those parts, then press Play again.`, { problems: missingProblems(missing), unfinished: true });
     }
     if (kamige && compiled.errors.length && !build.sealed) {
         const names = labelsOf(build, options.gm ?? null, options.invited ?? []);
         throw new StoreError(409, 'build_invalid', kamigeReasons(compiled.errors.map(error => error.code), 3, names), {
             errors: compiled.errors.map(error => `${error.part}:${error.code}`).slice(0, 40),
             problems: kamigeProblems(compiled.errors.map(error => error.code), names),
+            ...(missing.length ? { unfinished: true } : {}),
         });
     }
     if (!compiled.scenario || compiled.errors.length) {

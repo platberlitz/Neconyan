@@ -15,8 +15,8 @@ export const PART_NAMES = Object.freeze({
 });
 const SETTLED = ['completed', 'failed', 'interrupted', 'cancelled', 'conflict'];
 const LABELS = { stop: ['Stop', 'fa-stop'], connect: ['Connect a model first', 'fa-plug'], carry: ['Carry on', 'fa-play'], questions: ['Ask me questions', 'fa-comments'], write: ['Write the campaign', 'fa-feather'], review: ['Check the campaign', 'fa-list-check'], play: ['Play', 'fa-dice-d20'] };
-const CLAUSES = { needs_premise: 'the premise has to be written first', needs_facts: 'the facts have to be written first', waiting: 'a part it builds on was not written', needs_hearing: 'no scene has a hearing yet', too_many_suggestions: 'there are already too many waiting suggestions', unchanged: 'the model changed nothing in this part' };
-const FIRST_TRY = { context_too_small: 'Choose a model with a larger context for this step, or attach fewer lorebooks.', no_connection: 'Connect a model, then try again.', needs_hearing: 'Add a testimony on the Puzzles tab.', too_many_suggestions: 'Use or discard a waiting suggestion, then try again.', unchanged: 'Say more plainly what should change, then ask again.' };
+const CLAUSES = { needs_premise: 'the premise has to be written first', needs_facts: 'the facts have to be written first', waiting: 'a part it builds on was not written', needs_hearing: 'no scene has a hearing yet', laid_out_by_hand: 'the chapters around it were laid out by hand', too_many_suggestions: 'there are already too many waiting suggestions', unchanged: 'the model changed nothing in this part' };
+const FIRST_TRY = { context_too_small: 'Choose a model with a larger context for this step, or attach fewer lorebooks.', no_connection: 'Connect a model, then try again.', needs_hearing: 'Add a testimony on the Puzzles tab.', laid_out_by_hand: 'Open Kamige Maker and write it there.', too_many_suggestions: 'Use or discard a waiting suggestion, then try again.', unchanged: 'Say more plainly what should change, then ask again.' };
 const NOTHING_FOUND = 'The check found nothing that needs a change.';
 const UNSAVED_RUN = 'Your last changes are not saved yet, so the model did not start. Try again in a moment.';
 const cleanDetail = detail => {
@@ -122,7 +122,7 @@ export function attachJobs(ctx, { root, bar }) {
         const timer = setTimeout(end, ms);
         signal.addEventListener('abort', end);
     });
-    let ticket = null, job = null, carry = null, busy = false, findings = null, findingsRev = null, findingsIncomplete = false, clean = null, plan = null, planKey = '', lost = null;
+    let ticket = null, job = null, carry = null, busy = false, findings = null, findingsRev = null, findingsIncomplete = false, clean = null, plan = null, planKey = '', lost = null, playNext = false;
     const failures = {};
     const watchers = new Set();
     try { ctx.askFirst ??= globalThis.localStorage?.getItem(ASK_FIRST_KEY) !== 'off'; } catch { ctx.askFirst = true; }
@@ -311,6 +311,9 @@ export function attachJobs(ctx, { root, bar }) {
         }
         if (fresh || failedPolish) [alert.textContent, ctx.jobs.arrived] = [failLine(done, say, names), result.proposal?.id];
         changed();
+        const next = playNext && run?.finish;
+        playNext = false;
+        if (next && done.status === 'completed' && !result.failed?.length) void play();
     }
 
     function run(action, extra = {}) {
@@ -360,10 +363,36 @@ export function attachJobs(ctx, { root, bar }) {
         if (shell) box.hidden = true;
         if (ready) await Promise.resolve(state.id && ctx.onPlay(state.id)).catch(error => {
             shout(error, 'This build could not be played. Try again.');
-            showProblems(error?.body?.problems);
+            const { problems, unfinished } = error?.body ?? {};
+            (unfinished ? offerRest : showProblems)(problems);
         });
         busy = false;
         draw();
+    }
+
+    /** A kamige with parts missing can have them written into it, and then it plays. */
+    function offerRest(problems) {
+        box.replaceChildren();
+        if (!state.build.sealed) showProblems(problems);
+        const answer = (text, work, options) => button(text, { ...options, onclick: () => {
+            box.hidden = true;
+            alert.textContent = '';
+            work();
+        } });
+        box.append(h('div', { class: 'bk-scn-album', role: 'group', 'aria-label': 'Write what is missing?' }, [
+            h('strong', { text: 'Write what is missing?' }),
+            h('p', { text: 'A version is saved first. The missing parts are then written into this kamige itself, and what is already written stays word for word.' }),
+            h('p', { text: 'Writing can take several minutes. You can leave this page and press Play again later.' }),
+            h('div', { dataset: { bkPair: 'true' } }, [
+                answer('Write the rest and play', () => {
+                    playNext = true;
+                    void run('write', { finish: true });
+                }, { variant: 'primary', className: 'bk-bld-rest' }),
+                answer('Cancel', () => primary.focus()),
+            ]),
+        ]));
+        box.hidden = false;
+        box.querySelector('.bk-bld-rest').focus();
     }
 
     function connect() {
@@ -414,13 +443,18 @@ export function attachJobs(ctx, { root, bar }) {
     state.subscribe(() => { draw(); if (findings) drawFindings(); });
     draw();
     // Play in Mine found something to put right.
-    showProblems(ctx.target?.problems);
+    const { problems, unfinished, finish } = ctx.target ?? {};
+    (unfinished ? offerRest : showProblems)(problems);
     // A job started earlier, on this screen or another, is found again.
     if (state.id) {
         void own('GET', '/job').then(view => {
             const list = view?.generations ?? [];
             if (signal.aborted) return;
+            if (view?.job && unfinished) box.hidden = true;
             if (view?.job) return follow(list.find(item => item.jobId === view.job.jobId) ?? list[0], view.job);
+            // A surprise just drawn is written, then it begins.
+            playNext ||= finish;
+            if (finish) return run('write', { finish });
             if (SETTLED.includes(list[0]?.status)) settle(list[0], false);
         }, () => {});
     }

@@ -19,7 +19,7 @@ beforeAll(async () => {
     dom = installMiniDom();
     globalThis.MutationObserver = class { observe() {} disconnect() {} };
     builder = await import('../public/scripts/boxes-and-kitties/builder/index.js');
-    room = await import('../public/scripts/boxes-and-kitties/builder/room.js');
+    room = await import('../public/scripts/boxes-and-kitties/components/room.js');
 });
 
 afterEach(() => {

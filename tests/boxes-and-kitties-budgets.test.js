@@ -337,7 +337,7 @@ describe('Boxes & Kitties budgets', () => {
 
     test('fetches the Chatroom\'s style editor only when Edit styles is pressed', () => {
         const editor = path.join(modeRoot, 'views', 'room-styles.js');
-        for (const entry of ['index.js', path.join('views', 'table.js'), path.join('views', 'table-chatroom.js'), path.join('components', 'room-feed.js'), path.join('builder', 'index.js'), path.join('builder', 'parts.js'), path.join('builder', 'room.js')]) {
+        for (const entry of ['index.js', path.join('views', 'table.js'), path.join('views', 'table-chatroom.js'), path.join('components', 'room-feed.js'), path.join('builder', 'index.js'), path.join('builder', 'parts.js'), path.join('components', 'room.js')]) {
             expect({ entry, eager: graphFiles(entry).has(editor) }).toEqual({ entry, eager: false });
         }
         const asking = walk(modeRoot).filter(file => file.endsWith('.js') && /room-styles\.js/.test(fs.readFileSync(file, 'utf8')));
@@ -438,8 +438,8 @@ describe('Boxes & Kitties budgets', () => {
         expect(index).toMatch(/import\('\.\/brief\.js'\)/);
         expect(index).toMatch(/import\('\.\/parts\.js'\)/);
         // The Chatroom row's choices load when the row is opened, not with the Party tab.
-        expect(graphFiles(path.join('builder', 'parts.js')).has(path.join(builderRoot, 'room.js'))).toBe(false);
-        expect(fs.readFileSync(path.join(builderRoot, 'parts.js'), 'utf8')).toMatch(/import\('\.\/room\.js'\)/);
+        expect(graphFiles(path.join('builder', 'parts.js')).has(path.join(modeRoot, 'components', 'room.js'))).toBe(false);
+        expect(fs.readFileSync(path.join(builderRoot, 'parts.js'), 'utf8')).toMatch(/import\('\.\.\/components\/room\.js'\)/);
         // The bar's model work and the Questions tab load the same way.
         expect(index).toMatch(/import\('\.\/job\.js'\)/);
         expect(index).toMatch(/import\('\.\/questions\.js'\)/);

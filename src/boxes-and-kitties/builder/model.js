@@ -509,12 +509,14 @@ export function layoutOf(raw) {
 }
 
 function sanitiseOrigin(ctx, raw) {
-    known(ctx, raw, ['kind', 'scenarioId', 'campaignId', 'buildId', 'layout'], 'origin');
+    known(ctx, raw, ['kind', 'scenarioId', 'campaignId', 'buildId', 'layout', 'kept'], 'origin');
     const r = isObject(raw) ? raw : {};
     const out = { kind: oneOf(r.kind, ORIGIN_KINDS, 'mine') };
     if (typeof r.scenarioId === 'string' && (ID_PATTERN.test(r.scenarioId) || SLUG.test(r.scenarioId))) out.scenarioId = r.scenarioId;
     if (typeof r.campaignId === 'string' && ID_PATTERN.test(r.campaignId)) out.campaignId = r.campaignId;
     if (typeof r.buildId === 'string' && ID_PATTERN.test(r.buildId)) out.buildId = r.buildId;
+    // 'Keep this surprise' on a kamige: the next draw leaves it alone.
+    if (r.kept === true) out.kept = true;
     const layout = layoutOf(r.layout);
     if (layout) out.layout = layout;
     else if (r.layout !== undefined) ctx.advisories.push('origin.layout:dropped');
@@ -1270,11 +1272,15 @@ export function buildCard(build) {
         origin: build.origin.kind,
         updatedAt: build.updatedAt,
         plays: build.plays.length,
-        // 'Play' needs the premise; the rest can be written at Begin.
-        playable: build.parts.premise.status !== 'empty',
+        // 'Play' needs the premise; the rest can be written at Begin. A sealed surprise is drawn, so even its premise can be.
+        playable: build.parts.premise.status !== 'empty' || (build.kind === 'kamige' && build.sealed && build.origin?.kind === 'surprise'),
         readOnly: false,
-        // Nothing writes the missing parts of a kamige yet, so it plays once it is whole.
         ...(premise.description ? { description: premise.description } : {}),
-        ...(build.kind === 'kamige' ? { kind: 'kamige', playable: requiredParts(build).every(part => build.parts[part].status !== 'empty') } : {}),
+        ...(build.kind === 'kamige' ? { kind: 'kamige', ...(isLooseSurprise(build) ? { loose: true } : {}) } : {}),
     };
+}
+
+/** A surprise kamige nobody kept or played yet. The next one drawn takes its place. */
+export function isLooseSurprise(build) {
+    return build.kind === 'kamige' && build.sealed && build.origin.kind === 'surprise' && !build.origin.kept && !build.origin.buildId && !build.plays.length;
 }

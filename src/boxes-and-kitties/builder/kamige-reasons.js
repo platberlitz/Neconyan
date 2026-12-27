@@ -142,6 +142,7 @@ export function kamigeProblems(codes, names) {
     return [...seen.values()].slice(0, 40);
 }
 
+export const partNames = parts => parts.map(part => labelOf(part) ?? 'One part').join(', ');
 export const missingProblems = parts => parts.map(part => ({ part, text: `${labelOf(part) ?? 'One part'}: nothing is written here yet.` }));
 
 /** The first few reasons as one message, each said once. */
@@ -149,4 +150,13 @@ export function kamigeReasons(codes, most = 3, names = {}) {
     const texts = [...new Set(codes.map(code => kamigeReason(code, names).text))];
     const rest = texts.length - most;
     return [...texts.slice(0, most), ...(rest > 0 ? [`There is more to look at after that: ${rest}.`] : [])].join(' ');
+}
+
+/** What a sealed kamige may say about a refused save: the player's own brief in full, and of the rest only which part it is. */
+export function sealedReasons(codes) {
+    const own = codes.filter(code => /^brief[.:]/.test(code));
+    return {
+        message: own.length === codes.length && own.length ? kamigeReasons(own) : 'Something in this sealed kamige does not fit together, so nothing was saved. Reload it and try again.',
+        errors: [...own, ...new Set(codes.filter(code => !own.includes(code)).map(code => kamigeReason(code).part ?? 'build'))],
+    };
 }

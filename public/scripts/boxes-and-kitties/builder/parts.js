@@ -305,7 +305,7 @@ function roomCard({ state, api, signal }) {
         sum: () => (room().extraCards.length ? `${room().extraCards.length} extra` : ''),
         body: () => {
             const host = h('div', { class: 'bk-bld-section' }, [note('Opening the Chatroom choices.')]);
-            import('./room.js').then(m => m.roomEditor({ state, api, signal, room, set })).then(nodes => host.replaceChildren(...nodes))
+            import('../components/room.js').then(m => m.roomEditor({ state, api, signal, room, set })).then(nodes => host.replaceChildren(...nodes))
                 .catch(() => host.replaceChildren(note('The Chatroom choices did not load. Check your connection, then open this again.')));
             return [host];
         },

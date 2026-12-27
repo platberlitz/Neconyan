@@ -3,8 +3,8 @@
 // on or off and choosing its style are global Boxes & Kitties settings.
 
 import { button, h } from '../ui.js';
-import { createCastPicker } from '../components/cast-picker.js';
-import { note } from './fields.js';
+import { createCastPicker } from './cast-picker.js';
+import { note } from '../builder/fields.js';
 
 const MAX_EXTRAS = 12;
 

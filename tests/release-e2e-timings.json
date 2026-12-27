@@ -84,6 +84,10 @@
             "seconds": 170,
             "tests": 2
         },
+        "boxes-and-kitties-kamige-play-builds.e2e.js": {
+            "seconds": 300,
+            "tests": 8
+        },
         "boxes-and-kitties-kamige-routes.e2e.js": {
             "seconds": 160,
             "tests": 2

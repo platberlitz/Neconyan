@@ -1478,7 +1478,7 @@
           "decisions": [
             {
               "id": "stay-and-close",
-              "prompt": "One lamp, one broom and a long night of sums. Whoever is closest to you will stay. This choice decides whose story you follow. Who do you ask?",
+              "prompt": "One lamp and a long night of sums. This choice decides whose story you follow. Who do you ask?",
               "options": [
                 {
                   "id": "toby",

@@ -296,6 +296,10 @@ gap:0.6rem;
 #bk-root .bk-scn-actions[data-bk-grid]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0.25rem}
 #bk-root .bk-scn-actions[data-bk-grid] > *{width:100%;min-width:0;margin:0}
 #bk-root .bk-scn-actions[data-bk-grid] > :first-child:nth-last-child(odd){grid-column:1 / -1}
+/* Mine asks about a build inside its own card. */
+#bk-root .bk-scn-album{display:grid;gap:0.5rem;min-width:0;padding:0.75rem;border-top:1px solid var(--bk-rule)}
+#bk-root .bk-scn-album p{margin:0}
+#bk-root .bk-scn-album .bk-scn-actions{gap:0.5rem;padding:0;border:0}
 @media (max-width:768px){
 #bk-root .bk-hall > .bk-section-title{margin:1rem 0 -0.25rem}
 #bk-root .bk-wizard-steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}

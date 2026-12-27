@@ -3,19 +3,21 @@
 
 import crypto from 'node:crypto';
 import {
-    STAGE_PROP_ANCHORS,
-    STAGE_PROP_BLOCK_TAGS,
-    STAGE_PROP_KINDS,
     STAGE_PROP_LIMITS,
     STAGE_PROP_SCHEMA,
-    STAGE_PROP_SKINS,
     STAGE_PROP_TAGS,
-    isStagePropId,
-    stagePropPlainText,
+    kindLabelForProp,
+    stagePropPlainLines,
+    stripStagePropMarkup,
 } from '../../public/scripts/boxes-and-kitties/shared/stage-prop.js';
 import { validatePropDesign } from '../../public/scripts/boxes-and-kitties/shared/prop-design.js';
 import { DESIGN_LINE_RE, parsePropDesignLine } from './prop-design.js';
 
+const STAGE_PROP_KINDS = Object.freeze(['poster', 'letter', 'flyer', 'terminal', 'clue']);
+const STAGE_PROP_SKINS = Object.freeze(['paper', 'ink', 'signal']);
+const STAGE_PROP_ANCHORS = Object.freeze(['stage', 'side', 'overlay']);
+const STAGE_PROP_BLOCK_TAGS = Object.freeze(['p', 'strong', 'em', 'code']);
+const PROP_ID_RE = /^[a-z0-9][a-z0-9_-]{1,47}$/;
 const KIND_SET = new Set(STAGE_PROP_KINDS);
 const SKIN_SET = new Set(STAGE_PROP_SKINS);
 const ANCHOR_SET = new Set(STAGE_PROP_ANCHORS);
@@ -33,6 +35,19 @@ const BLOCK_PREFIX_RE = /^(p|strong|em|code)\s*:\s*(.+)$/i;
 const OPEN_TAG_RE = /^<([a-z]+)(\s*\/)?\s*>$/i;
 const CLOSE_TAG_RE = /^<\/([a-z]+)\s*>$/i;
 const ENTITY_RE = /&(?:amp|lt|gt|quot|apos|#39);/g;
+
+function isStagePropId(value) {
+    return typeof value === 'string' && PROP_ID_RE.test(value);
+}
+
+function stagePropPlainText(prop) {
+    if (!prop || typeof prop !== 'object') return '';
+    const title = stripStagePropMarkup(prop.title ?? '');
+    const lines = stagePropPlainLines(prop);
+    if (!title && !lines.length) return '';
+    const prefix = `[${kindLabelForProp(prop)}: ${title}]`;
+    return lines.length ? `${prefix}\n${lines.join('\n')}` : prefix;
+}
 
 function decodeSafeEntities(text) {
     return String(text ?? '').replace(ENTITY_RE, entity => {

@@ -87,6 +87,7 @@ test('the builds router exposes exactly the reviewed route table', () => {
         'POST /:id/copy',
         'POST /:id/estimate',
         'POST /:id/frame',
+        'POST /:id/keep',
         'POST /:id/proposals/:proposalId/accept',
         'POST /:id/run',
         'POST /:id/versions',

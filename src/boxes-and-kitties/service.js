@@ -193,7 +193,7 @@ import {
     updateCampaignColours,
     writeCampaignLook,
 } from './store/appearance.js';
-import { checkColourChangeList } from '../../public/scripts/boxes-and-kitties/shared/dialogue-colours.js';
+import { checkColourChangeList } from './colour-changes.js';
 import { listBuilds, readBuild } from './store/builds.js';
 import { accountLockKey, campaignLockKey, withLock } from './store/lock.js';
 import {
@@ -253,17 +253,16 @@ import { tidyCastSelections } from './store/cast-sweep.js';
 import { evidenceResolverFor, gmVoiceWithWardrobeFor, narrationInputFor } from './opening-input.js';
 import {
     UI_GROUPS,
-    UI_PROFILE_IMPORT_MAX_BYTES,
     UI_PROFILE_LIMIT,
     UI_PROFILE_NAME_MAX,
     UI_PROFILE_SCHEMA,
     UiSchemaError,
     checkProfileName,
     checkUi,
-    checkUiProfileFile,
     resetGroup,
     safeUi,
 } from '../../public/scripts/boxes-and-kitties/shared/ui-schema.js';
+import { UI_PROFILE_IMPORT_MAX_BYTES, checkUiProfileFile } from './ui-profile-file.js';
 import { publicCampaign, publicTurn } from './store/public.js';
 import { ensureRecovered, resetRecoveryMemo } from './store/recover.js';
 import { reduce } from './store/reducer.js';

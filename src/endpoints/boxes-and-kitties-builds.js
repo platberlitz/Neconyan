@@ -93,6 +93,11 @@ export const SCHEMAS = Object.freeze({
         parts: { check: isPartChanges, code: 'bad_part' },
     }),
     empty: closed({}),
+    // 'Make a kamige from this' on a campaign build; 'Build it with me' on a sealed kamige.
+    copy: closed({
+        as: { check: value => value === 'kamige', code: 'bad_kind' },
+        open: { check: value => value === true, code: 'bad_request' },
+    }),
     frame: closed({
         revision: { required: true, check: value => Number.isInteger(value) && value >= 1, code: 'bad_revision' },
         clear: { check: value => typeof value === 'boolean', code: 'bad_request' },
@@ -108,6 +113,8 @@ export const SCHEMAS = Object.freeze({
         parts: { check: isPartList, code: 'bad_part' },
         instruction: { check: isText(INSTRUCTION_MAX), code: 'bad_instruction' },
         chip: { check: value => REVISE_CHIP_IDS.includes(value), code: 'bad_chip' },
+        // Play on a kamige with parts missing: keep a version, then write what it still needs.
+        finish: { check: value => value === true, code: 'bad_request' },
     }),
     estimate: closed({
         action: { required: true, check: value => BUILD_ACTIONS.includes(value), code: 'bad_action' },
@@ -208,7 +215,11 @@ router.post('/', route(async (request, response) => {
     if (body.sealed !== undefined && body.origin !== 'surprise' && body.scenarioId === undefined) {
         throw new RequestError(400, 'bad_sealed', 'Only a build from Surprise Me or from a scenario can start sealed.');
     }
-    sendResult(response, await builds.createBuild(await featureRoot(request), body, { directories: request.user.directories }));
+    const root = await featureRoot(request);
+    if (body.kind === 'kamige' && body.origin === 'surprise') {
+        for (const id of builds.looseSurprises(root)) await bk.builds.stop(accountRoot(request), id, 'deleted');
+    }
+    sendResult(response, await builds.createBuild(root, body, { directories: request.user.directories }));
 }));
 
 // 'Keep this surprise' (plan 2.2): the drawn surprise, kept as a sealed build.
@@ -253,8 +264,14 @@ router.post('/:id/frame', route(async (request, response) => {
 }));
 
 router.post('/:id/copy', route(async (request, response) => {
+    const body = SCHEMAS.copy(request.body ?? {});
+    sendResult(response, await builds.duplicateBuild(await featureRoot(request), request.params.id, { ...body, directories: request.user.directories }));
+}));
+
+// 'Keep this surprise' on a kamige.
+router.post('/:id/keep', route(async (request, response) => {
     SCHEMAS.empty(request.body ?? {});
-    sendResult(response, await builds.duplicateBuild(await featureRoot(request), request.params.id, { directories: request.user.directories }));
+    response.json(await builds.keepKamigeSurprise(await featureRoot(request), request.params.id));
 }));
 
 router.get('/:id/export', route(async (request, response) => {
@@ -298,6 +315,7 @@ router.delete('/:id/proposals/:proposalId', route(async (request, response) => {
 // X-BK-Submission returns that ticket instead of starting the work again.
 router.post('/:id/run', route(async (request, response) => {
     const body = SCHEMAS.run(request.body);
+    if (body.finish && body.action !== 'write') throw new RequestError(400, 'bad_action', '\'finish\' belongs to \'write\'.');
     const id = request.params.id;
     const submission = request.get('X-BK-Submission') ?? null;
     if (submission !== null && !SUBMISSION.test(submission)) throw new RequestError(400, 'bad_submission', 'That submission key is not valid.');
@@ -310,6 +328,7 @@ router.post('/:id/run', route(async (request, response) => {
         buildRun: {
             action: body.action,
             parts: body.parts ?? null,
+            ...(body.finish ? { finish: true } : {}),
             ...(body.action === 'revise' ? { instruction: body.instruction ?? '', chip: body.chip ?? null } : {}),
         },
         submission,
@@ -322,13 +341,14 @@ router.post('/:id/run', route(async (request, response) => {
     }
     const { status, body: result } = outcome.result;
     const safeJob = result?.job ? await builds.publicJobView(await featureRoot(request), id, result.job, { directories: request.user.directories }) : result?.job;
-    response.status(status).json({ ...result, ...(result?.job ? { job: safeJob } : {}), generation: outcome.ticket });
+    response.status(status).json({ ...result, ...(result?.job ? { job: safeJob } : {}), plan: builds.publicPlan(await featureRoot(request), id, result?.plan), generation: outcome.ticket });
 }));
 
 router.post('/:id/estimate', route(async (request, response) => {
     const body = SCHEMAS.estimate(request.body);
     await builds.assertModelWork(await featureRoot(request), request.params.id, body, { directories: request.user.directories });
-    response.json(await bk.builds.estimate(accountRoot(request), request.params.id, body));
+    const { plan } = await bk.builds.estimate(accountRoot(request), request.params.id, body);
+    response.json({ plan: builds.publicPlan(await featureRoot(request), request.params.id, plan) });
 }));
 
 router.get('/:id/job', route(async (request, response) => {
@@ -350,6 +370,7 @@ export const BUILD_ROUTE_TABLE = Object.freeze([
     'PUT /:id',
     'DELETE /:id',
     'POST /:id/copy',
+    'POST /:id/keep',
     'GET /:id/export',
     'GET /:id/versions',
     'POST /:id/versions',

@@ -61,7 +61,7 @@ describe('the way in', () => {
     test('is one button for the room, Table Studio and Setup, and loads the editor only when pressed', () => {
         expect(read('components/room-style-controls.js')).toMatch(/await import\('\.\.\/views\/room-styles\.js'\)/);
         for (const file of ['views/table-chatroom.js', 'views/table-studio.js', 'views/setup.js']) expect(read(file)).toContain('editStylesButton(');
-        for (const file of ['components/room-style-controls.js', 'components/room-feed.js', 'views/table-chatroom.js', 'views/table-studio.js', 'views/setup.js', 'builder/room.js']) expect(read(file)).not.toMatch(/from '[^']*room-styles\.js'/);
+        for (const file of ['components/room-style-controls.js', 'components/room-feed.js', 'views/table-chatroom.js', 'views/table-studio.js', 'views/setup.js', 'components/room.js']) expect(read(file)).not.toMatch(/from '[^']*room-styles\.js'/);
         expect(read('views/table-chatroom.js')).toContain('style.hidden = edit.hidden = room.readOnly || !room.enabled || simple();');
         expect(read('views/room-styles.js')).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|setAttribute\('style'|\.style\.(?!replace)/);
     });

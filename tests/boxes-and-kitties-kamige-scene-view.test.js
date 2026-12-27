@@ -70,7 +70,7 @@ describe('Kamige Choices page', () => {
         });
         const [question, reason, answers] = page('route-lock');
         expect(textOf(question)).toBe(PROMPT);
-        expect(textOf(reason)).toMatch(/^Noor's own story is closed this time\. .* Toby\.$/);
+        expect(textOf(reason)).toMatch(/^Noor's own story is closed this time\.$/);
         expect(answers.getAttribute('aria-label')).toBe('Your answer');
         expect(page('story')).toHaveLength(2);
     });

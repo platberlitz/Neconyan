@@ -1009,6 +1009,8 @@ function sendError(response, error) {
     if (error.settings !== undefined) body.settings = error.settings;
     if (typeof error.reason === 'string') body.reason = error.reason;
     if (Array.isArray(error.problems)) body.problems = error.problems;
+    // Play can offer to write the rest itself.
+    if (error.unfinished) body.unfinished = true;
     if (Array.isArray(error.active)) body.active = error.active;
     if (error.save !== undefined) body.save = error.save;
     if (error.job !== undefined) body.job = error.job;

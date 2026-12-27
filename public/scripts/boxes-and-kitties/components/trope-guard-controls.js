@@ -39,7 +39,6 @@ export function createTropeGuardControls({
     saveLabel = 'Save Trope Guard',
 } = {}) {
     let current = normaliseTropeGuardUi(value);
-    let dirty = false;
 
     const status = h('span', { class: 'bk-muted', role: 'status' });
 
@@ -110,7 +109,6 @@ export function createTropeGuardControls({
                 try {
                     const saved = await onSave(read());
                     if (saved) setValue(saved);
-                    dirty = false;
                     status.textContent = 'Saved.';
                 } catch (error) {
                     status.textContent = error?.message || 'Could not save Trope Guard settings.';
@@ -155,7 +153,6 @@ export function createTropeGuardControls({
 
     function commitChange() {
         current = read();
-        dirty = true;
         if (saveBtn) saveBtn.disabled = false;
         status.textContent = '';
         syncVisuals();
@@ -175,7 +172,6 @@ export function createTropeGuardControls({
         showCardBox.checked = current.showCard;
         autoRewriteBox.checked = current.autoRewrite;
         tropesArea.value = current.tropes.join('\n');
-        dirty = false;
         if (saveBtn) saveBtn.disabled = true;
         syncVisuals();
     }
@@ -216,6 +212,5 @@ export function createTropeGuardControls({
         node: details,
         read,
         setValue,
-        isDirty: () => dirty,
     };
 }

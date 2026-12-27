@@ -21,7 +21,7 @@ import {
     validateBuild,
     versionRecord,
 } from '../builder/model.js';
-import { kamigeReasons } from '../builder/kamige-reasons.js';
+import { kamigeReasons, sealedReasons } from '../builder/kamige-reasons.js';
 import { listDirectories, readJson, removePath, writeFileAtomic, writeJsonAtomic } from './files.js';
 import { withLock } from './lock.js';
 import {
@@ -110,7 +110,7 @@ export function listBuilds(root, { kind = null } = {}) {
     return cards.sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')) || a.id.localeCompare(b.id));
 }
 
-function refuse(errors, kind = 'campaign') {
+function refuse(errors, { kind = 'campaign', sealed = false } = {}) {
     if (errors.includes('brief:too_long')) {
         throw new StoreError(413, 'brief_too_long', `The brief is longer than ${BUILD_LIMITS.brief.toLocaleString('en-GB')} characters. Shorten it, then save again.`);
     }
@@ -120,6 +120,10 @@ function refuse(errors, kind = 'campaign') {
     if (errors.includes('parts.keepsakes.value:too_many')) {
         throw new StoreError(400, 'too_many_keepsakes', 'Each character can carry up to 4 keepsakes. Remove one, then save again.', { errors });
     }
+    if (kind === 'kamige' && sealed) {
+        const kept = sealedReasons(errors);
+        throw new StoreError(400, 'bad_build', kept.message, { errors: kept.errors });
+    }
     if (kind === 'kamige') throw new StoreError(400, 'bad_build', kamigeReasons(errors), { errors });
     throw new StoreError(400, 'bad_build', 'This build holds something the game cannot keep. Reload it and try again.', { errors });
 }
@@ -128,9 +132,9 @@ function refuse(errors, kind = 'campaign') {
 function writeChecked(root, id, record) {
     const { build, errors } = sanitiseBuild(record);
     if (!build) refuse(['build:type']);
-    if (errors.length) refuse(errors, build.kind);
+    if (errors.length) refuse(errors, build);
     const problems = validateBuild(build);
-    if (problems.length) refuse(problems, build.kind);
+    if (problems.length) refuse(problems, build);
     // A long script has many short lines, so a kamige is stored without indentation, which would double it.
     const isKamige = build.kind === 'kamige';
     const text = `${JSON.stringify(build, null, isKamige ? 0 : 2)}\n`;
@@ -157,7 +161,7 @@ export async function createBuild(root, init = {}, { at = nowIso(), id = newId()
         }
         if (readJson(buildPath(root, id), null, { optional: true })) throw new StoreError(409, 'build_exists', 'A build with that id already exists.');
         const { build, errors } = newBuild({ ...init, id, seed, at });
-        if (!build || errors.length) refuse(errors, init.kind);
+        if (!build || errors.length) refuse(errors, init);
         return withLock(buildLockKey(root, id), async () => writeChecked(root, id, build));
     });
 }

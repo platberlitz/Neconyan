@@ -74,10 +74,11 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
     let confirming = '';
     let busy = false;
     let surpriseCard = null;
+    let drawn = false;
     const builder = api && onBuild ? createBuilderApi(api, kamige ? 'kamige' : '') : null;
     let builds = [];
     let buildLimit = 40;
-    const tabs = TABS.filter(item => (api && !kamige) || item.id !== 'surprise');
+    const tabs = TABS.filter(item => (kamige ? builder : api) || item.id !== 'surprise');
 
     const list = h('div', { class: 'bk-scn-list', role: 'radiogroup', 'aria-label': 'Scenario' });
     const status = h('p', { class: 'bk-quiet bk-scn-status', role: 'status', 'aria-live': 'polite' });
@@ -145,7 +146,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
     }
 
     // Sealed builds kept from Surprise Me, listed again under its card (plan 2.2).
-    const kept = builder && !kamige ? h('section', { class: 'bk-srp-set bk-srp-result bk-srp-kept', 'aria-label': 'Kept surprises', hidden: true }) : null;
+    const kept = builder ? h('section', { class: 'bk-srp-set bk-srp-result bk-srp-kept', 'aria-label': 'Kept surprises', hidden: true }) : null;
     const surprise = api && !kamige ? createSurprisePanel({
         genres,
         api,
@@ -178,6 +179,24 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         },
     }) : null;
 
+    // Surprise Me for kamige loads when its tab is first opened.
+    const drawnHost = kamige && builder ? h('div', { class: 'bk-srp', hidden: true }, kept) : null;
+
+    async function openDrawn() {
+        if (drawn || !drawnHost) return;
+        drawn = true;
+        const form = await import('./kamige-surprise.js').catch(() => null);
+        if (!form) {
+            drawn = false;
+            return setStatus('Surprise Me could not open. Try again.');
+        }
+        drawnHost.prepend(...form.kamigeSurpriseForm(body => void buildWork(async () => {
+            const { build } = await builder.create(body);
+            await loadBuilds();
+            await onBuild({ id: build.id, finish: true });
+        }, 'The surprise could not be drawn. Try again.')));
+    }
+
     function pick(id, origin = 'programmatic') {
         selected = id;
         confirming = '';
@@ -191,6 +210,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         srp.onTab?.(id === 'surprise');
         for (const other of tabButtons) other.setAttribute('aria-selected', String(other.dataset.bkScnTab === tab));
         render();
+        if (tab === 'surprise') void openDrawn();
         if (tab === 'surprise' && surpriseCard && selected !== surpriseCard.id) {
             selected = surpriseCard.id;
             onPick?.(surpriseCard, { origin: 'programmatic' });
@@ -294,12 +314,28 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         void buildWork(() => onBuild({ scenarioId, sealed }), words.noMaker);
     }
 
+    const shownList = () => (tab === 'surprise' ? kept : list);
+
+    /** Puts a question in the place of a card's buttons, and the focus in it. */
+    function askInCard(key) {
+        confirming = key;
+        render();
+        shownList().querySelector('.bk-scn-album :is(button, a)')?.focus();
+    }
+
+    function closeQuestion() {
+        const at = [...shownList().querySelectorAll('.bk-scn-card')].findIndex(card => card.querySelector('.bk-scn-album'));
+        confirming = '';
+        render();
+        shownList().querySelectorAll('.bk-scn-card')[at]?.querySelector('button:enabled')?.focus();
+    }
+
     function removeBuild(entry, album = null) {
         const key = `build:${entry.id}`;
         if (!album && confirming !== key) {
             confirming = key;
             render();
-            list.querySelector(`[data-bk-build-delete="${entry.id}"]`)?.focus();
+            shownList().querySelector(`[data-bk-build-delete="${entry.id}"]`)?.focus();
             return;
         }
         void buildWork(async () => {
@@ -307,9 +343,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
                 await builder.remove(entry.id, album);
             } catch (error) {
                 if (error?.code !== 'album_choice') throw error;
-                confirming = `album:${entry.id}`;
-                render();
-                list.querySelector('.bk-scn-album button')?.focus();
+                askInCard(`album:${entry.id}`);
                 return;
             }
             confirming = '';
@@ -318,31 +352,70 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         }, words.noDelete);
     }
 
-    // The Album outlives the kamige unless it is forgotten with it.
-    function albumQuestion(entry) {
-        const cancel = () => {
+    /** Asked inside the card, in the place of its buttons. */
+    const question = (title, lines, buttons) => h('div', { class: 'bk-scn-album', role: 'group', 'aria-label': title }, [
+        h('strong', { text: title }),
+        ...lines.filter(Boolean).map(text => h('p', { text })),
+        actionRow([...buttons, button('Cancel', { className: 'bk-scn-action', onclick: closeQuestion })], buttons.length === 1),
+    ]);
+
+    const exportLink = (entry, label) => h('a', {
+        class: 'bk-button bk-button-quiet bk-scn-action',
+        href: builder.exportUrl(entry.id),
+        download: `${slug(entry.title || words.untitled)}.bk-build.json`,
+        'data-bk-build-export': entry.id,
+    }, [icon('fa-file-export'), h('span', { text: label })]);
+
+    const QUESTIONS = {
+        // The Album outlives the kamige unless it is forgotten with it.
+        album: entry => question('Forget its Album too?', ['If you keep it, the endings you found stay in your Album. If you forget it, they go with the kamige.'], [
+            button('Keep it', { className: 'bk-scn-action', onclick: () => removeBuild(entry, 'keep') }),
+            button('Forget it', { className: 'bk-scn-action', onclick: () => removeBuild(entry, 'forget') }),
+        ]),
+        // The one place where something sealed leaves the server readable, so it is said first.
+        file: entry => question('Export the sealed story?', [
+            'The file is not sealed. Anybody who opens it in a text editor can read the whole story, with its secrets and endings.',
+            kamige && 'It also holds the names of any characters you invited, so whoever imports it knows whom to invite.',
+        ], [exportLink(entry, 'Export anyway')]),
+        open: entry => question('Open a copy to build on?', ['The copy shows every scene, answer, route and ending. The sealed kamige and its Album stay as they are.'], [
+            button('Open a copy', { variant: 'primary', className: 'bk-scn-action', 'data-bk-build-unseal': entry.id, onclick: () => openCopy(entry) }),
+        ]),
+    };
+
+    function openCopy(entry) {
+        void buildWork(async () => {
+            const made = await builder.duplicate(entry.id, { open: true });
             confirming = '';
-            render();
-        };
-        return h('div', { class: 'bk-scn-album', role: 'group', 'aria-label': 'Forget its Album too?' }, [
-            h('strong', { text: 'Forget its Album too?' }),
-            h('p', { text: 'If you keep it, the endings you found stay in your Album. If you forget it, they go with the kamige.' }),
-            actionRow([
-                button('Keep it', { className: 'bk-scn-action', onclick: () => removeBuild(entry, 'keep') }),
-                button('Forget it', { className: 'bk-scn-action', onclick: () => removeBuild(entry, 'forget') }),
-                button('Cancel', { className: 'bk-scn-action', onclick: cancel }),
-            ]),
-        ]);
+            await loadBuilds();
+            await onBuild({ id: made.build.id });
+        }, 'The copy could not be made. Try again.');
     }
 
-    // A kamige that is not ready opens in its Maker, with what it still needs.
+    function makeKamige(entry) {
+        void buildWork(async () => {
+            setStatus('Making a kamige from it.');
+            const made = await builder.duplicate(entry.id, { as: 'kamige' });
+            setStatus([`${made.build.title || WORDS.kamige.untitled} is in Kamige Maker, under Mine. This campaign build is unchanged.`, ...made.notices ?? []].join(' '));
+            status.scrollIntoView?.({ block: 'center' });
+        }, 'The kamige could not be made. Try again.');
+    }
+
+    function keep(entry) {
+        void buildWork(async () => {
+            await builder.keep(entry.id);
+            await loadBuilds();
+            setStatus('Kept. Find it under Kept surprises and in Mine.');
+        }, 'The surprise could not be kept. Try again.');
+    }
+
+    // A kamige that is not ready opens in its Maker, which says what is missing and offers to write it.
     async function play(entry) {
         try {
             await onPlay(entry.id);
         } catch (error) {
-            const problems = error?.body?.problems;
+            const { problems, unfinished } = error?.body ?? {};
             if (!kamige || !problems?.length) throw error;
-            await onBuild({ id: entry.id, problems });
+            await onBuild({ id: entry.id, problems, unfinished });
         }
     }
 
@@ -418,12 +491,14 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
             }) : null,
             button('Edit', { iconName: 'fa-pen', className: 'bk-scn-action', 'data-bk-build-edit': entry.id, disabled: entry.readOnly, onclick: open }),
             button('Duplicate', { iconName: 'fa-clone', className: 'bk-scn-action', 'data-bk-build-copy': entry.id, disabled: entry.readOnly, onclick: () => duplicateBuild(entry) }),
-            simpleMode() || entry.readOnly ? null : h('a', {
-                class: 'bk-button bk-button-quiet bk-scn-action',
-                href: builder.exportUrl(entry.id),
-                download: `${slug(title)}.bk-build.json`,
-                'data-bk-build-export': entry.id,
-            }, [icon('fa-file-export'), h('span', { text: 'Export' })]),
+            simpleMode() || entry.readOnly ? null : entry.sealed
+                ? button('Export', { iconName: 'fa-file-export', className: 'bk-scn-action', 'data-bk-build-export-ask': entry.id, onclick: () => askInCard(`file:${entry.id}`) })
+                : exportLink(entry, 'Export'),
+            entry.loose ? button('Keep this surprise', { iconName: 'fa-box-archive', className: 'bk-scn-action', 'data-bk-build-keep': entry.id, onclick: () => keep(entry) }) : null,
+            kamige && entry.sealed && entry.origin === 'surprise' && !entry.loose
+                ? button('Build it with me', { iconName: 'fa-cubes-stacked', className: 'bk-scn-action', 'data-bk-build-open': entry.id, disabled: entry.readOnly, onclick: () => askInCard(`open:${entry.id}`) })
+                : null,
+            kamige || simpleMode() ? null : button('Make a kamige from this', { iconName: 'fa-book-open', className: 'bk-scn-action', 'data-bk-build-kamige': entry.id, disabled: entry.readOnly, onclick: () => makeKamige(entry) }),
             button(confirmingThis ? 'Delete for good' : 'Delete', {
                 iconName: 'fa-trash-can',
                 className: 'bk-scn-action bk-scn-delete',
@@ -454,13 +529,13 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
                     h('span', { class: 'bk-scn-note', dataset: { bkBuildProgress: entry.id }, text: entry.readOnly ? entry.notice || '' : [entry.progress?.label || 'Brief only', entry.plays ? `Played ${entry.plays === 1 ? 'once' : `${entry.plays} times`}` : ''].filter(Boolean).join('. ') }),
                 ]),
             ]),
-            confirming === `album:${entry.id}` ? albumQuestion(entry) : actionRow(actions),
+            (([kind, id]) => id === entry.id && QUESTIONS[kind]?.(entry))(confirming.split(':')) || actionRow(actions),
         ]);
     }
 
     // 4+ actions: equal two-column grid; fewer keep the row.
-    function actionRow(actions) {
-        return h('div', { class: 'bk-scn-actions', dataset: actions.length > 3 ? { bkGrid: 'true' } : null }, actions);
+    function actionRow(actions, grid = actions.length > 3) {
+        return h('div', { class: 'bk-scn-actions', dataset: grid ? { bkGrid: 'true' } : null }, actions);
     }
 
     function card(entry) {
@@ -532,10 +607,15 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         if (toolbar) toolbar.hidden = surprising;
         if (buildButton) buildButton.hidden = tab !== 'mine';
         if (surprise) surprise.element.hidden = !surprising;
+        if (drawnHost) drawnHost.hidden = !surprising;
         if (kept) {
             const sealed = builds.filter(item => item.sealed && item.origin === 'surprise');
+            const group = (text, items, note) => (items.length ? [h('p', { class: 'bk-field-label', text }), ...items.map(buildCard), ...note ? [h('p', { class: 'bk-quiet', text: note })] : []] : []);
             kept.hidden = !sealed.length;
-            kept.replaceChildren(h('p', { class: 'bk-field-label', text: 'Kept surprises' }), ...sealed.map(buildCard));
+            kept.replaceChildren(
+                ...group('Your surprise', sealed.filter(item => item.loose), 'A new surprise replaces it, unless you keep it or play it first.'),
+                ...group('Kept surprises', sealed.filter(item => !item.loose)),
+            );
         }
         if (surprising) return;
         // Builds beside scenarios, newest first.
@@ -560,6 +640,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         api ? fileInput : null,
         list,
         surprise?.element,
+        drawnHost,
         status,
     ]);
     render();

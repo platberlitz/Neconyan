@@ -515,9 +515,17 @@ export function castForBegin(build, people) {
     return people.map(({ id, key, name, role, cardHash }) => ({ id, key, name, role, ...(cardHash ? { cardHash } : {}), needed: named.has(id) }));
 }
 
-/** What a screen may see of the people a build is missing. A sealed kamige says that somebody is, never who. */
-export function publicMissing(build, missing) {
-    return build.sealed ? (missing.length ? [{ ...UNNAMED }] : []) : missing;
+/** Whether this person is so far only a name in the file a kamige came from. Nobody can invite them without being told that name. */
+const onlyNamedInFile = person => Boolean(person.name) && person.key === noFile(person.id);
+
+/**
+ * What a screen may see of the people a build is missing. A sealed kamige says that somebody is and never who,
+ * except for the people its player has to invite because the file brought no more than their names.
+ */
+export function publicMissing(build, { missing, problems }) {
+    if (!build.sealed) return missing;
+    const named = problems.filter(onlyNamedInFile);
+    return [...named.map(({ name }) => ({ ...UNNAMED, name })), ...(problems.length > named.length ? [{ ...UNNAMED }] : [])];
 }
 
 /** Options shared by the chooser, drafting, exact checks and Play, without a look at the cards themselves. */
@@ -708,11 +716,12 @@ function inviteAgain(texts, people) {
 /** One sentence for each kind of trouble, with everybody it is about. */
 function troubles(problems, sealed, texts) {
     const lost = problems.filter(person => !person.reason);
-    const named = sealed ? [] : lost.filter(person => person.name);
+    const mayName = person => !sealed || onlyNamedInFile(person);
+    const named = lost.filter(person => person.name && mayName(person));
     const nameless = lost.filter(person => !named.includes(person));
     const files = sealed ? [] : nameless.map(person => person.key).filter(Boolean);
-    // Nobody may be named here, so it has to be said that these are different people.
-    const apart = sealed && new Set(problems.map(person => person.reason ?? '')).size > 1;
+    // Not everybody may be named here, so it has to be said that these are different people.
+    const apart = sealed && new Set(problems.map(person => person.reason ?? (named.includes(person) ? 'named' : ''))).size > 1;
     return [
         ...(apart ? [uiText('More than one invited character needs putting right, and each point here is about a different one.')] : []),
         ...(named.length ? [inviteAgain(texts.gone, named)] : []),
@@ -720,7 +729,7 @@ function troubles(problems, sealed, texts) {
         ...['card', 'unreadable', 'replaced', 'unsure', 'several'].flatMap(reason => {
             const people = problems.filter(person => person.reason === reason);
             if (!people.length) return [];
-            const known = sealed ? [] : people.filter(person => person.name || person.key);
+            const known = people.filter(person => (person.name || person.key) && mayName(person));
             return [castSentence(texts[reason], known.map(person => person.name || person.key), reason === 'several' ? [] : known.map(person => person.key))];
         }),
     ];

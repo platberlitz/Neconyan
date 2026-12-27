@@ -1,3 +1,4 @@
+/* global innerHeight */
 import fs from 'node:fs';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
@@ -80,13 +81,21 @@ for (const phone of [true, false]) {
             if (asked && scene.kind === 'route-lock' && once('lock')) {
                 expect(route, 'nothing is settled before the answer').toBeNull();
                 await expect(page.locator(CHOICES)).toContainText('This choice decides whose story you follow.');
-                await expect(page.locator(`${CHOICES} .bk-route-closed`)).toHaveText('Noor\'s own story is closed this time. It opens in a later telling, once you\'ve finished one of these stories: Toby, Billie.');
+                await expect(page.locator(`${CHOICES} .bk-route-closed`)).toHaveText('Noor\'s own story is closed this time.');
+                const covered = await page.locator(CHOICES).evaluate(box => {
+                    const page = box.getBoundingClientRect();
+                    return [...box.querySelectorAll('[data-bk-kind="decision"]')].map(card => card.getBoundingClientRect())
+                        .map(card => Math.round(Math.max(page.top - card.top, card.bottom - Math.min(page.bottom, innerHeight)))).filter(px => px > 0);
+                });
+                expect(covered, 'every answer is in sight without turning or scrolling').toEqual([]);
+                expect(await page.locator(ANSWER).count()).toBe(4);
                 await screenshot(page, info, `routes-lock-${size}`);
                 if (!phone) expect((await faceAndWords(page)).over, 'the route question leaves the face clear').toEqual([]);
                 expect(await layoutProblems(page)).toEqual([]);
                 expect(await contrastProblems(page, { text: ['.bk-route-closed'] })).toEqual([]);
                 await open('bonds');
                 await expect(bonds).toContainText('\'Second Apron\', during \'Snow on the Line\'');
+                await expect(bonds).toContainText('Noor\'s own story is closed this time. It opens in a later telling, once you\'ve finished one of these stories: Toby, Billie.');
                 await expect(bonds).not.toContainText('You are following');
                 await screenshot(page, info, `routes-heart-event-${size}`);
                 await open('story');

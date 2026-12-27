@@ -89,7 +89,7 @@ export function sceneChoices({ state, primary, nodes, talkRow = null, hearing = 
     return [
         box,
         hearing?.leads() ? null : sectionTitle((decisions.length && state.kamige.decision?.prompt) || 'What do you do?'),
-        ...closed.map(bond => closedStory(state, bond)).filter(Boolean).map(text => h('p', { class: 'bk-quiet bk-route-closed', text })),
+        ...closed.map(bond => closedStory(state, bond, true)).filter(Boolean).map(text => h('p', { class: 'bk-quiet bk-route-closed', text })),
         group('Your answer', decisions),
         group('Hearing', cards(kind => kind === 'hearing')),
         talkRow,

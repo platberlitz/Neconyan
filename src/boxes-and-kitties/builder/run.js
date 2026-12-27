@@ -25,6 +25,7 @@ import { resolveProsePlan } from '../prompts/prose-craft.js';
 import { sanitiseText } from '../prompts/sanitise.js';
 import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
 import { runParallelSteps } from '../concurrency.js';
+import { kamigeSurprise } from '../surprise.js';
 import { fallbackReason, runBkModelStep } from '../run-step.js';
 import * as store from '../store/builds.js';
 import { buildFrozenCast, getCastSelection } from '../store/cast.js';
@@ -120,9 +121,9 @@ function revisionTarget(build, parts, { instruction = '', chip = null }) {
  * Master counts the Game Master's wording as one more request; a job that may
  * raise questions keeps room in its deadline for that wording. Pure.
  * @param {object} build
- * @param {{action: 'questions'|'write'|'revise'|'review'|'sample-opening', parts?: string[]|null, thinking?: boolean, knownGenres?: string[], instruction?: string, chip?: string|null}} options
+ * @param {{action: 'questions'|'write'|'revise'|'review'|'sample-opening', parts?: string[]|null, thinking?: boolean, knownGenres?: string[], instruction?: string, chip?: string|null, finish?: boolean}} options
  */
-export function planBuildRun(build, { action, parts = null, thinking = false, knownGenres = [], instruction = '', chip = null, root = null }) {
+export function planBuildRun(build, { action, parts = null, thinking = false, knownGenres = [], instruction = '', chip = null, finish = false, root = null }) {
     if (!BUILD_ACTIONS.includes(action)) throw new StoreError(400, 'bad_action', 'That is not something a build can be asked to do.');
     const voice = Boolean(build.setup?.gm);
     let groups;
@@ -146,7 +147,7 @@ export function planBuildRun(build, { action, parts = null, thinking = false, kn
         groups = build.kind === 'kamige' ? planKamigeReview(build) : [['build-review']];
     } else if (build.kind === 'kamige') {
         const cast = root ? kamigeCast(root, build) : { gm: null, invited: [] };
-        ({ parts: writing, groups } = planKamigeWrite(build, parts, cast.gm, cast.invited));
+        ({ parts: writing, groups } = planKamigeWrite(build, parts, cast.gm, cast.invited, finish));
         if (!writing.length) throw new StoreError(409, 'nothing_to_write', NOTHING_TO_WRITE_MESSAGE);
     } else {
         const asked = parts ?? PART_IDS;
@@ -178,6 +179,13 @@ function personaText(persona) {
     return [persona.description, persona.campaignNotes, ...persona.notes.map(note => note.description)].filter(Boolean).join('\n\n');
 }
 
+/** What a surprise is written from: a story nobody asked for also gets the ingredients its seed draws, which no reply shows. */
+function drawnBrief(build) {
+    const { brief, origin } = build;
+    if (build.kind !== 'kamige' || !build.sealed || origin.kind !== 'surprise' || brief.text.trim()) return brief;
+    return { ...brief, text: kamigeSurprise(build.seed, brief.genres).idea };
+}
+
 /**
  * What every step reads as data: the brief, the answers, the decided checks,
  * the invited cards whole, the persona with every selected Scenario Note, and
@@ -187,7 +195,7 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
     // A card that is somebody else's now is not read, and whoever it was waits for their own.
     const cast = await verifyInvitedCast(root, build, directories);
     const material = {
-        brief: build.brief,
+        brief: drawnBrief(build),
         ...(build.kind === 'kamige' ? { kamige: kamigeSettings(build) } : {}),
         answers: build.interview.rounds.flatMap(round => round.questions.map(question => ({ plain: question.plain, answer: question.answer, skipped: question.skipped }))),
         checks: [],
@@ -826,7 +834,7 @@ export async function executeBuildJob(job, deps) {
 
     let plan;
     try {
-        plan = planBuildRun(found.build, { action: 'write', parts: job.parts, thinking, knownGenres: deps.knownGenres ?? [] });
+        plan = planBuildRun(found.build, { action: 'write', parts: job.parts, thinking, knownGenres: deps.knownGenres ?? [], finish: job.finish });
     } catch (error) {
         // A retry after every asked part was written has nothing left to do.
         if (error?.code === 'nothing_to_write') return finish(job, report);
@@ -839,7 +847,7 @@ export async function executeBuildJob(job, deps) {
         progress.total = plan.requests;
         try {
             await writeKamige({
-                root, id, job, parts: plan.parts, gm: resolveAsker(root, found.build)?.gm ?? null, invited: material.invited, read: () => store.requireBuild(root, id).build, report, progress, raised,
+                root, id, job, parts: plan.parts, gm: resolveAsker(root, found.build)?.gm ?? null, invited: material.invited, finish: job.finish, read: () => store.requireBuild(root, id).build, report, progress, raised,
                 runStep, partCtx, checkpoint, withInterview: land, revalidateChecks, failureOf: stepFailureOf, stopIfAbandoned, touch, now, concurrency: deps.concurrency,
             });
         } catch (error) {

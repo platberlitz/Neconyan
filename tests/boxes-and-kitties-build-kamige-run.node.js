@@ -5504,6 +5504,33 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
             });
         }
 
+        it('says whom to invite when it is sealed, and nothing else about its story', async (t) => {
+            const { server, id } = await written(t, TWO);
+            await allow(server, id);
+            await updateBuild(server.root, id, {}, build => ({ ...build, sealed: true }));
+            const file = await exported(server, id);
+            for (const key of Object.keys(TWO)) fs.unlinkSync(fileOf(server, key));
+            const next = await imported(server, file);
+            const both = /^These invited characters can no longer be found in your library, .*on the Brief tab, under Bring along: (?:Mira, Jade|Jade, Mira)\./;
+            const message = await refused(server, next, both);
+            assert.doesNotMatch(message, /Lantern|Compass|main character|\.png/);
+            const { castMissing } = await open(server, next);
+            assert.deepEqual(castMissing.map(person => [person.id, person.name, person.role]).sort((a, b) => a[1].localeCompare(b[1])), [[null, 'Jade', null], [null, 'Mira', null]]);
+            const writing = await call(server, 'POST', `/builds/${next}/run`, { revision: (await readBuild(server, next)).revision, action: 'write', finish: true });
+            assert.doesNotMatch(JSON.stringify(writing.data), /Lantern|Compass|\.png/);
+
+            // The one made here was never sent to anybody, so it still names nobody.
+            assert.doesNotMatch(refusal(await play(server, id), /^An invited character's card is no longer in your library/), /Mira|Jade/);
+
+            put(server, 'one.png', MIRA);
+            await add(server, next, 'one.png');
+            assert.doesNotMatch(await refused(server, next, /^Jade can no longer be found/), /Mira/);
+            put(server, 'two.png', JADE);
+            await add(server, next, 'two.png');
+            assert.deepEqual((await open(server, next)).castMissing, []);
+            assert.equal((await play(server, next)).status, 201);
+        });
+
         it('keeps two people apart, a main character and a guest, each under a new file name', async (t) => {
             const { server, id } = await written(t, { 'mira.png': MIRA, 'jade.png': JADE });
             const next = await carry(server, id, file => ({ ...file, cards: file.cards.map(card => (card.name === 'Jade' ? { ...card, role: 'guest' } : card)) }));

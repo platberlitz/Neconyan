@@ -18,7 +18,8 @@ import { buildSkeleton, missingParts } from './compile.js';
 import { draftFrame, puzzleCounts, withFactIds } from './kamige-draft.js';
 import { framedBrief, kamigeFrame } from './kamige-frame.js';
 import { kamigeSettings } from './kamige-parts.js';
-import { BUILD_COUNTS, emptyPartValue, makeProposal, partIdsOf, setPart, valueHash } from './model.js';
+import { partNames } from './kamige-reasons.js';
+import { BUILD_COUNTS, emptyPartValue, isEmptyPartValue, makeProposal, partIdsOf, requiredParts, setPart, valueHash } from './model.js';
 import { STALE_BEFORE, basisFor, dependenciesOf, lateBefore, markStale, sceneBasisFor, stepOrder, withSceneBasis } from './plan.js';
 
 export const NEEDS_HEARING_MESSAGE = 'No scene has a hearing yet. Add a testimony on the Puzzles tab first.';
@@ -58,12 +59,26 @@ function usedParts(build) {
     return partIdsOf(build.kind).filter(part => !left.has(part));
 }
 
-/** Whether a run may write into a part: it holds no word yet, or only a model's with blanks left. */
-function writable(build, part) {
+/**
+ * Whether a run may write into a part: it holds no word yet, or only a model's with blanks left.
+ * A run that finishes a kamige for play also fills the scenes missing from a script written by hand.
+ */
+function writable(build, part, finish = false) {
     const record = build.parts[part];
     if (record.locked) return false;
     if (record.status === 'empty' || wordless(part, build)) return true;
-    return MANY_STEPS.includes(part) && record.by?.kind === 'model' && kamigeSteps(part, build).length > 0;
+    return MANY_STEPS.includes(part) && (record.by?.kind === 'model' || (finish && part === 'script')) && kamigeSteps(part, build).length > 0;
+}
+
+/**
+ * The parts Play still needs written: required ones that are empty, and ones that hold only some of
+ * their words. Laying out the scenes also lays out lines without words, so those are written with them.
+ */
+export function unfinishedParts(build) {
+    const missing = missingParts(build);
+    const required = requiredParts(build);
+    const lines = part => part === 'talks' && (missing.includes('scenes') || build.parts.talks.status !== 'empty');
+    return partIdsOf(build.kind).filter(part => missing.includes(part) || ((required.includes(part) || lines(part)) && writable(build, part, true)));
 }
 
 const emptied = build => ({
@@ -74,8 +89,58 @@ const emptied = build => ({
     },
 });
 
+/** What the laid-out parts refer to each other by. */
+const SHAPES = Object.freeze({
+    scenes: ({ scenes }) => scenes.map(({ id, act, kind, route, decisions }) => [id, act, kind, route ?? null, (decisions ?? []).map(({ id: asked, options }) => [asked, options.map(option => option.id)])]),
+    endings: endings => endings.map(({ id, when }) => [id, when ?? null]),
+    routes: ({ routes }) => routes.map(({ id, npc }) => [id, npc]),
+    testimonies: ({ testimonies, deductions }) => [...testimonies, ...deductions].map(({ id, scene }) => [id, scene]),
+});
+
+/** The laid-out parts this kind of story cannot be played without. */
+const framedParts = build => requiredParts(build).filter(part => SHAPES[part]);
+
+/** The laid-out parts a run was asked to fill that hold nothing, while others of them hold something. */
+function layoutGaps(build) {
+    const framed = framedParts(build);
+    const gaps = framed.filter(part => isEmptyPartValue(part, build.parts[part].value));
+    return gaps.length && (gaps.length < framed.length || !LAID_OUT.every(part => wordless(part, build))) ? gaps : [];
+}
+
+/** Those gaps out of the plain layout, or null when the parts beside them were laid out by hand. */
+function gapFillers(build, gm = null, invited = []) {
+    const gaps = layoutGaps(build);
+    if (!gaps.length || gaps.some(part => build.parts[part].locked)) return null;
+    try {
+        const { parts } = draftFrame(emptied(build), { gm, invited });
+        const fits = framedParts(build).filter(part => !gaps.includes(part))
+            .every(part => valueHash(SHAPES[part](parts[part])) === valueHash(SHAPES[part](build.parts[part].value)));
+        return fits ? Object.fromEntries(gaps.map(part => [part, parts[part]])) : null;
+    } catch {
+        return null;
+    }
+}
+
+/** Whether the chapters name facts by ids somebody gave them by hand. New facts are only ever called fact-1, fact-2 and so on. */
+function namesOwnFacts(value) {
+    if (!value || typeof value !== 'object') return false;
+    const named = [value.fact, value.carried, value.reveals, value.type === 'fact.reveal' ? value.id : null];
+    return named.some(id => typeof id === 'string' && id && !/^fact-\d+$/.test(id)) || Object.values(value).some(namesOwnFacts);
+}
+
+/** Empty parts that only a person can fill, because the chapters around them were laid out by hand. */
+function byHand(build, gm, invited) {
+    // The plain layout is built on the facts, so without them it is not known yet whether the rest fits.
+    if (isEmptyPartValue('facts', build.parts.facts.value)) return LAID_OUT.some(part => namesOwnFacts(build.parts[part].value)) ? ['facts'] : [];
+    const gaps = layoutGaps(build);
+    return gaps.length && !gapFillers(build, gm, invited) ? gaps : [];
+}
+
+const byHandMessage = gaps => `Still empty: ${partNames(gaps)}. The chapters around it were laid out by hand, so it has to be filled in by hand too. Open Kamige Maker and write it there.`;
+
 /** Whether code still has to lay out the chapters. A layout somebody changed by hand is kept. */
 function needsLayout(build, gm = null, invited = []) {
+    if (gapFillers(build, gm, invited)) return true;
     if (build.parts.scenes.status === 'empty') return true;
     if (!LAID_OUT.every(part => wordless(part, build) && !build.parts[part].locked)) return false;
     try {
@@ -86,6 +151,13 @@ function needsLayout(build, gm = null, invited = []) {
 }
 
 function layOut(current, at, gm = null, invited = []) {
+    const fillers = gapFillers(current, gm, invited);
+    if (fillers) {
+        const filled = Object.entries(fillers).reduce((next, [part, value]) => setPart(next, part, value, {
+            by: { kind: 'model', label: '' }, at, basis: basisFor(next, part), status: 'drafted',
+        }), structuredClone(current));
+        return markStale(withSceneBasis(filled, current));
+    }
     if (!LAID_OUT.every(part => wordless(part, current) && !current.parts[part].locked)) {
         throw new StoreError(409, 'frame_not_empty', uiText('The scenes, routes or endings already hold something. Empty them first, then lay out the chapters again.'));
     }
@@ -214,9 +286,11 @@ function pendingPolishOf(build, asked = null, exclude = new Set()) {
 }
 
 /** The parts a run would write and its model steps, as groups of module ids. Pure. */
-export function planKamigeWrite(build, asked = null, gm = null, invited = []) {
+export function planKamigeWrite(build, asked = null, gm = null, invited = [], finish = false) {
+    const gaps = finish ? byHand(build, gm, invited) : [];
+    if (gaps.length) throw new StoreError(409, 'laid_out_by_hand', byHandMessage(gaps));
     const laidOut = !needsLayout(build, gm, invited);
-    const parts = usedParts(build).filter(part => (!asked || asked.includes(part)) && writable(build, part));
+    const parts = usedParts(build).filter(part => (!asked || asked.includes(part)) && writable(build, part, finish));
     const groups = stagesOf(parts).flatMap(stage => groupsOf(stage, build, laidOut));
     const written = parts.filter(part => groups.some(group => group.some(step => step.part === part)));
     const resumed = pendingPolishOf(build, asked, new Set(written));
@@ -228,6 +302,17 @@ export function planKamigeWrite(build, asked = null, gm = null, invited = []) {
             ...polishGroups(written, build, part => polishStepsOf(part, build, laidOut), new Set(build.polish?.done ?? [])).map(group => group.map(({ pass }) => pass)),
             ...resumed.groups.map(group => group.map(({ pass }) => pass)),
         ],
+    };
+}
+
+/** A script step's share without what the script already holds: those words stay as they are. */
+function onlyMissing(part, held, share) {
+    if (part !== 'script') return share;
+    const open = (now = {}, next = {}, has) => Object.fromEntries(Object.entries(next).filter(([key]) => !has(now[key])));
+    return {
+        scenes: open(held.scenes, share.scenes, scene => scene?.lines?.length),
+        earlyEndings: open(held.earlyEndings, share.earlyEndings, ending => ending?.lines?.length),
+        hearts: open(held.hearts, share.hearts, lines => lines?.length),
     };
 }
 
@@ -321,7 +406,7 @@ function withQueuedPolish(build, part, jobId) {
  * @param {object} run
  */
 export async function writeKamige(run) {
-    const { root, id, job, parts, gm = null, invited = [], read, report, progress, raised, runStep, partCtx, checkpoint, withInterview, revalidateChecks, failureOf, stopIfAbandoned, touch, now, concurrency } = run;
+    const { root, id, job, parts, gm = null, invited = [], finish = false, read, report, progress, raised, runStep, partCtx, checkpoint, withInterview, revalidateChecks, failureOf, stopIfAbandoned, touch, now, concurrency } = run;
     const blocked = new Set();
     const written = new Set();
     /** What this run last saw or wrote of a part, and the suggestion it has going for one. */
@@ -477,12 +562,14 @@ export async function writeKamige(run) {
             blocked.add(part);
             report.waiting.push(part);
             progress.parts[part] = 'waiting-on-failed';
-        } else if (!writable(build, part)) {
+        } else if (!writable(build, part, finish)) {
             if (build.polish?.parts?.[part] && !build.parts[part].locked) return false;
             report.skipped.push({ part, reason: build.parts[part].locked ? 'locked' : 'edited' });
             progress.parts[part] = 'skipped';
         } else if (part !== 'premise' && !skeleton) {
             failed(part, { reason: 'needs_premise' });
+        } else if (layoutGaps(build).includes(part)) {
+            failed(part, { reason: 'laid_out_by_hand', detail: byHandMessage([part]) });
         } else if (part === 'testimonies' && build.parts.testimonies.status === 'empty') {
             failed(part, { reason: 'needs_hearing', detail: NEEDS_HEARING_MESSAGE });
         } else {
@@ -504,7 +591,7 @@ export async function writeKamige(run) {
         const left = Object.fromEntries(parted.map(part => [part, groups.flat().filter(step => step.part === part).length]));
         for (const part of parted) if (!left[part]) progress.parts[part] = 'done';
         const laidOut = !needsLayout(start, gm, invited);
-        const laterStages = stages.slice(n + 1).map(next => next.filter(part => !blocked.has(part) && writable(start, part)));
+        const laterStages = stages.slice(n + 1).map(next => next.filter(part => !blocked.has(part) && writable(start, part, finish)));
         const later = laterStages.flatMap(next => groupsOf(next, start, laidOut)).flat().length;
         const polishFresh = [...new Set([...parted, ...laterStages.flat(), ...written].filter(part => !blocked.has(part)))];
         const polishPending = pendingPolishOf(start, parts, new Set(polishFresh));
@@ -539,7 +626,8 @@ export async function writeKamige(run) {
                             if (model.source === 'fallback' || !model.value) {
                                 failed(part, { ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail, think: out.think }), ...scenes });
                             } else {
-                                const { value: share, coverage, questions, characterChecks } = model.value;
+                                const { value, coverage, questions, characterChecks } = model.value;
+                                const share = finish ? onlyMissing(part, latest[part].value, value) : value;
                                 // What a step asks about a story it has read can give the story away.
                                 if (!sealed) {
                                     raised.questions.push(...questions);
@@ -649,7 +737,8 @@ async function polishKamige(run, wrote, askedParts = null) {
     const enqueue = serializeQueue();
     report.polished = [];
     progress.total = progress.done + groups.flat().length;
-    const failPolish = (part, info) => {
+    const failPolish = (part, { scenes, detail, ...failure }) => {
+        const info = { ...failure, ...(!build.sealed && { ...(scenes && { scenes }), ...(detail !== undefined && { detail }) }) };
         if (!report.notes.includes(`polish_failed:${part}`)) report.notes.push(`polish_failed:${part}`);
         const existing = report.failed.find(item => item.part === part && item.phase === 'polish');
         if (!existing) {
