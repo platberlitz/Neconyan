@@ -152,3 +152,62 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
         expect(problems).toEqual([]);
     });
 }
+
+/** How far the focused card's start and end lie outside what a player sees of its page. */
+const focusedCard = (page, wait = 80) => page.evaluate(async ms => {
+    await new Promise(done => setTimeout(done, ms));
+    const node = document.activeElement;
+    const box = node.getBoundingClientRect();
+    let [top, bottom] = [0, innerHeight];
+    for (let at = node.parentElement; at; at = at.parentElement) {
+        if (getComputedStyle(at).overflowY === 'visible') continue;
+        const frame = at.getBoundingClientRect();
+        top = Math.max(top, frame.top);
+        bottom = Math.min(bottom, frame.bottom);
+    }
+    return { id: node.dataset.choiceId || '', start: Math.round(top - box.top), end: Math.round(box.bottom - bottom), tall: box.height > bottom - top, x: (box.left + box.right) / 2, y: (Math.max(top, box.top) + Math.min(bottom, box.bottom)) / 2 };
+}, wait);
+
+for (const layouts of [LAYOUTS.slice(0, 3), LAYOUTS.slice(3, 6), LAYOUTS.slice(6)]) {
+    test(`a choice taller than its page starts in sight and is read to its end by keyboard, wheel and finger: ${layouts.join(', ')}`, async ({ app }) => {
+        test.setTimeout(270000);
+        const page = await openTable(app, 'campaign', true);
+        const touch = await page.context().newCDPSession(page);
+        await goToChoicesPage(page, true);
+        await page.setViewportSize({ width: 780, height: 420 });
+        const problems = [];
+        const ways = {
+            keyboard: () => page.keyboard.press('PageDown'),
+            wheel: async ({ x, y }) => { await page.mouse.move(x, y); await page.mouse.wheel(0, 100); },
+            finger: async ({ x, y }) => {
+                await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+                for (let step = 1; step <= 5; step += 1) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - step * 20 }] });
+                await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            },
+        };
+        for (const layout of layouts) {
+            await page.evaluate(id => { document.querySelector('#bk-root').dataset.bkLayout = id; }, layout);
+            await settleCssTransitions(page);
+            await settle(page);
+            await settle(page);
+            let seen = 0;
+            for (const [way, move] of Object.entries(ways)) {
+                await page.locator(`${ROOT} .bk-choices .bk-plaques .bk-plaque:not([disabled])`).first().focus();
+                for (let card = 0; card < 3; card += 1) {
+                    if (card) await page.keyboard.press('Tab');
+                    let at = await focusedCard(page, 300);
+                    if (!at.id || !at.tall) continue;
+                    seen += 1;
+                    if (card && at.start > 2) problems.push(`${layout}, ${way}, card ${card + 1}: ${at.start} px of its start out of sight`);
+                    for (let turn = 0; turn < 25 && at.end > 2; turn += 1) {
+                        await move(at);
+                        at = await focusedCard(page);
+                    }
+                    if (at.end > 2) problems.push(`${layout}, ${way}, card ${card + 1}: ${at.end} px of its end never came`);
+                }
+            }
+            expect(seen, `${layout} has cards taller than its page`).toBeGreaterThan(0);
+        }
+        expect(problems).toEqual([]);
+    });
+}
