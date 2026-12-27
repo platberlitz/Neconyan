@@ -19,14 +19,21 @@ describe('shared browser helper consolidation', () => {
         const tracker = trackNavigationErrors({ on: (_event, listener) => { emit = listener; } });
         const history = 'Fetch API cannot load http://localhost/api/settings/get due to access control checks.\n at post (/scripts/extensions/third-party/Neconyan-Time-Machine/src/api.js:1)';
         const chats = 'Fetch API cannot load http://localhost/api/characters/chats due to access control checks.\n at fetchCharacterChatFiles (/scripts/neconyan-tabs.js:1)';
+        const voices = 'Fetch API cannot load http://localhost/api/boxes-and-kitties/voices?campaign=abc123 due to access control checks.\n at call (/scripts/boxes-and-kitties/audio/voice.js:15:33)';
+        const otherAddress = voices.replace('/voices?campaign=abc123', '/voices/speak');
+        const otherCaller = voices.replace('audio/voice.js', 'api.js');
         await tracker.navigate(async () => {
             emit({ stack: history });
             emit({ stack: chats });
+            emit({ stack: voices });
+            emit({ stack: otherAddress });
+            emit({ stack: otherCaller });
             emit({ stack: 'Unexpected application error' });
         });
         emit({ stack: history });
         emit({ stack: chats });
-        expect(tracker.errors).toEqual(['Unexpected application error', history, chats]);
+        emit({ stack: voices });
+        expect(tracker.errors).toEqual([otherAddress, otherCaller, 'Unexpected application error', history, chats, voices]);
     });
 
     test('identifies abort-like failures without classifying unrelated errors', () => {
