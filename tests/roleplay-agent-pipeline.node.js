@@ -651,7 +651,7 @@ test('prompt contributions and interceptors can use saved tracker macros before 
 
 test('the quest log shows the reply its saved quests, and nothing before the first one', async t => {
     const template = JSON.parse(fs.readFileSync(new URL('../public/scripts/extensions/in-chat-agents/templates/quest-log.json', import.meta.url), 'utf8'));
-    const saved = '[QUEST|✅ FINISHED|A letter for Oren|Mira]\ngoal: deliver the letter\ndone: none\nleft: none\noutcome: Oren read it\n[/QUEST]';
+    const saved = '[QUEST|✅ FINISHED|A letter for Makiri|Miruku]\ngoal: deliver the letter\ndone: none\nleft: none\noutcome: Makiri read it\n[/QUEST]';
     for (const value of [saved, '']) {
         const f = prepared(t, [{ ...template, id: 'quests', sourceTemplateId: template.id, enabled: true }],
             { configure: records => { records[0].chat_metadata = value ? { variables: { agent_quest_data: value } } : {}; } });

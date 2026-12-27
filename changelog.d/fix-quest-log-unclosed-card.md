@@ -1,0 +1,1 @@
+When a reply breaks off or forgets a closing tag, the **Quest Log** card now shows every line it has, and Quest Log, **Scene Tracker**, **Status Tracker** and 25 other trackers no longer replace your saved details with a bare title.

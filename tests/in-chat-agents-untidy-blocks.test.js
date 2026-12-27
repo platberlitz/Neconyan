@@ -209,3 +209,35 @@ test('ordinary lists and paragraphs stay as they are', () => {
         expect(applyRegexScriptList(story, scriptsFor(id), AGENT_REGEX_PLACEMENT.AI_OUTPUT, { isPrompt: true, depth: 5 })).toBe(story);
     }
 });
+
+describe('a quest without its closing tag', () => {
+    const quest = SAMPLES.find(([id]) => id === 'tpl-quest-log')[2].join('\n');
+    const open = quest.replace('\n[/QUEST]', '');
+    const draw = text => applyRegexScriptList(text, scriptsFor('tpl-quest-log'), AGENT_REGEX_PLACEMENT.AI_OUTPUT, { isMarkdown: true });
+    const outside = html => html.replace(/<details[\s\S]*?<\/details>/g, '').trim();
+    const inside = html => (html.match(/<details[\s\S]*?<\/details>/g) ?? []).map(card => card.replace(/<[^>]+>/g, ''));
+
+    test('keeps every line in its card, and leaves the story after it alone', () => {
+        const html = draw(`${START}\n\n${open}\n\n${END}`);
+
+        expect(inside(html)).toHaveLength(1);
+        for (const line of open.split('\n').slice(1)) expect(inside(html)[0]).toContain(line);
+        expect(outside(html).replace(/\s+/g, ' ')).toBe(`${START} ${END}`);
+    });
+
+    test('does not swallow the quest after it', () => {
+        const html = draw(`${START}\n\n${open}\n\n${quest.replace('Recover the harbour ledger', 'Catch the night ferry')}`);
+
+        expect(inside(html)).toHaveLength(2);
+        expect(inside(html)[0]).toContain('outcome: pending');
+        expect(inside(html)[0]).not.toContain('Catch the night ferry');
+        expect(outside(html)).toBe(START);
+    });
+
+    test('shows no loose tracker lines at any point once its title has arrived', () => {
+        const title = quest.indexOf(']') + 1;
+        for (let end = title; end <= quest.length - '[/QUEST]'.length; end++) {
+            expect(outside(draw(`${START}\n\n${quest.slice(0, end)}`))).toBe(START);
+        }
+    });
+});

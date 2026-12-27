@@ -311,11 +311,11 @@ export const STOCK = [
         "scriptName": "Replace Quest Log",
         "family": "tracker",
         "source": "regex-bundles.json",
-        "findRegex": "/\\[QUEST\\|([^\\]\\n\\r|]+)\\|([^\\]\\n\\r|]+)\\|([^\\]\\n\\r|]+)\\]\\s*((?:(?!\\[\\/?(?:REP|SECRET|STATUS|EVENT|QUEST|SCENE|ACH|ITEM|TIME|METER|NPC|CHOICES|WORLD|PARALLEL|DIRECTIONS|USER_STATS|LEVEL_UP)\\b)[\\s\\S])*?(?=\\s*\\[\\/QUEST\\])|[^\\r\\n\\[]*)(?:\\s*\\[\\/QUEST\\])?/g",
+        "findRegex": "/\\[QUEST\\|([^\\]\\n\\r|]+)\\|([^\\]\\n\\r|]+)\\|([^\\]\\n\\r|]+)\\]\\s*((?:(?!\\[\\/?(?:REP|SECRET|STATUS|EVENT|QUEST|SCENE|ACH|ITEM|TIME|METER|NPC|CHOICES|WORLD|PARALLEL|DIRECTIONS|USER_STATS|LEVEL_UP)\\b)[\\s\\S])*?(?=\\s*\\[\\/QUEST\\])|(?:\\s*(?:goal|done|left|outcome)[ \\t]*:[^\\r\\n\\[]*)*(?:\\s*[a-z]{1,7}(?![\\s\\S]))?)(?:\\s*\\[\\/QUEST\\])?/g",
         "groups": 4,
         "flags": "g",
         "delimited": true,
-        "replaceString": "<details style=\"margin:10px 0\"><summary style=\"padding:10px 13px;background:linear-gradient(135deg,rgba(36,27,18,0.97),rgba(116,76,34,0.68));border-radius:12px;border:1px solid rgba(255,184,108,0.48);box-shadow:0 10px 24px rgba(0,0,0,0.28);color:#ffd9ae;font-family:monospace;font-size:11px;cursor:pointer\">$1 $2 · $3</summary><div style=\"padding:13px;background:linear-gradient(180deg,rgba(20,22,28,0.97),rgba(34,37,46,0.96));border-radius:0 0 12px 12px;border:1px solid rgba(255,184,108,0.32);border-top:none;font-size:11px;line-height:1.68;color:#f8f8f2\"><div style=\"padding:9px 11px;background:rgba(255,255,255,0.04);border-left:3px solid #ffb86c;border-radius:8px;white-space:pre-line\">$4</div></div></details>",
+        "replaceString": "<details style=\"margin:10px 0\"><summary style=\"padding:10px 13px;background:linear-gradient(135deg,rgba(36,27,18,0.97),rgba(116,76,34,0.68));border-radius:12px;border:1px solid rgba(255,184,108,0.48);box-shadow:0 10px 24px rgba(0,0,0,0.28);color:#ffd9ae;font-family:monospace;font-size:11px;cursor:pointer\">$1 $2 · $3</summary><div style=\"padding:13px;background:linear-gradient(180deg,rgba(20,22,28,0.97),rgba(34,37,46,0.96));border-radius:0 0 12px 12px;border:1px solid rgba(255,184,108,0.32);border-top:none;font-size:11px;line-height:1.68;color:#f8f8f2\"><div style=\"padding:9px 11px;background:rgba(255,255,255,0.04);border-left:3px solid #ffb86c;border-radius:8px;white-space:pre-line;overflow-wrap:break-word\">$4</div></div></details>",
         "placement": [
             2
         ],
