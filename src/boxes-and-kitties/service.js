@@ -5145,15 +5145,15 @@ export async function beginCampaign(accountRoot, body) {
 
 // One Begin at a time owns a draft: a second Begin for the same draft is
 // refused, and the draft is consumed only at the revision Begin published.
-// A claim also covers the build the draft plays, until the game is noted on it.
+// A claim also covers the builds its drafts play, lent drafts too, until the game is noted.
 const beginClaims = new Set();
 
-function claimBeginDrafts(root, drafts, buildId = null) {
+function claimBeginDrafts(root, drafts) {
     const keys = drafts.map(draft => `${root}:${draft.id}`);
     if ([...beginClaims].some(claim => claim.keys.some(key => keys.includes(key)))) {
         throw new StoreError(409, 'begin_in_progress', 'This adventure is already starting.');
     }
-    const claim = { keys, build: buildId && `${root}:${buildId}`, revisions: Object.fromEntries(drafts.map(draft => [draft.id, draft.revision])) };
+    const claim = { keys, builds: drafts.flatMap(draft => draft.build?.id ? [`${root}:${draft.build.id}`] : []), revisions: Object.fromEntries(drafts.map(draft => [draft.id, draft.revision])) };
     beginClaims.add(claim);
     return claim;
 }
@@ -5887,7 +5887,7 @@ function forgetDraft(root, id) {
 async function dropSurpriseBuild(accountRoot, id) {
     const root = await ready(accountRoot);
     return withLock(draftLockKey(root), async () => {
-        if (!looseSurprises(root).includes(id) || [...beginClaims].some(claim => claim.build === `${root}:${id}`)) return;
+        if (!looseSurprises(root).includes(id) || [...beginClaims].some(claim => claim.builds.includes(`${root}:${id}`))) return;
         const { removed } = await deleteBuild(root, id, { only: isLooseSurprise, onRemoved: () => buildJobs.stop(root, id, 'deleted') });
         if (!removed) return;
         for (const draftId of listDraftIds(root)) if (readDraft(root, draftId)?.build?.id === id) forgetDraft(root, draftId);
@@ -6157,7 +6157,7 @@ export async function beginDraft(accountRoot, id, body) {
         if (!built) throw new StoreError(409, 'world_not_ready', 'The world is still being built.');
         const powersDraft = powersDraftId !== id ? readDraft(root, powersDraftId) : null;
         const sheetDraft = body.sheetDraftId && body.sheetDraftId !== id && body.sheetDraftId !== powersDraftId ? readDraft(root, body.sheetDraftId) : null;
-        return { draft: found, world: built, claim: claimBeginDrafts(root, [found, ...(powersDraft ? [powersDraft] : []), ...(sheetDraft ? [sheetDraft] : [])], found.build?.id) };
+        return { draft: found, world: built, claim: claimBeginDrafts(root, [found, ...(powersDraft ? [powersDraft] : []), ...(sheetDraft ? [sheetDraft] : [])]) };
     });
     try {
         // Picks the player handed to the surprise stand, whatever the form says.

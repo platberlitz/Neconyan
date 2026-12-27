@@ -404,6 +404,41 @@ describe('A surprise that is drawn again', () => {
         assert.deepEqual(stored(server, one).plays.map(entry => entry.campaignId), [campaign]);
     });
 
+    for (const lent of ['powersDraftId', 'sheetDraftId']) {
+        it(`keeps one whose setup is lent to another game that begins: ${lent}`, async t => {
+            const server = await startServer(t);
+            writeAnything(server);
+            const one = (await draw(server)).data.build.id;
+            await finishWriting(server, one);
+            const loan = (await play(server, one)).data.draft;
+            const other = (await ok(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: false })).build.id;
+            const { draft } = (await play(server, other)).data;
+            const { scenario } = draft;
+
+            // The Begin comes first in the line for the setups, the new surprise right behind it.
+            let open;
+            const held = withLock(`${server.root}:bk-drafts`, () => new Promise(resolve => {
+                open = resolve;
+            }));
+            const begun = call(server, 'POST', `/drafts/${draft.id}/begin`, {
+                revision: draft.revision, character: { name: 'Pip', archetype: 'scout' }, accept: true, tier: scenario.recommendedTier, length: scenario.length, [lent]: loan.id,
+            });
+            await new Promise(resolve => setTimeout(resolve, 150));
+            const drawn = draw(server);
+            await until('the new surprise is there', async () => (await kamige(server)).length === 3);
+            await new Promise(resolve => setTimeout(resolve, 150));
+            open();
+            await held;
+            const [game, next] = await Promise.all([begun, drawn]);
+            assert.equal(next.status, 201);
+            assert.equal(game.status, 201, JSON.stringify(game.data).slice(0, 300));
+            assert.ok((await kamige(server)).includes(one), 'the surprise is still there');
+
+            const last = (await draw(server)).data.build.id;
+            assert.deepEqual(await kamige(server), [other, last].sort(), 'once the game has begun, the next surprise replaces it');
+        });
+    }
+
     it('leaves the old one writing when the new one cannot be made', async t => {
         const server = await startServer(t);
         writeAnything(server);
