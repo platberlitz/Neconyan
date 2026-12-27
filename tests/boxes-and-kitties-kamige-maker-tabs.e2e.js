@@ -63,7 +63,7 @@ for (const phone of [true, false]) {
         await mine();
         for (const id of [open, sealed]) await expect(cardOf(id)).toContainText(WARNING);
         await expect(cardOf(sealed)).toContainText('Sealed');
-        await expect(page.locator(`${GALLERY} [data-bk-scn-tab="surprise"]`)).toHaveCount(0);
+        await expect(page.locator(`${GALLERY} [data-bk-scn-tab="surprise"]`)).toBeVisible();
         await show('maker-mine');
 
         await press(page, cardOf(open).locator('[data-bk-build-edit]'), phone);
