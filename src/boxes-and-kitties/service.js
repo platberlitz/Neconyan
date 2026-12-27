@@ -92,7 +92,7 @@ import { resolveAsker } from './builder/ask.js';
 import { chatroomTerms, copiedCast, namesList, openingLeavesOut, playChatroom, playPlan, playPlanFor, recordPlay } from './builder/begin.js';
 import { assertBeginCast, lostCastError, unreadableCastError } from './builder/kamige-cast.js';
 import { sampleSource, writeSampleOpening } from './builder/sample.js';
-import { keepCampaign, keepSurprise } from './builder/commands.js';
+import { deleteBuild, keepCampaign, keepSurprise, looseSurprises } from './builder/commands.js';
 import { kamigeOutline } from './builder/kamige-compile.js';
 import { campaignBible, campaignKeepsakes, campaignOpeningDirection } from './builder/notes.js';
 import { createBuildJobs } from './builder/jobs.js';
@@ -194,7 +194,7 @@ import {
     writeCampaignLook,
 } from './store/appearance.js';
 import { checkColourChangeList } from './colour-changes.js';
-import { listBuilds, readBuild } from './store/builds.js';
+import { listBuilds, readBuild, requireBuild } from './store/builds.js';
 import { accountLockKey, campaignLockKey, withLock } from './store/lock.js';
 import {
     StoreError,
@@ -4318,6 +4318,7 @@ export const builds = Object.freeze({
     stop: async (accountRoot, id, reason) => buildJobs.stop(await ready(accountRoot), id, reason),
     keepSurprise: keepSurpriseBuild,
     keepCampaign: keepCampaignBuild,
+    dropSurprise: dropSurpriseBuild,
 });
 
 configureGenerationJobs({
@@ -5724,6 +5725,8 @@ async function createBuildDraft(root, buildId) {
         }
     }
     return withLock(draftLockKey(root), () => {
+        // A new surprise can have replaced this one while its setup was being prepared.
+        requireBuild(root, buildId);
         const earlier = listDraftIds(root).map(id => readDraft(root, id)).filter(draft => draft?.build?.id === buildId)
             .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
         const [kept, ...extra] = earlier;
@@ -5849,13 +5852,33 @@ export async function deleteDraft(accountRoot, id) {
     const root = await ready(accountRoot);
     return withLock(draftLockKey(root), () => {
         requireDraft(root, id);
-        for (const key of [draftJobKey(root, id), powersJobKey(root, id), sheetJobs.jobKey(root, id)]) {
-            const job = runner.liveFor(key);
-            if (job) job.abandoned = true;
-        }
-        removeDraft(root, id);
+        forgetDraft(root, id);
         tidyCastSelections(root);
         return { removed: true, id };
+    });
+}
+
+function forgetDraft(root, id) {
+    for (const key of [draftJobKey(root, id), powersJobKey(root, id), sheetJobs.jobKey(root, id)]) {
+        const job = runner.liveFor(key);
+        if (job) job.abandoned = true;
+    }
+    removeDraft(root, id);
+}
+
+/**
+ * Takes a surprise kamige away that a newer one replaces, together with its setup: a setup left behind could
+ * still begin a story whose build is gone. One that is being begun, or was kept meanwhile, stays.
+ */
+async function dropSurpriseBuild(accountRoot, id) {
+    const root = await ready(accountRoot);
+    return withLock(draftLockKey(root), async () => {
+        const setups = listDraftIds(root).filter(draftId => readDraft(root, draftId)?.build?.id === id);
+        if (!looseSurprises(root).includes(id) || setups.some(draftId => beginClaims.has(`${root}:${draftId}`))) return;
+        buildJobs.stop(root, id, 'deleted');
+        await deleteBuild(root, id);
+        for (const draftId of setups) forgetDraft(root, draftId);
+        tidyCastSelections(root);
     });
 }
 

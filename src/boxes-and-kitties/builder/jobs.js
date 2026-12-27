@@ -4,6 +4,8 @@
 // from the build on disk. The play service hands in its runner and the few
 // internals a job needs; it keeps wiring only.
 
+import { uiText } from '../../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../../public/scripts/localization-format.js';
 import { GENRES } from '../content/genres.js';
 import { setGenerationOutcome } from '../generation-jobs.js';
 import { normaliseBuilderSettings } from '../model-routing.js';
@@ -14,7 +16,7 @@ import { StoreError } from '../store/paths.js';
 import { PART_LABELS, namesList } from './begin.js';
 import { missingParts } from './compile.js';
 import { unfinishedParts } from './kamige-run.js';
-import { partIdsOf } from './model.js';
+import { BUILD_LIMITS, partIdsOf } from './model.js';
 import { BUILD_ACTIONS, BUSY_MESSAGE, executeBuildJob, planBuildRun } from './run.js';
 
 export const KNOWN_GENRES = Object.freeze([...new Set([...Object.keys(GENRES), OPEN_TABLE_ID])]);
@@ -62,9 +64,19 @@ function partsToFinish(build) {
     const parts = unfinishedParts(build);
     const locked = missingParts(build).filter(part => build.parts[part].locked);
     if (locked.length) {
-        throw new StoreError(409, 'part_locked', `Locked and still empty: ${namesList(locked.map(part => PART_LABELS[part]))}. Unlock what is listed in Kamige Maker, then press Play again.`);
+        throw new StoreError(409, 'part_locked', formatLocaleSlots(uiText('Locked and still empty: ${0}. Unlock what is listed in Kamige Maker, then press Play again.'), namesList(locked.map(part => PART_LABELS[part]))));
     }
     return parts.length && build.origin.kind === 'surprise' && build.sealed ? null : parts;
+}
+
+/** Keeps what the build holds before Play writes into it. A full list of versions says so with the button that was pressed. */
+async function versionBefore(root, id) {
+    try {
+        await store.saveBuildVersion(root, id, { name: BEFORE_FINISH });
+    } catch (error) {
+        if (error?.code !== 'version_limit') throw error;
+        throw new StoreError(409, 'version_limit', formatLocaleSlots(uiText('Play saves a version before it writes, and this kamige already keeps ${0}. Delete one you no longer need, then press Play again.'), BUILD_LIMITS.versions));
+    }
 }
 
 /**
@@ -145,7 +157,7 @@ export function createBuildJobs(host) {
         }
         // Play writes into the build itself, so what it holds now is kept as a version first.
         if (body.finish && !retry && partIdsOf(build.kind).some(part => build.parts[part].status !== 'empty') && !keptBefore(root, id, build)) {
-            await store.saveBuildVersion(root, id, { name: BEFORE_FINISH });
+            await versionBefore(root, id);
             if (liveJob(root, id)) return start(accountRoot, id, body, { retry, doneBefore });
             build = writableBuild(root, id);
             plan = planFor(root, build, body);

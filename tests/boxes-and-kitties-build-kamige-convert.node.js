@@ -9,7 +9,7 @@ import { GM_AVATAR_ID } from '../src/boxes-and-kitties/rules/gm-avatar.js';
 import { createCastSelection } from '../src/boxes-and-kitties/store/cast.js';
 import { buildDir } from '../src/boxes-and-kitties/store/paths.js';
 import { requireBuild, updateBuild } from '../src/boxes-and-kitties/store/builds.js';
-import { call, PART_VALUES, startServer } from './boxes-and-kitties-build-run-fixture.js';
+import { call, makeBuild, PART_VALUES, startServer } from './boxes-and-kitties-build-run-fixture.js';
 import { ok } from './boxes-and-kitties-kamige-server.js';
 import { beginBuild, finishWriting, withoutParts, writeAnything, writtenCampaign } from './boxes-and-kitties-kamige-writer.js';
 
@@ -185,4 +185,71 @@ describe('Play before it writes', () => {
             assert.match(await refused(server, build.id), /'Build it with me'/);
         });
     }
+
+    it('names Play when no version can be saved before it writes', async t => {
+        const server = await startServer(t);
+        writeAnything(server);
+        const { id } = (await ok(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: false })).build;
+        for (let index = 0; index < 20; index++) await ok(server, 'POST', `/builds/${id}/versions`, { name: `Version ${index}` });
+        await withoutParts(server, id, ['finale']);
+        const answer = await run(server, id);
+        assert.equal(answer.status, 409, JSON.stringify(answer.data));
+        assert.match(answer.data.message, /press Play again\.$/);
+        assert.equal(server.model.requests.length, 0);
+    });
+});
+
+describe('A surprise that is drawn again', () => {
+    const draw = (server, body = {}) => call(server, 'POST', '/builds', { kind: 'kamige', origin: 'surprise', sealed: true, brief: { kamige: { focus: 'both', script: 'live' } }, setup: { length: 'short' }, ...body });
+    const kamige = async server => (await ok(server, 'GET', '/builds?kind=kamige')).builds.map(build => build.id).sort();
+
+    it('leaves no setup behind that could begin without its build', async t => {
+        const server = await startServer(t);
+        writeAnything(server);
+        const one = (await draw(server)).data.build.id;
+        await finishWriting(server, one);
+        const { draft } = (await play(server, one)).data;
+        assert.equal(draft.build.id, one);
+        const two = (await draw(server)).data.build.id;
+        assert.deepEqual(await kamige(server), [two]);
+        assert.equal((await call(server, 'GET', `/drafts/${draft.id}`)).status, 404);
+        assert.equal((await call(server, 'POST', `/drafts/${draft.id}/world`, { revision: draft.revision })).status, 404);
+    });
+
+    it('keeps the build of a story that begins at the same moment', async t => {
+        const server = await startServer(t);
+        writeAnything(server);
+        const one = (await draw(server)).data.build.id;
+        await finishWriting(server, one);
+        const [begun, drawn] = await Promise.allSettled([beginBuild(server, one), draw(server)]);
+        assert.equal(drawn.value.status, 201);
+        const left = await kamige(server);
+        assert.equal(left.includes(one), begun.status === 'fulfilled', 'a story that began has its build, and one that lost it never began');
+        assert.ok(left.includes(drawn.value.data.build.id));
+    });
+
+    it('leaves the old one writing when the new one cannot be made', async t => {
+        const server = await startServer(t);
+        writeAnything(server);
+        const one = (await draw(server)).data.build.id;
+        server.model.hold('build-premise');
+        assert.equal((await run(server, one)).status, 202);
+        await server.model.waitFor('build-premise');
+        const failed = await draw(server, { brief: { text: 'A wish far too long. '.repeat(1000) } });
+        assert.ok(failed.status >= 400, JSON.stringify(failed.data).slice(0, 300));
+        assert.deepEqual(await kamige(server), [one]);
+        assert.ok((await ok(server, 'GET', `/builds/${one}/job`)).job, 'its writing goes on');
+        server.model.releaseAll();
+    });
+
+    it('still works with forty builds, because the old one makes room', async t => {
+        const server = await startServer(t);
+        const one = (await draw(server)).data.build.id;
+        for (let index = 0; index < 39; index++) await makeBuild(server);
+        const two = await draw(server);
+        assert.equal(two.status, 201, JSON.stringify(two.data).slice(0, 300));
+        assert.deepEqual(await kamige(server), [two.data.build.id]);
+        assert.notEqual(two.data.build.id, one);
+        assert.equal((await call(server, 'POST', '/builds', { kind: 'kamige' })).status, 409);
+    });
 });

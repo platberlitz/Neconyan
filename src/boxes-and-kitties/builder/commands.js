@@ -311,8 +311,8 @@ function premiseFromScenario(root, scenarioId) {
  * secrets sealed') or from a scenario's premise.
  * @param {{kind?: 'campaign'|'kamige', title?: string, brief?: object, setup?: object, origin?: 'mine'|'surprise', scenarioId?: string, sealed?: boolean}} body
  */
-export async function createBuild(root, body = {}, { at = nowIso(), directories = null } = {}) {
-    if (body.kind === 'kamige') return createKamige(root, body, at, directories);
+export async function createBuild(root, body = {}, { at = nowIso(), directories = null, replace = id => deleteBuild(root, id) } = {}) {
+    if (body.kind === 'kamige') return createKamige(root, body, at, directories, replace);
     const init = { title: body.title ?? '', brief: body.brief ?? {}, setup: { ...body.setup }, origin: { kind: body.origin ?? 'mine' } };
     let notices = [];
     if (body.scenarioId !== undefined) {
@@ -342,8 +342,8 @@ export async function createBuild(root, body = {}, { at = nowIso(), directories 
 }
 
 /** An empty kamige build, or one of the bundled stories built out whole, sealed unless the player asked to see its secrets. */
-async function createKamige(root, body, at, directories = null) {
-    if (body.origin === 'surprise') return createSurprise(root, body, at, directories);
+async function createKamige(root, body, at, directories, replace) {
+    if (body.origin === 'surprise') return createSurprise(root, body, at, directories, replace);
     let init = { kind: 'kamige', brief: {}, origin: { kind: 'mine' } };
     if (body.scenarioId !== undefined) {
         const story = readKamigeFile(body.scenarioId);
@@ -362,9 +362,9 @@ async function createKamige(root, body, at, directories = null) {
 
 /**
  * 'Surprise Me' for a kamige: a sealed build with a drawn genre and focus, still empty. Play's own run
- * writes it. The surprise it replaces, never kept and never played, goes.
+ * writes it. The surprise it replaces, never kept and never played, goes once the new one is there.
  */
-async function createSurprise(root, body, at, directories) {
+async function createSurprise(root, body, at, directories, replace) {
     const seed = newId();
     const asked = body.brief ?? {};
     const drawn = kamigeSurprise(seed, asked.genres);
@@ -382,9 +382,16 @@ async function createSurprise(root, body, at, directories) {
     init.setup.castSelection = copiedSelection(root, body.setup?.castSelection);
     try {
         const whole = await withInvitedCast(root, init, null, directories);
-        const { errors } = newBuild({ ...whole, id: newId(), seed, at });
-        if (!errors.length) for (const id of looseSurprises(root)) await deleteBuild(root, id);
-        return { status: 201, body: await resolveAnswer(root, await store.createBuild(root, whole, { at, seed }), { directories }) };
+        const replaced = looseSurprises(root);
+        const build = await store.createBuild(root, whole, { at, seed, replacing: replaced.length });
+        for (const id of replaced) {
+            try {
+                await replace(id);
+            } catch (error) {
+                console.warn('[Boxes & Kitties] The surprise before this one could not be cleared away. The next draw tries again.', error);
+            }
+        }
+        return { status: 201, body: await resolveAnswer(root, build, { directories }) };
     } catch (error) {
         if (init.setup.castSelection) deleteCastSelection(root, init.setup.castSelection.id);
         throw error;

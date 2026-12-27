@@ -216,10 +216,10 @@ router.post('/', route(async (request, response) => {
         throw new RequestError(400, 'bad_sealed', 'Only a build from Surprise Me or from a scenario can start sealed.');
     }
     const root = await featureRoot(request);
-    if (body.kind === 'kamige' && body.origin === 'surprise') {
-        for (const id of builds.looseSurprises(root)) await bk.builds.stop(accountRoot(request), id, 'deleted');
-    }
-    sendResult(response, await builds.createBuild(root, body, { directories: request.user.directories }));
+    sendResult(response, await builds.createBuild(root, body, {
+        directories: request.user.directories,
+        replace: id => bk.builds.dropSurprise(accountRoot(request), id),
+    }));
 }));
 
 // 'Keep this surprise' (plan 2.2): the drawn surprise, kept as a sealed build.

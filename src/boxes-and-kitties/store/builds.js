@@ -153,9 +153,9 @@ function writeChecked(root, id, record) {
  * @param {string} root feature root
  * @param {{kind?: 'campaign'|'kamige', title?: string, origin?: object, sealed?: boolean, brief?: object, setup?: object, parts?: object}} [init]
  */
-export async function createBuild(root, init = {}, { at = nowIso(), id = newId(), seed = newId() } = {}) {
+export async function createBuild(root, init = {}, { at = nowIso(), id = newId(), seed = newId(), replacing = 0 } = {}) {
     return withLock(buildsLockKey(root), async () => {
-        if (listBuildIds(root).length >= BUILD_LIMITS.builds) {
+        if (listBuildIds(root).length - replacing >= BUILD_LIMITS.builds) {
             const shared = init.kind === 'kamige' || listBuilds(root, { kind: 'kamige' }).some(card => card.kind === 'kamige');
             throw new StoreError(409, 'build_limit', `You have ${BUILD_LIMITS.builds} ${shared ? 'builds, campaigns and kamige together' : 'campaign builds'}, the most the game keeps. Delete one you no longer need, then try again.`);
         }
