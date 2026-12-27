@@ -107,6 +107,11 @@ const RETIRED_FIND_PATTERNS = Object.freeze([
         scriptId: 'cc9799b4-d028-4092-a340-062a62dd4292',
         findRegex: String.raw`/\[QUEST\|([^\]\n\r|]+)\|([^\]\n\r|]+)\|([^\]\n\r|]+)\]\s*((?:(?!\[\/?(?:REP|SECRET|STATUS|EVENT|QUEST|SCENE|ACH|ITEM|TIME|METER|NPC|CHOICES|WORLD|PARALLEL|DIRECTIONS|USER_STATS|LEVEL_UP)\b)[\s\S])*?(?=\s*\[\/QUEST\])|[^\r\n\[]*)(?:\s*\[\/QUEST\])?/g`,
     }),
+    // Replace Quest Log, before its card listed the objectives one by one.
+    Object.freeze({
+        scriptId: 'cc9799b4-d028-4092-a340-062a62dd4292',
+        findRegex: String.raw`/\[QUEST\|([^\]\n\r|]+)\|([^\]\n\r|]+)\|([^\]\n\r|]+)\]\s*((?:(?!\[\/?(?:REP|SECRET|STATUS|EVENT|QUEST|SCENE|ACH|ITEM|TIME|METER|NPC|CHOICES|WORLD|PARALLEL|DIRECTIONS|USER_STATS|LEVEL_UP)\b)[\s\S])*?(?=\s*\[\/QUEST\])|(?:\s*(?:goal|done|left|outcome)[ \t]*:[^\r\n\[]*)*(?:\s*[a-z]{1,7}(?![\s\S]))?)(?:\s*\[\/QUEST\])?/g`,
+    }),
 ]);
 
 /**
@@ -138,7 +143,8 @@ export function updateRetiredFindPatterns(scripts, findBundledScript) {
 /**
  * Fingerprints of bundled replacements that a later release rewrote, keyed by the bundled
  * script id. A saved script whose replacement still matches one exactly was never restyled,
- * so it can take the current markup.
+ * so it can take the current markup. `needsPattern` marks markup that reads captures only the
+ * current find pattern has: a script with its own pattern keeps its old markup then.
  */
 const RETIRED_REPLACEMENTS = Object.freeze([
     // Relationship Bond before its header wrapped the status pill on narrow cards.
@@ -150,6 +156,14 @@ const RETIRED_REPLACEMENTS = Object.freeze([
         scriptId: 'cc9799b4-d028-4092-a340-062a62dd4292',
         hash: 6269731484998541,
         length: 715,
+        needsPattern: true,
+    }),
+    // Replace Quest Log, before its card listed the objectives one by one.
+    Object.freeze({
+        scriptId: 'cc9799b4-d028-4092-a340-062a62dd4292',
+        hash: 2793826689397105,
+        length: 740,
+        needsPattern: true,
     }),
 ]);
 
@@ -173,8 +187,12 @@ export function updateRetiredReplacements(scripts, findBundledScript) {
 
         const retired = RETIRED_REPLACEMENTS.find(entry => entry.length === text.length
             && entry.hash === getStringHash(text));
-        const replaceString = retired ? findBundledScript(retired.scriptId)?.replaceString : null;
+        const bundled = retired ? findBundledScript(retired.scriptId) : null;
+        const replaceString = bundled?.replaceString;
         if (typeof replaceString !== 'string' || !replaceString || replaceString === text) {
+            return script;
+        }
+        if (retired.needsPattern && script.findRegex !== bundled.findRegex) {
             return script;
         }
 

@@ -1353,6 +1353,8 @@ export function decodeStyleTags(text, { prefix, idPrefix } = { prefix: '.mes_tex
             return sourceText;
         }
 
+        // A log of many cards repeats the same style block, and every redraw would clean each copy again.
+        const cleanedStyles = new Map();
         for (const customStyleNode of customStyles) {
             const invalidNamespace = Boolean(customStyleNode.namespaceURI && customStyleNode.namespaceURI !== htmlNamespace);
             const invalidAncestor = typeof customStyleNode.closest === 'function'
@@ -1363,7 +1365,9 @@ export function decodeStyleTags(text, { prefix, idPrefix } = { prefix: '.mes_tex
             }
 
             try {
-                const cssText = buildSanitizedStyleContent(customStyleNode.innerHTML);
+                const source = customStyleNode.innerHTML;
+                if (!cleanedStyles.has(source)) cleanedStyles.set(source, buildSanitizedStyleContent(source));
+                const cssText = cleanedStyles.get(source);
                 const styleEl = document.createElement('style');
                 styleEl.textContent = cssText;
                 customStyleNode.replaceWith(styleEl);

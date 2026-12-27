@@ -153,6 +153,13 @@ describe('chat style scoping and DOMPurify hooks', () => {
     });
 
     describe('decodeStyleTags nested CSS', () => {
+        test('cleans repeated style blocks the same way as single ones', () => {
+            const first = encodeCss('.card { color: red; &:hover { color: blue; } }');
+            const second = encodeCss('.card { color: green; }');
+
+            expect(decodeStyleTags(first + first + second + first)).toBe([first, first, second, first].map(css => decodeStyleTags(css)).join(''));
+        });
+
         test('keeps safe relative nesting and prefixes nested classes', () => {
             const decoded = decodeStyleTags(encodeCss('.card { color: red; &:hover { color: blue; } & > .title { font-weight: bold; } .child { margin: 0; } }'));
             expect(decoded).toContain('.mes_text .custom-card');
