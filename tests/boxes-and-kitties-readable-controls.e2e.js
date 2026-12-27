@@ -101,6 +101,51 @@ for (const phone of [true, false]) {
         });
     }
 
+    for (const kind of ['kamige', 'campaign']) {
+        test(`Previous and Next can be read on every dark bar in Clean Minimal: ${kind} on ${size}`, async ({ app }, info) => {
+            test.setTimeout(270000);
+            const { page } = await openAccount(app, { phone });
+            if (kind === 'kamige') {
+                await openKamige(page);
+                await beginStory(page, 'Kneading You', phone);
+                await closeStageCard(page, phone);
+            } else {
+                await openMode(page);
+                await beginCampaign(page, { phone });
+                await waitForChoices(page);
+            }
+            await useStyle(page, 'clean-minimal');
+            const problems = [];
+            const numbers = {};
+            // Each is measured where it can be pressed: Next on the first page, Previous on the second.
+            for (const name of ['next', 'prev']) {
+                const button = page.locator(`${ROOT} .bk-story-pager .bk-pager-${name}`);
+                if (name === 'prev') await press(page, page.locator(`${ROOT} .bk-story-pager .bk-pager-next`), phone);
+                await expect(button).toBeEnabled();
+                for (const [tone, theme] of Object.entries(TONES)) {
+                    for (const [accent, rgba] of Object.entries(ACCENTS)) {
+                        await useTheme(page, theme);
+                        if (rgba) await useAccent(page, rgba);
+                        for (const layout of ['cinema-dock', 'casebook-column', 'phantom-stage', 'standing-stage']) {
+                            await layOut(page, layout);
+                            for (const way of ['at rest', 'hovered']) {
+                                if (way === 'hovered') await button.hover();
+                                else await page.mouse.move(2, 2);
+                                await settleCssTransitions(page);
+                                const ratio = await wordContrast(page, button);
+                                numbers[`${tone} ${accent} ${layout} ${name} ${way}`] = ratio;
+                                if (ratio < 4.5) problems.push(`${tone}, ${accent}, ${layout}: ${name} ${way} ${ratio}`);
+                            }
+                        }
+                    }
+                }
+            }
+            await info.attach('contrast', { body: JSON.stringify(numbers, null, 1), contentType: 'application/json' });
+            expect(Object.keys(numbers)).toHaveLength(96);
+            expect(problems).toEqual([]);
+        });
+    }
+
     test(`a chosen row in the Maker can be told from the others with every accent on ${size}`, async ({ app }, info) => {
         test.setTimeout(270000);
         const { page } = await openAccount(app, { phone });
