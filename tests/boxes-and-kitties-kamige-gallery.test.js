@@ -142,6 +142,13 @@ describe('Surprise Me for kamige', () => {
         expect(posts()).toEqual([['POST', `/builds/${ID}/copy`, { open: true }]]);
         expect(opened).toEqual([{ id: COPY }]);
     });
+
+    test('offers the open copy on every sealed kamige, but not on an open one or a surprise not kept yet', async () => {
+        const offered = async build => (await mount({ builds: [build] })).root.querySelector(`[data-bk-build-open='${ID}']`) !== null;
+        expect(await offered({ ...DRAWN, origin: 'mine' })).toBe(true);
+        expect(await offered({ ...DRAWN, origin: 'mine', sealed: false })).toBe(false);
+        expect(await offered({ ...DRAWN, loose: true })).toBe(false);
+    });
 });
 
 describe('playing a kamige that is not finished', () => {

@@ -4,19 +4,24 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 
 import { write as writeCard } from '../src/character-card-parser.js';
+import { requiredParts } from '../src/boxes-and-kitties/builder/model.js';
 import { GM_AVATAR_ID } from '../src/boxes-and-kitties/rules/gm-avatar.js';
 import { createCastSelection } from '../src/boxes-and-kitties/store/cast.js';
 import { buildDir } from '../src/boxes-and-kitties/store/paths.js';
 import { requireBuild, updateBuild } from '../src/boxes-and-kitties/store/builds.js';
-import { PART_VALUES, startServer } from './boxes-and-kitties-build-run-fixture.js';
+import { call, PART_VALUES, startServer } from './boxes-and-kitties-build-run-fixture.js';
 import { ok } from './boxes-and-kitties-kamige-server.js';
-import { beginBuild, finishWriting, writeAnything, writtenCampaign } from './boxes-and-kitties-kamige-writer.js';
+import { beginBuild, finishWriting, withoutParts, writeAnything, writtenCampaign } from './boxes-and-kitties-kamige-writer.js';
 
 const file = (server, id) => path.join(buildDir(server.root, id), 'build.json');
 const bytes = (server, id) => fs.readFileSync(file(server, id), 'utf8');
 const stored = (server, id) => requireBuild(server.root, id).build;
 const convert = (server, id) => ok(server, 'POST', `/builds/${id}/copy`, { as: 'kamige' });
+const play = (server, buildId) => call(server, 'POST', '/drafts', { buildId });
+const versions = async (server, id) => (await ok(server, 'GET', `/builds/${id}/versions`)).versions;
+const run = (server, id) => call(server, 'POST', `/builds/${id}/run`, { revision: stored(server, id).revision, action: 'write', finish: true }, { 'X-BK-Submission': `finish-${Math.random().toString(36).slice(2)}-kamige` });
 const sentences = places => places.map(place => place.actions.map(action => action?.text ?? action));
+const people = count => Array.from({ length: count }, (_, index) => PART_VALUES.cast[index] ?? { ...PART_VALUES.cast[0], name: ['Osric Vane', 'Lady Teasel'][index - 6], disposition: 'friendly' });
 
 /** Mira and Jade, both invited. */
 function two(server) {
@@ -27,6 +32,11 @@ function two(server) {
 }
 
 const { premise, places, core, cast, bible } = PART_VALUES;
+const uneven = [
+    { about: 'A cold hill.', actions: ['', 'Climb the wall', 'Climb the wall again', 'Hide', 'Mend it', 'Shout for help', 'Sit down', 'Go home'] },
+    { about: '', actions: ['Ask the innkeeper'] },
+    { about: 'Nothing to do here yet.', actions: [] },
+];
 
 describe('A kamige made from a campaign', () => {
     for (const [name, { parts, lock = [], setup = {}, invited = false, withCard = false, bonded = false }] of Object.entries({
@@ -89,4 +99,90 @@ describe('A kamige made from a campaign', () => {
         const played = world.sealed.locations.map(place => Object.fromEntries(place.affordances.map(action => [action.text, action.skill])));
         shown.forEach((place, index) => place.actions.forEach(action => assert.equal(action.skill, played[index][action.text], action.text)));
     });
+});
+
+describe('Play before it writes', () => {
+    /** Play's refusal, the run's refusal, and proof that neither wrote or sent a thing. */
+    async function refused(server, id) {
+        const sent = server.model.requests.length;
+        const [before, kept] = [bytes(server, id), (await versions(server, id)).length];
+        const [asked, ran] = [await play(server, id), await run(server, id)];
+        assert.deepEqual([asked.status, ran.status], [409, 409], JSON.stringify([asked.data, ran.data]));
+        assert.equal(asked.data.unfinished, undefined, 'it does not offer to write the rest');
+        assert.equal(ran.data.message, asked.data.message);
+        assert.equal(server.model.requests.length, sent);
+        assert.equal(bytes(server, id), before);
+        assert.equal((await versions(server, id)).length, kept);
+        return asked.data.message;
+    }
+
+    /** Changes the stored file, as a build from an older app or another hand would be. */
+    function change(server, id, edit) {
+        const data = JSON.parse(bytes(server, id));
+        edit(data);
+        fs.writeFileSync(file(server, id), JSON.stringify(data));
+    }
+
+    it('refuses a kamige with too many people, and says what can be done', async t => {
+        const server = await startServer(t);
+        writeAnything(server);
+        const { id } = await writtenCampaign(server, { withCard: true, parts: { ...PART_VALUES, cast: people(8) } });
+        const { build, notices } = await convert(server, id);
+        assert.match(notices.join(' '), /fewer people/);
+        assert.match(await refused(server, build.id), /^A kamige has room for eight people/);
+
+        const alone = (await convert(server, (await writtenCampaign(server, { parts: { ...PART_VALUES, cast: people(8) }, setup: { gm: 'beau', gmInStory: true } })).id)).build.id;
+        await updateBuild(server.root, alone, {}, whole => {
+            whole.brief.kamige.bonded = [GM_AVATAR_ID];
+            return whole;
+        });
+        assert.match(await refused(server, alone), /^A kamige has room for eight people/);
+        await updateBuild(server.root, alone, {}, whole => ({ ...whole, sealed: true }));
+        assert.match(await refused(server, alone), /'Build it with me'/);
+        const { build: open } = await ok(server, 'POST', `/builds/${alone}/copy`, { open: true });
+        assert.equal(open.sealed, false, 'the step it names can be taken');
+    });
+
+    it('refuses a fault in what is written, and never a part that is only missing', async t => {
+        const server = await startServer(t);
+        writeAnything(server);
+        const { build } = await convert(server, (await writtenCampaign(server)).id);
+        const plain = data => { data.parts.places.value[0].actions[0] = 'Look around'; };
+        change(server, build.id, plain);
+        assert.match(await refused(server, build.id), /needs to name its skill/);
+
+        const sealed = (await convert(server, (await writtenCampaign(server, { sealed: true })).id)).build.id;
+        change(server, sealed, plain);
+        const message = await refused(server, sealed);
+        assert.match(message, /'Build it with me'/);
+        assert.doesNotMatch(message, /Look around|Thornguard/);
+
+        const { id } = (await ok(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: false })).build;
+        await withoutParts(server, id, ['finale']);
+        change(server, id, data => { data.parts.endings.value[0].when = { all: [{ fact: 'nobody-knows-this', op: 'known' }] }; });
+        await refused(server, id);
+
+        for (const part of requiredParts(stored(server, build.id))) {
+            const whole = (await ok(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: false })).build.id;
+            await withoutParts(server, whole, [part]);
+            const answer = await play(server, whole);
+            if (part !== 'premise' || answer.status !== 201) assert.equal(answer.data.unfinished ?? answer.status === 201, true, `${part}: ${JSON.stringify(answer.data).slice(0, 300)}`);
+        }
+    });
+
+    for (const [name, parts] of Object.entries({
+        'places with blank, few and many actions': { premise, places: uneven },
+        'eight people of its own': { ...PART_VALUES, cast: people(8) },
+    })) {
+        it(`refuses what the campaign could not be played with either: ${name}`, async t => {
+            const server = await startServer(t);
+            writeAnything(server);
+            const { id } = await writtenCampaign(server, { parts });
+            assert.equal((await play(server, id)).data.error, 'build_invalid', 'the campaign itself');
+            const { build } = await convert(server, id);
+            await refused(server, build.id);
+            await updateBuild(server.root, build.id, {}, whole => ({ ...whole, sealed: true }));
+            assert.match(await refused(server, build.id), /'Build it with me'/);
+        });
+    }
 });

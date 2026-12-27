@@ -763,7 +763,18 @@ export async function leftOutError(build, invited, directories) {
 export function crowdedError(build, invited) {
     const { bonds, bonded } = kamigeSettings(build);
     const gm = bonds && bonded.includes(GM_AVATAR_ID);
-    if ((build.parts.cast.value ?? []).length + invited.length + (gm ? 1 : 0) <= CAST_MAX) return null;
+    const own = (build.parts.cast.value ?? []).length + (gm ? 1 : 0);
+    if (own + invited.length <= CAST_MAX) return null;
+    if (build.sealed && own > CAST_MAX) return castError([uiText('This sealed kamige has more people than a kamige has room for. Press \'Build it with me\' on its card, take somebody out on the Cast tab of the open copy, then play the copy.')]);
+    // Nobody can be told to take the others out when it is the story's own people who fill it.
+    if (invited.length <= (gm ? 1 : 2)) {
+        return castError([
+            build.sealed
+                ? uiText('A kamige has room for eight people, and this one already has its own. Take somebody out on the Brief tab, under Bring along, then press Play again.')
+                : uiText('A kamige has room for eight people, counting invited characters and a Game Master who is somebody to bond with. Take somebody out on the Cast tab, or on the Brief tab under Bring along, then press Play again.'),
+            UNCHANGED,
+        ]);
+    }
     return castError([
         gm
             ? uiText('A kamige has room for one invited character when your Game Master is somebody to bond with. Take the others out on the Brief tab, under Bring along, then press Play again.')

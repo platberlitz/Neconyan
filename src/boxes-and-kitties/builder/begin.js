@@ -6,6 +6,8 @@
 // The setup holds its own copy of the words, so a later edit to the build
 // changes no campaign that has already started.
 
+import { uiText } from '../../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../../public/scripts/localization-format.js';
 import { readCard } from '../gms.js';
 import { resolveAsker } from './ask.js';
 import { missingOpeningCast } from '../narration-verify.js';
@@ -17,14 +19,14 @@ import { cleanLine } from '../modules/json-reply.js';
 import * as store from '../store/builds.js';
 import { createCastSelection, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
-import { compileBuild, layoutCast } from './compile.js';
+import { compileBuild, lastingFaults, layoutCast } from './compile.js';
 import { labelsOf } from './kamige-names.js';
 import { castForBegin, castMissingError, crowdedError, leftOutError, verifyInvitedCast } from './kamige-cast.js';
 import { bondsClash } from './kamige-meters.js';
 import { kamigeSettings } from './kamige-parts.js';
 import { unfinishedParts } from './kamige-run.js';
 import { kamigeProblems, kamigeReasons, missingProblems } from './kamige-reasons.js';
-import { BUILD_COUNTS } from './model.js';
+import { BUILD_COUNTS, isLooseSurprise } from './model.js';
 import { campaignBible, campaignOpeningDirection } from './notes.js';
 
 export const PREMISE_FIRST_MESSAGE = 'This build needs its premise before it can be played. Open it and write the premise first.';
@@ -70,6 +72,13 @@ function startingAllies(compiled, input) {
     return [show({ ...stock, about: cleanLine(compiled.words.ally?.about, 200) || stock.about })];
 }
 
+/** Nothing in a sealed kamige can be put right where it stands, so its refusal leads to an open copy. */
+function sealedFaults(build, parts) {
+    return formatLocaleSlots(isLooseSurprise(build)
+        ? uiText('This sealed kamige cannot be played as it is. What needs another look: ${0}. Draw a new surprise, or press \'Keep this surprise\' and then \'Build it with me\' on its card to put it right in an open copy.')
+        : uiText('This sealed kamige cannot be played as it is. What needs another look: ${0}. Press \'Build it with me\' on its card, put it right in the open copy, then play the copy.'), parts);
+}
+
 /**
  * What a setup started from this build holds. Pure.
  * @returns {{scenario: object, world: object|null, input: object, play: {id: string, version: number,
@@ -83,22 +92,26 @@ export function playPlan(build, options = {}) {
     if (clash) throw new StoreError(409, 'build_invalid', kamigeReasons([clash]), { errors: [clash], problems: kamigeProblems([clash]) });
     // Lines nobody has laid out yet are not asked of a person: a kamige plays without them.
     const missing = kamige && !compiled.ok ? unfinishedParts(build).filter(part => part !== 'talks' || build.parts.talks.status !== 'empty') : [];
+    // What writing the rest would not put right is said before anything is written.
+    const lasting = missing.length ? lastingFaults(build, missing, options) : [];
+    const errors = lasting.length ? lasting : compiled.errors;
     // A part that is there but has gaps leads to the gap itself; a sealed kamige has no place to lead to.
-    if (missing.length && (compiled.missing.length || build.sealed)) {
+    if (missing.length && !lasting.length && (compiled.missing.length || build.sealed)) {
         throw new StoreError(409, 'build_unfinished', `This kamige still needs ${namesList(missing.map(part => PART_LABELS[part]))} before it can be played. Open it, write those parts, then press Play again.`, { problems: missingProblems(missing), unfinished: true });
     }
-    if (kamige && compiled.errors.length && !build.sealed) {
+    if (kamige && errors.length && !build.sealed) {
         const names = labelsOf(build, options.gm ?? null, options.invited ?? []);
-        throw new StoreError(409, 'build_invalid', kamigeReasons(compiled.errors.map(error => error.code), 3, names), {
-            errors: compiled.errors.map(error => `${error.part}:${error.code}`).slice(0, 40),
-            problems: kamigeProblems(compiled.errors.map(error => error.code), names),
-            ...(missing.length ? { unfinished: true } : {}),
+        throw new StoreError(409, 'build_invalid', kamigeReasons(errors.map(error => error.code), 3, names), {
+            errors: errors.map(error => `${error.part}:${error.code}`).slice(0, 40),
+            problems: kamigeProblems(errors.map(error => error.code), names),
+            ...(missing.length && !lasting.length ? { unfinished: true } : {}),
         });
     }
-    if (!compiled.scenario || compiled.errors.length) {
-        const parts = [...new Set(compiled.errors.map(error => PART_LABELS[error.part] ?? error.part))];
-        throw new StoreError(409, 'build_invalid', `Some of this build needs another look before it can be played: ${namesList(parts)}. Open it, fix those parts, then press Play again.`, {
-            errors: compiled.errors.map(error => (kamige ? error.part : `${error.part}:${error.code}`)).slice(0, 40),
+    if (!compiled.scenario || errors.length) {
+        const parts = namesList([...new Set(errors.map(error => PART_LABELS[error.part] ?? error.part))]);
+        if (kamige) throw new StoreError(409, 'build_invalid', sealedFaults(build, parts), { errors: errors.map(error => error.part).slice(0, 40) });
+        throw new StoreError(409, 'build_invalid', `Some of this build needs another look before it can be played: ${parts}. Open it, fix those parts, then press Play again.`, {
+            errors: errors.map(error => `${error.part}:${error.code}`).slice(0, 40),
         });
     }
     const input = compiled.ok ? compiled.input : pinnedInput(compiled.input, compiled.words, layoutCast(build));
@@ -184,7 +197,8 @@ export async function playPlanFor(root, id, directories = null) {
     try {
         plan = playPlan(found.build, { gm, invited: cast.invited });
     } catch (error) {
-        if (!people || error?.code !== 'build_invalid') throw error;
+        // Nobody is taken out by writing the rest, so too many people are named before it starts.
+        if (!people || !['build_invalid', 'build_unfinished'].includes(error?.code)) throw error;
         throw crowdedError(found.build, cast.invited) ?? await leftOutError(found.build, cast.invited, directories) ?? error;
     }
     return { ...plan, people, castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };

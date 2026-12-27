@@ -319,7 +319,8 @@ router.post('/:id/run', route(async (request, response) => {
     const id = request.params.id;
     const submission = request.get('X-BK-Submission') ?? null;
     if (submission !== null && !SUBMISSION.test(submission)) throw new RequestError(400, 'bad_submission', 'That submission key is not valid.');
-    const kind = await builds.assertModelWork(await featureRoot(request), id, body, { directories: request.user.directories });
+    const { job } = await bk.builds.view(accountRoot(request), id);
+    const kind = await builds.assertModelWork(await featureRoot(request), id, body, { directories: request.user.directories, writing: Boolean(job) });
     const context = generationContext(request);
     const outcome = await generations.runGeneration({
         ...context,

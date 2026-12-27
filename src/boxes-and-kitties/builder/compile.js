@@ -208,6 +208,31 @@ function compileKamige(build, scenario, base, options = {}) {
     return built.ok ? { ...base, ...more, ok: true, scenario, world: built.world } : failed(built.errors, more);
 }
 
+/**
+ * What is wrong with the parts a kamige has already, that writing its `unfinished` parts would not put right.
+ * The chapters are only judged once nothing they are built on is still to be written.
+ * @returns {{part: string, code: string}[]}
+ */
+export function lastingFaults(build, unfinished, { gm = null, invited = [] } = {}) {
+    const faults = codes => [...new Set(codes)]
+        .map(code => ({ part: kamigeReason(code).part ?? partForError(code), code }))
+        .filter(error => !unfinished.includes(error.part));
+    const words = kamigeWords(compileWords(build));
+    const unnamed = actionsWithoutSkill(words);
+    if (unfinished.includes('premise')) return faults(unnamed);
+    const { scenario, errors } = compileScenario(build);
+    if (!scenario) return errors.map(code => ({ part: 'premise', code }));
+    if (unnamed.length) return faults(unnamed);
+    const whole = unfinished.every(part => part === 'finale' || part === 'loot');
+    const chart = whole ? kamigeWritten(build, { gm, invited }) : { written: null, errors: [] };
+    if (chart.errors.length) return faults(chart.errors);
+    try {
+        return faults(authoredKamige(compileInput(build, scenario), words, chart.written, { lengthId: scenario.length, source: 'build' }).errors ?? []);
+    } catch {
+        return [];
+    }
+}
+
 /** The build.compiled record kept beside a compile (plan 3.4). */
 export function compiledRecord(result, at) {
     return {

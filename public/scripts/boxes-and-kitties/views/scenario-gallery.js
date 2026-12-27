@@ -492,7 +492,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
             button('Edit', { iconName: 'fa-pen', className: 'bk-scn-action', 'data-bk-build-edit': entry.id, disabled: entry.readOnly, onclick: open }),
             button('Duplicate', { iconName: 'fa-clone', className: 'bk-scn-action', 'data-bk-build-copy': entry.id, disabled: entry.readOnly, onclick: () => duplicateBuild(entry) }),
             entry.loose ? button('Keep this surprise', { iconName: 'fa-box-archive', className: 'bk-scn-action', 'data-bk-build-keep': entry.id, onclick: () => keep(entry) }) : null,
-            kamige && entry.sealed && entry.origin === 'surprise' && !entry.loose
+            kamige && entry.sealed && !entry.loose
                 ? button('Build it with me', { iconName: 'fa-cubes-stacked', className: 'bk-scn-action', 'data-bk-build-open': entry.id, disabled: entry.readOnly, onclick: () => askInCard(`open:${entry.id}`) })
                 : null,
             kamige || simpleMode() ? null : button('Make a kamige from this', { iconName: 'fa-book-open', className: 'bk-scn-action', 'data-bk-build-kamige': entry.id, disabled: entry.readOnly, onclick: () => makeKamige(entry) }),

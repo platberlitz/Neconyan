@@ -12,6 +12,7 @@ import { listAvailableLorebooks } from '../lore.js';
 import { clone } from '../rules/canonical.js';
 import { bundledEntry, bundledWorldInput, readKamigeFile, worldShape } from '../scenarios.js';
 import * as store from '../store/builds.js';
+import { playPlanFor } from './begin.js';
 import { forgetTellings, syncCarry } from '../store/carry.js';
 import { createCastSelection, deleteCastSelection, getCastSelection } from '../store/cast.js';
 import { readRoom } from '../store/chatroom.js';
@@ -845,12 +846,21 @@ function isKamige(root, id) {
     }
 }
 
-/** What a model can do for a kamige so far. */
-/** Refuses work a model cannot do for this kind of build, and parts the build does not have. */
-export async function assertModelWork(root, id, { action, parts = null }, { directories = null } = {}) {
+/**
+ * Refuses work a model cannot do for this kind of build, and parts the build does not have. Play's own run
+ * is refused like Play itself when writing the rest would not make the kamige playable.
+ */
+export async function assertModelWork(root, id, { action, parts = null, finish = false }, { directories = null, writing = false } = {}) {
     const kamige = isKamige(root, id);
     if (!kamige && parts?.some(part => !PART_IDS.includes(part))) throw new StoreError(400, 'bad_part', uiText('A campaign does not have that part.'));
     if (kamige) await assertCastPresent(root, store.requireBuild(root, id).build, directories);
+    if (kamige && finish && !writing) {
+        try {
+            await playPlanFor(root, id, directories);
+        } catch (error) {
+            if (!error?.unfinished) throw error;
+        }
+    }
     return kamige ? 'kamige' : 'campaign';
 }
 
