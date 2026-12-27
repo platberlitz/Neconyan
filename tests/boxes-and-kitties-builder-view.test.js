@@ -466,7 +466,7 @@ describe('Campaign builds in Mine', () => {
         expect(card.querySelectorAll('.bk-badge').map(node => node.textContent)).toEqual(['Campaign build']);
         expect(card.querySelector('[data-bk-build-progress]').textContent).toBe('In progress: 4 of 12 parts');
         expect(root.querySelector(`[data-build-id='${OTHER}']`).querySelectorAll('.bk-badge').map(node => node.textContent)).toEqual(['Campaign build', 'Sealed']);
-        expect(card.querySelectorAll('.bk-scn-action').map(node => node.textContent)).toEqual(['Edit', 'Duplicate', 'Export', 'Make a kamige from this', 'Delete']);
+        expect(card.querySelectorAll('.bk-scn-action').map(node => node.textContent)).toEqual(['Edit', 'Duplicate', 'Make a kamige from this', 'Export', 'Delete']);
         // More than three actions lay out as an equal grid; a player scenario with 'Build out' does too.
         expect(card.querySelector('.bk-scn-actions').dataset.bkGrid).toBe('true');
         const scenario = root.querySelector('[data-bk-source=\'user\']');
@@ -536,7 +536,7 @@ describe('Campaign builds in Mine', () => {
             onPlay: async id => { played.push(id); },
         });
         const card = root.querySelector(`[data-build-id='${ID}']`);
-        expect(card.querySelectorAll('.bk-scn-action').map(node => node.textContent)).toEqual(['Play', 'Edit', 'Duplicate', 'Export', 'Make a kamige from this', 'Delete']);
+        expect(card.querySelectorAll('.bk-scn-action').map(node => node.textContent)).toEqual(['Play', 'Edit', 'Duplicate', 'Make a kamige from this', 'Export', 'Delete']);
         expect(card.querySelector('[data-bk-build-progress]').textContent).toBe('In progress: 4 of 12 parts. Played 3 times');
         const other = root.querySelector(`[data-build-id='${OTHER}']`);
         expect(other.querySelector('[data-bk-build-progress]').textContent).toBe('Brief only. Played once');

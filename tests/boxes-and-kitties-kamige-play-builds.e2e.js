@@ -1,4 +1,4 @@
-/* global window */
+/* global getComputedStyle, window */
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect } from '@playwright/test';
@@ -22,6 +22,14 @@ const BUILDER = `${ROOT} .bk-bld`;
 const GALLERY = `${ROOT} .bk-scn-gallery`;
 const VIDEOS = process.env.NECONYAN_BK_SCREENS_DIR;
 const SIZES = { phone: { width: 393, height: 852 }, desktop: { width: 1280, height: 900 } };
+
+// 'Play' fills its own row on a build card, however many buttons follow it.
+async function playAlone(card) {
+    const [play, ...rest] = await card.locator('.bk-scn-actions > *').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).map(({ y, width }) => ({ y, width })));
+    const row = await card.locator('.bk-scn-actions').evaluate(node => node.clientWidth - parseFloat(getComputedStyle(node).paddingLeft) - parseFloat(getComputedStyle(node).paddingRight));
+    expect(Math.abs(play.width - row)).toBeLessThanOrEqual(1);
+    expect(rest.filter(box => box.y <= play.y)).toEqual([]);
+}
 
 for (const [size, viewport] of Object.entries(SIZES)) {
     const phone = size === 'phone';
@@ -90,6 +98,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         await reload();
         await gallery('mine', openMode);
         await card(id).scrollIntoViewIfNeeded();
+        await playAlone(card(id));
         await show('convert');
         await tap(card(id).locator('[data-bk-build-kamige]'));
         await expect(page.locator(`${GALLERY} .bk-scn-status`)).toContainText('is in Kamige Maker, under Mine. This campaign build is unchanged.');
@@ -219,11 +228,13 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         await expect(card(id)).toContainText(parts.premise.value.title);
         expect(await seen()).toEqual([]);
         await card(id).scrollIntoViewIfNeeded();
+        await playAlone(card(id));
         await show('surprise-drawn');
         await tap(card(id).locator('[data-bk-build-keep]'));
         await expect(page.locator(`${GALLERY} .bk-scn-status`)).toContainText('Kept. Find it under Kept surprises and in Mine.');
         await expect(card(id).locator('[data-bk-build-keep]')).toHaveCount(0);
         await card(id).scrollIntoViewIfNeeded();
+        await playAlone(card(id));
         await show('surprise-kept');
 
         await tap(card(id).locator('[data-bk-build-export-ask]'));

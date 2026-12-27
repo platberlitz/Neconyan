@@ -25,15 +25,19 @@ async function openMine(page, phone) {
 }
 
 // Four card actions sit in two rows of two equal halves, each a 44 px target. A build card leads with
-// 'Play' across the whole row (milestone M8), above the same four.
+// 'Play' across the whole row (milestone M8), above the same four, and gives 'Make a kamige from this'
+// a whole row between them.
 async function actionGrid(card, { play = false } = {}) {
     const all = await card.locator('.bk-scn-actions > *').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).map(box => ({ x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height) })));
-    expect(all).toHaveLength(play ? 5 : 4);
-    const boxes = play ? all.slice(1) : all;
+    expect(all).toHaveLength(play ? 6 : 4);
+    const boxes = play ? all.filter((_, index) => index !== 0 && index !== 3) : all;
     if (play) {
         expect(all[0].y).toBeLessThan(Math.min(...boxes.map(box => box.y)));
-        expect(all[0].w).toBeGreaterThan(boxes[0].w * 2 - 1);
-        expect(all[0].h).toBeGreaterThanOrEqual(44);
+        for (const whole of [all[0], all[3]]) {
+            expect(whole.w).toBeGreaterThan(boxes[0].w * 2 - 1);
+            expect(whole.h).toBeGreaterThanOrEqual(44);
+        }
+        expect(all.filter(box => box.y === all[3].y)).toHaveLength(1);
     }
     expect(boxes).toHaveLength(4);
     expect(new Set(boxes.map(box => box.y)).size).toBe(2);
