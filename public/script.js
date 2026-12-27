@@ -7317,7 +7317,7 @@ function updateMessageItemizedPromptButton(message, { messageId = chat.indexOf(m
  * @param {boolean} [options.isPreview=false] Balance unfinished Markdown for a live draft
  * @returns {string} Formatted message HTML
  */
-function getMessageTextHTML(message, { messageId = chat.indexOf(message), updateGreeting = true, messageContext = null, isPreview = false }) {
+export function getMessageTextHTML(message, { messageId = chat.indexOf(message), updateGreeting = true, messageContext = null, isPreview = false }) {
     // if mes.extra.uses_system_ui is true, set an override on the sanitizer options
     /** @type {Partial<DOMPurify.Config>} */
     const sanitizerOverrides = message.extra?.uses_system_ui ? { MESSAGE_ALLOW_SYSTEM_UI: true } : {};
@@ -23623,6 +23623,20 @@ jQuery(async function () {
         await delay(250);
         $('#option_select_chat').trigger('click');
         closeOptionsMenu(true);
+    });
+
+    $(document).on('click', '.shareChatButton', function (e) {
+        e.stopPropagation();
+        const row = $(this).closest('.select_chat_block_wrapper');
+        if (row.find('.select_chat_block_filename').text() !== String(getCurrentChatId())
+            || row.attr('data-neconyan-chat-owner') !== getChatExportOwnerKey()) {
+            toastr.warning(t`Open this chat before sharing it.`);
+            return;
+        }
+        void import('./scripts/chat-share/index.js').then(module => module.openChatShare()).catch(error => {
+            console.error('[Neconyan] Sharing could not open', error);
+            toastr.error(t`Sharing could not open. Try reloading the page.`);
+        });
     });
 
     $(document).on('click', '.exportChatButton, .exportRawChatButton', async function (e) {

@@ -135,7 +135,7 @@ for (const width of [320, 1280]) {
             const currentRow = page.locator('#select_chat_div .select_chat_block[highlight="true"]');
             const oldRow = page.locator('#select_chat_div .select_chat_block').filter({ hasText: 'old-chat' });
             await expect(currentRow).toHaveCount(1);
-            await expect(currentRow.locator('.neconyan-current-chat-export')).toHaveCount(2);
+            await expect(currentRow.locator('.neconyan-current-chat-export')).toHaveCount(3);
             expect(await oldRow.locator('.neconyan-current-chat-export').evaluateAll(elements => elements.every(element => element.getAttribute('aria-hidden') === 'true'))).toBe(true);
             await expect(currentRow.getByRole('button', { name: 'Readable' })).toBeVisible();
             await expect(currentRow.getByRole('button', { name: 'Replies' })).toBeVisible();

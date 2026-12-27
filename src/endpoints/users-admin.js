@@ -20,6 +20,7 @@ import {
 import { DEFAULT_USER } from '../constants.js';
 import { isPathUnderParent } from '../util.js';
 import { validateOwner } from '../jobs/store.js';
+import { cancelAllShares } from '../shares/store.js';
 import { recreateRoleplayAccount, resetRoleplayAccount, settleRoleplayAccountReset, roleplayAccountBase, roleplayStoreDirectory } from '../roleplay-store.js';
 import { bootstrapRoleplayAccount } from '../roleplay-lifecycle.js';
 import { roleplayNativeHost } from './chats.js';
@@ -295,6 +296,8 @@ router.post('/delete', requireAdminMiddleware, async (request, response) => {
         const account = roleplayAccountBase(directories);
         if (account) resetRoleplayAccount(account, null, request.body.purge ? 'purge' : 'retire');
 
+        // Otherwise a new account with the same name would bring the old links back to life.
+        cancelAllShares(handle);
         await storage.removeItem(toKey(handle));
 
         if (request.body.purge) {
