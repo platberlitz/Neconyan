@@ -131,6 +131,7 @@ function createPaletteRuntime(powerUserOverrides = {}, useDarkTheme = true, cont
         getFunctionSource('normalizeNeconyanThemeDefinitions'),
         getFunctionSource('syncNeconyanPaletteAttribute'),
         getFunctionSource('applyThemeColor'),
+        getFunctionSource('applyThemeColorAndPicker'),
         getFunctionSource('applyTheme'),
         getFunctionSource('resetToNeconyanCalicoTheme'),
         getFunctionSource('applyAccentColors'),
