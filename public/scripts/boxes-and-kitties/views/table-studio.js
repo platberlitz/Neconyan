@@ -596,7 +596,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     });
     const previewHolder = h('div', { class: 'bk-studio-preview-holder', dataset: { bkPreview: 'closed' } }, [previewToggle, previewBox]);
     function showPreview(open) {
-        // The settings move with the preview, so the next tap must not count that as a jump to undo.
+        // The settings move with the preview: the next tap must not undo that as a jump.
         controlsTop = null;
         previewHolder.dataset.bkPreview = open ? 'open' : 'closed';
         previewToggle.setAttribute('aria-expanded', String(open));

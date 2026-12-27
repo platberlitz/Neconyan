@@ -74,7 +74,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             const url = img.src;
             const speaker = d.bkSpeaker || '';
             if (!ready(img)) {
-                // The last picture stays painted until the next one arrives, so the same character keeps their place.
+                // The last picture stays until the next arrives, so a character keeps their place.
                 const placed = d.bkFit === 'head' && d.bkFitSig?.startsWith(`${layout}|${phone}|`) && d.bkFitSig.includes(`|${speaker}|`);
                 if (!placed) d.bkFit = 'pending';
                 continue;
@@ -92,7 +92,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             if (!fit) return;
             const { slot, url, speaker, index, stageW, stageH, head, plate } = jobs[i];
             const d = slot.dataset;
-            // The pair's shared head size rides on the duo flag: it changes only when a partner comes, goes or differs.
+            // The pair's shared head size changes only when a partner comes, goes or differs.
             const sig = [layout, phone, fit.pair ? `${duo}@${fit.pair}` : duo, index, bias, size, Math.round(stageW), Math.round(stageH), url, speaker, plate && Object.values(plate).map(Math.round)].join('|');
             if (d.bkFitSig === sig && d.bkFit === 'head') return;
             if (d.bkFit === 'head' && d.bkFitSig?.endsWith(`|${speaker}`)) d.bkFitGlide = '';

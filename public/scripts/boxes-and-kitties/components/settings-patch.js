@@ -19,7 +19,7 @@ export function settingsFailure(error, adopt, say) {
     say('Your settings changed on another device. Showing the latest.');
 }
 
-// Saves campaign settings. The change is worked out again on what the server holds now if this screen was out of date.
+// Saves campaign settings. If this screen was out of date, the change is worked out again on what is saved now.
 export async function putTable(api, id, state, adopt, change) {
     const send = async () => {
         const { seq = 0, table } = state() ?? {};

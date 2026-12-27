@@ -89,6 +89,11 @@ export function createTableSide({
     cue,
     say,
 }) {
+    // A word hidden for want of room shows on hover.
+    tableElement.addEventListener('pointerover', ({ target }) => {
+        const node = target.closest('.bk-topbar :is(.bk-icon-btn, .bk-bonds-switch-btn)');
+        if (node) node.title = getComputedStyle(node.querySelector('span')).fontSize === '0px' ? node.ariaLabel || node.textContent : '';
+    });
     let bag = null;
     let bagLoading = null;
     let leads = null;

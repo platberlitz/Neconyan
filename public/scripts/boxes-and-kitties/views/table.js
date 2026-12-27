@@ -175,7 +175,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const menu = h('div', { class: 'bk-menu', role: 'menu', hidden: true });
     let menuLoading = null;
     let menuOpening = false;
-    // Only a full view of this campaign may replace the table's view: a bare state has no art and would blank the stage.
+    // Only a full view may replace the table's: a bare state has no art.
     const onViewUpdate = next => {
         const fresh = next?.campaign?.state ? next.campaign : next;
         if (!destroyed && fresh?.state && fresh.id === view.id) update(fresh);
@@ -239,7 +239,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         return image;
     }
     const crestDisc = h('span', { class: 'bk-crest-disc', dataset: { bkPortrait: 'false', bkFrame: gm.frame === 'portrait' ? 'portrait' : 'sprite' } }, [fallbackCrestIcon()]);
-    // Fetching pictures ahead is no part of the first page, so its code comes after it.
+    // Fetching pictures ahead comes after the first page.
     let sprites = null;
     let spritesLoading = null;
     let pageFaces = [];
@@ -602,7 +602,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     const seqBody = extra => ({ seq: view.state.seq, ...extra });
     const reroll = () => view.state.phase === 'awaiting-choice' ? intent(() => api.reroll(view.id, seqBody())) : undefined;
-    // A background note can move the count on mid-press: it is sent again while what it answers and the party still stand.
+    // A background note can move the count mid-press: sent again while its question and the party stand.
     const who = state => String(state.party?.active?.map(member => member.id));
     const again = (send, body, key, part, party = who(view.state)) => intent(() => send(view.id, body).catch(error => {
         const now = error?.code === 'stale_seq' && error.body?.state;
@@ -670,7 +670,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (side && !destroyed) await side.confirmForfeit(intent, words);
     }
 
-    // The ruling is said before its narration, whichever of the reply and the live update comes first.
+    // The ruling is said before its narration, whichever comes first.
     function announceRuling(turnNumber, ruling, choice) {
         if (!(Number(turnNumber) > announcedTurn) || rollHeld === Number(turnNumber)) return;
         announcedTurn = Number(turnNumber);
@@ -832,7 +832,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     function renderStory() {
         const turns = Array.isArray(view.state.turns) ? view.state.turns : [];
         if (pendingRuling && turns.some(turn => turn.n === pendingRuling.n)) pendingRuling = null;
-        // A check from the server alone (a reload, another device); never for our own choice in flight.
+        // A check from the server alone (a reload, another device), never for our own choice.
         const pc = pendingRuling || choosing || submittingFreeAction || view.state.phase !== 'narrating' ? null : view.state.pendingCheck;
         if (Number.isInteger(pc?.roll) && !turns.some(turn => turn.n === pc.turn)) {
             const { choiceId, ...check } = pc;

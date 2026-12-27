@@ -50,7 +50,7 @@ export function createCastPicker({
     hint = '',
     // A kamige has little room, and everybody invited stays on its list, card or no card.
     kamige = false,
-    // Tells whether the story picked now is a kamige written ahead: an invited guest would be in no scene of it.
+    // Whether the story picked is a kamige written ahead: an invited guest would be in no scene of it.
     written = () => false,
 }) {
     const root = el('div', { className: 'bk-cast-picker', attrs: { 'data-bk-cast-picker': 'true' } });

@@ -132,7 +132,7 @@ export function playGrandRoll({ host, ruling, names = {}, kittyless = false, com
         if (state !== 'running') return;
         panel.dataset.bkRoll = 'go';
         cue('roll-shake', ruling);
-        // WebKit starts the CSS clock when it styles the dice, not when it paints them; rewind on the first painted frame.
+        // WebKit starts the CSS clock before it paints the dice; rewind on the first painted frame.
         requestAnimationFrame(() => {
             if (state !== 'running') return;
             for (const animation of panel.getAnimations?.({ subtree: true }) || []) animation.currentTime = 0;

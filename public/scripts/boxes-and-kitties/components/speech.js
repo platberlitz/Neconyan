@@ -23,7 +23,7 @@ function leftText(value) {
     return left === 1 ? '1 left' : `${left} left`;
 }
 
-// Outside Talk, Enter stores a spoken draft for the next plaque tap. In Talk, directSend sends it straight to the NPC.
+// Outside Talk, Enter keeps a spoken draft for the next plaque tap. In Talk, directSend sends it at once.
 export function speechField({ value, onDone, onCancel, onState, directSend = false, disabled = false }) {
     const input = h('input', {
         type: 'text',

@@ -83,7 +83,7 @@ export async function openRoomStyles({ api, trigger, current = '', useLabel = 'U
     };
     const platformOf = id => library.platforms.find(item => item.id === id);
     const styleOf = id => library.styles.find(item => item.id === id);
-    // A key the account does not have is a style still to be added: a new one, or one deleted on another screen.
+    // A key the account lacks is a style still to be added: new, or deleted on another screen.
     const saved = key => styleOf(key) ?? platformOf(key) ?? { name: '', prompt: '', look: 'mixed' };
     const value = key => ({ ...saved(key), ...drafts.get(key) });
     const lookLabel = id => platformOf(id)?.label ?? id;

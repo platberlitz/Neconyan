@@ -128,6 +128,26 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
     });
 }
 
+test('a top bar button without room for its word says its name on hover', async ({ app }) => {
+    test.setTimeout(180000);
+    const { page } = await openAccount(app, { phone: false });
+    await openTable(app, page, 'kamige');
+    const names = { '.bk-back': 'Back to the Hall', '.bk-menu-button': 'Table menu', '.bk-bonds-switch-btn[data-bk-opens="bonds"]': /^Bonds/, '.bk-mute': /sound/ };
+    const top = selector => page.locator(`${ROOT} .bk-topbar ${selector}`);
+    await page.setViewportSize({ width: 780, height: 900 });
+    for (const [selector, name] of Object.entries(names)) {
+        await top(selector).hover();
+        await expect(top(selector)).toHaveAttribute('title', name);
+        await expect(top(selector)).toHaveAccessibleName(name);
+    }
+    // With its word in sight a button needs none.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    for (const selector of Object.keys(names)) {
+        await top(selector).hover();
+        await expect(top(selector)).toHaveAttribute('title', '');
+    }
+});
+
 test('every button of a battle can be seen in a low window', async ({ app }, info) => {
     test.setTimeout(240000);
     const { page } = await openAccount(app, { phone: false });
