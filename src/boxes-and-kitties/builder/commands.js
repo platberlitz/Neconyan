@@ -40,6 +40,7 @@ import {
     buildCard,
     buildProgress,
     discardProposal,
+    isLooseSurprise,
     newBuild,
     PART_IDS,
     partIdsOf,
@@ -311,7 +312,7 @@ function premiseFromScenario(root, scenarioId) {
  * secrets sealed') or from a scenario's premise.
  * @param {{kind?: 'campaign'|'kamige', title?: string, brief?: object, setup?: object, origin?: 'mine'|'surprise', scenarioId?: string, sealed?: boolean}} body
  */
-export async function createBuild(root, body = {}, { at = nowIso(), directories = null, replace = id => deleteBuild(root, id) } = {}) {
+export async function createBuild(root, body = {}, { at = nowIso(), directories = null, replace = id => deleteBuild(root, id, { only: isLooseSurprise }) } = {}) {
     if (body.kind === 'kamige') return createKamige(root, body, at, directories, replace);
     const init = { title: body.title ?? '', brief: body.brief ?? {}, setup: { ...body.setup }, origin: { kind: body.origin ?? 'mine' } };
     let notices = [];
@@ -833,7 +834,7 @@ function copiedSelection(root, ref) {
 }
 
 /** Deletes a build and its versions. Campaigns started from it keep their own copy of the world. */
-export async function deleteBuild(root, id, { album = null } = {}) {
+export async function deleteBuild(root, id, { album = null, only = null, onRemoved = null } = {}) {
     const carry = isKamige(root, id) ? syncCarry(root).get(id) : null;
     const holds = Boolean(carry) && Object.keys(carry.runs).length + Object.keys(carry.pictures).length > 0;
     if (holds && !album) {
@@ -841,7 +842,7 @@ export async function deleteBuild(root, id, { album = null } = {}) {
     }
     // Forgetting comes first: it can refuse, and then nothing has changed.
     if (album === 'forget' && (holds || carry?.damaged)) forgetTellings(root, id);
-    return store.removeBuild(root, id);
+    return store.removeBuild(root, id, { only, onRemoved });
 }
 
 /** Whether a build is a kamige. A damaged file is neither, and can still be deleted. */

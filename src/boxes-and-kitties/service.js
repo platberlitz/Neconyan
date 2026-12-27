@@ -93,7 +93,8 @@ import { resolveAsker } from './builder/ask.js';
 import { chatroomTerms, copiedCast, namesList, openingLeavesOut, playChatroom, playPlan, playPlanFor, recordPlay } from './builder/begin.js';
 import { assertBeginCast, lostCastError, unreadableCastError } from './builder/kamige-cast.js';
 import { sampleSource, writeSampleOpening } from './builder/sample.js';
-import { deleteBuild, keepCampaign, keepSurprise, looseSurprises } from './builder/commands.js';
+import { assertModelWork, deleteBuild, keepCampaign, keepSurprise, looseSurprises } from './builder/commands.js';
+import { isLooseSurprise } from './builder/model.js';
 import { kamigeOutline } from './builder/kamige-compile.js';
 import { campaignBible, campaignKeepsakes, campaignOpeningDirection } from './builder/notes.js';
 import { createBuildJobs } from './builder/jobs.js';
@@ -4092,6 +4093,15 @@ async function stopGenerationWork(accountRoot, ticket) {
     return { state: 'cancelled', reason: 'skipped', retryable: false };
 }
 
+async function mayRetryGeneration(accountRoot, ticket) {
+    if (ticket.kind !== 'build' || !ticket.run?.finish || !ticket.buildId) return;
+    const root = await ready(accountRoot);
+    await assertModelWork(root, ticket.buildId, ticket.run, {
+        directories: accountDirectories.get(root) ?? null,
+        writing: Boolean(buildJobs.liveJob(root, ticket.buildId)),
+    });
+}
+
 async function retryGenerationWork(accountRoot, ticket) {
     if (ticket.kind === 'build') return buildJobs.retry(accountRoot, ticket);
     const id = ticket.campaignId;
@@ -4335,6 +4345,7 @@ export const builds = Object.freeze({
 configureGenerationJobs({
     findLiveJob: findLiveGenerationJob,
     stop: stopGenerationWork,
+    mayRetry: mayRetryGeneration,
     retry: retryGenerationWork,
     abortAccount: (accountRoot, reason) => abortAccountWork(rootFor(accountRoot), reason),
 });
@@ -5145,19 +5156,21 @@ export async function beginCampaign(accountRoot, body) {
 
 // One Begin at a time owns a draft: a second Begin for the same draft is
 // refused, and the draft is consumed only at the revision Begin published.
+// A claim also covers the builds its drafts play, lent drafts too, until the game is noted.
 const beginClaims = new Set();
 
 function claimBeginDrafts(root, drafts) {
     const keys = drafts.map(draft => `${root}:${draft.id}`);
-    if (keys.some(key => beginClaims.has(key))) {
+    if ([...beginClaims].some(claim => claim.keys.some(key => keys.includes(key)))) {
         throw new StoreError(409, 'begin_in_progress', 'This adventure is already starting.');
     }
-    for (const key of keys) beginClaims.add(key);
-    return { keys, revisions: Object.fromEntries(drafts.map(draft => [draft.id, draft.revision])) };
+    const claim = { keys, builds: drafts.flatMap(draft => draft.build?.id ? [`${root}:${draft.build.id}`] : []), revisions: Object.fromEntries(drafts.map(draft => [draft.id, draft.revision])) };
+    beginClaims.add(claim);
+    return claim;
 }
 
 function releaseBeginClaim(claim) {
-    for (const key of claim?.keys ?? []) beginClaims.delete(key);
+    beginClaims.delete(claim);
 }
 
 // Runs inside the publication lock, just before the campaign is created.
@@ -5879,16 +5892,16 @@ function forgetDraft(root, id) {
 
 /**
  * Takes a surprise kamige away that a newer one replaces, together with its setup: a setup left behind could
- * still begin a story whose build is gone. One that is being begun, or was kept meanwhile, stays.
+ * still begin a story whose build is gone. One that is being begun, or was kept or played meanwhile, stays whole:
+ * whether it may go is asked again under the build's own lock, where keeping and playing are written.
  */
 async function dropSurpriseBuild(accountRoot, id) {
     const root = await ready(accountRoot);
     return withLock(draftLockKey(root), async () => {
-        const setups = listDraftIds(root).filter(draftId => readDraft(root, draftId)?.build?.id === id);
-        if (!looseSurprises(root).includes(id) || setups.some(draftId => beginClaims.has(`${root}:${draftId}`))) return;
-        buildJobs.stop(root, id, 'deleted');
-        await deleteBuild(root, id);
-        for (const draftId of setups) forgetDraft(root, draftId);
+        if (!looseSurprises(root).includes(id) || [...beginClaims].some(claim => claim.builds.includes(`${root}:${id}`))) return;
+        const { removed } = await deleteBuild(root, id, { only: isLooseSurprise, onRemoved: () => buildJobs.stop(root, id, 'deleted') });
+        if (!removed) return;
+        for (const draftId of listDraftIds(root)) if (readDraft(root, draftId)?.build?.id === id) forgetDraft(root, draftId);
         tidyCastSelections(root);
     });
 }
