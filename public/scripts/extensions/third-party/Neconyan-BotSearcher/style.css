@@ -1165,7 +1165,8 @@ body.neconyan .sbbs-root .sbbs-card button.sbbs-card-open:focus-visible,
 
 .sbbs-card-img.sbbs-blurred img,
 .sbbs-detail-image.sbbs-blurred img {
-    filter: blur(20px) scale(1.08);
+    filter: blur(20px);
+    transform: scale(1.08);
 }
 
 .sbbs-card-meta {
