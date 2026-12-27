@@ -356,6 +356,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         renderRules();
         refreshTerms();
         refreshBegin();
+        castPicker?.setAuthoredCompanion(draft.gmInStory);
         if (card && meta?.origin === 'activate') {
             advance.reveal([useArtPacksRow, pagerNextButton], { origin: 'activate', key: 'story:scenario' });
         }
@@ -946,6 +947,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                     signal,
                     hasAuthoredCompanion: draft.gmInStory,
                     initialSelection: draft.castSelection?.id ?? null,
+                    written: () => kamige && card?.source === 'bundled',
                     onChange: next => {
                         draft.castSelection = next;
                         castPickerBadge.textContent = next && next.count > 0 ? `${next.count} selected` : '';

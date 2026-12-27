@@ -50,6 +50,8 @@ export function createCastPicker({
     hint = '',
     // A kamige has little room, and everybody invited stays on its list, card or no card.
     kamige = false,
+    // Tells whether the story picked now is a kamige written ahead: an invited guest would be in no scene of it.
+    written = () => false,
 }) {
     const root = el('div', { className: 'bk-cast-picker', attrs: { 'data-bk-cast-picker': 'true' } });
     const backingSelect = el('select', {
@@ -113,7 +115,6 @@ export function createCastPicker({
     const tagRail = el('div', { className: 'bk-cast-picker-tags', attrs: { hidden: 'hidden' } });
     const roleHint = el('p', {
         className: 'bk-cast-picker-hint',
-        text: hint || (kamige && 'A kamige has room for two invited characters, or one when your Game Master is somebody to bond with.') || 'Invite as many library characters as you like. Any number of main characters can travel in the story from turn 1; in battle, 3 fight alongside you while the rest wait at camp (swappable at act breaks).',
     });
     const largeWarn = el('p', {
         className: 'bk-cast-large-warn',
@@ -310,6 +311,9 @@ export function createCastPicker({
 
     function renderRows() {
         renderHeader();
+        roleHint.textContent = hint || (kamige && 'A kamige has room for two invited characters, or one when your Game Master is somebody to bond with.') || (written()
+            ? 'Main characters come along from turn 1 and can be talked to. They have no scenes of their own here, and you cannot bond with them. Guests only turn up if the Game Master mentions them.'
+            : 'Invite as many library characters as you like. Any number of main characters can travel in the story from turn 1; in battle, 3 fight alongside you while the rest wait at camp (swappable at act breaks).');
         const rows = visibleRows();
         syncBackingSelect(rows);
         clear(list);
@@ -404,7 +408,7 @@ export function createCastPicker({
                         'aria-pressed': role === 'starter' ? 'true' : 'false',
                         title: role === 'starter'
                             ? 'In your story party from turn 1 (tap to make a guest)'
-                            : 'Rotating guest (tap to make a main character)',
+                            : written() ? 'Tap to make a main character' : 'Rotating guest (tap to make a main character)',
                     },
                 });
                 roleBtn.disabled = busy;
@@ -448,10 +452,12 @@ export function createCastPicker({
         return mutationTail;
     }
 
+    const newRole = () => written() ? 'starter' : 'guest';
+
     async function toggleItem(item, checked) {
         await mutate({
             op: checked ? 'add' : 'remove',
-            items: [{ key: item.key, role: 'guest' }],
+            items: [{ key: item.key, role: newRole() }],
         });
     }
 
@@ -508,7 +514,7 @@ export function createCastPicker({
     });
 
     addAllBtn.addEventListener('click', () => {
-        mutate({ op: 'all', q: query, tag: activeTag });
+        mutate({ op: 'all', role: newRole(), q: query, tag: activeTag });
     });
 
     clearBtn.addEventListener('click', () => {

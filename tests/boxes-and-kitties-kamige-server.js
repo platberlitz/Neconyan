@@ -9,7 +9,7 @@ export async function ok(server, method, path, body) {
     return answer.data;
 }
 
-export async function begin(server, { scenario }) {
+export async function begin(server, { scenario }, extra = {}) {
     let { draft } = await ok(server, 'POST', '/drafts', { scenarioId: scenario.id });
     if (!draft.worldReady) {
         await ok(server, 'POST', `/drafts/${draft.id}/world`, { revision: draft.revision });
@@ -20,7 +20,7 @@ export async function begin(server, { scenario }) {
     }
     assert.ok(draft.worldReady, `${scenario.id} has its world`);
     const begun = await ok(server, 'POST', `/drafts/${draft.id}/begin`, {
-        revision: draft.revision, character: { name: 'Pip', archetype: 'scout' }, accept: true, tier: scenario.recommendedTier, length: scenario.length,
+        revision: draft.revision, character: { name: 'Pip', archetype: 'scout' }, accept: true, tier: scenario.recommendedTier, length: scenario.length, ...extra,
     });
     return begun.campaignId;
 }

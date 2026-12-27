@@ -179,7 +179,7 @@ export async function updateCastSelection(root, id, body, directories) {
                     key: entry.key,
                     avatar: entry.avatar,
                     name: entry.name,
-                    role: 'guest',
+                    role: body.role === 'starter' ? 'starter' : 'guest',
                     tags: entry.tags ?? [],
                 });
             }

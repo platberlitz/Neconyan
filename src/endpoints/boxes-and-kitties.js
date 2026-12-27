@@ -841,6 +841,7 @@ export const SCHEMAS = Object.freeze({
                 && Object.entries(value).every(([k, r]) => typeof k === 'string' && k.length > 0 && k.length <= 240 && (r === 'guest' || r === 'starter')),
             code: 'bad_cast_role',
         },
+        role: { check: value => value === 'guest' || value === 'starter', code: 'bad_cast_role' },
         q: { check: isString(200), code: 'bad_query' },
         tag: { check: isString(80), code: 'bad_tag' },
     }),

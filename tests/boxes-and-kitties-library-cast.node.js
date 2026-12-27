@@ -193,6 +193,20 @@ test('cast library search, pagination, unlimited draft selection, undo, freeze, 
     assert.equal(fourStarters.status, 200, JSON.stringify(fourStarters.data));
     assert.equal(fourStarters.data.starterCount, 4);
 
+    // 'Add all' for a story written ahead: new ones travel in the story, those already there keep their role
+    const travelling = await call(srv.url, 'POST', '/cast-selections', {});
+    const change = (revision, body) => call(srv.url, 'PUT', `/cast-selections/${travelling.data.id}`, { revision, ...body });
+    const guest = await change(travelling.data.revision, { op: 'add', items: [{ key: first4[0], role: 'guest' }] });
+    assert.equal(guest.status, 200, JSON.stringify(guest.data));
+    const refusedRole = await change(guest.data.revision, { op: 'all', role: 'hero' });
+    assert.equal(refusedRole.status, 400);
+    assert.equal(refusedRole.data.error, 'bad_cast_role');
+    const everybody = await change(guest.data.revision, { op: 'all', role: 'starter' });
+    assert.equal(everybody.status, 200, JSON.stringify(everybody.data));
+    assert.equal(everybody.data.count, 25);
+    assert.equal(everybody.data.starterCount, 24);
+    assert.equal(addedAll.data.starterCount, 0, 'without a role they are guests, as before');
+
     // Freeze endpoint validates manifest
     const frozenJob = await call(srv.url, 'POST', `/cast-selections/${selId}/freeze`, {
         revision: fourStarters.data.revision,

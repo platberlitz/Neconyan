@@ -48,12 +48,3 @@ export function checkSpeech(value) {
     if (stop) return { ok: false, code: 'say_markup', stop: stop.id, reason: stop.reason };
     return { ok: true, spoken };
 }
-
-export function shortSpeech(spoken, max = 80) {
-    const text = cleanSpeech(spoken);
-    const chars = [...text];
-    if (chars.length <= max) return text;
-    const cut = chars.slice(0, max - 1).join('');
-    const space = cut.lastIndexOf(' ');
-    return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}\u2026`;
-}

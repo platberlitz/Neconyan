@@ -5,7 +5,6 @@ import {
     SPEECH_MAX_CHARS,
     checkSpeech,
     cleanSpeech,
-    shortSpeech,
     speechLeft,
 } from '../public/scripts/boxes-and-kitties/shared/speech.js';
 import { checkSay } from '../src/boxes-and-kitties/rules/speech.js';
@@ -82,12 +81,7 @@ describe('format guard', () => {
         expect(checkSpeech(line)).toEqual({ ok: true, spoken: line });
     });
 
-    it('shortens a line for summaries on a word boundary', () => {
-        const long = 'Nothing to see here, friend. I am the night inspector and I have papers to prove it.';
-        const short = shortSpeech(long);
-        expect(short.length).toBeLessThanOrEqual(80);
-        expect(short.endsWith('\u2026')).toBe(true);
-        expect(shortSpeech('Hold the boat!')).toBe('Hold the boat!');
+    it('says beside the box what may be typed in it', () => {
         expect(SPEECH_HELP).toBe('Words spoken aloud only. Your chosen card decides what you do.');
     });
 
