@@ -251,6 +251,24 @@ function createSession(activeProof, kind) {
         }
     };
     root.addEventListener('keydown', onRootKey);
+    // What the keyboard reaches is shown, clear of sticky bars. The page may still grow: it looks twice.
+    let looking;
+    document.addEventListener('keydown', ({ key }) => {
+        const from = document.activeElement;
+        clearTimeout(looking);
+        const look = seen => {
+            const at = document.activeElement;
+            if (at === from || !root.contains(at) || (seen && seen !== at)) return;
+            if (!seen) looking = setTimeout(look, 150, at);
+            for (let page = at; (page = page.parentElement);) {
+                if (!/auto|scroll/.test(getComputedStyle(page).overflowY)) continue;
+                const [box, frame] = [at, page].map(node => node.getBoundingClientRect());
+                if (box.top - parseFloat(getComputedStyle(at).scrollMarginTop) < frame.top - 1) at.scrollIntoView();
+                else if (box.bottom > frame.bottom + 1) at.scrollIntoView({ block: 'nearest' });
+            }
+        };
+        if (/^(Tab|Arrow)/.test(key)) looking = setTimeout(look, 50);
+    }, { capture: true, signal });
     const state = {
         controller,
         signal,
