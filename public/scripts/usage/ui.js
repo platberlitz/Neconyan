@@ -65,7 +65,7 @@ export class UsageScreen {
         this.controls = h('div', { class: 'nn-usage-controls', hidden: '' }, this.periods, this.groupings);
         this.body = h('div', { class: 'nn-usage-body' });
         this.footer = h('div', { class: 'nn-usage-footer', hidden: '' },
-            h('p', { text: t`Costs marked 'about' are estimates from the provider's listed prices. 'Unknown' means the provider sent no figures or lists no price. Check your provider's own page for what you'll be charged.` }),
+            h('p', { text: t`Costs marked 'about' are estimates from the provider's listed prices, or from the model's public API price when a proxy or provider lists none. 'Unknown' means there were no figures or no price to go by. Check your provider's own page for what you'll be charged.` }),
             h('div', { class: 'nn-usage-buttons' }, button(t`Clear totals`, () => this.#clear())),
         );
         this.root = h('div', { class: 'nn-usage' },
@@ -147,7 +147,8 @@ export class UsageScreen {
         if (this.#field === 'feature') return h('h4', { text: total.name === 'other' ? t`Other` : translate(total.name) });
         if (!total.name) return h('h4', { text: this.#field === 'model' ? t`No model name` : t`No preset name` });
         return h('h4', {}, h('span', { 'data-i18n-ignore': '', text: total.name }),
-            total.provider ? h('span', { class: 'nn-usage-provider', 'data-i18n-ignore': '', text: total.provider }) : null);
+            total.provider ? h('span', { class: 'nn-usage-provider', 'data-i18n-ignore': '', text: total.provider }) : null,
+            total.pricedAs && total.estimated ? h('span', { class: 'nn-usage-priced', 'data-i18n-ignore': '', text: t`Priced as ${total.pricedAs}` }) : null);
     }
 
     async #clear() {

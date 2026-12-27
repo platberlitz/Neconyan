@@ -54,6 +54,8 @@ export function groupRows(rows, field, prices = {}) {
         key,
         name: members[0][field],
         provider: field === 'model' ? members[0].provider : '',
+        // The public model whose price stands in, when the provider lists none of its own.
+        pricedAs: field === 'model' ? prices[members[0].provider]?.[members[0].model]?.as ?? '' : '',
         ...sumRows(members, prices),
     }));
     if (field === 'day') return totals.sort((a, b) => b.name.localeCompare(a.name));

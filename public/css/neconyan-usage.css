@@ -118,6 +118,13 @@ body.neconyan .nn-usage .nn-usage-provider {
     font-weight: 400;
 }
 
+body.neconyan .nn-usage .nn-usage-priced {
+    display: block;
+    color: var(--neco-muted);
+    font-size: 12px;
+    font-weight: 400;
+}
+
 body.neconyan .nn-usage .nn-usage-figures {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));

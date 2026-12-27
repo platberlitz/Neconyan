@@ -8,7 +8,7 @@ test.setTimeout(300000);
 
 const usageFolder = app => path.join(app.dataRoot, 'default-user', 'usage');
 
-function seedTotals(app) {
+function seedTotals(app, extra = []) {
     const now = new Date();
     const pad = value => String(value).padStart(2, '0');
     const month = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
@@ -17,6 +17,7 @@ function seedTotals(app) {
     fs.writeFileSync(path.join(usageFolder(app), `${month}.json`), JSON.stringify({ days: { [`${month}-${pad(now.getDate())}`]: [
         entry,
         { ...entry, feature: 'Mewmory', provider: 'custom', model: 'miso-small', preset: '', replies: 1, counted: 0, input: 0, output: 0 },
+        ...extra.map(values => ({ ...entry, ...values })),
     ] } }));
     fs.writeFileSync(path.join(usageFolder(app), 'prices.json'), JSON.stringify({ providers: { nanogpt: { 'miso-large': { input: 1, output: 4 } } } }));
 }
@@ -91,6 +92,21 @@ test('desktop: totals group, stay readable under the pointer and clear', async (
     expect(fs.readdirSync(usageFolder(app))).toEqual(['prices.json']);
     await screen.getByRole('button', { name: 'Close and start chatting' }).click();
     await expect(screen).toHaveCount(0);
+});
+
+test('phone: a proxied model shows the public price it was given', async ({ app }) => {
+    const account = await app.account({ phone: true, seedConversation: false });
+    seedTotals(app, [{ provider: 'custom', model: 'proxy/miso-medium-house' }]);
+    fs.writeFileSync(path.join(usageFolder(app), 'reference-prices.json'), JSON.stringify({ at: Date.now(), prices: { 'cats/miso-medium': { input: 2, output: 10 } } }));
+    const page = await account.open({ workspace: false });
+    await page.evaluate(() => document.querySelector('[data-neconyan-route="usage"]').click());
+    const screen = page.locator('.nn-usage-dialog');
+    await screen.getByRole('button', { name: 'Model', exact: true }).click();
+    const row = screen.locator('.nn-usage-row', { hasText: 'proxy/miso-medium-house' });
+    await expect(row).toContainText('Priced as cats/miso-medium');
+    await expect(row).toContainText('about $0.009');
+    await expect(screen.locator('.nn-usage-row', { hasText: 'miso-large' })).not.toContainText('Priced as');
+    expect(await row.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
 
 test('a failed load says so and can be tried again', async ({ app }) => {

@@ -6,6 +6,7 @@ export const refreshedKnowledgeCases = [
     ['How do I Reload Neconyan without a browser toolbar?', 'navigation.reload', 'Troubleshooting → Reload Neconyan'],
     ['I deleted a character by mistake, can I get it back?', 'tools.litterbox', 'choose Restore'],
     ['How long are deleted chats kept?', 'tools.litterbox', '30 days (the default)'],
+    ['Why does the usage page say Priced as for my proxy model?', 'tools.usage', 'public API price of the matching model'],
     ['How many tokens have I used this month?', 'tools.usage', 'grouped by Day, Model, Preset or Feature'],
     ['Why does the Usage page say Unknown?', 'tools.usage', 'Unknown means it sent none'],
     ['How do I clear my usage totals?', 'tools.usage', 'Clear totals deletes them all'],

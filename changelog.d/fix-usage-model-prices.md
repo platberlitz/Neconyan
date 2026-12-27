@@ -1,0 +1,1 @@
+**Usage** now estimates the cost of models from proxies and custom endpoints: a name with something added, such as `proxy/gemini-3.5-flash`, gets that model's public API price, and grouping by **Model** shows which one it used.
