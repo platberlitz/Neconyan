@@ -229,6 +229,7 @@
 - **Usage** now estimates the cost of models from proxies and custom endpoints: a name with something added, such as `proxy/gemini-3.5-flash`, gets that model's public API price, and grouping by **Model** shows which one it used.
 - Agent cards such as **NPC Profile Cards**, **Direction Menu**, **Relationship Tracker** and **The Census** now draw in full when the model indents the block or leaves blank lines in it, and on phones they no longer split words like 'Acquaintance' in half. The compass on the **Visual Map** shows its whole N again.
 - New **Quest Log** Agent in the Library: it keeps your active, finished and failed quests with their goals and what's left to do. It's off until you add it and switch it on.
+- New **Share** button in the open chat's row: save the chat as a single web page file, or create a link that opens without a login, lasts 1, 7 or 30 days and can be cancelled any time. The character card stays out unless you include it.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -489,6 +490,7 @@
 - PR #1380 (2026-12-27) `fix(usage): price models from proxies and custom endpoints`
 - PR #1381 (2026-12-27) `fix(agents): draw cards from untidy blocks and keep words whole`
 - PR #1382 (2026-12-27) `feat(agents): add a quest log`
+- PR #1383 (2026-12-27) `feat(chats): share a chat as a web page or link`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

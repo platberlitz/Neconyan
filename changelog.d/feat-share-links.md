@@ -1,1 +1,0 @@
-New **Share** button in the open chat's row: save the chat as a single web page file, or create a link that opens without a login, lasts 1, 7 or 30 days and can be cancelled any time. The character card stays out unless you include it.
