@@ -207,6 +207,12 @@ test.describe('Boxes & Kitties items any time', () => {
         await press(page, page.locator(`${ROOT} .bk-bag-slot[data-bk-key='rope-1']`), false);
         await expectBagTargets(page);
         await expect(page.locator(`${ROOT} .bk-bag-reasons`)).toContainText('It helps by itself when a check fits it');
+        expect(await page.locator(`${ROOT} .bk-bag-verb`).evaluateAll(nodes => nodes.filter(node => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const text = range.getBoundingClientRect(), box = node.getBoundingClientRect();
+            return text.left < box.left + 1 || text.right > box.right - 1;
+        }).map(node => node.textContent)), 'words that stick out of their button').toEqual([]);
         await press(page, page.locator(`${ROOT} .bk-bag-verb[data-bk-verb='combine']`), false);
         await expect(page.locator(`${ROOT} .bk-bag-prompt`)).toHaveText('Pick the second item');
         await press(page, page.locator(`${ROOT} .bk-bag-slot[data-bk-key='hook-1']`), false);
