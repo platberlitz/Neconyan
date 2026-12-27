@@ -221,6 +221,50 @@ test('a look changed on an older screen leaves the newer changes alone', async (
     expect((await looks.account()).overrides.stage.height).toBe('tall');
 });
 
+test('two screens changing one untouched section of a look keep both changes', async ({ app }) => {
+    test.setTimeout(300000);
+    const campaign = await openCampaign(app);
+    const { page, id, read } = campaign;
+    const field = (screen, name, value) => screen.locator(`${ROOT} .bk-studio [data-bk-field="${name}"] [data-bk-value="${value}"]`);
+    const stages = {
+        account: async () => (await read('settings')).ui?.overrides?.stage,
+        adventure: async () => (await read(`campaigns/${id}/look`)).ui?.overrides?.stage,
+    };
+    const open = async screen => {
+        await openStorySettings(screen);
+        await openStudioTab(screen, 'stage-type', false);
+    };
+    await open(page);
+    for (const [name, stage] of Object.entries(stages)) {
+        if (name === 'adventure') {
+            await openStudioTab(page, 'layout', false);
+            await page.locator(`${ROOT} .bk-studio-campaign-scope`).click();
+            await openStudioTab(page, 'stage-type', false);
+        }
+        const older = await secondScreen(campaign);
+        await open(older);
+        await field(page, 'stage.height', 'tall').click();
+        await expect.poll(stage).toEqual({ height: 'tall' });
+        await field(older, 'stage.spriteBias', 'left').click();
+        await expect.poll(stage).toEqual({ height: 'tall', spriteBias: 'left' });
+        await expect(field(older, 'stage.height', 'tall')).toHaveAttribute('aria-pressed', 'true');
+        // This screen has not seen the second change: putting its own back leaves that one.
+        await field(page, 'stage.height', 'standard').click();
+        await expect.poll(stage).toEqual({ spriteBias: 'left' });
+        // A change whose save fails goes with the next one.
+        await page.route(url => /\/(settings|ui|look)$/.test(url.pathname), route => (route.request().method() === 'PUT' ? route.abort() : route.fallback()));
+        const failed = page.waitForEvent('requestfailed', { timeout: 20000 });
+        await field(page, 'stage.height', 'short').click();
+        await failed;
+        await page.unrouteAll();
+        await field(page, 'stage.spriteBias', 'centre').click();
+        await expect.poll(stage).toEqual({ height: 'short' });
+        await field(page, 'stage.height', 'standard').click();
+        await expect.poll(async () => await stage() ?? {}).toEqual({});
+        await older.close();
+    }
+});
+
 test('lengths changed elsewhere show after a save here, and typed text stays', async ({ app }) => {
     test.setTimeout(240000);
     const campaign = await openCampaign(app);

@@ -9,14 +9,16 @@ export function rebase(base, next, fresh) {
         const was = base ?? [], now = fresh ?? [];
         return [...now.filter(x => next.includes(x) || !was.includes(x)), ...next.filter(x => !was.includes(x) && !now.includes(x))];
     }
-    if (![base, next, fresh].every(x => x && typeof x === 'object')) return next;
-    return Object.fromEntries(Object.keys({ ...fresh, ...next }).map(key => [key, rebase(base[key], next[key], fresh[key])]).filter(([, x]) => x !== undefined));
+    // A group that is missing counts as an empty one.
+    if (![base, next, fresh].every(x => x === undefined || (x && typeof x === 'object' && !Array.isArray(x)))) return next;
+    const all = Object.keys({ ...fresh, ...next }).map(key => [key, rebase(base?.[key], next?.[key], fresh?.[key])]).filter(([, x]) => x !== undefined);
+    return next || all.length ? Object.fromEntries(all) : next;
 }
 
 // Only the settings that were changed.
 export const changes = (base, next, fresh) => Object.fromEntries(Object.keys(next).filter(key => !same(base[key], next[key])).map(key => [key, rebase(base[key], next[key], fresh?.[key])]));
 
-// After a revision conflict a function is asked again; a plain patch is refused if another screen changed the same fields.
+// After a conflict a function is asked again; a plain patch is refused if another screen changed the same fields.
 export async function putSettingsPatch(api, saved, patch) {
     const merges = typeof patch === 'function';
     const put = at => api.putSettings(at?.revision ?? 0, merges ? patch(at?.values ?? {}) : patch);
@@ -39,7 +41,7 @@ export function settingsFailure(error, adopt, say) {
     say('Your settings changed on another device. Showing the latest.');
 }
 
-// Saves campaign settings. If this screen was out of date, the change is worked out again on what is saved now.
+// Saves campaign settings. On an out-of-date screen the change is worked out again on what is saved now.
 export async function putTable(api, id, state, adopt, change) {
     const send = async () => {
         const { seq = 0, table } = state() ?? {};
