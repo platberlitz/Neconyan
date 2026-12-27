@@ -129,6 +129,20 @@ for (const phone of [true, false]) {
         for (const part of ['.bk-present-back', '.bk-present-send']) expect(await wholeInPage(page, part), part).toBe(true);
         await shot('picker');
         expect(await layoutProblems(page)).toEqual([]);
+        // With a keyboard, the thing that has the focus never lies under the bar that sticks to the bottom.
+        const options = page.locator(`${ROOT} .bk-present-option`);
+        await options.first().focus();
+        const covered = [];
+        for (let left = await options.count(); left > 0; left -= 1) {
+            covered.push(...await page.evaluate(() => {
+                const node = document.activeElement;
+                const box = node.getBoundingClientRect();
+                const free = [box.top + 4, box.bottom - 4].every(y => node.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+                return node.matches('.bk-present-option') && free ? [] : [node.textContent.trim()];
+            }));
+            await page.keyboard.press('Tab');
+        }
+        expect(covered).toEqual([]);
         await press(page, page.locator(`${ROOT} .bk-present-back`), phone);
         await follow(page, () => showEvidence(page, phone, ['item:van-slip']));
         await expect(pips).toHaveAttribute('aria-label', 'Patience: 4 of 5');
