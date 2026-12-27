@@ -254,6 +254,41 @@ describe('Story pictures', () => {
         assert.equal((await call(server, 'GET', `/campaigns/${id}/story/${finale.id}`)).status, 404);
     });
 
+    it('answer alike in a kamige for a scene still ahead and a made-up name, down to the headers', async t => {
+        const server = await startServer(t);
+        for (const kamige of [KNEADING, SUPPER]) {
+            const story = kamige.scenario.id;
+            install(path.dirname(server.accountRoot), storyChapterId(story));
+            const id = await begin(server, kamige);
+            const ask = async (name, variant) => {
+                const response = await fetch(`${server.url}/campaigns/${id}/story/${name}?variant=${variant}`);
+                const headers = Object.fromEntries(response.headers);
+                delete headers.date;
+                return { status: response.status, headers, body: Buffer.from(await response.arrayBuffer()).toString('latin1') };
+            };
+            const compare = async (when, state) => {
+                const reached = new Set(seenStoryCgs(state, story).map(cg => cg.id));
+                const { cgs } = PICTURES[story];
+                for (const variant of ['full', 'phone', 'phone-portrait']) {
+                    const madeUp = await ask('cg-0000000000', variant);
+                    assert.equal(madeUp.status, 404);
+                    for (const cg of cgs) {
+                        const answer = await ask(cg.id, variant);
+                        if (reached.has(cg.id)) assert.deepEqual([answer.status, answer.headers['content-type']], [200, 'image/webp'], `${when}: ${cg.id}`);
+                        else assert.deepEqual(answer, madeUp, `${when}: ${cg.id}`);
+                    }
+                }
+                return [reached.size, cgs.length - reached.size];
+            };
+            const [, ahead] = await compare(`${story}, at the start`, loadCampaign(server.root, id).state);
+            assert.ok(ahead > 0, `${story} has pictures ahead`);
+            if (kamige !== SUPPER) continue;
+            const ended = finish(server.root, id, kamige, 'a-place-laid-for-you');
+            const [reached, missed] = await compare(`${story}, finished`, ended);
+            assert.ok(reached > 0 && missed > 0, `${reached} reached, ${missed} missed`);
+        }
+    });
+
     it('never come from the general picture address', async t => {
         const { server, dataRoot } = await crown(t);
         const { id } = cgOf(CROWN, 'finale');

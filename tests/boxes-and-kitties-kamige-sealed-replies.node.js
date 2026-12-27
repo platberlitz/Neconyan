@@ -1,7 +1,10 @@
 // A sealed surprise kamige: nothing that lies ahead may stand in any reply the server sends, on any route.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
+import { storyIdOf, storyIds } from '../src/boxes-and-kitties/art/story-art.js';
+import { loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { buildDir } from '../src/boxes-and-kitties/store/paths.js';
 import { requireBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { KAMIGE_TABLES } from '../src/boxes-and-kitties/rules/tables/kamige-v1.js';
@@ -13,6 +16,8 @@ import { openRun } from './boxes-and-kitties-kamige-stored.js';
 import { requestId } from './boxes-and-kitties-kamige-tellings.js';
 import { writeAnything } from './boxes-and-kitties-kamige-writer.js';
 
+/** One picture of every bundled story. A surprise kamige has none of its own. */
+const OTHER_STORIES = Object.values(JSON.parse(fs.readFileSync(new URL('../src/boxes-and-kitties/art/story-pictures.json', import.meta.url), 'utf8')).stories).map(story => story.cgs[0].id);
 const MARK = /Zq\d+z/g;
 
 /** Routes that serve the account, the app's own files or a character card, and are never asked about one story. */
@@ -66,7 +71,9 @@ async function walk(t, script) {
             data = JSON.parse(text);
         } catch { /* a picture, a stream or a text file */ }
         told.replies.push({ at: `${builds ? 'builds ' : ''}${entry}${query}`, status: answer.status, text, run: run ? structuredClone(run) : null });
-        return { status: answer.status, data };
+        const headers = Object.fromEntries(answer.headers);
+        delete headers.date;
+        return { status: answer.status, data, text, headers };
     }
     const maker = (entry, body, options = {}) => ask(entry, body, { params: { id: ids.build, ...options.params }, ...options, builds: true });
     const game = (entry, body, options = {}) => ask(entry, body, { params: { id: ids.campaign, ...options.params }, ...options });
@@ -228,11 +235,18 @@ async function play(steps) {
 }
 
 /** Every route of a game in progress, whatever it answers. A refusal is a reply too. */
-async function everyRoute({ ids, ask, maker, game }, state) {
+async function everyRoute({ server, ids, ask, maker, game }, state) {
     const { seq } = state;
     const act = { seq, requestId: requestId() };
     for (const what of ['', '/portrait', '/turns', '/stream', '/battle', '/chatroom', '/assets', '/assets/jobs', '/saves', '/save', '/cast', '/look', '/colours', '/voices', '/audio']) await game(`GET /campaigns/:id${what}`);
     await game('GET /campaigns/:id/assets/:assetId');
+    assert.ok(!storyIds().includes(storyIdOf(loadCampaign(server.root, ids.campaign).campaign)), 'no picture is drawn for a surprise');
+    for (const query of ['', '?variant=phone-portrait']) {
+        const story = picture => game('GET /campaigns/:id/story/:picture', null, { query, params: { id: ids.campaign, picture } });
+        const madeUp = await story('cg-0000000000');
+        assert.equal(madeUp.status, 404);
+        for (const picture of OTHER_STORIES) assert.deepEqual(await story(picture), madeUp, picture);
+    }
     await game('GET /campaigns/:id/cast/:guestId/portrait');
     await game('POST /campaigns/:id/present', { ...act, evidence: { fact: 'nothing-anybody-knows' } });
     await game('POST /campaigns/:id/hint', { ...act, puzzleId: 'nothing-here' });
