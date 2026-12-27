@@ -147,6 +147,7 @@ import { providerFailureText } from './provider-failure-wording.js';
 import { PREFILL_SKIPPED_EVENT, PREFILL_SKIPPED_FIELD, isPrefillPrompt } from './assistant-prefill.js';
 import { REASONING_STEP_DOWN_REQUEST_FIELD, noticeReasoningStepDown, readReasoningStepDownHeader } from './reasoning-step-down-notice.js';
 import { activeChatRequestConnectionPayload } from './chat-request-connection.js';
+import { usageHeaders } from './usage-label.js';
 
 export {
     openai_messages_count,
@@ -5780,7 +5781,7 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, ca
     const response = await fetchResumable(generate_url, {
         method: 'POST',
         body: JSON.stringify(generate_data),
-        headers: getRequestHeaders(),
+        headers: { ...getRequestHeaders(), ...usageHeaders({ feature: type === 'quiet' ? 'Background tasks' : 'Roleplay', preset: oai_settings.preset_settings_openai }) },
         signal: signal,
     }).catch(async error => {
         if (generate_data.structured_prefill) (await import('./structured-prefill.js')).reportStructuredPrefillStatus({ verification: 'failed' });

@@ -106,6 +106,8 @@ import {
 } from '../provider-url-validation.js';
 import { uiText } from '../../../public/scripts/ui-text.js';
 import { formatLocaleSlots } from '../../../public/scripts/localization-format.js';
+import { savePrices } from '../../usage/prices.js';
+import { trackReplyUsage } from '../../usage/track-reply.js';
 
 const API_OPENAI = 'https://api.openai.com/v1';
 const API_CLAUDE = 'https://api.anthropic.com/v1';
@@ -2831,6 +2833,7 @@ export async function handleChatCompletionsStatus(request, statusResponse) {
             }
 
             statusResponse.send(data);
+            void savePrices(request.user?.directories, request.body.chat_completion_source, data?.data);
 
             if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.OPENROUTER && Array.isArray(data?.data)) {
                 let models = [];
@@ -3238,6 +3241,7 @@ function forwardResponsesApiStream(fetchResponse, expressResponse, request, onDi
 
                 try {
                     const event = JSON.parse(dataStr);
+                    expressResponse.reportReplyUsage?.(event);
                     if (event.type === 'response.completed' || event.type === 'response.done') {
                         if (state.toolCalls.size) writeDelta(getResponsesChunk(event, {}, 'tool_calls'));
                         finishStream();
@@ -3511,6 +3515,7 @@ export async function handleChatCompletionsGenerate(request, response) {
         console.warn(customFormatError);
         return response.status(400).send({ error: { message: customFormatError } });
     }
+    trackReplyUsage(request, response, { provider: request.body?.chat_completion_source, model: request.body?.model });
     const plan = request.body ? planAssistantPrefill(request.body) : null;
     // A structured prefill makes the model write the prefill itself: nothing is continued, so it
     // is kept for every model and the request is sent as it arrived.
@@ -4230,6 +4235,11 @@ async function handleChatCompletionsGenerateOnce(request, response) {
             'n': request.body.n,
             ...bodyParams,
         };
+
+        // OpenAI sends no token counts with a streamed reply unless asked. Proxies may refuse the field.
+        if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.OPENAI && request.body.stream && !request.body.reverse_proxy) {
+            requestBody.stream_options = { include_usage: true };
+        }
 
         // LinkAPI relays Grok verbatim, so penalty samplers reach a reasoning model and error the
         // request. Stripped here rather than frontend-side to also cover the Conversation REST API,

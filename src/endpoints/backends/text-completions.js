@@ -21,6 +21,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { uiText } from '../../../public/scripts/ui-text.js';
 import { formatLocaleSlots } from '../../../public/scripts/localization-format.js';
 import { withCleanProviderErrors } from './provider-rejections.js';
+import { trackReplyUsage } from '../../usage/track-reply.js';
 import { cleanProviderText } from '../../provider-error-cleaner.js';
 
 export const router = express.Router();
@@ -100,6 +101,7 @@ async function parseOllamaStream(jsonStream, request, response, onDisconnect = n
                     response.reportStreamError(new Error(formatLocaleSlots(uiText('Ollama reported an error: ${0}'), cleanProviderText(request, String(json.error)).slice(0, 500))));
                     return closeStream();
                 }
+                response.reportReplyUsage?.(json);
                 const text = json.response || '';
                 const thinking = json.thinking || '';
                 const chunk = { choices: [{ text, thinking }] };
@@ -406,6 +408,7 @@ async function sendUpstreamError(upstream, response, boundedReason = false) {
 // Neconyan divergence: export the existing handler so Conversation REST can reuse upstream text-generation flow without duplicating provider glue.
 export async function handleTextCompletionsGenerate(request, response) {
     if (!request.body || !request.body.api_server) return response.sendStatus(400);
+    trackReplyUsage(request, response, { provider: request.body.api_type, model: request.body.model });
 
     try {
         if (request.body.api_server.indexOf('localhost') !== -1) {

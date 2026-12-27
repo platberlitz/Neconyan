@@ -1,0 +1,202 @@
+/* The Usage page. Loaded when it is first opened. */
+html body.neconyan dialog.popup.nn-usage-dialog {
+    width: min(1024px, 90dvw);
+    max-width: none;
+    height: 90dvh;
+    max-height: 90dvh;
+    background: var(--neco-surface);
+}
+
+body.neconyan dialog.popup.nn-usage-dialog .popup-body {
+    background: var(--neco-surface);
+}
+
+body.neconyan .nn-usage {
+    container: usage / inline-size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    color: var(--neco-ink);
+    font-size: 14px;
+    line-height: 1.45;
+    text-align: start;
+}
+
+body.neconyan .nn-usage :is(h3, h4, p, ul, dl, dt, dd) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--neco-ink);
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+
+body.neconyan .nn-usage > h3 {
+    padding-inline-end: 44px;
+    font-size: 20px;
+}
+
+body.neconyan .nn-usage h4 {
+    font-size: 15px;
+}
+
+body.neconyan .nn-usage [hidden][hidden][hidden] {
+    display: none;
+}
+
+body.neconyan .nn-usage :is(p.nn-usage-lead, .nn-usage-footer p, .nn-usage-label, .nn-usage-provider, dt) {
+    color: var(--neco-muted);
+}
+
+body.neconyan .nn-usage :is(.nn-usage-controls, .nn-usage-body, .nn-usage-list) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    list-style: none;
+}
+
+body.neconyan .nn-usage .nn-usage-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+body.neconyan .nn-usage .nn-usage-label {
+    min-width: 72px;
+    font-size: 12px;
+}
+
+body.neconyan .nn-usage .menu_button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: auto;
+    min-width: 0;
+    min-height: 36px;
+    margin: 0;
+    padding: 0 12px;
+    box-sizing: border-box;
+    font-size: 13px;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+body.neconyan .nn-usage .menu_button.notes-primary {
+    border-color: var(--neco-ginger);
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    font-weight: 700;
+}
+
+/* A pressed button is also a primary one, whose solid hover fill would hide the label. */
+body.neconyan .nn-usage .menu_button[aria-pressed='true']:not(.disabled) {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 24%, var(--neco-surface));
+    color: var(--neco-ink);
+    font-weight: 700;
+}
+
+body.neconyan .nn-usage :is(.nn-usage-total, .nn-usage-row) {
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--neco-border);
+    border-radius: 8px;
+    background: var(--neco-raised);
+}
+
+body.neconyan .nn-usage .nn-usage-total {
+    border-color: var(--neco-ginger);
+}
+
+body.neconyan .nn-usage .nn-usage-provider {
+    margin-inline-start: 8px;
+    font-size: 12px;
+    font-weight: 400;
+}
+
+body.neconyan .nn-usage .nn-usage-figures {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px 12px;
+}
+
+body.neconyan .nn-usage dt {
+    font-size: 12px;
+    font-weight: 400;
+}
+
+body.neconyan .nn-usage dd {
+    font-variant-numeric: tabular-nums;
+}
+
+body.neconyan .nn-usage .nn-usage-state {
+    display: grid;
+    justify-items: start;
+    gap: 10px;
+    padding: 24px 12px;
+    border-radius: 8px;
+    background: var(--neco-raised);
+}
+
+body.neconyan .nn-usage p.nn-usage-notice {
+    padding: 10px 12px;
+    border: 1px solid var(--neco-ginger);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--neco-ginger) 12%, var(--neco-surface));
+}
+
+body.neconyan .nn-usage .nn-usage-footer {
+    display: grid;
+    gap: 8px;
+    padding-block: 12px;
+    border-top: 1px solid var(--neco-border);
+    font-size: 13px;
+}
+
+@container usage (max-width: 640px) {
+    body.neconyan .nn-usage .menu_button {
+        min-height: 44px;
+    }
+
+    body.neconyan .nn-usage .nn-usage-label {
+        flex-basis: 100%;
+    }
+
+    body.neconyan .nn-usage .nn-usage-figures {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 768px) {
+    html body.neconyan dialog.popup.nn-usage-dialog {
+        --sb-popup-fills-screen: 1;
+        width: 100dvw;
+        max-width: 100dvw;
+        height: 100dvh;
+        min-height: 0;
+        max-height: 100dvh;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        box-sizing: border-box;
+    }
+
+    body.neconyan dialog.popup.nn-usage-dialog .popup-body {
+        flex: 1 1 auto;
+        height: 100%;
+        max-height: none;
+        box-sizing: border-box;
+        border-radius: 0;
+        padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(8px, var(--sb-popup-safe-area-bottom, env(safe-area-inset-bottom))) max(12px, env(safe-area-inset-left));
+    }
+
+    body.neconyan dialog.popup.nn-usage-dialog .popup-content {
+        flex: 1 1 auto;
+        min-height: 0;
+    }
+}
