@@ -9,7 +9,7 @@ import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campa
 import { campaignsDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, findEncounter, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, settle, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, chooseBest, findEncounter, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, settle, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 import { beginStory, closeStageCard, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { playToLastCard } from './boxes-and-kitties-kamige-tellings.js';
 
@@ -245,6 +245,43 @@ for (const phone of [true, false]) {
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
         await expect(page.locator(`${ROOT} .bk-battle`).first()).toBeVisible({ timeout: 30000 });
         await settle(page);
+        await expect(page.locator(VIEWER)).toHaveCount(0);
+    });
+
+    test(`a fight's picture stays closed when a move is already on its way on ${size}`, async ({ app }) => {
+        test.setTimeout(270000);
+        install(app.dataRoot, 'story-crown-of-thistles');
+        const { page } = await openAccount(app, { phone, contextOptions: { reducedMotion: 'reduce', serviceWorkers: 'block' } });
+        await openMode(page);
+        await startCrown(page, phone);
+        expect(await findEncounter(page, phone)).toBe(true);
+        const hold = async address => {
+            let release;
+            const open = new Promise(resolve => { release = resolve; });
+            let asked = false;
+            await page.route(address, async route => {
+                asked = true;
+                await open;
+                await route.continue();
+            });
+            const waiting = () => expect.poll(() => asked, { timeout: 30000, message: `asked for ${address}` }).toBe(true);
+            return { release, waiting };
+        };
+        // The part that draws the picture arrives late, after the player's first move.
+        const picture = await hold('**/components/moment.js*');
+        await press(page, page.locator(`${ROOT} .bk-encounter .bk-plaque`), phone);
+        await expect(page.locator(`${ROOT} .bk-battle`).first()).toBeVisible({ timeout: 30000 });
+        await picture.waiting();
+        const reply = await hold('**/choose');
+        await chooseBest(page, phone);
+        await reply.waiting();
+        const loaded = page.waitForResponse(response => response.url().includes('/components/picture-view.js'));
+        picture.release();
+        await loaded;
+        await settle(page);
+        await expect(page.locator(VIEWER)).toHaveCount(0);
+        reply.release();
+        await waitForChoices(page);
         await expect(page.locator(VIEWER)).toHaveCount(0);
     });
 

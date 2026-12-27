@@ -273,7 +273,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (!stage.clientWidth || upright === stageUpright) return;
         stageUpright = upright;
         renderTop();
-        moments?.update(view);
+        moments?.update(view, choosing || submittingFreeAction);
     });
     const secondaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
     const secondaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-secondary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [secondaryActorImg]);
@@ -1369,13 +1369,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     // A special-moment picture fills the stage; its code loads only when one exists.
     function syncMoment() {
         if (moments || !view.moment) {
-            moments?.update(view);
+            moments?.update(view, choosing || submittingFreeAction);
             return;
         }
         momentsLoading ??= Promise.all([import('../components/moment.js'), actions?.ensurePlayStyles?.()]).then(([{ createMomentStage }]) => {
             if (destroyed) return;
             moments = createMomentStage({ stage, campaignId: view.id, announce: text => { announcer.textContent = text; }, pick: moment => drawingFor(moment.url, moment.uprightUrl) });
-            moments.update(view);
+            moments.update(view, choosing || submittingFreeAction);
         }).catch(() => { momentsLoading = null; });
     }
 

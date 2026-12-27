@@ -63,10 +63,10 @@ export function createMomentStage({ stage, campaignId, announce = () => {}, pick
     }
 
     return {
-        update(view) {
+        update(view, busy = false) {
             const moment = view?.moment;
-            // A fight has no room on its stage: its picture opens by itself, once, and never over something else.
-            if (moment?.battle && moment.key !== seen && view.state?.mode === 'battle'
+            // A fight has no room on its stage: its picture opens by itself, once, before the first move, and never over something else.
+            if (moment?.battle && !busy && moment.key !== seen && view.state?.mode === 'battle' && !(view.state.battle?.round > 1)
                 && !document.querySelector('dialog[open]') && !document.activeElement?.matches('input, textarea')) {
                 writeSeen(campaignId, moment.key);
                 seen = moment.key;
