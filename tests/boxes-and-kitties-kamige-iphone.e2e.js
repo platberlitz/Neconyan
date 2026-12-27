@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, window */
+/* global Node, document, getComputedStyle, window */
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { createBuild } from '../src/boxes-and-kitties/builder/commands.js';
@@ -326,6 +326,17 @@ async function playBuild(app, page, show) {
     const play = page.locator(`${ROOT} .bk-bld-primary`);
     await expect(play).toHaveText('Play');
     expect(await keptFrom(page, play)).toBe('');
+    // Moving back with Shift+Tab, WebKit brings a control to the top edge, where the Maker's tabs stay.
+    expect(await page.evaluate(() => {
+        const tabs = document.querySelector('#bk-root .bk-bld-tabs');
+        const controls = [...document.querySelectorAll('#bk-root .bk-bld :is(button, input, select, textarea, summary)')].filter(node => node.getClientRects().length && !tabs.contains(node));
+        return controls.filter(node => {
+            node.scrollIntoView({ block: 'start', behavior: 'instant' });
+            const [bar, box] = [tabs.getBoundingClientRect(), node.getBoundingClientRect()];
+            return tabs.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING && box.top < bar.bottom && box.bottom > bar.top;
+        }).map(node => node.textContent.trim() || node.id || node.className);
+    })).toEqual([]);
+    await play.scrollIntoViewIfNeeded();
     await show('maker');
     await tap(page, play);
     await expect(page.locator(`${ROOT} .bk-wizard-step[data-bk-setup-step="gm"]`)).toHaveAttribute('aria-current', 'step', { timeout: 60000 });
