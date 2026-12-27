@@ -208,11 +208,11 @@ describe('in-chat agents generation UI wiring', () => {
         expect(editorTemplateSource).toContain('ica--editor-companion-contextRecipientAgentIds');
         expect(editorTemplateSource).toContain('ica--editor-companion-waitForDependencies');
         expect(editorTemplateSource).toContain('Wait for linked companions');
-        expect(editorTemplateSource).toContain('Include note history in the prompt');
-        expect(editorTemplateSource).toContain('History count');
-        expect(editorTemplateSource).toContain('Choose all completed notes or set how many recent notes to include.');
-        expect(editorTemplateSource).toContain('<span>Include all completed notes</span>');
-        expect(editorTemplateSource).toContain('<span>Keep notes when the reply is hidden</span>');
+        expect(editorTemplateSource).toContain('Send note history');
+        expect(editorTemplateSource).toContain('How many history notes');
+        expect(editorTemplateSource).toContain('How many saved notes the main chat model gets, counting back from the newest.');
+        expect(editorTemplateSource).toContain('<span>Send the whole history</span>');
+        expect(editorTemplateSource).toContain('<span>Send notes from hidden replies</span>');
         // The depth input disables itself when "keep all" is on, so no prose warning is needed.
         expect(editorTemplateSource).not.toContain('Cannot be turned on with');
         expect(editorTemplateSource).not.toContain('Batch with compatible companions');
@@ -477,7 +477,7 @@ describe('in-chat agents generation UI wiring', () => {
         expect(bulkBar).toContain('id="ica--bulkEnable"');
         expect(bulkBar).toContain('id="ica--bulkDisable"');
         expect(bulkBar).toContain('id="ica--bulkHistory"');
-        expect(bulkBar).toContain('<span>Include note history</span>');
+        expect(bulkBar).toContain('<span>Send note history</span>');
 
         const enableStart = indexSource.indexOf('$(\'#ica--bulkEnable\').on(\'click\'');
         const enableEnd = indexSource.indexOf('$(\'#ica--bulkEnableOnCompanions\').on(\'click\'', enableStart);

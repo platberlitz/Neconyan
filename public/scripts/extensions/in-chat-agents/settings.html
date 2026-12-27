@@ -164,9 +164,9 @@
                     <button type="button" id="ica--bulkSettings" class="menu_button menu_button_icon"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>Quick settings</span></button>
                     <button type="button" id="ica--bulkConnect" class="menu_button menu_button_icon" title="Select at least two companions to batch them or share notes"><i class="fa-solid fa-link" aria-hidden="true"></i><span>Batch &amp; connect</span></button>
                     <span class="ica--bulk-history" role="group" aria-label="Note history for selected companions">
-                        <button type="button" id="ica--bulkHistory" class="menu_button menu_button_icon" title="Include note history for selected companions"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><span>Include note history</span></button>
-                        <label class="ica--companion-quick-depth" title="Choose all completed notes or set how many recent notes to include."><span>History count</span><input type="number" id="ica--bulkHistoryDepth" class="text_pole" min="1" step="1" inputmode="numeric" placeholder="All"></label>
-                        <button type="button" id="ica--bulkHistoryOff" class="menu_button" title="Stop including note history for selected companions">Stop including note history</button>
+                        <button type="button" id="ica--bulkHistory" class="menu_button menu_button_icon" title="Send note history for selected companions"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><span>Send note history</span></button>
+                        <label class="ica--companion-quick-depth" title="How many saved notes the main chat model gets, counting back from the newest. Leave it blank to send all of them."><span>How many history notes</span><input type="number" id="ica--bulkHistoryDepth" class="text_pole" min="1" step="1" inputmode="numeric" placeholder="All"></label>
+                        <button type="button" id="ica--bulkHistoryOff" class="menu_button" title="Stop sending note history for selected companions">Stop sending note history</button>
                     </span>
                     <details>
                         <summary class="menu_button">More changes</summary>
@@ -248,13 +248,13 @@
                 <details id="ica--cleanup-group" class="ica--settings-group ica--settings-fold" data-ica-settings-group="cleanup">
                     <summary class="ica--settings-fold-summary">
                         <span class="ica--settings-group-icon"><i class="fa-solid fa-broom" aria-hidden="true"></i></span>
-                        <div class="ica--settings-fold-heading"><h4 id="ica--cleanup-group-title">Companion note clean-up</h4><p>Automatically trim older notes in this chat after each Companion run.</p></div>
+                        <div class="ica--settings-fold-heading"><h4 id="ica--cleanup-group-title">Companion note clean-up</h4><p>Automatically delete old saved notes in this chat, so each companion keeps only its newest ones.</p></div>
                         <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
                     </summary>
                     <div class="ica--settings-fold-body">
                         <label class="checkbox_label"><input type="checkbox" id="ica--companionAutoCleanupEnabled" aria-describedby="ica--cleanup-help" /><span>Automatically clean up old Companion notes</span></label>
-                        <label class="ica--profile-label"><span>Older notes to keep per Companion</span><input type="number" id="ica--companionAutoCleanupOlderNotes" class="text_pole" min="0" max="1000" step="1" aria-describedby="ica--cleanup-help" /></label>
-                        <small id="ica--cleanup-help" class="ica--profile-help">Always keeps the newest note (set 0 for newest only) and starts on the next run. Removed notes cannot be restored; chat messages stay.</small>
+                        <label class="ica--profile-label"><span>Notes to keep for each companion, newest included</span><input type="number" id="ica--companionAutoCleanupOlderNotes" class="text_pole" min="1" max="1001" step="1" aria-describedby="ica--cleanup-help" /></label>
+                        <small id="ica--cleanup-help" class="ica--profile-help">Each companion is trimmed after it writes its next note. Deleted notes cannot be restored; chat messages stay. To send fewer notes without deleting any, set How many history notes on the companion.</small>
                     </div>
                 </details>
 

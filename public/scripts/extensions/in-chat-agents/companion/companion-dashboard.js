@@ -257,7 +257,7 @@ export function buildCompanionAgentRowHtml(agent, { mode = 'normal', batchSummar
             : companion.displayMode === 'hidden' ? translate('hidden', 'scoped.ica.pill_hidden')
                 : translate('card', 'scoped.ica.pill_card'),
         companion.format,
-        companion.feedback.enabled ? formatLocaleSlots(translate('feedback ×${0}', 'scoped.ica.pill_feedback'), companion.feedback.depth) : '',
+        companion.feedback.enabled ? formatLocaleSlots(translate('newest notes ×${0}', 'scoped.ica.pill_feedback'), companion.feedback.depth) : '',
         mode !== 'normal' && keptInHistory ? translate('kept in chat', 'scoped.ica.pill_kept') : '',
         mode !== 'normal' && !enabled ? translate('off', 'scoped.ica.pill_off') : '',
     ].filter(Boolean).map(label => buildPillHtml(label)).join('');
@@ -448,8 +448,8 @@ function buildBulkBarHtml(companions, noteCounts) {
                 ${buildRowActionHtml('select-none', 'fa-xmark', 'None', { title: 'Clear the selection' })}
                 ${buildRowActionHtml('bulk-batch', 'fa-layer-group', 'Batch together', { title: 'Run the selected companions in one request', disabled: count < 2 })}
                 ${buildRowActionHtml('bulk-unbatch', 'fa-link-slash', 'Stop batching', { title: 'Run each selected companion in its own request', disabled: count === 0 })}
-                ${buildRowActionHtml('bulk-history-on', 'fa-clock-rotate-left', 'Include note history', { title: 'Include note history for selected companions', disabled: count === 0 })}
-                ${buildRowActionHtml('bulk-history-off', 'fa-eye-slash', 'Stop including note history', { title: 'Stop including note history for selected companions', disabled: count === 0 })}
+                ${buildRowActionHtml('bulk-history-on', 'fa-clock-rotate-left', 'Send note history', { title: 'Send note history for selected companions', disabled: count === 0 })}
+                ${buildRowActionHtml('bulk-history-off', 'fa-eye-slash', 'Stop sending note history', { title: 'Stop sending note history for selected companions', disabled: count === 0 })}
                 ${buildRowActionHtml('bulk-clean', 'fa-broom', 'Clean up notes', { title: 'Remove saved notes from the selected companions', disabled: selectedNotes === 0 })}
             </div>
             <p class="ica--cdash-hint">Batched companions share one request when their connection, model and context settings match. Notes kept in chat are sent with later prompts.</p>`;

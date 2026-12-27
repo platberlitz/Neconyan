@@ -516,7 +516,7 @@ describe('companion dashboard', () => {
         expect(companionRow(html, 'b')).toContain('Last run failed, older note kept: Companion returned no output.');
         expect(companionRow(html, 'c')).not.toContain('Last run failed');
         expect(companionRow(html, 'a')).toContain('data-quick-keep');
-        expect(companionRow(html, 'a')).toContain('Keep this companion out of the chat prompt');
+        expect(companionRow(html, 'a')).toContain('Send nothing to the main chat model');
         expect(companionRow(html, 'a')).toContain('data-quick-depth');
         expect(companionRow(html, 'a')).toContain('Connections');
     });
