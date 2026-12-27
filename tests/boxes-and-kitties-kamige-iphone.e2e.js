@@ -1,0 +1,347 @@
+/* global document, window */
+import path from 'node:path';
+import { expect } from '@playwright/test';
+import { createBuild } from '../src/boxes-and-kitties/builder/commands.js';
+import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
+import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { test } from './neconyan-conversation-durable-fixture.js';
+import { ROOT, goToChoicesPage, goToSetupStep, openBuilderTab, openWebKitAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
+import { beginStory, closeStageCard, expectWrittenEnding, follow, openKamige, playOne, settled, showEvidence } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { playKamige } from './boxes-and-kitties-kamige-fixture.js';
+import { player } from './boxes-and-kitties-kamige-reader.js';
+import { open as openTelling, playToLastCard } from './boxes-and-kitties-kamige-tellings.js';
+import { IPHONE_SAFARI_CONTEXT, applyIOSOnlyCss, installIPhoneSafari } from './ios-safari-emulation.js';
+
+// A kamige as an iPhone in Safari shows it, once in WebKit on Linux and once in Chromium dressed as an iPhone.
+// Neither is a real iPhone, so what passes here is inferred for one. Later points are written into the account, not played up to.
+
+// One after another, and one that fails does not stop the rest.
+test.describe.configure({ mode: 'default' });
+
+/** The page between Safari's address bar and toolbar, and what is left of it above the keyboard: both assumed, not measured on a phone. */
+const VIEWPORT = { width: 393, height: 660 };
+const ABOVE_KEYBOARD = 400;
+
+const { 'kneading-you': BAKERY, 'twelve-for-supper': SUPPER } = bundledKamige().entries;
+const TOBY = 'tobias-toby-penhallow';
+const CHOICES = `${ROOT} .bk-page--choices`;
+const OPEN_PAGE = `${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`;
+const ANSWER = `${CHOICES} .bk-plaque-plain[data-bk-kind="decision"]:not([disabled])`;
+const HUSH = '#nn-update-toast, #toast-container { display: none; } * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }';
+
+const rootOf = app => featureRoot(path.join(app.dataRoot, 'default-user'));
+const meta = page => page.locator(`${ROOT} .bk-topbar-meta`).first();
+const tap = (page, locator) => press(page, locator, true);
+
+/** The iPhone's own rules and the quiet page are lost with every load. */
+async function dress(page) {
+    await page.addStyleTag({ content: HUSH });
+    await applyIOSOnlyCss(page);
+    await settle(page);
+}
+
+const PASSES = {
+    'real WebKit': async app => {
+        const { browser, page } = await openWebKitAccount(app, { phone: true, viewport: VIEWPORT });
+        return { page, close: () => browser.close() };
+    },
+    'the iPhone emulation': async app => {
+        const account = await app.account({
+            phone: true,
+            seedConversation: false,
+            activeConnection: false,
+            configureSettings: saved => {
+                saved.oai_settings = { ...(saved.oai_settings || {}), custom_url: '', custom_model: '' };
+            },
+            contextOptions: { ...IPHONE_SAFARI_CONTEXT, viewport: VIEWPORT },
+        });
+        await installIPhoneSafari(account.context);
+        const page = await account.open({ workspace: false, timeout: 30000 });
+        await dress(page);
+        return { page, close: async () => {} };
+    },
+};
+
+/** Loads an address of the mode and waits for what it shows. */
+async function visit(page, query, shown) {
+    await page.goto(new URL(`/?neconyanView=kamige-maker${query}`, page.url()).href);
+    await expect(page.locator(`${ROOT} ${shown}`)).toBeVisible({ timeout: 60000 });
+    await dress(page);
+}
+
+/** The open game's place in the account, for the steps that are written and not played. */
+async function liveId(page) {
+    const overview = await page.request.get(new URL('/api/boxes-and-kitties/overview?kind=kamige', page.url()).href);
+    return (await overview.json()).active[0].id;
+}
+
+async function openGame(page, id) {
+    await visit(page, `&campaign=${id}`, '.bk-table-view');
+    await settled(page);
+    await closeStageCard(page, true);
+}
+
+/** Plays the open game on in the account until `until` is true, then shows it. */
+async function jump(app, page, npc, until) {
+    const id = await liveId(page);
+    const run = openTelling(rootOf(app), id);
+    playKamige(run, player(run.world, { npc }), { solve: true, tell: false, until: state => state.phase === 'awaiting-choice' && until(state, run.world) });
+    expect(run.state.status).toBe('active');
+    await openGame(page, id);
+}
+
+/**
+ * Scrolls a thing into view as a finger would and says what still keeps a player from it: the edge of the
+ * screen, the keyboard, or something lying over it. Resolves to '' when all is well.
+ */
+async function keptFrom(page, locator, { button = true } = {}) {
+    await locator.scrollIntoViewIfNeeded();
+    await settle(page);
+    return locator.evaluate((node, isButton) => {
+        const words = node.textContent.trim().slice(0, 40) || node.className;
+        const box = node.getBoundingClientRect();
+        const floor = Math.min(window.innerHeight, window.visualViewport.height);
+        if (!box.width || !box.height) return `${words} is not drawn`;
+        if (box.left < -1 || box.right > window.innerWidth + 1) return `${words} runs off the side`;
+        if (box.top < -1 || box.bottom > floor + 1) return `${words} ends at ${Math.round(box.bottom)} of ${floor}`;
+        if (isButton && box.height < 43.5) return `${words} is only ${Math.round(box.height)} high`;
+        for (const y of [box.top + 6, box.top + box.height / 2, box.bottom - 6]) {
+            const hit = document.elementFromPoint(box.left + box.width / 2, y);
+            if (!hit || !(node.contains(hit) || (!isButton && hit.contains(node)))) return `${words} lies under ${hit?.className || 'nothing'}`;
+        }
+        return '';
+    }, button);
+}
+
+async function allInReach(page, locator) {
+    const count = await locator.count();
+    expect(count).toBeGreaterThan(0);
+    for (let at = 0; at < count; at += 1) expect(await keptFrom(page, locator.nth(at))).toBe('');
+}
+
+/** Scrolls the open page to its end: its last words stand above the tabs. */
+async function lastLineClear(page) {
+    const problem = await page.locator(OPEN_PAGE).evaluate(node => {
+        node.scrollTop = node.scrollHeight;
+        const walker = document.createTreeWalker(node, window.NodeFilter.SHOW_TEXT);
+        let last = null;
+        while (walker.nextNode()) {
+            const shown = walker.currentNode.textContent.trim() && walker.currentNode.parentElement.getClientRects().length;
+            if (shown && !walker.currentNode.parentElement.closest('button, [aria-hidden="true"], .sr-only')) last = walker.currentNode;
+        }
+        if (!last) return 'the page has no words';
+        const range = document.createRange();
+        range.selectNodeContents(last);
+        const line = [...range.getClientRects()].at(-1);
+        const tabs = document.querySelector('#bk-root .bk-table-view > .bk-tabs').getBoundingClientRect();
+        const floor = Math.min(tabs.top, node.getBoundingClientRect().bottom, window.innerHeight);
+        return line.bottom <= floor + 1 ? '' : `'${last.textContent.trim().slice(0, 40)}' ends at ${Math.round(line.bottom)} of ${Math.round(floor)}`;
+    });
+    expect(problem).toBe('');
+}
+
+/** Raises or lowers the keyboard: on an iPhone it shrinks the visual viewport and leaves the page as it was. */
+const keyboard = (page, height) => page.evaluate(visible => {
+    if (visible) Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => visible });
+    else delete window.visualViewport.height;
+    window.visualViewport.dispatchEvent(new window.Event('resize'));
+}, height);
+
+const topDialog = page => page.locator('dialog.popup[open]').last();
+const answerDialog = (page, name) => tap(page, topDialog(page).getByRole('button', { name, exact: true }));
+
+async function openMenu(page, item) {
+    await tap(page, page.locator(`${ROOT} .bk-menu-button`));
+    const entry = page.locator(`${ROOT} ${item}`);
+    expect(await keptFrom(page, entry)).toBe('');
+    await tap(page, entry);
+}
+
+async function readSaveAndLoad(app, page, show) {
+    await beginStory(page, BAKERY.scenario.title, true);
+    await closeStageCard(page, true);
+    await allInReach(page, page.locator(`${ROOT} .bk-table-view > .bk-tabs .bk-tab:visible`));
+    await allInReach(page, page.locator(`${ROOT} .bk-reader-btn:visible`));
+    await lastLineClear(page);
+    await show('first-page');
+
+    const before = await page.locator(OPEN_PAGE).innerText();
+    const next = page.locator(`${ROOT} .bk-pager-next`);
+    expect(await keptFrom(page, next)).toBe('');
+    await tap(page, next);
+    await expect(page.locator(OPEN_PAGE)).not.toHaveText(before, { useInnerText: true });
+
+    // Typed words stay above the keyboard, with the button that sends them.
+    await goToChoicesPage(page, true);
+    await tap(page, page.locator(`${CHOICES} .bk-act-speak-pill`));
+    const sheet = page.locator(`${ROOT} dialog.bk-action-sheet`);
+    const words = sheet.locator('#bk-free-action-input');
+    await expect(words).toBeFocused();
+    await keyboard(page, ABOVE_KEYBOARD);
+    await expect(sheet).toHaveAttribute('data-sb-keyboard-adjusted', 'true', { timeout: 5000 });
+    await words.fill('I look at the oven.');
+    expect(await keptFrom(page, words)).toBe('');
+    expect(await keptFrom(page, sheet.locator('.bk-free-action-submit'))).toBe('');
+    await show('keyboard');
+    await keyboard(page, 0);
+    await tap(page, sheet.locator('.bk-action-panel:not([hidden]) .bk-free-action-cancel'));
+    await expect(sheet).toHaveCount(0);
+
+    const saved = await meta(page).textContent();
+    await openMenu(page, '.bk-menu-save-once');
+    const slot = page.locator('#bk-saves [data-bk-slot="1"]');
+    expect(await keptFrom(page, slot)).toBe('');
+    await tap(page, slot);
+    const status = page.locator('#bk-saves .bk-saves-status');
+    await expect(status).toHaveText('Saved. You can load it any time, even after the story ends.');
+    await expect(status).toBeInViewport({ ratio: 1 });
+    expect(await keptFrom(page, page.locator('#bk-saves [data-bk-slot="20"]')), 'the last slot').toBe('');
+    const done = topDialog(page).getByRole('button', { name: 'Close', exact: true });
+    expect(await keptFrom(page, done)).toBe('');
+    await show('saves');
+    await tap(page, done);
+
+    for (let turn = 0; turn < 12 && await meta(page).textContent() === saved; turn += 1) {
+        await follow(page, () => playOne(page, true, turn));
+        await settled(page);
+    }
+    await expect(meta(page)).not.toHaveText(saved);
+    await closeStageCard(page, true);
+    await openMenu(page, '.bk-menu-load-save');
+    await tap(page, slot);
+    await expect(page.locator('#bk-load-confirm')).toContainText('Load this save?');
+    await answerDialog(page, 'Load save');
+    await expect(meta(page)).toHaveText(saved, { timeout: 30000 });
+    await settled(page);
+}
+
+async function chooseRoute(app, page, show) {
+    await beginStory(page, BAKERY.scenario.title, true);
+    await jump(app, page, TOBY, (state, world) => world.sealed.kamige.chart.scenes
+        .find(scene => scene.id === state.kamige.scene.id)?.kind === 'route-lock' && state.choices.offered.some(card => card.kind === 'decision'));
+    await goToChoicesPage(page, true);
+    await expect(page.locator(CHOICES)).toContainText('This choice decides whose story you follow.');
+    await expect(page.locator(ANSWER)).toHaveCount(4);
+    await show('route');
+    await allInReach(page, page.locator(ANSWER));
+    await lastLineClear(page);
+    await follow(page, () => tap(page, page.locator(ANSWER).filter({ hasText: 'Toby' })));
+    await settled(page);
+    await closeStageCard(page, true);
+    await tap(page, page.locator(`${ROOT} .bk-tab[data-bk-tab="bonds"]`));
+    await expect(page.locator(`${ROOT} .bk-bonds`)).toContainText('You are following Toby\'s story.');
+}
+
+async function breakStatement(app, page, show) {
+    await beginStory(page, SUPPER.scenario.title, true);
+    await jump(app, page, null, state => Boolean(state.kamige.testimony));
+    await goToChoicesPage(page, true);
+    const at = selector => page.locator(`${CHOICES} ${selector}`);
+    const number = value => at('.bk-hearing-number').nth(value - 1);
+    await expect(at('.bk-hearing-number')).toHaveCount(5);
+    await expect(at('.bk-hearing-pips')).toHaveAttribute('aria-label', 'Patience: 5 of 5');
+    await allInReach(page, at('.bk-hearing-number'));
+    await tap(page, number(4));
+    for (const button of ['.bk-hearing-press', '.bk-hearing-present']) expect(await keptFrom(page, at(button))).toBe('');
+    await show('hearing');
+    await follow(page, () => tap(page, at('.bk-hearing-press')));
+    await expect(at('.bk-hearing-more')).toBeVisible();
+    await expect(at('.bk-hearing-pips')).toHaveAttribute('aria-label', 'Patience: 5 of 5');
+
+    await tap(page, at('.bk-hearing-present'));
+    await allInReach(page, page.locator(`${ROOT} .bk-present-option`));
+    // 'Present' is off until something is chosen.
+    await tap(page, page.locator(`${ROOT} .bk-present-option`).first());
+    await expect(page.locator(`${ROOT} .bk-present-send`)).toBeEnabled();
+    for (const button of ['.bk-present-back', '.bk-present-send']) expect(await keptFrom(page, page.locator(`${ROOT} ${button}`))).toBe('');
+    await show('picker');
+    await tap(page, page.locator(`${ROOT} .bk-present-back`));
+    await follow(page, () => showEvidence(page, true, ['fact:twelfth-place-left-handed']));
+    await expect(at('.bk-hearing-broken')).toBeVisible();
+    await expect(number(4)).toHaveAttribute('data-bk-broken', 'true');
+    await show('broken');
+}
+
+async function reachEnding(app, page, show) {
+    await beginStory(page, BAKERY.scenario.title, true);
+    const id = await liveId(page);
+    const ending = BAKERY.world.sealed.endings.find(entry => entry.id === 'a-very-good-reference');
+    const card = playToLastCard(rootOf(app), id, BAKERY, ending.id);
+    await openGame(page, id);
+    await goToChoicesPage(page, true);
+    const last = page.locator(`${CHOICES} .bk-plaque`).filter({ hasText: card.text }).first();
+    expect(await keptFrom(page, last)).toBe('');
+    await tap(page, last);
+    await expect(page.locator(`${ROOT} .bk-ending-title`)).toHaveText(ending.title, { timeout: 30000 });
+    await expectWrittenEnding(page, ending.epilogueFacts);
+    expect(await keptFrom(page, page.locator(`${ROOT} .bk-epilogue > p`).last(), { button: false }), 'the last words').toBe('');
+    await show('ending');
+
+    await visit(page, '', '.bk-hall');
+    const album = page.locator(`${ROOT} .bk-album-open`);
+    expect(await keptFrom(page, album)).toBe('');
+    await tap(page, album);
+    await expect(page.locator(`${ROOT} .bk-album-kamige[data-kamige-id="${BAKERY.scenario.id}"]`)).toContainText(ending.title);
+    expect(await keptFrom(page, page.locator(`${ROOT} .bk-back`))).toBe('');
+    await show('album');
+}
+
+async function playBuild(app, page, show) {
+    const { id } = (await createBuild(rootOf(app), { kind: 'kamige', scenarioId: SUPPER.scenario.id, sealed: false, title: 'Supper, open' })).body.build;
+    await tap(page, page.locator(`${ROOT} .bk-new-game`));
+    await tap(page, page.locator(`${ROOT} .bk-scn-gallery [data-bk-scn-tab="mine"]`));
+    const card = page.locator(`${ROOT} .bk-scn-gallery .bk-scn-card[data-build-id="${id}"]`);
+    await allInReach(page, card.locator('button:visible'));
+    await show('build-card');
+    await tap(page, card.locator('[data-bk-build-edit]'));
+    await expect(page.locator(`${ROOT} .bk-bld`)).toBeVisible({ timeout: 30000 });
+    await applyIOSOnlyCss(page);
+    await openBuilderTab(page, 'scenes', true);
+    const play = page.locator(`${ROOT} .bk-bld-primary`);
+    await expect(play).toHaveText('Play');
+    expect(await keptFrom(page, play)).toBe('');
+    await show('maker');
+    await tap(page, play);
+    await expect(page.locator(`${ROOT} .bk-wizard-step[data-bk-setup-step="gm"]`)).toHaveAttribute('aria-current', 'step', { timeout: 60000 });
+    await goToSetupStep(page, 'character', true);
+    await page.locator('#bk-setup-name').fill('Wren Ashdown');
+    await goToSetupStep(page, 'terms', true);
+    await tap(page, page.locator('#bk-setup-accept'));
+    const begin = page.locator(`${ROOT} .bk-begin`);
+    expect(await keptFrom(page, begin)).toBe('');
+    await tap(page, begin);
+    await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+    await settled(page);
+    await closeStageCard(page, true);
+    await lastLineClear(page);
+    await goToChoicesPage(page, true);
+    await allInReach(page, page.locator(`${CHOICES} :is(.bk-plaque, .bk-talk-chip):not([disabled]):visible`));
+    await show('build-played');
+}
+
+const WALKS = {
+    'a kamige is opened, read, saved and loaded': readSaveAndLoad,
+    'the route is chosen': chooseRoute,
+    'a statement is pressed and broken': breakStatement,
+    'the last card ends the story and the Album keeps it': reachEnding,
+    'a finished build is opened in the Maker and played': playBuild,
+};
+
+for (const [pass, enter] of Object.entries(PASSES)) {
+    for (const [title, steps] of Object.entries(WALKS)) {
+        test(`${title}, in ${pass}`, async ({ app }, info) => {
+            test.setTimeout(480000);
+            const { page, close } = await enter(app);
+            try {
+                const errors = [];
+                page.on('pageerror', error => errors.push(error.message));
+                await openKamige(page);
+                await applyIOSOnlyCss(page);
+                await steps(app, page, name => screenshot(page, info, `iphone-${name}-${pass === 'real WebKit' ? 'webkit' : 'emulation'}`));
+                expect(errors).toEqual([]);
+            } finally {
+                await close();
+            }
+        });
+    }
+}
