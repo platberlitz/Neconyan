@@ -1261,6 +1261,7 @@ export const refreshedKnowledgeCases = [
     ['Why is there no Export on my sealed kamige in Simple Mode?', 'bk.kamige-surprise', 'Export, hidden in Simple Mode, asks before it saves a sealed kamige'],
     ['Why is Export missing after I make a kamige?', 'bk.kamige-build', 'Export, hidden in Simple Mode, leaves out saves'],
     ['Where is Rebuild this Album?', 'bk.kamige-loops', 'press Try again. If that fails too, Rebuild this Album appears'],
+    ['Why is there no Rebuild this Album when the whole Album page fails to open?', 'bk.kamige-loops', 'If the whole Album page cannot be opened, there is only Try again'],
     ['What is a surprise kamige?', 'bk.kamige-surprise', 'You see only its premise'],
     ['What does Build it with me do on a sealed kamige?', 'bk.kamige-surprise', 'opens a copy that shows every scene, answer, route and ending'],
     ['How do I make a visual novel instead of a campaign?', 'bk.kamige-maker', 'Make a kamige writes your own'],
