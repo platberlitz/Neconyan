@@ -18,7 +18,7 @@ export function rebase(base, next, fresh) {
 // Only the settings that were changed.
 export const changes = (base, next, fresh) => Object.fromEntries(Object.keys(next).filter(key => !same(base[key], next[key])).map(key => [key, rebase(base[key], next[key], fresh?.[key])]));
 
-// After a conflict a function is asked again; a plain patch is refused if another screen changed the same fields.
+// After a conflict a function is asked again; a plain patch is refused if its fields changed.
 export async function putSettingsPatch(api, saved, patch) {
     const merges = typeof patch === 'function';
     const put = at => api.putSettings(at?.revision ?? 0, merges ? patch(at?.values ?? {}) : patch);
@@ -41,7 +41,7 @@ export function settingsFailure(error, adopt, say) {
     say('Your settings changed on another device. Showing the latest.');
 }
 
-// Saves campaign settings. On an out-of-date screen the change is worked out again on what is saved now.
+// Saves campaign settings. An out-of-date screen's change is worked out again on what is saved.
 export async function putTable(api, id, state, adopt, change) {
     const send = async () => {
         const { seq = 0, table } = state() ?? {};

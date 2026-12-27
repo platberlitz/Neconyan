@@ -55,7 +55,7 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
 
     const storyLengthSection = liveView?.id && liveView?.state && api.putTable ? (() => {
         const campaignId = liveView.id;
-        // Saving the table answers { seq, state, campaign }; only the full campaign view carries the art.
+        // Of { seq, state, campaign }, only the full campaign view carries the art.
         const adoptCampaign = next => {
             const fresh = next?.campaign?.state ? next.campaign : next;
             if (fresh?.state && fresh.id === campaignId) { liveView = fresh; sc.setStory(fresh.state.table?.story, campaignLengthState(fresh)); onViewUpdate?.(fresh); }
@@ -153,7 +153,7 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
         surpriseSelect,
         surpriseMsg,
     ], 'surprise');
-    // The Campaign Builder's own controls, loaded with this popup; Simple Mode leaves the section out.
+    // The Campaign Builder's own controls, loaded with this popup; not in Simple Mode.
     const builderSection = document.documentElement.classList.contains('neconyan-simple-mode') ? null
         : sec('Campaign Builder', 'The models that write campaign builds. Each has the scenario prep fallbacks above behind it.', [], 'builder');
     if (builderSection) {

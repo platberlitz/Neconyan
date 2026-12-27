@@ -111,7 +111,7 @@ export function createReader({ host, root, logButton = null, tools = null }) {
     function step(now) {
         if (destroyed || !line || line.done) return;
         if (!line.target.isConnected) {
-            // The first page is drawn just before the table is put on screen: its line waits for that.
+            // The first page is drawn before the table is on screen: its line waits for that.
             if (line.start !== null) return void finish();
             frame = view.requestAnimationFrame(step);
             return;

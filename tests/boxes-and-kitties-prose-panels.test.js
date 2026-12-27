@@ -1,5 +1,5 @@
 /* global document */
-import { beforeAll, describe, expect, test } from '@jest/globals';
+import { beforeAll, describe, expect, jest, test } from '@jest/globals';
 import { normaliseProseSettings } from '../src/boxes-and-kitties/prompts/banned-names.js';
 import { normaliseTropeGuardSettings } from '../src/boxes-and-kitties/prompts/trope-guard.js';
 import { defaultUi, safeUi } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
@@ -44,10 +44,10 @@ function serve(normalise, fails, show) {
     return server;
 }
 
-function prose(fails = []) {
+function prose(fails = [], onChange = null) {
     let panel;
     const server = serve(normaliseProseSettings, fails, () => panel.set);
-    panel = createProseControls({ initial: server.stored, onSave: server.save });
+    panel = createProseControls({ initial: server.stored, onSave: server.save, onChange });
     mount(panel.element);
     return { server, panel, find: selector => panel.element.querySelector(selector) };
 }
@@ -66,6 +66,34 @@ describe('Boxes & Kitties prose settings', () => {
         find('[data-bk-prose-director="minimal"]').click();
         await settle();
         expect(server.sent).toEqual([{ directorStyle: 'minimal' }]);
+    });
+
+    test.each([
+        ['while a press is drawn', [], 1, [{ directorStyle: 'minimal' }, { groundedInline: true }]],
+        ['while a refused press is given back', [true], 2, [{ directorStyle: 'minimal' }, { groundedInline: true }]],
+    ])('an error %s does not stop the saves after it', async (_when, fails, broken, sent) => {
+        const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+        let drawn = 0;
+        const { server, panel, find } = prose(fails, () => {
+            drawn += 1;
+            if (drawn === broken) throw new Error('The page could not be drawn.');
+        });
+        find('[data-bk-prose-director="minimal"]').click();
+        await settle();
+        expect(server.sent).toHaveLength(1);
+        const said = panel.element.querySelectorAll('[role="status"]').map(node => node.textContent);
+        expect(said).toContain(broken === 1 ? 'Prose settings saved.' : 'No connection.');
+        expect(said).not.toContain('Saving...');
+        find('[data-bk-prose-toggle="groundedInline"]').click();
+        await settle();
+        expect(server.sent).toEqual(sent);
+        expect(server.stored.groundedInline).toBe(true);
+        expect(server.stored.directorStyle).toBe(broken === 1 ? 'minimal' : 'standard');
+        // Nothing is counted as still running, so what another screen saved is taken at once.
+        panel.set({ ...server.stored, directorStyle: 'minimal', groundedInline: false });
+        expect(find('[data-bk-prose-toggle="groundedInline"]').getAttribute('aria-checked')).toBe('false');
+        expect(errors).toHaveBeenCalledTimes(1);
+        errors.mockRestore();
     });
 
     test('on and off in quick succession ends off', async () => {

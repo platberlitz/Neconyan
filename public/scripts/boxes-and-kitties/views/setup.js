@@ -726,7 +726,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         error.hidden = true;
         beginning = true;
         refreshBegin();
-        // A sheet still compiling never gives way silently: the second press begins with the setting's own powers.
+        // A sheet still compiling: the second press begins with the setting's own powers.
         if (!(await powersPanel.settle()) && !stockPowers) {
             stockPowers = true;
             error.textContent = 'Your powers are still being written. Wait for them, or press Begin again to start with the setting\'s own powers.';

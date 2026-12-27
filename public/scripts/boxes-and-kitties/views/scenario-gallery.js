@@ -408,7 +408,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         }, 'The surprise could not be kept. Try again.');
     }
 
-    // A kamige that is not ready opens in its Maker, which says what is missing and offers to write it.
+    // A kamige that is not ready opens in its Maker, which says what is missing.
     async function play(entry) {
         try {
             await onPlay(entry.id);
@@ -552,7 +552,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
                     className: 'bk-scn-action',
                     'data-bk-scn-build': entry.id,
                     'aria-expanded': entry.prebuilt ? String(confirming === `out:${entry.id}`) : null,
-                    // A copy of a bundled adventure keeps its secrets unless the player asks to see them.
+                    // A copy of a bundled adventure keeps its secrets unless asked.
                     onclick: () => (entry.prebuilt ? toggleOut(entry.id) : buildOut(entry.id)),
                 }) : null,
                 h('a', {

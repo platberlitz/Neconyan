@@ -94,13 +94,21 @@ export function createProseControls({
     const status = h('p', { class: 'bk-quiet bk-studio-note', role: 'status', 'aria-live': 'polite' });
     const notify = () => onChange?.(snap(value));
 
-    // Saves run one after another; the next one carries what a failed one could not save.
+    // One save after another; the next carries what a failed one could not save.
     async function persist(next, notice = '') {
         const previous = value, sent = normaliseProseUi(next);
         value = sent;
-        syncUi();
-        notify();
-        if (!onSave) return true;
+        // An error on the page holds up no save.
+        const draw = () => {
+            try {
+                syncUi();
+                notify();
+            } catch (error) { console.error(error); }
+        };
+        if (!onSave) {
+            draw();
+            return true;
+        }
         status.textContent = 'Saving...';
         running += 1;
         const turn = queue = queue.then(async () => {
@@ -116,16 +124,14 @@ export function createProseControls({
             }
             running -= 1;
             if (running) return ok;
-            if (!ok) {
-                for (const [from, to] of failed) value = rebase(from, to, value);
-                failed = [];
-                syncUi();
-                notify();
-            }
             status.textContent = said;
+            for (const [from, to] of failed) value = rebase(from, to, value);
+            failed = [];
             if (waiting) set(...waiting);
+            if (!ok) draw();
             return ok;
-        });
+        }).catch(console.error);
+        draw();
         return await turn || queue;
     }
 

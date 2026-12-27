@@ -1,4 +1,4 @@
-// What Surprise Me asks for a kamige. The gallery lists what was drawn; the Maker writes it, still sealed.
+// What Surprise Me asks for a kamige. The gallery lists it; the Maker writes it, still sealed.
 import { button, h } from '../ui.js';
 
 const FIELDS = {
