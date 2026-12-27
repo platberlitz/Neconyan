@@ -291,7 +291,7 @@ import {
 } from './scripts/tooling-ui-hydration/index.js';
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
 
-import { areExtensionIdsEqual, cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, extensionNames, flushDebouncedMetadataSave, hasPendingMetadataSave, initExtensions, loadExtensionSettings, runGenerationInterceptors, UNSET_VALUE, writeExtensionField } from './scripts/extensions.js';
+import { areExtensionIdsEqual, cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, extensionNames, flushDebouncedMetadataSave, hasPendingMetadataSave, initExtensions, loadExtensionSettings, prefetchExtensionDiscovery, runGenerationInterceptors, UNSET_VALUE, writeExtensionField } from './scripts/extensions.js';
 import { createClassicCastEditor } from './scripts/character-cast-classic.js';
 import { initialiseCrashActivity } from './scripts/crash-diagnostics-context.js';
 import { CONVERSATION_STORE_KEY } from './scripts/neconyan-conversation/constants.js';
@@ -1734,10 +1734,11 @@ async function firstLoadInit() {
             headers: getRequestHeaders(),
             body: JSON.stringify({}),
         });
-        // Groups and avatars are independent too, and getGroups and
-        // getUserAvatars will use these responses.
+        // Groups, avatars and the extension list are independent too, and getGroups,
+        // getUserAvatars and loadExtensionSettings will use these responses.
         prefetchGroups();
         prefetchUserAvatars();
+        prefetchExtensionDiscovery();
         await initLocales(initialSettingsData);
         globalThis.NeconyanCrashDiagnostics?.refreshPendingNotice?.();
         // The top bar was first built before the translations loaded, and its title is protected from the localiser, so rebuild its label now.

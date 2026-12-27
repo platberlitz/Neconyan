@@ -32,6 +32,7 @@ describe('startup bootstrap requests', () => {
             getRequestHeaders: () => ({}),
             prefetchGroups: () => undefined,
             prefetchUserAvatars: () => undefined,
+            prefetchExtensionDiscovery: () => undefined,
         });
         const runner = `(async () => { ${segment} return initialSettingsData; })()`;
         const result = await vm.runInContext(runner, context);
@@ -53,6 +54,7 @@ describe('startup bootstrap requests', () => {
             getRequestHeaders: () => ({}),
             prefetchGroups: () => undefined,
             prefetchUserAvatars: () => undefined,
+            prefetchExtensionDiscovery: () => undefined,
         });
         await vm.runInContext(`(async () => { ${segment} })()`, context);
         // All three start before any of them completes: no serial waterfall.

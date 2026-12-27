@@ -184,6 +184,26 @@ describe('frontend asset manifest rewriting', () => {
         }
     });
 
+    test('gives the page a label for bundled extension sheets and templates, but no other pages', () => {
+        const work = fs.mkdtempSync(path.join(os.tmpdir(), 'frontend-extension-labels-'));
+        try {
+            const extension = path.join(work, 'scripts', 'extensions', 'third-party', 'Sample');
+            fs.mkdirSync(extension, { recursive: true });
+            fs.writeFileSync(path.join(work, 'login.html'), '<p>Login</p>');
+            fs.writeFileSync(path.join(extension, 'style.css'), 'body { color: red; }');
+            fs.writeFileSync(path.join(extension, 'settings.html'), '<p>Settings</p>');
+            fs.writeFileSync(path.join(extension, 'manifest.json'), '{}');
+            const html = rewriteFrontendHtml('<script type="application/json" id="neconyan-style-labels">{}</script>', { enabled: false, styleMap: buildPublicStyleMap(work) });
+            const labels = JSON.parse(html.match(/>([^<]*)</)[1]);
+            expect(Object.keys(labels).sort()).toEqual([
+                'scripts/extensions/third-party/Sample/settings.html',
+                'scripts/extensions/third-party/Sample/style.css',
+            ]);
+        } finally {
+            fs.rmSync(work, { force: true, recursive: true });
+        }
+    });
+
     test('keeps the immutable asset prefix stable for production serving', () => {
         expect(FRONTEND_ASSET_PREFIX).toBe('/frontend-assets/');
     });

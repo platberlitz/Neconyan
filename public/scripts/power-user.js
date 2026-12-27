@@ -2231,10 +2231,30 @@ function normalizeNeconyanThemeDefinitions(themeList) {
     });
 }
 
+// A picker reports its colour as soon as it is given one, so the colour is painted first and the report
+// changes nothing. Other colour formats go to the picker first, because it turns them into rgba().
+function applyThemeColorAndPicker(key, selector, type) {
+    const paintFirst = /^rgba\(/.test(power_user[key]);
+    if (paintFirst) applyThemeColor(type, { skipPastelTokens: true });
+    $(selector).attr('color', power_user[key]);
+    if (!paintFirst) applyThemeColor(type, { skipPastelTokens: true });
+}
+
+/**
+ * Whether a colour picker's report changes anything. Pickers also report when they are added to the page
+ * or moved: black before they have been given a colour, then the colour that is already painted.
+ * @param {ColorPickerEvent} evt Picker event
+ * @param {string} cssVar Root property the colour is painted to
+ */
+function isNewThemeColor(evt, cssVar) {
+    return document.documentElement.style.getPropertyValue(cssVar) !== evt.detail.rgba;
+}
+
 function syncThemeColorPickersFromState() {
-    for (const [key, selector] of NECONYAN_PALETTE_BINDINGS) {
-        $(selector).attr('color', power_user[key]);
+    for (const [key, selector, type] of NECONYAN_PALETTE_BINDINGS) {
+        applyThemeColorAndPicker(key, selector, type);
     }
+    applyAccentPastelTokens();
 
     syncCustomAccentPickersFromState();
     renderAccentProfiles();
@@ -2453,11 +2473,6 @@ function applyNeconyanPalettePreset(presetId) {
 
     Object.assign(power_user, preset.values);
     syncThemeColorPickersFromState();
-
-    for (const [, , type] of NECONYAN_PALETTE_BINDINGS) {
-        applyThemeColor(type);
-    }
-
     applyBlurStrength();
     applyShadowWidth();
     saveSettingsDebounced();
@@ -2937,8 +2952,7 @@ function applyTheme(name) {
         if (theme[key] !== undefined) {
             const newValue = theme[key];
             power_user[key] = newValue;
-            if (selector) $(selector).attr('color', newValue);
-            if (type) applyThemeColor(type, { skipPastelTokens: true });
+            applyThemeColorAndPicker(key, selector, type);
         } else {
             console.debug(`Empty theme key: ${key}`);
         }
@@ -5615,62 +5629,72 @@ jQuery(async () => {
     }
 
     $('#main-text-color-picker').on('change', (/** @type {ColorPickerEvent} */ evt) => {
+        if (!evt.currentTarget.hasAttribute('color')) return;
         power_user.main_text_color = evt.detail.rgba;
-        applyThemeColor('main');
+        if (isNewThemeColor(evt, '--SmartThemeBodyColor')) applyThemeColor('main');
         saveSettingsDebounced();
     });
 
     $('#italics-color-picker').on('change', (/** @type {ColorPickerEvent} */ evt) => {
+        if (!evt.currentTarget.hasAttribute('color')) return;
         power_user.italics_text_color = evt.detail.rgba;
-        applyThemeColor('italics');
+        if (isNewThemeColor(evt, '--SmartThemeEmColor')) applyThemeColor('italics');
         saveSettingsDebounced();
     });
 
     $('#underline-color-picker').on('change', (/** @type {ColorPickerEvent} */ evt) => {
+        if (!evt.currentTarget.hasAttribute('color')) return;
         power_user.underline_text_color = evt.detail.rgba;
-        applyThemeColor('underline');
+        if (isNewThemeColor(evt, '--SmartThemeUnderlineColor')) applyThemeColor('underline');
         saveSettingsDebounced();
     });
 
     $('#quote-color-picker').on('change', (/** @type {ColorPickerEvent} */ evt) => {
+        if (!evt.currentTarget.hasAttribute('color')) return;
         power_user.quote_text_color = evt.detail.rgba;
-        applyThemeColor('quote');
+        if (isNewThemeColor(evt, '--SmartThemeQuoteColor')) applyThemeColor('quote');
         saveSettingsDebounced();
     });
 
     $('#blur-tint-color-picker').on('change', (/** @type {ColorPickerEvent} */ evt) => {
+        if (!evt.currentTarget.hasAttribute('color')) return;
         power_user.blur_tint_color = evt.detail.rgba;
-        applyThemeColor('blurTint');
+        if (isNewThemeColor(evt, '--SmartThemeBlurTintColor')) applyThemeColor('blurTint');
         saveSettingsDebounced();
     });
 
     $('#chat-tint-color-picker').on('change', (/** @type {ColorPickerEvent} */ evt) => {
+        if (!evt.currentTarget.hasAttribute('color')) return;
         power_user.chat_tint_color = evt.detail.rgba;
-        applyThemeColor('chatTint');
+        if (isNewThemeColor(evt, '--SmartThemeChatTintColor')) applyThemeColor('chatTint');
         saveSettingsDebounced();
     });
 
     $('#user-mes-blur-tint-color-picker').on('change', (/** @type {ColorPickerEvent} */ evt) => {
+        if (!evt.currentTarget.hasAttribute('color')) return;
         power_user.user_mes_blur_tint_color = evt.detail.rgba;
-        applyThemeColor('userMesBlurTint');
+        if (isNewThemeColor(evt, '--SmartThemeUserMesBlurTintColor')) applyThemeColor('userMesBlurTint');
         saveSettingsDebounced();
     });
 
     $('#bot-mes-blur-tint-color-picker').on('change', (/** @type {ColorPickerEvent} */ evt) => {
+        if (!evt.currentTarget.hasAttribute('color')) return;
         power_user.bot_mes_blur_tint_color = evt.detail.rgba;
-        applyThemeColor('botMesBlurTint');
+        if (isNewThemeColor(evt, '--SmartThemeBotMesBlurTintColor')) applyThemeColor('botMesBlurTint');
         saveSettingsDebounced();
     });
 
     $('#shadow-color-picker').on('change', (/** @type {ColorPickerEvent} */ evt) => {
+        if (!evt.currentTarget.hasAttribute('color')) return;
         power_user.shadow_color = evt.detail.rgba;
-        applyThemeColor('shadow');
+        if (isNewThemeColor(evt, '--SmartThemeShadowColor')) applyThemeColor('shadow');
         saveSettingsDebounced();
     });
 
     $('#border-color-picker').on('change', (/** @type {ColorPickerEvent} */ evt) => {
+        if (!evt.currentTarget.hasAttribute('color')) return;
         power_user.border_color = evt.detail.rgba;
-        applyThemeColor('border');
+        if (isNewThemeColor(evt, '--SmartThemeBorderColor')) applyThemeColor('border');
         saveSettingsDebounced();
     });
 
@@ -6390,15 +6414,17 @@ jQuery(async () => {
 
     // Custom accent color pickers
     $('#sb-accent-primary-picker').on('change', (/** @type {ColorPickerEvent} */ evt) => {
+        if (!evt.currentTarget.hasAttribute('color')) return;
         power_user.quote_text_color = evt.detail.rgba;
-        applyThemeColor('quote');
+        if (isNewThemeColor(evt, '--SmartThemeQuoteColor')) applyThemeColor('quote');
         renderAccentProfiles();
         saveSettingsDebounced();
     });
 
     $('#sb-accent-secondary-picker').on('change', (/** @type {ColorPickerEvent} */ evt) => {
+        if (!evt.currentTarget.hasAttribute('color')) return;
         power_user.underline_text_color = evt.detail.rgba;
-        applyThemeColor('underline');
+        if (isNewThemeColor(evt, '--SmartThemeUnderlineColor')) applyThemeColor('underline');
         renderAccentProfiles();
         saveSettingsDebounced();
     });
