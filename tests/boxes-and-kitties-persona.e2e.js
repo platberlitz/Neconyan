@@ -125,7 +125,7 @@ for (const device of ['phone', 'desktop']) {
         const detail = page.locator(`${ROOT} .bk-persona-detail`);
         await expect(detail.locator('.bk-persona-title')).toHaveText(NAME);
         await expect(detail).toContainText(TITLE);
-        await expect(detail.locator('.bk-persona-frozen')).toHaveText('This is a copy for this campaign. Changing the persona later will not change this story.');
+        await expect(detail.locator('.bk-persona-frozen')).toHaveText('This is a copy for this story. Changing the persona later will not change it.');
         const portrait = detail.locator('.bk-persona-portrait');
         await expect(portrait).toHaveAttribute('data-bk-portrait-from', 'persona');
         await expect.poll(() => centrePixel(page, `${ROOT} .bk-persona-portrait`)).toEqual(expect.anything());

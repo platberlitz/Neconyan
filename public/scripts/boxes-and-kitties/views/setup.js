@@ -476,7 +476,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             draft.personaMode === 'brief' ? h('li', { text: 'Write for me: Brief reactions. The Game Master can write short spoken lines and reactions for your character (choices and rules stay locked).' }) : null,
             draft.personaMode === 'full' ? h('li', { text: 'Write for me: Full character. The Game Master writes your dialogue, actions and thoughts until your next choice (choices and rules stay locked).' }) : null,
             draft.openingArt ? h('li', { text: 'Draw the first scene: queued in the background with Quick Image Gen.' }) : null,
-            draft.autoArt ? h('li', { text: 'Auto art: fills missing backgrounds (up to 4 per campaign) and missing expression sprites (Library first, up to 3 new per turn) via Quick Image Gen.' }) : null,
+            draft.autoArt ? h('li', { text: 'Auto art: fills missing backgrounds (up to 4 per story) and missing expression sprites (Library first, up to 3 new per turn) via Quick Image Gen.' }) : null,
             draft.loreBooks.length ? h('li', { text: `Lorebooks: ${draft.loreBooks.join(', ')} (read-only)` }) : null,
             draft.webSearch !== 'off' ? h('li', { text: `Web Search: ${WEB_SEARCH_LABELS[draft.webSearch] || 'Off'}` }) : null,
             ...roomTerms().map(text => h('li', { text })),
@@ -814,7 +814,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             progressCard.setActive(false);
         } catch (failure) {
             progressCard.setActive(false);
-            error.textContent = failure?.message || 'The campaign could not begin. Try again.';
+            error.textContent = failure?.message || 'The story could not begin. Try again.';
             error.hidden = false;
         } finally {
             beginning = false;
@@ -829,7 +829,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         maxChars: rules?.customPromptMaxChars,
         inputId: 'bk-setup-custom-prompt',
         label: 'Custom narrator notes (optional)',
-        description: 'Optional tone and pacing notes for this campaign. Frozen hard rules always take priority.',
+        description: 'Optional tone and pacing notes for this story. Frozen hard rules always take priority.',
         onChange: value => {
             draft.customPrompt = value;
             refreshTerms();

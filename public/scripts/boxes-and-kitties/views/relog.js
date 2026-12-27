@@ -15,7 +15,7 @@ function lockReasonFor(view) {
     const state = view?.state ?? {};
     const summary = view?.storySummary ?? {};
     if (state.status && state.status !== 'active') {
-        return 'This campaign has ended. Its Story so far is locked.';
+        return 'This story has ended. Its Story so far is locked.';
     }
     if (state.pending || view?.storyteller?.openingPending) {
         return 'Wait for the current turn to finish before writing a Story so far with AI.';
@@ -29,7 +29,7 @@ function lockReasonFor(view) {
         return 'Play the opening first: there is no story to summarise yet.';
     }
     if (summary.writing) {
-        return 'A Story so far is already being written for this campaign.';
+        return 'A Story so far is already being written.';
     }
     if (summary.available === false) {
         if (summary.reason === 'offline_mode') {

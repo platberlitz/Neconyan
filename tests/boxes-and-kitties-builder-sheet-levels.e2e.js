@@ -122,7 +122,7 @@ for (const device of ['phone', 'desktop']) {
         // In a build the other choice is 'Draft it when I play', not an archetype.
         await expect(builder.getByRole('button', { name: 'Use an archetype instead' })).toHaveCount(0);
         await press(page, builder.getByRole('button', { name: 'Keep this sheet in the build' }), phone);
-        await expect(builder.getByText('Kept: every campaign from this build starts with it while your persona stays the same.')).toBeVisible();
+        await expect(builder.getByText('Kept: every story from this build starts with it while your persona stays the same.')).toBeVisible();
         await expect(sheet.locator('.bk-bld-summary').first()).toHaveText('Kept in this build');
         await settle(page);
         expect(await layoutProblems(page)).toEqual([]);
