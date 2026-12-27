@@ -221,6 +221,70 @@ describe('Play before it writes', () => {
         await beginBuild(server, id);
     });
 
+    describe('when no line is left', () => {
+        /** A whole kamige in the plain layout, open, and then without its lines. */
+        async function plain(server) {
+            writeAnything(server);
+            const { build } = await ok(server, 'POST', '/builds', { kind: 'kamige', origin: 'surprise', sealed: true, brief: { genres: ['cosy-mystery'], kamige: { focus: 'both', script: 'live' } }, setup: { length: 'short' } });
+            await finishWriting(server, build.id);
+            const { id } = (await ok(server, 'POST', `/builds/${build.id}/copy`, { open: true })).build;
+            await withoutParts(server, id, ['talks']);
+            return id;
+        }
+        const values = build => Object.fromEntries(Object.entries(build.parts).filter(([part]) => part !== 'talks').map(([part, held]) => [part, held.value]));
+
+        it('has the lines written again, and nothing else', async t => {
+            const server = await startServer(t);
+            const id = await plain(server);
+            const before = values(stored(server, id));
+            const played = await play(server, id);
+            assert.equal(played.data.error, 'build_unfinished', played.data.message);
+            assert.match(played.data.message, /the lines/);
+            const { started, done } = await finishWriting(server, id);
+            assert.equal(started.status, 202, JSON.stringify(started.data).slice(0, 300));
+            assert.deepEqual([done.status, done.result.failed], ['completed', []]);
+            assert.deepEqual(values(stored(server, id)), before);
+            assert.notEqual(stored(server, id).parts.talks.status, 'empty');
+            await beginBuild(server, id);
+        });
+
+        it('still refuses a scene that does not work, before a model is asked', async t => {
+            const server = await startServer(t);
+            const id = await plain(server);
+            change(server, id, build => {
+                build.parts.scenes.value.scenes[1].present.push('nobody-at-all');
+            });
+            await refused(server, id);
+        });
+
+        it('leaves lines of chapters laid out by hand to the player', async t => {
+            const server = await startServer(t);
+            writeAnything(server);
+            const { id } = (await ok(server, 'POST', '/builds', { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: false })).build;
+            await withoutParts(server, id, ['talks']);
+            const before = bytes(server, id);
+            const played = await play(server, id);
+            assert.equal(played.data.error, 'build_unfinished', played.data.message);
+            const answer = await run(server, id);
+            assert.deepEqual([answer.status, answer.data.error], [409, 'laid_out_by_hand']);
+            assert.equal(server.model.requests.length, 0);
+            assert.deepEqual(await versions(server, id), []);
+            assert.equal(bytes(server, id), before);
+        });
+
+        it('asks to unlock them when they are locked', async t => {
+            const server = await startServer(t);
+            const id = await plain(server);
+            change(server, id, build => {
+                build.parts.talks.locked = true;
+            });
+            const sent = server.model.requests.length;
+            const answer = await run(server, id);
+            assert.deepEqual([answer.status, answer.data.error], [409, 'part_locked']);
+            assert.equal(server.model.requests.length, sent);
+        });
+    });
+
     it('names Play when no version can be saved before it writes', async t => {
         const server = await startServer(t);
         writeAnything(server);

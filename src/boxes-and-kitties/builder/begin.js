@@ -24,7 +24,7 @@ import { labelsOf } from './kamige-names.js';
 import { castForBegin, castMissingError, crowdedError, leftOutError, verifyInvitedCast } from './kamige-cast.js';
 import { bondsClash } from './kamige-meters.js';
 import { kamigeSettings } from './kamige-parts.js';
-import { unfinishedParts } from './kamige-run.js';
+import { linesMissing, unfinishedParts, withPlainLines } from './kamige-run.js';
 import { kamigeProblems, kamigeReasons, missingProblems } from './kamige-reasons.js';
 import { BUILD_COUNTS, isLooseSurprise } from './model.js';
 import { campaignBible, campaignOpeningDirection } from './notes.js';
@@ -90,13 +90,14 @@ export function playPlan(build, options = {}) {
     if (!kamige && compiled.missing.includes('premise')) throw new StoreError(409, 'needs_premise', PREMISE_FIRST_MESSAGE);
     const clash = kamige && !build.sealed ? bondsClash(build) : null;
     if (clash) throw new StoreError(409, 'build_invalid', kamigeReasons([clash]), { errors: [clash], problems: kamigeProblems([clash]) });
-    // Lines nobody has laid out yet are not asked of a person: a kamige plays without them.
-    const missing = kamige && !compiled.ok ? unfinishedParts(build).filter(part => part !== 'talks' || build.parts.talks.status !== 'empty') : [];
+    // Lines no scene needs are not asked of a person: a kamige plays without them.
+    const missing = kamige && !compiled.ok ? unfinishedParts(build).filter(part => part !== 'talks' || build.parts.talks.status !== 'empty' || linesMissing(build)) : [];
     // What writing the rest would not put right is said before anything is written.
-    const lasting = missing.length ? lastingFaults(build, missing, options) : [];
+    const trial = missing.length ? withPlainLines(build, options) : build;
+    const lasting = missing.length ? lastingFaults(trial, trial === build ? missing : missing.filter(part => part !== 'talks'), options) : [];
     const errors = lasting.length ? lasting : compiled.errors;
     // A part that is there but has gaps leads to the gap itself; a sealed kamige has no place to lead to.
-    if (missing.length && !lasting.length && (compiled.missing.length || build.sealed)) {
+    if (missing.length && !lasting.length && (compiled.missing.length || build.sealed || linesMissing(build))) {
         throw new StoreError(409, 'build_unfinished', `This kamige still needs ${namesList(missing.map(part => PART_LABELS[part]))} before it can be played. Open it, write those parts, then press Play again.`, { problems: missingProblems(missing), unfinished: true });
     }
     if (kamige && errors.length && !build.sealed) {

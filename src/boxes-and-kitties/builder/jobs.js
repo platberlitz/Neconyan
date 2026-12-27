@@ -14,8 +14,7 @@ import { OPEN_TABLE_ID } from '../rules/open-table.js';
 import * as store from '../store/builds.js';
 import { StoreError } from '../store/paths.js';
 import { PART_LABELS, namesList } from './begin.js';
-import { missingParts } from './compile.js';
-import { unfinishedParts } from './kamige-run.js';
+import { emptyParts, unfinishedParts } from './kamige-run.js';
 import { BUILD_LIMITS, partIdsOf } from './model.js';
 import { BUILD_ACTIONS, BUSY_MESSAGE, executeBuildJob, planBuildRun } from './run.js';
 
@@ -62,7 +61,7 @@ export function buildJobView(job) {
 function partsToFinish(build) {
     if (build.kind !== 'kamige') throw new StoreError(400, 'bad_action', 'Only a kamige is written to its end before it is played.');
     const parts = unfinishedParts(build);
-    const locked = missingParts(build).filter(part => build.parts[part].locked);
+    const locked = emptyParts(build).filter(part => build.parts[part].locked);
     if (locked.length) {
         throw new StoreError(409, 'part_locked', formatLocaleSlots(uiText('Locked and still empty: ${0}. Unlock what is listed in Kamige Maker, then press Play again.'), namesList(locked.map(part => PART_LABELS[part]))));
     }

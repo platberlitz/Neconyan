@@ -70,12 +70,21 @@ function writable(build, part, finish = false) {
     return MANY_STEPS.includes(part) && (record.by?.kind === 'model' || (finish && part === 'script')) && kamigeSteps(part, build).length > 0;
 }
 
+/** Whether every line is gone although scenes cannot go on without some of them. */
+export function linesMissing(build) {
+    return build.parts.talks?.status === 'empty' && build.parts.scenes.value.scenes.some(scene => (scene.required ?? [])
+        .some(id => !(build.parts.talks.value[scene.id] ?? []).some(line => line.id === id)));
+}
+
+/** The parts that hold nothing and that a kamige cannot be played without. */
+export const emptyParts = build => [...missingParts(build), ...(linesMissing(build) ? ['talks'] : [])];
+
 /**
  * The parts Play still needs written: required ones that are empty, and ones that hold only some of
  * their words. Laying out the scenes also lays out lines without words, so those are written with them.
  */
 export function unfinishedParts(build) {
-    const missing = missingParts(build);
+    const missing = emptyParts(build);
     const required = requiredParts(build);
     const lines = part => part === 'talks' && (missing.includes('scenes') || build.parts.talks.status !== 'empty');
     return partIdsOf(build.kind).filter(part => missing.includes(part) || ((required.includes(part) || lines(part)) && writable(build, part, true)));
@@ -98,13 +107,19 @@ const SHAPES = Object.freeze({
 });
 
 /** The laid-out parts this kind of story cannot be played without. */
-const framedParts = build => requiredParts(build).filter(part => SHAPES[part]);
+const framedParts = build => [...requiredParts(build).filter(part => SHAPES[part]), ...(linesMissing(build) ? ['talks'] : [])];
 
 /** The laid-out parts a run was asked to fill that hold nothing, while others of them hold something. */
 function layoutGaps(build) {
     const framed = framedParts(build);
     const gaps = framed.filter(part => isEmptyPartValue(part, build.parts[part].value));
     return gaps.length && (gaps.length < framed.length || !LAID_OUT.every(part => wordless(part, build))) ? gaps : [];
+}
+
+/** The plain layout's lines for the people each scene has now, or null when a line some scene needs is not among them. */
+function linesFor(scenes, talks) {
+    const lines = Object.fromEntries(scenes.map(scene => [scene.id, (talks[scene.id] ?? []).filter(line => scene.present.includes(line.npc))]).filter(([, said]) => said.length));
+    return scenes.every(scene => (scene.required ?? []).every(id => lines[scene.id]?.some(line => line.id === id))) ? lines : null;
 }
 
 /** Those gaps out of the plain layout, or null when the parts beside them were laid out by hand. */
@@ -115,10 +130,19 @@ function gapFillers(build, gm = null, invited = []) {
         const { parts } = draftFrame(emptied(build), { gm, invited });
         const fits = framedParts(build).filter(part => !gaps.includes(part))
             .every(part => valueHash(SHAPES[part](parts[part])) === valueHash(SHAPES[part](build.parts[part].value)));
-        return fits ? Object.fromEntries(gaps.map(part => [part, parts[part]])) : null;
+        const lines = gaps.includes('talks') ? linesFor(build.parts.scenes.value.scenes, parts.talks) : parts.talks;
+        return fits && lines ? Object.fromEntries(gaps.map(part => [part, part === 'talks' ? lines : parts[part]])) : null;
     } catch {
         return null;
     }
+}
+
+/** The build with its missing lines laid out and worded for a trial, so that the scenes around them can be judged. */
+export function withPlainLines(build, { gm = null, invited = [] } = {}) {
+    const talks = linesMissing(build) ? gapFillers(build, gm, invited)?.talks : null;
+    if (!talks) return build;
+    const value = Object.fromEntries(Object.entries(talks).map(([scene, lines]) => [scene, lines.map(line => ({ ...line, label: '-', gist: '-' }))]));
+    return { ...build, parts: { ...build.parts, talks: { ...build.parts.talks, value, status: 'drafted' } } };
 }
 
 /** Whether the chapters name facts by ids somebody gave them by hand. New facts are only ever called fact-1, fact-2 and so on. */
