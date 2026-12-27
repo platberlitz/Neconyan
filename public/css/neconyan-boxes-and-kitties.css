@@ -345,7 +345,6 @@ body.bk-open #bk-delete-confirm .menu_button:focus-visible { outline: 2px solid 
 #bk-root :is(.bk-say-edit, .bk-say-clear) { flex: none; padding-inline: 0.625rem; }
 #bk-root dialog.bk-say-sheet { width: min(100% - 1rem, 32rem); max-width: none; margin-block: auto 0.5rem; padding: 0; }
 #bk-root .bk-say-sheet-body { padding: 1rem; background: var(--neco-surface); color: var(--bk-ink); text-align: start; }
-#bk-root .bk-say-title { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; font-size: 1.125rem; }
 #bk-root .bk-spoken { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.375rem; margin: 0; padding-inline-start: 0.75rem; border-inline-start: 3px solid var(--bk-accent-line); color: var(--bk-ink); }
 #bk-root .bk-spoken > .fa-quote-left { color: var(--bk-accent-ink); font-size: 0.8125rem; }
 #bk-root .bk-spoken-name { font-weight: 700; }

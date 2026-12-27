@@ -122,6 +122,17 @@ const pct = (n, of) => `${Math.round(n / of * 1000) / 10}%`;
 
 const artOf = url => coreHeadFor(url) || { top: 0.03, h: 0.16, cx: 0.5 };
 
+function flagButton(label, on, onclick) {
+    return h('button', {
+        type: 'button',
+        class: 'bk-studio-flag',
+        role: 'switch',
+        'aria-checked': on ? 'true' : 'false',
+        'aria-label': label,
+        onclick,
+    }, [h('span', { class: 'bk-studio-flag-knob', 'aria-hidden': 'true' }), h('span', { text: on ? 'On' : 'Off' })]);
+}
+
 function miniSprites(list, w, hgt, urls, { layout, phone, kind } = {}) {
     return list.map(([cx, top, head], i) => {
         const url = urls[i ? 1 : 0];
@@ -640,87 +651,38 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         return presetForDevice(ui, device);
     }
 
+    function putLayouts({ desktop = ui.desktopPreset || ui.preset, phone = ui.phonePreset || DEFAULT_PHONE_PRESET, overrides = ui.overrides || {}, phoneOverrides = ui.phoneOverrides || {} }) {
+        apply(withKeptStyle({
+            schema: UI_SCHEMA,
+            preset: desktop,
+            desktopPreset: desktop,
+            phonePreset: phone,
+            profileId: null,
+            overrides,
+            phoneOverrides,
+        }));
+    }
+
     function change(group, key, value) {
         if (group === 'plaques') previewMode = 'choices';
         const preset = activePresetFor(editDevice);
         const values = resolveUi(ui, { device: editDevice });
         values[group] = { ...values[group], [key]: value };
-        const nextOverrides = overridesFor(preset, values);
-        if (editDevice === 'phone') {
-            apply(withKeptStyle({
-                schema: UI_SCHEMA,
-                preset: ui.desktopPreset || ui.preset,
-                desktopPreset: ui.desktopPreset || ui.preset,
-                phonePreset: preset,
-                profileId: null,
-                overrides: ui.overrides || {},
-                phoneOverrides: nextOverrides,
-            }));
-            return;
-        }
-        apply(withKeptStyle({
-            schema: UI_SCHEMA,
-            preset,
-            desktopPreset: preset,
-            phonePreset: ui.phonePreset || DEFAULT_PHONE_PRESET,
-            profileId: null,
-            overrides: nextOverrides,
-            phoneOverrides: ui.phoneOverrides || {},
-        }));
+        const overrides = overridesFor(preset, values);
+        putLayouts(editDevice === 'phone' ? { phone: preset, phoneOverrides: overrides } : { desktop: preset, overrides });
     }
 
     function pickPreset(id) {
-        if (editDevice === 'phone') {
-            apply(withKeptStyle({
-                schema: UI_SCHEMA,
-                preset: ui.desktopPreset || ui.preset,
-                desktopPreset: ui.desktopPreset || ui.preset,
-                phonePreset: id,
-                profileId: null,
-                overrides: ui.overrides || {},
-                phoneOverrides: {},
-            }));
-            say(`Phone layout set to ${PRESET_LABELS[id]}.`);
-            return;
-        }
-        apply(withKeptStyle({
-            schema: UI_SCHEMA,
-            preset: id,
-            desktopPreset: id,
-            phonePreset: ui.phonePreset || DEFAULT_PHONE_PRESET,
-            profileId: null,
-            overrides: {},
-            phoneOverrides: ui.phoneOverrides || {},
-        }));
-        say(`Desktop layout set to ${PRESET_LABELS[id]}.`);
+        const phone = editDevice === 'phone';
+        putLayouts(phone ? { phone: id, phoneOverrides: {} } : { desktop: id, overrides: {} });
+        say(`${phone ? 'Phone' : 'Desktop'} layout set to ${PRESET_LABELS[id]}.`);
     }
 
     function copyTargetLayout() {
-        const sourcePreset = activePresetFor(editDevice);
-        const sourceOverrides = editDevice === 'phone' ? (ui.phoneOverrides || {}) : (ui.overrides || {});
-        if (editDevice === 'phone') {
-            apply(withKeptStyle({
-                schema: UI_SCHEMA,
-                preset: sourcePreset,
-                desktopPreset: sourcePreset,
-                phonePreset: sourcePreset,
-                profileId: null,
-                overrides: structuredClone(sourceOverrides),
-                phoneOverrides: structuredClone(sourceOverrides),
-            }));
-            say(`Copied ${PRESET_LABELS[sourcePreset]} to Desktop.`);
-            return;
-        }
-        apply(withKeptStyle({
-            schema: UI_SCHEMA,
-            preset: sourcePreset,
-            desktopPreset: sourcePreset,
-            phonePreset: sourcePreset,
-            profileId: null,
-            overrides: structuredClone(sourceOverrides),
-            phoneOverrides: structuredClone(sourceOverrides),
-        }));
-        say(`Copied ${PRESET_LABELS[sourcePreset]} to Phone.`);
+        const preset = activePresetFor(editDevice);
+        const source = (editDevice === 'phone' ? ui.phoneOverrides : ui.overrides) || {};
+        putLayouts({ desktop: preset, phone: preset, overrides: structuredClone(source), phoneOverrides: structuredClone(source) });
+        say(`Copied ${PRESET_LABELS[preset]} to ${editDevice === 'phone' ? 'Desktop' : 'Phone'}.`);
     }
 
     function snapshotSave() {
@@ -867,14 +829,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         const currentStyle = typeof look.get().values?.chatroomStyle === 'string' && look.get().values.chatroomStyle ? look.get().values.chatroomStyle : 'in-world';
         const toggleField = h('div', { class: 'bk-studio-field', dataset: { bkField: 'chatroom.enabled', bkCapped: 'false' } }, [
             h('span', { class: 'bk-studio-label', text: 'Turn on the Chatroom' }),
-            h('button', {
-                type: 'button',
-                class: 'bk-studio-flag',
-                role: 'switch',
-                'aria-checked': enabled ? 'true' : 'false',
-                'aria-label': 'Turn on the Chatroom',
-                onclick: () => void setChatroomEnabled(!enabled),
-            }, [h('span', { class: 'bk-studio-flag-knob', 'aria-hidden': 'true' }), h('span', { text: enabled ? 'On' : 'Off' })]),
+            flagButton('Turn on the Chatroom', enabled, () => void setChatroomEnabled(!enabled)),
             h('p', { class: 'bk-quiet bk-studio-note', text: 'Applies across all active and new campaigns. Turning it off stops live posts and keeps saved feeds.' }),
         ]);
         const fields = [toggleField];
@@ -911,14 +866,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         const value = look.get().values?.spokenLinesWakeLore !== false;
         return h('div', { class: 'bk-studio-field', dataset: { bkField: 'lore.spokenLinesWakeLore', bkCapped: 'false' } }, [
             h('span', { class: 'bk-studio-label', text: 'Spoken lines can wake lore entries' }),
-            h('button', {
-                type: 'button',
-                class: 'bk-studio-flag',
-                role: 'switch',
-                'aria-checked': value ? 'true' : 'false',
-                'aria-label': 'Spoken lines can wake lore entries',
-                onclick: () => void setSpokenLore(!value),
-            }, [h('span', { class: 'bk-studio-flag-knob', 'aria-hidden': 'true' }), h('span', { text: value ? 'On' : 'Off' })]),
+            flagButton('Spoken lines can wake lore entries', value, () => void setSpokenLore(!value)),
             h('p', { class: 'bk-quiet bk-studio-note', text: 'A name you say aloud can bring up a lore entry. The line itself never goes into the lore.' }),
         ]);
     }
@@ -1089,14 +1037,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     function flagField(group, key, value) {
-        return h('button', {
-            type: 'button',
-            class: 'bk-studio-flag',
-            role: 'switch',
-            'aria-checked': value ? 'true' : 'false',
-            'aria-label': FIELD_LABELS[group][key],
-            onclick: () => change(group, key, !value),
-        }, [h('span', { class: 'bk-studio-flag-knob', 'aria-hidden': 'true' }), h('span', { text: value ? 'On' : 'Off' })]);
+        return flagButton(FIELD_LABELS[group][key], value, () => change(group, key, !value));
     }
 
     function field(group, key, rule, value, capped) {
@@ -1598,24 +1539,14 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         }));
     }
 
-    async function saveDefaultUseArtPacks(next) {
+    async function saveUseArtPacks(next, mine) {
         const enabled = Boolean(next);
+        const own = mine && campaignId && api.putTable;
         try {
-            await putGlobalSetting({ useArtPacks: enabled });
-            say(enabled ? 'Downloaded art will match new campaigns automatically.' : 'Downloaded art turned off for new campaigns.');
-        } catch (error) {
-            if (error?.name === 'AbortError') return;
-            say(error?.message || 'That setting could not be saved.');
-            throw error;
-        }
-    }
-
-    async function saveCampaignUseArtPacks(next) {
-        if (!campaignId || !api.putTable) return saveDefaultUseArtPacks(next);
-        const enabled = Boolean(next);
-        try {
-            await putCampaignTable({ useArtPacks: enabled });
-            say(enabled ? 'Downloaded art packs enabled for this campaign.' : 'Downloaded art packs disabled for this campaign.');
+            await (own ? putCampaignTable : putGlobalSetting)({ useArtPacks: enabled });
+            say(own
+                ? `Downloaded art packs ${enabled ? 'enabled' : 'disabled'} for this campaign.`
+                : (enabled ? 'Downloaded art will match new campaigns automatically.' : 'Downloaded art turned off for new campaigns.'));
         } catch (error) {
             if (error?.name === 'AbortError') return;
             say(error?.message || 'That setting could not be saved.');
@@ -1638,7 +1569,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
                 const next = Boolean(event.target.checked);
                 toggle.disabled = true;
                 try {
-                    await (isCampaign ? saveCampaignUseArtPacks(next) : saveDefaultUseArtPacks(next));
+                    await saveUseArtPacks(next, isCampaign);
                     current = next;
                 } catch {
                     toggle.checked = current;
