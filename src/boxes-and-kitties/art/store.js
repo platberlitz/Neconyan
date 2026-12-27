@@ -578,7 +578,7 @@ export function applyCampaignAssetOverrides({ state, art, gmSprites, gmAppearanc
         if (!ref) return null;
         // Downloaded art pack backdrops win over automatic QIG drawings while
         // 'Use downloaded art' is on; manual uploads and manual drawings still win.
-        if (useArtPacks && baseArt.sceneBgInstalled && isAutoRef(ref)) {
+        if (useArtPacks && baseArt.sceneBgInstalled && !baseArt.sceneBgKeepsDrawing && isAutoRef(ref)) {
             delete nextAssignedSlots[key];
             return null;
         }
@@ -603,6 +603,7 @@ export function applyCampaignAssetOverrides({ state, art, gmSprites, gmAppearanc
     };
     if (bgSlot?.url) {
         nextArt.sceneBg = bgSlot.url;
+        nextArt.sceneBgUpright = null;
         nextArt.sceneBgInstalled = true;
     }
 

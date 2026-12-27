@@ -1,6 +1,6 @@
 // The Album: what was found in every kamige, over all its tellings, and forgetting it.
-import { setImageSource } from '../../loaded-images.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../popup.js';
+import { pictureButton } from '../components/picture-view.js';
 import { button, h, heading } from '../ui.js';
 import { storyName } from './ending.js';
 
@@ -10,7 +10,7 @@ const UNREADABLE = 'Couldn\'t open the Album. Nothing in it has been lost. Try a
 
 const said = text => h('p', { class: 'bk-quiet', text });
 const part = words => h('div', { class: 'bk-album-part', role: 'heading', 'aria-level': '3' }, typeof words === 'string' ? [h('span', { text: words })] : words);
-const foundIn = entry => entry.damaged || entry.endings.length + entry.early.length + entry.pictures.length > 0;
+const foundIn = entry => entry.damaged || entry.download || entry.endings.length + entry.early.length + entry.pictures.length > 0;
 
 function endingRow({ title, opens, archiveId, older = [] }, openChronicle) {
     const name = title ? { ...OWN, text: title } : { text: 'An ending from an earlier version' };
@@ -29,13 +29,9 @@ function endingRow({ title, opens, archiveId, older = [] }, openChronicle) {
     ]);
 }
 
-function moment({ label, url }) {
+function moment(picture) {
     const gone = () => said('This picture has gone missing. The moment still counts.');
-    if (!url) return h('li', {}, [gone()]);
-    const img = h('img', { alt: label || '', decoding: 'async', loading: 'lazy' });
-    img.addEventListener('error', () => img.replaceWith(gone()), { once: true });
-    setImageSource(img, url);
-    return h('li', {}, [img]);
+    return h('li', {}, [picture.url ? pictureButton(picture, '', gone) : gone()]);
 }
 
 function forgetButton(entry, forget) {
@@ -74,7 +70,9 @@ function kamigeEntry(entry, { openChronicle, forget, reload, tried, rebuild }) {
         found ? part('Stories finished') : null,
         found ? (stories.length ? h('ul', {}, stories.map(story => h('li', { text: storyName(story) }))) : said('No story finished yet.')) : null,
         found ? part('Special moments') : null,
-        found ? (pictures.length ? h('ul', { class: 'bk-album-moments' }, pictures.map(moment)) : said('No special moments yet. They come up while you play.')) : null,
+        found && entry.download ? h('p', { class: 'bk-quiet bk-album-download', text: 'This story\'s pictures are an optional download. To get them, go back to the Hall, open the Workshop, then Packs, and look under Story pictures.' }) : null,
+        pictures.length ? h('ul', { class: 'bk-album-moments' }, pictures.map(moment)) : null,
+        found && !entry.download && !pictures.length ? said('No special moments yet. They come up while you play.') : null,
         entry.loops ? null : said('This kamige doesn\'t carry anything from one telling to the next. The endings you find are still kept here.'),
         forgetButton(entry, forget),
     ]);

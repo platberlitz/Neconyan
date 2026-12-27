@@ -429,7 +429,6 @@ export function createTableComposer({ root, api, getView, onSubmitFreeAction, on
             composer.sent();
         },
         close() {
-            speech.close();
             composer.close();
         },
     };

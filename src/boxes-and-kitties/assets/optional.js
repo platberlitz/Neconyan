@@ -11,11 +11,13 @@ import { AUDIO_MANIFEST } from '../audio/manifest.js';
 import { audioCredits, isAudioChapterInstalled, listAudioPacks, listOtherInstalledAudioVersions } from '../audio/packs.js';
 
 export const DISK_MARGIN = 1.5;
-export const CATALOGUE_VERSION = `art-${ART_MANIFEST.artVersion}+audio-${AUDIO_MANIFEST.audioVersion}`;
+// The number of packs is part of it, so 'Not now' does not silence packs that came later.
+export const CATALOGUE_VERSION = `art-${ART_MANIFEST.artVersion}.${ART_MANIFEST.chapters.length}+audio-${AUDIO_MANIFEST.audioVersion}`;
 
 const GROUPS = Object.freeze([
     Object.freeze({ id: 'table', title: 'Table and Game Masters' }),
     Object.freeze({ id: 'genres', title: 'Genre pictures and sprites' }),
+    Object.freeze({ id: 'stories', title: 'Story pictures' }),
     Object.freeze({ id: 'music', title: 'Music' }),
     Object.freeze({ id: 'sfx', title: 'Sound effects' }),
 ]);
@@ -24,6 +26,7 @@ let statfsOverride = null;
 
 function groupFor(pack) {
     if (pack.type === 'audio') return pack.id.startsWith('audio-music-') ? 'music' : 'sfx';
+    if (/^(?:story-|covers-stories$)/.test(pack.id)) return 'stories';
     return pack.id.startsWith('genre-') ? 'genres' : 'table';
 }
 

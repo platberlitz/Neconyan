@@ -289,13 +289,13 @@
                 "pattern": "learn-and-tell",
                 "holder": "Sparrow",
                 "title": "What Sparrow Saw at the Dam",
-                "goal": "Sparrow watches the road from Rustwater Dam and trusts nobody. Bring her proof that you know what is really killing the wells.",
+                "goal": "Sparrow guards the road at Rustwater Dam and trusts nobody. She knows Old Tom's scent. Find his water log and let her smell it.",
                 "items": [
                     "Old Tom's water log"
                 ],
                 "reveals": [
                     "In the ruins of Ashfall you dug Old Tom's water log out of a collapsed pump shed.",
-                    "Sparrow read the log by lamplight, swore under her breath and finally lowered her crossbow."
+                    "Sparrow sniffed Old Tom's water log, stopped growling and laid her head on your boot."
                 ],
                 "hints": [
                     [
@@ -303,12 +303,12 @@
                         "Search the Ruins of Ashfall for what Old Tom wrote down."
                     ],
                     [
-                        "Sparrow will not take a stranger's word about the water.",
-                        "Sparrow needs to see written proof about the wells."
+                        "Sparrow will not let a stranger onto the dam.",
+                        "Sparrow knows Old Tom's scent. Bring her something he carried."
                     ]
                 ],
-                "skill": "Talk Sparrow down from the dam wall without any proof",
-                "costly": "Pay Sparrow's toll in water and lost daylight",
+                "skill": "Calm Sparrow on the dam wall with nothing for her to smell",
+                "costly": "Share your water with Sparrow and lose the daylight",
                 "flag": "sparrow_trusts_you"
             },
             {

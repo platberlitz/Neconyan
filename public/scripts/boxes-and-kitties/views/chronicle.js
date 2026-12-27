@@ -1,5 +1,6 @@
 import { setImageSource } from '../../loaded-images.js';
 import { button, h, heading, icon, inKamige, sectionTitle } from '../ui.js';
+import { pictureButton } from '../components/picture-view.js';
 import { tray } from '../components/tray.js';
 import { createPager } from '../components/pager.js';
 import { renderAside, renderBubble } from '../components/bubble.js';
@@ -219,17 +220,15 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, ch
             frozenSceneImg.style.objectPosition = `${Math.round(Number(frozenScene.focal.x) || 50)}% ${Math.round(Number(frozenScene.focal.y) || 50)}%`;
         }
     }
-    const frozenGalleryEntries = Object.entries(frozenAssets)
-        .filter(([slot, item]) => slot !== 'scene' && item?.url);
-    const frozenGallery = frozenGalleryEntries.length ? page('Campaign artwork', 'bk-chronicle-artwork', [
-        h('div', { class: 'bk-chronicle-art-grid' }, frozenGalleryEntries.map(([slot, item]) => {
-            const img = h('img', { class: 'bk-chronicle-art-thumb', alt: item.label || slot, decoding: 'async', draggable: 'false' });
-            setImageSource(img, item.url);
-            return h('figure', { class: 'bk-chronicle-art-card', dataset: { bkSlot: slot } }, [
-                img,
-                h('figcaption', { class: 'bk-quiet', text: item.label || slot }),
-            ]);
-        })),
+    const pictures = Object.entries(frozenAssets)
+        .filter(([slot, item]) => slot !== 'scene' && item?.url)
+        .map(([slot, item]) => ({ ...item, label: item.label || slot }))
+        .concat(result?.storyPictures ?? []);
+    const frozenGallery = pictures.length ? page('Campaign artwork', 'bk-chronicle-artwork', [
+        h('div', { class: 'bk-chronicle-art-grid' }, pictures.map(picture => h('figure', { class: 'bk-chronicle-art-card' }, [
+            pictureButton(picture, `bk-chronicle-art-thumb${picture.uprightUrl ? ' bk-chronicle-art-wide' : ''}`),
+            h('figcaption', { class: 'bk-quiet', text: picture.caption || picture.label }),
+        ]))),
     ]) : null;
 
     const viewShape = chronicleViewShape(chronicle);

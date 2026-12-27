@@ -1,0 +1,1687 @@
+{
+  "schema": "bk.story-pictures/1",
+  "stories": {
+    "crown-of-thistles": {
+      "title": "Crown of Thistles",
+      "backgrounds": [
+        {
+          "id": "cb-2e87d3cd63",
+          "place": "greyheather-moor"
+        },
+        {
+          "id": "cb-33245573dd",
+          "place": "saint-ailsa-s-waystation"
+        },
+        {
+          "id": "cb-ea1ddae97c",
+          "place": "the-silverrun-forge"
+        },
+        {
+          "id": "cb-72848a2b2c",
+          "place": "the-thornwood-barrow"
+        },
+        {
+          "id": "cb-232fe17158",
+          "place": "the-thornwood-barrow",
+          "puzzle": "pz-2"
+        },
+        {
+          "id": "cb-c88c1645a8",
+          "place": "bellwether-tower"
+        },
+        {
+          "id": "cb-b1289b9c6a",
+          "place": "duskwater-ford"
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-1c1d2a9490",
+          "proof": [
+            "battle:enc-first-blood"
+          ],
+          "caption": "The troll on the moor",
+          "alt": "The hill troll rises out of the mist beside the abandoned hut and looms over you, one huge hand on a marker stone, dawn light behind it."
+        },
+        {
+          "id": "cg-4fff0ca35e",
+          "proof": [
+            "flag:wil_harrow_trusts_you"
+          ],
+          "caption": "The reins",
+          "alt": "Wil Harrow by candlelight under the carved thistle kings, holding out the reins of a saddled horse to you, wary face just turning to trust."
+        },
+        {
+          "id": "cg-682de40ff6",
+          "proof": [
+            "battle:enc-showdown"
+          ],
+          "caption": "The regent at the barrow",
+          "alt": "Lord Malvern Corse waits before the barrow door among the briars, one gloved hand raised in a cold offer, his riders' torches small and blurred behind him."
+        },
+        {
+          "id": "cg-da9dca69e0",
+          "proof": [
+            "finale"
+          ],
+          "caption": "Riders on the ford",
+          "alt": "Lord Malvern Corse on horseback at the head of a line of riders across the ford, water flying in red evening light."
+        },
+        {
+          "id": "cg-e57d6bd1f0",
+          "proof": [
+            "ending:end-triumph"
+          ],
+          "caption": "The Crown Blooms",
+          "alt": "Wil Harrow with the thistle crown blooming white on his head, Sir Hesketh Marr kneeling beside him with his proud face visible, and a few hill lords kneeling further back on the river bank at sunrise."
+        },
+        {
+          "id": "cg-75e4e9ee18",
+          "proof": [
+            "ending:end-victory"
+          ],
+          "caption": "Across the Tarne",
+          "alt": "Wil Harrow riding into a green valley beyond the river, looking back over his shoulder at you with an open smile, morning light."
+        },
+        {
+          "id": "cg-c42990232b",
+          "proof": [
+            "ending:end-pyrrhic"
+          ],
+          "caption": "Thorns and Scars",
+          "alt": "Sir Hesketh Marr, bandaged and tired, holding the scratched thistle crown in both hands on the quiet far bank, bent briars and broken spears around him."
+        },
+        {
+          "id": "cg-d6c359d792",
+          "proof": [
+            "ending:end-defeat"
+          ],
+          "caption": "A Crown for the Regent",
+          "alt": "Lord Malvern Corse crowned beneath a dead briar arch, bowed heads in shadow below him, no flower on the crown."
+        }
+      ]
+    },
+    "the-lantern-below": {
+      "title": "The Lantern Below",
+      "backgrounds": [
+        {
+          "id": "cb-952461cf1c",
+          "place": "saltmere-quay"
+        },
+        {
+          "id": "cb-2383f1a2e9",
+          "place": "harbour-office"
+        },
+        {
+          "id": "cb-70ab7f919e",
+          "place": "tide-caves"
+        },
+        {
+          "id": "cb-cd634ffb2a",
+          "place": "lighthouse-stair"
+        },
+        {
+          "id": "cb-e29ddd9773",
+          "place": "drowned-chapel"
+        },
+        {
+          "id": "cb-940c286f73",
+          "place": "lamp-room"
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-3a1e39d302",
+          "proof": [
+            "battle:quay-wreckers"
+          ],
+          "caption": "Wreckers on the quay",
+          "alt": "The wrecker captain steps from between the net sheds with a hooded lantern, two more wreckers as dark shapes in the fog behind, boats knocking at the quay."
+        },
+        {
+          "id": "cg-9890835a3b",
+          "proof": [
+            "flag:ada_trusts_you"
+          ],
+          "caption": "Ada's old key",
+          "alt": "Ada Marsh across the office desk, laying an old key down in front of you, lighthouse beam passing over her tired face."
+        },
+        {
+          "id": "cg-e909688f4d",
+          "proof": [
+            "battle:stair-faithful"
+          ],
+          "caption": "The faithful on the stair",
+          "alt": "Sister Agnes bars the lighthouse stair with a raised lantern, hooded lamp-watchers on the steps above her, green light falling down the stairwell."
+        },
+        {
+          "id": "cg-29bcda5efd",
+          "proof": [
+            "finale"
+          ],
+          "caption": "The Keeper turns",
+          "alt": "The Keeper turns from the great lamp towards you, coat dripping, face half lost in the green glare of the lens."
+        },
+        {
+          "id": "cg-3cd0946306",
+          "proof": [
+            "ending:end-lamp"
+          ],
+          "caption": "The Lamp Unlit",
+          "alt": "Ada Marsh and Tam Wren on the quay before sunrise, a journal burning to ash in an iron brazier, the lighthouse dark behind them."
+        },
+        {
+          "id": "cg-acd3b0434d",
+          "proof": [
+            "ending:end-dawn"
+          ],
+          "caption": "Dawn over Saltmere",
+          "alt": "Ada Marsh writing at the office window as a clear gold dawn comes over the harbour, her lamp put out beside her."
+        },
+        {
+          "id": "cg-7976b4406e",
+          "proof": [
+            "ending:end-keeper"
+          ],
+          "caption": "The New Keeper",
+          "alt": "The lighthouse stair at night with its lamp dark, wet footprints on every step, a keeper's coat sleeve just passing out of sight at the turn above."
+        },
+        {
+          "id": "cg-172e393d5b",
+          "proof": [
+            "ending:end-sea"
+          ],
+          "caption": "The Town Walks into the Sea",
+          "alt": "A line of small townsfolk, seen from behind, walks calmly off the quay towards the black sea, each with a green lantern, as the fog closes over them."
+        }
+      ]
+    },
+    "the-ninth-bell": {
+      "title": "The Ninth Bell",
+      "backgrounds": [
+        {
+          "id": "cb-f11303eb6d",
+          "place": "the-plague-gate"
+        },
+        {
+          "id": "cb-127aab710a",
+          "place": "the-low-quarter-hospice"
+        },
+        {
+          "id": "cb-dc8a21023e",
+          "place": "the-burned-districts"
+        },
+        {
+          "id": "cb-59786e4c45",
+          "place": "the-cisterns-under-saint-drogo-s"
+        },
+        {
+          "id": "cb-39600ee6dc",
+          "place": "the-chapter-house-of-bells"
+        },
+        {
+          "id": "cb-143d444526",
+          "place": "the-ninth-tower"
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-94229b7ec5",
+          "proof": [
+            "battle:enc-first-blood"
+          ],
+          "caption": "Carrion at the gate",
+          "alt": "A tall carrion witch in crow feathers and a bone mask stands on a broken cart in the smoke, two hunched shapes under sacking beside her, gate torches behind."
+        },
+        {
+          "id": "cg-26d784e59d",
+          "proof": [
+            "flag:ilse_varrow_trusts_you"
+          ],
+          "caption": "Ilse reads the list",
+          "alt": "Ilse Varrow reads a copied list by one candle, a hand over her mouth, sleeping patients behind her."
+        },
+        {
+          "id": "cg-a3c84b4baa",
+          "proof": [
+            "battle:enc-showdown"
+          ],
+          "caption": "The knight in the cistern",
+          "alt": "The hollow knight in council colours rises from the black cistern water, empty helm lit from inside, water streaming off his armour."
+        },
+        {
+          "id": "cg-9a9967596a",
+          "proof": [
+            "finale"
+          ],
+          "caption": "A hand on the rope",
+          "alt": "Provost Sabeth Mourne beside the ninth bell with one hand on the rope, robes blowing, first orange light under the smoke."
+        },
+        {
+          "id": "cg-83517adbdf",
+          "proof": [
+            "ending:end-triumph"
+          ],
+          "caption": "The Bell That Never Rang",
+          "alt": "Gerrit Holm resting against the chained and silent bell as clean morning light reaches a city with no smoke."
+        },
+        {
+          "id": "cg-ca8932e3dd",
+          "proof": [
+            "ending:end-victory"
+          ],
+          "caption": "Rainwater and Mercy",
+          "alt": "Ilse Varrow stands in the falling rain on the hospice roof, filling a clear glass cup beside the rain barrels, lit windows and open shutters below."
+        },
+        {
+          "id": "cg-7d2a060447",
+          "proof": [
+            "ending:end-pyrrhic"
+          ],
+          "caption": "Ash on Your Hands",
+          "alt": "Gerrit Holm with ash on his hands sitting on a chapel step, one green shoot between the burnt stones, grey quiet morning."
+        },
+        {
+          "id": "cg-eab625f97f",
+          "proof": [
+            "ending:end-defeat"
+          ],
+          "caption": "Nine Bells",
+          "alt": "The ninth bell swings against an orange dawn beside Provost Sabeth Mourne, her arms open, the Low Quarter burning far below."
+        }
+      ]
+    },
+    "neon-wake": {
+      "title": "Neon Wake",
+      "backgrounds": [
+        {
+          "id": "cb-e2bdd12bfd",
+          "place": "the-flooded-arcade"
+        },
+        {
+          "id": "cb-c1a5a260f9",
+          "place": "sable-s-houseboat-on-canal-nine"
+        },
+        {
+          "id": "cb-ea6effe435",
+          "place": "the-saltline-docks"
+        },
+        {
+          "id": "cb-b86070664b",
+          "place": "the-relay-church"
+        },
+        {
+          "id": "cb-47663592fd",
+          "place": "the-relay-church",
+          "puzzle": "pz-2"
+        },
+        {
+          "id": "cb-f808366ea8",
+          "place": "doc-halasz-s-clinic"
+        },
+        {
+          "id": "cb-5c6a41e8af",
+          "place": "halcyon-cold-storage"
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-0b067d56ad",
+          "proof": [
+            "battle:enc-first-blood"
+          ],
+          "caption": "Suits in the arcade",
+          "alt": "The Halcyon executive under a clear umbrella in the flooded arcade, dry shoes on a plank, two suited officers with hidden faces behind, neon on the water."
+        },
+        {
+          "id": "cg-c32f5bb3ab",
+          "proof": [
+            "flag:sable_okafor_trusts_you"
+          ],
+          "caption": "Sable's locket",
+          "alt": "Sable Okafor on the houseboat deck holding a small locket up to a string light, rain behind her, eyes wet and guard gone."
+        },
+        {
+          "id": "cg-5fe379a429",
+          "proof": [
+            "battle:enc-showdown"
+          ],
+          "caption": "Chrome in the nave",
+          "alt": "Gareth Morrow in full chrome strides up the church nave, coloured glass light sliding over his body, torn antenna cable in one hand."
+        },
+        {
+          "id": "cg-645df4d9df",
+          "proof": [
+            "finale"
+          ],
+          "caption": "At the master rack",
+          "alt": "Gareth Morrow at the end of the frosted server aisle, his breath white, the master rack glowing behind him."
+        },
+        {
+          "id": "cg-6a70d7d536",
+          "proof": [
+            "ending:end-triumph"
+          ],
+          "caption": "Wake Up, Kessler Bay",
+          "alt": "Sable Okafor and Dez Marlowe look up in a rainy street as every public screen in the city lights with the same white glow."
+        },
+        {
+          "id": "cg-b4998b3445",
+          "proof": [
+            "ending:end-victory"
+          ],
+          "caption": "Partners",
+          "alt": "Sable Okafor leaning over a canal rail, reaching a hand down towards you, soaked and laughing, sirens far off."
+        },
+        {
+          "id": "cg-3c0dcc450b",
+          "proof": [
+            "ending:end-pyrrhic"
+          ],
+          "caption": "Static",
+          "alt": "Dez Marlowe asleep on a clinic waiting bench under a flickering light, a small glowing data shard on the seat beside her."
+        },
+        {
+          "id": "cg-b9cbcf71f5",
+          "proof": [
+            "ending:end-defeat"
+          ],
+          "caption": "Signal Lost",
+          "alt": "Gareth Morrow walking away down the server aisle as the blue lights go out one by one behind him, one shard dark on the floor."
+        }
+      ]
+    },
+    "last-train-to-perdition": {
+      "title": "Last Train to Perdition",
+      "backgrounds": [
+        {
+          "id": "cb-dbb5159ee1",
+          "place": "the-dining-car"
+        },
+        {
+          "id": "cb-e00764402e",
+          "place": "the-locomotive-footplate"
+        },
+        {
+          "id": "cb-ead3dd56d2",
+          "place": "the-pullman-sleeper"
+        },
+        {
+          "id": "cb-66959e681f",
+          "place": "the-prisoner-car"
+        },
+        {
+          "id": "cb-8faf132408",
+          "place": "the-baggage-car"
+        },
+        {
+          "id": "cb-36d9788376",
+          "place": "the-sealed-mail-car"
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-3de092ad54",
+          "proof": [
+            "battle:enc-first-blood"
+          ],
+          "caption": "The Iron Preacher",
+          "alt": "The Iron Preacher standing in the dining car aisle with a closed book, two hollow-eyed deputies in shadow behind, lamps burning low."
+        },
+        {
+          "id": "cg-cce96f70a1",
+          "proof": [
+            "flag:hattie_moss_trusts_you"
+          ],
+          "caption": "Hattie's crooked smile",
+          "alt": "Hattie Moss in firebox light with a crooked smile, soot on her cheek and a whiskey flask in her hand."
+        },
+        {
+          "id": "cg-1743161a3e",
+          "proof": [
+            "battle:enc-showdown"
+          ],
+          "caption": "Judgement in the prisoner car",
+          "alt": "The Iron Preacher outside the bars in the prisoner car, long shadow over the cells, lantern raised in judgement."
+        },
+        {
+          "id": "cg-76840f3133",
+          "proof": [
+            "finale"
+          ],
+          "caption": "The opened crate",
+          "alt": "Absalom Grey stands beside the opened crate in the rocking mail car, good coat, pale calm face, last darkness behind him."
+        },
+        {
+          "id": "cg-47aa025e79",
+          "proof": [
+            "ending:end-triumph"
+          ],
+          "caption": "The Line Runs Clean",
+          "alt": "Otis Tolliver with a broken chain on one wrist on the rear platform, watching a lone mail car roll back into flats lit by sunrise."
+        },
+        {
+          "id": "cg-105d624415",
+          "proof": [
+            "ending:end-victory"
+          ],
+          "caption": "Fireman's Whistle",
+          "alt": "Hattie Moss pulling the whistle cord with her whole weight, laughing, white steam and gold dawn over a small town ahead."
+        },
+        {
+          "id": "cg-23cdb4a489",
+          "proof": [
+            "ending:end-pyrrhic"
+          ],
+          "caption": "Salt in the Wounds",
+          "alt": "Dr Hannah Lindholm closing her medical bag in the wrecked dining car, a line of spilled salt along the floor, thin morning light."
+        },
+        {
+          "id": "cg-5d66239aa5",
+          "proof": [
+            "ending:end-defeat"
+          ],
+          "caption": "Arrival",
+          "alt": "Absalom Grey stands on an empty station platform at sunrise, hat brim low, every curtain drawn."
+        }
+      ]
+    },
+    "the-glass-vault": {
+      "title": "The Glass Vault",
+      "backgrounds": [
+        {
+          "id": "cb-2c67b46286",
+          "place": "the-velvet-lounge"
+        },
+        {
+          "id": "cb-aea5bc8c56",
+          "place": "sapphire-row-garage"
+        },
+        {
+          "id": "cb-3e85f7b4fe",
+          "place": "the-monroe-ballroom"
+        },
+        {
+          "id": "cb-8db0f6a4f0",
+          "place": "the-glass-vault"
+        },
+        {
+          "id": "cb-35c32efe74",
+          "place": "the-customs-house-roof"
+        },
+        {
+          "id": "cb-2638bdebdb",
+          "place": "halberd-quay"
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-1499d8c7e2",
+          "proof": [
+            "battle:enc-first-blood"
+          ],
+          "caption": "Trouble at the lounge",
+          "alt": "Felix Ashdown smiles in the lounge doorway with a cane, two large guards in shadow behind him, golden light all round."
+        },
+        {
+          "id": "cg-2896d1e019",
+          "proof": [
+            "flag:vivienne_marchetti_trusts_you"
+          ],
+          "caption": "Catch the keys",
+          "alt": "Vivienne Marchetti leaning on the getaway car, a bunch of keys caught mid-air between her and you, one eyebrow raised."
+        },
+        {
+          "id": "cg-ae5deb0f81",
+          "proof": [
+            "battle:enc-showdown"
+          ],
+          "caption": "One loose pane",
+          "alt": "Felix Ashdown beyond one loosened pane of the glass vault, his reflection repeated in every sheet, the diamond shining between him and you."
+        },
+        {
+          "id": "cg-bc7179850b",
+          "proof": [
+            "finale"
+          ],
+          "caption": "The gangway",
+          "alt": "Felix Ashdown on the gangway with a briefcase held close, police light sweeping behind him, smoke rolling along the quay."
+        },
+        {
+          "id": "cg-2a2bb26992",
+          "proof": [
+            "ending:end-triumph"
+          ],
+          "caption": "Clean Hands, Real Stone",
+          "alt": "Teddy Okonkwo and Juno Park raise their glasses in the lounge in morning light, a real diamond resting on a folded newspaper."
+        },
+        {
+          "id": "cg-8d709e42ec",
+          "proof": [
+            "ending:end-victory"
+          ],
+          "caption": "Motor Running",
+          "alt": "Vivienne Marchetti at the wheel of the launch, hair blowing, holding out a hand to you as the sky turns pink."
+        },
+        {
+          "id": "cg-09184ac037",
+          "proof": [
+            "ending:end-pyrrhic"
+          ],
+          "caption": "A Face on File",
+          "alt": "Teddy Okonkwo on a rainy night street with his collar up, looking at a sketch with an empty face pinned to a police board."
+        },
+        {
+          "id": "cg-cde2d4169b",
+          "proof": [
+            "ending:end-defeat"
+          ],
+          "caption": "Into the Fire",
+          "alt": "Rolled building plans burning in an oil drum in the empty garage, the getaway car gone, sirens' blue light on the wall."
+        }
+      ]
+    },
+    "salt-and-thunder": {
+      "title": "Salt and Thunder",
+      "backgrounds": [
+        {
+          "id": "cb-9ae1cc110b",
+          "place": "port-mercy"
+        },
+        {
+          "id": "cb-e999bef3e5",
+          "place": "the-drowned-anchor"
+        },
+        {
+          "id": "cb-ade91938fd",
+          "place": "the-siren-shoals"
+        },
+        {
+          "id": "cb-801d9962f4",
+          "place": "skull-key"
+        },
+        {
+          "id": "cb-7feea17a1e",
+          "place": "the-thunder-s-lower-deck"
+        },
+        {
+          "id": "cb-5dceb1f776",
+          "place": "isla-dorada"
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-8023b3e84b",
+          "proof": [
+            "battle:enc-first-blood"
+          ],
+          "caption": "A warrant on the quay",
+          "alt": "Cormac Marlowe on the quay with a sealed warrant and a thin smile, two marines with shadowed faces, gulls and rigging above."
+        },
+        {
+          "id": "cg-86183d5175",
+          "proof": [
+            "flag:peg_hawkins_trusts_you"
+          ],
+          "caption": "The Merry Lark's bell",
+          "alt": "Peg Hawkins at the tavern table holding an old bell clapper in both hands, eyes full, bottle light on her face."
+        },
+        {
+          "id": "cg-b20504ab11",
+          "proof": [
+            "battle:enc-showdown"
+          ],
+          "caption": "The Admiral comes ashore",
+          "alt": "The drowned Admiral wades ashore below the skull cliff, sea pouring from his coat, lightning behind, sword still sheathed."
+        },
+        {
+          "id": "cg-fbb085c51e",
+          "proof": [
+            "finale"
+          ],
+          "caption": "Longboats on the beach",
+          "alt": "Cormac Marlowe on the golden beach with his blade drawn, his longboats landing behind him, broadside smoke at sea."
+        },
+        {
+          "id": "cg-092ab0197b",
+          "proof": [
+            "ending:end-triumph"
+          ],
+          "caption": "The Drowned Crew Rests",
+          "alt": "Finn Driscoll and Esperanza Vale at the ship's rail over a calm shining sea, faint peaceful lights sinking beneath the surface, a still chart between them."
+        },
+        {
+          "id": "cg-02ecebb6a8",
+          "proof": [
+            "ending:end-victory"
+          ],
+          "caption": "A Glass at the Drowned Anchor",
+          "alt": "Peg Hawkins laughs behind the tavern bar as she pours a drink for you, gold sunset in the bottles."
+        },
+        {
+          "id": "cg-bca861056f",
+          "proof": [
+            "ending:end-pyrrhic"
+          ],
+          "caption": "Gold and Splinters",
+          "alt": "Finn Driscoll roping a cracked mast on a splintered deck, a few gold coins among the wood, tired smile, grey sea."
+        },
+        {
+          "id": "cg-24ce71751d",
+          "proof": [
+            "ending:end-defeat"
+          ],
+          "caption": "Back into Legend",
+          "alt": "Cormac Marlowe sailing away with a rolled chart under his arm, seen from the empty beach, storm closing round his sloop."
+        }
+      ]
+    },
+    "ashfall-road": {
+      "title": "Ashfall Road",
+      "backgrounds": [
+        {
+          "id": "cb-d4fb4b6579",
+          "place": "the-ruins-of-ashfall"
+        },
+        {
+          "id": "cb-6bc9c50293",
+          "place": "rustwater-dam"
+        },
+        {
+          "id": "cb-c3b1b0a597",
+          "place": "salt-hollow"
+        },
+        {
+          "id": "cb-2df21dbea1",
+          "place": "the-glass-flats"
+        },
+        {
+          "id": "cb-c6ec4f6e64",
+          "place": "dustbowl-junction"
+        },
+        {
+          "id": "cb-162c931343",
+          "place": "haven-gate"
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-bb5925a564",
+          "proof": [
+            "battle:enc-first-blood"
+          ],
+          "caption": "The Brute of Ashfall",
+          "alt": "The Brute of Ashfall steps out from behind the dead pickup, two lean hounds low at his sides, ash falling in hard sunlight."
+        },
+        {
+          "id": "cg-e56c758471",
+          "proof": [
+            "flag:sparrow_trusts_you"
+          ],
+          "caption": "Sparrow wags her tail",
+          "alt": "Sparrow the dog beside a small clear spring at the foot of the dry dam, head low and tail starting to wag, a worn logbook on the ground before her."
+        },
+        {
+          "id": "cg-c11e4c48c3",
+          "proof": [
+            "battle:enc-showdown"
+          ],
+          "caption": "Cinder on the flats",
+          "alt": "Cinder standing on the war rig's bonnet on the glass flats, heat haze round it, one arm pointing at you."
+        },
+        {
+          "id": "cg-7cbc858d45",
+          "proof": [
+            "finale"
+          ],
+          "caption": "Searchlights at the gate",
+          "alt": "Cinder in the searchlights before New Hope's wall at night, war rig roaring behind, sparks and dust, the steel hatch half seen in front."
+        },
+        {
+          "id": "cg-0eb497115e",
+          "proof": [
+            "ending:end-triumph"
+          ],
+          "caption": "Deep Water",
+          "alt": "Old Tom knee-deep at the open pumphouse hatch, both hands in a bright rush of water, morning sun through the spray."
+        },
+        {
+          "id": "cg-8656d2848c",
+          "proof": [
+            "ending:end-victory"
+          ],
+          "caption": "Sparrow Leads the Way",
+          "alt": "Sparrow the dog trotting ahead through the open gate of New Hope and looking back, Old Tom behind her, green plants on the wall."
+        },
+        {
+          "id": "cg-416a224b90",
+          "proof": [
+            "ending:end-pyrrhic"
+          ],
+          "caption": "The Price of Water",
+          "alt": "Juniper pouring one careful cup of water in a battered yard, bandaged people as soft shapes behind, evening calm."
+        },
+        {
+          "id": "cg-2201053d26",
+          "proof": [
+            "ending:end-defeat"
+          ],
+          "caption": "Dust on the Road",
+          "alt": "Cinder's war rig driving away into dust at sunset, seen past an overturned empty water barrel in the foreground."
+        }
+      ]
+    },
+    "murder-at-wren-cottage": {
+      "title": "Murder at Wren Cottage",
+      "backgrounds": [
+        {
+          "id": "cb-bdbf720228",
+          "place": "the-tea-tent"
+        },
+        {
+          "id": "cb-20019ac9b2",
+          "place": "the-reading-room"
+        },
+        {
+          "id": "cb-7f9a14ceca",
+          "place": "st-bride-s-church"
+        },
+        {
+          "id": "cb-51b6d5e36d",
+          "place": "the-allotments"
+        },
+        {
+          "id": "cb-7428654d7d",
+          "place": "the-copper-kettle"
+        },
+        {
+          "id": "cb-6f4387f4a1",
+          "place": "wren-cottage"
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-8e226ee337",
+          "proof": [
+            "battle:enc-first-blood"
+          ],
+          "caption": "Cornered by the tea urn",
+          "alt": "Doreen Plum holding a teapot like a barrier beside the steaming urn, two busybodies with folded arms and turned faces behind her."
+        },
+        {
+          "id": "cg-1268c02737",
+          "proof": [
+            "flag:winifred_crane_trusts_you"
+          ],
+          "caption": "A second cup of tea",
+          "alt": "Winifred Crane at the reading room window reading a small pencilled note, lips pressed thin, a second teacup pushed towards you."
+        },
+        {
+          "id": "cg-3fcd255924",
+          "proof": [
+            "battle:enc-showdown"
+          ],
+          "caption": "Words among the bean rows",
+          "alt": "Doreen Plum among tall bean rows with garden scissors in her hand and a basket on her arm, her smile gone."
+        },
+        {
+          "id": "cg-f713493ad5",
+          "proof": [
+            "finale"
+          ],
+          "caption": "Best china",
+          "alt": "Doreen Plum across the cottage tea table, best china between her and you, a patterned cordial jug by her hand, low sun behind."
+        },
+        {
+          "id": "cg-c3343cde40",
+          "proof": [
+            "ending:end-triumph"
+          ],
+          "caption": "Case Closed by Teatime",
+          "alt": "Lettie Moss and Reverend Alder at a long garden lunch table under a tree, a mended account book shut beside the pie, relief on both faces."
+        },
+        {
+          "id": "cg-2a26064684",
+          "proof": [
+            "ending:end-victory"
+          ],
+          "caption": "A Friend at the Reading Room",
+          "alt": "Winifred Crane at the reading room door, chin up, handing an envelope to a constable in afternoon light."
+        },
+        {
+          "id": "cg-61917ba8f2",
+          "proof": [
+            "ending:end-pyrrhic"
+          ],
+          "caption": "Mended with Cake",
+          "alt": "Lettie Moss cutting a large cake in the Copper Kettle, a chipped cup and a crooked smile, one empty chair by the window."
+        },
+        {
+          "id": "cg-6ee1df1cfe",
+          "proof": [
+            "ending:end-defeat"
+          ],
+          "caption": "Another Tale for the Pub",
+          "alt": "Doreen Plum in the tea tent at dusk pinning on a rosette, serene, the cordial jugs all washed and shining in a row."
+        }
+      ]
+    },
+    "the-quiet-between-stars": {
+      "title": "The Quiet Between Stars",
+      "backgrounds": [
+        {
+          "id": "cb-6a851bf7f9",
+          "place": "wake-bay-nine"
+        },
+        {
+          "id": "cb-cd1191fd4b",
+          "place": "the-drive-spine-workshop"
+        },
+        {
+          "id": "cb-102c980bbb",
+          "place": "the-long-arboretum"
+        },
+        {
+          "id": "cb-a5b7771007",
+          "place": "the-coolant-cathedral"
+        },
+        {
+          "id": "cb-175a5b4fb6",
+          "place": "the-cargo-spine"
+        },
+        {
+          "id": "cb-7c20d8f2e4",
+          "place": "the-sealed-bridge"
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-8eab4570df",
+          "proof": [
+            "battle:enc-first-blood"
+          ],
+          "caption": "Inspection at Wake Bay Nine",
+          "alt": "Grell Ashkar walks between the frosted pods, breath steaming, two helmeted troopers behind, rows of soft lights on his armour."
+        },
+        {
+          "id": "cg-0c55355699",
+          "proof": [
+            "flag:orla_tess_trusts_you"
+          ],
+          "caption": "Orla shuts the door",
+          "alt": "Orla Tess in the workshop with a grease-marked log in one hand and the other shutting the door, scared and decided, looking at you."
+        },
+        {
+          "id": "cg-5afbd6cc68",
+          "proof": [
+            "battle:enc-showdown"
+          ],
+          "caption": "An offer in blue light",
+          "alt": "Grell Ashkar among the reactor pillars with one hand held out in an offer, blue light from below, the hall vanishing upward."
+        },
+        {
+          "id": "cg-f19e28bb9d",
+          "proof": [
+            "finale"
+          ],
+          "caption": "Stars round his hands",
+          "alt": "Grell Ashkar beside the navigation well, stars circling his hands, the red sun filling the window behind him."
+        },
+        {
+          "id": "cg-55e7dcd423",
+          "proof": [
+            "ending:end-triumph"
+          ],
+          "caption": "Landfall, Remembered",
+          "alt": "Nim Calder and Orla Tess by the helm as a blue-green world fills the window, dawn-like light on their faces."
+        },
+        {
+          "id": "cg-d218509ea1",
+          "proof": [
+            "ending:end-victory"
+          ],
+          "caption": "Two Awake Among Thousands",
+          "alt": "Orla Tess kneels at an opening sleep pod, her face full of joy, holding the small mittened hand that reaches out of the blankets."
+        },
+        {
+          "id": "cg-4d323a9a54",
+          "proof": [
+            "ending:end-pyrrhic"
+          ],
+          "caption": "The Scarred Watch",
+          "alt": "Nim Calder, grey-haired and older, sitting under the oak in the ship garden with a mug, scars on the walls grown over with leaves."
+        },
+        {
+          "id": "cg-479c414722",
+          "proof": [
+            "ending:end-defeat"
+          ],
+          "caption": "A New World, Not Ours",
+          "alt": "The great ship as a small silhouette falling towards a vast dead red sun, a thousand tiny pod lights still on."
+        }
+      ]
+    },
+    "blackwater-manor": {
+      "title": "Blackwater Manor",
+      "backgrounds": [
+        {
+          "id": "cb-19a3216559",
+          "place": "the-lychgate-at-fenwick"
+        },
+        {
+          "id": "cb-6317f9e9a9",
+          "place": "the-nursery-wing"
+        },
+        {
+          "id": "cb-5d2fe05521",
+          "place": "the-drowned-orchard"
+        },
+        {
+          "id": "cb-faf2a168fa",
+          "place": "the-long-gallery"
+        },
+        {
+          "id": "cb-2103568def",
+          "place": "the-long-gallery",
+          "puzzle": "pz-2"
+        },
+        {
+          "id": "cb-7b690cfea8",
+          "place": "the-boathouse-on-the-mere"
+        },
+        {
+          "id": "cb-fb517b555c",
+          "place": "the-flooded-crypt"
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-3059ec3e36",
+          "proof": [
+            "battle:enc-first-blood"
+          ],
+          "caption": "Welcome at the lychgate",
+          "alt": "Lady Morwenna Blackwater under the lychgate at dusk with a pale welcoming hand, two glassy-eyed servants holding umbrellas behind, fog on the graves."
+        },
+        {
+          "id": "cg-0a818b4bba",
+          "proof": [
+            "flag:miss_cecily_aldridge_trusts_you"
+          ],
+          "caption": "Cecily's rubbing",
+          "alt": "Miss Cecily Aldridge in the cold nursery, white to the lips, holding a smudged charcoal rubbing, her tea untouched."
+        },
+        {
+          "id": "cg-f369b0c396",
+          "proof": [
+            "battle:enc-showdown"
+          ],
+          "caption": "Out of the frame",
+          "alt": "Lady Morwenna Blackwater steps down beside her own portrait, the painted frame empty behind her, every other portrait looking at her."
+        },
+        {
+          "id": "cg-3ecb8645e0",
+          "proof": [
+            "finale"
+          ],
+          "caption": "The lady on the water",
+          "alt": "Lady Morwenna Blackwater rises from the black water of the crypt, the chain taut beside her, her hair moving as if submerged."
+        },
+        {
+          "id": "cg-524824e266",
+          "proof": [
+            "ending:end-triumph"
+          ],
+          "caption": "The Bargain Broken",
+          "alt": "Isadora Wilde on the far shore at first light, watching the manor slide roof-first into the mere, a broken chain link in her hand."
+        },
+        {
+          "id": "cg-94f847009f",
+          "proof": [
+            "ending:end-victory"
+          ],
+          "caption": "Two Lanterns on the Causeway",
+          "alt": "Miss Cecily Aldridge on the causeway at dawn carrying two lanterns and holding one out to you, fog lifting."
+        },
+        {
+          "id": "cg-398de85e9d",
+          "proof": [
+            "ending:end-pyrrhic"
+          ],
+          "caption": "The Heir Who Stayed",
+          "alt": "A tall gallery mirror by one candle, its reflection showing a door already open while the real door beside it is still shut."
+        },
+        {
+          "id": "cg-d27594a4ec",
+          "proof": [
+            "ending:end-defeat"
+          ],
+          "caption": "Welcome Home, My Lady",
+          "alt": "Lady Morwenna Blackwater at a tea table set for two in the nursery, floodwater level with the window sill, a small bell in her hand."
+        }
+      ]
+    },
+    "the-jade-stair": {
+      "title": "The Jade Stair",
+      "backgrounds": [
+        {
+          "id": "cb-d165d0f833",
+          "place": "the-drunken-pine-gate"
+        },
+        {
+          "id": "cb-5b13ae174e",
+          "place": "the-shrine-of-quiet-mercy"
+        },
+        {
+          "id": "cb-3cb71fa55d",
+          "place": "the-fourth-landing-forge"
+        },
+        {
+          "id": "cb-1cecb1b233",
+          "place": "the-bell-of-the-sixth-landing"
+        },
+        {
+          "id": "cb-c7edd8ee5f",
+          "place": "the-cloud-teahouse"
+        },
+        {
+          "id": "cb-7526dbf68b",
+          "place": "the-hall-of-a-hundred-jars"
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-ad5f2e5555",
+          "proof": [
+            "battle:enc-first-blood"
+          ],
+          "caption": "Tea at the gate",
+          "alt": "Yan Qiu pouring tea at the mountain gate with a gentle smile, two rival disciples standing behind with faces shaded by straw hats."
+        },
+        {
+          "id": "cg-8ea35bd3af",
+          "proof": [
+            "flag:shen_lan_trusts_you"
+          ],
+          "caption": "Shen Lan bows",
+          "alt": "Shen Lan before the shrine stele lowering her staff to bow to you, an ink rubbing in her hand, maple leaves falling."
+        },
+        {
+          "id": "cg-e6586914fc",
+          "proof": [
+            "battle:enc-showdown"
+          ],
+          "caption": "Beneath the bell",
+          "alt": "Yan Qiu beneath the giant bronze bell, sleeves wide, thin needles bright between his fingers, the bell just starting to swing."
+        },
+        {
+          "id": "cg-c3afdc95bf",
+          "proof": [
+            "finale"
+          ],
+          "caption": "The last cabinet",
+          "alt": "Yan Qiu reading by the open cabinet in the hall of jars, moon behind him, coils of pale smoke rising around his feet."
+        },
+        {
+          "id": "cg-c4b368473c",
+          "proof": [
+            "ending:end-triumph"
+          ],
+          "caption": "The Returning Tide",
+          "alt": "Zhao Ling and Su Wanru on the bell landing at sunrise with a closed old manual between them, clear mountains and no mist."
+        },
+        {
+          "id": "cg-065f460899",
+          "proof": [
+            "ending:end-victory"
+          ],
+          "caption": "Two Staffs on the Stair",
+          "alt": "Shen Lan walking down the great stair with two staffs over her shoulder, looking back at you, evening lanterns lit below."
+        },
+        {
+          "id": "cg-fe2af885f0",
+          "proof": [
+            "ending:end-pyrrhic"
+          ],
+          "caption": "The Scarred Heir",
+          "alt": "Han Tie at the shrine setting a mended blade beside a cup of tea, bandaged hands, quiet rain."
+        },
+        {
+          "id": "cg-85760b3947",
+          "proof": [
+            "ending:end-defeat"
+          ],
+          "caption": "The Full Moon",
+          "alt": "Yan Qiu alone under an enormous full moon, turning the last page of the manual, a hundred opened jars and smoke round him."
+        }
+      ]
+    },
+    "kneading-you": {
+      "title": "Kneading You",
+      "cover": {
+        "id": "cover-kneading-you",
+        "alt": "A bakery on a snowy corner at the last tram stop, its lamp lit and bread in the window, as a tram arrives."
+      },
+      "backgrounds": [
+        {
+          "id": "cb-3ec44737e8",
+          "place": "marchpane-s-bakery"
+        },
+        {
+          "id": "cb-8110a7ea05",
+          "place": "marchpane-s-bakery",
+          "scenes": [
+            "who-stays-to-help-you-close",
+            "own-philippa-rings-back"
+          ]
+        },
+        {
+          "id": "cb-d13c1c5dda",
+          "place": "marchpane-s-bakery",
+          "scenes": [
+            "toby-his-name-on-the-door"
+          ]
+        },
+        {
+          "id": "cb-94f510a8db",
+          "place": "last-tram-stop",
+          "scenes": [
+            "last-tram-first-loaf",
+            "billie-end-of-the-line"
+          ]
+        },
+        {
+          "id": "cb-c6004d4421",
+          "place": "last-tram-stop",
+          "scenes": [
+            "snow-on-the-line"
+          ]
+        },
+        {
+          "id": "cb-63cd02578c",
+          "place": "tram-depot",
+          "scenes": [
+            "twelve-dozen-by-morning",
+            "billie-notice-of-closure"
+          ]
+        },
+        {
+          "id": "cb-be98df9e02",
+          "place": "tram-depot",
+          "scenes": [
+            "billie-the-empty-carriage"
+          ]
+        },
+        {
+          "id": "cb-fb126d0c5b",
+          "place": "harbour-wall",
+          "scenes": [
+            "a-slow-afternoon"
+          ]
+        },
+        {
+          "id": "cb-c3dc5f3406",
+          "place": "harbour-wall",
+          "scenes": [
+            "billie-last-stop-harbour",
+            "noor-the-long-way-round"
+          ]
+        },
+        {
+          "id": "cb-f61c56cc15",
+          "place": "market-hall",
+          "scenes": [
+            "noor-conflict-of-interest"
+          ]
+        },
+        {
+          "id": "cb-43293e5642",
+          "place": "market-hall",
+          "scenes": [
+            "toby-midwinter-market",
+            "billie-midwinter-market",
+            "noor-midwinter-market",
+            "own-midwinter-market"
+          ]
+        },
+        {
+          "id": "cb-edeb8a7dc0",
+          "place": "flat-over-the-shop",
+          "scenes": [
+            "the-day-off",
+            "own-tea-with-everyone"
+          ]
+        },
+        {
+          "id": "cb-5821cd99e0",
+          "place": "flat-over-the-shop",
+          "scenes": [
+            "toby-four-in-the-morning",
+            "noor-a-roll-buttered"
+          ]
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-a2e99def13",
+          "proof": [
+            "scene:last-tram-first-loaf"
+          ],
+          "caption": "Bread for the last tram",
+          "alt": "Billie on the step of the halted tram at midnight, one hand on the door rail, reaching for a loaf in brown paper, passengers behind steamed windows."
+        },
+        {
+          "id": "cg-3017258a5c",
+          "proof": [
+            "scene:a-slow-afternoon"
+          ],
+          "caption": "A slow afternoon",
+          "alt": "Toby, Billie and Noor along the sunny harbour wall sharing a bag of rolls, with a gap on the bench for you."
+        },
+        {
+          "id": "cg-869eba1565",
+          "proof": [
+            "scene:snow-on-the-line"
+          ],
+          "caption": "Snow on the line",
+          "alt": "Toby, Billie and Noor in the snow by the buried tram with lanterns and a shovel, breath white, all three turning to you."
+        },
+        {
+          "id": "cg-3e7e165335",
+          "proof": [
+            "scene:who-stays-to-help-you-close"
+          ],
+          "caption": "Closing time",
+          "alt": "Toby, Billie and Noor in the closing bakery under one lamp, coats half on, all waiting for a word from you."
+        },
+        {
+          "id": "cg-e07b3613b8",
+          "proof": [
+            "heart:second-apron"
+          ],
+          "caption": "The second apron",
+          "alt": "Toby by the oven holding out a second folded apron, flour on his forearms, shy and serious."
+        },
+        {
+          "id": "cg-887313c931",
+          "proof": [
+            "scene:toby-his-name-on-the-door"
+          ],
+          "caption": "A blank pane of glass",
+          "alt": "Toby on the bright pavement looking up at the bakery's door, cap in his hands, a signwriter's ladder and brushes beside a pane that is still blank."
+        },
+        {
+          "id": "cg-83ab57a843",
+          "proof": [
+            "scene:toby-midwinter-market"
+          ],
+          "caption": "Toby's tray of plaits",
+          "alt": "Toby behind the lantern-lit stall carrying a tray of plaited loaves, proud and nervous."
+        },
+        {
+          "id": "cg-d4e55d55fa",
+          "proof": [
+            "ending:both-names-on-the-door"
+          ],
+          "caption": "Both Names on the Door",
+          "alt": "Toby turns the sign inside the bakery door at sunrise, two lines of gold lettering on the glass, with a soft smile for you."
+        },
+        {
+          "id": "cg-7fb482b13a",
+          "proof": [
+            "ending:a-very-good-reference"
+          ],
+          "caption": "A Very Good Reference",
+          "alt": "Toby across a frosty street with a bag on his shoulder, looking back at the bakery with one hand raised, morning steam between."
+        },
+        {
+          "id": "cg-f512b9170c",
+          "proof": [
+            "heart:ring-the-bell"
+          ],
+          "caption": "Ring the bell",
+          "alt": "Billie in the tram cab holding out the end of a brass bell cord to you, grin barely hidden, city lights through the front glass."
+        },
+        {
+          "id": "cg-a8dd5624f2",
+          "proof": [
+            "scene:billie-last-stop-harbour"
+          ],
+          "caption": "Where the rail ends",
+          "alt": "Billie on the harbour wall where the rail ends, driver's cap beside her, lights on the water, the last tram empty behind."
+        },
+        {
+          "id": "cg-0b34d3250b",
+          "proof": [
+            "scene:billie-midwinter-market"
+          ],
+          "caption": "Out of uniform",
+          "alt": "Billie under the market lanterns out of uniform for once, scarf loose, holding two paper cups."
+        },
+        {
+          "id": "cg-64195b6d08",
+          "proof": [
+            "ending:request-stop"
+          ],
+          "caption": "Request Stop",
+          "alt": "Billie serving tea from the window of the old carriage, now painted and parked outside the bakery, Sunday sunshine, garlands."
+        },
+        {
+          "id": "cg-800b57b128",
+          "proof": [
+            "ending:see-you-at-the-terminus"
+          ],
+          "caption": "See You at the Terminus",
+          "alt": "Billie in the front window of a departing tram, waving, tail lights curving away at dusk."
+        },
+        {
+          "id": "cg-94bdbcd586",
+          "proof": [
+            "heart:butter-this-time"
+          ],
+          "caption": "With butter",
+          "alt": "Noor at the bakery counter before dawn with a buttered roll in both hands, notebook shut beside it, surprised into a smile."
+        },
+        {
+          "id": "cg-11122a034c",
+          "proof": [
+            "scene:noor-the-long-way-round"
+          ],
+          "caption": "The long way round",
+          "alt": "Noor walking beside the night harbour, turned to look back at you, coat collar up, long reflections of lamps."
+        },
+        {
+          "id": "cg-54fbf51df5",
+          "proof": [
+            "scene:noor-midwinter-market"
+          ],
+          "caption": "The shut folder",
+          "alt": "Noor among the market lanterns with a shut folder held to her chest, snow on her shoulders, decided look."
+        },
+        {
+          "id": "cg-a513cdb0f5",
+          "proof": [
+            "ending:declared-interest"
+          ],
+          "caption": "Declared Interest",
+          "alt": "Noor coming through the bakery door at four in the morning, coat dusted with snow, a warm buttered roll waiting on the counter."
+        },
+        {
+          "id": "cg-308f505afa",
+          "proof": [
+            "ending:satisfactory-with-notes"
+          ],
+          "caption": "Satisfactory, With Notes",
+          "alt": "Noor seen through the bakery window at four in the morning walking on under a street lamp, a plain roll in paper by the till."
+        },
+        {
+          "id": "cg-9726b211a3",
+          "proof": [
+            "scene:own-tea-with-everyone"
+          ],
+          "caption": "Tea with everyone",
+          "alt": "Toby, Billie and Noor squeezed round the small table in the flat with mismatched cups, laughing, the fourth chair pulled out for you."
+        },
+        {
+          "id": "cg-027a0fc52b",
+          "proof": [
+            "scene:own-midwinter-market"
+          ],
+          "caption": "The steward tastes the bread",
+          "alt": "Edwin the market steward at the bakery stall with a clipboard under his arm, tasting a piece of bread with his eyes shut, lanterns all round."
+        },
+        {
+          "id": "cg-e834eca9da",
+          "proof": [
+            "ending:the-light-in-the-window"
+          ],
+          "caption": "The Light in the Window",
+          "alt": "The bakery from outside at night, its lamp lit and the shop full of townsfolk, Philippa at the front holding up a loaf."
+        },
+        {
+          "id": "cg-6d51bc044a",
+          "proof": [
+            "ending:lease-expired-cat-retained"
+          ],
+          "caption": "Lease Expired, Cat Retained",
+          "alt": "Crumpet the cat in an open basket beside a recipe book and a brass shop bell on a tram seat, dark bakery window sliding past outside."
+        }
+      ]
+    },
+    "twelve-for-supper": {
+      "title": "Twelve for Supper",
+      "cover": {
+        "id": "cover-twelve-for-supper",
+        "alt": "A long white table set for twelve on a dark village green beside an old well, candles lit and one chair drawn back."
+      },
+      "backgrounds": [
+        {
+          "id": "cb-b98f5e6866",
+          "place": "bus-stop-shop",
+          "scenes": [
+            "the-bus-does-not-wait",
+            "the-cat-will-not-drink"
+          ]
+        },
+        {
+          "id": "cb-970ec22f44",
+          "place": "bus-stop-shop",
+          "scenes": [
+            "two-cups-out",
+            "minding-the-shop",
+            "the-back-door"
+          ]
+        },
+        {
+          "id": "cb-ad35c17f5b",
+          "place": "well-green",
+          "scenes": [
+            "an-hour-before-dark"
+          ]
+        },
+        {
+          "id": "cb-ce86f05930",
+          "place": "well-green",
+          "scenes": [
+            "petals-and-clay"
+          ]
+        },
+        {
+          "id": "cb-2b890531f4",
+          "place": "supper-hall",
+          "scenes": [
+            "nobody-of-that-name",
+            "twelve-chairs",
+            "the-woman-who-lays-the-table"
+          ]
+        },
+        {
+          "id": "cb-f737a05fe5",
+          "place": "supper-hall",
+          "scenes": [
+            "bryony-well-supper",
+            "kit-well-supper",
+            "own-well-supper"
+          ]
+        },
+        {
+          "id": "cb-7d8a7b0839",
+          "place": "churchyard",
+          "scenes": [
+            "the-thirteenth-verse",
+            "clean-boots"
+          ]
+        },
+        {
+          "id": "cb-95ab2936f5",
+          "place": "churchyard",
+          "scenes": [
+            "an-honest-spade"
+          ]
+        },
+        {
+          "id": "cb-862cac99e8",
+          "place": "long-lane",
+          "scenes": [
+            "the-lane-at-night",
+            "one-mile"
+          ]
+        },
+        {
+          "id": "cb-ce8b7c5077",
+          "place": "long-lane",
+          "scenes": [
+            "a-saucer-of-rain"
+          ]
+        },
+        {
+          "id": "cb-c08a5fa88b",
+          "place": "guest-room",
+          "scenes": [
+            "where-do-you-sleep-tonight"
+          ]
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-a060eb86d6",
+          "proof": [
+            "scene:the-bus-does-not-wait"
+          ],
+          "caption": "The bus does not wait",
+          "alt": "Bryony in the shop doorway and Kit by the bus stop with a barrow, both looking at you as a country bus pulls away behind."
+        },
+        {
+          "id": "cg-4aaba9d979",
+          "proof": [
+            "scene:twelve-chairs"
+          ],
+          "caption": "Twelve chairs",
+          "alt": "Mrs Thistlewood smooths the long white cloth while Kit carries in the last chair, eleven filled places and one waiting nearest you."
+        },
+        {
+          "id": "cg-40e3483f3a",
+          "proof": [
+            "testimony:the-woman-who-lays-the-table"
+          ],
+          "caption": "A crushed napkin",
+          "alt": "Mrs Thistlewood with a folded napkin crushed in her hands, composure broken, the laid table stretching behind her."
+        },
+        {
+          "id": "cg-13900d3f8e",
+          "proof": [
+            "scene:bryony-well-supper",
+            "scene:kit-well-supper",
+            "scene:own-well-supper"
+          ],
+          "caption": "The Well Supper",
+          "alt": "Mrs Thistlewood standing behind the twelfth chair and Dr Peake at the head of the candlelit table with a small glass raised, other villagers as dark shapes."
+        },
+        {
+          "id": "cg-a060bcf549",
+          "proof": [
+            "scene:two-cups-out"
+          ],
+          "caption": "Two cups out",
+          "alt": "Bryony alone in the shut shop pouring tea by lamplight, two cups in front of her, caught looking at the second one."
+        },
+        {
+          "id": "cg-1c58e166e0",
+          "proof": [
+            "deduction:who-drew-the-bolt"
+          ],
+          "caption": "The bolt",
+          "alt": "Bryony with her back against the bolted back door, sleeves rolled up, one hand still on the bolt, eyes down."
+        },
+        {
+          "id": "cg-e8e9914676",
+          "proof": [
+            "ending:two-tickets-out"
+          ],
+          "caption": "Two Tickets Out",
+          "alt": "Bryony by the window of the first bus at dawn, two tickets in her fingers, the village small behind her, looking at you."
+        },
+        {
+          "id": "cg-ae11a054df",
+          "proof": [
+            "ending:bryony-who"
+          ],
+          "caption": "Bryony Who?",
+          "alt": "The empty shop at night from outside, its lamp still on in the window, one cup on the sill, the door open and nobody there."
+        },
+        {
+          "id": "cg-2a16c77738",
+          "proof": [
+            "scene:the-thirteenth-verse"
+          ],
+          "caption": "The thirteenth verse",
+          "alt": "Kit by the stove in the sexton's hut with an old book open towards you, lamplight on his worried eyes."
+        },
+        {
+          "id": "cg-4322bfd7f7",
+          "proof": [
+            "scene:an-honest-spade"
+          ],
+          "caption": "An honest spade",
+          "alt": "Kit under the black yews with a spade held upright in both hands, lantern at his feet, unable to look away from the newer earth."
+        },
+        {
+          "id": "cg-5244c5fc0d",
+          "proof": [
+            "ending:an-empty-grave"
+          ],
+          "caption": "An Empty Grave",
+          "alt": "Kit in the open doorway of the candlelit hall, muddy to the knees, face set, every candle leaning, shocked villagers as dark shapes."
+        },
+        {
+          "id": "cg-be7e9a39c0",
+          "proof": [
+            "ending:kit-counts-to-twelve"
+          ],
+          "caption": "Kit Counts to Twelve",
+          "alt": "Almost total darkness, with one thin line of lantern light above rough boards and a little soil falling through it."
+        },
+        {
+          "id": "cg-800e536c81",
+          "proof": [
+            "scene:the-lane-at-night"
+          ],
+          "caption": "The lane at night",
+          "alt": "The long lane by moonlight, every door shut, a parked van's back just visible behind the hedge, one far lamp."
+        },
+        {
+          "id": "cg-1e36a3ab6d",
+          "proof": [
+            "deduction:never-reached"
+          ],
+          "caption": "The mileage book",
+          "alt": "A small mileage book lies open on a van seat in torchlight, the dark lane beyond the windscreen."
+        },
+        {
+          "id": "cg-5b826d53c1",
+          "proof": [
+            "ending:thirteen-for-supper"
+          ],
+          "caption": "Thirteen for Supper",
+          "alt": "Thirteen places laid in blazing candlelight, Mrs Thistlewood standing for the first time with her hand on the carving fork, Dr Peake sunk back in his chair, blue police light at the windows."
+        },
+        {
+          "id": "cg-6552b8be09",
+          "proof": [
+            "ending:a-place-laid-for-you"
+          ],
+          "caption": "A Place Laid for You",
+          "alt": "The twelfth place from above, with a perfect folded napkin, a full small glass and a clean plate, and hands passing dishes on both sides."
+        },
+        {
+          "id": "cg-27845bf82f",
+          "proof": [
+            "ending:the-first-bus-home"
+          ],
+          "caption": "The First Bus Home",
+          "alt": "Bryony outside the shop at dawn with her sleeves rolled up, waving, seen through the back window of a leaving bus."
+        }
+      ]
+    }
+  }
+}

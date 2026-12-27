@@ -1,5 +1,6 @@
 import { setImageSource } from '../../loaded-images.js';
 import { button, h, heading, icon, inKamige, sectionTitle } from '../ui.js';
+import { showPicture } from '../components/picture-view.js';
 import { tray } from '../components/tray.js';
 import { storytellerNotice } from '../components/storyteller.js';
 import { paragraphs } from '../shared/narration-format.js';
@@ -113,7 +114,7 @@ export function renderEnding({ result, kittyless = false, actions }) {
             h('div', { class: 'bk-ending-plate', dataset: { bkHasArt: result?.art?.plateUrl ? 'true' : 'false' } }, [
                 (() => {
                     if (!result?.art?.plateUrl) return null;
-                    const img = h('img', { class: 'bk-ending-art', alt: '', decoding: 'async', draggable: 'false' });
+                    const img = h('img', { class: 'bk-ending-art', alt: result.art.plateAlt || '', decoding: 'async', draggable: 'false' });
                     setImageSource(img, result.art.plateUrl);
                     return img;
                 })(),
@@ -122,6 +123,11 @@ export function renderEnding({ result, kittyless = false, actions }) {
                 heading(ending.title || chronicle.title || 'The end', 2, 'bk-heading bk-ending-title'),
                 storyLine(ending.story),
                 ending.cause ? h('p', { class: 'bk-quiet bk-ending-cause', text: ending.cause }) : null,
+                result?.art?.plateUprightUrl ? button('See the whole picture', {
+                    iconName: 'fa-expand',
+                    className: 'bk-ending-whole',
+                    onclick: () => showPicture({ url: result.art.plateUrl, uprightUrl: result.art.plateUprightUrl, caption: ending.title, alt: result.art.plateAlt }),
+                }) : null,
             ]),
             epilogue.length
                 ? h('div', { class: 'bk-narration bk-epilogue', dataset: { i18nIgnore: '' } }, epilogue.map(text => h('p', { text })))

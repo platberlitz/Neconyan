@@ -87,6 +87,52 @@ export function keepMoments(root, id) {
     }
 }
 
+/** Notes the story pictures a telling has reached. Only their ids are kept: the pack holds the drawings. */
+function noteStoryPictures(carry, family, cgs, at) {
+    let kept = false;
+    for (const cg of cgs) {
+        const name = `${family}-${cg.id}`;
+        if (carry.pictures[name] || carry.forgotten.pictures.includes(name)) continue;
+        carry.pictures[name] = { label: cg.caption, at, cg: cg.id };
+        kept = true;
+    }
+    return kept;
+}
+
+/** Keeps the story pictures of a game still being played, as soon as it reaches them. */
+export function keepStoryMoments(root, id, cgs) {
+    if (!cgs.length) return;
+    const campaign = readCampaignMeta(campaignDir(root, id));
+    const key = kamigeKeyOf(campaign);
+    if (!key) return;
+    const carry = readCarry(root, key);
+    if (carry.damaged || !noteStoryPictures(carry, familyIdOf(campaign), cgs, new Date().toISOString())) return;
+    carry.title ??= campaign.title ?? null;
+    writeCarry(root, carry);
+}
+
+/**
+ * The same for ended games, also when their pack arrived after the ending. `packOf` names the
+ * pack a kamige has now, or null. A game is read once for each pack, whether it had pictures or not.
+ */
+export function keepEndedStoryMoments(root, cgsOf, packOf) {
+    for (const carry of syncCarry(root).values()) {
+        const pack = carry.damaged ? null : packOf(carry.key);
+        if (!pack) continue;
+        let changed = false;
+        for (const [id, run] of Object.entries(carry.runs)) {
+            const dir = archiveDir(root, id);
+            if (run.storyPictures === pack || !exists(dir)) continue;
+            const cgs = attempt(() => cgsOf(readCampaignMeta(dir), loadState(dir, id, { repair: false }).state));
+            if (!cgs) continue;
+            noteStoryPictures(carry, run.family, cgs, run.endedAt ?? null);
+            run.storyPictures = pack;
+            changed = true;
+        }
+        if (changed) writeCarry(root, carry);
+    }
+}
+
 /** Finishes a Forget that was stopped half-way. */
 function finishForget(root, carry) {
     if (!carry.clearing) return;
@@ -207,6 +253,12 @@ export function rebuildCarry(root, key) {
     writeCarry(root, blank);
     crashPoint('rebuild:after-write');
     syncCarry(root);
+}
+
+/** The story picture an Album entry points to, or null for a drawn moment. */
+export function albumStoryPicture(root, key, name) {
+    const pictures = readCarry(root, key).pictures;
+    return Object.hasOwn(pictures, name) ? pictures[name].cg ?? null : null;
 }
 
 /** One picture of the Album, or null when it is gone. */

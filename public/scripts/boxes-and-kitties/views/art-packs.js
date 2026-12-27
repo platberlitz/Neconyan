@@ -10,6 +10,7 @@ function formatBytes(bytes) {
 
 function groupFor(chapter) {
     if (chapter.id === 'gm' || chapter.id === 'covers') return 'core';
+    if (/^(?:story-|covers-)/.test(chapter.id)) return 'stories';
     return 'genres';
 }
 
@@ -59,6 +60,7 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
     const recommendHost = h('div', { class: 'bk-art-recommend-host' });
     const coreList = h('div', { class: 'bk-art-grid' });
     const genreList = h('div', { class: 'bk-art-grid' });
+    const storyList = h('div', { class: 'bk-art-grid' });
     const musicList = h('div', { class: 'bk-art-grid bk-audio-grid', dataset: { bkAudioGroup: 'music' } });
     const sfxList = h('div', { class: 'bk-art-grid bk-audio-grid', dataset: { bkAudioGroup: 'sfx' } });
     const creditsBody = h('div', { class: 'bk-credits-body' }, [h('p', { class: 'bk-quiet', text: 'Loading credits...' })]);
@@ -83,6 +85,8 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
         coreList,
         sectionTitle('Genre chapters'),
         genreList,
+        sectionTitle('Story pictures'),
+        storyList,
         sectionTitle('Music'),
         musicList,
         sectionTitle('Sound effects'),
@@ -178,7 +182,7 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
             ? `${formatBytes(diskBytes)} on disk`
             : `${formatBytes(zipBytes)} download`;
         const unit = audio ? (chapter.id.startsWith('audio-music-') ? 'tracks' : 'sounds') : 'illustrations';
-        const meta = [`${chapter.assetCount} ${unit}`, chapter.available === false ? 'Not published yet' : sizeLabel].join(' · ');
+        const meta = [chapter.assetCount ? `${chapter.assetCount} ${unit}` : '', chapter.available === false ? 'Not published yet' : sizeLabel].filter(Boolean).join(' · ');
         const kind = audio ? 'audio' : 'art';
 
         let controls;
@@ -230,6 +234,7 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
         clear(recommendHost);
         clear(coreList);
         clear(genreList);
+        clear(storyList);
         clear(musicList);
         clear(sfxList);
         const chapters = Array.isArray(catalogue?.packs)
@@ -277,8 +282,7 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
 
         for (const chapter of chapters) {
             const card = chapterCard(chapter, { highlighted: chapter.id === highlightChapter });
-            if (groupFor(chapter) === 'core') coreList.append(card);
-            else genreList.append(card);
+            ({ core: coreList, stories: storyList }[groupFor(chapter)] ?? genreList).append(card);
         }
         for (const pack of audioPacks) {
             const card = chapterCard(pack, { highlighted: pack.id === highlightChapter });

@@ -128,6 +128,10 @@ const stylesheets = [
         url: new URL('../public/css/neconyan-boxes-and-kitties-play.css', import.meta.url),
     },
     {
+        name: 'Boxes & Kitties story pictures',
+        url: new URL('../public/css/neconyan-boxes-and-kitties-pictures.css', import.meta.url),
+    },
+    {
         name: 'Boxes & Kitties Chatroom',
         url: new URL('../public/css/neconyan-boxes-and-kitties-chatroom.css', import.meta.url),
     },

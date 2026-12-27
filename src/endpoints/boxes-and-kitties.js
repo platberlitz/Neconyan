@@ -1187,13 +1187,34 @@ router.delete('/art/packs/:chapter', route(QUERIES.none, async (request, respons
     response.json(await bk.deleteArtPack(accountRoot(request), chapter));
 }));
 
-router.get('/art/asset/:id', route(QUERIES.artAsset, async (request, response) => {
-    const { id } = request.params;
-    if (!ART_ASSET_ID.test(id)) throw new RequestError(404, 'unknown_asset', 'No such artwork.');
+function artVariant(request) {
     const variant = request.query.variant ?? 'full';
     if (variant !== 'full' && variant !== 'phone' && variant !== 'phone-portrait') {
         throw new RequestError(400, 'bad_variant', 'That artwork size is not available.');
     }
+    return variant;
+}
+
+function sendArt(response, found) {
+    response.set('Content-Type', found.contentType);
+    response.set('Cache-Control', 'private, no-cache');
+    response.set('X-Content-Type-Options', 'nosniff');
+    response.set('X-BK-Art-Source', found.source);
+    response.sendFile(found.filePath);
+}
+
+// A picture the game has not reached and one that does not exist get the same answer.
+router.get('/campaigns/:id/story/:picture', route(QUERIES.artAsset, async (request, response) => {
+    const variant = artVariant(request);
+    const found = await bk.getStoryPicture(accountRoot(request), request.params.id, request.params.picture, { variant });
+    if (!found || found.error) throw new RequestError(404, 'not_found', 'No such picture in this story.');
+    sendArt(response, found);
+}));
+
+router.get('/art/asset/:id', route(QUERIES.artAsset, async (request, response) => {
+    const { id } = request.params;
+    if (!ART_ASSET_ID.test(id)) throw new RequestError(404, 'unknown_asset', 'No such artwork.');
+    const variant = artVariant(request);
     const found = await bk.getArtAsset(accountRoot(request), id, { variant });
     if (found?.error) {
         response.status(404).json({
@@ -1203,11 +1224,7 @@ router.get('/art/asset/:id', route(QUERIES.artAsset, async (request, response) =
         });
         return;
     }
-    response.set('Content-Type', found.contentType);
-    response.set('Cache-Control', 'private, no-cache');
-    response.set('X-Content-Type-Options', 'nosniff');
-    response.set('X-BK-Art-Source', found.source);
-    response.sendFile(found.filePath);
+    sendArt(response, found);
 }));
 
 router.get('/art/qig/status', route(QUERIES.none, async (request, response) => {
@@ -2135,8 +2152,9 @@ router.get('/campaigns/:id/save', route(QUERIES.none, async (request, response) 
 router.get('/kamige/album', route(QUERIES.none, async (request, response) => {
     response.json(await bk.kamigeAlbum(accountRoot(request)));
 }));
-router.get('/kamige/:id/album/:picture', route(QUERIES.none, async (request, response) => {
-    sendPicture(response, await bk.albumPicture(accountRoot(request), request.params.id, request.params.picture));
+router.get('/kamige/:id/album/:picture', route(QUERIES.artAsset, async (request, response) => {
+    const variant = artVariant(request);
+    sendPicture(response, await bk.albumPicture(accountRoot(request), request.params.id, request.params.picture, { variant }));
 }));
 router.post('/kamige/:id/forget', playRoute(SCHEMAS.forget, bk.forgetKamige));
 router.post('/kamige/:id/rebuild', playRoute(SCHEMAS.forget, bk.rebuildKamige));
@@ -2392,6 +2410,7 @@ export const ROUTE_TABLE = Object.freeze([
     'DELETE /chatroom-styles/:styleId',
     'PUT /campaigns/:id/table',
     'GET /campaigns/:id/assets',
+    'GET /campaigns/:id/story/:picture',
     'GET /campaigns/:id/assets/jobs',
     'POST /campaigns/:id/assets/jobs/:jobId/cancel',
     'GET /campaigns/:id/assets/:assetId',

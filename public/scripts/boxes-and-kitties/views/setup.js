@@ -411,6 +411,16 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const roomStyleName = () => currentRoomStyles().find(entry => entry.id === draft.chatroomStyle)?.label || 'In-World';
     let syncGlobalControls = () => {};
 
+    function takeGlobals() {
+        const values = savedSettings?.values;
+        if (pendingGlobalSaves !== 1 || !values) return;
+        draft.webSearch = values.webSearch === 'auto' || values.webSearch === 'always' ? values.webSearch : 'off';
+        draft.chatroom = values.chatroomEnabled === true;
+        draft.chatroomStyle = typeof values.chatroomStyle === 'string' && values.chatroomStyle ? values.chatroomStyle : 'in-world';
+        syncGlobalControls();
+        refreshTerms();
+    }
+
     function saveGlobalPref(patch, statusNode = null) {
         if (!api?.putSettings) return Promise.resolve();
         pendingGlobalSaves += 1;
@@ -419,24 +429,12 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 if (!savedSettings && api.settings) savedSettings = await api.settings().catch(() => null);
                 if (!savedSettings) return;
                 savedSettings = await putSettingsPatch(api, savedSettings, patch);
-                if (pendingGlobalSaves === 1 && savedSettings?.values) {
-                    draft.webSearch = savedSettings.values.webSearch === 'auto' || savedSettings.values.webSearch === 'always' ? savedSettings.values.webSearch : 'off';
-                    draft.chatroom = savedSettings.values.chatroomEnabled === true;
-                    draft.chatroomStyle = typeof savedSettings.values.chatroomStyle === 'string' && savedSettings.values.chatroomStyle ? savedSettings.values.chatroomStyle : 'in-world';
-                    syncGlobalControls();
-                    refreshTerms();
-                }
+                takeGlobals();
                 if (statusNode) statusNode.textContent = '';
             } catch (failure) {
                 if (failure?.data?.settings) {
                     savedSettings = failure.data.settings;
-                    if (pendingGlobalSaves === 1 && savedSettings?.values) {
-                        draft.webSearch = savedSettings.values.webSearch === 'auto' || savedSettings.values.webSearch === 'always' ? savedSettings.values.webSearch : 'off';
-                        draft.chatroom = savedSettings.values.chatroomEnabled === true;
-                        draft.chatroomStyle = typeof savedSettings.values.chatroomStyle === 'string' && savedSettings.values.chatroomStyle ? savedSettings.values.chatroomStyle : 'in-world';
-                        syncGlobalControls();
-                        refreshTerms();
-                    }
+                    takeGlobals();
                 }
                 if (statusNode) statusNode.textContent = failure?.message || 'That setting could not be saved.';
             } finally {

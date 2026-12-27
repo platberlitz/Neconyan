@@ -18,6 +18,7 @@ import {
     houseGmArtSprites,
     houseGmGenrePreviews,
     installedChaptersSet,
+    isChapterInstalled,
     listArtPacks as listArtPackCatalogue,
     listSavedGmOutfits,
     removeChapter as removeArtChapter,
@@ -233,7 +234,7 @@ import {
     canSaveKamige, deleteSlot, keepAutomaticSave, loadFromSlot, publicSlots, saveToSlot, slotDirOf, slotsNotice, summarizeSlots, tellingOf,
 } from './store/save-slots.js';
 import { addReading, kamigeKeyOf, readReading } from './store/reading.js';
-import { carriedInto, forgetTellings, rebuildCarry, keepMoments, markTold, readAlbumPicture, syncCarry } from './store/carry.js';
+import { carriedInto, forgetTellings, rebuildCarry, keepEndedStoryMoments, keepMoments, keepStoryMoments, markTold, readAlbumPicture, albumStoryPicture, syncCarry } from './store/carry.js';
 import { albumEntries, endingNote, finishedBefore, hallRows } from './album.js';
 import { readBeginning, restartArchivedCampaign as restartFromArchive } from './store/restart.js';
 import {
@@ -272,7 +273,7 @@ import { SETTINGS_SCHEMA } from './store/schemas.js';
 import { readArchive, sealCampaign, verifyArchive } from './store/seal.js';
 import { campaignSeed } from './store/secret.js';
 import { describeChangesSince } from './store/events.js';
-import { createInitialState, eventsPath } from './store/state.js';
+import { createInitialState, eventsPath, loadState } from './store/state.js';
 import { personaModeOf } from './narrative-policy.js';
 import { ALL_BANNED_NAMES, DEFAULT_STORY_LANGUAGE, normaliseProseSettings, normaliseStoryLanguage, PROSE_DEFAULTS, STORY_LANGUAGE_CUSTOM_MAX, STORY_LANGUAGE_MODES } from './prompts/banned-names.js';
 import { DEFAULT_GROUNDED_INLINE_TEXT, GROUNDED_INLINE_TEXT_MAX } from './prompts/prose-craft.js';
@@ -342,6 +343,9 @@ import setupFieldModule from './modules/setup-field.js';
 import storySummaryModule, { parseStorySummary } from './modules/story-summary.js';
 import artPickModule from './modules/art-pick.js';
 import { contextBudgetFor } from './prompts/compiler.js';
+import { openStoryPicture, storyEndingArt, storyMoments, storyMomentView, storyPictureList } from './art/story-view.js';
+import { CHAPTER_MAP } from './art/manifest.js';
+import { storyChapterId } from './art/story-art.js';
 import { ART_PICK_BATCH, artPickCatalogue, installedPacksKey, readArtPicks, saveArtPicks, undecidedArtTargets } from './art/art-picks.js';
 import { MAX_NOTES, PERSONA_CAPS, listPersonas, notePortrait, personaDetail, snapshotPersona } from './personas.js';
 import {
@@ -644,7 +648,14 @@ async function queueMomentArt(root, id, directories, dataRoot) {
     });
 }
 
-function momentView(id, loaded, world, cast, assetsManifest, jobs) {
+// The player's own picture of a moment comes before the one the story brings.
+function momentView(id, loaded, world, cast, assetsManifest, jobs, dataRoot) {
+    const drawn = drawnMomentView(id, loaded, world, cast, assetsManifest, jobs);
+    if (drawn?.status === 'ready') return drawn;
+    return storyMomentView(id, loaded.campaign, loaded.state, dataRoot) ?? drawn;
+}
+
+function drawnMomentView(id, loaded, world, cast, assetsManifest, jobs) {
     const moment = latestMoment(loaded, world, cast);
     if (!moment) return null;
     const since = loaded.state.kamige ? momentsSince(loaded.campaign) : '';
@@ -967,7 +978,7 @@ function viewOf(root, id, stored, world = readWorld(stored.dir)) {
         autoLimit: jobsSnap.autoLimit,
         autoRemaining: jobsSnap.autoRemaining,
     };
-    view.moment = momentView(id, loaded, world, cast, assetsManifest, jobsSnap.jobs);
+    view.moment = momentView(id, loaded, world, cast, assetsManifest, jobsSnap.jobs, dataRoot);
     view.save = saveSummary(root, {
         campaignId: id,
         campaign: loaded.campaign,
@@ -1725,6 +1736,7 @@ function keepKamige(root, id, before, state, { at = now(), campaign } = {}) {
     }
     const left = before?.kamige?.past?.length !== state.kamige.past?.length;
     if (left || (state.status !== 'active' && before?.status === 'active')) addReading(root, id, dir);
+    noteAlbum(() => keepStoryMoments(root, id, storyMoments(campaign ?? readCampaignMeta(dir), state, resolveArtDataRoot(root))));
 }
 
 /** The save as the browser sees it: a campaign's one save, or a kamige's slots. */
@@ -1758,7 +1770,7 @@ function finishJob(root, id, loaded, world, events, at) {
         void artQueue.cancelCampaignJobs(root, id, { waitMs: 500 });
         sealCampaign(root, id, { at });
         clearCheckpoint(root, id);
-        if (state.kamige) noteAlbum(() => syncCarry(root));
+        if (state.kamige) noteAlbum(() => keepEndedStories(root));
         publishTerminal(root, id, { type: 'sealed', id });
     }
 }
@@ -7491,21 +7503,33 @@ function openArchive(root, id) {
     return readArchive(root, id);
 }
 
+/** Reads a sealed game's own save for its story pictures. A damaged one shows none and stays readable. */
+function sealedGame(root, id, read) {
+    try {
+        const dir = archiveDir(root, id);
+        return read(readCampaignMeta(dir), loadState(dir, id, { repair: false }).state);
+    } catch {
+        return null;
+    }
+}
+
 export async function getArchive(accountRoot, id) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
     return withLock(campaignLockKey(root, id), () => {
         const { chronicle } = openArchive(root, id);
         const verification = verifyArchive(root, id);
-        const art = endingPlateArt(chronicle?.ending?.class, {
-            dataRoot: resolveArtDataRoot(accountRoot),
-            useArtPacks: chronicle?.useArtPacks !== false,
-        });
+        const dataRoot = resolveArtDataRoot(accountRoot);
+        const art = {
+            ...endingPlateArt(chronicle?.ending?.class, { dataRoot, useArtPacks: chronicle?.useArtPacks !== false }),
+            ...sealedGame(root, id, (campaign, state) => storyEndingArt(id, campaign, state, dataRoot)),
+        };
         const row = registerRow(root, id);
         const save = saveSummary(root, { campaignId: id, registerRow: row });
         return {
             chronicle,
             art,
+            storyPictures: sealedGame(root, id, (campaign, state) => storyPictureList(id, campaign, state, dataRoot)) ?? [],
             verified: verification.verified,
             verification: verification.status,
             problems: verification.problems,
@@ -7739,13 +7763,16 @@ export async function listCampaignArtAssets(accountRoot, id) {
     const listed = listCampaignAssets(root, id);
     let slots = {};
     let packDefaults = { sceneBg: null, gmSprites: {} };
+    let storyPictures = [];
     if (archived) {
         const { chronicle } = openArchive(root, id);
         slots = clone(chronicle?.assets ?? {});
+        storyPictures = sealedGame(root, id, (campaign, state) => storyPictureList(id, campaign, state, resolveArtDataRoot(root))) ?? [];
     } else {
         const loaded = loadCampaign(root, id);
         slots = clone(loaded.state?.assets ?? {});
         const dataRoot = resolveArtDataRoot(root);
+        storyPictures = storyPictureList(id, loaded.campaign, loaded.state, dataRoot);
         const useArtPacks = loaded.state?.table?.useArtPacks !== false;
         const world = readWorld(loaded.dir);
         const assetsManifest = loaded.dir ? readAssetManifest(loaded.dir) : null;
@@ -7806,6 +7833,7 @@ export async function listCampaignArtAssets(accountRoot, id) {
         availableSlots: listed.availableSlots,
         persona: listed.persona ?? null,
         packDefaults,
+        storyPictures,
         qig,
         autoArt,
         moments,
@@ -8449,9 +8477,20 @@ const kamigeCards = root => [
     ...listBuilds(root, { kind: 'kamige' }).filter(card => card.kind === 'kamige' && (fs.existsSync(carryPath(root, card.id)) || fs.existsSync(readRecordPath(root, card.id)))),
 ];
 
+function keepEndedStories(root) {
+    const dataRoot = resolveArtDataRoot(root);
+    keepEndedStoryMoments(
+        root,
+        (campaign, state) => storyMoments(campaign, state, dataRoot),
+        key => (isChapterInstalled(storyChapterId(key), dataRoot) ? CHAPTER_MAP.get(storyChapterId(key))?.sha256 : null),
+    );
+}
+
 export async function kamigeAlbum(accountRoot) {
     const root = await ready(accountRoot);
-    return { kamige: albumEntries(root, kamigeCards(root), key => kamigeWorld(root, key)) };
+    const dataRoot = resolveArtDataRoot(root);
+    noteAlbum(() => keepEndedStories(root));
+    return { kamige: albumEntries(root, kamigeCards(root), key => kamigeWorld(root, key), key => isChapterInstalled(storyChapterId(key), dataRoot)) };
 }
 
 function assertKamige(root, key) {
@@ -8480,9 +8519,26 @@ export async function forgetKamige(accountRoot, key, body = {}) {
     });
 }
 
-export async function albumPicture(accountRoot, key, name) {
+/** A story picture of one game, once its save has reached it. */
+export async function getStoryPicture(accountRoot, id, pictureId, { variant = 'full' } = {}) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const { dir, archived } = resolveCampaignOrArchiveDir(root, id);
+    const { campaign, state } = archived
+        ? { campaign: readCampaignMeta(dir), state: loadState(dir, id, { repair: false }).state }
+        : loadCampaign(root, id);
+    return openStoryPicture(campaign, state, pictureId, { variant, dataRoot: resolveArtDataRoot(root) });
+}
+
+export async function albumPicture(accountRoot, key, name, { variant = 'full' } = {}) {
     const root = await ready(accountRoot);
     assertKamige(root, key);
+    const storyPicture = albumStoryPicture(root, key, name);
+    if (storyPicture) {
+        const found = resolveArtAsset(storyPicture, { variant, dataRoot: resolveArtDataRoot(root), storyPicture: true });
+        if (found.error) throw new StoreError(404, 'not_found', 'This picture has gone missing. The moment still counts.');
+        return { bytes: fs.readFileSync(found.filePath), mime: found.contentType };
+    }
     const bytes = readAlbumPicture(root, key, name);
     if (!bytes) throw new StoreError(404, 'not_found', 'This picture has gone missing. The moment still counts.');
     return { bytes, mime: 'image/webp' };

@@ -125,6 +125,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /campaigns/:id/portrait',
         'GET /campaigns/:id/save',
         'GET /campaigns/:id/saves',
+        'GET /campaigns/:id/story/:picture',
         'GET /campaigns/:id/stream',
         'GET /campaigns/:id/turns',
         'GET /campaigns/:id/voices',
