@@ -191,7 +191,9 @@ function pressFact(state, world, npc, name) {
 
 function stockTopics(state, world, npc, name, hiddenLeads, partner) {
     const member = castMember(world, npc);
-    const role = clip(member?.role || 'local', 60);
+    // An invited character's role in a kamige says how they were invited, not what they do in the story.
+    const invited = state.kamige && ['starter', 'guest'].includes(member?.role);
+    const role = clip((!invited && member?.role) || 'local', 60);
     const out = [{
         id: 'ask-here',
         kind: 'ask',

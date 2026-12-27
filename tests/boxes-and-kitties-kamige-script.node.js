@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { offerTopics } from '../src/boxes-and-kitties/rules/dialogue.js';
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { scriptedReply, scriptProblems } from '../src/boxes-and-kitties/rules/script.js';
 import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
@@ -264,6 +265,18 @@ describe('Written-ahead kamige', () => {
         const unwritten = structuredClone(entry.world);
         delete unwritten.sealed.kamige.scripts.scenes['before-the-bread'];
         assert.ok(topics(unwritten).includes('ask-here'), 'a scene with no script keeps the usual small talk');
+    });
+
+    it('never shows how a character was invited as their part in the story', () => {
+        const world = structuredClone(bundledKamige().entries['kneading-you'].world);
+        delete world.sealed.kamige.scripts;
+        const toby = world.sealed.cast.find(member => member.id === 'tobias-toby-penhallow');
+        const said = role => {
+            toby.role = role;
+            return offerTopics(newKamige({ lengthId: 'short', world }).state, world, toby.id).find(topic => topic.id === 'ask-here').gist;
+        };
+        assert.match(said('baker'), /what any baker round here could/);
+        for (const role of ['starter', 'guest']) assert.match(said(role), /what any local round here could/, role);
     });
 
     it('ends the supper table on the choice to come, by every way out of the hearing', () => {
