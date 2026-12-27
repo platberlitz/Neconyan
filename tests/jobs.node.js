@@ -291,6 +291,55 @@ test('a job log full of failed replies makes room for new work by dropping the o
     assert.equal(getJob(directories, fresh.id).state, 'queued');
 });
 
+function failedReply(directories, key, { size = 900, count = 1 } = {}) {
+    const hash = job => createHash('sha256').update(canonical(job.intent)).digest('hex');
+    const accept = (type, name, text) => acceptJob(directories, { owner: 'alice', type, submissionKey: `${key}-${name}`, intent: { text } }).job;
+    const root = accept('media.roleplay-workflow', 'root', 'x'.repeat(size * 1024));
+    const children = Array.from({ length: count }, (_, index) => {
+        const child = accept('roleplay.candidate', `child-${index}`, 'x'.repeat(size * 1024));
+        attachOwnedChild(directories, root.id, child.id, { parentIntentHash: hash(root), childIntentHash: hash(child) });
+        return child;
+    });
+    for (const job of [...children, root]) setJobState(directories, job.id, 'failed', { error: { message: 'provider said no' } });
+    return [root.id, ...children.map(child => child.id)];
+}
+
+test('a job log full of failed Roleplay replies drops the oldest reply with its steps', () => {
+    const directories = tempDirectories('failed-families');
+    const oldest = failedReply(directories, 'oldest');
+    const newer = failedReply(directories, 'newer');
+    const fresh = acceptJob(directories, { owner: 'alice', type: 'roleplay', submissionKey: 'fresh', intent: { text: 'x'.repeat(1500 * 1024) } }).job;
+    assert.deepEqual(oldest.map(id => getJob(directories, id)), [null, null]);
+    assert.deepEqual(newer.map(id => getJob(directories, id).state), ['failed', 'failed']);
+    assert.equal(getJob(directories, fresh.id).state, 'queued');
+});
+
+test('the job count limit also makes room by dropping a whole failed Roleplay reply', () => {
+    const directories = tempDirectories('failed-family-count');
+    const oldest = failedReply(directories, 'oldest', { size: 1, count: 3 });
+    for (let index = 0; index < 196; index++) acceptJob(directories, { owner: 'alice', type: 'test', submissionKey: `live-${index}`, intent: {} });
+    acceptJob(directories, { owner: 'alice', type: 'test', submissionKey: 'fresh', intent: {} });
+    assert.deepEqual(oldest.map(id => getJob(directories, id)), [null, null, null, null]);
+    assert.equal(listJobs(directories).length, 197);
+});
+
+test('a full job log keeps a failed Roleplay reply that is live or holds text the chat does not have', () => {
+    const oversized = { owner: 'alice', type: 'roleplay', submissionKey: 'fresh', intent: { text: 'x'.repeat(2000 * 1024) } };
+    for (const [label, protect, freed] of [
+        ['kept', (dirs, [, child]) => writeArtifact(dirs, child, 'roleplay-kept-reply', { version: 1, state: 'writing', text: 'Paid text' }), false],
+        ['output', (dirs, [, child]) => writeArtifact(dirs, child, 'roleplay-output', { text: 'Paid text' }), false],
+        ['live', (dirs, [, child]) => updateJob(dirs, child, { state: 'waiting' }), false],
+        ['delivered', (dirs, [, child]) => writeArtifact(dirs, child, 'roleplay-kept-reply', { version: 1, state: 'done', text: 'Paid text' }), true],
+    ]) {
+        const directories = tempDirectories(`failed-family-${label}`);
+        const family = failedReply(directories, label, { size: 1100 });
+        protect(directories, family);
+        if (freed) acceptJob(directories, oversized);
+        else assert.throws(() => acceptJob(directories, oversized), { code: 'JOB_STORE_FULL' }, label);
+        assert.deepEqual(family.map(id => getJob(directories, id) === null), [freed, freed], label);
+    }
+});
+
 test('unresolved failures older than a day are dismissed and become removable', () => {
     const directories = tempDirectories('failure-expiry');
     const stale = acceptJob(directories, { owner: 'alice', type: 'test', submissionKey: 'stale', intent: {} }).job;

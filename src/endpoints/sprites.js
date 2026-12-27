@@ -8,6 +8,7 @@ import { getImageBuffers } from '../util.js';
 import { deleteSpriteFiles, exportSpriteFiles, listSpriteFiles, publicErrorMessage, saveSpriteFiles } from '../generation/sprite-storage.js';
 import { roleplayAccountBase, roleplayAccountStamp } from '../roleplay-store.js';
 import { installSpriteModel, processSpriteModel, spriteModelStatus } from '../generation/sprite-models.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 /** Import optional Risu images through the same protected writer as uploaded sprites. */
 export function importRisuSprites(directories, data) {
@@ -136,7 +137,7 @@ router.post('/export', async (request, response) => {
 
 router.post('/delete', (request, response) => {
     try {
-        if (!request.body.name || !(request.body.spriteName || request.body.label)) refuse(400, 'SPRITE_REQUEST_INVALID', 'Choose the expression picture to delete, then try again.');
+        if (!request.body.name || !(request.body.spriteName || request.body.label)) refuse(400, 'SPRITE_REQUEST_INVALID', uiText('Choose the expression picture to delete, then try again.'));
         deleteSpriteFiles(request.user.directories, request.body.name, request.body.spriteName || request.body.label);
         return response.sendStatus(200);
     } catch (error) { return answerError(response, error); }
@@ -145,9 +146,9 @@ router.post('/delete', (request, response) => {
 router.post('/upload-zip', async (request, response) => {
     const uploaded = request.file && path.join(request.file.destination, request.file.filename);
     try {
-        if (!uploaded || !request.body.name) refuse(400, 'SPRITE_REQUEST_INVALID', 'Choose a character and a ZIP file, then try again.');
+        if (!uploaded || !request.body.name) refuse(400, 'SPRITE_REQUEST_INVALID', uiText('Choose a character and a ZIP file, then try again.'));
         const base = roleplayAccountBase(request.user.directories);
-        if (!base) refuse(409, 'SPRITE_ACCOUNT_UNAVAILABLE', 'Your account data is not ready yet. Reload the page, then try again.');
+        if (!base) refuse(409, 'SPRITE_ACCOUNT_UNAVAILABLE', uiText('Your account data is not ready yet. Reload the page, then try again.'));
         const account = roleplayAccountStamp(base);
         const images = selectZipSprites(await getImageBuffers(uploaded, { maxEntryBytes: ZIP_SPRITE_BYTES, maxFiles: ZIP_SPRITE_LIMIT * 2, maxTotalBytes: ZIP_SPRITE_TOTAL_BYTES }));
         const count = images.length ? saveSpriteFiles(request.user.directories, request.body.name, images, { account }) : 0;
@@ -158,9 +159,9 @@ router.post('/upload-zip', async (request, response) => {
 router.post('/upload', (request, response) => {
     const uploaded = request.file && path.join(request.file.destination, request.file.filename);
     try {
-        if (!uploaded || !request.body.label || !request.body.name) refuse(400, 'SPRITE_REQUEST_INVALID', 'Choose an expression and a picture, then try again.');
+        if (!uploaded || !request.body.label || !request.body.name) refuse(400, 'SPRITE_REQUEST_INVALID', uiText('Choose an expression and a picture, then try again.'));
         const spriteName = request.body.spriteName || request.body.label;
-        if (fs.statSync(uploaded).size > 25 * 1024 * 1024) refuse(413, 'SPRITE_TOO_LARGE', 'That picture is larger than 25 MiB. Choose a smaller one, then try again.');
+        if (fs.statSync(uploaded).size > 25 * 1024 * 1024) refuse(413, 'SPRITE_TOO_LARGE', uiText('That picture is larger than 25 MiB. Choose a smaller one, then try again.'));
         saveSpriteFiles(request.user.directories, request.body.name,
             [{ filename: spriteName + path.extname(request.file.originalname), bytes: fs.readFileSync(uploaded) }]);
         return response.send({ ok: true });

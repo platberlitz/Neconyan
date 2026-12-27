@@ -32,8 +32,10 @@ function testRegex(pattern, text) {
 }
 
 /** A request-local prompt compiler. All transformations run in a bounded native worker. */
-export async function compilePromptingCapture({ context: plan, material, scene = [], userMessage = '', storyRewrite }, tokenCount, prepareMemory) {
+export async function compilePromptingCapture({ context: plan, material, scene = [], userMessage = '', storyRewrite, quiet }, tokenCount, prepareMemory) {
     const records = structuredClone(plan.records), original = structuredClone(plan.snapshot);
+    // Chat commands used to save '' for a message that is not hidden, and existing chats still hold it.
+    for (const record of records) if (record.is_system === '') record.is_system = false;
     for (const entry of [...scene, ...(userMessage ? [{ role: 'user', text: userMessage }] : [])]) {
         records.push({ name: entry.role === 'assistant' ? original.speakerNames.character : original.speakerNames.user,
             is_user: entry.role !== 'assistant', is_system: false, mes: String(entry.text) });
@@ -49,12 +51,16 @@ export async function compilePromptingCapture({ context: plan, material, scene =
         ? createRoleplayLoreMacros(loreContext, { ...original, names: plan.scan.sourcePlan }) : {} });
     const prepared = prepareRoleplayHistoryContent(records, original, environment);
     const snapshot = { ...original, ...prepared };
+    const evaluate = value => environment.evaluate(String(value ?? ''), { legacy: !snapshot.experimentalMacroEngine, strictCapabilities: true });
+    // Fill a background task's macros once, before lorebooks are checked, as the page does. Trimming and retries keep the result.
+    const task = quiet ? evaluate(quiet.prompt) : storyRewrite?.prompt;
+    const page = (quiet ?? storyRewrite)?.page;
     let lore = emptyLore(), scan = null;
     if (plan.scan.sourcePlan.all.length) {
         const messages = records.slice(1).flatMap((record, index) => record.is_system ? [] : [plan.scan.settings.includeNames
             ? `${record.name}: ${prepared.content[index]}` : prepared.content[index]]).reverse();
         scan = await computeWorldInfoLab('world-info.scan', { ...plan.scan, macros: savedRoleplayMacroSnapshot(snapshot, records),
-            globalScanData: prepared.global, injections: storyRewrite ? [...prepared.global.inject, storyRewrite.prompt] : prepared.global.inject, messages, chatLength: messages.length,
+            globalScanData: prepared.global, injections: task === undefined ? prepared.global.inject : [...prepared.global.inject, task], messages, chatLength: messages.length,
         }, tokenCount);
         const placement = scan.placements;
         loreContext.activeLore = scan.activated.map(active => {
@@ -94,7 +100,6 @@ export async function compilePromptingCapture({ context: plan, material, scene =
             reasoning: !textBackend && supportsInterleavedToolReasoning(getMaterialProtocolSource(material)) && (controls.show_thoughts || controls.auto_append_reasoning_tags)
                 ? controls.tool_reasoning_mode : 'disabled' },
         namesBehavior: textBackend ? 'provider' : controls.names_behavior ?? 0, mediaDisplay: snapshot.mediaDisplay });
-    const evaluate = value => environment.evaluate(String(value ?? ''), { legacy: !snapshot.experimentalMacroEngine, strictCapabilities: true });
     const resolved = [], historyCache = new WeakMap();
     let resolvedIndex = 0;
     const substitute = value => {
@@ -104,7 +109,7 @@ export async function compilePromptingCapture({ context: plan, material, scene =
         return resolved[index].result;
     };
     const options = { userName: snapshot.speakerNames.user, characterName: snapshot.speakerNames.character, memory,
-        ...(storyRewrite ? { trigger: 'quiet', contributions: storyRewrite.page.map(item => ({ ...item, key: 'page_' + item.key, scan: false })) } : {}),
+        ...(page ? { trigger: 'quiet', contributions: page.map(item => ({ ...item, key: 'page_' + item.key, scan: false })) } : {}),
         substitute, transformPrompt: (id, content) => plan.promptTags?.enabled && isTaggablePromptIdentifier(id)
             ? applyWrap(content, plan.promptTags.rules[id], { substitute }) : content,
         substituteHistory: message => {
@@ -119,7 +124,7 @@ export async function compilePromptingCapture({ context: plan, material, scene =
     let messages = null, combinedPrompt = null, rawSections = [], selected = [...history], limit = Infinity;
     if (textBackend) {
         const builder = createRoleplayTextPrompt(history, snapshot, material, lore, { ...options,
-            ...(storyRewrite ? { quietPrompt: storyRewrite.prompt } : {}),
+            ...(task === undefined ? {} : { quietPrompt: task, quietFilled: Boolean(quiet) }),
             onSections: parts => {
                 rawSections = [
                     { id: 'storyString', content: parts.story }, { id: 'examplesString', content: parts.examples },
@@ -141,7 +146,7 @@ export async function compilePromptingCapture({ context: plan, material, scene =
             built = await assembleRoleplayChatPrompt(selected, snapshot, material, lore,
                 { ...options, exampleLimit: limit, onSection: section => rawSections.push(section) });
             messages = built.messages;
-            if (storyRewrite) messages = [...messages, { role: 'system', content: storyRewrite.prompt }];
+            if (task !== undefined) messages = [...messages, { role: 'system', content: task }];
             if (await tokenCount(cleanMewmoryCountView(messages, memory?.suppression?.marker)) <= plan.maxContext) break;
             if (limit === Infinity) limit = built.exampleCount;
             if (!snapshot.pinExamples && limit > 0) limit--; else if (!memory?.enabled && selected.length > 1) selected.shift(); else break;

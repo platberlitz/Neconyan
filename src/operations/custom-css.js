@@ -12,15 +12,17 @@ import { operationError, withOperation } from './store.js';
 import { CUSTOM_CSS_AI_MAX_TOKENS, buildCustomCssAIMessages, normalizeGeneratedCustomCss }
     from '../../public/scripts/neconyan-custom-css-core.js';
 import { ROLEPLAY_SETTINGS_MAX_BYTES } from '../settings-read-limit.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 /** The largest settings.json this operation writes back; the finished CSS is saved into it. */
 const SETTINGS_LIMIT = 16 * 1024 * 1024;
 const TEXT_LIMIT = 64 * 1024;
 
-function boundedText(value, name, { required = false } = {}) {
+function boundedText(value, tooLong, missing) {
     const text = typeof value === 'string' ? value.trim() : '';
-    if (required && !text) throw operationError(`Describe the ${name} first.`, 400);
-    if (Buffer.byteLength(text) > TEXT_LIMIT) throw operationError(`The ${name} is too long.`, 413);
+    if (missing && !text) throw operationError(missing, 400);
+    if (Buffer.byteLength(text) > TEXT_LIMIT) throw operationError(tooLong, 413);
     return text;
 }
 
@@ -29,13 +31,14 @@ function cssMacros(saved) {
 }
 
 export async function captureCustomCss(base, account, input = {}) {
-    const instruction = boundedText(input.instruction, 'CSS change', { required: true });
-    const paletteSnapshot = boundedText(input.paletteSnapshot, 'theme snapshot');
+    const instruction = boundedText(input.instruction, uiText('The CSS change is too long.'), uiText('Describe the CSS change first.'));
+    // The page builds the theme snapshot itself, far below the limit, so this sentence is not translated.
+    const paletteSnapshot = boundedText(input.paletteSnapshot, 'The theme snapshot is too long.');
     const mode = input.mode === 'append' ? 'append' : 'replace';
     const saved = readLabSettings(base);
     // settings.json is written back at SETTINGS_LIMIT, so refuse before the paid model call.
     if (Buffer.byteLength(JSON.stringify(saved)) > SETTINGS_LIMIT) {
-        throw operationError(`The account settings are too large to save custom CSS into (more than ${SETTINGS_LIMIT / 1024 / 1024} MiB).`, 413);
+        throw operationError(formatLocaleSlots(uiText('The account settings are too large to save custom CSS into (more than ${0} MiB).'), SETTINGS_LIMIT / 1024 / 1024), 413);
     }
     const currentCss = String(saved.power_user?.custom_css ?? '');
     const macros = cssMacros(saved);
@@ -55,7 +58,7 @@ export function publishCustomCss(context, plan, css, { afterCustomCssPublication
         if (value.effects.settings?.state === 'done') return value.cssResult;
         const filename = path.join(roleplayLease(lease).scope.directories.root, 'settings.json');
         const current = readAuthoringFileLocked(lease, filename, ROLEPLAY_SETTINGS_MAX_BYTES);
-        if (!current) throw operationError('Save the account settings before generating custom CSS.');
+        if (!current) throw operationError(uiText('Save the account settings before generating custom CSS.'));
         const evidence = roleplayHash(authoringEvidence(current));
         let staged = value.effects.settings?.staged;
         if (!staged || (evidence !== roleplayHash(staged.before) && evidence !== roleplayHash(staged.after))) {
@@ -76,7 +79,7 @@ export function publishCustomCss(context, plan, css, { afterCustomCssPublication
             const customCss = nextCss(plan, css);
             const prepared = prepareSettingsSave({ ...settings, power_user: { ...settings.power_user, custom_css: customCss },
                 _version: getSettingsVersion(settings) }, settings);
-            if (!prepared.ok) throw operationError('The saved settings changed. Try again.');
+            if (!prepared.ok) throw operationError(uiText('The saved settings changed. Try again.'));
             staged = stageAuthoringFileLocked(lease, filename, JSON.stringify(prepared.settings, null, 4),
                 { expected: authoringEvidence(current), limit: SETTINGS_LIMIT });
             value.effects.settings = { state: 'prepared', staged };
@@ -99,7 +102,7 @@ export async function runCustomCss(context, plan, { generate = runChatProfile, .
             macroEnvironment: createMacroEnvironment(plan.macros), userName: plan.macros.names.user, characterName: '',
             signal: context.signal, stepNamespace: 'custom-css', beforeDispatch: () => withOperation(context, () => {}) });
         css = normalizeGeneratedCustomCss(typeof response === 'string' ? response : response?.text);
-        if (!css) throw Object.assign(operationError('The model returned an empty CSS response.', 422), { operationRefused: true });
+        if (!css) throw Object.assign(operationError(uiText('The model returned an empty CSS response.'), 422), { operationRefused: true });
         writeArtifact(context.directories, context.job.id, 'custom-css', css);
     }
     return publishCustomCss(context, plan, css, dependencies);

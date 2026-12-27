@@ -24,6 +24,7 @@ const interactableSelectors = [
     '.select_chat_block', // The blocks to select a past chat in the past chats menu
     '.select_chat_block .exportRawChatButton', // Export raw chat button in the past chats menu
     '.select_chat_block .exportChatButton', // Export chat button in the past chats menu
+    '.select_chat_block .shareChatButton', // Share chat button in the past chats menu
     '.select_chat_block .PastChat_cross', // Delete chat button in the past chats menu
     '.select_chat_block .renameChatButton', // The button to rename a past chat in the past chats menu
 ];

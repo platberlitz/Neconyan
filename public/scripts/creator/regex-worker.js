@@ -5,14 +5,15 @@ const TOO_LARGE = 'The replacement is too large to preview.';
 function previewRegex({ pattern, replacement, sample }) {
     const literal = pattern.match(/^\/(.*)\/([dgimsuvy]*)$/s);
     const regex = literal ? new RegExp(literal[1], literal[2]) : new RegExp(pattern);
-    const template = replacement.replace(/{{match}}/gi, '$0');
     const pieces = [];
     let templateCursor = 0;
-    for (const token of template.matchAll(/\$(\d+)|\$<([^>]+)>/g)) {
-        pieces.push({ text: template.slice(templateCursor, token.index), number: token[1], name: token[2] });
+    for (const token of replacement.matchAll(/{{match}}|\$(\d+)|\$<([^>]+)>/gi)) {
+        /* {{match}} sets neither capture and means group 0. */
+        const number = token[2] === undefined ? token[1] ?? '0' : undefined;
+        pieces.push({ text: replacement.slice(templateCursor, token.index), number, name: token[2] });
         templateCursor = token.index + token[0].length;
     }
-    const tail = template.slice(templateCursor);
+    const tail = replacement.slice(templateCursor);
     let matches = 0;
     let produced = 0;
     let lastEnd = 0;

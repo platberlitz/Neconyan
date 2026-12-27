@@ -391,7 +391,40 @@ const removable = (job, jobs = {}) => !pruneHolds.has(job.owner) && !historyLife
 const evictableFailure = (job, jobs = {}) => !pruneHolds.has(job.owner) && unresolvedFailure(job)
     && !historyLifecycle?.keep(job) && !job.retainedReply && !familyLocked(job, jobs);
 
-function pruneJobs(jobs, protectedId) {
+function familyMembers(job, jobs) {
+    const members = new Map([[job.id, job]]);
+    for (const member of members.values()) {
+        for (const id of [member.parentId, ...(member.children ?? [])]) {
+            const relative = id ? jobs[jobKey(id)] : null;
+            if (relative) members.set(relative.id, relative);
+        }
+    }
+    return [...members.values()];
+}
+
+function holdsUnsentReply(directories, job) {
+    const kept = readStoredArtifact(directories, job.id, 'roleplay-kept-reply');
+    return kept ? kept.state !== 'done' : hasSavedLegacyMainResult(directories, job);
+}
+
+/**
+ * The job keys one failure frees when the job log is over a limit, or null when
+ * it has to stay. A failed Roleplay reply and its failed step lock each other,
+ * so they go together, unless a member is live or holds reply text the chat
+ * does not have yet.
+ */
+function failureEviction(directories, job, jobs, protectedId) {
+    if (!unresolvedFailure(job) || job.id === protectedId) return null;
+    if (evictableFailure(job, jobs)) return [jobKey(job.id)];
+    const members = familyMembers(job, jobs);
+    if (!members.some(member => member.type === 'media.roleplay-workflow')) return null;
+    const blocked = members.some(member => member.id === protectedId || !isTerminal(member) || member.retainedReply
+        || pruneHolds.has(member.owner) || historyLifecycle?.keep(member))
+        || members.some(member => holdsUnsentReply(directories, member));
+    return blocked ? null : members.map(member => jobKey(member.id));
+}
+
+function pruneJobs(directories, jobs, protectedId) {
     const entries = Object.entries(jobs);
     if (entries.length <= JOB_LIMIT) return jobs;
     // Never discard work that is still queued, running or waiting. Among the
@@ -402,17 +435,23 @@ function pruneJobs(jobs, protectedId) {
         .filter(([, job]) => job.id !== protectedId && removable(job, jobs))
         .sort(([, left], [, right]) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0));
     for (const [key] of nonTerminal) keep.add(key);
+    const evicted = new Set();
     if (keep.size > JOB_LIMIT) {
         const failures = nonTerminal
-            .filter(([, job]) => job.id !== protectedId && evictableFailure(job, jobs))
+            .filter(([, job]) => unresolvedFailure(job))
             .sort(([, left], [, right]) => (left.updatedAt ?? 0) - (right.updatedAt ?? 0));
-        for (const [key] of failures) {
+        for (const [key, job] of failures) {
             if (keep.size <= JOB_LIMIT) break;
-            keep.delete(key);
+            if (evicted.has(key)) continue;
+            for (const member of failureEviction(directories, job, jobs, protectedId) ?? []) {
+                keep.delete(member);
+                evicted.add(member);
+            }
         }
     }
     for (const [key, job] of terminal) {
         if (keep.size >= JOB_LIMIT) break;
+        if (evicted.has(key)) continue;
         if (keep.size >= JOB_RETAINED_LIMIT && (job.updatedAt ?? 0) <= now() - JOB_RETENTION_MS) continue;
         keep.add(key);
     }
@@ -434,15 +473,18 @@ function writeStore(directories, store, protectedId, previousJobs = { ...store.j
     // write before that race can discard the last saved reply.
     ensureRetainedReplyProtection(directories, store);
     dismissExpiredFailures(store.jobs);
-    const ordered = { ...store, jobs: pruneJobs(store.jobs, protectedId) };
+    const ordered = { ...store, jobs: pruneJobs(directories, store.jobs, protectedId) };
     ordered.revision += 1;
     ordered.updatedAt = now();
     let text = JSON.stringify(ordered);
-    for (const canDrop of [removable, evictableFailure]) {
+    const finished = job => job.id !== protectedId && removable(job, ordered.jobs) ? [jobKey(job.id)] : null;
+    const failed = job => failureEviction(directories, job, ordered.jobs, protectedId);
+    for (const droppable of [finished, failed]) {
         for (const [key, job] of Object.entries(ordered.jobs).sort(([, a], [, b]) => a.updatedAt - b.updatedAt)) {
             if (Buffer.byteLength(text) <= JOB_LOG_MAX_BYTES) break;
-            if (job.id === protectedId || !canDrop(job, ordered.jobs)) continue;
-            delete ordered.jobs[key];
+            const keys = ordered.jobs[key] ? droppable(job) : null;
+            if (!keys) continue;
+            for (const member of keys) delete ordered.jobs[member];
             text = JSON.stringify(ordered);
         }
     }
@@ -637,7 +679,7 @@ export function acceptJob(directories, input, { beforeAccept } = {}) {
         // Refuse before persisting when this record could not be saved, rather
         // than throwing away the caller's just-accepted identity.
         if (Object.keys(store.jobs).length >= JOB_LIMIT) {
-            const hasRemovable = Object.values(store.jobs).some(job => removable(job, store.jobs) || evictableFailure(job, store.jobs));
+            const hasRemovable = Object.values(store.jobs).some(job => removable(job, store.jobs) || failureEviction(directories, job, store.jobs));
             if (!hasRemovable) {
                 throw fail(503, 'JOB_STORE_FULL', uiText('Too many jobs for this account are still unfinished or unresolved. Wait for some to finish, or use User Settings > Clear job history.'));
             }

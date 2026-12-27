@@ -240,8 +240,16 @@ export function inspectTrackerState(agent = {}, text = '', options = {}) {
     const { regex, error } = compileExtractPattern(pattern);
     const matches = regex ? [...source.matchAll(regex)].map(match => String(match[0] ?? '')).filter(Boolean) : [];
     const displayScripts = getTrackerDisplayScripts(agent, options);
+    // A display rule that tolerates a missing closer also draws a bare header. When the agent's own
+    // format ends that kind of block with a closer on its own line, the header is an unfinished
+    // block, not a one-line record.
+    const closedVariants = new Set(findTrackerBlocks(agent?.prompt, tag)
+        .filter(block => block.complete && /\n[ \t]*\[\/[^\]\n]*\]$/.test(block.text))
+        .map(getTrackerBlockVariant));
+    const needsCloser = header => closedVariants.has(getTrackerBlockVariant({ text: header }));
+    const drawsAlone = header => displayScripts.length > 0 && canRenderTrackerRecord(header, tag, displayScripts, options);
     const blocks = findTrackerBlocks(source, tag, {
-        isInlineBlock: header => displayScripts.length > 0 && canRenderTrackerRecord(header, tag, displayScripts, options),
+        isInlineBlock: header => !needsCloser(header) && drawsAlone(header),
     });
     const completeBlocks = blocks.filter(block => block.complete);
     const malformedBlocks = blocks.filter(block => !block.complete);
@@ -288,7 +296,31 @@ export function inspectTrackerState(agent = {}, text = '', options = {}) {
         tag,
         error,
         blocks,
+        // Every broken block is only missing its closer, so the complete ones beside it can stand.
+        onlyUnclosed: malformedBlocks.length > 0 && malformedBlocks.every(block => {
+            const header = block.text.trim().match(/^\[[^\]\n]*\]/)?.[0] ?? '';
+            return Boolean(header) && needsCloser(header) && drawsAlone(header);
+        }),
     };
+}
+
+/**
+ * What a reply adds to the saved details, for the browser and the server alike.
+ * Complete blocks count even when another block beside them never closed. A tracker that
+ * reads its own saved value back writes one record across all its blocks, so there a partial
+ * reply would drop entries: it saves nothing and the last complete record stays.
+ * @param {object} agent
+ * @param {string} text
+ * @returns {string}
+ */
+export function getTrackerSavedValue(agent = {}, text = '') {
+    const inspection = inspectTrackerState(agent, text);
+    if (inspection.status === 'valid') return inspection.value;
+    if (!inspection.onlyUnclosed) return '';
+    const key = getTrackerMetadataKey(agent);
+    const prompt = String(agent?.prompt ?? '');
+    if ([key, formerTrackerKey(key)].some(name => name && prompt.includes(name))) return '';
+    return inspection.blocks.filter(block => block.complete).map(block => block.text.trim()).filter(Boolean).join('\n\n');
 }
 
 export function getTrackerRepairPayload(agent = {}, text = '') {

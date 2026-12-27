@@ -1,6 +1,7 @@
 import { WEB_SEARCH_KEYS, WEB_SEARCH_PROVIDERS } from '../scratchpad/web-search-providers.js';
 import { element, button } from './fields.js';
-import { rendered, translate } from './captions.js';
+import { rendered, shownReason, translate } from './captions.js';
+import { formatLocaleSlots } from '../localization-format.js';
 import { uiText } from '../ui-text.js';
 
 /*
@@ -40,7 +41,7 @@ export function renderCreatorWebSources(metadata) {
     details.open = Boolean(error) || !sources.length;
     details.append(element('summary', '', error || !sources.length ? 'Web search' : `Sources (${sources.length})`));
     if (queries.length) details.append(rendered(element('p', 'creator-muted creator-web-query', `${queries.length === 1 ? translate('Search query') : translate('Search queries')}: ${queries.join('; ')}`)));
-    if (error) details.append(element('p', 'creator-web-error', `Web search failed: ${error}`));
+    if (error) details.append(rendered(element('p', 'creator-web-error', formatLocaleSlots(translate('Web search failed: ${0}'), shownReason(error)))));
     if (sources.length) {
         const list = element('ol', 'creator-web-source-list');
         sources.forEach((item, index) => {

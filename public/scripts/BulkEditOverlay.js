@@ -111,7 +111,7 @@ class CharacterContextMenu {
         });
 
         if (!mergeResponse.ok) {
-            mergeResponse.json().then(json => toastr.error(`Character not saved. Error: ${json.message}. Field: ${json.error}`));
+            mergeResponse.json().then(json => toastr.error(i18n.t`Character not saved. Error: ${i18n.localizeMessage(json.message)}. Field: ${json.error}`));
             return;
         }
 

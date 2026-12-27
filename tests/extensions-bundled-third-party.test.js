@@ -84,7 +84,8 @@ describe('bundled third-party extensions', () => {
         const source = fs.readFileSync(path.join(repositoryRoot, 'src/endpoints/extensions.js'), 'utf8');
         const actions = [...source.matchAll(/rejectBundledThirdPartyExtension\(\w+, response, '(\w+)'\)/g)].map(match => match[1]);
 
-        expect(actions).toHaveLength(6);
+        // Install and reinstall share one refusal.
+        expect(actions).toHaveLength(7);
         expect([...new Set(actions)].sort()).toEqual(['deleted', 'installed', 'managed', 'moved', 'switched', 'updated']);
         expect(source).not.toContain('cannot be ${');
     });
@@ -138,6 +139,7 @@ test('native discovery owns aliases once, protects every mutation, and preserves
         // A check in progress, or a locked cleanup directory, is not an installed extension.
         fs.mkdirSync(path.join(global, '.neconyan-ext-pending'));
         fs.writeFileSync(path.join(global, '.neconyan-ext-pending/manifest.json'), JSON.stringify({ js: 'index.js' }));
+        fs.mkdirSync(path.join(local, '.neconyan-ext-pending'));
         fs.mkdirSync(path.join(local, 'CustomTool'));
         fs.writeFileSync(path.join(local, 'CustomTool/user.txt'), 'Custom settings');
         const discovered = await request('get', '/discover');
@@ -160,7 +162,7 @@ test('native discovery owns aliases once, protects every mutation, and preserves
         const refusalMismatches = [];
         for (const extension of NECONYAN_NATIVE_EXTENSIONS) {
             const extensionName = extension.directory.toLowerCase();
-            for (const route of ['/install', '/update', '/branches', '/switch', '/move', '/delete', '/sync']) {
+            for (const route of ['/install', '/reinstall', '/update', '/branches', '/switch', '/move', '/delete', '/sync']) {
                 const result = await request('post', route, {
                     extensionName, branch: 'main', source: 'local', destination: 'global',
                     url: `https://example.invalid/${extensionName}.git`,
@@ -169,6 +171,7 @@ test('native discovery owns aliases once, protects every mutation, and preserves
                 // The whole sentence each route sends, written out in full (/sync treats bundled extensions differently).
                 const refusals = {
                     '/install': `${extensionName} comes with Neconyan, so it cannot be installed from the extension updater.`,
+                    '/reinstall': `${extensionName} comes with Neconyan, so it cannot be installed from the extension updater.`,
                     '/update': `${extensionName} comes with Neconyan, so it cannot be updated from the extension updater.`,
                     '/branches': `${extensionName} comes with Neconyan, so it cannot be managed from the extension updater.`,
                     '/switch': `${extensionName} comes with Neconyan, so it cannot be switched from the extension updater.`,

@@ -28,7 +28,7 @@ function readPreset(base, ref) {
 }
 
 /** Read a hypothetical test's saved sources without selecting a character or editing a chat. */
-export function capturePromptingContext(base, account, pins, { maxTokens = 300, locator, savedChat } = {}) {
+export function capturePromptingContext(base, account, pins, { maxTokens = 300, locator, savedChat, quiet = Boolean(savedChat) } = {}) {
     const avatar = pins.characterAvatar;
     if (typeof avatar !== 'string' || !avatar || path.basename(avatar) !== avatar) throw labError(uiText('Choose a saved character for this test.'));
     const bytes = readRoleplayFile(path.join(base.directories.characters, avatar), 16 * 1024 * 1024);
@@ -79,7 +79,7 @@ export function capturePromptingContext(base, account, pins, { maxTokens = 300, 
     const controls = { ...material.active, ...material.preset, ...templates.sampler };
     const maxContext = Number(material.contextLimit || controls.openai_max_context || settings.max_context || 4096) - maxTokens;
     if (!Number.isSafeInteger(maxContext) || maxContext < 1) throw labError(uiText('The reply limit leaves no room for the test prompt.'));
-    const scan = captureWorldInfoLab(base, account, { mode: 'chat', maxContext, ...(savedChat ? { trigger: 'quiet' } : {}) }, 'world-info.scan', {
+    const scan = captureWorldInfoLab(base, account, { mode: 'chat', maxContext, ...(quiet ? { trigger: 'quiet' } : {}) }, 'world-info.scan', {
         chat, settings, allowEmpty: true, tokenizer: { kind: 'binding', binding },
     });
     const metadata = records[0].chat_metadata, extensions = settings.extension_settings ?? {}, note = extensions.note ?? {};

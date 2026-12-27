@@ -15,6 +15,9 @@ import { noteOwner, registerHandler } from '../jobs/runner.js';
 import { createMacroEnvironment } from '../macros/index.js';
 import { appendConversationJobMessage, applyConversationBookkeeping, captureConversationTarget, prepareConversationTarget, commitConversationEffect, commitConversationJobCommands, commitConversationReplyNotice, isConversationDeliveryStopped, readConversationEffectReceipt, readConversationTarget, retainConversationAutomaticAcceptance, wasConversationAutomaticOccurrenceAccepted, acceptedConversationOccurrenceOwner } from './conversation-effects.js';
 import { runChatProfile } from './service.js';
+import { safeProviderErrorMessage } from './provider-error.js';
+import { dropCutWord } from '../provider-error-cleaner.js';
+import { SecretManager } from '../endpoints/secrets.js';
 import { expandsConversationMacros } from './conversation-context.js';
 import { conversationPromptKey, lastPromptRecorder } from '../scratchpad/last-prompts.js';
 import { generateConversationAssistantReply } from './conversation-assistant-tools.js';
@@ -364,6 +367,28 @@ async function repairBatchMembers(request, job) {
 }
 
 /**
+ * An error's text as the person may see it: no saved key, credentialled address, server path or bare code. `fallback` stands in for
+ * text that cannot be shown; it is empty where the page has better words.
+ */
+export function shownErrorText(directories, error, fallback = '') {
+    // Provider text is cut at 500 characters, before it gets here or below, which can leave part of a key at the end.
+    const uncut = text => text.length >= 500 ? dropCutWord(text) : text;
+    const message = uncut(String(error.message ?? '').trim());
+    // Node words a file error as "ENOENT: no such file or directory, open '/path'".
+    if (error.code && message.startsWith(`${error.code}: `) || message.includes(directories.root)) return uiText('The server could not complete this file operation.');
+    if (/^\S*_\S*$/.test(message)) return fallback;
+    let secrets;
+    try {
+        secrets = Object.values(new SecretManager(directories).getAllSecrets()).flat().map(secret => secret?.value);
+    } catch {
+        // Without the saved keys nothing can vouch for the text.
+        return fallback;
+    }
+    // Placeholder keys such as 'none' are ordinary words, so only values long enough to be a key are hidden.
+    return uncut(safeProviderErrorMessage({ message }, { statusText: fallback, secrets: secrets.filter(value => value?.length >= 8) })) || fallback;
+}
+
+/**
  * Build the frozen request snapshot for a prepared job and let the dispatcher see
  * it. Safe to repeat: the artifact is written once and releasing a queued job does
  * nothing. A cancelled job is never released.
@@ -407,7 +432,7 @@ export async function finalizeConversationSubmission(request, job) {
             // fail it so the user can see the reason and retry or dismiss.
             updateJob(directories, job.id, {
                 state: 'failed', stage: null, finishedAt: Date.now(), recoverability: 'needs-retry',
-                error: { message: error.message, code: error.code ?? null, status: error.status ?? null },
+                error: { message: shownErrorText(directories, error, uiText('The reply could not be prepared.')), code: error.code ?? null, status: error.status ?? null, speakers: [] },
             });
             return getJob(directories, job.id);
         }
@@ -986,7 +1011,7 @@ async function runConversationParticipantJob(context, deps) {
         return { artifact: true, generationOutcome: blocked };
     }
     if (typeof response.text !== 'string' || !response.text.trim()) {
-        throw Object.assign(new Error('The model returned an empty Conversation reply.'), { code: 'CONVERSATION_EMPTY_REPLY', status: 502 });
+        throw Object.assign(new Error(uiText('The model sent an empty reply. Try again, or choose another model in Connections.')), { code: 'CONVERSATION_EMPTY_REPLY', status: 502 });
     }
     if (Buffer.byteLength(response.text) > 256 * 1024) fail('The model reply exceeded the Conversation message limit.', 502);
     setJobResume(directories, context.job.id, 'delivery');
@@ -1069,7 +1094,7 @@ async function runConversationParticipantJob(context, deps) {
     if (!stopped() && imageEligible && !imageDelivered && conversationReplyWantsImage(settings, imageText)) {
         result.posted = await generateImage('', speaker, { chunk: 'spontaneous', image: 0, attachReplyReference: false, extra: {} }) || result.posted;
     }
-    if (!result.posted && !stopped()) fail('The model returned nothing that could be shown in Conversation.', 502);
+    if (!result.posted && !stopped()) fail(uiText('The model returned nothing that could be shown in Conversation.'), 502);
     writeArtifact(directories, context.job.id, 'result', result);
     return { artifact: true };
 }

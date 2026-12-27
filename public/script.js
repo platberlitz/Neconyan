@@ -291,7 +291,7 @@ import {
 } from './scripts/tooling-ui-hydration/index.js';
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
 
-import { areExtensionIdsEqual, cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, extensionNames, flushDebouncedMetadataSave, hasPendingMetadataSave, initExtensions, loadExtensionSettings, runGenerationInterceptors, UNSET_VALUE, writeExtensionField } from './scripts/extensions.js';
+import { areExtensionIdsEqual, cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, extensionNames, flushDebouncedMetadataSave, hasPendingMetadataSave, initExtensions, loadExtensionSettings, prefetchExtensionDiscovery, runGenerationInterceptors, UNSET_VALUE, writeExtensionField } from './scripts/extensions.js';
 import { createClassicCastEditor } from './scripts/character-cast-classic.js';
 import { initialiseCrashActivity } from './scripts/crash-diagnostics-context.js';
 import { CONVERSATION_STORE_KEY } from './scripts/neconyan-conversation/constants.js';
@@ -429,6 +429,7 @@ import { bindIOSFastTapSendButton, isIOSWebKitPlatform } from './scripts/mobile-
 import { formatMobileStreamingPreview, getMobileStreamingBottomPinBehavior, getStreamingUpdateInterval, isAndroidStreamingPlatform, shouldReduceStreamingDomWork, shouldUsePlainTextStreamingPreview } from './scripts/mobile-streaming.js';
 import { readableBackendError, watchTextBackend } from './scripts/text-backend-failures.js';
 import { fetchResumable, setGenerationContext, releaseGenerationContext, listRecoverableGenerations, openHeldGeneration, discardGeneration, heldReplyHasMore } from './scripts/resumable-generation.js';
+import { usageHeaders } from './scripts/usage-label.js';
 import { captureRecoveryAnchor, getHeldReplyTarget } from './scripts/held-generation-recovery.js';
 import { applyGenerationRequestControls, isGenerationLengthFinish, limitGenerationProse, reasoningOnlyWarningKind } from './scripts/generation-request-controls.js';
 import { cleanGeneratedText, createRawPrompt as createRawPromptPure, normalizeContentText as normalizeContentTextPure, extractMessageFromData as extractMessageFromDataPure, extractJsonFromData as extractJsonFromDataPure } from './scripts/generation-format.js';
@@ -1734,10 +1735,11 @@ async function firstLoadInit() {
             headers: getRequestHeaders(),
             body: JSON.stringify({}),
         });
-        // Groups and avatars are independent too, and getGroups and
-        // getUserAvatars will use these responses.
+        // Groups, avatars and the extension list are independent too, and getGroups,
+        // getUserAvatars and loadExtensionSettings will use these responses.
         prefetchGroups();
         prefetchUserAvatars();
+        prefetchExtensionDiscovery();
         await initLocales(initialSettingsData);
         globalThis.NeconyanCrashDiagnostics?.refreshPendingNotice?.();
         // The top bar was first built before the translations loaded, and its title is protected from the localiser, so rebuild its label now.
@@ -7315,7 +7317,7 @@ function updateMessageItemizedPromptButton(message, { messageId = chat.indexOf(m
  * @param {boolean} [options.isPreview=false] Balance unfinished Markdown for a live draft
  * @returns {string} Formatted message HTML
  */
-function getMessageTextHTML(message, { messageId = chat.indexOf(message), updateGreeting = true, messageContext = null, isPreview = false }) {
+export function getMessageTextHTML(message, { messageId = chat.indexOf(message), updateGreeting = true, messageContext = null, isPreview = false }) {
     // if mes.extra.uses_system_ui is true, set an override on the sanitizer options
     /** @type {Partial<DOMPurify.Config>} */
     const sanitizerOverrides = message.extra?.uses_system_ui ? { MESSAGE_ALLOW_SYSTEM_UI: true } : {};
@@ -8553,20 +8555,24 @@ export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = fals
 
     // Neconyan: a plain background prompt in a saved solo chat runs as one retained server job, so
     // closing the page cannot drop it and an unknown model outcome is never sent again. Other
-    // shapes (groups, images, structured output, loud replies) still use the page generator.
+    // shapes (groups, images, structured output, loud replies) still use the page generator, and so
+    // does a prompt with page additions the job cannot carry.
     const nativeQuiet = temperature == null && !quietToLoud && !skipWIAN && !quietImage && !quietName && forceChId === null && !jsonSchema
         && !selected_group && this_chid !== undefined && characters[this_chid]?.avatar && getCurrentChatId() && nativeOperationsReady();
-    if (nativeQuiet) {
+    const workflows = nativeQuiet ? await loadNativeRoleplayWorkflows() : null;
+    const locator = { group: false, avatar: characters[this_chid]?.avatar, chat: String(getCurrentChatId()) };
+    const page = workflows ? await workflows.capturePagePrompts('quiet') : null;
+    if (page) {
         const stop = new AbortController();
         const forwardStop = () => stop.abort('user-stop');
         quietAbortController?.signal.aborted ? forwardStop() : quietAbortController?.signal.addEventListener('abort', forwardStop, { once: true });
         try {
             const { getOperationClient } = await import('./scripts/operations-client.js');
             const client = await getOperationClient();
-            const locator = { group: false, avatar: characters[this_chid].avatar, chat: String(getCurrentChatId()) };
             const input = { prompt: String(quietPrompt ?? ''), locator, ...(Number(requestResponseLength) >= 1 ? { maxTokens: Math.min(32768, Math.floor(Number(requestResponseLength))) } : {}) };
-            const record = await runAcknowledgedGeneration(client, 'quiet-generation', input, {
+            const record = await runAcknowledgedGeneration(client, 'quiet-generation', { ...input, ...(page.length ? { page } : {}) }, {
                 // The model is part of the scope: switching models never replays another model's request.
+                // Page prompts are not: they change by themselves, and the scope is how a paid reply is found after a reload.
                 scope: `quiet:${getStringHash(JSON.stringify([getGeneratingApi(), getGeneratingModel(), input]))}`,
                 releaseFinished: true,
                 signal: stop.signal,
@@ -10086,7 +10092,7 @@ export async function generateRawData({ prompt = '', api = null, instructOverrid
         } else if (api === 'textgenerationwebui' && typeof onChunk === 'function') {
             data = await generateTextGenWithStreaming(generateData, abortController.signal, { quiet: true });
         } else {
-            data = await requestBackendJson(api, generateData, abortController.signal);
+            data = await requestBackendJson(api, generateData, abortController.signal, null, 'quiet');
         }
 
         if (typeof data === 'function' && typeof onChunk === 'function') {
@@ -11523,6 +11529,16 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             }
         }
 
+        // Neconyan: Continue adds to the saved reply. The prompt's copy of it can differ: prompt-only rules,
+        // attached files and saved thinking change that copy alone. The copy still serves when a rule that
+        // changes the saved chat would change the saved reply a second time, and when the saved reply leaves a
+        // tag open that the AI is not shown and so would not close.
+        const savedReply = isContinue ? String(promptChat.at(-1)?.mes ?? '') : '';
+        const usesSavedReply = isContinue && continue_mag !== savedReply
+            && !leavesMoreTagsOpen(savedReply, promptReasoning.removePrefix(continue_mag))
+            && getRegexedString(savedReply, regex_placement.AI_OUTPUT) === savedReply;
+        if (usesSavedReply) continue_mag = savedReply;
+
         let addUserAlignment = isInstruct && power_user.instruct.user_alignment_message;
         let userAlignmentMessage = '';
 
@@ -12153,7 +12169,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             if (isStreamingEnabled() && type !== 'quiet') {
                 let startedSuccessorGeneration = false;
                 try {
-                    continue_mag = promptReasoning.removePrefix(continue_mag);
+                    if (!usesSavedReply) continue_mag = promptReasoning.removePrefix(continue_mag);
                     const activeStreamingProcessor = streamingProcessor = new StreamingProcessor(type, force_name2, generation_started, continue_mag, promptReasoning, requestControls);
                     activeStreamingProcessor.isCurrentGeneration = isCurrent;
                     activeStreamingProcessor.agentGenerationContext = agentGenerationContext;
@@ -12486,7 +12502,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             // Only the new text decides whether this continuation wrote anything; the saved prefix is joined below.
             const continuationChunkEmpty = isContinue && !String(getMessage ?? '').trim();
             if (isContinue) {
-                continue_mag = promptReasoning.removePrefix(continue_mag);
+                if (!usesSavedReply) continue_mag = promptReasoning.removePrefix(continue_mag);
                 getMessage = continue_mag + getMessage;
             }
 
@@ -13286,7 +13302,7 @@ export async function sendGenerationRequest(type, data, options = {}) {
         return await generateHorde(data.prompt, data, signal, true);
     }
 
-    return await requestBackendJson(main_api, data, signal, options.validateStoryRoute);
+    return await requestBackendJson(main_api, data, signal, options.validateStoryRoute, type);
 }
 
 /**
@@ -13295,9 +13311,11 @@ export async function sendGenerationRequest(type, data, options = {}) {
  * @param {string} api Main API id
  * @param {object} data Generation data
  * @param {AbortSignal} signal
+ * @param {() => void} [validateStoryRoute]
+ * @param {string} [type] Generation type
  * @returns {Promise<any>}
  */
-async function requestBackendJson(api, data, signal, validateStoryRoute) {
+async function requestBackendJson(api, data, signal, validateStoryRoute, type) {
     const kind = api === 'kobold' ? 'kobold' : api === 'novel' ? 'novel' : 'text';
     const model = kind === 'kobold' ? (api === main_api && online_status !== 'no_connection' ? online_status : '') : data?.model;
     const watch = watchTextBackend({ kind, type: data?.api_type ?? textgen_settings.type, model, data, signal });
@@ -13305,7 +13323,7 @@ async function requestBackendJson(api, data, signal, validateStoryRoute) {
         validateStoryRoute?.();
         const response = await fetchResumable(getGenerateUrl(api), {
             method: 'POST',
-            headers: getRequestHeaders(),
+            headers: { ...getRequestHeaders(), ...usageHeaders({ feature: type === 'quiet' ? 'Background tasks' : 'Roleplay', preset: textgen_settings.preset }) },
             cache: 'no-cache',
             body: JSON.stringify(data),
             signal,
@@ -13849,6 +13867,19 @@ function extractMultiSwipes(data, type, { mainApi = main_api, textGenType = text
     cleanedSwipes.structuredPrefills = Object.fromEntries((data.choices ?? []).map((choice, index) => [choice.index ?? index, choice.structured_prefill]));
 
     return cleanedSwipes;
+}
+
+/** Whether a text leaves a tag open that the other text does not. */
+function leavesMoreTagsOpen(text, other) {
+    const countOpen = value => {
+        const open = new Map();
+        for (const [, close, name] of value.toLowerCase().matchAll(/<(\/?)(?!(?:br|hr|img|input|wbr)\b)([a-z][\w-]*)\b[^<>]*>/g)) {
+            open.set(name, Math.max(0, (open.get(name) ?? 0) + (close ? -1 : 1)));
+        }
+        return open;
+    };
+    const others = countOpen(other);
+    return [...countOpen(text)].some(([name, count]) => count > (others.get(name) ?? 0));
 }
 
 /**
@@ -23592,6 +23623,20 @@ jQuery(async function () {
         await delay(250);
         $('#option_select_chat').trigger('click');
         closeOptionsMenu(true);
+    });
+
+    $(document).on('click', '.shareChatButton', function (e) {
+        e.stopPropagation();
+        const row = $(this).closest('.select_chat_block_wrapper');
+        if (row.find('.select_chat_block_filename').text() !== String(getCurrentChatId())
+            || row.attr('data-neconyan-chat-owner') !== getChatExportOwnerKey()) {
+            toastr.warning(t`Open this chat before sharing it.`);
+            return;
+        }
+        void import('./scripts/chat-share/index.js').then(module => module.openChatShare()).catch(error => {
+            console.error('[Neconyan] Sharing could not open', error);
+            toastr.error(t`Sharing could not open. Try reloading the page.`);
+        });
     });
 
     $(document).on('click', '.exportChatButton, .exportRawChatButton', async function (e) {

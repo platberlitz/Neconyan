@@ -8,6 +8,7 @@ import { fsyncDirectorySync, tryWriteFileSync } from '../util.js';
 import { BINARY_FILE_LIMIT } from './binary-files.js';
 import { listOperations, operationError, readOperation } from './store.js';
 import { publishRetainedFile } from './retained-file-publication.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const directory = base => path.join(roleplayStoreDirectory(base), 'application-inputs');
 const physical = stat => ({ dev: String(stat.dev), ino: String(stat.ino), birthtimeNs: String(stat.birthtimeNs) });
@@ -122,7 +123,7 @@ function pruneRetainedInputsLocked(base, root, account, { keepId = null, adding 
         }
         if (kept.length >= PENDING_INPUT_LIMIT) {
             if (removed) fsyncDirectorySync(root);
-            throw Object.assign(operationError('Too many ZIP uploads are waiting to be imported. Finish or cancel an import, then try again.', 429), { code: 'IMPORT_UPLOAD_LIMIT' });
+            throw Object.assign(operationError(uiText('Too many ZIP uploads are waiting to be imported. Finish or cancel an import, then try again.'), 429), { code: 'IMPORT_UPLOAD_LIMIT' });
         }
     }
     if (removed) fsyncDirectorySync(root);
@@ -171,7 +172,7 @@ export function releaseUploadedArchive(base, account, id) {
 async function copyUploadedArchive(base, account, key, filename) {
     if (typeof key !== 'string' || !key || key.length > 200) throw operationError('An import submission key is required.', 400);
     const source = inspectRoleplayFile(filename, BINARY_FILE_LIMIT);
-    if (!source?.size) throw operationError('A non-empty backup ZIP is required.', 400);
+    if (!source?.size) throw operationError(uiText('A non-empty backup ZIP is required.'), 400);
     const references = inputReferences(base);
     const prepared = withRoleplayAccount(base, account, () => {
         const root = directory(base);
@@ -232,7 +233,7 @@ async function copyUploadedArchive(base, account, key, filename) {
         } });
         await pipeline(fs.createReadStream(filename, { fd: prepared.input, autoClose: true }), check,
             fs.createWriteStream(prepared.temporary, { fd: prepared.output, autoClose: true }));
-        if (size !== source.size || hash.digest('hex') !== source.rawHash) throw operationError('The uploaded ZIP changed while being retained.');
+        if (size !== source.size || hash.digest('hex') !== source.rawHash) throw operationError(uiText('The uploaded ZIP changed while being retained.'));
         withRoleplayAccount(base, account, () => {
             let saved = readAllocation(prepared.recordPath);
             if (!saved || roleplayHash(saved.value) !== roleplayHash(prepared.value)) throw operationError('The retained upload record changed during copying.');

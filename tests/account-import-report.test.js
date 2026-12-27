@@ -1,10 +1,15 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { formatInterfaceCount, formatLocaleSlots } from '../public/scripts/localization-format.js';
 
 const source = fs.readFileSync(new URL('../public/scripts/account-import.js', import.meta.url), 'utf8');
 const start = source.indexOf('export function describeAccountImportSkips(');
 const end = source.indexOf('/** The screen shows', start);
-const context = { SKIPPED_SHOWN: 20 };
+const context = {
+    SKIPPED_SHOWN: 20, formatInterfaceCount,
+    t: (strings, ...values) => formatLocaleSlots(strings.reduce((text, part, index) => `${text}\${${index - 1}}${part}`), ...values),
+    translate: text => text, localizeMessage: text => String(text ?? ''), getCurrentLocale: () => 'en',
+};
 vm.createContext(context);
 vm.runInContext(source.slice(start, end).replace('export function', 'function'), context);
 const formatReport = context.describeAccountImportSkips;
@@ -49,4 +54,21 @@ test('partly used settings are explained even without other excluded files', () 
 test('lorebooks are named in reports rather than producing an empty library label', () => {
     expect(formatReport({ parts: ['lorebooks'], skippedCount: 1, skipped: [{ reason: 'Cannot read \'worlds/Broken.json\': The file is not valid JSON.' }] }))
         .toContain('Selected libraries: Lorebooks.');
+});
+
+test('a damaged file keeps its name while the sentence and its reason are translated', () => {
+    const german = {
+        'Cannot read \'${0}\': ${1}': '„${0}“ ist nicht lesbar: ${1}', 'Cannot import \'${0}\': ${1}': '„${0}“ ist nicht importierbar: ${1}',
+        'Invalid PNG.': 'Ungültiges PNG.', 'Cannot import \'${0}\': Settings changed after the persona import was interrupted. The newer settings were kept.': '„${0}“: Neuere Einstellungen behalten.',
+    };
+    const localized = { ...context, localizeMessage: text => german[text] ?? text,
+        t: (strings, ...values) => { const key = strings.reduce((text, part, index) => `${text}\${${index - 1}}${part}`); return formatLocaleSlots(german[key] ?? key, ...values); } };
+    vm.createContext(localized);
+    vm.runInContext(source.slice(start, end).replace('export function', 'function'), localized);
+    const line = item => localized.describeAccountImportSkips({ skippedCount: 1, skipped: [item] }).split('\n')[1];
+    const file = 'chats/It\'s \'odd\': one.jsonl';
+    expect(line({ file, reason: `Cannot read '${file}': Invalid PNG.` })).toBe(`• „${file}“ ist nicht lesbar: Ungültiges PNG.`);
+    expect(line({ file, reason: `Cannot import '${file}': Invalid PNG.` })).toBe(`• „${file}“ ist nicht importierbar: Ungültiges PNG.`);
+    expect(line({ file: 'settings.json', reason: 'Cannot import \'settings.json\': Settings changed after the persona import was interrupted. The newer settings were kept.' })).toBe('• „settings.json“: Neuere Einstellungen behalten.');
+    expect(line({ file: 'other', reason: `Cannot read '${file}': Invalid PNG.` })).toBe(`• Cannot read '${file}': Invalid PNG.`);
 });

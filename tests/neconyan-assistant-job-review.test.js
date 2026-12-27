@@ -21,6 +21,10 @@ await jest.unstable_mockModule('../public/scripts/popup.js', () => ({ callGeneri
 await jest.unstable_mockModule('../public/scripts/neconyan-assistant-review.js', () => ({ buildAssistantReview, buildNoteProposalReview }));
 await jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/agent-store.js', () => ({ loadCreatedAgent }));
 await jest.unstable_mockModule('../public/scripts/neconyan-assistant-macros.js', () => ({ reviewAndSaveBrowserMacro }));
+await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    t: (strings, ...values) => String.raw({ raw: strings }, ...values), translate: text => text,
+    localizeMessage: text => String(text ?? ''), getCurrentLocale: () => 'en',
+}));
 const { reviewAssistantJobChildren } = await import('../public/scripts/neconyan-assistant-job-review.js');
 
 const root = { id: 'root', state: 'waiting', owner: 'alice', children: ['speaker', 'foreign'] };

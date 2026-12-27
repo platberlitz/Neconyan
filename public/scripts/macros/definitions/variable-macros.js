@@ -1,4 +1,5 @@
 import { MacroRegistry, MacroCategory, MacroValueType } from '../engine/MacroRegistry.js';
+import { uiText } from '../../ui-text.js';
 
 /**
  * Builds a per-operation variable API over the raw stores carried on env.variables.
@@ -147,7 +148,7 @@ export function registerVariableMacros() {
             },
         ],
         description: 'Checks if a local variable exists.',
-        returns: '"true" if the variable exists, "false" otherwise.',
+        returns: uiText('"true" if the variable exists, "false" otherwise.'),
         returnType: MacroValueType.STRING,
         exampleUsage: ['{{hasvar::myvar}}', '{{hasvar some-local-var}}'],
         handler: ({ unnamedArgs: [name], env }) => {

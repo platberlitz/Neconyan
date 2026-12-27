@@ -242,6 +242,23 @@ test('changed tool settings still invalidate a reviewed Conversation edit', asyn
     assert.equal(JSON.parse(fs.readFileSync(path.join(f.directories.worlds, 'Manual.json'))).entries[12].content, 'Old note');
 });
 
+test('an assistant whose tool stops says why, unless the person cancelled that tool', async t => {
+    for (const [state, error, message] of [
+        ['failed', { message: 'The lorebook is not available.', code: 'JOB_FAILED', status: 500 }, 'The lorebook is not available.'],
+        ['interrupted', null, 'A reply step stopped before it finished.'],
+        ['cancelled', null, undefined],
+    ]) {
+        const f = await fixture(t);
+        await f.run(async () => tool('ListLorebooks'));
+        updateJob(f.directories, f.child().id, { state, error });
+        updateJob(f.directories, f.job.id, { state: 'waiting', stage: 'children' });
+        assert.equal(reconcileConversationAssistantTools(f.directories, getJob(f.directories, f.job.id)), true);
+        const job = getJob(f.directories, f.job.id);
+        assert.equal(job.state, 'interrupted');
+        assert.equal(job.error?.message, message);
+    }
+});
+
 test('cancelling the reply also cancels its pending assistant tool', async t => {
     const f = await fixture(t);
     await f.run(async () => tool('ListLorebooks'));

@@ -2849,6 +2849,12 @@ function activateNeconyanRailRoute(route) {
                 globalThis.toastr?.error?.(t`The Litterbox could not open. Try reloading the page.`);
             });
             break;
+        case 'usage':
+            void import('./usage/index.js').then(module => module.openUsage()).catch(error => {
+                console.error('[Neconyan] Usage could not open', error);
+                globalThis.toastr?.error?.(t`Usage could not open. Try reloading the page.`);
+            });
+            break;
         case 'notes':
             void import('./notebooks/notes-app.js')
                 .then(module => module.openNotes())
@@ -3120,6 +3126,7 @@ function ensureNeconyanRail() {
         ['gallery', 'Gallery', 'fa-images'],
         ['chat-archive', 'Chat Archive', 'fa-box-archive'],
         ['litterbox', 'Litterbox', 'fa-trash-can'],
+        ['usage', 'Usage', 'fa-chart-simple'],
         ['extensions', 'Extensions', 'fa-cubes'],
     ]);
     const scratchpadRailButton = rail.querySelector('[data-neconyan-primary-nav] [data-neconyan-route="scratchpad"]');

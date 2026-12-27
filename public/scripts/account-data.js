@@ -2,8 +2,12 @@ import { getCurrentChatId, saveChatConditional, saveSettings } from '../script.j
 import { getCurrentUserHandle } from './user.js';
 import { getOperationClient, mountOperationRecovery } from './operations-client.js';
 import { createAccountResetClient } from './account-reset-client.js';
-import { t } from './i18n.js';
+import { getCurrentLocale, localizeMessage, t, translate } from './i18n.js';
 import { requestAndroidDataBackup } from './android-native-bridge.js';
+import { labRecordCaption } from './labs-client.js';
+import { formatInterfaceCount } from './localization-format.js';
+import { shownError } from './shown-error.js';
+import { uiText } from './ui-text.js';
 
 export async function resetAccountData(credentials, options) {
     const client = await getOperationClient();
@@ -15,14 +19,14 @@ export async function createAccountBackup(handle, options = {}) {
     return client.run('account-backup', { handle }, { ...options, scope: `account-backup:${handle}`, prepareInput: async input => {
         if (handle === getCurrentUserHandle()) {
             if (getCurrentChatId()) await saveChatConditional({ throwOnError: true, throwOnPromptError: true });
-            if (!await saveSettings(0, { returnResult: true })) throw new Error('Save the current settings before creating a backup.');
+            if (!await saveSettings(0, { returnResult: true })) throw new Error(uiText('Save the current settings before creating a backup.'));
         }
         return input;
     } });
 }
 
 export function downloadAccountBackup(record, owner = getCurrentUserHandle()) {
-    if (owner !== getCurrentUserHandle() || record?.state !== 'completed' || !record.result?.binary) throw new Error('This saved backup is not available for the current account.');
+    if (owner !== getCurrentUserHandle() || record?.state !== 'completed' || !record.result?.binary) throw new Error(uiText('This saved backup is not available for the current account.'));
     const link = document.createElement('a');
     link.href = `/api/operations/records/${encodeURIComponent(record.key)}/download`;
     link.download = record.result.fileName;
@@ -34,7 +38,7 @@ export async function mountAccountDataWork(container, { signal } = {}) {
     const client = await getOperationClient();
     const owner = getCurrentUserHandle();
     const isCurrent = () => !signal?.aborted && owner === getCurrentUserHandle();
-    const showError = target => error => { if (isCurrent()) target.textContent = error.message; };
+    const showError = target => error => { if (isCurrent()) target.textContent = shownError(error); };
     const wrapper = document.createElement('div'); wrapper.className = 'flex-container flexFlowColumn';
     const select = document.createElement('select'); select.className = 'text_pole'; select.setAttribute('aria-label', 'Saved account backups');
     const download = document.createElement('button'); download.type = 'button'; download.className = 'menu_button'; download.textContent = 'Download saved backup'; download.style.display = 'none';
@@ -54,7 +58,7 @@ export async function mountAccountDataWork(container, { signal } = {}) {
         });
         wrapper.prepend(nativeBackup);
     }
-    mountOperationRecovery(wrapper, { signal, onError: error => { status.textContent = error.message; } });
+    mountOperationRecovery(wrapper, { signal, onError: error => { status.textContent = shownError(error); } });
     let controller; let selected; let refreshing = false;
     const refresh = async () => {
         if (controller || refreshing || !isCurrent()) return;
@@ -63,7 +67,7 @@ export async function mountAccountDataWork(container, { signal } = {}) {
             const records = await client.list('account-backup');
             if (!isCurrent() || controller) return;
             const current = select.value;
-            select.replaceChildren(new Option('Choose a saved account backup', ''), ...records.map(record => new Option(`${new Date(record.createdAt).toLocaleString()} · ${record.state}`, record.key)));
+            select.replaceChildren(new Option('Choose a saved account backup', ''), ...records.map(record => new Option(`${new Date(record.createdAt).toLocaleString()} · ${labRecordCaption(record, translate).state}`, record.key)));
             select.value = current;
             status.textContent = '';
         } finally { refreshing = false; }
@@ -77,10 +81,10 @@ export async function mountAccountDataWork(container, { signal } = {}) {
         controller = new AbortController(); select.disabled = true; download.style.display = 'none'; stop.style.display = '';
         try {
             selected = await client.observe(await client.read(select.value), { signal: controller.signal,
-                onProgress: progress => { status.textContent = progress?.stage || 'Creating saved backup'; } });
-            status.textContent = `${selected.result.files} files saved in ${selected.result.fileName}.`;
+                onProgress: progress => { status.textContent = progress?.stage ? localizeMessage(progress.stage) : t`Creating saved backup`; } });
+            status.textContent = formatInterfaceCount('backup_saved', selected.result.files, { translate, getCurrentLocale }, selected.result.fileName);
             download.style.display = '';
-        } catch (error) { status.textContent = error.cancelled ? 'Backup stopped.' : error.message; } finally { controller = null; select.disabled = false; stop.style.display = 'none'; }
+        } catch (error) { status.textContent = error.cancelled ? t`Backup stopped.` : shownError(error); } finally { controller = null; select.disabled = false; stop.style.display = 'none'; }
     });
     void refresh().catch(showError(status));
     const resets = document.createElement('select'); resets.className = 'text_pole'; resets.setAttribute('aria-label', 'Saved account resets');
@@ -95,7 +99,7 @@ export async function mountAccountDataWork(container, { signal } = {}) {
             const records = await client.list('account-reset');
             if (!isCurrent() || resets.disabled) return;
             const current = resets.value;
-            resets.replaceChildren(new Option('Choose a saved account reset', ''), ...records.map(record => new Option(`${new Date(record.createdAt).toLocaleString()} · ${record.state}`, record.key)));
+            resets.replaceChildren(new Option('Choose a saved account reset', ''), ...records.map(record => new Option(`${new Date(record.createdAt).toLocaleString()} · ${labRecordCaption(record, translate).state}`, record.key)));
             resets.value = current;
             resetStatus.textContent = '';
         } finally { refreshingResets = false; }
@@ -108,7 +112,7 @@ export async function mountAccountDataWork(container, { signal } = {}) {
             const record = await client.observe(await client.read(resets.value), { signal });
             resetStatus.textContent = record.result.reset ? t`The account reset is complete.` : t`The account reset is not complete. Contact the server owner for help.`;
             reload.style.display = record.result.reset ? '' : 'none';
-        } catch (error) { resetStatus.textContent = error.message; } finally { resets.disabled = false; }
+        } catch (error) { resetStatus.textContent = shownError(error); } finally { resets.disabled = false; }
     });
     reload.addEventListener('click', () => { if (owner === getCurrentUserHandle()) location.reload(); });
     void refreshResets().catch(showError(resetStatus));

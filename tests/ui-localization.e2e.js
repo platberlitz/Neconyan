@@ -294,9 +294,9 @@ durableTest.describe('Slash command help localisation', () => {
         await checkTokens(example('variable'), '.option-details .help', ['bereichsbezogene Variable']);
         await expect.soft(example('value').locator('li')).toHaveAttribute('data-name', 'value', observed);
         await expect.soft(example('local').locator('.option-details p').first())
-            .toHaveText('Auf die Lokal-Variable „description“ zugreifen oder diese ändern. Lokale Variablen gelten nur für den aktuellen Chat.', observed);
+            .toHaveText('Liest oder ändert die lokale Variable „description“. Lokale Variablen gelten nur für den aktuellen Chat.', observed);
         await expect.soft(example('global').locator('.option-details p').first())
-            .toHaveText('Erstellt eine neue Global-Variable namens „description“. Globale Variablen werden über alle Chats hinweg geteilt.', observed);
+            .toHaveText('Erstellt eine neue globale Variable namens „description“. Globale Variablen werden über alle Chats hinweg geteilt.', observed);
     });
 });
 
@@ -1200,7 +1200,7 @@ test('Caption displays preserve every audit macro and escaped lorebook failure d
         Object.assign(scope, {
             renderMacroText: text => scope.el('code', '', text), VERDICT_TEXT: {},
             planCardLinkRewrites: () => [{ owner: 'personas' }], rewritePersonaLinks: fail, rewriteCard: fail,
-            closedChatSteps: () => [], notebookResults: () => ({ moved: 0, failed: [] }),
+            closedChatSteps: () => [], closedStorySteps: () => [], notebookResults: () => ({ moved: 0, failed: [] }),
             i18n: { localizeMessage: text => text },
             toastr: { error: html => root.insertAdjacentHTML('beforeend', html) },
         });

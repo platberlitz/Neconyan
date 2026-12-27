@@ -505,7 +505,7 @@ export function renderScheduleDisplay() {
                 + `<span class="sb-conversation-schedule-status" data-status="${escapeHtmlAttribute(block.status)}">${escapeHtmlText(block.status)}</span>`
                 + '</li>';
         }).join('');
-        blocksHtml = `<p class="sb-conversation-schedule-label">${escapeHtmlText(WEEKDAY_LABELS[todayIndex])} today</p><ul class="sb-conversation-schedule-blocks">${rows}</ul>`;
+        blocksHtml = `<p class="sb-conversation-schedule-label">${escapeHtmlText(formatLocaleSlots(translate('${0} today', 'scoped.conversation.schedule_today'), translate(WEEKDAY_LABELS[todayIndex])))}</p><ul class="sb-conversation-schedule-blocks">${rows}</ul>`;
     } else {
         blocksHtml = `<p class="sb-conversation-schedule-empty">${escapeHtmlText(t`No blocks scheduled for ${translate(WEEKDAY_LABELS[todayIndex])}.`)}</p>`;
     }

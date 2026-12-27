@@ -36,6 +36,8 @@ import { reasoningOnlyResult, separateConfiguredReasoning } from './reasoning-on
 
 import { CUSTOM_API_FORMATS, getChatProtocolSource } from '../../public/scripts/custom-api-format.js';
 import { getMaterialApiFormat } from './material-protocol.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { jobFeature, materialPresetName } from '../usage/features.js';
 
 const REASONING_STEP_DOWN_FIELD = 'neconyan_reasoning_step_down';
 const transportFields = ['proxy_password', 'custom_include_headers', 'custom_include_body', 'reverse_proxy', 'custom_url', 'api_server', 'azure_base_url'];
@@ -64,7 +66,7 @@ function restoreTransport(payload, material) {
  * server transport the Conversation API uses. Callers supply an already-built
  * request; saved chat profiles use runChatProfile below.
  */
-export async function runTextGeneration({ context, backend, payload, signal, anonymousCustom = false, boundProfile = false, fetch: fetchImpl, validatePrompt, beforeDispatch, onStream, idleTimeoutMs } = {}) {
+export async function runTextGeneration({ context, backend, payload, signal, anonymousCustom = false, boundProfile = false, fetch: fetchImpl, validatePrompt, beforeDispatch, onStream, idleTimeoutMs, jobType, usagePreset } = {}) {
     if (!context?.directories) throw Object.assign(new Error('A generation context is required.'), { status: 400, code: 'GENERATION_CONTEXT_MISSING' });
     if (!payload || typeof payload !== 'object' || Object.keys(payload).length === 0) {
         throw Object.assign(new Error('A generation payload is required.'), { status: 400, code: 'GENERATION_PAYLOAD_MISSING' });
@@ -73,6 +75,7 @@ export async function runTextGeneration({ context, backend, payload, signal, ano
     const request = {
         user: { profile: { handle: context.owner }, directories: context.directories },
         headers: {},
+        usageLabel: { feature: jobFeature(jobType ?? context.job?.type), preset: usagePreset },
     };
     let validationError;
     const send = validatePrompt && payload.chat_completion_source === 'custom' ? async (url, options) => {
@@ -102,7 +105,7 @@ export async function runTextGeneration({ context, backend, payload, signal, ano
         if (validationError) throw validationError;
         throw isDefiniteProviderRefusal(error?.providerStatus) ? providerRefused(error) : error;
     }
-    if (response == null) throw Object.assign(new Error('The AI service ended the reply before it was finished.'), { status: 502 });
+    if (response == null) throw Object.assign(new Error(uiText('The AI service ended the reply before it was finished.')), { status: 502 });
     const text = resolvedBackend === 'text'
         ? normalizeContentText(typeof response === 'string' ? response : response?.choices?.[0]?.text ?? response?.choices?.[0]?.message?.content ?? response?.content ?? response?.response ?? response?.[0]?.content ?? '', { excludeReasoning: true })
         : extractMessageFromData(response, 'openai', { excludeReasoning: true })
@@ -309,10 +312,10 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
     if (preparedText !== undefined && (typeof preparedText !== 'string' || Buffer.byteLength(preparedText) > 8 * 1024 * 1024
         || !['text', 'kobold', 'novel', 'horde'].includes(binding?.backend))) fail('The prepared text prompt is invalid.', 409);
     if (typeof preparedMessages !== 'boolean' || preparedMessages && (binding.backend && binding.backend !== 'chat')) {
-        fail('Prepared chat messages need a Chat Completion connection.', 409);
+        fail(uiText('Prepared chat messages need a Chat Completion connection.'), 409);
     }
     if (!validFunctionTools(functionTools) || functionTools.length && binding?.backend && binding.backend !== 'chat') {
-        fail('The prepared function tools need a Chat Completion connection.', 409);
+        fail(uiText('The prepared function tools need a Chat Completion connection.'), 409);
     }
     if (!['quiet', 'normal', 'continue', 'swipe', 'regenerate'].includes(generationType)) fail('Invalid generation type.', 400);
     if (cfgValues && (!Number.isFinite(cfgValues.guidanceScale?.value) || cfgValues.guidanceScale.value <= 0
@@ -333,7 +336,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
     }
     if (['includePreset', 'includeInstruct', 'includeStructuredPrefill'].some(key => rawOptions[key] !== undefined && typeof rawOptions[key] !== 'boolean')) fail('Preset request controls must be boolean.', 400);
     if (!raw && binding?.backend === 'text' && Object.keys(rawOptions).some(key => !['includePreset', 'includeInstruct'].includes(key))) {
-        fail('Structured request controls require a Chat Completion connection.', 409);
+        fail(uiText('Structured request controls require a Chat Completion connection.'), 409);
     }
     if (binding?.backend === 'text' || raw) {
         const options = { context, binding, samplerMetadata, macroEnvironment, ephemeralStops, userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions, maxTokens, preparedText, cfgValues, functionTools, generationType, lastAssistant, refuseUnsupportedReasoning, expandMacros };
@@ -353,17 +356,17 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
             const allowed = ['instructOverride', 'quietToLoud', 'systemPrompt', 'prefill', 'trimNames', 'temperature', 'reasoningEffort', 'jsonSchema', 'cacheScope', 'preserveReasoningBudget'];
             if (Object.keys(rawOptions).some(key => !allowed.includes(key))) fail('This raw generation option cannot run on the server.', 409);
             if (['proxy_password', 'custom_include_headers', 'custom_include_body'].some(key => Object.hasOwn(overridePayload, key))) {
-                fail('Save authentication overrides in the active connection before generating a reply.', 409);
+                fail(uiText('Save authentication overrides in the active connection before generating a reply.'), 409);
             }
             if (rawOptions.jsonSchema && material.source === 'perplexity' && material.power.reasoning?.auto_parse) {
-                fail('Automatic reasoning parsing for structured Perplexity replies is not available on the server.', 409);
+                fail(uiText('Automatic reasoning parsing for structured Perplexity replies is not available on the server.'), 409);
             }
         }
         const preparedName = (raw ? 'active-request:' : 'text-request:') + key;
         const prepared = jobContext && readArtifact(context.directories, jobContext.job.id, preparedName);
         let payload = raw || captureMacroState ? prepared?.payload : prepared;
         let macroState = prepared?.macroState;
-        if (prepared && captureMacroState && !macroState) fail('The saved request has lost its macro state. Recover this Roleplay job before retrying.', 409);
+        if (prepared && captureMacroState && !macroState) fail(uiText('The saved request has lost its macro state. Recover this Roleplay job before retrying.'), 409);
         let cleanupStops = prepared?.cleanupStops;
         let regexScripts = replyIsData ? [] : prepared?.regexScripts;
         if (!payload) {
@@ -414,7 +417,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
             }
             const requestPayload = payload;
             notifyPromptReady(onPromptReady, requestPayload, current, binding);
-            const result = separateConfiguredReasoning(await runTextGeneration({ context, backend: binding.backend, payload: refuseUnsupportedReasoning ? withoutStepDown(requestPayload) : requestPayload, signal, fetch: fetchImpl, validatePrompt,
+            const result = separateConfiguredReasoning(await runTextGeneration({ context, jobType: jobContext?.job?.type, usagePreset: materialPresetName(material), backend: binding.backend, payload: refuseUnsupportedReasoning ? withoutStepDown(requestPayload) : requestPayload, signal, fetch: fetchImpl, validatePrompt,
                 beforeDispatch: dispatchValidation ? beforeDispatch : undefined,
                 onStream: onStream && (value => onStream({ ...separateConfiguredReasoning(value, reasoningSettings, protocol), generation })),
                 anonymousCustom: binding.backend === 'text' ? !material.secretId : payload.chat_completion_source === 'custom' && !payload.secret_id && !payload.reverse_proxy, boundProfile: true }), reasoningSettings, protocol);
@@ -428,7 +431,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
                 name1: userName, name2: characterName, groupNames, trimNames: rawOptions.trimNames !== false,
                 trimWrongNames: rawOptions.trimNames !== false, displayIncompleteSentences: true,
             }) : cleanScopedTextResponse(result.text, payload.stopping_strings, rawOptions.includeInstruct !== false && material.instruct.enabled ? material.instruct : undefined);
-            if (raw && !text && !functionTools.length) fail('No message generated.', 502);
+            if (raw && !text && !functionTools.length) fail(uiText('The model sent an empty reply. Try again, or choose another model in Connections.'), 502);
             return { ...result, text, generation: { ...generation, ...result.timing } };
         };
         if (jobContext) await onProviderStep?.('provider:' + key, macroState);
@@ -445,7 +448,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
     const prepared = jobContext && readArtifact(context.directories, jobContext.job.id, preparedName);
     let payload = captureMacroState ? prepared?.payload : prepared;
     let macroState = prepared?.macroState;
-    if (prepared && captureMacroState && !macroState) fail('The saved request has lost its macro state. Recover this Roleplay job before retrying.', 409);
+    if (prepared && captureMacroState && !macroState) fail(uiText('The saved request has lost its macro state. Recover this Roleplay job before retrying.'), 409);
     if (!payload) {
         if (expandMacros) bindRequestMacros(macroEnvironment, { mainApi: 'openai', model: modelOverride || material.profile.model,
             contextLimit: getChatProfileContextLimit(context.directories, binding), maxTokens, userName, characterName, groupNames });
@@ -470,7 +473,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
             try { await beforeDispatch?.(); } catch (error) { throw providerNotDispatched(error); }
         }
         notifyPromptReady(onPromptReady, payload, material, binding);
-        return runTextGeneration({ context, backend: 'chat', payload: refuseUnsupportedReasoning ? withoutStepDown(payload) : payload, signal, fetch: fetchImpl, validatePrompt,
+        return runTextGeneration({ context, jobType: jobContext?.job?.type, usagePreset: materialPresetName(material), backend: 'chat', payload: refuseUnsupportedReasoning ? withoutStepDown(payload) : payload, signal, fetch: fetchImpl, validatePrompt,
             beforeDispatch: dispatchValidation ? beforeDispatch : undefined,
             onStream: onStream && (value => onStream({ ...separateConfiguredReasoning(value, reasoningSettings, protocol), generation })),
             anonymousCustom: payload.chat_completion_source === 'custom' && !payload.secret_id && !payload.reverse_proxy, boundProfile: true })
@@ -550,7 +553,7 @@ async function prepareChatRequest({ context, binding, samplerMetadata, messages,
         const record = catalog?.find(item => item.id === model);
         if (!record) fail('The selected model is absent from the profile’s model catalogue.', 409);
         if (!isNanoGptPayg(record, settings)) return undefined;
-        if (!getNanoGptServiceTiers(record, settings).includes(tier)) fail('The selected model does not support this service tier.', 409);
+        if (!getNanoGptServiceTiers(record, settings).includes(tier)) fail(uiText('The selected model does not support this service tier.'), 409);
         return tier;
     };
     // An accepted active declaration controls sampling only. Tier and reasoning

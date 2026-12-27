@@ -479,9 +479,15 @@
         return Promise.all(tasks);
     }
 
+    // The key lets the page translate the caption once its language is there. Until then the English stands.
+    function setCaption(element, text) {
+        element.textContent = text;
+        element.setAttribute('data-i18n', text);
+    }
+
     function reloadAfterCacheClear(button) {
         button.disabled = true;
-        button.textContent = 'Clearing cache...';
+        setCaption(button, 'Clearing cache...');
 
         clearBrowserCaches()
             .catch(function (error) {
@@ -618,18 +624,18 @@
 
         var title = document.createElement('h1');
         title.id = 'neconyan-startup-failure-title';
-        title.textContent = 'Neconyan could not finish loading';
+        setCaption(title, 'Neconyan could not finish loading');
         title.style.cssText = 'margin:0 0 10px;font-size:22px;line-height:1.2;color:#f4ebdb;';
 
         var message = document.createElement('p');
-        message.textContent = fatal
+        setCaption(message, fatal
             ? 'Neconyan could not load your workspace. Retry startup to reconnect. If the error returns, the server may need attention.'
-            : 'Your browser stopped during startup. Cached files or blocked storage can prevent the app from loading.';
+            : 'Your browser stopped during startup. Cached files or blocked storage can prevent the app from loading.');
         message.style.cssText = 'margin:0 0 16px;color:#beb1a1;';
 
         var button = document.createElement('button');
         button.type = 'button';
-        button.textContent = fatal ? 'Retry startup' : 'Clear frontend cache and reload';
+        setCaption(button, fatal ? 'Retry startup' : 'Clear frontend cache and reload');
         button.style.cssText = 'width:100%;border:0;border-radius:12px;background:var(--neco-ginger);color:var(--neco-on-accent);font-weight:700;font-size:16px;padding:12px 14px;cursor:pointer;';
         button.addEventListener('click', function () {
             if (fatal) window.location.reload();
@@ -638,7 +644,7 @@
 
         var dismissButton = document.createElement('button');
         dismissButton.type = 'button';
-        dismissButton.textContent = 'Continue anyway';
+        setCaption(dismissButton, 'Continue anyway');
         dismissButton.style.cssText = 'width:100%;margin-top:10px;border:1px solid var(--neco-ginger);border-radius:12px;background:transparent;color:var(--neco-ink);font-weight:600;font-size:15px;padding:11px 14px;cursor:pointer;';
         dismissButton.addEventListener('click', function () {
             failureDismissed = true;
@@ -653,8 +659,7 @@
             reportButton = document.createElement('button');
             reportButton.type = 'button';
             reportButton.className = 'menu_button';
-            reportButton.textContent = 'Read report';
-            reportButton.setAttribute('data-i18n', 'Read report');
+            setCaption(reportButton, 'Read report');
             // Outlined and accent-aware like 'Continue anyway', so the panel is not two filled primary buttons.
             reportButton.style.cssText = 'width:100%;margin-top:10px;border:1px solid var(--neco-ginger, currentColor);border-radius:12px;background:transparent;color:var(--neco-ink, inherit);font-weight:600;font-size:15px;padding:11px 14px;min-height:44px;cursor:pointer;';
             reportButton.addEventListener('click', function () {
@@ -663,16 +668,16 @@
         }
 
         var hint = document.createElement('p');
-        hint.textContent = fatal
+        setCaption(hint, fatal
             ? 'Your saved data has not been cleared. Error details are available below.'
-            : 'If this keeps happening, read the report before changing your browser storage.';
+            : 'If this keeps happening, read the report before changing your browser storage.');
         hint.style.cssText = 'margin:14px 0 0;color:#beb1a1;font-size:14px;';
 
         var summary = document.createElement('details');
         summary.style.cssText = 'margin-top:16px;color:#beb1a1;';
 
         var summaryTitle = document.createElement('summary');
-        summaryTitle.textContent = 'Startup error details';
+        setCaption(summaryTitle, 'Startup error details');
 
         var pre = document.createElement('pre');
         pre.textContent = recordedDetails;

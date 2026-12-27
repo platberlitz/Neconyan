@@ -5,6 +5,8 @@
 
 import { MacroRegistry, MacroCategory } from './MacroRegistry.js';
 import { performFuzzySearch } from '../../power-user.js';
+import { localizeMessage, t, translate } from '../../i18n.js';
+import { formatLocaleSlots } from '../../localization-format.js';
 import { escapeRegex } from '/scripts/utils.js';
 
 /** @typedef {import('./MacroRegistry.js').MacroDefinition} MacroDefinition */
@@ -26,6 +28,50 @@ const CATEGORY_CONFIG = {
     [MacroCategory.PROMPTS]: { label: 'Prompt Templates', order: 9 },
     [MacroCategory.MISC]: { label: 'Miscellaneous', order: 10 },
 };
+
+/** The browser stands inside a chat message, where the page translates nothing, so every caption here is translated as it is written. */
+
+/**
+ * What a macro says about itself, in the reader's language. What the person wrote about their own macro stays as typed.
+ * @param {MacroDefinition} macro
+ * @param {string} text
+ * @returns {string}
+ */
+export function macroText(macro, text) {
+    // The registry's own words for a text the macro leaves empty.
+    if (text === '<no description>') return translate('<no description>', 'scoped.macro_help.no_description');
+    if (text === '<empty string>') return translate('<empty string>', 'scoped.macro_help.empty_string');
+    return macro.category === 'enhanced-custom' ? text : localizeMessage(text);
+}
+
+/** A line of a macro's own text; what a person typed is also closed to the page's own translation. */
+function setMacroText(element, macro, text) {
+    if (macro.category === 'enhanced-custom') element.setAttribute('data-i18n-ignore', '');
+    element.textContent = macroText(macro, text || '<no description>');
+}
+
+/**
+ * The bounds of a macro's list, or that it has none.
+ * @param {{ min: number, max: number|null }} list
+ * @returns {string}
+ */
+export function listBoundsCaption({ min, max }) {
+    if (min > 0 && max !== null) return formatLocaleSlots(translate('(list, min: ${0}, max: ${1})', 'scoped.macro_help.list_both'), min, max);
+    if (min > 0) return formatLocaleSlots(translate('(list, min: ${0})', 'scoped.macro_help.list_min'), min);
+    if (max !== null) return formatLocaleSlots(translate('(list, max: ${0})', 'scoped.macro_help.list_max'), max);
+    return t`(variable-length list)`;
+}
+
+/**
+ * Says that an argument is optional, with its default when it has one.
+ * @param {{ defaultValue?: any }} argDef
+ * @returns {string}
+ */
+export function optionalCaption({ defaultValue }) {
+    if (defaultValue === undefined) return translate('(optional)', 'scoped.macro_help.optional');
+    return formatLocaleSlots(translate('(optional, default: ${0})', 'scoped.macro_help.optional_default'),
+        defaultValue === '' ? translate('<empty string>', 'scoped.macro_help.empty_string') : String(defaultValue));
+}
 
 /**
  * MacroBrowser class for displaying searchable macro documentation.
@@ -103,12 +149,12 @@ export class MacroBrowser {
 
         const searchLabel = document.createElement('label');
         searchLabel.classList.add('macro-search-label');
-        searchLabel.textContent = 'Search: ';
+        searchLabel.textContent = `${t`Search:`} `;
 
         const searchInput = document.createElement('input');
         searchInput.type = 'search';
         searchInput.classList.add('macro-search-input', 'text_pole');
-        searchInput.placeholder = 'Search macros by name or description...';
+        searchInput.placeholder = t`Search macros by name or description...`;
         searchInput.addEventListener('input', () => this.#handleSearch(searchInput.value));
         this.searchInput = searchInput;
         searchLabel.appendChild(searchInput);
@@ -116,8 +162,10 @@ export class MacroBrowser {
 
         const sortBtn = document.createElement('button');
         sortBtn.classList.add('macro-sort-btn', 'menu_button');
-        sortBtn.innerHTML = '<i class="fa-solid fa-arrow-down-a-z"></i> Sort A-Z';
-        sortBtn.title = 'Sort macros alphabetically within each category';
+        const sortIcon = document.createElement('i');
+        sortIcon.classList.add('fa-solid', 'fa-arrow-down-a-z');
+        sortBtn.append(sortIcon, ` ${t`Sort A-Z`}`);
+        sortBtn.title = t`Sort macros alphabetically within each category`;
         sortBtn.addEventListener('click', () => this.#toggleSort());
         toolbar.appendChild(sortBtn);
 
@@ -136,7 +184,7 @@ export class MacroBrowser {
         // Details panel
         const detailsPanel = document.createElement('div');
         detailsPanel.classList.add('macro-details-panel');
-        detailsPanel.innerHTML = '<div class="macro-details-placeholder">Select a macro to view details</div>';
+        detailsPanel.append(createDetailsPlaceholder());
         this.detailsPanel = detailsPanel;
         container.appendChild(detailsPanel);
 
@@ -161,7 +209,7 @@ export class MacroBrowser {
             // Category header
             const categoryHeader = document.createElement('div');
             categoryHeader.classList.add('macro-category-header');
-            categoryHeader.textContent = getCategoryConfig(category).label;
+            categoryHeader.textContent = translate(getCategoryConfig(category).label);
             categoryHeader.dataset.category = category;
             listPanel.appendChild(categoryHeader);
 
@@ -198,7 +246,7 @@ export class MacroBrowser {
         query = query.trim();
 
         // Clear details on search
-        this.detailsPanel.innerHTML = '<div class="macro-details-placeholder">Select a macro to view details</div>';
+        this.detailsPanel.replaceChildren(createDetailsPlaceholder());
         this.dom.querySelectorAll('.macro-item.selected').forEach(el => el.classList.remove('selected'));
 
         // If empty query, show all
@@ -215,13 +263,15 @@ export class MacroBrowser {
 
         // Build searchable data array from all macros
         const allMacros = MacroRegistry.getAllMacros();
+        // People search in the words they see as well as in the English ones.
+        const withShown = (english, shown) => shown === english ? english : `${english} ${shown}`;
         const searchData = allMacros.map(macro => ({
             name: macro.name,
             aliases: macro.aliases?.map(a => a.alias).join(' '),
-            description: macro.description || '',
-            category: getCategoryConfig(macro.category).label,
+            description: withShown(macro.description || '', macroText(macro, macro.description || '')),
+            category: withShown(getCategoryConfig(macro.category).label, translate(getCategoryConfig(macro.category).label)),
             argNames: macro.unnamedArgDefs.map(d => d.name).join(' '),
-            argDescriptions: macro.unnamedArgDefs.map(d => d.description || '').join(' '),
+            argDescriptions: macro.unnamedArgDefs.map(d => withShown(d.description || '', macroText(macro, d.description || ''))).join(' '),
         }));
 
         // Fuzzy search with weighted keys
@@ -307,7 +357,15 @@ export class MacroBrowser {
  */
 export function getMacrosHelp() {
     // Return a placeholder that will be replaced with the browser
-    return '<div class="macroHelp"><i class="fa-solid fa-spinner fa-spin"></i> Loading macro documentation...</div>';
+    return `<div class="macroHelp"><i class="fa-solid fa-spinner fa-spin"></i> ${t`Loading macro documentation...`}</div>`;
+}
+
+/** @returns {HTMLElement} */
+function createDetailsPlaceholder() {
+    const placeholder = document.createElement('div');
+    placeholder.classList.add('macro-details-placeholder');
+    placeholder.textContent = t`Select a macro to view details`;
+    return placeholder;
 }
 
 /**
@@ -382,8 +440,8 @@ export function createSourceIndicator(macro) {
     }
 
     const titleParts = [
-        macro.source.isExtension ? 'Extension' : 'Core',
-        macro.source.isThirdParty ? 'Third Party' : (macro.source.isExtension ? 'Built-in' : null),
+        macro.source.isExtension ? t`Extension` : t`Core`,
+        macro.source.isThirdParty ? t`Third Party` : (macro.source.isExtension ? t`Built-in` : null),
         macro.source.name,
     ].filter(Boolean);
     src.title = titleParts.join('\n');
@@ -401,7 +459,7 @@ export function createAliasIndicator(macro) {
 
     const icon = document.createElement('span');
     icon.classList.add('macro-alias-indicator', 'fa-solid', 'fa-arrow-turn-up');
-    icon.title = `Alias of {{${macro.aliasOf}}}`;
+    icon.title = formatLocaleSlots(translate('Alias of ${0}', 'scoped.macro_help.alias_of'), `{{${macro.aliasOf}}}`);
     return icon;
 }
 
@@ -416,7 +474,7 @@ export function createTypeBadge(type) {
 
     if (Array.isArray(type)) {
         badge.textContent = type.join(' | ');
-        badge.title = `Accepts: ${type.join(', ')}`;
+        badge.title = formatLocaleSlots(translate('Accepts: ${0}', 'scoped.macro_help.accepts'), type.join(', '));
     } else {
         badge.textContent = type;
     }
@@ -445,7 +503,7 @@ function renderMacroItem(macro) {
     // Description preview (shrinks to fit, truncates)
     const desc = document.createElement('span');
     desc.classList.add('macro-desc-preview');
-    desc.textContent = macro.description || '<no description>';
+    setMacroText(desc, macro, macro.description);
     item.appendChild(desc);
 
     // Alias indicator (if this is an alias entry)
@@ -488,7 +546,7 @@ export function renderMacroDetails(macro, options = {}) {
     if (showCategory) {
         const categoryBadge = document.createElement('span');
         categoryBadge.classList.add('macro-category-badge');
-        categoryBadge.textContent = getCategoryConfig(macro.category).label;
+        categoryBadge.textContent = translate(getCategoryConfig(macro.category).label);
         details.appendChild(categoryBadge);
     }
 
@@ -496,7 +554,12 @@ export function renderMacroDetails(macro, options = {}) {
     if (macro.aliasOf) {
         const aliasOfSection = document.createElement('div');
         aliasOfSection.classList.add('macro-alias-of');
-        aliasOfSection.innerHTML = `<i class="fa-solid fa-arrow-turn-up"></i> Alias of <code>{{${macro.aliasOf}}}</code>`;
+        const aliasOfIcon = document.createElement('i');
+        aliasOfIcon.classList.add('fa-solid', 'fa-arrow-turn-up');
+        const aliasOfName = document.createElement('code');
+        aliasOfName.textContent = `{{${macro.aliasOf}}}`;
+        const [before, after = ''] = translate('Alias of ${0}', 'scoped.macro_help.alias_of').split('${0}');
+        aliasOfSection.append(aliasOfIcon, ` ${before}`, aliasOfName, after);
         details.appendChild(aliasOfSection);
     }
 
@@ -505,11 +568,11 @@ export function renderMacroDetails(macro, options = {}) {
     descSection.classList.add('macro-details-section');
     const descLabel = document.createElement('div');
     descLabel.classList.add('macro-details-label');
-    descLabel.textContent = 'Description';
+    descLabel.textContent = t`Description`;
     descSection.appendChild(descLabel);
     const descText = document.createElement('div');
     descText.classList.add('macro-details-text');
-    descText.textContent = macro.description || '<no description>';
+    setMacroText(descText, macro, macro.description);
     descSection.appendChild(descText);
     details.appendChild(descSection);
 
@@ -519,7 +582,7 @@ export function renderMacroDetails(macro, options = {}) {
         argsSection.classList.add('macro-details-section');
         const argsLabel = document.createElement('div');
         argsLabel.classList.add('macro-details-label');
-        argsLabel.textContent = 'Arguments';
+        argsLabel.textContent = t`Arguments`;
         argsSection.appendChild(argsLabel);
 
         const argsList = document.createElement('ul');
@@ -542,11 +605,7 @@ export function renderMacroDetails(macro, options = {}) {
 
             const argRequiredLabel = document.createElement('span');
             argRequiredLabel.classList.add(argDef?.optional ? 'macro-arg-optional' : 'macro-arg-required');
-            if (argDef?.optional && argDef.defaultValue !== undefined) {
-                argRequiredLabel.textContent = `(optional, default: ${argDef.defaultValue === '' ? '<empty string>' : argDef.defaultValue})`;
-            } else {
-                argRequiredLabel.textContent = argDef?.optional ? '(optional)' : '(required)';
-            }
+            argRequiredLabel.textContent = argDef?.optional ? optionalCaption(argDef) : translate('(required)', 'scoped.macro_help.required');
             argItem.appendChild(argRequiredLabel);
 
             if (argDef?.description) {
@@ -554,14 +613,14 @@ export function renderMacroDetails(macro, options = {}) {
                 argDesc.classList.add('macro-arg-desc');
                 // What the person wrote about their own macro stays as typed.
                 if (macro.category === 'enhanced-custom') argDesc.setAttribute('data-i18n-ignore', '');
-                argDesc.append(' — ', argDef.description);
+                argDesc.append(' — ', macroText(macro, argDef.description));
                 argItem.appendChild(argDesc);
             }
 
             if (argDef?.sampleValue) {
                 const sample = document.createElement('span');
                 sample.classList.add('macro-arg-sample');
-                sample.textContent = ` (e.g. ${argDef.sampleValue})`;
+                sample.textContent = ` ${formatLocaleSlots(translate('(e.g. ${0})', 'scoped.macro_help.example'), String(argDef.sampleValue))}`;
                 argItem.appendChild(sample);
             }
 
@@ -576,21 +635,12 @@ export function renderMacroDetails(macro, options = {}) {
 
             const listName = document.createElement('code');
             listName.classList.add('macro-arg-name');
-            listName.textContent = 'item1::item2::...';
+            listName.textContent = t`item1::item2::...`;
             listItem.appendChild(listName);
 
             const listInfo = document.createElement('span');
             listInfo.classList.add('macro-arg-list-info');
-
-            const minMax = [];
-            if (macro.list.min > 0) minMax.push(`min: ${macro.list.min}`);
-            if (macro.list.max !== null) minMax.push(`max: ${macro.list.max}`);
-
-            if (minMax.length > 0) {
-                listInfo.textContent = ` (list, ${minMax.join(', ')})`;
-            } else {
-                listInfo.textContent = ' (variable-length list)';
-            }
+            listInfo.textContent = ` ${listBoundsCaption(macro.list)}`;
             listItem.appendChild(listInfo);
 
             argsList.appendChild(listItem);
@@ -606,7 +656,7 @@ export function renderMacroDetails(macro, options = {}) {
         returnsSection.classList.add('macro-details-section');
         const returnsLabel = document.createElement('div');
         returnsLabel.classList.add('macro-details-label');
-        returnsLabel.textContent = 'Returns';
+        returnsLabel.textContent = t`Returns`;
         returnsSection.appendChild(returnsLabel);
 
         const returnsContent = document.createElement('div');
@@ -620,7 +670,7 @@ export function renderMacroDetails(macro, options = {}) {
         if (macro.returns) {
             const returnsText = document.createElement('span');
             returnsText.classList.add('macro-details-text');
-            returnsText.textContent = macro.returns;
+            setMacroText(returnsText, macro, macro.returns);
             returnsContent.appendChild(returnsText);
         }
 
@@ -634,7 +684,7 @@ export function renderMacroDetails(macro, options = {}) {
         exampleSection.classList.add('macro-details-section');
         const exampleLabel = document.createElement('div');
         exampleLabel.classList.add('macro-details-label');
-        exampleLabel.textContent = 'Example Usage';
+        exampleLabel.textContent = t`Example Usage`;
         exampleSection.appendChild(exampleLabel);
 
         const exampleList = document.createElement('ul');
@@ -656,7 +706,7 @@ export function renderMacroDetails(macro, options = {}) {
         aliasSection.classList.add('macro-details-section');
         const aliasLabel = document.createElement('div');
         aliasLabel.classList.add('macro-details-label');
-        aliasLabel.textContent = 'Aliases';
+        aliasLabel.textContent = t`Aliases`;
         aliasSection.appendChild(aliasLabel);
 
         const aliasList = document.createElement('ul');
@@ -673,8 +723,8 @@ export function renderMacroDetails(macro, options = {}) {
             if (!visible) {
                 const hiddenBadge = document.createElement('span');
                 hiddenBadge.classList.add('macro-alias-hidden-badge');
-                hiddenBadge.textContent = '(deprecated)';
-                hiddenBadge.title = 'This alias is deprecated and will not be shown in documentation or autocomplete';
+                hiddenBadge.textContent = translate('(deprecated)', 'scoped.macro_help.deprecated');
+                hiddenBadge.title = t`This alias is deprecated and will not be shown in documentation or autocomplete`;
                 li.appendChild(hiddenBadge);
             }
 

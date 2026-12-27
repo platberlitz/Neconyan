@@ -14,7 +14,7 @@ import { applyReasoningEffortNormalization, toWireReasoningEffort } from '../src
 import { trimTrailingSlash } from '../src/util.js';
 import { CUSTOM_API_FORMATS, normalizeCustomApiFormat, resolveChatProtocolSource } from '../public/scripts/custom-api-format.js';
 import { buildCustomThoughtRequestFields, mergeCustomThoughtRequestFields, normalizeCustomReply } from '../public/scripts/custom-reasoning-protocol.js';
-import { withParameterResend } from '../src/endpoints/backends/provider-rejections.js';
+import { withCleanProviderErrors, withParameterResend } from '../src/endpoints/backends/provider-rejections.js';
 import { planAssistantPrefill } from '../public/scripts/assistant-prefill.js';
 import { applyOpenAiGpt6RequestConstraints } from '../src/endpoints/backends/openai-gpt6-constraints.js';
 
@@ -42,7 +42,7 @@ async function sendCustom(body) {
         applyReasoningEffortNormalization, toWireReasoningEffort, filterChatCompletionSamplingParameters,
         checkChatReasoningEffort, getNativeReasoningRoute, resolveKnownInvalidNoneEffort, stripModelBracketTags, coerceRequestBoolean,
         assertSameOriginHttpUrl, parseHttpBaseUrl, validateSafePathSegment, trimTrailingSlash,
-        CUSTOM_API_FORMATS, normalizeCustomApiFormat, resolveChatProtocolSource, withParameterResend,
+        CUSTOM_API_FORMATS, normalizeCustomApiFormat, resolveChatProtocolSource, withCleanProviderErrors, withParameterResend,
         buildCustomThoughtRequestFields, mergeCustomThoughtRequestFields, normalizeCustomReply,
         planAssistantPrefill, applyOpenAiGpt6RequestConstraints,
         peekCustomRequestCapabilities: () => undefined, stepDownCustomReasoningEffort: () => null,
@@ -51,7 +51,7 @@ async function sendCustom(body) {
         secretIdExists: () => true,
         embedOpenRouterMedia: () => {}, applyLocalPromptCacheScope: () => {}, abortOnRequestClose: () => {},
         logVerboseGenerationRequest: () => {}, summarizeLlmPayloadForLog: value => value,
-        isExpectedStreamAbort: () => false, getResumableGeneration: () => undefined,
+        isExpectedStreamAbort: () => false, getResumableGeneration: () => undefined, trackReplyUsage: () => {},
         fetch: jest.fn(async () => ({ ok: true, json: async () => ({ choices: [] }) })),
     });
     load(context, 'util.js', ['mergeObjectWithYaml', 'excludeKeysByYaml']);

@@ -5,6 +5,7 @@ import fetch from 'node-fetch';
 import { abortOnRequestClose, forwardFetchResponse, delay, summarizeLlmPayloadForLog } from '../../util.js';
 import { getOverrideHeaders, setAdditionalHeaders, setAdditionalHeadersByType } from '../../additional-headers.js';
 import { TEXTGEN_TYPES } from '../../constants.js';
+import { withCleanProviderErrors } from './provider-rejections.js';
 
 export const router = express.Router();
 
@@ -17,7 +18,7 @@ export async function handleKoboldGenerate(request, response_generate) {
 
     const request_prompt = request.body.prompt;
     const controller = new AbortController();
-    const fetchProvider = request.fetch ?? fetch;
+    const fetchProvider = withCleanProviderErrors(request, request.fetch ?? fetch);
     const signal = request.generationSignal ?? controller.signal;
     abortOnRequestClose(request, controller, response_generate, {
         onAbort: async () => {

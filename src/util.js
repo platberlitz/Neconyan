@@ -21,6 +21,7 @@ import { pollSocketConnection } from './connection-state-checker.js';
 import { isRequestCancellationError, observeRequestCancellation } from './request-cancellation.js';
 import { getResumableGeneration } from './resumable-generations.js';
 import { isBunRuntime } from './runtime.js';
+import { cleanProviderText, createErrorEventFilter } from './provider-error-cleaner.js';
 import { isClientResponse, isEventStreamContentType, setEventStreamHeaders, startSseKeepAlive } from './sse-keep-alive.js';
 
 // Kept in step with assistantPrefillSkippedFrame() in public/scripts/assistant-prefill.js (pinned by tests/assistant-prefill.node.js):
@@ -1372,11 +1373,13 @@ function logStreamFinished(finishReason) {
  * generation (see resumable-generations.js) can be picked up later. Only an explicit cancel stops it.
  * @param {import('node-fetch').Response} from The Fetch API response to drain.
  * @param {import('express').Response} to The Express response; writes after the client left are mirrored, not sent.
+ * @param {import('express').Request} request The Express request, whose account's keys stay out of an error event.
  * @param {import('./resumable-generations.js').ResumableGeneration} generation The registered generation.
  * @param {() => void | Promise<void>} [onDisconnect] Provider-specific abort hook, run on cancel.
  */
-function forwardResumableFetchBody(from, to, generation, onDisconnect = null) {
+function forwardResumableFetchBody(from, to, request, generation, onDisconnect = null) {
     const finishReason = createFinishReasonScan(from);
+    const errorFilter = createErrorEventFilter(request);
     const unregisterCancel = generation.onCancel(() => {
         try {
             const disconnectResult = onDisconnect?.();
@@ -1401,14 +1404,17 @@ function forwardResumableFetchBody(from, to, generation, onDisconnect = null) {
     const finish = () => {
         unregisterCancel();
         if (!generation.done) {
+            const rest = errorFilter.flush();
+            if (rest.length) to.write(rest);
             to.end();
         }
     };
 
     from.body.on('data', chunk => {
         finishReason.push(chunk);
-        if (!generation.done) {
-            to.write(chunk);
+        const cleaned = errorFilter.push(chunk);
+        if (cleaned.length && !generation.done) {
+            to.write(cleaned);
         }
     });
 
@@ -1454,10 +1460,11 @@ export async function forwardFetchResponse(from, to, request = null, onDisconnec
     if (!from.ok) {
         try {
             const rawErrorText = await from.text();
-            const detail = rawErrorText || 'Unknown error occurred';
+            const errorText = cleanProviderText(request, rawErrorText);
 
-            console.warn(`Streaming request failed with status ${from.status} ${statusText}: ${detail}`);
-            to.end(rawErrorText, 'utf-8');
+            console.warn(`Streaming request failed with status ${from.status} ${statusText}: ${errorText || 'Unknown error occurred'}`);
+            // The CORS proxy passes no request: it carries other sites' replies, which stay as they came.
+            to.end(request ? errorText : rawErrorText, 'utf-8');
         } catch {
             console.warn(`Streaming request failed with status ${from.status} ${statusText}: Unknown error occurred`);
             to.end();
@@ -1484,7 +1491,7 @@ export async function forwardFetchResponse(from, to, request = null, onDisconnec
         if (eventStream) {
             resumableGeneration.keepEventStreamAlive(to);
         }
-        forwardResumableFetchBody(from, to, resumableGeneration, onDisconnect);
+        forwardResumableFetchBody(from, to, request, resumableGeneration, onDisconnect);
         return;
     }
 
@@ -1522,12 +1529,28 @@ export async function forwardFetchResponse(from, to, request = null, onDisconnec
         });
 
         const finishReason = createFinishReasonScan(from);
+        const isOpen = () => !to.writableEnded && !to.destroyed;
+        const errorFilter = request ? createErrorEventFilter(request) : null;
+        const flushFilter = () => {
+            const rest = errorFilter?.flush();
+            if (rest?.length && isOpen()) to.write(rest);
+        };
         from.body.on('data', chunk => {
             finishReason.push(chunk);
-            keepAlive?.touch(chunk);
+            if (!errorFilter) return keepAlive?.touch(chunk);
+            // An unfinished event waits in the filter, and still shows that the provider is working.
+            to.reportStreamActivity?.();
+            const cleaned = errorFilter.push(chunk);
+            if (!cleaned.length || !isOpen()) return;
+            keepAlive?.touch(cleaned);
+            // As pipe() does: a slow reader pauses the provider.
+            if (to.write(cleaned) === false) {
+                from.body.pause?.();
+                to.once?.('drain', () => from.body.resume?.());
+            }
         });
 
-        from.body.pipe(to);
+        if (!errorFilter) from.body.pipe(to);
 
         to.on('close', function () {
             stopPolling();
@@ -1550,12 +1573,14 @@ export async function forwardFetchResponse(from, to, request = null, onDisconnec
             stopPolling();
             stopKeepAlive();
             logStreamFinished(finishReason.flush());
+            flushFilter();
             to.end();
         });
 
         from.body.on('error', function (error) {
             stopPolling();
             stopKeepAlive();
+            flushFilter();
             to.reportStreamError?.(error);
             if (isRequestCancellationError(error) || to.destroyed || to.writableEnded) {
                 if (!to.destroyed && !to.writableEnded) {

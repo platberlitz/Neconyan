@@ -5,6 +5,8 @@ import { roleplayLease, roleplayError, createRoleplayDirectory } from '../rolepl
 import { readAuthoringFileLocked, writeAuthoringFileLocked } from '../authoring-store.js';
 import { normalizeCreatorDraft, validateCreatorDraft } from '../../public/scripts/creator/model.js';
 import { CREATOR_PACK_THRESHOLD, compactCreatorDraft, isPackedCreatorDraft, readPackedCreatorValue, unpackCreatorDraft } from '../../public/scripts/creator/draft-pack.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const LIMIT = 24 * 1024 * 1024;
 const MAX_DRAFTS = 40;
@@ -59,7 +61,7 @@ function openDraft(value, status) {
 
 function write(lease, item, stored) {
     const bytes = JSON.stringify({ ...item, draft: stored, saveId: saveIds.get(item) });
-    if (Buffer.byteLength(bytes) > LIMIT) throw roleplayError('CREATOR_DRAFT_SIZE', `The draft “${item.draft.card.data.name || item.draft.id}” is too large. Remove portraits or shorten its lorebooks, then save again. Other drafts are unaffected.`, 413);
+    if (Buffer.byteLength(bytes) > LIMIT) throw roleplayError('CREATOR_DRAFT_SIZE', formatLocaleSlots(uiText('The draft “${0}” is too large. Remove portraits or shorten its lorebooks, then save again. Other drafts are unaffected.'), item.draft.card.data.name || item.draft.id), 413);
     writeAuthoringFileLocked(lease, draftPath(lease, item.draft.id), bytes, { limit: LIMIT });
     storedDrafts.set(item, stored);
 }

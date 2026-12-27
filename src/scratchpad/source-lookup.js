@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { getFrontendAssetsEnabled } from '../frontend-assets.js';
 import { serverDirectory } from '../server-directory.js';
 import { originalPositionFor } from './source-map.js';
 
@@ -327,7 +328,7 @@ function builtAssetIndex(options) {
     const index = new Map();
     for (const [source, entry] of Object.entries(manifest?.assets || {})) {
         if (typeof entry?.output !== 'string') continue;
-        index.set(entry.output, { source: `public/${source}`, map: typeof entry.map === 'string' ? entry.map : '' });
+        index.set(entry.output, { source: `public/${source}`, output: entry.output, bytes: entry.bytes, map: typeof entry.map === 'string' ? entry.map : '' });
     }
     manifestCache.set(file, { stamp, index });
     return index;
@@ -369,8 +370,21 @@ export function resolveBuiltPosition(output, line, column, options = {}) {
     return { path: original, mapped: false, note: map ? 'the source map has no entry for that spot, so the exact line is unmapped' : 'no source map was found for this built file, so the exact line is unmapped' };
 }
 
+/**
+ * The packaged app serves minified scripts at their plain addresses. Finds the built copy a page ran, or ''
+ * when it ran the original file. The address label starts with the size of the served file.
+ */
+function builtOutputFor(source, label, options) {
+    const index = builtAssetIndex(options);
+    const entry = index && [...index.values()].find(item => item.source === source && item.map);
+    if (!entry) return '';
+    const size = /^([0-9a-z]+)-[0-9a-z]+-[0-9a-z]+$/i.exec(label || '')?.[1];
+    const ranBuilt = size ? parseInt(size, 36) === entry.bytes : options?.builtFrontend ?? getFrontendAssetsEnabled();
+    return ranBuilt ? entry.output : '';
+}
+
 const BUILT_ASSET = /(?:https?:\/\/[^\s/()'"`]+)?\/frontend-assets\/((?:[\w.@-]+\/)*[\w.@-]+-[a-f0-9]{8,}\.(?:m?js|css))(?::(\d+))?(?::(\d+))?/gi;
-const PUBLIC_URL = /(?:https?:\/\/[^\s/()'"`]+|(?<![\w.@/-]))\/((?:scripts\/(?:[\w.@-]+\/)*[\w.@-]+\.(?:m?js|cjs|css|html))|script\.js)(?::(\d+))?(?::(\d+))?/gi;
+const PUBLIC_URL = /(?:https?:\/\/[^\s/()'"`]+|(?<![\w.@/-]))\/((?:scripts\/(?:[\w.@-]+\/)*[\w.@-]+\.(?:m?js|cjs|css|html))|script\.js)(?:\?([^\s/()'"`:]*))?(?::(\d+))?(?::(\d+))?/gi;
 const REPO_PATH = /(?<![\w.@-])((?:public\/scripts\/(?:[\w.@-]+\/)*[\w.@-]+\.(?:m?js|cjs|css|html))|public\/script\.js|src\/(?:[\w.@-]+\/)*[\w.@-]+\.(?:m?js|cjs))(?::(\d+))?(?::(\d+))?/g;
 const API_ROUTE = /(?<![\w.@-])\/api\/([a-z0-9][\w-]*)((?:\/[\w-]+)*)/gi;
 const STACK_NAME = /(?:^|\s)at (?:async )?(?:new )?([\w$.<>]+) [([]|(?:^|\s)([\w$.]+)@(?:https?:|\/|file:)/;
@@ -424,7 +438,8 @@ export function findSourceReferences(text) {
         for (const match of line.matchAll(PUBLIC_URL)) {
             if (overlaps(match)) continue;
             claim(match, match[0].length);
-            add({ kind: 'file', path: `public/${match[1]}`, line: positiveInt(match[2]), column: positiveInt(match[3]), ...(name ? { name } : {}) });
+            const label = new URLSearchParams(match[2] || '').get('v');
+            add({ kind: 'file', served: true, path: `public/${match[1]}`, line: positiveInt(match[3]), column: positiveInt(match[4]), ...(name ? { name } : {}), ...(label ? { label } : {}) });
         }
         for (const match of line.matchAll(API_ROUTE)) {
             if (overlaps(match)) continue;
@@ -478,6 +493,13 @@ export function resolveSourceReference(reference, options = {}) {
         const slice = readSourceWindow(found.path, range, options);
         return slice ? { type: 'read', ...slice, reason, ...extra } : null;
     };
+    if (reference.kind === 'file' && reference.served && reference.line) {
+        const output = builtOutputFor(reference.path, reference.label, options);
+        if (output) {
+            const origin = `${reference.path.slice('public'.length)}:${reference.line}${reference.column ? `:${reference.column}` : ''}`;
+            return resolveSourceReference({ kind: 'built', output, line: reference.line, column: reference.column, name: reference.name, origin }, options);
+        }
+    }
     if (reference.kind === 'built') {
         const position = resolveBuiltPosition(reference.output, reference.line, reference.column, options);
         if (!position) return null;

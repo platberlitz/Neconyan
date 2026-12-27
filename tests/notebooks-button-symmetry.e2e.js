@@ -1,4 +1,5 @@
 /* global document, window, getComputedStyle */
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { IPHONE_SAFARI_CONTEXT, applyIOSOnlyCss, installIPhoneSafari } from './ios-safari-emulation.js';
 import {
@@ -269,6 +270,110 @@ async function openAndRunNonNotebooksPopup(page) {
     await expect(probeDialog).toBeHidden();
 }
 
+// Languages whose captions are much longer, or for Japanese much narrower, than the English ones.
+const shippedCaptions = language => JSON.parse(readFileSync(new URL(`../public/locales/neconyan/${language}.json`, import.meta.url), 'utf8'));
+
+// How far any caption reaches past the inside of its button, and any button past its row.
+async function measureCaptions(page, selector) {
+    return page.evaluate((selector) => {
+        const row = document.querySelector(selector);
+        const rowBox = row.getBoundingClientRect();
+        return [...row.children]
+            .filter(el => el.matches('button, .menu_button') && el.getBoundingClientRect().width > 0)
+            .map((button) => {
+                const box = button.getBoundingClientRect();
+                const range = document.createRange();
+                range.selectNodeContents(button.querySelector('span') ?? button);
+                const textOver = Math.max(0, ...[...range.getClientRects()].map(text => Math.max(
+                    box.left + 1 - text.left, text.right - (box.right - 1),
+                    box.top + 1 - text.top, text.bottom - (box.bottom - 1))));
+                return {
+                    text: button.textContent.trim(),
+                    textOver: Math.round(textOver * 10) / 10,
+                    rowOver: Math.round(Math.max(0, rowBox.left - box.left, box.right - rowBox.right) * 10) / 10,
+                    left: box.left,
+                    top: box.top,
+                    height: box.height,
+                };
+            });
+    }, selector);
+}
+
+async function expectCaptionsHeld(page, selector, captions, where) {
+    const items = await measureCaptions(page, selector);
+    expect(items.map(item => item.text), `${where}: captions in ${selector}`).toEqual(captions);
+    const spills = items.filter(item => item.textOver > 0.5 || item.rowOver > 0.5)
+        .map(item => `${item.text}: text ${item.textOver}px past its button, button ${item.rowOver}px past its row`);
+    expect.soft(spills, `${where}: ${selector}`).toEqual([]);
+    for (const line of linesOf(items)) {
+        for (const item of line) expect.soft(Math.abs(item.height - line[0].height), `${where}: equal heights in ${selector}`).toBeLessThanOrEqual(1.5);
+    }
+}
+
+async function openInLanguage(browser, language, options) {
+    const context = await browser.newContext(options);
+    await context.addInitScript(language => window.localStorage.setItem('language', language), language);
+    const page = await context.newPage();
+    await openWorkspace(page);
+    return { context, page };
+}
+
+async function enterNotesInAnyLanguage(page, viewport, captions) {
+    if (viewport.width <= 768) await page.locator('#sb-hamburger').click();
+    await page.locator('#neconyan-workspace-rail [data-neconyan-route="notes"]').click();
+    await expect(page.locator('#neconyan-notes')).toBeVisible({ timeout: 60000 });
+    if (viewport.width <= 768) await page.locator('#neconyan-notes').getByRole('button', { name: captions.Notebooks, exact: true }).click();
+    await expect(page.locator('#neconyan-notes .notes-create-row')).toBeVisible();
+}
+
+test.describe('Notebooks long captions', () => {
+    for (const language of ['ru-ru', 'uk-ua', 'is-is']) {
+        test(`the create row holds its ${language} captions in the desktop column and beside the chat`, async ({ browser }) => {
+            const captions = shippedCaptions(language);
+            const { context, page } = await openInLanguage(browser, language, { viewport: DESKTOP });
+            try {
+                await enterNotesInAnyLanguage(page, DESKTOP, captions);
+                const row = '#neconyan-notes .notes-create-row';
+                const expected = [captions['New note'], captions['Quick note']];
+                await expectCaptionsHeld(page, row, expected, 'desktop column');
+                await page.locator('#neconyan-notes .notes-layout-toggle').click();
+                await expect(page.locator('#neconyan-notes')).toHaveAttribute('data-layout', 'beside');
+                await expectCaptionsHeld(page, row, expected, 'beside the chat');
+                await page.locator('#neconyan-notes .notes-layout-toggle').click();
+                await expect(page.locator('#neconyan-notes')).toHaveAttribute('data-layout', 'full');
+            } finally {
+                await context.close();
+            }
+        });
+    }
+
+    for (const viewport of [{ width: 375, height: 812 }, NARROW_PHONE]) {
+        for (const language of ['ru-ru', 'is-is', 'ja-jp']) {
+            test(`the create row and note tools hold their ${language} captions on a ${viewport.width}px phone`, async ({ browser }) => {
+                const captions = shippedCaptions(language);
+                const { context, page } = await openInLanguage(browser, language, { ...IPHONE_SAFARI_CONTEXT, viewport });
+                try {
+                    await enterNotesInAnyLanguage(page, viewport, captions);
+                    const where = `${viewport.width}px phone`;
+                    const row = '#neconyan-notes .notes-create-row';
+                    await expectCaptionsHeld(page, row, [captions['New note'], captions['Notebook options']], where);
+
+                    await page.locator(`${row} button`).first().click();
+                    const dialog = page.locator('dialog.popup:visible');
+                    await dialog.locator('.popup-button-ok').click();
+                    await expect(dialog).toBeHidden();
+                    const writing = '#neconyan-notes .notes-writing-actions';
+                    await expect(page.locator(`${writing} > .notes-view-tabs`)).toBeVisible();
+                    await expectCaptionsHeld(page, `${writing} > .notes-view-tabs`, [captions.Write, captions.Read, captions.Outline], where);
+                    await expectCaptionsHeld(page, writing, [captions['Note tools']], where);
+                } finally {
+                    await context.close();
+                }
+            });
+        }
+    }
+});
+
 test.describe('Notebooks button symmetry', () => {
     test.describe.configure({ mode: 'serial' });
 
@@ -279,7 +384,9 @@ test.describe('Notebooks button symmetry', () => {
         await expect(page.locator('#neconyan-notes [data-section="tools"] .notes-notebook-tools')).toBeVisible();
 
         // 1. Workspace sidebar rows (Create row, Views, Tools, Folder actions)
-        expectSymmetricalSet(await measureGroup(page, '#neconyan-notes .notes-create-row'));
+        const createRow = await measureGroup(page, '#neconyan-notes .notes-create-row');
+        expectSymmetricalSet(createRow);
+        expect(linesOf(createRow.items), 'the English create row is one line').toHaveLength(1);
 
         // Views and tools are compact one-line menu rows in the narrow sidebar, not stacked slabs
         const viewsGroup = await measureGroup(page, '#neconyan-notes [data-section="views"] .notes-notebook-tools');
@@ -466,7 +573,9 @@ test.describe('Notebooks button symmetry', () => {
 
             // Pane tabs & Create row
             expectSymmetricalSet(await measureGroup(page, '#neconyan-notes .notes-pane-tabs'), { phone: true });
-            expectSymmetricalSet(await measureGroup(page, '#neconyan-notes .notes-create-row'), { phone: true });
+            const createRow = await measureGroup(page, '#neconyan-notes .notes-create-row');
+            expectSymmetricalSet(createRow, { phone: true });
+            expect(linesOf(createRow.items), 'the English create row is one line').toHaveLength(1);
 
             // Reveal Notebook options and check Views, Tools, Folder actions
             await revealNotebookOptions(page);
@@ -676,6 +785,8 @@ test.describe('Notebooks button symmetry', () => {
             await applyIOSOnlyCss(page);
             await showNotebooks(page, NARROW_PHONE);
             await expect(page.locator('#neconyan-notes .notes-create-row')).toBeVisible();
+            const createRow = await measureGroup(page, '#neconyan-notes .notes-create-row');
+            expect(linesOf(createRow.items), 'the English create row is one line').toHaveLength(1);
 
             await page.locator('#neconyan-notes .notes-create-row button:has-text("New note")').click();
             const newNoteDialog = page.locator('dialog.popup:visible');

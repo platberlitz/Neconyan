@@ -1219,11 +1219,16 @@ function completeObjects(text) {
     return out;
 }
 
+/** A template that opens the thinking itself sends only the closing tag. Inside valid JSON a string never holds a line break here, or `{"` then a letter. */
+function afterThinking(text) {
+    return text.replace(/^[\s\S]*<\/think(?:ing)?>(?=[^\S\r\n]*(?:[\r\n]|\{\s*"\w))(?=[\s\S]*\{)/i, '');
+}
+
 export function parseJsonObject(raw) {
     if (raw != null && typeof raw !== 'string') {
         throw new Error('response was not JSON text');
     }
-    const original = (raw ?? '').trim();
+    const original = afterThinking((raw ?? '').trim()).trim();
     if (!original) {
         throw new Error('empty response');
     }
@@ -1271,7 +1276,7 @@ export function parseJsonObject(raw) {
  * Returns null when nothing complete survives, so the caller can retry instead.
  */
 export function salvageTruncatedJson(raw) {
-    const original = stringValue(raw);
+    const original = afterThinking(stringValue(raw));
     for (const text of [...fencedJson(original), stripReasoning(original)]) {
         for (const start of objectStarts(text)) {
             const salvaged = salvageFrom(text, start);

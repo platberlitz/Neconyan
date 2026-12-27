@@ -23,6 +23,7 @@ import {
     event_types,
     extension_prompt_roles,
     extension_prompt_types,
+    extension_prompts,
     extractMessageBias,
     generateQuietPrompt,
     generateRaw,
@@ -105,7 +106,7 @@ import { accountStorage } from './util/AccountStorage.js';
 import { SlashCommandDebugController } from './slash-commands/SlashCommandDebugController.js';
 import { SlashCommandScope } from './slash-commands/SlashCommandScope.js';
 import { delayWithAbort, isSlashCommandText } from './slash-commands/SlashCommandRuntimeUtils.js';
-import { t, translate } from './i18n.js';
+import { localizeMessage, t, translate } from './i18n.js';
 import { confirmDelete } from './litterbox-policy.js';
 import { shownError } from './shown-error.js';
 import { kai_settings } from './kai-settings.js';
@@ -2431,7 +2432,7 @@ export function initDefaultSlashCommands() {
             name: 'timeout', typeList: [ARGUMENT_TYPE.NUMBER], defaultValue: '0',
             description: t`Maximum wait in milliseconds. 0 waits until generation ends.`,
         })],
-        helpString: t`Waits for the current chat reply before continuing the script. Stop script cancels the wait. Example: /wait-generation timeout=60000 | /echo`,
+        helpString: t`Waits for the current chat reply before continuing the script. Abort script execution cancels the wait. Example: /wait-generation timeout=60000 | /echo`,
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'abort',
@@ -3914,6 +3915,7 @@ function injectCallback(args, value) {
     saveMetadataDebounced();
 
     if (ephemeral) {
+        extension_prompts[prefixedId].ephemeral = true;
         let deleted = false;
         const unsetInject = () => {
             if (deleted) {
@@ -4350,6 +4352,11 @@ async function getMessagesCallback(args, value) {
 async function runCallback(args, name) {
     if (!name) {
         throw new Error(t`No name provided for /run command`);
+    }
+
+    // A block with anything beside it arrives as a list of its parts.
+    if (Array.isArray(name)) {
+        throw new Error(t`/run takes one closure or one name. Remove what is written before or after the closure.`);
     }
 
     if (name instanceof SlashCommandClosure) {
@@ -6114,7 +6121,7 @@ export async function sendMessageAs(args, text) {
 
     // Messages that do nothing but set bias will be hidden from the context
     const bias = extractMessageBias(mesText);
-    const isSystem = bias && !removeMacros(mesText).length;
+    const isSystem = Boolean(bias) && !removeMacros(mesText).length;
     const compact = isTrueBoolean(args?.compact);
 
     const character = findChar({ name: name });
@@ -6192,7 +6199,7 @@ export async function sendNarratorMessage(args, text) {
     const name = args.name ?? (chat_metadata[NARRATOR_NAME_KEY] || NARRATOR_NAME_DEFAULT);
     // Messages that do nothing but set bias will be hidden from the context
     const bias = extractMessageBias(text);
-    const isSystem = bias && !removeMacros(text).length;
+    const isSystem = Boolean(bias) && !removeMacros(text).length;
     const compact = isTrueBoolean(args?.compact);
 
     const message = {
@@ -7200,7 +7207,7 @@ async function executeSlashCommandsWithOptions(text, options = {}) {
             /**@type {SlashCommandParserError}*/
             const ex = e;
             const toast = `
-                <div>${escapeHtml(ex.message)}</div>
+                <div>${escapeHtml(localizeMessage(ex.message))}</div>
                 <div>${t`Line`}: ${ex.line} ${t`Column`}: ${ex.column}</div>
                 <pre style="text-align:left;">${escapeHtml(ex.hint)}</pre>
                 `;

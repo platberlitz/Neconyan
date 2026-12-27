@@ -554,7 +554,7 @@ describe('companion tracker panel', () => {
     test('renders a closed prompt disclosure for companions with and without a stored note', async () => {
         agents = [{ id: 'prompt-settings-companion', name: 'Prompt Settings Companion', execution: 'companion', enabled: true }];
         const panel = await importPanel();
-        const disclosure = /<details[^>]+data-quick-prompt-settings>\s*<summary[^>]+>What the chat model sees<\/summary>/;
+        const disclosure = /<details[^>]+data-quick-prompt-settings>\s*<summary[^>]+>Sent to the main chat model<\/summary>/;
         const empty = panel.buildPanelHtml();
         expect(empty).toContain('No state yet');
         expect(empty).toMatch(disclosure);

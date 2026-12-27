@@ -8,6 +8,7 @@ import { sync as writeFileSyncAtomic } from 'write-file-atomic';
 
 import { validateAssetFileName } from './assets.js';
 import { clientRelativePath, isPathUnderParent } from '../util.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const router = express.Router();
 
@@ -15,7 +16,7 @@ router.post('/sanitize-filename', async (request, response) => {
     try {
         const fileName = String(request.body.fileName);
         if (!fileName) {
-            return response.status(400).send('No file name was given.');
+            return response.status(400).send(uiText('No file name was given.'));
         }
 
         const sanitizedFilename = sanitize(fileName);
@@ -31,11 +32,11 @@ router.post('/upload', async (request, response) => {
         const account = request.get('X-Neconyan-Account');
         if (account && account !== request.user.profile.handle) return response.status(409).send({ error: 'account_changed' });
         if (!request.body.name) {
-            return response.status(400).send('No file name was given.');
+            return response.status(400).send(uiText('No file name was given.'));
         }
 
         if (!request.body.data) {
-            return response.status(400).send('No file contents were sent.');
+            return response.status(400).send(uiText('No file contents were sent.'));
         }
 
         // Validate filename
@@ -58,17 +59,17 @@ router.post('/upload', async (request, response) => {
 router.post('/delete', async (request, response) => {
     try {
         if (!request.body.path || typeof request.body.path !== 'string') {
-            return response.status(400).send('No file was chosen.');
+            return response.status(400).send(uiText('No file was chosen.'));
         }
 
         const filesRoot = path.resolve(request.user.directories.files);
         const pathToDelete = path.resolve(request.user.directories.root, request.body.path);
         if (pathToDelete === filesRoot || !isPathUnderParent(filesRoot, pathToDelete)) {
-            return response.status(400).send('That file path is not allowed.');
+            return response.status(400).send(uiText('That file path is not allowed.'));
         }
 
         if (!fs.existsSync(pathToDelete)) {
-            return response.status(404).send('That file could not be found.');
+            return response.status(404).send(uiText('That file could not be found.'));
         }
 
         fs.unlinkSync(pathToDelete);

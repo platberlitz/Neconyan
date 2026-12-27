@@ -1106,7 +1106,7 @@ export function projectPendingImages(bucket, readJob) {
         if (image.state !== 'pending') continue;
         if (!job || ['completed', 'cancelled', 'failed', 'interrupted', 'conflict'].includes(job.state)) {
             image.state = job?.state === 'cancelled' ? 'cancelled' : 'failed';
-            image.error = job?.state === 'cancelled' ? 'Image stopped.' : job?.error?.message || uiText('This image did not finish saving. Open its job before retrying.');
+            image.error = job?.state === 'cancelled' ? 'Image stopped.' : job?.error?.message || uiText('This image did not finish saving. Ask the assistant for a new one.');
         }
     }
     return bucket;

@@ -1,7 +1,7 @@
 // Neconyan: the browser side of 'Let AI choose'. It sends the bounded chooser request to the
-// server, which calls the chosen model with its saved key. When the server cannot call that
-// connection itself (a Text Completion profile or main connection), the request goes through
-// the browser's own connection instead. Ten seconds at most, cancellable, never retried.
+// server, which calls the chosen model with its saved key, including Text Completion profiles
+// and the saved main connection. When the server cannot call that connection itself, the
+// request goes through the browser's own connection instead. Ten seconds at most, cancellable, never retried.
 
 import { buildNaturalChooserMessages, NATURAL_CHOOSER_FAILURES, NATURAL_CHOOSER_LIMITS, parseNaturalChooserReply } from './world-info-natural-chooser.js';
 

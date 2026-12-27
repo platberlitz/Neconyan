@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect } from '@playwright/test';
+import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -43,6 +44,23 @@ const boxes = locator => locator.evaluateAll(nodes => nodes.map(node => {
     const { left, right, top, width, height } = node.getBoundingClientRect();
     return { text: node.innerText.trim(), left, right, top, width, height };
 }));
+
+const contrast = button => button.evaluate(element => {
+    const paint = layers => {
+        const context = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
+        for (const layer of layers) {
+            context.fillStyle = layer;
+            context.fillRect(0, 0, 1, 1);
+        }
+        return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).map(value => value / 255)
+            .map(value => value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+            .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+    };
+    const style = window.getComputedStyle(element);
+    const under = window.getComputedStyle(element.closest('dialog')).backgroundColor;
+    const [light, dark] = [paint([under, style.backgroundColor]), paint([under, style.backgroundColor, style.color])].sort((a, b) => b - a);
+    return (light + 0.05) / (dark + 0.05);
+});
 
 const sidewaysOverflow = page => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
@@ -179,8 +197,13 @@ test('desktop: Delete for good asks twice, and the screen restores and empties',
     await page.getByRole('button', { name: 'Litterbox', exact: true }).first().click();
     const screen = page.locator('.nn-litterbox-dialog');
     await expect(screen.locator('.nn-litterbox-row')).toHaveCount(2);
-    await screen.locator('[data-filter]').filter({ hasText: 'Presets' }).click();
+    await page.evaluate(() => document.querySelector('#sb-accent-primary-picker').dispatchEvent(new window.CustomEvent('change', { detail: { rgba: 'rgba(110,231,183,1)' } })));
+    const presets = screen.locator('[data-filter]').filter({ hasText: 'Presets' });
+    await presets.click();
     await expect(screen.locator('.nn-litterbox-row')).toHaveCount(1);
+    await expect.poll(() => presets.evaluate(element => element.matches(':hover'))).toBe(true);
+    await settleCssTransitions(page);
+    expect(await contrast(presets)).toBeGreaterThan(4.5);
     await screen.getByRole('button', { name: 'Restore Cosy' }).click();
     await expect(page.locator('#toast-container')).toContainText('Cosy');
     await expect.poll(() => fs.existsSync(preset)).toBe(true);

@@ -9,7 +9,7 @@ import { STOCK, getStock } from '../public/scripts/extensions/third-party/Necony
 import { TRACKER_FAMILIES, TEMPLATE_LABELS } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/template-catalog.js';
 import { buildAgentScripts } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/build.js';
 import { buildReplaceString } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/render/index.js';
-import { applyList, regexFromString } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/interpolate.js';
+import { applyList, applyOne, regexFromString } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/interpolate.js';
 import { PREVIEW_KEYS, renderPreviewHtml } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/preview.js';
 import { SAMPLES } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/samples.js';
 import { THEMES, getTheme } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/themes/index.js';
@@ -722,7 +722,7 @@ describe('tracker-family selection through the real apply path', () => {
         expect(tally.regexScripts).toEqual(scriptsFor('tpl-the-tally'));
         expect(await reconcile()).toMatchObject({ repaired: 0, reverted: 20, needsAttention: [] });
         updateSettings({ trackerScope: 'ethereal' });
-        expect(await reconcile()).toMatchObject({ repaired: 21, reverted: 16, needsAttention: [] });
+        expect(await reconcile()).toMatchObject({ repaired: 21, reverted: 17, needsAttention: [] });
     });
 
     test('scope changes protect manual edits and altered source patterns', async () => {
@@ -1258,5 +1258,25 @@ describe('Memory Shard companion theming', () => {
             expect(getSettings().applied[agents[0].id]).toBeUndefined();
             expect(context.chat).toEqual(initialChat);
         });
+    });
+});
+
+describe('preview replacements', () => {
+    test.each([
+        ['/c(a)t/', '{{match}}1', 'abc cat1'],
+        ['/cat/', '{{match}}1', 'abc cat1'],
+        ['/c(a)t/', '{{MATCH}}9', 'abc cat9'],
+        ['/c(a)t/', '[$1]{{match}}2', 'abc [a]cat2'],
+        ['/c(a)t/', '{{match}}', 'abc cat'],
+        ['/c(a)t/', '$0', 'abc cat'],
+        ['/c(a)t/', '$01', 'abc a'],
+        ['/c(a)t/', '$1', 'abc a'],
+        ['/c(?<v>a)t/', '$<v>', 'abc a'],
+        ['/cat/', '[$1|$2]', 'abc [|]'],
+        ['/cat/', '[$0]', 'abc [cat]'],
+        ['/c(a)t/', '[$1|$2|$3|$10]', 'abc [a|||]'],
+        ['/(?<v>c)at/', '[$1|$2|$3|$4|$<v>|$<w>]', 'abc [c||||c|]'],
+    ])('%s with %s', (findRegex, replaceString, expected) => {
+        expect(applyOne('abc cat', findRegex, replaceString)).toBe(expected);
     });
 });

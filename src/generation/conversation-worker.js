@@ -5,7 +5,7 @@ import { ensureConversationStore, readUserSettingsWithStatus, saveConversationSt
 import { unScopeConversationStorageKey } from '../endpoints/conversation-utils.js';
 import { getCharacterData } from '../endpoints/conversation-generation.js';
 import { getSettingsVersion } from '../settings-version.js';
-import { acceptConversationAutonomousReply, finalizeConversationSubmission } from './conversation-jobs.js';
+import { acceptConversationAutonomousReply, finalizeConversationSubmission, shownErrorText } from './conversation-jobs.js';
 import { acceptConversationSummary, countNewMessages, eligibleMessages, finalizeConversationMaintenanceSubmission } from './conversation-maintenance.js';
 import { finalizeConversationRewriteSubmission } from './conversation-rewrite.js';
 import { finalizeConversationSelfieSubmission } from './conversation-selfie.js';
@@ -116,8 +116,16 @@ export function reconcileConversationJob(directories, job, { now } = {}) {
     const blocked = children.find(child => child.error?.code === 'GENERATION_BLOCKED' || child.result?.generationOutcome);
     const stopped = blocked?.error?.code === 'GENERATION_BLOCKED' ? blocked
         : children.find(child => child.error?.code === 'UNSUPPORTED_REASONING_EFFORT');
+    // The page watches only this root, so it keeps why a reply did not come, and whose. Nobody asked for a partner's chime,
+    // and an automatic message raises no image notice.
+    const failed = ['failed', 'interrupted'].includes(state)
+        ? children.filter(child => child.error && child.state !== 'cancelled' && child.intent?.purpose !== 'chime'
+            && !(job.intent?.mode === 'auto' && child.error.code === 'ROLEPLAY_IMAGE_INPUT')) : [];
+    const reasons = new Set(failed.map(child => shownErrorText(directories, child.error)));
+    // `speakers` names who did not reply, and marks the message as cleaned: the page shows no other.
     updateJob(directories, job.id, {
-        ...(stopped ? { error: stopped.error } : {}),
+        ...(stopped ? { error: stopped.error } : failed.length ? { error: { ...failed[0].error,
+            message: reasons.size === 1 ? [...reasons][0] : '', speakers: failed.map(child => child.config?.speakerName).filter(Boolean) } } : {}),
         state, stage: null, result: { participants, ...(blocked?.result?.generationOutcome ? { generationOutcome: blocked.result.generationOutcome } : {}) }, progress: { completed: children.length, total: children.length },
         finishedAt: now, recoverability: state === 'completed' ? 'terminal' : 'needs-retry',
     });

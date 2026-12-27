@@ -1661,7 +1661,9 @@ export async function initPresetManager() {
 
         const popupHeader = !presetManager.isAdvancedFormatting() ? t`Rename preset` : t`Rename template`;
         const oldName = presetManager.getSelectedPresetName();
-        const newName = await getSanitizedFilename(await Popup.show.input(popupHeader, t`Enter a new name:`, oldName) || '');
+        const typedName = await Popup.show.input(popupHeader, t`Enter a new name:`, oldName);
+        // The server refuses an empty name with an error, so a cancelled or emptied popup stops before it is asked.
+        const newName = typedName ? await getSanitizedFilename(typedName) : '';
         if (!newName || oldName === newName) {
             console.debug(!presetManager.isAdvancedFormatting() ? 'Preset rename cancelled' : 'Template rename cancelled');
             return;

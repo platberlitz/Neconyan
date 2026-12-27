@@ -1052,6 +1052,7 @@ test('acknowledged NovelAI uses its saved model, server-side token and clean rep
         } };
     assert.equal((await runChatProfile(options)).text, 'Done');
     assert.equal(calls, 1);
+    await assert.rejects(runChatProfile({ ...options, fetch: async () => new Response(JSON.stringify({ output: '' })) }), /The model sent an empty reply/);
     fixture.settings.nai_settings.temperature = 2; fixture.save();
     await assert.rejects(runChatProfile(options), /changed/);
     assert.equal(calls, 1);
@@ -1497,6 +1498,7 @@ test('active output transformations preserve scope, order and refusal before dis
     };
     assert.equal((await runChatProfile(options)).text, 'Final');
     assert.equal(calls, 1);
+    await assert.rejects(runChatProfile({ ...options, fetch: async () => new Response(JSON.stringify({ choices: [{ message: { content: '' } }] })) }), /The model sent an empty reply/);
     await assert.rejects(runChatProfile({ ...options, macroEnvironment: undefined }), /captured character/);
     assert.equal(calls, 1);
     fixture.settings.extension_settings.regex.push(script('Final', '{{setvar::unsafe::1}}'));

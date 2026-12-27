@@ -7,7 +7,7 @@ import { searchAgentList } from './in-chat-agents-e2e-helpers.js';
 
 const id = 'prompt-help-notes';
 const name = 'Help Notes';
-const exclusionName = 'Keep this companion out of the chat prompt';
+const exclusionName = 'Send nothing to the main chat model';
 const helpName = label => `${label}: more information`;
 const helpButton = (scope, label) => scope.getByRole('button', { name: helpName(label), exact: true });
 
@@ -105,7 +105,7 @@ async function readTip(page) {
 }
 
 for (const phone of [true, false]) {
-    test(`help buttons explain 'What the chat model sees' without changing anything on ${phone ? 'phone' : 'desktop'}`, async ({ app }, info) => {
+    test(`help buttons explain 'Sent to the main chat model' without changing anything on ${phone ? 'phone' : 'desktop'}`, async ({ app }, info) => {
         test.setTimeout(180000);
         const account = await app.account({ phone, contextOptions: phone ? IPHONE_SAFARI_CONTEXT : {}, configureSettings(saved) {
             saved.accountStorage = { ...saved.accountStorage, 'NeconyanTutorialStatus.v1': 'skipped', 'NeconyanTutorialHidden.v1': 'true' };
@@ -152,9 +152,9 @@ for (const phone of [true, false]) {
         expect(await fitsRows(controls)).toBe(true);
         expect(await hitAreasShared(controls, reach)).toEqual([]);
 
-        const historyCount = helpButton(controls, 'History count');
+        const historyCount = helpButton(controls, 'How many history notes');
         await historyCount.scrollIntoViewIfNeeded();
-        const keep = controls.getByRole('checkbox', { name: 'Include note history in the prompt', exact: true });
+        const keep = controls.getByRole('checkbox', { name: 'Send note history', exact: true });
         const keepBefore = await keep.isChecked();
         if (phone) {
             await historyCount.tap();
@@ -162,7 +162,7 @@ for (const phone of [true, false]) {
             await historyCount.hover();
         }
         await expect(openTip()).toBeVisible();
-        await expect(openTip()).toContainText('Leave the count blank for all of them.');
+        await expect(openTip()).toContainText('Leave it blank to send all of them.');
         let tip = await readTip(page);
         expect(tip.paintsOnTop).toBe(true);
         expect(tip.expanded).toBe('true');
@@ -182,8 +182,8 @@ for (const phone of [true, false]) {
             // A tap outside (here on the card's name) dismisses it and reaches nothing underneath.
             await openTip().tap();
             await expect(openTip()).toHaveCount(0);
-            await helpButton(controls, 'Include note history in the prompt').tap();
-            await expect(openTip()).toContainText('Sends this companion’s finished notes');
+            await helpButton(controls, 'Send note history').tap();
+            await expect(openTip()).toContainText('it also gets the notes this companion has saved');
             await outside.tap();
             await expect(openTip()).toHaveCount(0);
             await historyCount.tap();
@@ -191,23 +191,26 @@ for (const phone of [true, false]) {
             await controls.getByRole('checkbox', { name: exclusionName, exact: true }).tap();
             await expect(openTip()).toHaveCount(0);
             await controls.getByRole('checkbox', { name: exclusionName, exact: true }).tap();
+            // The card redraws once the change is saved; Quick settings reads the saved choice.
+            await expect(controls.getByRole('checkbox', { name: exclusionName, exact: true })).not.toBeChecked();
+            await expect(keep).toBeEnabled();
         } else {
             await page.mouse.move(4, 4);
             await expect(openTip()).toHaveCount(0);
-            await helpButton(controls, 'Include note history in the prompt').focus();
-            await expect(openTip()).toContainText('Sends this companion’s finished notes');
+            await helpButton(controls, 'Send note history').focus();
+            await expect(openTip()).toContainText('it also gets the notes this companion has saved');
             await page.keyboard.press('Escape');
             await expect(openTip()).toHaveCount(0);
-            await expect(helpButton(controls, 'Include note history in the prompt')).toBeFocused();
+            await expect(helpButton(controls, 'Send note history')).toBeFocused();
             await historyCount.click();
             await expect(openTip()).toBeVisible();
-            await helpButton(controls, 'Include current notes in the prompt').hover();
-            await expect(openTip()).toContainText('Adds the most recent notes in a separate block.');
+            await helpButton(controls, 'Send the newest notes').hover();
+            await expect(openTip()).toContainText('gets only the latest notes, in a separate block');
             // A click keeps a hover-open tooltip on screen, and a second click closes it.
-            await helpButton(controls, 'Include current notes in the prompt').click();
+            await helpButton(controls, 'Send the newest notes').click();
             await page.mouse.move(4, 4);
             await expect(openTip()).toBeVisible();
-            await helpButton(controls, 'Include current notes in the prompt').click();
+            await helpButton(controls, 'Send the newest notes').click();
             await expect(openTip()).toHaveCount(0);
         }
         await expect(keep).toBeChecked({ checked: keepBefore });
@@ -218,8 +221,8 @@ for (const phone of [true, false]) {
         await card.getByRole('button', { name: 'Quick settings', exact: true }).click();
         // `includeHidden` keeps the line findable while it is hidden, so the checks below can see it come back.
         const quickLine = label => quick.locator('.ica--prompt-line').filter({ has: page.getByRole('button', { name: helpName(label), exact: true, includeHidden: true }) });
-        const pausedLine = quickLine('Kept out of the chat prompt');
-        const paused = quick.getByText('Kept out of the chat prompt', { exact: true });
+        const pausedLine = quickLine('Nothing is sent to the main chat model');
+        const paused = quick.getByText('Nothing is sent to the main chat model', { exact: true });
         await expect(pausedLine).toHaveCount(1);
         await expect(quick.locator('.ica--prompt-help-btn')).toHaveCount(10);
         // Quick settings gives buttons a 44px box; the help buttons stay 22px discs.
@@ -232,7 +235,7 @@ for (const phone of [true, false]) {
         // The whole line hides with its button, so no '?' is ever left on its own.
         await expect(pausedLine).toHaveAttribute('hidden');
         await expect(paused).toBeHidden();
-        await expect(helpButton(quick, 'Kept out of the chat prompt')).toBeHidden();
+        await expect(helpButton(quick, 'Nothing is sent to the main chat model')).toBeHidden();
         const quickExclude = quick.getByRole('checkbox', { name: exclusionName, exact: true });
         await quickExclude.scrollIntoViewIfNeeded();
         if (phone) await helpButton(quick, exclusionName).tap();
@@ -248,13 +251,13 @@ for (const phone of [true, false]) {
         }
         await expect(pausedLine).not.toHaveAttribute('hidden');
         await expect(paused).toBeVisible();
-        await expect(helpButton(quick, 'Kept out of the chat prompt')).toBeVisible();
-        await expect(helpButton(quick, 'History count')).toBeVisible();
+        await expect(helpButton(quick, 'Nothing is sent to the main chat model')).toBeVisible();
+        await expect(helpButton(quick, 'How many history notes')).toBeVisible();
         // Quick settings keeps the saved number when the field is cleared, so its tip offers no 'blank means all'.
-        if (phone) await helpButton(quick, 'History count').tap();
-        else await helpButton(quick, 'History count').hover();
-        await expect(openTip()).toContainText('A new count applies once the companion has kept its next note.');
-        await expect(openTip()).not.toContainText('Leave the count blank for all of them.');
+        if (phone) await helpButton(quick, 'How many history notes').tap();
+        else await helpButton(quick, 'How many history notes').hover();
+        await expect(openTip()).toContainText('Once saved, a change applies to this chat straight away and to other chats after the companion’s next note there.');
+        await expect(openTip()).not.toContainText('Leave it blank to send all of them.');
         await dismiss(quick.locator('[data-selection]'));
         await expect(openTip()).toHaveCount(0);
         // A line that stacks its field above its button keeps its content inside the dialog
@@ -277,9 +280,9 @@ for (const phone of [true, false]) {
             expect(line.width).toBeLessThanOrEqual(line.dialog);
             expect(line.sectionScroll).toBeLessThanOrEqual(line.sectionClient + 1);
         }
-        if (phone) await helpButton(quick, 'Kept out of the chat prompt').tap();
-        else await helpButton(quick, 'Kept out of the chat prompt').focus();
-        await expect(openTip()).toContainText('This companion is kept out of the chat prompt');
+        if (phone) await helpButton(quick, 'Nothing is sent to the main chat model').tap();
+        else await helpButton(quick, 'Nothing is sent to the main chat model').focus();
+        await expect(openTip()).toContainText('While this is on, the main chat model gets nothing');
         await shot(`quick-paused-${phone ? 'phone' : 'desktop'}`);
         if (phone) await dismiss(quick.locator('[data-selection]'));
         else await page.keyboard.press('Escape');
@@ -302,16 +305,16 @@ for (const phone of [true, false]) {
         const editorExclude = editor.getByRole('checkbox', { name: exclusionName, exact: true });
         if (phone) await editorExclude.tap();
         else await editorExclude.check();
-        await expect(helpButton(editor, 'Kept out of the chat prompt')).toBeVisible();
+        await expect(helpButton(editor, 'Nothing is sent to the main chat model')).toBeVisible();
         await expectPlaced(promptControls);
         expect(await hitAreasShared(promptControls, reach)).toEqual([]);
         await expect(promptControls.locator('.ica--regex-note')).toHaveCount(1); // only the paused line
-        await expect(promptControls.locator('[data-prompt-help-key="feedback"]')).toHaveText(/Converting a tracker|^Adds the most recent notes/);
-        const feedbackDepth = helpButton(editor, 'Recent notes to include');
+        await expect(promptControls.locator('[data-prompt-help-key="feedback"]')).toHaveText(/Converting a tracker|^The main chat model gets only the latest notes/);
+        const feedbackDepth = helpButton(editor, 'How many newest notes');
         await feedbackDepth.scrollIntoViewIfNeeded();
         if (phone) await feedbackDepth.tap();
         else await feedbackDepth.hover();
-        await expect(openTip()).toContainText('From 1 to 10. The default is 1.');
+        await expect(openTip()).toContainText('How many of the latest notes go in that block, from 1 to 10.');
         tip = await readTip(page);
         expect(tip.paintsOnTop).toBe(true);
         expect(tip.left).toBeGreaterThanOrEqual(12);
@@ -319,12 +322,12 @@ for (const phone of [true, false]) {
         expect(tip.bottom).toBeLessThanOrEqual(tip.viewportHeight - 12);
         await shot(`editor-${phone ? 'phone' : 'desktop'}`);
         // The editor also keeps the saved number when the field is cleared.
-        const editorCount = helpButton(editor, 'History count');
+        const editorCount = helpButton(editor, 'How many history notes');
         await editorCount.scrollIntoViewIfNeeded();
         if (phone) await editorCount.tap();
         else await editorCount.hover();
-        await expect(openTip()).toContainText('A new count applies once the companion has kept its next note.');
-        await expect(openTip()).not.toContainText('Leave the count blank for all of them.');
+        await expect(openTip()).toContainText('Once saved, a change applies to this chat straight away and to other chats after the companion’s next note there.');
+        await expect(openTip()).not.toContainText('Leave it blank to send all of them.');
         if (phone) {
             // The editor is a full-screen sheet, so its own tab row is the nearest neutral spot.
             await editor.getByRole('tab', { name: 'Companion notes', exact: true }).tap();
@@ -339,12 +342,12 @@ for (const phone of [true, false]) {
         await whatItDoes.click();
         await editor.locator('#ica--editor-category').selectOption('tracker');
         await companionNotes.click();
-        await expect(helpButton(editor, 'Include tracker history in the prompt')).toBeVisible();
-        await expect(helpButton(editor, 'Include note history in the prompt')).toHaveCount(0);
+        await expect(helpButton(editor, 'Send tracker history')).toBeVisible();
+        await expect(helpButton(editor, 'Send note history')).toHaveCount(0);
         await whatItDoes.click();
         await editor.locator('#ica--editor-category').selectOption('companion');
         await companionNotes.click();
-        await expect(helpButton(editor, 'Include note history in the prompt')).toBeVisible();
+        await expect(helpButton(editor, 'Send note history')).toBeVisible();
         await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
         // The exclusion was switched on above, so the editor asks before it drops that change.
         const discard = page.getByRole('button', { name: 'Discard', exact: true });

@@ -504,8 +504,8 @@ router.post('/natural-key', (request, response) => {
 });
 
 // 'Let AI choose' for natural activation: one bounded model call for a reply the browser is
-// preparing. Nothing is retried; when the browser must use its own connection (a Text
-// Completion profile or main connection) the answer says so instead of calling anything.
+// preparing. Nothing is retried; when the browser must use its own connection (a connection
+// the server cannot call) the answer says so instead of calling anything.
 router.post('/natural-select', async (request, response) => {
     const { settings, request: chooserRequest } = request.body ?? {};
     if (!isValidNaturalChooserRequest(chooserRequest)) {
@@ -521,8 +521,9 @@ router.post('/natural-select', async (request, response) => {
         } catch (error) {
             return response.json({ ok: false, reason: 'unavailable', message: String(error?.message ?? '') });
         }
-        if (model.useExistingConnection) return response.json({ useExistingConnection: true });
-        const outcome = await requestNaturalChoice(request.user.directories, model, chooserRequest, { signal: controller.signal });
+        if (model.useExistingConnection || model.protocol === 'legacy' && model.backend === 'horde') return response.json({ useExistingConnection: true });
+        const outcome = await requestNaturalChoice(request.user.directories, model, chooserRequest,
+            { signal: controller.signal, owner: request.user.profile?.handle });
         if (!controller.signal.aborted) response.json(outcome);
     } finally {
         response.off('close', abort);

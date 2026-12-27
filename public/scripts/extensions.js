@@ -12,6 +12,7 @@ import { getPendingChatNameCommit } from './chat-label.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { SimpleMutex } from './util/SimpleMutex.js';
 import { loadStylesheetAsync } from './dynamic-styles.js';
+import { styleUrl } from './style-url.js';
 import { createExtensionScriptLoadError, formatExtensionLoadError } from './extension-load-errors.js';
 import {
     EXTENSION_BOOT_ACTIVATION_ACTION,
@@ -180,8 +181,25 @@ function getExtensionAssetVersion() {
     return encodeURIComponent(CLIENT_VERSION || 'dev');
 }
 
+/**
+ * The address the page's import map gives a module, or null when it has none.
+ * A script tag must use the same address as imports of the same file, or the browser runs it twice.
+ */
+function getMappedModuleUrl(path) {
+    try {
+        const url = new URL(import.meta.resolve(path));
+        return url.pathname === path && url.search ? `${url.pathname}${url.search}` : null;
+    } catch {
+        return null;
+    }
+}
+
 function getExtensionAssetUrl(name, assetPath) {
-    return `/scripts/extensions/${name}/${assetPath}?v=${getExtensionAssetVersion()}`;
+    const path = `/scripts/extensions/${name}/${assetPath}`;
+    // Bundled files carry a label calculated from the file, which lets the browser keep them until they change.
+    // Files the server has not labelled, such as those of an extension someone installed, use the app version.
+    const labelled = /\.m?js$/i.test(path) ? getMappedModuleUrl(path) : `/${styleUrl(path.slice(1))}`;
+    return labelled && labelled !== path ? labelled : `${path}?v=${getExtensionAssetVersion()}`;
 }
 
 export function cancelDebouncedMetadataSave() {
@@ -617,13 +635,24 @@ function markExtensionInactive(name) {
     activatingExtensionDedupKeys.delete(extensionKey);
 }
 
+let startupDiscoveryPromise = null;
+
+/** Requests the extension list early in start-up. The first discovery uses this response. */
+export function prefetchExtensionDiscovery() {
+    startupDiscoveryPromise ??= fetch('/api/extensions/discover?manifests=1');
+    // discoverExtensions reports a failure when it reads the response.
+    startupDiscoveryPromise.catch(() => { });
+}
+
 /**
  * Discovers extensions from the API.
  * @returns {Promise<{name: string, type: string}[]>}
  */
 async function discoverExtensions() {
     try {
-        const response = await fetch('/api/extensions/discover?manifests=1');
+        const pendingResponse = startupDiscoveryPromise;
+        startupDiscoveryPromise = null;
+        const response = await (pendingResponse ?? fetch('/api/extensions/discover?manifests=1'));
 
         if (response.ok) {
             const extensions = await response.json();
@@ -1797,7 +1826,7 @@ async function updateExtension(extensionName, quiet, timeout = null) {
 
         if (data.isUpToDate) {
             if (!quiet) {
-                toastr.success('Extension is already up to date');
+                toastr.success(t`Extension is already up to date`);
             }
         } else {
             const fullExtensionName = extensionName.startsWith('third-party') ? extensionName : `third-party${extensionName}`;
@@ -1867,68 +1896,63 @@ async function cleanExtension(extensionName) {
     delay(1000).then(() => location.reload());
 }
 
+/**
+ * Handles the click event for the reinstall button of an extension.
+ * The server downloads the new copy before it replaces the installed one, so a failure leaves that as it was.
+ */
 async function onReinstallClick() {
+    // The button carries the name with 'third-party' cut off ('/Name'); manifests and hooks use the full name.
     const extensionName = $(this).data('name');
-    const isCurrentUserAdmin = isAdmin();
+    const fullExtensionName = getFullExtensionName(extensionName);
+    const folderName = fullExtensionName.replace(/^third-party\//, '');
     const isGlobal = getExtensionType(extensionName) === 'global';
-    if (isGlobal && !isCurrentUserAdmin) {
+    if (isGlobal && !isAdmin()) {
         toastr.error(t`You don't have permission to reinstall global extensions.`);
         return;
     }
 
-    // Get the extension manifest to retrieve the repo URL
-    const manifest = manifests[extensionName];
-    if (!manifest) {
-        toastr.error(t`Could not find the details file (manifest) for ${extensionName}.`);
+    const icon = $(this).find('i');
+    if (icon.hasClass('fa-spin')) {
         return;
     }
-
-    const repoUrl = manifest.homepage || manifest.homePage;
-    if (!repoUrl) {
-        toastr.error(t`Could not find where ${extensionName} was downloaded from.`);
-        return;
-    }
-
-    // Confirm with user
-    const confirmation = await callGenericPopup(
-        t`This will delete and reinstall ${extensionName} from ${repoUrl}. Any local changes will be lost. Continue?`,
-        POPUP_TYPE.CONFIRM,
-        '',
-        {},
-    );
-
-    if (confirmation !== POPUP_RESULT.AFFIRMATIVE) {
-        return;
-    }
-
-    try {
-        // Delete the extension
-        toastr.info(t`Deleting ${extensionName}...`, t`Reinstalling extension`);
-        await callExtensionHook(extensionName, 'delete');
-
-        const deleteResponse = await fetch('/api/extensions/delete', {
+    const requestReinstall = async (check) => {
+        const response = await fetch('/api/extensions/reinstall', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({
-                extensionName,
-                global: isGlobal,
-            }),
+            body: JSON.stringify({ extensionName: folderName, global: isGlobal, check }),
         });
+        if (!response.ok) {
+            throw new Error(await response.text() || response.statusText);
+        }
+        return response.json();
+    };
 
-        if (!deleteResponse.ok) {
-            const text = await deleteResponse.text();
-            throw new Error(text || deleteResponse.statusText);
+    icon.addClass('fa-spin');
+    try {
+        const { remoteUrl, branch } = await requestReinstall(true);
+        const source = branch ? `${remoteUrl} (${branch})` : remoteUrl;
+        const confirmation = await callGenericPopup(
+            t`This will delete and reinstall ${escapeHtml(folderName)} from ${escapeHtml(source)}. Any local changes will be lost. Continue?`,
+            POPUP_TYPE.CONFIRM,
+            '',
+            {},
+        );
+        if (confirmation !== POPUP_RESULT.AFFIRMATIVE) {
+            return;
         }
 
-        // Reinstall the extension
-        toastr.info(t`Installing ${extensionName}...`, t`Reinstalling extension`);
-        await installExtension(repoUrl, isGlobal);
-
-        toastr.success(t`Extension ${extensionName} reinstalled successfully`);
+        toastr.info(t`Installing ${folderName}...`, t`Reinstalling extension`);
+        await requestReinstall(false);
+        // Not the delete hook, which may clear the extension's settings.
+        await callExtensionHook(fullExtensionName, 'update');
+        await saveSettings();
+        toastr.success(t`Extension ${folderName} reinstalled successfully`);
         delay(1000).then(() => location.reload());
     } catch (error) {
         console.error('Reinstall failed:', error);
-        toastr.error(t`Could not reinstall ${extensionName}: ${localizeMessage(error.message)}`, t`Could not reinstall`);
+        toastr.error(t`Could not reinstall ${folderName}: ${localizeMessage(error.message)}`, t`Could not reinstall`, { timeOut: 0, extendedTimeOut: 0 });
+    } finally {
+        icon.removeClass('fa-spin');
     }
 }
 

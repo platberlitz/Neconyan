@@ -5,6 +5,8 @@ import { createHash } from 'node:crypto';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import yauzl from 'yauzl';
+import { uiText } from '../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
 
 const RELEASE_API = 'https://api.github.com/repos/platberlitz/Neconyan/releases/latest';
 const RELEASE_ROOT = 'https://github.com/platberlitz/Neconyan/releases';
@@ -66,7 +68,7 @@ export function createZipReleaseChecker({ fetchImpl = globalThis.fetch, now = Da
                 cached = { release, latest };
                 expires = now() + 30 * 60 * 1000;
             } catch {
-                cached = { error: 'Could not check GitHub for a ZIP update. Check your connection and try again.' };
+                cached = { error: uiText('Could not check GitHub for a ZIP update. Check your connection and try again.') };
                 expires = now() + 60 * 1000;
             }
             return cached;
@@ -80,7 +82,7 @@ export function createZipReleaseChecker({ fetchImpl = globalThis.fetch, now = Da
             latestVersion: '', releaseName: '', releaseUrl: '', assetName: '', assetUrl: '',
             assetAvailable: false, canUpdate: false, message: '',
         };
-        if (!current) return { ...status, message: 'This copy has an unrecognised version, so it cannot be updated automatically.' };
+        if (!current) return { ...status, message: uiText('This copy has an unrecognised version, so it cannot be updated automatically.') };
         const result = await readRelease(force);
         if (result.error) return { ...status, message: result.error };
         const { release, latest } = result;
@@ -91,9 +93,9 @@ export function createZipReleaseChecker({ fetchImpl = globalThis.fetch, now = Da
             releaseUrl: `${RELEASE_ROOT}/tag/${release.tag_name}`, assetName: asset?.name || '',
             assetUrl: asset?.browser_download_url || '', assetSize: asset?.size || 0, assetDigest: asset?.digest || '',
             assetAvailable: Boolean(asset), canUpdate,
-            message: !asset ? 'The latest release has no verified source ZIP yet. Check again once it is published.'
-                : canUpdate ? `Neconyan v${latest.version} is available. Updating will restart the server and keep your saved data and settings.`
-                    : 'No newer ZIP release is available on GitHub.',
+            message: !asset ? uiText('The latest release has no verified source ZIP yet. Check again once it is published.')
+                : canUpdate ? formatLocaleSlots(uiText('Neconyan v${0} is available. Updating will restart the server and keep your saved data and settings.'), latest.version)
+                    : uiText('No newer ZIP release is available on GitHub.'),
         };
     };
 }
@@ -164,21 +166,21 @@ export async function stageZipReleaseUpdate(release, { fetchImpl = globalThis.fe
         const response = await fetchImpl(asset.browser_download_url, {
             headers: { 'User-Agent': 'Neconyan-ZIP-Update' }, signal: AbortSignal.timeout(10 * 60 * 1000),
         });
-        if (!response.ok) throw new Error(`Could not download the release ZIP (HTTP ${response.status}).`);
+        if (!response.ok) throw new Error(formatLocaleSlots(uiText('Could not download the release ZIP (HTTP ${0}).'), response.status));
         let size = 0;
         const hash = createHash('sha256');
         const check = new Transform({ transform(chunk, _encoding, callback) {
             size += chunk.length;
-            if (size > asset.size) return callback(new Error('The downloaded ZIP is larger than the published release.'));
+            if (size > asset.size) return callback(new Error(uiText('The downloaded ZIP is larger than the published release.')));
             hash.update(chunk); callback(null, chunk);
         } });
         await pipeline(response.body, check, fs.createWriteStream(filename, { flags: 'wx', mode: 0o600 }));
-        if (size !== asset.size || `sha256:${hash.digest('hex')}` !== asset.digest) throw new Error('The downloaded ZIP does not match the published release.');
+        if (size !== asset.size || `sha256:${hash.digest('hex')}` !== asset.digest) throw new Error(uiText('The downloaded ZIP does not match the published release.'));
         const releaseRoot = path.join(stagingRoot, 'release');
         fs.mkdirSync(releaseRoot);
         await extractRelease(filename, releaseRoot, latest.version);
         const pkg = JSON.parse(fs.readFileSync(path.join(releaseRoot, 'package.json'), 'utf8'));
-        if (pkg.name !== 'neconyan' || pkg.version !== latest.version) throw new Error('The release ZIP contains the wrong application or version.');
+        if (pkg.name !== 'neconyan' || pkg.version !== latest.version) throw new Error(uiText('The release ZIP contains the wrong application or version.'));
         for (const relative of ['server.js', 'package-lock.json', 'src/server-main.js', 'public/index.html']) {
             if (!fs.statSync(path.join(releaseRoot, relative)).isFile()) throw new Error('The release ZIP is missing required application files.');
         }

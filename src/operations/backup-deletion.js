@@ -6,6 +6,8 @@ import { publishFileDeletions } from './file-deletion.js';
 import { MAINTENANCE_FILE_LIMIT } from './maintenance-scan.js';
 import { registerOperation } from './jobs.js';
 import { operationError } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 /** Freezes the exact backup files the user confirmed so later backups with other contents are never removed. */
 export function captureBackupDeletion(base, account, input) {
@@ -18,7 +20,7 @@ export function captureBackupDeletion(base, account, input) {
             const filename = path.resolve(base.directories.backups, name);
             if (!filename.startsWith(root + path.sep)) throw operationError('Chat backups must be inside this account.', 400);
             const file = readRoleplayFile(filename, MAINTENANCE_FILE_LIMIT);
-            if (!file) throw operationError(`The backup '${name}' no longer exists.`, 404);
+            if (!file) throw operationError(formatLocaleSlots(uiText('The backup \'${0}\' no longer exists.'), name), 404);
             return { relative: path.relative(root, filename), evidence: authoringEvidence(file) };
         });
         return { files, names };

@@ -188,8 +188,13 @@ describe('durable Conversation composer', () => {
 
     test('a composer send is flushed to the server before acceptance and never appends locally', async () => {
         const { submitConversationInput } = await loadAttachments();
+        const { isAwaited } = await import('../public/scripts/neconyan-conversation/awaited-replies.js');
+        // A failure can still be told when the page is lost while it waits for the store.
+        let noted = false;
+        refreshConversationStore.mockImplementationOnce(async () => { noted = isAwaited('job-1', 'alice'); });
         input.value = 'Hello there';
         await submitConversationInput();
+        expect(noted).toBe(true);
 
         const payloads = sentPayloads();
         expect(payloads).toHaveLength(1);
@@ -358,7 +363,7 @@ describe('durable Conversation composer', () => {
             expect(done).toBe(true);
             expect(fetchCalls).toHaveLength(2);
             expect(globalThis.toastr.error).toHaveBeenCalledTimes(1);
-            expect(globalThis.toastr.error).toHaveBeenCalledWith('submission_conflict', 'Reply not sent');
+            expect(globalThis.toastr.error).toHaveBeenCalledWith('The Conversation reply could not be sent.', 'Reply not sent');
             expect(input.value).toBe('Refused in the end');
             expect(observeNativeConversationJob).not.toHaveBeenCalled();
         } finally {
@@ -395,11 +400,11 @@ describe('durable Conversation composer', () => {
 
     test('a rate limit the server answers first time is final, and one on every repeat still ends as not confirmed', async () => {
         const first = await loadAttachments();
-        submitResponse = { ok: false, status: 429, body: { error: 'rate_limit_exceeded' } };
+        submitResponse = { ok: false, status: 429, body: { error: 'rate_limit_exceeded', message: 'Too many message send requests. Please wait before trying again.' } };
         input.value = 'Refused';
         await first.submitConversationInput();
         expect(fetchCalls).toHaveLength(1);
-        expect(globalThis.toastr.error).toHaveBeenCalledWith('rate_limit_exceeded', 'Reply not sent');
+        expect(globalThis.toastr.error).toHaveBeenCalledWith('Too many message send requests. Please wait before trying again.', 'Reply not sent');
         expect(input.value).toBe('Refused');
 
         jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
@@ -435,7 +440,7 @@ describe('durable Conversation composer', () => {
         input.value = 'Refused';
         await submitConversationInput();
         expect(fetchCalls).toHaveLength(1);
-        expect(globalThis.toastr.error).toHaveBeenCalledWith('network', 'Reply not sent');
+        expect(globalThis.toastr.error).toHaveBeenCalledWith('The Conversation reply could not be sent.', 'Reply not sent');
         expect(input.value).toBe('Refused');
     });
 

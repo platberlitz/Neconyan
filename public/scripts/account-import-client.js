@@ -1,3 +1,5 @@
+import { uiText } from './ui-text.js';
+
 /** A core-library import must not resume an older whole-account import. */
 export function accountImportScope(input) {
     const base = `account-import:${input.mode}`;
@@ -14,9 +16,9 @@ export function createAccountImportClient({ client, owner, storage, upload, uuid
         const raw = storage.getItem(storageKey);
         let pending = raw ? JSON.parse(raw) : null;
         const identity = file && { name: file.name, size: file.size, lastModified: file.lastModified };
-        if (pending && (typeof pending.key !== 'string' || !pending.key || !pending.file)) throw new Error('The retained ZIP request is invalid. It has not been replaced.');
+        if (pending && (typeof pending.key !== 'string' || !pending.key || !pending.file)) throw new Error(uiText('The retained ZIP request is invalid. It has not been replaced.'));
         if (!pending) {
-            if (!file) throw new Error('Choose the ZIP to import.');
+            if (!file) throw new Error(uiText('Choose the ZIP to import.'));
             pending = { key: uuid(), file: identity };
             storage.setItem(storageKey, JSON.stringify(pending));
         }
@@ -24,7 +26,7 @@ export function createAccountImportClient({ client, owner, storage, upload, uuid
         let saved;
         try { saved = await client.request(`/api/operations/import-input/${encodeURIComponent(pending.key)}`); } catch (error) { if (error.status !== 404) throw error; }
         if (!saved || file) {
-            if (!file) throw new Error('Select the original ZIP to finish its retained upload.');
+            if (!file) throw new Error(uiText('Select the original ZIP to finish its retained upload.'));
             // Picker metadata cannot prove byte identity. Verify every explicit selection,
             // keeping the old key for identical bytes and for uncertain upload outcomes.
             const send = uploadKey => submission ? upload(uploadKey, file, submission) : upload(uploadKey, file);
@@ -37,7 +39,7 @@ export function createAccountImportClient({ client, owner, storage, upload, uuid
                 saved = await send(pending.key);
             }
         }
-        if (typeof saved.inputId !== 'string' || !/^[a-f0-9]{64}$/.test(saved.inputId)) throw new Error('The uploaded ZIP receipt is unreadable. The request has been retained.');
+        if (typeof saved.inputId !== 'string' || !/^[a-f0-9]{64}$/.test(saved.inputId)) throw new Error(uiText('The uploaded ZIP receipt is unreadable. The request has been retained.'));
         pending.inputId = saved.inputId;
         if (identity) pending.file = identity;
         storage.setItem(storageKey, JSON.stringify(pending));

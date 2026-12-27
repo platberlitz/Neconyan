@@ -15,6 +15,7 @@ import { inspectRoleplayFile, roleplayHash, roleplayStoreDirectory } from '../ro
 import { operationError } from './store.js';
 import { BINARY_FILE_LIMIT } from './binary-files.js';
 import { CORE_IMPORT_PARTS, IMPORT_PARTS, coreImportPath, importExclusionReason } from './import-content-policy.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const ROOT_FILES = [SETTINGS_FILE, SECRETS_FILE, ENTITY_DATE_ADDED_FILE, ENTITY_LAST_CHAT_FILE];
 const ROOT_DIRECTORIES = [...new Set(Object.values(USER_DIRECTORY_TEMPLATE).filter(Boolean).map(value => value.split('/')[0]))];
@@ -28,7 +29,7 @@ const canonicalPath = value => { try { return fs.realpathSync(value); } catch { 
 const evidence = file => ({ rawHash: file.rawHash, physical: file.physical });
 // Marks a ZIP entry whose own compressed bytes are unreadable, so the import skips only that file.
 const damagedEntry = error => {
-    if (error && error.name !== 'AbortError') error.importDamage ??= 'The file is damaged inside the ZIP.';
+    if (error && error.name !== 'AbortError') error.importDamage ??= uiText('The file is damaged inside the ZIP.');
     return error;
 };
 
@@ -72,12 +73,12 @@ export function importRelativePath(value, { managedMetadata = false, completeAcc
 function directory(filename) {
     inspectRoleplayFile(path.join(filename, '.application-import-path-check'), 1, { allowMissingParent: true });
     const stat = fs.lstatSync(filename);
-    if (!stat.isDirectory() || stat.isSymbolicLink()) throw operationError('The selected import source is not an ordinary folder.', 400);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) throw operationError(uiText('The selected import source is not an ordinary folder.'), 400);
 }
 
 /** Resolve the same app/data/user-folder forms without following linked directories. */
 export function resolveAccountImportRoot(input) {
-    if (typeof input !== 'string' || !input.trim()) throw operationError('A SillyTavern folder path is required.', 400);
+    if (typeof input !== 'string' || !input.trim()) throw operationError(uiText('A SillyTavern folder path is required.'), 400);
     const root = path.resolve(input.trim());
     directory(root);
     const likely = candidate => MARKERS.some(marker => fs.existsSync(path.join(candidate, marker)));
@@ -92,7 +93,7 @@ export function resolveAccountImportRoot(input) {
     const preferred = candidates.find(candidate => path.basename(candidate) === 'default-user');
     if (preferred) return preferred;
     if (!candidates.length && likely(root)) return root;
-    throw operationError(candidates.length ? 'Multiple user folders were found. Select the exact user folder.' : 'No importable user folder was found.', 400);
+    throw operationError(candidates.length ? uiText('Multiple user folders were found. Select the exact user folder.') : uiText('No importable user folder was found.'), 400);
 }
 
 export function captureFolderImport(base, sourcePath, { extensionsOnly = false, coreOnly = false, parts } = {}) {
@@ -106,7 +107,7 @@ export function captureFolderImport(base, sourcePath, { extensionsOnly = false, 
         || overlaps(resolvedSource, canonicalPath(roleplayStoreDirectory(base)))
         || (activeDataRoot && overlaps(resolvedSource, activeDataRoot))
         || overlaps(resolvedSource, canonicalPath(serverDirectory))) {
-        throw operationError('The import source belongs to this account or its protected records.', 400);
+        throw operationError(uiText('The import source belongs to this account or its protected records.'), 400);
     }
     const files = [];
     const directories = [];
@@ -114,8 +115,8 @@ export function captureFolderImport(base, sourcePath, { extensionsOnly = false, 
     let visited = 0;
     let total = 0;
     const visit = (filename, relative, depth = 0) => {
-        if (depth > 32 || visited++ >= 100000) throw operationError('The import exceeds its file or folder capacity.', 413);
-        if (within(filename, targetRoot) || within(filename, roleplayStoreDirectory(base))) throw operationError('The import source contains this account or its protected records.', 400);
+        if (depth > 32 || visited++ >= 100000) throw operationError(uiText('The import exceeds its file or folder capacity.'), 413);
+        if (within(filename, targetRoot) || within(filename, roleplayStoreDirectory(base))) throw operationError(uiText('The import source contains this account or its protected records.'), 400);
         const normalized = importRelativePath(relative, { managedMetadata: true, completeAccount: !extensionsOnly && !coreOnly, stories });
         const safe = safeRelativePath(relative);
         if (!safe || !normalized && !coreOnly) return;
@@ -128,7 +129,7 @@ export function captureFolderImport(base, sourcePath, { extensionsOnly = false, 
             } else excluded.push({ file: safe, reason: importExclusionReason(safe, parts) });
             return;
         }
-        if (stat.isSymbolicLink() || (!stat.isFile() && !stat.isDirectory())) throw operationError('Linked or special files cannot be imported.', 400);
+        if (stat.isSymbolicLink() || (!stat.isFile() && !stat.isDirectory())) throw operationError(uiText('Linked or special files cannot be imported.'), 400);
         if (stat.isDirectory()) {
             directory(filename); directories.push(normalized);
             for (const entry of fs.readdirSync(filename).sort()) visit(path.join(filename, entry), `${normalized}/${entry}`, depth + 1);
@@ -141,7 +142,7 @@ export function captureFolderImport(base, sourcePath, { extensionsOnly = false, 
     };
     const selected = extensionsOnly ? [USER_DIRECTORY_TEMPLATE.extensions] : coreOnly ? fs.readdirSync(sourceRoot).sort() : [MANAGED_IMAGE_MARKER, ...ROOT_FILES, ...COMPLETE_ACCOUNT_DIRECTORIES];
     for (const relative of selected) if (coreOnly || fs.existsSync(path.join(sourceRoot, relative))) visit(path.join(sourceRoot, relative), relative);
-    if (!files.length && (!coreOnly || !excluded.length)) throw operationError('No importable files were found in that folder.', 400);
+    if (!files.length && (!coreOnly || !excluded.length)) throw operationError(uiText('No importable files were found in that folder.'), 400);
     return { sourceRoot, files, directories, total, ...(coreOnly ? { excluded } : {}) };
 }
 
@@ -170,8 +171,8 @@ export async function captureZipImport(source, { coreOnly = false, parts } = {})
             zip.on('end', resolve);
             zip.on('entry', entry => {
                 try {
-                    if (entries.length >= 100000) throw operationError('The ZIP exceeds its entry capacity.', 413);
-                    if (!Number.isSafeInteger(entry.uncompressedSize) || entry.uncompressedSize < 0 || !coreOnly && entry.uncompressedSize > BINARY_FILE_LIMIT) throw operationError('A ZIP entry exceeds its file capacity.', 413);
+                    if (entries.length >= 100000) throw operationError(uiText('The ZIP exceeds its entry capacity.'), 413);
+                    if (!Number.isSafeInteger(entry.uncompressedSize) || entry.uncompressedSize < 0 || !coreOnly && entry.uncompressedSize > BINARY_FILE_LIMIT) throw operationError(uiText('A ZIP entry exceeds its file capacity.'), 413);
                     entries.push({ name: entry.fileName, size: entry.uncompressedSize, attributes: entry.externalFileAttributes,
                         crc32: entry.crc32, compressedSize: entry.compressedSize, offset: entry.relativeOffsetOfLocalHeader });
                     zip.readEntry();
@@ -207,9 +208,9 @@ export async function captureZipImport(source, { coreOnly = false, parts } = {})
     });
     const preferred = value => value === 'default-user' || value.endsWith('/default-user');
     const defaults = candidates.filter(preferred);
-    if (candidates.length > 1 && defaults.length !== 1) throw operationError('Multiple user folders were found. Select the exact user folder and ZIP it separately.', 400);
+    if (candidates.length > 1 && defaults.length !== 1) throw operationError(uiText('Multiple user folders were found. Select the exact user folder and ZIP it separately.'), 400);
     const selected = defaults[0] ?? candidates[0];
-    if (selected === undefined) throw operationError('The ZIP does not contain importable user data.', 400);
+    if (selected === undefined) throw operationError(uiText('The ZIP does not contain importable user data.'), 400);
     const files = [];
     const directories = [];
     const excluded = [];
@@ -226,20 +227,20 @@ export async function captureZipImport(source, { coreOnly = false, parts } = {})
         }
         if (!relative) continue;
         if (FEATURE_DIRECTORIES.includes(relative) && !entry.name.endsWith('/')) continue;
-        if (entry.size > BINARY_FILE_LIMIT) throw operationError('A ZIP entry exceeds its file capacity.', 413);
+        if (entry.size > BINARY_FILE_LIMIT) throw operationError(uiText('A ZIP entry exceeds its file capacity.'), 413);
         const type = (entry.attributes >>> 16) & 0xf000;
-        if (type && type !== 0x8000 && type !== 0x4000) throw operationError('Linked or special ZIP entries cannot be imported.', 400);
+        if (type && type !== 0x8000 && type !== 0x4000) throw operationError(uiText('Linked or special ZIP entries cannot be imported.'), 400);
         if (entry.name.endsWith('/')) { directories.push(relative); continue; }
-        if (seen.has(relative)) throw operationError('The ZIP contains duplicate file destinations.', 400);
+        if (seen.has(relative)) throw operationError(uiText('The ZIP contains duplicate file destinations.'), 400);
         seen.add(relative); total += entry.size;
         if (!Number.isSafeInteger(total)) throw operationError('The ZIP byte count cannot be represented exactly.', 413);
         files.push({ relative, size: entry.size, zip: entry });
     }
-    if (!files.length && (!coreOnly || !excluded.length)) throw operationError('The ZIP contains no importable files.', 400);
-    if (directories.some(relative => seen.has(relative))) throw operationError('A ZIP file also occupies a destination folder.', 400);
+    if (!files.length && (!coreOnly || !excluded.length)) throw operationError(uiText('The ZIP contains no importable files.'), 400);
+    if (directories.some(relative => seen.has(relative))) throw operationError(uiText('A ZIP file also occupies a destination folder.'), 400);
     for (const file of files) {
         const parts = file.relative.split('/');
-        while (parts.length > 1) { parts.pop(); if (seen.has(parts.join('/'))) throw operationError('A ZIP file also occupies a destination folder.', 400); }
+        while (parts.length > 1) { parts.pop(); if (seen.has(parts.join('/'))) throw operationError(uiText('A ZIP file also occupies a destination folder.'), 400); }
     }
     return { source, sourceRoot: selected, files, directories: [...new Set(directories)], total, ...(coreOnly ? { excluded } : {}) };
 }
@@ -263,7 +264,7 @@ export async function openImportArchive(source) {
             zip.on('error', reject);
             zip.on('end', resolve);
             zip.on('entry', entry => {
-                if (entries.size >= 100000) { reject(operationError('The ZIP exceeds its entry capacity.', 413)); return; }
+                if (entries.size >= 100000) { reject(operationError(uiText('The ZIP exceeds its entry capacity.'), 413)); return; }
                 entries.set(entry.relativeOffsetOfLocalHeader, entry);
                 zip.readEntry();
             });
@@ -288,7 +289,7 @@ export async function openImportArchive(source) {
                 },
                 flush(callback) {
                     if (!unchanged()) return callback(operationError('The retained ZIP changed.'));
-                    if (size !== captured.size || checksum !== captured.crc32) return callback(damagedEntry(operationError('The ZIP contains a damaged file.', 400)));
+                    if (size !== captured.size || checksum !== captured.crc32) return callback(damagedEntry(operationError(uiText('The ZIP contains a damaged file.'), 400)));
                     callback();
                 },
             });
@@ -300,7 +301,7 @@ export async function openImportArchive(source) {
     return {
         open,
         async read(captured, limit) {
-            if (captured.size > limit) throw operationError('An imported file exceeds its structured capacity.', 413);
+            if (captured.size > limit) throw operationError(uiText('An imported file exceeds its structured capacity.'), 413);
             const stream = await open(captured);
             // Use events for compatibility with yauzl's stored-entry streams.
             const bytes = await new Promise((resolve, reject) => {

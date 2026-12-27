@@ -25,12 +25,16 @@ import { storyImportFile } from './import-content-policy.js';
 import { checkStoryImport } from './import-stories.js';
 import { isNativeLorebook } from '../../public/scripts/neconyan-lorebook-tools-core.js';
 import { validateWorldInfoHistory } from '../world-info-history.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const STRUCTURED_LIMIT = 32 * 1024 * 1024;
 const evidence = file => file ? { rawHash: file.rawHash, physical: file.physical } : null;
 const physical = stat => ({ dev: String(stat.dev), ino: String(stat.ino), birthtimeNs: String(stat.birthtimeNs) });
 const same = (left, right) => roleplayHash(left) === roleplayHash(right);
-const changed = relative => operationError(`An import destination changed${relative ? `: '${relative}'` : ''}. The newer file was kept. Reload the page and retry the import.`);
+const changed = relative => operationError(relative
+    ? formatLocaleSlots(uiText('An import destination changed: \'${0}\'. The newer file was kept. Reload the page and retry the import.'), relative)
+    : uiText('An import destination changed. The newer file was kept. Reload the page and retry the import.'));
 
 export function captureImportTarget(lease, relative) {
     const { scope, state } = roleplayLease(lease);
@@ -73,7 +77,7 @@ export const importDamage = (error, reason) => Object.assign(error, { importDama
 
 /** Explains why one backup file is skipped, or returns null when the whole import must stop instead. */
 export function importSkipReason(file, error) {
-    return typeof error?.importDamage === 'string' ? `Cannot read '${file.relative}': ${error.importDamage}` : null;
+    return typeof error?.importDamage === 'string' ? formatLocaleSlots(uiText('Cannot read \'${0}\': ${1}'), file.relative, error.importDamage) : null;
 }
 
 function object(bytes, label, current = false) {
@@ -83,8 +87,8 @@ function object(bytes, label, current = false) {
         return value;
     } catch {
         throw importDamage(operationError(`The imported ${label} is not valid JSON.`, 400), current
-            ? 'The copy already in this account is not valid JSON, so the backup copy could not be merged into it.'
-            : 'The file is not valid JSON.');
+            ? uiText('The copy already in this account is not valid JSON, so the backup copy could not be merged into it.')
+            : uiText('The file is not valid JSON.'));
     }
 }
 
@@ -102,17 +106,17 @@ export const importInputLimit = file => file.target.resource?.kind === 'chat' ? 
 
 /** Chat records are derived again from the same retained bytes, so they never need to be stored in the record. */
 const CHAT_DAMAGE = {
-    'invalid-utf8': () => 'The chat file is not valid UTF-8 text.',
-    'invalid-json': line => `Line ${line} of the chat file is not valid JSON.`,
-    'non-object': line => `Line ${line} of the chat file is not a chat message.`,
-    empty: () => 'The chat file is empty.',
-    'missing-chat-metadata': () => 'The first line of the chat file is not a chat header.',
+    'invalid-utf8': () => uiText('The chat file is not valid UTF-8 text.'),
+    'invalid-json': line => formatLocaleSlots(uiText('Line ${0} of the chat file is not valid JSON.'), line),
+    'non-object': line => formatLocaleSlots(uiText('Line ${0} of the chat file is not a chat message.'), line),
+    empty: () => uiText('The chat file is empty.'),
+    'missing-chat-metadata': () => uiText('The first line of the chat file is not a chat header.'),
 };
 
 export function importChatRecords(bytes) {
     const parsed = parseChatJsonl(bytes);
     if (parsed.status !== 'ok') {
-        throw importDamage(operationError('An imported chat needs recovery.', 400), CHAT_DAMAGE[parsed.reason]?.(parsed.line) ?? 'The chat file needs recovery.');
+        throw importDamage(operationError(uiText('An imported chat needs recovery.'), 400), CHAT_DAMAGE[parsed.reason]?.(parsed.line) ?? uiText('The chat file needs recovery.'));
     }
     const records = parsed.records;
     delete records[0].chat_metadata[ROLEPLAY_METADATA_KEY];
@@ -141,7 +145,7 @@ export function prepareImportValue(context, file, index, input) {
         const data = object(read(), file.relative);
         const history = isLorebookHistoryFile(file.relative);
         if (!(history ? validateWorldInfoHistory(data) : isNativeLorebook(data))) {
-            const reason = history ? 'The lorebook history is not valid.' : 'The file is not a valid lorebook.';
+            const reason = history ? uiText('The lorebook history is not valid.') : uiText('The file is not a valid lorebook.');
             throw importDamage(operationError(reason, 400), reason);
         }
         // Backup imports retain the original names and bytes, including unknown metadata and history.
@@ -160,7 +164,7 @@ export function prepareImportValue(context, file, index, input) {
             // Settings exported before the rename arrive with the old key names.
             migrateLegacySettingsNames(incoming);
             const prepared = prepareSettingsSave({ ...incoming, _version: getSettingsVersion(existing) }, existing, { restoreSnapshot: true });
-            if (!prepared.ok) throw operationError('The imported settings conflict with protected saved work. No account files were replaced.');
+            if (!prepared.ok) throw operationError(uiText('The imported settings conflict with protected saved work. No account files were replaced.'));
             result = prepared.settings;
         }
         if (file.relative === ENTITY_DATE_ADDED_FILE) result = mergeImportedEntityDateAdded(current ? existing : null, incoming);

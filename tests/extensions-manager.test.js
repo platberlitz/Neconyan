@@ -1,6 +1,7 @@
-import { describe, expect, test } from '@jest/globals';
+import { describe, expect, jest, test } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import {
     countPendingExtensionChanges,
@@ -146,5 +147,67 @@ describe('extensions manager wiring', () => {
         expect(css).toMatch(/\.nn-ext-filter\[aria-pressed="true"\] \{[^}]*var\(--nn-ext-select\)/);
         expect(css).toMatch(/\.extension_toggle input\[type="checkbox"\]:checked \{[^}]*background: var\(--nn-ext-select\)/);
         expect(css).toMatch(/\.extension_block\[data-enabled="true"\] \{[^}]*var\(--nn-ext-select\)/);
+    });
+});
+
+describe('reinstalling a third-party extension', () => {
+    const source = read('public/scripts/extensions.js');
+    const lift = name => source.match(new RegExp(`^(?:export )?((?:async )?function ${name}\\([\\s\\S]*?^})`, 'm'))[1];
+
+    function createHost({ answers, confirm = 1, type = 'local', busy = false }) {
+        const icon = { addClass() {}, removeClass() {}, hasClass: () => busy };
+        const requests = [];
+        const context = vm.createContext({
+            manifests: { 'third-party/Fixture': {} },
+            extensionTypes: { 'third-party/Fixture': type },
+            resolveExtensionName: name => name,
+            $: () => ({ data: () => '/Fixture', find: () => icon }),
+            isAdmin: () => false, escapeHtml: value => value.replace(/&/g, '&amp;'), localizeMessage: value => value,
+            t: (strings, ...values) => String.raw({ raw: strings }, ...values),
+            toastr: { error: jest.fn(), info: jest.fn(), success: jest.fn() },
+            POPUP_TYPE: { CONFIRM: 1 }, POPUP_RESULT: { AFFIRMATIVE: 1 },
+            callGenericPopup: jest.fn(async () => confirm),
+            callExtensionHook: jest.fn(async () => {}), saveSettings: jest.fn(async () => {}),
+            delay: () => new Promise(() => {}), getRequestHeaders: () => ({}), console: { error() {} },
+            fetch: async (url, { body }) => {
+                requests.push([url, JSON.parse(body)]);
+                const answer = answers[requests.length - 1];
+                return { ok: typeof answer !== 'string', text: async () => answer, json: async () => answer };
+            },
+        });
+        vm.runInContext(['getFullExtensionName', 'getExtensionType', 'onReinstallClick'].map(lift).join('\n'), context);
+        return { context, requests };
+    }
+    const found = { remoteUrl: 'https://example.invalid/Fixture.git?a&b', branch: 'v1' };
+
+    test('names what it will download, then replaces it and keeps the settings', async () => {
+        const { context, requests } = createHost({ answers: [found, found] });
+        await context.onReinstallClick();
+        expect(context.callGenericPopup.mock.calls[0][0]).toContain('Fixture from https://example.invalid/Fixture.git?a&amp;b (v1).');
+        expect(requests).toEqual([
+            ['/api/extensions/reinstall', { extensionName: 'Fixture', global: false, check: true }],
+            ['/api/extensions/reinstall', { extensionName: 'Fixture', global: false, check: false }],
+        ]);
+        // The delete hook may clear the extension's settings.
+        expect(context.callExtensionHook.mock.calls).toEqual([['third-party/Fixture', 'update']]);
+        expect(context.saveSettings).toHaveBeenCalledTimes(1);
+        expect(context.toastr.error).not.toHaveBeenCalled();
+        expect(context.toastr.success).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+        ['the check refuses', { answers: ['The reason.'] }, 1, 0, 'Could not reinstall Fixture: The reason.'],
+        ['the question is cancelled', { answers: [found, found], confirm: 0 }, 1, 1, undefined],
+        ['the download fails', { answers: [found, 'The reason.'] }, 2, 1, 'Could not reinstall Fixture: The reason.'],
+        ['a reinstall is already running', { answers: [found, found], busy: true }, 0, 0, undefined],
+        ['it is installed for everyone and the person is not an admin', { answers: [found, found], type: 'global' }, 0, 0, 'You don\'t have permission to reinstall global extensions.'],
+    ])('runs no hook and says why when %s', async (_name, options, requestCount, questions, message) => {
+        const { context, requests } = createHost(options);
+        await context.onReinstallClick();
+        expect(requests).toHaveLength(requestCount);
+        expect(context.callGenericPopup).toHaveBeenCalledTimes(questions);
+        expect(context.toastr.error.mock.calls[0]?.[0]).toBe(message);
+        expect(context.callExtensionHook).not.toHaveBeenCalled();
+        expect(context.toastr.success).not.toHaveBeenCalled();
     });
 });

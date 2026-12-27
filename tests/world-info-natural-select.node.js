@@ -155,13 +155,39 @@ test('decision models score each candidate and the best one above the threshold 
     assert.deepEqual(Object.keys(model.calls[0].body.questions), ['q_0', 'q_1', 'q_2']);
 });
 
-test('the browser keeps connections the server cannot call, and missing choices are reported', async t => {
-    const f = account(t, { main_api: 'textgenerationwebui', extension_settings: { connectionManager: { profiles: [
-        { id: 'text', name: 'Text', api: 'textgenerationwebui', model: 'local' },
+test('a Text Completion profile and the main Text Completion model are called on the server', async t => {
+    const model = await provider(() => ({ data: { choices: [{ index: 0, text: '["c1"]' }] } }));
+    const f = account(t, { extension_settings: { connectionManager: { profiles: [
+        { id: 'text', name: 'Text chooser', api: 'ooba', mode: 'tc', model: 'text-model', 'api-url': model.url },
     ] } } });
     const post = await app(f);
     const text = normalizeNaturalSettings({ ...profileSettings, profileId: 'text' });
-    assert.deepEqual((await post({ settings: text, request: chooserRequest(text) })).data, { useExistingConnection: true });
+    assert.deepEqual((await post({ settings: text, request: chooserRequest(text) })).data, { ok: true, keys: ['["Sumeru","1"]'] });
+    assert.equal(model.calls.length, 1);
+    assert.equal(model.calls[0].body.api_type, 'ooba');
+    assert.equal(model.calls[0].body.model, 'text-model');
+    assert.equal(model.calls[0].body.max_tokens, 128);
+    assert.equal(model.calls[0].body.max_new_tokens, 128);
+    assert.match(model.calls[0].body.prompt, /\[c1\] The Bazaar/);
+
+    const g = account(t, { main_api: 'textgenerationwebui',
+        textgenerationwebui_settings: { type: 'ooba', api_server: model.url },
+        active_generation: { api: 'textgenerationwebui', source: 'ooba', model: 'main-text-model' } });
+    const postMain = await app(g);
+    const main = normalizeNaturalSettings({ ...profileSettings, modelSource: 'main' });
+    assert.deepEqual((await postMain({ settings: main, request: chooserRequest(main) })).data, { ok: true, keys: ['["Sumeru","1"]'] });
+    assert.equal(model.calls.length, 2);
+    assert.equal(model.calls[1].body.model, 'main-text-model');
+    assert.equal(model.calls[1].body.prompt.includes('You pick background lore'), true);
+});
+
+test('the browser keeps connections the server cannot call, and missing choices are reported', async t => {
+    const f = account(t, { main_api: 'koboldhorde', extension_settings: { connectionManager: { profiles: [
+        { id: 'local', name: 'Local', api: 'webllm', model: 'local' },
+    ] } } });
+    const post = await app(f);
+    const profile = normalizeNaturalSettings({ ...profileSettings, profileId: 'local' });
+    assert.deepEqual((await post({ settings: profile, request: chooserRequest(profile) })).data, { useExistingConnection: true });
     const main = normalizeNaturalSettings({ ...profileSettings, modelSource: 'main' });
     assert.deepEqual((await post({ settings: main, request: chooserRequest(main) })).data, { useExistingConnection: true });
     const missing = normalizeNaturalSettings({ ...profileSettings, profileId: 'gone' });
@@ -171,6 +197,17 @@ test('the browser keeps connections the server cannot call, and missing choices 
     assert.match(answer.message, /no longer exists/);
     const preset = normalizeNaturalSettings({ ...profileSettings, modelSource: 'decision', decisionPreset: '' });
     assert.equal((await post({ settings: preset, request: chooserRequest(preset) })).data.reason, 'unavailable');
+});
+
+test('main Chat Completion sources outside the old simple set resolve for the server', async t => {
+    const f = account(t, { main_api: 'openai',
+        oai_settings: { chat_completion_source: 'openai_responses', reverse_proxy: 'https://proxy.example.test', proxy_password: 'secret' },
+        active_generation: { api: 'openai', source: 'openai_responses', model: 'main-chat-model' } });
+    const resolved = resolveNaturalModel(f.scope.directories, normalizeNaturalSettings({ ...profileSettings, modelSource: 'main' }));
+    assert.equal(resolved.protocol, 'chat');
+    assert.equal(resolved.payload.chat_completion_source, 'openai_responses');
+    assert.equal(resolved.payload.reverse_proxy, 'https://proxy.example.test');
+    assert.equal(resolved.payload.proxy_password, 'secret');
 });
 
 test('each decision preset can use a key saved in Natural activation, without touching the main connection key', async t => {
@@ -236,7 +273,7 @@ const TOWN = {
     3: { uid: 3, comment: 'Secret', key: [], content: 'Secret lore.' },
 };
 
-function replyWorld(t, naturalSettings) {
+function replyWorld(t, naturalSettings, extra = {}) {
     const f = fixture(t);
     f.records[1].extra = {};
     fs.writeFileSync(f.filename, f.records.map(record => JSON.stringify(record)).join('\n'));
@@ -247,6 +284,7 @@ function replyWorld(t, naturalSettings) {
         world_info_settings: { world_info: { globalSelect: ['Town'], cardEntryExclusions: { version: 1,
             cards: [{ avatar: 'Nova.png', entries: [{ book: 'Town', uid: '3', title: 'Secret' }] }] } },
         world_info_budget: 100, world_info_natural: naturalSettings },
+        ...extra,
     }));
     const account = { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch };
     const source = captureRoleplaySource(f.scope, { locator: f.locator });
@@ -340,6 +378,48 @@ test('a failed or unknown choice lets the server reply go ahead with its keyword
         { ok: false, reason: 'unavailable' });
     assert.equal(readArtifact(uctx.directories, unavailable.jobId, NATURAL_CHOICE_ARTIFACT).reason, 'unavailable');
     assert.equal(pendingCalls, 0);
+});
+
+test('a server reply lets a Text Completion profile or the main Text Completion model pick lore', async t => {
+    const model = await provider(() => ({ data: { choices: [{ index: 0, text: '["c1"]' }] } }));
+    const profileWorld = replyWorld(t, aiReplace, { extension_settings: { connectionManager: { profiles: [
+        { id: 'chooser', name: 'Text chooser', api: 'ooba', mode: 'tc', model: 'text-model', 'api-url': model.url },
+    ] } } });
+    await profileWorld.run();
+    assert.equal(model.calls.length, 1);
+    assert.equal(model.calls[0].body.model, 'text-model');
+    assert.equal(model.calls[0].body.api_type, 'ooba');
+    assert.match(profileWorld.prompts.at(-1), /Harbour lore\./);
+    assert.equal(profileWorld.prompts.at(-1).includes('Bazaar lore.'), false);
+    const profileReply = readRoleplayChat(profileWorld.f.scope, profileWorld.f.locator).records.at(-1);
+    assert.deepEqual(profileReply.extra[NATURAL_REPLY_EXTRA_KEY].entries, [['Town', '1']]);
+
+    const mainWorld = replyWorld(t, { ...aiReplace, modelSource: 'main' }, {
+        main_api: 'textgenerationwebui',
+        textgenerationwebui_settings: { type: 'ooba', api_server: model.url },
+        active_generation: { api: 'textgenerationwebui', source: 'ooba', model: 'main-text-model' },
+    });
+    await mainWorld.run();
+    assert.equal(model.calls.length, 2);
+    assert.equal(model.calls[1].body.model, 'main-text-model');
+    assert.match(mainWorld.prompts.at(-1), /Harbour lore\./);
+    const mainReply = readRoleplayChat(mainWorld.f.scope, mainWorld.f.locator).records.at(-1);
+    assert.deepEqual(mainReply.extra[NATURAL_REPLY_EXTRA_KEY].entries, [['Town', '1']]);
+});
+
+test('a server reply lets the main Kobold connection pick lore', async t => {
+    const model = await provider(() => ({ data: { results: [{ text: '["c1"]' }] } }));
+    const world = replyWorld(t, { ...aiReplace, modelSource: 'main' }, {
+        main_api: 'kobold', max_context: 2048,
+        active_generation: { api: 'kobold', model: 'kobold-model' },
+        kai_settings: { api_server: model.url, preset_settings: 'gui' },
+    });
+    await world.run();
+    assert.equal(model.calls.length, 1);
+    assert.match(model.calls[0].url, /\/v1\/generate$/);
+    assert.match(world.prompts.at(-1), /Harbour lore\./);
+    const reply = readRoleplayChat(world.f.scope, world.f.locator).records.at(-1);
+    assert.deepEqual(reply.extra[NATURAL_REPLY_EXTRA_KEY].entries, [['Town', '1']]);
 });
 
 test('a server swipe reuses the recorded choice only while its inputs match', async t => {

@@ -19,6 +19,8 @@ import {
     validateSafePathSegment,
     validateVertexRegion,
 } from './provider-url-validation.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const API_MAKERSUITE = 'https://generativelanguage.googleapis.com';
 const API_VERTEX_AI = 'https://us-central1-aiplatform.googleapis.com';
@@ -113,7 +115,7 @@ export async function getVertexAIAuthForSettings(directories, settings) {
                 authType: 'express',
             };
         }
-        throw new Error('API key is required for Vertex AI Express mode');
+        throw new Error(uiText('API key is required for Vertex AI Express mode'));
     } else if (authMode === 'full') {
         // Get service account JSON from backend storage
         const serviceAccountJson = readSecret(directories, SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT, settings.secret_id);
@@ -133,10 +135,10 @@ export async function getVertexAIAuthForSettings(directories, settings) {
                     throw error;
                 }
                 console.error('Failed to authenticate with service account:', error);
-                throw new Error(`Service account authentication failed: ${error.message}`);
+                throw new Error(formatLocaleSlots(uiText('Service account authentication failed: ${0}'), error.message));
             }
         }
-        throw new Error('Service Account JSON is required for Vertex AI Full mode');
+        throw new Error(uiText('Service Account JSON is required for Vertex AI Full mode'));
     }
 
     throw new Error(`Unsupported Vertex AI authentication mode: ${authMode}`);
@@ -262,7 +264,7 @@ export async function getGoogleApiConfigForSettings(directories, settings, model
             // Get project ID from Service Account JSON
             const serviceAccountJson = readSecret(directories, SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT, settings.secret_id);
             if (!serviceAccountJson) {
-                throw new Error('Vertex AI Service Account JSON is missing.');
+                throw new Error(uiText('Vertex AI Service Account JSON is missing.'));
             }
 
             let projectId;
@@ -363,7 +365,7 @@ router.post('/caption-image', async (request, response) => {
             return response.status(400).send({ error: true, message: error.message });
         }
         console.error(error);
-        response.status(500).send('The server could not finish this request. Try again in a moment.');
+        response.status(500).send(uiText('The server could not finish this request. Try again in a moment.'));
     }
 });
 
@@ -385,7 +387,7 @@ router.post('/generate-voice', async (request, response) => {
         return response.send(buffer);
     } catch (error) {
         console.error('Google Translate TTS generation failed', error);
-        response.status(500).send('The server could not finish this request. Try again in a moment.');
+        response.status(500).send(uiText('The server could not finish this request. Try again in a moment.'));
     }
 });
 
@@ -477,7 +479,7 @@ router.post('/generate-native-tts', async (request, response) => {
         const mimeType = audioPart?.inlineData?.mimeType;
 
         if (!audioData) {
-            return response.status(500).json({ error: 'The service returned no audio. Try again.' });
+            return response.status(500).json({ error: uiText('The service returned no audio. Try again.') });
         }
 
         const audioBuffer = Buffer.from(audioData, 'base64');
@@ -509,7 +511,7 @@ router.post('/generate-native-tts', async (request, response) => {
         }
         console.error('Google TTS generation failed:', error);
         if (!response.headersSent) {
-            return response.status(500).json({ error: 'Could not generate the speech. Try again in a moment.' });
+            return response.status(500).json({ error: uiText('Could not generate the speech. Try again in a moment.') });
         }
         return response.end();
     }

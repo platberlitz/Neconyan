@@ -248,12 +248,13 @@ export function applyRegexScript(script, rawString, {
         /* Trailing callback arguments are offset, source string and (optionally) named groups; only the leading entries are captures. */
         const namedGroups = args[args.length - 1] && typeof args[args.length - 1] === 'object' ? args[args.length - 1] : null;
         const captureCount = args.length - 3 - (namedGroups ? 1 : 0);
-        const replacementTemplate = preserveRelationshipQuotePair(script.replaceString, match, args[17]).replace(/{{match}}/gi, '$0');
+        const replacementTemplate = preserveRelationshipQuotePair(script.replaceString, match, args[17]);
         const replaceString = displayProjection?.markReplacement(replacementTemplate) ?? replacementTemplate;
-        const interpolated = replaceString.replaceAll(/\$(\d+)|\$<([^>]+)>/g, (_, groupIndex, groupName) => {
+        const interpolated = replaceString.replaceAll(/{{match}}|\$(\d+)|\$<([^>]+)>/gi, (_, groupIndex, groupName) => {
             let replacement;
-            if (groupIndex) {
-                const index = Number(groupIndex);
+            if (groupName === undefined) {
+                /* {{match}} sets neither capture and means group 0. */
+                const index = Number(groupIndex ?? 0);
                 replacement = index <= captureCount ? args[index] : undefined;
             } else {
                 replacement = namedGroups?.[groupName];
@@ -267,7 +268,7 @@ export function applyRegexScript(script, rawString, {
                 characterOverride,
                 substituteParamsFn,
             });
-            return trimmed === replacement ? getCapture(groupIndex ? Number(groupIndex) : groupName, trimmed) : trimmed;
+            return trimmed === replacement ? getCapture(groupName ?? Number(groupIndex ?? 0), trimmed) : trimmed;
         });
 
         return substituteParamsFn(interpolated, macroOptions);

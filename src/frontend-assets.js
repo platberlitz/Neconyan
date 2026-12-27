@@ -174,9 +174,9 @@ function stampFrontendStylesheets(html, styleMap) {
         return styleMap[cleanPath] ?? null;
     };
 
-    // Sheets loaded later by scripts read their labels from this block (public/scripts/style-url.js).
+    // Files loaded later by scripts read their labels from this block (public/scripts/style-url.js).
     const labels = Object.fromEntries(Object.entries(styleMap)
-        .filter(([url]) => url.startsWith('/css/'))
+        .filter(([url]) => /^\/(?:css|scripts\/extensions)\//.test(url))
         .map(([url, stamped]) => [url.slice(1), stamped.slice(url.length + 3)]));
     const labelled = html.replace(/(<script type="application\/json" id="neconyan-style-labels">)[^<]*(<\/script>)/i,
         (match, open, close) => `${open}${JSON.stringify(labels).replaceAll('<', '\\u003c')}${close}`);
@@ -247,14 +247,16 @@ export function buildPublicModuleImportMap(publicRoot = path.join(serverDirector
 }
 
 /**
- * Maps each public stylesheet URL to a versioned copy. Stylesheets are not
- * modules, so the labels go on the link tags rather than into the import map.
+ * Maps each public stylesheet and extension template URL to a versioned copy.
+ * Neither is a module, so the labels go on the link tags and into the page's
+ * label block rather than into the import map.
  */
 export function buildPublicStyleMap(publicRoot = path.join(serverDirectory, 'public')) {
     const styles = {};
 
-    for (const relativePath of collectPublicFiles(publicRoot, /\.css$/i)) {
-        if (HASHED_FRONTEND_ASSET_RE.test(relativePath)) {
+    for (const relativePath of collectPublicFiles(publicRoot, /\.(?:css|html)$/i)) {
+        if (HASHED_FRONTEND_ASSET_RE.test(relativePath)
+            || (/\.html$/i.test(relativePath) && !relativePath.startsWith('scripts/extensions/'))) {
             continue;
         }
         const stat = fs.statSync(path.join(publicRoot, ...relativePath.split('/')), { throwIfNoEntry: false });

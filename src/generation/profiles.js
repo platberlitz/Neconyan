@@ -13,6 +13,8 @@ import { getChatReasoningCapabilities } from '../../public/scripts/chat-reasonin
 import { textgen_types } from '../../public/scripts/text-provider-parameters.js';
 import { mergeTextPresetSettings, TEXT_PROVIDER_URLS } from '../../public/scripts/text-preset-request.js';
 import { readRoleplayFile } from '../roleplay-store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const sources = new Set(Object.values(CHAT_COMPLETION_SOURCES));
 const aliases = { oai: 'openai', google: 'makersuite' };
@@ -41,11 +43,11 @@ function connectionPowerEvidence(powerUser) {
     return Object.fromEntries(CONNECTION_POWER_KEYS.filter(key => power[key] !== undefined).map(key => [key, power[key]]));
 }
 
-function readPreset(directory, name, label) {
+function readPreset(directory, name, label, missing) {
     if (!name) return undefined;
     if (typeof name !== 'string' || sanitize(name) !== name || !directory) fail(`The profile has an invalid ${label}.`, 409);
     const preset = readJson(path.join(directory, name + '.json'), null);
-    if (!preset || typeof preset !== 'object' || Array.isArray(preset)) fail(`The profile's ${label} no longer exists.`, 409);
+    if (!preset || typeof preset !== 'object' || Array.isArray(preset)) fail(missing, 409);
     return preset;
 }
 
@@ -65,15 +67,18 @@ function readTextProfile(directories, profile, settings, source, activeBinding =
     if (!textSources.has(source)) fail('This text-completion provider is not supported.', 409);
     const saved = settings.textgenerationwebui_settings;
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) fail('The saved Text Completion settings are missing.', 409);
-    const preset = ignorePreset ? undefined : readPreset(directories.textGen_Settings, profileValue(profile, 'preset'), 'completion preset');
-    const template = readPreset(directories.instruct, profileValue(profile, 'instruct'), 'instruct preset');
-    const context = readPreset(directories.context, profileValue(profile, 'context'), 'context template') ?? settings.power_user?.context ?? {};
+    const preset = ignorePreset ? undefined : readPreset(directories.textGen_Settings, profileValue(profile, 'preset'), 'completion preset',
+        uiText('The profile\'s completion preset no longer exists.'));
+    const template = readPreset(directories.instruct, profileValue(profile, 'instruct'), 'instruct preset',
+        uiText('The profile\'s instruct preset no longer exists.'));
+    const context = readPreset(directories.context, profileValue(profile, 'context'), 'context template',
+        uiText('The profile\'s context template no longer exists.')) ?? settings.power_user?.context ?? {};
     const active = activeBinding ? structuredClone(saved) : mergeTextPresetSettings(saved, preset, { api_type: source });
     active.api_server = activeBinding ? profile['api-url'] : profileValue(profile, 'api-url') || TEXT_PROVIDER_URLS[source];
     if (source === 'openrouter' && !activeBinding) active.openrouter_service_tier = resolveProfileServiceTier(profile, source, preset) ?? '';
     let url;
-    try { url = new URL(active.api_server); } catch { fail('Save a server URL in this connection profile.', 409); }
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) fail('Use an HTTP server URL without embedded credentials.', 409);
+    try { url = new URL(active.api_server); } catch { fail(uiText('Save a server URL in this connection profile.'), 409); }
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) fail(uiText('Use an HTTP server URL without embedded credentials.'), 409);
     const power = structuredClone(settings.power_user || {});
     const instruct = structuredClone(template ?? power.instruct ?? {});
     const state = profileValue(profile, 'instruct-state');
@@ -103,11 +108,11 @@ function readTextProfile(directories, profile, settings, source, activeBinding =
     for (const value of lists) {
         if (value.startsWith('[') && value.endsWith(']') && !value.includes('{{')) parseTextTokenIds(value);
     }
-    if (source === 'ollama' && (typeof profile.model !== 'string' || !profile.model.trim())) fail('Select an Ollama model before generating a reply.', 409);
+    if (source === 'ollama' && (typeof profile.model !== 'string' || !profile.model.trim())) fail(uiText('Select an Ollama model before generating a reply.'), 409);
     const secretType = SECRET_KEYS[source === 'ooba' ? 'OOBA' : source.toUpperCase()];
     const secretId = profile['secret-id'] || null;
-    if (secretId && (!secretType || !readSecret(directories, secretType, secretId))) fail('The saved API key for this profile is unavailable.', 409);
-    if (!secretId && ['mancer', 'togetherai', 'infermaticai', 'dreamgen', 'openrouter', 'featherless', 'huggingface'].includes(source)) fail('Select a saved API key in this connection profile.', 409);
+    if (secretId && (!secretType || !readSecret(directories, secretType, secretId))) fail(uiText('The saved API key for this profile is unavailable.'), 409);
+    if (!secretId && ['mancer', 'togetherai', 'infermaticai', 'dreamgen', 'openrouter', 'featherless', 'huggingface'].includes(source)) fail(uiText('Select a saved API key in this connection profile.'), 409);
     const contextLimit = Number(preset?.max_length ?? preset?.max_context ?? settings.max_context);
     if (!Number.isSafeInteger(contextLimit) || contextLimit < 1) fail('Save a valid context limit for this text connection.', 409);
     const fingerprint = hash({ profile, active, preset, instruct, context, contextLimit, secretId,
@@ -160,14 +165,14 @@ function readChatProfile(directories, profile, settings, source, activeBinding =
     const proxy = activeBinding ? { reverse_proxy: active.reverse_proxy || '', proxy_password: active.proxy_password || '' }
         : resolveProfileProxy(profile, source, settings.proxies || [], active);
     if (activeBinding) {
-        if (source === 'azure_openai' && ['azure_base_url', 'azure_deployment_name', 'azure_api_version'].some(key => typeof active[key] !== 'string' || !active[key].trim())) fail('Save the Azure URL, deployment name and API version before generating a reply.', 409);
+        if (source === 'azure_openai' && ['azure_base_url', 'azure_deployment_name', 'azure_api_version'].some(key => typeof active[key] !== 'string' || !active[key].trim())) fail(uiText('Save the Azure URL, deployment name and API version before generating a reply.'), 409);
         for (const address of [proxy.reverse_proxy, source === 'custom' ? active.custom_url : '', source === 'azure_openai' ? active.azure_base_url : '']) {
             if (!address) continue;
             let url;
             try { url = new URL(address); } catch { fail('The saved active connection URL is invalid.', 409); }
-            if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) fail('Use an HTTP URL without embedded credentials for the active connection.', 409);
+            if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) fail(uiText('Use an HTTP URL without embedded credentials for the active connection.'), 409);
         }
-        if (source === 'custom' && !active.custom_url) fail('Save the active Custom server URL before generating a reply.', 409);
+        if (source === 'custom' && !active.custom_url) fail(uiText('Save the active Custom server URL before generating a reply.'), 409);
     }
     // Credential values are resolved again at execution, not copied to a job record.
     const fingerprint = hash({ profile, active: { ...active, proxy_password: undefined }, preset: preset && { ...preset, proxy_password: undefined }, proxy: proxy.reverse_proxy, power,
@@ -194,22 +199,23 @@ function readActiveConnection(directories) {
         if (!Number.isSafeInteger(contextLimit) || contextLimit < 1) fail('Save a valid context limit before generating a reply.', 409);
         if (api === 'kobold') {
             let url;
-            try { url = new URL(controls.api_server); } catch { fail('Save the Kobold server URL before generating a reply.', 409); }
-            if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) fail('Use an HTTP Kobold URL without embedded credentials.', 409);
+            try { url = new URL(controls.api_server); } catch { fail(uiText('Save the Kobold server URL before generating a reply.'), 409); }
+            if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) fail(uiText('Use an HTTP Kobold URL without embedded credentials.'), 409);
         }
-        if (api === 'novel' && (!controls.model_novel || !readSecret(directories, SECRET_KEYS.NOVEL))) fail('Save a NovelAI model and access token before generating a reply.', 409);
+        if (api === 'novel' && (!controls.model_novel || !readSecret(directories, SECRET_KEYS.NOVEL))) fail(uiText('Save a NovelAI model and access token before generating a reply.'), 409);
         if (api === 'novel' && (novelNumericControls.some(name => !Number.isFinite(Number(controls[name])) || controls[name] == null)
             || !Array.isArray(controls.order) || !controls.order.every(Number.isInteger)
             || (controls.logit_bias !== undefined && !Array.isArray(controls.logit_bias)))) {
-            fail('Save complete NovelAI generation controls before generating a reply.', 409);
+            fail(uiText('Save complete NovelAI generation controls before generating a reply.'), 409);
         }
         const horde = api === 'koboldhorde' ? settings.horde_settings : undefined;
         if (api === 'koboldhorde' && (!Array.isArray(horde?.models) || !horde.models.length || !horde.models.every(model => typeof model === 'string' && model))) {
-            fail('Select a Horde model before generating a reply.', 409);
+            fail(uiText('Select a Horde model before generating a reply.'), 409);
         }
         const presetName = api === 'novel' ? controls.preset_settings_novel : controls.preset_settings;
         const preset = readPreset(api === 'novel' ? directories.novelAI_Settings : directories.koboldAI_Settings,
-            presetName === 'gui' ? undefined : presetName, 'generation preset');
+            presetName === 'gui' ? undefined : presetName, 'generation preset',
+            uiText('The selected generation preset no longer exists.'));
         const power = structuredClone(settings.power_user || {});
         const backend = api === 'koboldhorde' ? 'horde' : api;
         const secretType = api === 'novel' ? SECRET_KEYS.NOVEL : api === 'koboldhorde' ? SECRET_KEYS.HORDE : null;
@@ -220,18 +226,18 @@ function readActiveConnection(directories) {
             fingerprint, settingsRevision: getSettingsRevision(settings) };
     }
     const text = settings.main_api === 'textgenerationwebui';
-    if (!text && settings.main_api !== 'openai') fail('This active connection cannot run on the server. Choose a saved Chat or Text Completion connection.', 409);
+    if (!text && settings.main_api !== 'openai') fail(uiText('This active connection cannot run on the server. Choose a saved Chat or Text Completion connection.'), 409);
     const controls = text ? settings.textgenerationwebui_settings : settings.oai_settings;
     const source = text ? controls?.type : controls?.chat_completion_source;
     if (selection.source !== source) {
-        throw Object.assign(new Error('Save the current active provider before generating a reply.'), { status: 409, code: 'active_settings_ack_required' });
+        throw Object.assign(new Error(uiText('Save the current active provider before generating a reply.')), { status: 409, code: 'active_settings_ack_required' });
     }
     const keyType = source === 'openai_responses' ? SECRET_KEYS.OPENAI
         : source === 'vertexai' && controls?.vertexai_auth_mode === 'full' ? SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT : SECRET_KEYS[source?.toUpperCase()];
     const secretId = !text && source === 'custom' && settings.selected_custom_endpoint_preset?.secretId
         ? settings.selected_custom_endpoint_preset.secretId
         : new SecretManager(directories).getSecretState()[keyType]?.find(secret => secret.active)?.id || null;
-    if (secretId && !secretIdExists(directories, keyType, secretId)) fail('The saved API key for the active connection is unavailable.', 409);
+    if (secretId && !secretIdExists(directories, keyType, secretId)) fail(uiText('The saved API key for the active connection is unavailable.'), 409);
     const profile = { id: 'active', api: source, model: selection.model, 'secret-id': secretId };
     if (text) profile['api-url'] = selection.serverUrl;
     else {
@@ -240,7 +246,7 @@ function readActiveConnection(directories) {
     }
     const material = text ? readTextProfile(directories, profile, settings, source, true) : readChatProfile(directories, profile, settings, source, true);
     if (!text && !material.proxy.reverse_proxy && source !== 'custom' && (!secretId || !readSecret(directories, keyType, secretId))) {
-        fail('Select a saved API key for the active connection.', 409);
+        fail(uiText('Select a saved API key for the active connection.'), 409);
     }
     const extensions = settings.extension_settings || {};
     const regexPolicy = {
@@ -304,7 +310,7 @@ function presetEvidence(directories, backend, name) {
 /** Bind an explicit auxiliary preset without changing the saved connection or its other callers. */
 export function captureProfilePresetBinding(directories, binding, presetName) {
     if (!presetName) return binding;
-    if (binding?.kind === 'active' || binding?.presetOverride !== undefined) fail('Select a saved profile for a separate completion preset.', 409);
+    if (binding?.kind === 'active' || binding?.presetOverride !== undefined) fail(uiText('Select a saved profile for a separate completion preset.'), 409);
     const original = resolveGenerationProfile(directories, binding);
     const material = readProfile(directories, original.profile.id, presetName);
     return { kind: 'profile', profileId: original.profile.id, fingerprint: material.fingerprint,
@@ -319,7 +325,7 @@ export const MAX_BINDING_TEMPERATURE = 2;
 export function normalizeBindingTemperature(value) {
     if (value === undefined || value === null) return null;
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > MAX_BINDING_TEMPERATURE) {
-        fail(`Choose a temperature between 0 and ${MAX_BINDING_TEMPERATURE}.`, 400);
+        fail(formatLocaleSlots(uiText('Choose a temperature between 0 and ${0}.'), MAX_BINDING_TEMPERATURE), 400);
     }
     return value;
 }
@@ -331,7 +337,7 @@ export function normalizeBindingTemperature(value) {
 export function withBindingTemperature(binding, temperature) {
     const value = normalizeBindingTemperature(temperature);
     if (value === null) return binding;
-    if (!['active', 'profile'].includes(binding?.kind)) fail('Select an active or saved connection for a separate temperature.', 409);
+    if (!['active', 'profile'].includes(binding?.kind)) fail(uiText('Select an active or saved connection for a separate temperature.'), 409);
     return { ...binding, temperature: value };
 }
 
@@ -356,11 +362,11 @@ export function resolveGenerationProfile(directories, binding) {
     if (binding?.presetOverride !== undefined) {
         if (binding.kind === 'active' || binding.baseFingerprint !== material.fingerprint
             || hash(presetEvidence(directories, material.backend, binding.presetOverride)) !== hash(binding.presetEvidence)) {
-            fail('The saved auxiliary completion preset or connection changed after acceptance.', 409);
+            fail(uiText('The saved auxiliary completion preset or connection changed after acceptance.'), 409);
         }
         material = readProfile(directories, binding.profileId, binding.presetOverride);
     }
-    if (!binding?.fingerprint || material.fingerprint !== binding.fingerprint) fail('The saved connection settings changed after this operation was accepted. Retry with the current settings.', 409);
+    if (!binding?.fingerprint || material.fingerprint !== binding.fingerprint) fail(uiText('The saved connection settings changed after this operation was accepted. Retry with the current settings.'), 409);
     return applyBindingTemperature(material, binding);
 }
 
@@ -420,7 +426,7 @@ export async function buildChatProfileRequest(directories, binding, messages, ma
         const hasKey = payload.secret_id && (source === 'custom'
             ? secretIdExists(directories, secretType, payload.secret_id) : Boolean(readSecret(directories, secretType, payload.secret_id)));
         if (!payload.reverse_proxy && (payload.secret_id || source !== 'custom') && !hasKey) {
-            fail('Select a saved API key for the active connection.', 409);
+            fail(uiText('Select a saved API key for the active connection.'), 409);
         }
         const requestControls = { responseLength: maxTokens, preserveReasoningBudget: Boolean(rawOptions.preserveReasoningBudget) };
         return source === 'custom' ? { ...payload, request_controls: requestControls } : applyGenerationRequestControls(payload, requestControls);
@@ -449,7 +455,7 @@ export async function buildChatProfileRequest(directories, binding, messages, ma
     const secretType = source === 'openai_responses' ? SECRET_KEYS.OPENAI
         : source === 'vertexai' && result.vertexai_auth_mode === 'full' ? SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT : SECRET_KEYS[source.toUpperCase()];
     if (!result.reverse_proxy && (result.secret_id || source !== 'custom') && (!result.secret_id || !readSecret(directories, secretType, result.secret_id))) {
-        fail('Select a saved API key in this connection profile.', 409);
+        fail(uiText('Select a saved API key in this connection profile.'), 409);
     }
     if (!useFormatter && result.chat_completion_source === 'nanogpt' && ['flex', 'priority'].includes(result.service_tier) && getTierMetadata) {
         // Quiet requests bypass the formatter. Use the required catalogue before their first filter too.

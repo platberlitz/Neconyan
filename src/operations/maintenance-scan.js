@@ -7,6 +7,8 @@ import { read as readCard } from '../character-card-parser.js';
 import { CHAT_BACKUPS_PREFIX } from '../endpoints/chats.js';
 import { getSettingsBackupFilePrefix } from '../endpoints/settings.js';
 import { operationError } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 export const MAINTENANCE_FILE_LIMIT = 128 * 1024 * 1024;
 const RESERVED_UPLOADS = new Set(['_sbca_organization.json', 'hopper-store.json', 'hopper-server-storage.json']);
@@ -38,14 +40,14 @@ export function captureMaintenanceFiles(base) {
         for (const entry of fs.readdirSync(folder, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
             if (!depth && skip.has(entry.name)) continue;
             const filename = path.join(folder, entry.name);
-            if (entry.isSymbolicLink()) throw operationError('Maintenance found a linked source. Resolve it before scanning.');
+            if (entry.isSymbolicLink()) throw operationError(uiText('Maintenance found a linked source. Resolve it before scanning.'));
             if (entry.isDirectory()) walk(filename, depth + 1);
             else if (entry.isFile()) {
                 const file = readRoleplayFile(filename, MAINTENANCE_FILE_LIMIT);
-                if (!file) throw operationError('A maintenance source disappeared during the scan. Try a new scan.');
+                if (!file) throw operationError(uiText('A maintenance source disappeared during the scan. Try a new scan.'));
                 files.push({ managedImage: isManagedImagePath(base.directories, filename), relative: relative(root, filename), evidence: authoringEvidence(file), size: file.bytes.length,
                     mtime: fs.statSync(filename).mtimeMs });
-            } else throw operationError('Maintenance found a source that is not a regular file.');
+            } else throw operationError(uiText('Maintenance found a source that is not a regular file.'));
         }
     };
     walk(root, 0);
@@ -58,7 +60,7 @@ function json(bytes, filename) {
         if (path.basename(filename) === 'hopper-store.json' && /^[A-Za-z0-9+/=\s]+$/.test(text)) return JSON.parse(Buffer.from(text, 'base64').toString('utf8'));
         return JSON.parse(text);
     } catch {
-        throw operationError(`Maintenance could not read ${path.basename(filename)}. No files were marked safe to delete.`);
+        throw operationError(formatLocaleSlots(uiText('Maintenance could not read ${0}. No files were marked safe to delete.'), path.basename(filename)));
     }
 }
 
@@ -97,10 +99,10 @@ export function captureMaintenancePlan(base) {
         readSources.add(item.relative);
         const filename = path.join(root, item.relative);
         const file = readRoleplayFile(filename, MAINTENANCE_FILE_LIMIT);
-        if (!file || roleplayHash(authoringEvidence(file)) !== roleplayHash(item.evidence)) throw operationError('A maintenance source changed during capture.');
+        if (!file || roleplayHash(authoringEvidence(file)) !== roleplayHash(item.evidence)) throw operationError(uiText('A maintenance source changed during capture.'));
         let documents;
         if (item.relative.toLowerCase().endsWith('.png')) {
-            try { documents = [JSON.parse(readCard(file.bytes))]; } catch { throw operationError('A character card could not be read. Maintenance stopped before reporting unused files.'); }
+            try { documents = [JSON.parse(readCard(file.bytes))]; } catch { throw operationError(uiText('A character card could not be read. Maintenance stopped before reporting unused files.')); }
         } else if (item.relative.endsWith('.jsonl')) {
             documents = file.bytes.toString('utf8').split('\n').filter(line => line.trim()).map(line => json(Buffer.from(line), filename));
         } else documents = [json(file.bytes, filename)];
@@ -122,7 +124,7 @@ export function captureMaintenancePlan(base) {
         references(json(file.bytes, name), found);
     }
     const after = captureMaintenanceFiles(base);
-    if (roleplayHash(after) !== roleplayHash(inventory)) throw operationError('The account files changed during maintenance capture. Start a new scan.');
+    if (roleplayHash(after) !== roleplayHash(inventory)) throw operationError(uiText('The account files changed during maintenance capture. Start a new scan.'));
     return { ...inventory, roots, references: [...found], groupChats: [...groupChats], owner: base.owner };
 }
 

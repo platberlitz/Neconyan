@@ -65,6 +65,8 @@ import {
     uuidv4,
     decodeFileWriteRecovery,
 } from '../util.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const isBackupEnabled = !!getConfigValue('backups.chat.enabled', true, 'boolean');
 const maxTotalChatBackups = Number(getConfigValue('backups.chat.maxTotalBackups', 25, 'number'));
@@ -2840,7 +2842,7 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
     let exportfilename = request.body.exportfilename;
     if (!fs.existsSync(filename)) {
         const errorMessage = {
-            message: `Could not find JSONL file to export. Source chat file: ${chatFileName}.`,
+            message: formatLocaleSlots(uiText('Could not find JSONL file to export. Source chat file: ${0}.'), chatFileName),
         };
         console.error(errorMessage.message, filename);
         return response.status(404).json(errorMessage);
@@ -2851,7 +2853,7 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
             try {
                 const rawFile = fs.readFileSync(filename, 'utf8');
                 const successMessage = {
-                    message: `Chat saved to ${exportfilename}`,
+                    message: formatLocaleSlots(uiText('Chat saved to ${0}'), exportfilename),
                     result: rawFile,
                 };
 
@@ -2860,7 +2862,7 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
             } catch (err) {
                 console.error(err);
                 const errorMessage = {
-                    message: `Could not read JSONL file to export. Source chat file: ${chatFileName}.`,
+                    message: formatLocaleSlots(uiText('Could not read JSONL file to export. Source chat file: ${0}.'), chatFileName),
                 };
                 console.error(errorMessage.message);
                 return response.status(500).json(errorMessage);
@@ -2891,7 +2893,7 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
                             buffer += `${name}: ${text.replace(/\r?\n/g, '\n')}\n\n`;
                         }
                     } catch {
-                        reject(new Error('The chat file contains a damaged line and cannot be exported.'));
+                        reject(new Error(uiText('The chat file contains a damaged line and cannot be exported.')));
                     }
                 });
                 rl.on('error', reject);
@@ -2899,14 +2901,14 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
                 readStream.on('error', reject);
             });
             const successMessage = {
-                message: `Chat saved to ${exportfilename}`,
+                message: formatLocaleSlots(uiText('Chat saved to ${0}'), exportfilename),
                 result: buffer,
             };
             console.info(`Chat exported as ${exportfilename}`);
             return response.status(200).json(successMessage);
         } catch (error) {
             console.error('chat export failed.', error);
-            return response.status(400).json({ message: error.message || 'Could not export the chat file.' });
+            return response.status(400).json({ message: error.message || uiText('Could not export the chat file.') });
         } finally {
             rl.close();
             readStream.destroy();

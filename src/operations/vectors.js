@@ -2,6 +2,7 @@ import path from 'node:path';
 import { roleplayHash } from '../roleplay-store.js';
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { runChatProfile } from '../generation/service.js';
+import { NAME_MACROS } from '../generation/active-regex.js';
 import { createMacroEnvironment } from '../macros/index.js';
 import { captureSavedTranslationPolicy, translatorCredentials, translateCapturedFields } from '../generation/roleplay-translation.js';
 import { readLabSettings } from '../labs/sources.js';
@@ -39,7 +40,11 @@ function delimiters(options) {
 async function summarizeText(context, plan, text, step, verify, dependencies) {
     if (text.length < plan.options.summaryThreshold) return text;
     return cached(context, step, async () => {
-        const messages = [{ role: 'system', content: plan.options.summaryPrompt }, { role: 'user', content: text }];
+        // Filled in here: as request names they would also cut a summary at a line starting 'Name:'.
+        const { user, char } = plan.macros.names;
+        const prompt = plan.options.summaryPrompt.replace(NAME_MACROS,
+            (_, macro, marker) => (macro ?? marker).toLowerCase() === 'user' ? user || 'User' : char || 'Character');
+        const messages = [{ role: 'system', content: prompt }, { role: 'user', content: text }];
         if (plan.options.summarySource === 'webllm') {
             withOperation(context, ({ lease }) => verify(lease));
             return requestBrowserWork(context, step, 'webllm.summary', { messages });
@@ -48,7 +53,7 @@ async function summarizeText(context, plan, text, step, verify, dependencies) {
         const reply = await (dependencies.generate ?? runChatProfile)({
             context: { directories: context.directories, owner: context.owner }, binding: plan.summary.binding, messages,
             maxTokens: plan.summary.maxTokens, signal: context.signal, jobContext: context, stepNamespace: step,
-            macroEnvironment: createMacroEnvironment(plan.macros), names: plan.macros.names,
+            macroEnvironment: createMacroEnvironment(plan.macros),
             beforeDispatch: () => withOperation(context, ({ lease }) => verify(lease)),
         });
         const result = typeof reply === 'string' ? reply : reply.text;

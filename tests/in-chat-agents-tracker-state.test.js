@@ -63,6 +63,33 @@ describe('tracker repair display audit', () => {
             .toBe(`Before\n${second}\n\n${first}\nBetween\n\nAfter`);
     });
 
+    test('the quest log saves active, finished and failed quests together', () => {
+        const quests = [
+            '[QUEST|📜 ACTIVE|The missing lantern|Miruku]\ngoal: bring the lantern home\ndone: searched the pier\nleft: ask the ferryman\noutcome: pending\n[/QUEST]',
+            '[QUEST|✅ FINISHED|A letter for Makiri|Miruku]\ngoal: deliver the letter\ndone: none\nleft: none\noutcome: Makiri read it\n[/QUEST]',
+            '[QUEST|❌ FAILED|Hold the bridge|Ryuunosuke]\ngoal: keep the bridge standing\ndone: none\nleft: none\noutcome: it fell\n[/QUEST]',
+        ];
+        const agent = tracker('tpl-quest-log');
+        const state = inspectTrackerState(agent, `They rest by the fire.\n\n${quests.join('\n')}`);
+        expect(state.status).toBe('valid');
+        expect(state.payloads).toEqual(quests);
+        expect(state.value).toBe(quests.join('\n\n'));
+        expect(inspectTrackerRepairState(agent, quests.join('\n')).status).toBe('valid');
+        expect(inspectTrackerState(agent, 'They rest by the fire.\n\ntracker-none').status).toBe('missing');
+    });
+
+    test.each(['tpl-quest-log', 'tpl-scene-tracker', 'tpl-item-tracker', 'tpl-status-tracker'])('%s never saves the bare title of a block without its closing tag', id => {
+        const agent = tracker(id);
+        const [example] = findTrackerBlocks(agent.prompt, inspectTrackerState(agent, agent.prompt).tag).filter(block => block.complete);
+        const open = example.text.replace(/\n\[\/[^\]]*\]$/, '');
+        expect(open).not.toBe(example.text);
+        for (const text of [open, `${open}\n\n${example.text}`, open.slice(0, open.indexOf('\n') + 4)]) {
+            const state = inspectTrackerState(agent, `They rest by the fire.\n\n${text}`);
+            expect(state.status).toBe('malformed');
+            expect(state.value).toBe('');
+        }
+    });
+
     test('repairs an unrenderable event even when the neighbouring record renders', () => {
         const mixed = `${brokenEvent}\n\n${promise}`;
         expect(inspectTrackerState(eventAgent, mixed).status).toBe('valid');

@@ -23,6 +23,7 @@ import {
     getConversationThreadStore,
     getCurrentCharAvatar,
 } from './context.js';
+import { awaitReply } from './awaited-replies.js';
 import { createConversationMessageAnchors, createConversationSubmissionKey, getConversationMessageRevision } from './message-identity-utils.js';
 import { observeNativeConversationJob } from './native-jobs.js';
 import { preflightConversationBinding } from './bindings.js';
@@ -577,6 +578,8 @@ async function acceptConversationSubmission(payload, meta = {}) {
             toastr.warning('The Conversation reply was not accepted. Try again.', 'Reply not sent');
             return null;
         }
+        // Noted before anything else is waited for, so a phone locked straight after Send still tells a failure later.
+        awaitReply(accepted.job.id, account);
         return accepted;
     } catch (error) {
         // An uncertain failure may have been accepted already, so keep the exact
@@ -593,7 +596,9 @@ async function acceptConversationSubmission(payload, meta = {}) {
             toastr.error(escapeHtmlText(unconfirmed.message), unconfirmed.title);
             return null;
         }
-        const detail = error?.body?.error || error?.message ? shownError(error) : 'The Conversation reply could not be sent.';
+        // The server's sentence, never the bare code it can send instead; the console line above has both.
+        const reason = [error?.body?.message, error?.message].find(text => /\s/.test(String(text ?? '').trim()));
+        const detail = shownError(reason || uiText('The Conversation reply could not be sent.'));
         toastr.error(escapeHtmlText(detail), 'Reply not sent');
         return null;
     }

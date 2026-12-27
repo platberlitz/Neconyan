@@ -7,6 +7,7 @@ import { loadResetContent } from '../account-reset-content.js';
 import { prepareBinaryOutput, openBinaryOutput, publishBinaryOutput, openOperationBinary, BINARY_FILE_LIMIT } from './binary-files.js';
 import { openCapturedZipEntry } from './account-import-sources.js';
 import { operationError, withOperation } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 /** Materialise every selected source before replacing any current account file. */
 export async function captureImportInput(context, plan, file, index) {
@@ -32,12 +33,12 @@ export async function captureImportInput(context, plan, file, index) {
         input = withOperation(context, () => {
             const source = inspectRoleplayFile(file.filename, BINARY_FILE_LIMIT);
             if (!source || source.size !== file.size || roleplayHash({ rawHash: source.rawHash, physical: source.physical }) !== roleplayHash(file.evidence)) {
-                throw operationError('An import source changed after acceptance. The current account files were kept.');
+                throw operationError(uiText('An import source changed after acceptance. The current account files were kept.'));
             }
             const fd = fs.openSync(file.filename, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
             const stat = fs.fstatSync(fd, { bigint: true });
             const physical = { dev: String(stat.dev), ino: String(stat.ino), birthtimeNs: String(stat.birthtimeNs) };
-            if (roleplayHash(physical) !== roleplayHash(source.physical)) { fs.closeSync(fd); throw operationError('An import source changed before copying.'); }
+            if (roleplayHash(physical) !== roleplayHash(source.physical)) { fs.closeSync(fd); throw operationError(uiText('An import source changed before copying.')); }
             return fs.createReadStream(file.filename, { fd, autoClose: true });
         });
     }
@@ -53,7 +54,7 @@ export async function captureImportInput(context, plan, file, index) {
         } });
         await pipeline(input, check, output, { signal: context.signal });
         const rawHash = hash.digest('hex');
-        if (size !== file.size || (file.evidence && rawHash !== file.evidence.rawHash)) throw operationError('An import source changed while being copied.');
+        if (size !== file.size || (file.evidence && rawHash !== file.evidence.rawHash)) throw operationError(uiText('An import source changed while being copied.'));
         return publishBinaryOutput(context, prepared, { name, relative: file.relative, rawHash });
     } catch (error) {
         input.destroy(); output?.destroy(); throw error;

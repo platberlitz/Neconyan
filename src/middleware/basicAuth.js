@@ -18,6 +18,7 @@ import { getConfigValue } from '../util.js';
 import { validateBrowserSession, validateCredentials, validateActiveSession, isSessionAuthEnabled } from './sessionAuth.js';
 import { getIpAddress, retryAfter } from '../express-common.js';
 import { serverDirectory } from '../server-directory.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const PREFER_REAL_IP_HEADER = !!getConfigValue('rateLimiting.preferRealIpHeader', false, 'boolean');
 const BASIC_AUTH_ATTEMPTS = getConfigValue('rateLimiting.basicAuthMaxAttempts', 5, 'number');
@@ -113,7 +114,7 @@ function sendUnauthorized(response) {
     response.set('X-Neconyan-Auth', 'required');
     response.vary('Authorization');
     response.vary('Cookie');
-    return response.status(401).json({ error: 'You are signed out. Sign in to continue.' });
+    return response.status(401).json({ error: uiText('You are signed out. Sign in to continue.') });
 }
 
 const basicAuthMiddleware = async function (request, response, callback) {

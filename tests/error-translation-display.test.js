@@ -213,7 +213,7 @@ describe('the changed lines are in the source as planned', () => {
         ['public/scripts/utils.js', 'toastr.error(error?.message || String(error), \'Could not prepare the file name\');'],
         // Extension reinstall.
         ['public/scripts/extensions.js', 'import { addLocaleData, getCurrentLocale, localizeMessage, t } from \'./i18n.js\';'],
-        ['public/scripts/extensions.js', 'toastr.error(t`Could not reinstall ${extensionName}: ${localizeMessage(error.message)}`, t`Could not reinstall`);'],
+        ['public/scripts/extensions.js', 'toastr.error(t`Could not reinstall ${folderName}: ${localizeMessage(error.message)}`, t`Could not reinstall`, { timeOut: 0, extendedTimeOut: 0 });'],
         // Narration queue.
         ['public/scripts/extensions/tts/index.js', 'import { applyLocale, localizeMessage, t } from \'/scripts/i18n.js\';'],
         // Missing translations count.
@@ -278,7 +278,7 @@ describe('the changed lines are in the source as planned', () => {
         ['public/script.js', 'toastr.warning(t`The reply number for message #${mesId} was ${newSwipeId}, which is not valid. It has been reset to the first reply.`);'],
         ['public/script.js', 'toastr.warning(t`Value must be between ${$(this).attr(\'min\')} and ${$(this).attr(\'max\')}.`);'],
         ['public/scripts/bookmarks.js', 'toastr.warning(t`Could not find message ${mesId}.`, context);'],
-        ['public/scripts/account-data.js', 'import { t } from \'./i18n.js\';'],
+        ['public/scripts/account-data.js', 'import { getCurrentLocale, localizeMessage, t, translate } from \'./i18n.js\';'],
         ['public/scripts/account-data.js', 'resetStatus.textContent = record.result.reset ? t`The account reset is complete.` : t`The account reset is not complete. Contact the server owner for help.`;'],
         // Tracker repair summary (one text per part, error count and advice together).
         [`${AGENTS}/agent-runner.js`, 'import { getCurrentLocale, localizeMessage, t, translate } from \'../../i18n.js\';'],

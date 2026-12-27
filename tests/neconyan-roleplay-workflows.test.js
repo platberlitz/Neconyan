@@ -1135,6 +1135,27 @@ test.each([
     expect(requests).toHaveLength(0);
 });
 
+test('a background prompt carries injections and vector results, and leaves what the job cannot do to the page', async () => {
+    const prompt = (value, extra = {}) => ({ value, position: 1, depth: 0, scan: false, role: 0, ...extra });
+    extensionPrompts.script_inject_a = prompt('Injected for {{user}}.');
+    extensionPrompts['3_vectors'] = prompt('Found earlier.', { position: 0 });
+    extensionPrompts.DEPTH_PROMPT = prompt('The server rebuilds this.', { scan: true });
+    globalThis.__dialogueColorsRuntime_v1 = { initialized: true };
+    globalThis.DialogueColorsInterceptor = jest.fn();
+    interceptors.push({ name: 'third-party/sillytavern-character-colors', key: 'DialogueColorsInterceptor' });
+    expect(await workflows.capturePagePrompts('quiet')).toEqual([
+        { key: '3_vectors', content: 'Found earlier.', position: 0, depth: 0, role: 'system' },
+        { key: 'script_inject_a', content: 'Injected for Alice.', position: 1, depth: 0, role: 'system' },
+    ]);
+    expect(globalThis.DialogueColorsInterceptor).not.toHaveBeenCalled();
+    // Other workflows still leave vector results to the server.
+    expect((await workflows.capturePagePrompts('roleplay.reply')).map(item => item.key)).toEqual(['script_inject_a']);
+    for (const extra of [{ ephemeral: true }, { scan: true }, { scan: true, position: -1 }]) {
+        extensionPrompts.script_inject_a = prompt('Injected.', extra);
+        expect(await workflows.capturePagePrompts('quiet')).toBeNull();
+    }
+});
+
 test('an active Doom suite keeps ordinary replies on the browser path', async () => {
     const name = 'third-party/Dooms-Enhancement-Suite';
     extensionNames.push(name);

@@ -14,6 +14,8 @@ import { creatorPublicationCard } from '../../public/scripts/creator/embedded-bo
 import { compactCreatorDraft } from '../../public/scripts/creator/draft-pack.js';
 import { creatorAdditionalBooks, publishCreatorBindings } from './bindings.js';
 import { isDeepStrictEqual } from 'node:util';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const MAX_CARD = 64 * 1024 * 1024;
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -67,9 +69,9 @@ export function publishCreatorDraft(lease, { id, expectedRevision, operationId, 
     if (previous) {
         if (!previous.acknowledged && previous.expectedRevision === expectedRevision && previous.copy === copy) operationId = previous.operationId;
         else {
-            if (!previous.acknowledged) throw conflict('This draft has a previous library save awaiting recovery. Recover it for comparison before publishing newer edits.');
+            if (!previous.acknowledged) throw conflict(uiText('This draft has a previous library save awaiting recovery. Recover it for comparison before publishing newer edits.'));
             const priorFile = readRoleplayFile(receiptPath(lease, previous.operationId), MAX_CARD, { allowMissingParent: true });
-            if (priorFile && !['done', 'stopped'].includes(JSON.parse(priorFile.bytes.toString('utf8')).state)) throw conflict('This draft has an interrupted save. Resume it or recover it for comparison before starting another review.');
+            if (priorFile && !['done', 'stopped'].includes(JSON.parse(priorFile.bytes.toString('utf8')).state)) throw conflict(uiText('This draft has an interrupted save. Resume it or recover it for comparison before starting another review.'));
         }
     }
     const filename = receiptPath(lease, operationId);
@@ -77,41 +79,41 @@ export function publishCreatorDraft(lease, { id, expectedRevision, operationId, 
     // A lifecycle interruption blocks authoring reads. Only its own saved receipt can resume it.
     const saved = readRoleplayFile(filename, MAX_CARD, { allowMissingParent: true });
     let receipt = saved ? JSON.parse(saved.bytes.toString('utf8')) : null;
-    if (receipt && previous && previous.operationId !== operationId) throw conflict('A newer library save replaced this operation. Reopen the draft before continuing.');
-    if (receipt && (receipt.id !== id || receipt.draftRevision !== expectedRevision || receipt.requestedCopy !== copy)) throw conflict('This save operation belongs to a different review. Start a new review.');
-    if (receipt && ['recovering', 'stopped'].includes(receipt.state)) throw conflict('This save was stopped for comparison. Reopen the recovered draft.');
+    if (receipt && previous && previous.operationId !== operationId) throw conflict(uiText('A newer library save replaced this operation. Reopen the draft before continuing.'));
+    if (receipt && (receipt.id !== id || receipt.draftRevision !== expectedRevision || receipt.requestedCopy !== copy)) throw conflict(uiText('This save operation belongs to a different review. Start a new review.'));
+    if (receipt && ['recovering', 'stopped'].includes(receipt.state)) throw conflict(uiText('This save was stopped for comparison. Reopen the recovered draft.'));
     if (state.pending) {
-        if (!receipt?.characterPrepared) throw conflict('Another saved operation needs recovery first.');
+        if (!receipt?.characterPrepared) throw conflict(uiText('Another saved operation needs recovery first.'));
         commitRoleplayLifecycleLocked(lease, characterStep(receipt, Buffer.alloc(0)));
     }
     const persist = () => writeAuthoringFileLocked(lease, filename, JSON.stringify(receipt));
     if (!receipt) {
         const item = getCreatorDraft(lease, id);
-        if (item.revision !== expectedRevision) throw conflict('The draft changed after review. Review it again before saving.');
+        if (item.revision !== expectedRevision) throw conflict(uiText('The draft changed after review. Review it again before saving.'));
         const draft = item.draft;
         const card = creatorPublicationCard(draft, { ccv3: true });
-        if (typeof card.data.name !== 'string' || !card.data.name.trim() || card.data.name.length > 200) throw roleplayError('CREATOR_NAME', 'Give your character a name of up to 200 characters.', 400);
-        if (card.data.nickname !== undefined && (typeof card.data.nickname !== 'string' || card.data.nickname.length > 200)) throw roleplayError('CREATOR_NICKNAME', 'Keep the character name ({{char}}) within 200 characters.', 400);
+        if (typeof card.data.name !== 'string' || !card.data.name.trim() || card.data.name.length > 200) throw roleplayError('CREATOR_NAME', uiText('Give your character a name of up to 200 characters.'), 400);
+        if (card.data.nickname !== undefined && (typeof card.data.nickname !== 'string' || card.data.nickname.length > 200)) throw roleplayError('CREATOR_NICKNAME', uiText('Keep the character name ({{char}}) within 200 characters.'), 400);
         const source = draft.source.avatar ? creatorCharacterSource(lease, draft.source.avatar) : null;
-        if (source && !copy && source.revision !== draft.source.revision) throw conflict('The original character changed. Compare changes or save a copy.');
+        if (source && !copy && source.revision !== draft.source.revision) throw conflict(uiText('The original character changed. Choose Compare with library or Save as a new copy.'));
         const creating = copy || !source;
         const avatar = creating ? previous?.reservedAvatar ?? `Creator-${randomUUID()}.png` : source.avatar;
         let additional = draft.additionalBooks ?? source?.extraBooks ?? [];
         if (!Array.isArray(additional) || additional.length > 100 || additional.some(name => typeof name !== 'string' || !name.trim() || name.length > 255)) throw roleplayError('CREATOR_BINDINGS', 'Choose valid additional lorebooks.', 400);
-        if (source && !copy && !isDeepStrictEqual(source.extraBooks, draft.source.extraBooks ?? source.extraBooks)) throw conflict('Additional lorebook links changed. Compare them before saving.');
+        if (source && !copy && !isDeepStrictEqual(source.extraBooks, draft.source.extraBooks ?? source.extraBooks)) throw conflict(uiText('Additional lorebook links changed. Compare them before saving.'));
         const bindingBefore = creatorAdditionalBooks(lease, avatar);
         const books = [];
         const names = new Set();
         const canonicalNames = new Map();
         for (const book of draft.books) {
             if (book.mode === 'embedded' || book.detached) continue;
-            if (!['linked', 'copy'].includes(book.mode) || !isValidWorldInfoData(book.data)) throw roleplayError('CREATOR_BOOK', 'Review the attached lorebook before saving.', 400);
+            if (!['linked', 'copy'].includes(book.mode) || !isValidWorldInfoData(book.data)) throw roleplayError('CREATOR_BOOK', uiText('Review the attached lorebook before saving.'), 400);
             const target = creatorBookSource(lease, book.name, { allowMissing: true });
-            if (names.has(target.name)) throw conflict('Two draft lorebooks have the same saved name. Give each a different name.');
+            if (names.has(target.name)) throw conflict(uiText('Two draft lorebooks have the same saved name. Give each a different name.'));
             names.add(target.name);
             canonicalNames.set(book.name, target.name);
             const expected = book.mode === 'copy' ? null : book.revision;
-            if (target.revision !== expected) throw conflict(book.mode === 'copy' ? `A lorebook named ${target.name} already exists. Rename this new copy before saving.` : `The lorebook ${target.name} changed. Compare it before saving.`);
+            if (target.revision !== expected) throw conflict(book.mode === 'copy' ? formatLocaleSlots(uiText('A lorebook named ${0} already exists. Rename this new copy before saving.'), target.name) : formatLocaleSlots(uiText('The lorebook ${0} changed. Compare it before saving.'), target.name));
             assertNativeMediaTargetIdle(lease, { kind: 'lorebook', id: target.filename });
             books.push({ id: book.id, name: target.name, filename: target.filename, data: book.data,
                 before: authoringEvidence(target.file), revision: worldInfoRevision(book.data), state: 'waiting', staged: null });
@@ -130,7 +132,7 @@ export function publishCreatorDraft(lease, { id, expectedRevision, operationId, 
             const media = draft.media.find(item => item.id === draft.selectedMedia);
             if (!media || typeof media.dataUrl !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(media.dataUrl)) throw roleplayError('CREATOR_MEDIA', 'Select a valid PNG portrait before saving.', 400);
             image = Buffer.from(media.dataUrl.split(',')[1], 'base64');
-            if (image.length > 8 * 1024 * 1024) throw roleplayError('CREATOR_MEDIA', 'Use a portrait smaller than 8 MiB.', 413);
+            if (image.length > 8 * 1024 * 1024) throw roleplayError('CREATOR_MEDIA', uiText('Use a portrait smaller than 8 MiB.'), 413);
         }
         // Preserve opaque imported metadata. Only normalise aliases already present in the card.
         for (const field of ['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'tags']) {
@@ -138,14 +140,14 @@ export function publishCreatorDraft(lease, { id, expectedRevision, operationId, 
         }
         if (Object.hasOwn(card, 'creatorcomment')) card.creatorcomment = card.data.creator_notes;
         const bytes = writeCharacterCard(image, JSON.stringify(card));
-        if (bytes.length > MAX_CARD) throw roleplayError('CREATOR_CARD_SIZE', 'This character card is too large.', 413);
+        if (bytes.length > MAX_CARD) throw roleplayError('CREATOR_CARD_SIZE', uiText('This character card is too large.'), 413);
         receipt = { schema: 1, operationId, id, draftRevision: expectedRevision, requestedCopy: copy, copy: creating,
             avatar, sourceRevision: source?.revision ?? null, state: 'saving', characterPrepared: false,
             cardHash: digest(bytes), card, cardBytes: bytes.toString('base64'), books, binding,
             manifest: digest(JSON.stringify({ card, books, avatar, binding })), createdAt: new Date().toISOString() };
         // Leave room for durable stage witnesses added while each resource commits.
         const receiptBudget = Buffer.byteLength(JSON.stringify(receipt)) + (books.length + 2) * 8192;
-        if (receiptBudget > AUTHORING_FILE_LIMIT) throw roleplayError('CREATOR_RECEIPT_SIZE', 'This library save is too large to prepare. Reduce the card or lorebook size and review again. No library items were changed.', 413);
+        if (receiptBudget > AUTHORING_FILE_LIMIT) throw roleplayError('CREATOR_RECEIPT_SIZE', uiText('This library save is too large to prepare. Reduce the card or lorebook size and review again. No library items were changed.'), 413);
         persist();
     }
     // No library writes may occur before both the frozen receipt and its pointer
@@ -170,7 +172,7 @@ export function publishCreatorDraft(lease, { id, expectedRevision, operationId, 
     const target = path.join(scope.directories.characters, receipt.avatar);
     const current = readRoleplayFile(target, MAX_CARD, { allowMissingParent: true });
     const ownOutput = receipt.characterPrepared && current?.rawHash === receipt.cardHash;
-    if (!ownOutput && (receipt.copy ? current !== null : current?.rawHash !== receipt.sourceRevision)) throw conflict('The character changed while its lorebooks were being saved. Saved books are retained; compare the character before continuing.');
+    if (!ownOutput && (receipt.copy ? current !== null : current?.rawHash !== receipt.sourceRevision)) throw conflict(uiText('The character changed while its lorebooks were being saved. Saved books are retained; compare the character before continuing.'));
     if (!receipt.characterPrepared) {
         receipt.characterPrepared = true;
         persist();
@@ -188,7 +190,7 @@ export function publishCreatorDraft(lease, { id, expectedRevision, operationId, 
 /** Acknowledge only after the saved draft has adopted the publication's identity. */
 export function acknowledgeCreatorPublication(lease, { id, operationId }) {
     const publication = getCreatorPublication(lease, id);
-    if (!publication || publication.operationId !== operationId) throw conflict('The save changed. Reopen the draft.');
+    if (!publication || publication.operationId !== operationId) throw conflict(uiText('The save changed. Reopen the draft.'));
     const { draft } = getCreatorDraft(lease, id);
     const file = readAuthoringFileLocked(lease, receiptPath(lease, operationId));
     const receipt = file ? JSON.parse(file.bytes.toString('utf8')) : null;
@@ -202,12 +204,12 @@ export function acknowledgeCreatorPublication(lease, { id, operationId }) {
 /** Stop frozen work explicitly, retaining committed identities and comparison baselines. */
 export function recoverCreatorPublication(lease, { id, operationId, expectedRevision }) {
     const publication = getCreatorPublication(lease, id);
-    if (!publication || publication.operationId !== operationId) throw conflict('The save changed. Reopen the draft.');
+    if (!publication || publication.operationId !== operationId) throw conflict(uiText('The save changed. Reopen the draft.'));
     const filename = receiptPath(lease, operationId);
     const file = readRoleplayFile(filename, MAX_CARD, { allowMissingParent: true });
     if (!file) {
         const item = getCreatorDraft(lease, id);
-        if (item.revision !== expectedRevision) throw conflict('The draft changed elsewhere. Reopen it before recovering the save.');
+        if (item.revision !== expectedRevision) throw conflict(uiText('The draft changed elsewhere. Reopen it before recovering the save.'));
         writeAuthoringFileLocked(lease, publicationPath(lease, id), JSON.stringify({ ...publication, acknowledged: true, neverStarted: true }));
         return item;
     }
@@ -226,14 +228,14 @@ export function recoverCreatorPublication(lease, { id, operationId, expectedRevi
     const recoveryFilename = filename.replace(/\.json$/, '.recovery.json');
     if ((receipt.recoveryPrepared || receipt.recoveryDraft) && item.revision !== receipt.recoveryRevision
         && !(item.draft.journal?.operationId === operationId && item.draft.journal?.recovered)) {
-        if (item.revision !== expectedRevision) throw conflict('The draft changed elsewhere. Reopen it before recovering the save.');
+        if (item.revision !== expectedRevision) throw conflict(uiText('The draft changed elsewhere. Reopen it before recovering the save.'));
         // A crash between preparing and adopting recovery must not freeze out edits
         // saved by another device. Rebuild only the baselines on the newest draft.
         delete receipt.recoveryPrepared;
         delete receipt.recoveryDraft;
     }
     if (!receipt.recoveryPrepared && !receipt.recoveryDraft) {
-        if (item.revision !== expectedRevision) throw conflict('The draft changed elsewhere. Reopen it before recovering the save.');
+        if (item.revision !== expectedRevision) throw conflict(uiText('The draft changed elsewhere. Reopen it before recovering the save.'));
         const draft = structuredClone(item.draft);
         const publishedCard = receipt.card ?? creatorPublicationCard(draft);
         if (characterCommitted) {

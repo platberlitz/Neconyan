@@ -113,7 +113,7 @@ import { outputTokenRetryLimit, getCompanionReferenceIds, stripEmptyOutputSentin
 import { COMPANION_GROUP_TURN_SUBJECT } from './companion/companion-progress.js';
 import {
     getTrackerMetadataKey,
-    getTrackerRepairPayload,
+    getTrackerSavedValue,
     inspectTrackerRepairState as inspectTrackerRepairStateWithScripts,
     mergeTrackerRepairPayload,
     repairTrackerFieldOrder,
@@ -3422,7 +3422,7 @@ function reconcileTrackerMetadata(agents = getEnabledAgents()) {
         for (let index = chat.length - 1; index >= 0; index--) {
             const message = chat[index];
             if (!message || message.is_user || message.is_system) continue;
-            value = getTrackerRepairPayload(agent, message.mes).payload;
+            value = getTrackerSavedValue(agent, message.mes);
             if (value) break;
         }
         if (writeTrackerMetadataValue(chat_metadata, key, value)) updates++;

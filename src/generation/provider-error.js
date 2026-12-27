@@ -1,4 +1,5 @@
 import { uiText } from '../../public/scripts/ui-text.js';
+import { hideCredentials, onlyHidden } from '../provider-error-cleaner.js';
 
 const MAX_DIAGNOSTIC_LENGTH = 500;
 const MAX_CANDIDATE_LENGTH = 65536;
@@ -54,19 +55,6 @@ function privateValues(secrets, headers) {
     return [...new Set(values.filter(value => typeof value === 'string' && value.length))].sort((a, b) => b.length - a.length);
 }
 
-function redact(candidate, values) {
-    let result = candidate;
-    // Exact values and complete credentials are removed before the display bound.
-    for (const value of values) result = result.split(value).join('[redacted]');
-    return result
-        .replace(/\b(Bearer|Basic)\s+[^\s,;"']+/gi, '$1 [redacted]')
-        .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|authorization|password|passwd|secret|cookie)\s*["']?\s*[:=]\s*)(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^\s,;}]+)/gi, '$1[redacted]')
-        .replace(/\b(?:sk|sess)-[a-zA-Z0-9_-]{12,}/g, '[redacted]')
-        .replace(/(https?:\/\/)[^\s/@]+@/gi, '$1[redacted]@')
-        .replace(/((?:https?|file):\/\/[^\s?#)]+)[?#][^\s)]*/gi, '$1?[redacted]')
-        .replace(/(\/[\w/.-]+)\?[^\s)]*/g, '$1?[redacted]');
-}
-
 /**
  * A safe, recognised provider diagnostic for the shared non-streamed handler.
  * Request material and credentials are private inputs only, never output fields.
@@ -75,13 +63,15 @@ export function safeProviderErrorMessage(errorData, { status, statusText = '', s
     const values = privateValues(secrets, headers);
     const safe = candidate => {
         if (typeof candidate !== 'string' || !candidate.trim() || candidate.length > MAX_CANDIDATE_LENGTH) return '';
-        const text = normalise(candidate);
+        // An already hidden key is a word here, not the start of a list or an object.
+        const text = normalise(candidate).replaceAll('[redacted]', 'redacted');
         // Ordinary validation prose often lists a few quoted scalar choices.
         // Exempt only these bounded lists from the embedded-structure check;
         // the original text still passes the credential and request-echo checks.
         const prose = text.replace(/\[\s*(?:"[a-z0-9_. -]{1,40}"|'[a-z0-9_. -]{1,40}')(?:\s*,\s*(?:"[a-z0-9_. -]{1,40}"|'[a-z0-9_. -]{1,40}')){0,15}\s*\]/gi, '');
         if (/^\s*[[{]/.test(text) || /[[{]\s*["'[{]|<\/?[a-z!][^>]*>/i.test(prose) || echoesRequest(text, requestBody)) return '';
-        return normalise(redact(candidate, values)).slice(0, MAX_DIAGNOSTIC_LENGTH);
+        const shown = normalise(hideCredentials(candidate, values)).slice(0, MAX_DIAGNOSTIC_LENGTH);
+        return onlyHidden(shown) ? '' : shown;
     };
     const candidate = [errorData?.error?.message, errorData?.error, errorData?.message, errorData?.detail]
         .find(value => typeof value === 'string' && value.trim());

@@ -468,8 +468,12 @@ export async function restoreLorebookLinks(name, links) {
             else if (open && !current) await linkOpenChat(name);
         } })),
     ];
-    if (links.global && !selected_world_info.includes(name)) selected_world_info.push(name);
     const { failed } = await runLorebookLinkSteps(steps);
     for (const item of failed) console.error('[WI] Could not restore a lorebook link', item.label, item.reason);
+    if (links.global) {
+        if (!selected_world_info.includes(name)) selected_world_info.push(name);
+        // After a reload the settings hold their own copy of the list, and the save that follows reads that copy.
+        Object.assign(world_info, { globalSelect: selected_world_info });
+    }
     return [...taken, ...failed.map(item => item.label)];
 }

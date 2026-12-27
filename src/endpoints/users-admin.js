@@ -20,9 +20,11 @@ import {
 import { DEFAULT_USER } from '../constants.js';
 import { isPathUnderParent } from '../util.js';
 import { validateOwner } from '../jobs/store.js';
+import { cancelAllShares } from '../shares/store.js';
 import { recreateRoleplayAccount, resetRoleplayAccount, settleRoleplayAccountReset, roleplayAccountBase, roleplayStoreDirectory } from '../roleplay-store.js';
 import { bootstrapRoleplayAccount } from '../roleplay-lifecycle.js';
 import { roleplayNativeHost } from './chats.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const router = express.Router();
 
@@ -74,12 +76,12 @@ router.post('/disable', requireAdminMiddleware, async (request, response) => {
     try {
         if (!request.body.handle) {
             console.warn('Disable user failed: Missing required fields');
-            return response.status(400).json({ error: 'Some details are missing. Fill in every field and try again.' });
+            return response.status(400).json({ error: uiText('Some details are missing. Fill in every field and try again.') });
         }
 
         if (request.body.handle === request.user.profile.handle) {
             console.warn('Disable user failed: Cannot disable yourself');
-            return response.status(400).json({ error: 'You cannot turn off your own account.' });
+            return response.status(400).json({ error: uiText('You cannot turn off your own account.') });
         }
 
         /** @type {import('../users.js').User} */
@@ -87,7 +89,7 @@ router.post('/disable', requireAdminMiddleware, async (request, response) => {
 
         if (!user) {
             console.error('Disable user failed: User not found');
-            return response.status(404).json({ error: 'That user could not be found.' });
+            return response.status(404).json({ error: uiText('That user could not be found.') });
         }
 
         user.enabled = false;
@@ -103,7 +105,7 @@ router.post('/enable', requireAdminMiddleware, async (request, response) => {
     try {
         if (!request.body.handle) {
             console.warn('Enable user failed: Missing required fields');
-            return response.status(400).json({ error: 'Some details are missing. Fill in every field and try again.' });
+            return response.status(400).json({ error: uiText('Some details are missing. Fill in every field and try again.') });
         }
 
         /** @type {import('../users.js').User} */
@@ -111,7 +113,7 @@ router.post('/enable', requireAdminMiddleware, async (request, response) => {
 
         if (!user) {
             console.error('Enable user failed: User not found');
-            return response.status(404).json({ error: 'That user could not be found.' });
+            return response.status(404).json({ error: uiText('That user could not be found.') });
         }
 
         user.enabled = true;
@@ -127,7 +129,7 @@ router.post('/promote', requireAdminMiddleware, async (request, response) => {
     try {
         if (!request.body.handle) {
             console.warn('Promote user failed: Missing required fields');
-            return response.status(400).json({ error: 'Some details are missing. Fill in every field and try again.' });
+            return response.status(400).json({ error: uiText('Some details are missing. Fill in every field and try again.') });
         }
 
         /** @type {import('../users.js').User} */
@@ -135,7 +137,7 @@ router.post('/promote', requireAdminMiddleware, async (request, response) => {
 
         if (!user) {
             console.error('Promote user failed: User not found');
-            return response.status(404).json({ error: 'That user could not be found.' });
+            return response.status(404).json({ error: uiText('That user could not be found.') });
         }
 
         user.admin = true;
@@ -151,12 +153,12 @@ router.post('/demote', requireAdminMiddleware, async (request, response) => {
     try {
         if (!request.body.handle) {
             console.warn('Demote user failed: Missing required fields');
-            return response.status(400).json({ error: 'Some details are missing. Fill in every field and try again.' });
+            return response.status(400).json({ error: uiText('Some details are missing. Fill in every field and try again.') });
         }
 
         if (request.body.handle === request.user.profile.handle) {
             console.warn('Demote user failed: Cannot demote yourself');
-            return response.status(400).json({ error: 'You cannot remove your own admin rights.' });
+            return response.status(400).json({ error: uiText('You cannot remove your own admin rights.') });
         }
 
         /** @type {import('../users.js').User} */
@@ -164,7 +166,7 @@ router.post('/demote', requireAdminMiddleware, async (request, response) => {
 
         if (!user) {
             console.error('Demote user failed: User not found');
-            return response.status(404).json({ error: 'That user could not be found.' });
+            return response.status(404).json({ error: uiText('That user could not be found.') });
         }
 
         user.admin = false;
@@ -180,12 +182,12 @@ router.post('/create', requireAdminMiddleware, async (request, response) => {
     try {
         if (!request.body.handle || !request.body.name) {
             console.warn('Create user failed: Missing required fields');
-            return response.status(400).json({ error: 'Some details are missing. Fill in every field and try again.' });
+            return response.status(400).json({ error: uiText('Some details are missing. Fill in every field and try again.') });
         }
 
         if (request.body.password !== undefined && request.body.password !== '' && !isAcceptablePasswordInput(request.body.password)) {
             console.warn('Create user failed: Invalid password input');
-            return response.status(400).json({ error: 'That password is not valid.' });
+            return response.status(400).json({ error: uiText('That password is not valid.') });
         }
 
         const handles = await getAllUserHandles();
@@ -193,12 +195,12 @@ router.post('/create', requireAdminMiddleware, async (request, response) => {
 
         if (!handle) {
             console.warn('Create user failed: Invalid handle');
-            return response.status(400).json({ error: 'That user name is not valid.' });
+            return response.status(400).json({ error: uiText('That user name is not valid.') });
         }
 
         if (handles.some(x => x === handle)) {
             console.warn('Create user failed: User with that handle already exists');
-            return response.status(409).json({ error: 'A user with that name already exists.' });
+            return response.status(409).json({ error: uiText('A user with that name already exists.') });
         }
 
         const directories = getUserDirectories(handle);
@@ -242,29 +244,29 @@ router.post('/delete', requireAdminMiddleware, async (request, response) => {
         const handle = request.body?.handle;
         if (!handle) {
             console.warn('Delete user failed: Missing required fields');
-            return response.status(400).json({ error: 'Some details are missing. Fill in every field and try again.' });
+            return response.status(400).json({ error: uiText('Some details are missing. Fill in every field and try again.') });
         }
 
         try {
             validateOwner(handle);
         } catch {
             console.warn('Delete user failed: Invalid handle');
-            return response.status(400).json({ error: 'That user name is not valid.' });
+            return response.status(400).json({ error: uiText('That user name is not valid.') });
         }
 
         if (handle !== handle.trim() || handle.startsWith('_') || handle.startsWith('.')) {
             console.warn('Delete user failed: Reserved or invalid handle');
-            return response.status(400).json({ error: 'That user name is not valid.' });
+            return response.status(400).json({ error: uiText('That user name is not valid.') });
         }
 
         if (handle === request.user.profile.handle) {
             console.warn('Delete user failed: Cannot delete yourself');
-            return response.status(400).json({ error: 'You cannot delete your own account.' });
+            return response.status(400).json({ error: uiText('You cannot delete your own account.') });
         }
 
         if (handle === DEFAULT_USER.handle) {
             console.warn('Delete user failed: Cannot delete default user');
-            return response.status(400).json({ error: 'The default user cannot be deleted, because the app needs it as a fallback.' });
+            return response.status(400).json({ error: uiText('The default user cannot be deleted, because the app needs it as a fallback.') });
         }
 
         if (typeof globalThis.DATA_ROOT !== 'string' || !globalThis.DATA_ROOT.trim()) {
@@ -275,25 +277,27 @@ router.post('/delete', requireAdminMiddleware, async (request, response) => {
         if (expectedRoot === resolvedDataRoot || path.dirname(expectedRoot) !== resolvedDataRoot
             || path.basename(expectedRoot) !== handle || !isPathUnderParent(resolvedDataRoot, expectedRoot)) {
             console.warn('Delete user failed: Handle escapes data root');
-            return response.status(400).json({ error: 'That user name is not valid.' });
+            return response.status(400).json({ error: uiText('That user name is not valid.') });
         }
 
         /** @type {import('../users.js').User} */
         const user = await storage.getItem(toKey(handle));
         if (!user || user.handle !== handle) {
             console.error('Delete user failed: User not found');
-            return response.status(404).json({ error: 'That user could not be found.' });
+            return response.status(404).json({ error: uiText('That user could not be found.') });
         }
 
         const directories = getUserDirectories(handle);
         if (path.resolve(directories.root) !== expectedRoot) {
             console.error('Delete user failed: Resolved user directory mismatch');
-            return response.status(400).json({ error: 'That user name is not valid.' });
+            return response.status(400).json({ error: uiText('That user name is not valid.') });
         }
         // Retire protected records (receipts and old jobs kept) before the user record goes, so a failure keeps the user.
         const account = roleplayAccountBase(directories);
         if (account) resetRoleplayAccount(account, null, request.body.purge ? 'purge' : 'retire');
 
+        // Otherwise a new account with the same name would bring the old links back to life.
+        cancelAllShares(handle);
         await storage.removeItem(toKey(handle));
 
         if (request.body.purge) {
@@ -312,7 +316,7 @@ router.post('/slugify', requireAdminMiddleware, async (request, response) => {
     try {
         if (!request.body.text) {
             console.warn('Slugify failed: Missing required fields');
-            return response.status(400).json({ error: 'Some details are missing. Fill in every field and try again.' });
+            return response.status(400).json({ error: uiText('Some details are missing. Fill in every field and try again.') });
         }
 
         const text = slugify(request.body.text);

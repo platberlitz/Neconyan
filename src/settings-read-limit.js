@@ -1,6 +1,9 @@
+import { uiText } from '../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
+
 // One size limit for every server read of an account's settings.json. This
-// module has no imports so that partial mocks of roleplay-store.js in tests
-// keep linking.
+// module imports only the two dependency-free caption helpers so that partial
+// mocks of roleplay-store.js in tests keep linking.
 
 export const ROLEPLAY_SETTINGS_MAX_BYTES = 64 * 1024 * 1024;
 export const ROLEPLAY_SETTINGS_TOO_LARGE = 'ROLEPLAY_SETTINGS_TOO_LARGE';
@@ -20,7 +23,7 @@ export function isSettingsFileTooLarge(error) {
  * can tell it from damaged or unsafe saved records.
  */
 export function settingsTooLargeError() {
-    return Object.assign(new Error(`This account's settings file is larger than Neconyan can read (more than ${ROLEPLAY_SETTINGS_MAX_BYTES / 1024 / 1024} MiB). Nothing was changed.`), {
+    return Object.assign(new Error(formatLocaleSlots(uiText('This account\'s settings file is larger than Neconyan can read (more than ${0} MiB). Nothing was changed.'), ROLEPLAY_SETTINGS_MAX_BYTES / 1024 / 1024)), {
         code: ROLEPLAY_SETTINGS_TOO_LARGE,
         status: 413,
     });

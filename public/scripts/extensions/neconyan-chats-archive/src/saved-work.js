@@ -1,4 +1,12 @@
+import { t, translate } from '../../../i18n.js';
+import { labRecordCaption } from '../../../labs-client.js';
 import { getOperationClient, mountOperationRecovery } from '../../../operations-client.js';
+
+const WORK_LABELS = new Map([
+    ['Read saved chat archive', () => t`Read saved chat archive`],
+    ['Search saved chat contents', () => t`Search saved chat contents`],
+    ['Export a saved chat', () => t`Export a saved chat`],
+]);
 
 /** Observe retained work; choosing a result never submits another scan or search. */
 export function mountSavedArchiveWork(container, { signal, onResult, onBusy, onError }) {
@@ -23,7 +31,7 @@ export function mountSavedArchiveWork(container, { signal, onResult, onBusy, onE
         if (signal.aborted || observer) return;
         const selected = select.value;
         select.replaceChildren(new Option('Choose saved archive work', ''), ...records.map(record => new Option(
-            `${record.label} · ${new Date(record.createdAt).toLocaleString()} · ${record.state}`, record.key)));
+            `${WORK_LABELS.get(record.label)?.() ?? record.label} · ${new Date(record.createdAt).toLocaleString()} · ${labRecordCaption(record, translate).state}`, record.key)));
         select.value = selected;
     };
     select.addEventListener('focus', () => { void refresh().catch(onError); });

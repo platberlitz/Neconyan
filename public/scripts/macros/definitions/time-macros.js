@@ -1,6 +1,7 @@
 import { moment } from '../engine/macro-vendor.js';
 import { MacroRegistry, MacroCategory, MacroValueType } from '../engine/MacroRegistry.js';
 import { parseTimestamp } from '../../message-timestamp.js';
+import { uiText } from '../../ui-text.js';
 
 /**
  * Registers time/date related macros and utilities.
@@ -20,7 +21,7 @@ export function registerTimeMacros() {
                 description: 'UTC offset in the format UTC±(offset).',
             },
         ],
-        description: 'Current local time, or UTC offset when called as {{time::UTC±(offset)}}',
+        description: uiText('Current local time, or UTC offset when called as {{time::UTC±(offset)}}'),
         returns: 'A time string in the format HH:mm.',
         displayOverride: '{{time::[UTC±(offset)]}}',
         exampleUsage: ['{{time}}', '{{time::UTC+2}}', '{{time::UTC-7}}'],

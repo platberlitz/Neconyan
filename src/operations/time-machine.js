@@ -13,6 +13,7 @@ import { operationError, withOperation } from './store.js';
 import {
     DEFAULT_KEEP_PER_TARGET, DEFAULT_MAX_TOTAL_BYTES, hashOf, isPlainObject, normalizeRow, prunePlan, snapshotFileName, validateSnapshotPayload,
 } from '../../public/scripts/extensions/third-party/Neconyan-Time-Machine/src/core.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const TIME_MACHINE_MODULE = 'NeconyanCardTimeMachine';
 const ATTACHMENT_KEY = '__Neconyan-Card-Time-Machine__';
@@ -29,7 +30,7 @@ function settingsPath(lease) {
 }
 
 function parseSettings(file) {
-    if (!file) throw operationError('Save the account settings before taking snapshots.');
+    if (!file) throw operationError(uiText('Save the account settings before taking snapshots.'));
     try {
         const settings = JSON.parse(file.bytes.toString('utf8'));
         if (isPlainObject(settings)) return settings;

@@ -16,6 +16,7 @@ import {
     router as resumableRouter,
     testExports as resumableTestExports,
 } from '../src/resumable-generations.js';
+import { testExports as connectionTestExports } from '../src/connection-state-checker.js';
 import { forwardFetchResponse } from '../src/util.js';
 
 const INTERVAL_MS = 30;
@@ -269,10 +270,29 @@ describe('streamed replies through the server', () => {
         providers.get(id).write('data: {"par');
         await sleep(INTERVAL_MS * 4);
         providers.get(id).write('tial":1}\n\n');
-        await reader.readUntil(text => text.endsWith(COMMENT));
+        await reader.readUntil(text => text.endsWith(`\n\n${COMMENT}`) && text.includes('partial'));
         providers.get(id).end('data: [DONE]\n\n');
         const text = await reader.readUntil(() => false);
         expect(text).toMatch(/^(: keep-alive\n\n)*data: \{"partial":1\}\n\n(: keep-alive\n\n)+data: \[DONE\]\n\n$/);
+    });
+
+    test('a comment never splits an event that is too long to wait for', async () => {
+        const id = 'plain-long';
+        // The last test's list of open connections must not be read for this one.
+        connectionTestExports.clearConnectionTableCache();
+        const response = await openStream(id);
+        const reader = createReader(response);
+        const long = 'x'.repeat(100_000);
+        providers.get(id).write(`data: {"long":"${long}`);
+        // Most of it has left already, so the quiet spell now falls inside the event.
+        await reader.readUntil(text => text.length > 90_000);
+        await sleep(INTERVAL_MS * 4);
+        providers.get(id).write('"}\n\n');
+        await reader.readUntil(text => text.endsWith(`"}\n\n${COMMENT}`));
+        providers.get(id).end('data: [DONE]\n\n');
+        const text = await reader.readUntil(() => false);
+        expect(text.replaceAll(COMMENT, '')).toBe(`data: {"long":"${long}"}\n\ndata: [DONE]\n\n`);
+        expect(text).toContain(`data: {"long":"${long}"}\n\n`);
     });
 
     test('a client that hangs up stops the comments and the provider stream', async () => {

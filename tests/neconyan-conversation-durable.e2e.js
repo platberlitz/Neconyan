@@ -133,6 +133,46 @@ for (const phone of [false, true]) {
     });
 }
 
+for (const phone of [false, true]) {
+    test(`${phone ? 'phone' : 'desktop'} a reply that fails says who and why once across two tabs and a reload`, async ({ app }) => {
+        // A saved profile and the active connection notice an empty reply in different places.
+        const account = await app.account({ phone, activeConnection: !phone });
+        // A saved key of another provider, in no known format: only the account's own list can recognise it.
+        const savedKey = 'plainwordsasasavedkey';
+        await account.post('/api/secrets/write', { key: 'api_key_openrouter', value: savedKey });
+        // Counted outside the pages, so a notice before or after the reload cannot be missed.
+        const notices = [];
+        await account.context.exposeFunction('noteReplyNotice', text => notices.push(text));
+        await account.context.addInitScript(() => new MutationObserver(records => records.flatMap(record => [...record.addedNodes])
+            .filter(node => node.classList?.contains('toast-error') && node.innerText.includes('Reply failed'))
+            .forEach(node => window.noteReplyNotice(node.innerText))).observe(document, { childList: true, subtree: true }));
+        await account.open();
+        // The tab opened last sends: a new tab can still save settings, and the active connection of an older one is then refused.
+        const page = await account.open();
+        const told = [];
+        const expectTold = async text => {
+            told.push(expect.stringContaining(`Durable Nova could not finish the reply. ${text}`));
+            await expect.poll(() => notices, { timeout: 60000 }).toEqual(told);
+        };
+
+        app.provider.mode.reply = { choices: [{ message: { role: 'assistant', content: '' } }] };
+        await send(page, 'Empty reply, please.');
+        await expectTold('The model sent an empty reply. Try again, or choose another model in Connections.');
+
+        app.provider.mode.httpError = { status: 500, body: { error: { message: `Invalid API key: gsk_abcdefghijklmnop1234, not ${savedKey}` } } };
+        await send(page, 'And a refused one.');
+        await expectTold('Invalid API key: [redacted], not [redacted]');
+        await expect(page.locator('#toast-container .toast-error', { hasText: '[redacted]' })).toHaveCSS('opacity', '1');
+        await page.screenshot({ path: test.info().outputPath('reply-failed.png') });
+
+        await page.reload();
+        await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready'));
+        // Both tabs look for finished jobs again within 20 seconds.
+        await page.waitForTimeout(22000);
+        expect(notices).toEqual(told);
+    });
+}
+
 test('ownership keeps failed reminders stopped until an explicit retry', async ({ app }) => {
     const account = await app.account();
     const page = await account.open();

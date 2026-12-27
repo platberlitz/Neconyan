@@ -3,6 +3,7 @@ import express from 'express';
 import { AIHorde, ModelGenerationInputStableSamplers, ModelInterrogationFormTypes, HordeAsyncRequestStates } from '@zeldafan0225/ai_horde';
 import { abortOnRequestClose, getVersion, delay, Cache } from '../util.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
+import { withCleanProviderErrors } from './backends/provider-rejections.js';
 
 const ANONYMOUS_KEY = '0000000000';
 const HORDE_TEXT_MODEL_METADATA_URL = 'https://raw.githubusercontent.com/db0/AI-Horde-text-model-reference/main/db.json';
@@ -165,7 +166,7 @@ export async function handleHordeTaskStatus(request, response) {
     try {
         const taskId = request.body.taskId;
         const agent = await getClientAgent();
-        const fetchResult = await (request.fetch ?? fetch)(`https://aihorde.net/api/v2/generate/text/status/${taskId}`, {
+        const fetchResult = await withCleanProviderErrors(request, request.fetch ?? fetch)(`https://aihorde.net/api/v2/generate/text/status/${taskId}`, {
             signal: request.generationSignal,
             headers: {
                 'Client-Agent': agent,
@@ -193,7 +194,7 @@ export async function handleHordeSubmit(request, response) {
 
     console.debug(request.body);
     try {
-        const result = await (request.fetch ?? fetch)(url, {
+        const result = await withCleanProviderErrors(request, request.fetch ?? fetch)(url, {
             method: 'POST',
             signal: request.generationSignal,
             body: JSON.stringify(request.body),

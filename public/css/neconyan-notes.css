@@ -318,18 +318,18 @@ body.neconyan.neconyan-notes-beside #sheld {
     background: var(--neco-raised);
 }
 
+/* The create buttons share the row as equal halves, or stack full width when one label needs more than half.
+   The id outranks the 44px floor of the phone's Notebook options button. */
 .notes-create-row {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
-    grid-auto-rows: 1fr;
+    align-items: stretch;
     margin-bottom: 10px;
 }
 
-.notes-app .notes-create-row .notes-button {
-    width: 100%;
-    height: 100%;
+#neconyan-notes .notes-create-row .notes-button {
+    flex: 1 1 max(110px, calc(50% - 3px));
+    min-width: max-content;
     justify-content: center;
-    padding-inline: 10px;
+    padding-inline: 4px;
     text-align: center;
 }
 
@@ -1999,8 +1999,12 @@ dialog.popup:has(.notes-dialog, .notes-obsidian-dialog, .notes-canvas-history, .
         align-self: stretch;
     }
 
-    .notes-writing-actions > :is(.notes-mobile-disclosure, .notes-fullscreen) {
+    /* A longer label moves the button to the next row (the id outranks its 44px floor). The slim
+       padding keeps "Note tools" beside the tabs on a 320px screen. */
+    #neconyan-notes .notes-writing-actions > :is(.notes-mobile-disclosure, .notes-fullscreen) {
         flex: 1 1 0;
+        min-width: max-content;
+        padding-inline: 4px;
         justify-content: center;
     }
 

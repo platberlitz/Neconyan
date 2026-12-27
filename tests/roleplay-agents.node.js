@@ -478,6 +478,20 @@ test('Owed to the Strange reads what chats saved under its former tag, key and t
         variables: { agent_tally_data: null }, agent_tally_data: null });
 });
 
+test('the quest log outlives quiet replies and follows the newest complete log', () => {
+    const template = JSON.parse(fs.readFileSync(new URL('../public/scripts/extensions/in-chat-agents/templates/quest-log.json', import.meta.url), 'utf8'));
+    const agent = nativeAgentDefinition({ ...template, id: 'installed', sourceTemplateId: template.id });
+    const quest = (status, outcome) => `[QUEST|${status}|The missing lantern|Miruku]\ngoal: bring the lantern home\ndone: none\nleft: none\noutcome: ${outcome}\n[/QUEST]`;
+    const reply = mes => ({ mes, is_user: false });
+    const active = quest('📜 ACTIVE', 'pending');
+    const finished = quest('✅ FINISHED', 'Miruku has it back');
+    const saved = value => ({ variables: { agent_quest_data: value }, agent_quest_data: value });
+    assert.deepEqual(reconcileAgentTrackerMetadata([agent], [{ chat_metadata: {} }, reply(`Rain.\n\n${active}`), reply('They sleep.\n\ntracker-none')]), saved(active));
+    assert.deepEqual(reconcileAgentTrackerMetadata([agent], [{ chat_metadata: saved(active) }, reply(active), reply(`Home.\n\n${finished}`)]), saved(finished));
+    const unclosed = reply(`Home.\n\n${finished.replace('\n[/QUEST]', '')}`);
+    assert.deepEqual(reconcileAgentTrackerMetadata([agent], [{ chat_metadata: {} }, reply(active), unclosed]), saved(active));
+});
+
 test('native Agent defaults retain explicit regex identities and unbounded saved history choices', () => {
     const raw = { id: 'stable-agent', name: 'Stable', category: 'companion', companion: { contextMessages: 5000, chatHistoryDepth: 4000,
         dependencies: 'A, B\nA', feedback: { enabled: true, depth: 4 } }, regexScripts: [{ findRegex: '/one/g', replaceString: 'two' }] };

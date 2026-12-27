@@ -8,7 +8,7 @@ import { roleplayError } from '../roleplay-store.js';
 /** Render the final saved text-completion prompt before provider work or token fitting. */
 export function createRoleplayTextPrompt(history, snapshot, material, worldInfo, {
     userName, characterName, groupNames = [], effect = 'append', substitute = value => value,
-    substituteHistory = value => value, memory, contributions = [], records = [], onSections, quietPrompt,
+    substituteHistory = value => value, memory, contributions = [], records = [], onSections, quietPrompt, quietFilled = false,
 } = {}) {
     const context = material.context ?? material.power?.context ?? {
         story_string: snapshot.storyTemplate, story_string_position: snapshot.storyPosition,
@@ -103,7 +103,7 @@ export function createRoleplayTextPrompt(history, snapshot, material, worldInfo,
         : bias || (material.power?.always_force_name2 ?? snapshot.alwaysForceName) || groupNames.length || material.backend === 'novel'
             ? `\n${characterName}:` : '';
     if (quietPrompt !== undefined) {
-        const task = substitute(quietPrompt);
+        const task = quietFilled ? quietPrompt : substitute(quietPrompt);
         const options = { name1: userName, name2: characterName, customInstruct: instruct, substitute };
         tail = instruct.enabled
             ? formatInstructModeChat({ ...options, name: userName, mes: task, isNarrator: true })

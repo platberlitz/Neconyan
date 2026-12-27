@@ -22,6 +22,7 @@ import {
 import { getAllUserHandles, getUserDirectories } from '../users.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
 import { withRoleplayAccount } from '../roleplay-store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const ENABLE_EXTENSIONS = !!getConfigValue('extensions.enabled', true, 'boolean');
 const ENABLE_EXTENSIONS_AUTO_UPDATE = !!getConfigValue('extensions.autoUpdate', true, 'boolean');
@@ -617,7 +618,7 @@ router.post('/load-snapshot', getFileNameValidationFunction('name'), async (requ
         const userFilesPattern = getSettingsBackupFilePrefix(request.user.profile.handle);
 
         if (!request.body.name || !request.body.name.startsWith(userFilesPattern)) {
-            return response.status(400).send({ error: 'That snapshot name is not valid.' });
+            return response.status(400).send({ error: uiText('That snapshot name is not valid.') });
         }
 
         const snapshotName = request.body.name;
@@ -651,7 +652,7 @@ router.post('/restore-snapshot', getFileNameValidationFunction('name'), async (r
         const userFilesPattern = getSettingsBackupFilePrefix(request.user.profile.handle);
 
         if (!request.body.name || !request.body.name.startsWith(userFilesPattern)) {
-            return response.status(400).send({ error: 'That snapshot name is not valid.' });
+            return response.status(400).send({ error: uiText('That snapshot name is not valid.') });
         }
 
         const snapshotName = request.body.name;

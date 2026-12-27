@@ -2,6 +2,7 @@ import { classifyGenerationOutcome } from '../../public/scripts/generation-outco
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { attachOwnedChild, getJob, releaseChildJobs, setJobResume, updateJob } from '../jobs/store.js';
 import { roleplayError, roleplayHash } from '../roleplay-store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 import { captureConversationAssistantSource } from './conversation-assistant-source.js';
 import { captureAssistantToolRequest, admitAssistantToolJob } from './assistant-tool-jobs.js';
 import { readNativeMediaJobResult } from './media-jobs.js';
@@ -106,7 +107,11 @@ export function reconcileConversationAssistantTools(directories, job) {
     const children = (job.children || []).map(id => getJob(directories, id));
     if (!children.length || children.some(child => !child || child.parentId !== job.id || child.type !== 'media.assistant-tool')) return false;
     if (children.some(child => stopped.has(child.state))) {
-        updateJob(directories, job.id, { state: 'interrupted', stage: 'child-needs-recovery', recoverability: 'needs-retry', finishedAt: Date.now() });
+        // A tool the person cancelled themselves needs no reason.
+        const failed = children.find(child => stopped.has(child.state) && child.state !== 'cancelled');
+        updateJob(directories, job.id, { state: 'interrupted', stage: 'child-needs-recovery', recoverability: 'needs-retry', finishedAt: Date.now(),
+            ...(failed ? { error: { code: 'CONVERSATION_ASSISTANT_TOOLS',
+                message: failed.error?.message || uiText('A reply step stopped before it finished.') } } : {}) });
     } else if (children.every(child => child.state === 'completed')) {
         updateJob(directories, job.id, { state: 'queued', stage: 'children-completed', finishedAt: null });
     } else return false;

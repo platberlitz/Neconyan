@@ -1,6 +1,7 @@
 import { MANAGED_IMAGE_MARKER } from './import-managed-images.js';
 import { SETTINGS_FILE, USER_DIRECTORY_TEMPLATE } from '../constants.js';
 import { operationError } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 export const CORE_IMPORT_PARTS = ['chats', 'personas', 'characters', 'lorebooks'];
 /** Blank stories come along only when they are asked for by name. */
@@ -9,7 +10,7 @@ const ATTACHMENT_DIRECTORIES = [USER_DIRECTORY_TEMPLATE.files, USER_DIRECTORY_TE
 
 export function normaliseCoreImportParts(parts = CORE_IMPORT_PARTS) {
     if (!Array.isArray(parts) || !parts.length || parts.length > IMPORT_PARTS.length || new Set(parts).size !== parts.length || parts.some(part => !IMPORT_PARTS.includes(part))) {
-        throw operationError('Select at least one library: chats, personas, character cards, lorebooks or blank stories.', 400);
+        throw operationError(uiText('Select at least one library: chats, personas, character cards, lorebooks or blank stories.'), 400);
     }
     return IMPORT_PARTS.filter(part => parts.includes(part));
 }
@@ -44,13 +45,18 @@ export function coreImportPath(relative, directory = false, parts = CORE_IMPORT_
 export function importExclusionReason(relative, parts = CORE_IMPORT_PARTS) {
     const part = importPart(relative, false);
     if (part && !parts.includes(part)) {
-        const labels = { chats: 'Chats', personas: 'Personas', characters: 'Character cards', lorebooks: 'Lorebooks', stories: 'Blank stories' };
-        return `${labels[part]} were not selected for this import.`;
+        return {
+            chats: uiText('Chats were not selected for this import.'),
+            personas: uiText('Personas were not selected for this import.'),
+            characters: uiText('Character cards were not selected for this import.'),
+            lorebooks: uiText('Lorebooks were not selected for this import.'),
+            stories: uiText('Blank stories were not selected for this import.'),
+        }[part];
     }
     const root = relative.split('/')[0];
-    if (['entity-date-added.json', 'entity-last-chat.json'].includes(root)) return 'Account bookkeeping is not needed for chats, personas, character cards or lorebooks.';
-    if (root === 'secrets.json') return 'API keys and passwords are not imported.';
-    if (root === USER_DIRECTORY_TEMPLATE.extensions) return 'Extensions are not part of this import. Use Sync Extensions separately.';
-    if (root === 'themes') return 'Themes are not part of this import. Your current appearance is kept.';
-    return 'Not needed for chats, personas, character cards or lorebooks.';
+    if (['entity-date-added.json', 'entity-last-chat.json'].includes(root)) return uiText('Account bookkeeping is not needed for chats, personas, character cards or lorebooks.');
+    if (root === 'secrets.json') return uiText('API keys and passwords are not imported.');
+    if (root === USER_DIRECTORY_TEMPLATE.extensions) return uiText('Extensions are not part of this import. Use Sync Extensions separately.');
+    if (root === 'themes') return uiText('Themes are not part of this import. Your current appearance is kept.');
+    return uiText('Not needed for chats, personas, character cards or lorebooks.');
 }

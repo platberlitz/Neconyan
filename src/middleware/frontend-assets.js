@@ -45,9 +45,9 @@ import {
 } from '../frontend-assets.js';
 
 export function setPublicAssetHeaders(res, requestPath, stat) {
-    if (/\.(?:m?js|css)$/i.test(requestPath)) {
+    if (/\.(?:m?js|css|html)$/i.test(requestPath)) {
         // A URL stamped with the file's own label cannot go stale: the next
-        // edit changes the label served in the import map. Anything else keeps
+        // edit changes the label served with the page. Anything else keeps
         // revalidating so a mixed frontend graph is never served.
         const stamp = getPublicAssetStamp(stat);
         if (stamp && res.req?.query?.v === stamp) {
@@ -58,7 +58,7 @@ export function setPublicAssetHeaders(res, requestPath, stat) {
         return;
     }
 
-    if (/\.(?:html?|json|map)$/i.test(requestPath)) {
+    if (/\.(?:htm|json|map)$/i.test(requestPath)) {
         res.setHeader('Cache-Control', 'no-cache');
         return;
     }

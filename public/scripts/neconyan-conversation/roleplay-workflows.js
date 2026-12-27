@@ -214,6 +214,8 @@ function storyPrompt() {
 
 /** Prompts the server rebuilds itself from the saved chat, card, persona and lorebooks. */
 const SERVER_PROMPT_KEYS = new Set(['2_floating_prompt', 'PERSONA_DESCRIPTION', '__STORY_STRING__', 'QUIET_PROMPT', '3_vectors', '4_vectors_data_bank']);
+/** A background job does not search again, so it sends the results the page already holds. */
+const VECTOR_PROMPT_KEYS = new Set(['3_vectors', '4_vectors_data_bank']);
 const SERVER_PROMPT_PREFIXES = ['DEPTH_PROMPT', 'customDepthWI', 'customWIOutlet_', COMPANION_HISTORY_PROMPT_KEY_PREFIX];
 /** Prompts written by work the server decides itself; text from them has no faithful page copy. */
 const POLICY_PROMPT_PREFIXES = ['inchat_agent_', 'pathfinder_'];
@@ -291,7 +293,8 @@ export function previewStoryPageText(value) {
 
 /**
  * The prompt additions only this page knows about, resolved as the browser uses them.
- * Null means this workflow cannot carry a page contribution faithfully.
+ * Null means this workflow cannot carry a page contribution faithfully. The name 'quiet' is a
+ * plain background prompt, which the page then builds itself.
  */
 export async function capturePagePrompts(name, collector = null) {
     const refuse = label => {
@@ -299,10 +302,11 @@ export async function capturePagePrompts(name, collector = null) {
         else logRoleplayRefusal({ name, reason: label });
         return null;
     };
+    const quiet = name === 'quiet';
     if (activeDoomsEnhancementSuite()) return refuse('dooms-enhancement-suite');
     for (const interceptor of activeGenerationInterceptors()) {
         if (interceptor.key === 'DialogueColorsInterceptor') {
-            if (await dialogueColorsReady()) await globalThis[interceptor.key]([], 0, () => {}, 'normal');
+            if (!quiet && await dialogueColorsReady()) await globalThis[interceptor.key]([], 0, () => {}, 'normal');
             continue;
         }
         if (interceptor.key === 'vectors_rearrangeChat') {
@@ -315,8 +319,10 @@ export async function capturePagePrompts(name, collector = null) {
     for (const key of Object.keys(extension_prompts).sort()) {
         const entry = extension_prompts[key];
         if (!entry || typeof entry.value !== 'string' || !entry.value.trim()) continue;
+        if ((SERVER_PROMPT_KEYS.has(key) && !(quiet && VECTOR_PROMPT_KEYS.has(key))) || SERVER_PROMPT_PREFIXES.some(prefix => key.startsWith(prefix))) continue;
+        // The job cannot check this text against lorebooks, or remove it when the reply ends.
+        if (quiet && (entry.scan || entry.ephemeral)) return refuse(entry.scan ? 'scan' : 'ephemeral');
         if (Number(entry.position) === -1) continue;
-        if (SERVER_PROMPT_KEYS.has(key) || SERVER_PROMPT_PREFIXES.some(prefix => key.startsWith(prefix))) continue;
         if ((name === 'story.passage' || name === 'story.swipe') && (key === STORY_RULES_KEY || key === STORY_DIRECTION_KEY)) continue;
         if (POLICY_PROMPT_PREFIXES.some(prefix => key.startsWith(prefix))) return refuse('policy-prefix');
         if (entry.scan) return refuse('scan');

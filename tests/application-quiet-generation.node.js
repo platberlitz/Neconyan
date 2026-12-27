@@ -16,7 +16,8 @@ const { initialiseRoleplayAccount, saveRoleplayAccount, withRoleplayAccount } = 
 const { readRoleplayChatLocked } = await import('../src/generation/roleplay-source.js');
 const { rewriteControlEvidence, rewriteDigest } = await import('../public/scripts/story-rewrite-evidence.js');
 const { getJob } = await import('../src/jobs/store.js');
-const { providerStep } = await import('../src/jobs/artifacts.js');
+const { providerStep, writeArtifact } = await import('../src/jobs/artifacts.js');
+const { runChatProfile } = await import('../src/generation/service.js');
 const { write: writeCard } = await import('../src/character-card-parser.js');
 const { cancelAutoSaves } = await import('../src/endpoints/settings.js');
 const roots = [];
@@ -193,6 +194,145 @@ test('a background prompt is accepted on the active Chat Completion connection',
     assert.equal(accepted.job.state, 'queued');
     await runOperation(p.context(accepted), { generate: async () => ({ text: 'Moon garden' }) });
     assert.equal(readOperation(p.base, 'active').result.text, 'Moon garden');
+});
+
+// The tests below run the real request builder and read the body that would reach the provider.
+// This chat holds what can damage, bury or miss a background task: a rule that removes bracketed
+// user text, a depth 0 note, post-history instructions, and lore and prompts with their own triggers.
+const HOSTS = {
+    chat: { main_api: 'openai', active_generation: { api: 'openai', source: 'custom', model: 'fixture' } },
+    text: { main_api: 'textgenerationwebui', active_generation: { api: 'textgenerationwebui', source: 'llamacpp', model: 'fixture', serverUrl: 'http://127.0.0.1:6000' } },
+};
+const TASK = String.raw`[Describe the obsidian tower for {{char}} after: {{lastMessage}} Dice {{roll::1d1000000}}. Keep \{\{user\}\}.]`;
+const FILLED = 'Describe the obsidian tower for Nova after: The moon garden grows roses\\. Dice (\\d+)\\. Keep \\{\\{user\\}\\}\\.';
+
+function busyChat(owner, kind, { instruct = true, settings: extra = {}, profile } = {}) {
+    const p = prepared(owner);
+    const file = path.join(p.base.directories.root, 'settings.json');
+    const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const controls = { ...settings.oai_settings, chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:6000/v1', custom_model: 'fixture', temp_openai: 0.42, openai_max_tokens: 1500 };
+    controls.prompts.find(prompt => prompt.identifier === 'main').content = 'Main rules for {{char}}.';
+    for (const trigger of ['quiet', 'normal']) {
+        controls.prompts.push({ identifier: trigger + '-only', role: 'system', content: trigger + '-only prompt', injection_trigger: [trigger] });
+        controls.prompt_order.find(row => String(row.character_id) === '100001').order.unshift({ identifier: trigger + '-only', enabled: true });
+    }
+    fs.writeFileSync(path.join(p.base.directories.worlds, 'Places.json'), JSON.stringify({ entries: Object.fromEntries([['quiet', 'Lore: black glass'], ['normal', 'Lore: for replies only']]
+        .map(([trigger, content], uid) => [uid, { uid, key: ['obsidian tower'], keysecondary: [], content, comment: '', order: 100, position: 0, disable: false, probability: 100, triggers: [trigger] }])) }));
+    fs.writeFileSync(p.chatPath, [{ user_name: 'User', character_name: 'Nova', chat_metadata: { note_prompt: 'Depth note', note_interval: 1, note_position: 1, note_depth: 0, note_role: 0 } },
+        { name: 'User', mes: 'Where are we?', is_user: true }, { name: 'Nova', mes: 'The moon garden grows roses.', is_user: false }].map(row => JSON.stringify(row)).join('\n'));
+    fs.writeFileSync(file, JSON.stringify({ ...settings, _settingsRevision: 5, ...HOSTS[kind], amount_gen: 1500, oai_settings: controls,
+        textgenerationwebui_settings: { type: 'llamacpp', temp: 0.42 }, world_info_settings: { world_info: { globalSelect: ['Places'] } },
+        power_user: { tokenizer: 1, experimental_macro_engine: true, custom_stopping_strings: '["HALT {{char}}"]', custom_stopping_strings_macro: true,
+            context: { story_string: '{{system}} {{description}} {{loreBefore}} {{anchorAfter}}', story_string_position: 0 }, sysprompt: { enabled: true, content: 'Main rules for {{char}}.', post_history: 'Stay in character.' },
+            instruct: { enabled: instruct, wrap: false, names_behavior: 'none', input_sequence: '<U>', input_suffix: '</U>', output_sequence: '<A>', output_suffix: '</A>', system_sequence: '<SYS>',
+                system_suffix: '</SYS>', last_output_sequence: '<NEXT>', story_string_prefix: '<S>', story_string_suffix: '</S>', stop_sequence: '<STOP>', sequences_as_stop_strings: true } },
+        extension_settings: { ...settings.extension_settings, ...(profile ? { connectionManager: { profiles: [profile] } } : {}),
+            regex: [{ id: 'r', scriptName: 'No brackets', findRegex: '/\\[.*?\\]/gs', replaceString: '', placement: [1], promptOnly: true, markdownOnly: false, disabled: false, runOnEdit: true, trimStrings: [], minDepth: null, maxDepth: null, substituteRegex: 0 }] },
+        ...extra }));
+    const sent = [];
+    return { ...p, sent, send: options => runChatProfile({ ...options, fetch: async (_url, request) => {
+        if (request?.body) sent.push(JSON.parse(request.body));
+        return new Response(JSON.stringify(kind === 'chat' ? { choices: [{ message: { content: 'Moon garden' } }] } : { content: 'Moon garden' }), { headers: { 'Content-Type': 'application/json' } });
+    } }) };
+}
+
+const activeBody = (key, extra = {}) => body(key, { profileId: '', prompt: TASK, acknowledgement: { settingsRevision: 5 }, ...extra });
+const promptText = request => request.prompt ?? request.messages.map(message => message.content).join('\n');
+
+for (const [name, kind, instruct] of [['chat', 'chat', true], ['text', 'text', true], ['text without instruct', 'text', false]]) {
+    test(`a background prompt on the active ${name} connection is sent once, whole and last`, async () => {
+        const p = busyChat('active', kind, { instruct });
+        const accepted = await acceptApplicationOperation(p.request, activeBody('one', { page: [
+            { key: '1_memory', content: 'Summary text', position: 0, depth: 0, role: 'system' },
+            { key: 'script_inject_a', content: 'Injected text', position: 1, depth: 0, role: 'user' }] }));
+        // Saved before this fix. It was never sent, so a retry must not use it.
+        writeArtifact(p.base.directories, accepted.job.id, 'quiet-capture', { messages: [{ role: 'user', content: 'Older capture' }], combinedPrompt: 'Older capture' });
+        const tasks = [];
+        await assert.rejects(runOperation(p.context(accepted), { generate: async options => {
+            tasks.push(options.preparedText ?? options.messages.at(-1).content);
+            throw new Error('The server stopped');
+        } }), /server stopped/);
+        await runOperation(p.context(accepted), { generate: p.send });
+        assert.equal(readOperation(p.base, 'one').result.text, 'Moon garden');
+        assert.equal(p.sent.length, 1);
+        const [request] = p.sent;
+        const text = promptText(request);
+        for (const part of ['Main rules for Nova.', 'An astronaut.', 'Where are we?', 'Depth note', 'Lore: black glass', 'Summary text', 'Injected text', 'Describe the obsidian tower']) {
+            assert.equal(text.split(part).length, 2, part);
+        }
+        assert.doesNotMatch(text, /for replies only|normal-only|Older capture/);
+        if (kind === 'chat') {
+            assert.match(text, /quiet-only prompt/);
+            assert.equal(request.messages.at(-1).role, 'system');
+            assert.match(request.messages.at(-1).content, new RegExp(`^\\[${FILLED}\\]$`));
+            assert.equal(request.messages.at(-1).content, tasks[0]);
+            assert.deepEqual(request.stop, ['HALT Nova']);
+        } else {
+            assert.match(text, /Stay in character\./);
+            assert.match(text, new RegExp(instruct ? `<SYS>\\[${FILLED}\\]</SYS><A>$` : `\\n\\[${FILLED}\\]$`));
+            assert.equal(text, tasks[0]);
+            if (instruct) assert.equal(text.split('<S>').length, 2);
+            assert.ok(request.stop.includes('HALT Nova') && request.stop.includes('<STOP>'));
+        }
+        assert.equal(request.temperature, 0.42);
+        assert.equal(request.max_tokens, 1500);
+    });
+}
+
+// /sys, /sysgen, /nar and /sendas used to save '' for a message that is not hidden.
+for (const kind of ['chat', 'text']) test(`a background prompt on the ${kind} connection reads a command message saved with a blank is_system`, async () => {
+    const p = busyChat('blank', kind);
+    fs.appendFileSync(p.chatPath, '\n' + JSON.stringify({ name: 'Nova', mes: 'A comet crosses the dome.', is_user: false, is_system: '', extra: { api: 'manual', model: 'slash command' } }));
+    const accepted = await acceptApplicationOperation(p.request, activeBody('blank', { prompt: 'Name the next place.' }));
+    await runOperation(p.context(accepted), { generate: p.send });
+    assert.equal(p.sent.length, 1);
+    assert.equal(promptText(p.sent[0]).split('A comet crosses the dome.').length, 2);
+});
+
+test('a background prompt keeps a stated length, caps the saved one and falls back to 300', async () => {
+    for (const kind of ['chat', 'text']) for (const [saved, stated, expected] of [[1500, 64, 64], [40000, undefined, 32768], [undefined, undefined, 300]]) {
+        const p = busyChat('length', kind);
+        const file = path.join(p.base.directories.root, 'settings.json');
+        const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+        fs.writeFileSync(file, JSON.stringify({ ...settings, max_context: 100000, amount_gen: saved, oai_settings: { ...settings.oai_settings, openai_max_context: 100000, openai_max_tokens: saved } }));
+        const accepted = await acceptApplicationOperation(p.request, activeBody('length', stated ? { maxTokens: stated } : {}));
+        await runOperation(p.context(accepted), { generate: p.send });
+        assert.equal(p.sent[0].max_tokens, expected);
+    }
+});
+
+test('page prompts the server cannot place are refused before any work is accepted', async () => {
+    const p = busyChat('page', 'chat');
+    await assert.rejects(acceptApplicationOperation(p.request, activeBody('page', { page: [{ key: 'a', content: 'x {{user}}', position: 1, depth: 0, role: 'system' }] })), /macro/);
+});
+
+// A saved profile and a story rewrite are formatted by the model call, so what it is handed must not change.
+for (const name of ['chat background', 'text background', 'chat rewrite', 'text rewrite']) test(`a saved profile keeps its ${name} request options`, async () => {
+    const [kind, shape] = name.split(' ');
+    const profile = kind === 'chat' ? { id: 'saved', api: 'custom', model: 'fixture', 'api-url': 'http://127.0.0.1:6000/v1', preset: 'Profile' }
+        : { id: 'saved', mode: 'tc', api: 'llamacpp', model: 'fixture', 'api-url': 'http://127.0.0.1:6000', exclude: ['instruct'] };
+    const p = busyChat('profile', kind, { profile });
+    const settings = JSON.parse(fs.readFileSync(path.join(p.base.directories.root, 'settings.json')));
+    fs.writeFileSync(path.join(p.base.directories.openAI_Settings, 'Profile.json'), JSON.stringify(settings.oai_settings));
+    const input = shape === 'background' ? body('profile', { prompt: 'Describe the obsidian tower.' })
+        : await rewriteBody(p, { backend: kind === 'chat' ? 'openai' : 'textgenerationwebui', target: { index: 1, start: 4, end: 8, swipe: 0, selected: 'moon' },
+            controls: await rewriteControlEvidence(profile, kind === 'chat' ? settings.oai_settings : null, kind === 'chat' ? null : settings.power_user.instruct) });
+    const accepted = await acceptApplicationOperation(p.request, input);
+    let call;
+    await runOperation(p.context(accepted), { generate: options => { call = options; return p.send(options); } });
+    assert.equal(p.sent.length, 1);
+    assert.deepEqual(call.rawOptions, { includePreset: true, includeInstruct: kind === 'chat' });
+    assert.equal(call.maxTokens, 300);
+    assert.equal(call.preparedMessages, undefined);
+    assert.equal(call.preparedText, undefined);
+    if (kind === 'chat') {
+        assert.ok(call.messages.length > 1);
+        assert.deepEqual(call.messages.at(-1), { role: 'system', content: input.prompt });
+        assert.equal(call.messages.filter(message => message.content === input.prompt).length, 1);
+    } else {
+        assert.deepEqual(call.messages.map(message => message.role), ['user']);
+        assert.equal(call.messages[0].content.split(input.prompt).length, 2);
+    }
 });
 
 test('group chats and missing prompts are refused before any work is accepted', async () => {

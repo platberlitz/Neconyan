@@ -4277,6 +4277,17 @@ body.neconyan .ica--standalone-title { display: none; }
     color: var(--ica-text, var(--neco-ink, var(--SmartThemeBodyColor)));
 }
 
+.ica--prompt-scope-hint {
+    margin: 0;
+    color: var(--ica-muted);
+    font-size: calc(var(--mainFontSize) * 0.78);
+    line-height: 1.4;
+}
+
+.ica--companion-quick .ica--prompt-scope-hint {
+    padding: 7px 12px 2px;
+}
+
 .ica--companion-prompt-settings.ica--advanced-options > summary {
     min-height: 36px;
     padding: 6px 12px;
@@ -9021,7 +9032,7 @@ body.reduced-motion #ica--editor .ica--chatroom-site-pill {
     }
 }
 
-/* Help buttons for the lines under 'What the chat model sees' (companion/prompt-help.js). */
+/* Help buttons for the lines under 'Sent to the main chat model' (companion/prompt-help.js). */
 /* A line is a label and its button on one row: the label takes the rest of the line and gives up width
    first, so its text wraps inside the line and its button stays at the end of the same line.
    A line is also at least as tall as its button's hit area (a phone line is taller, see below), so

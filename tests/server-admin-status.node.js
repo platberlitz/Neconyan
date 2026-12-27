@@ -7,6 +7,8 @@ import vm from 'node:vm';
 import { test } from 'node:test';
 import { simpleGit } from 'simple-git';
 import yaml from 'yaml';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
+import { uiText } from '../public/scripts/ui-text.js';
 import { createRemoteRefresh, getStatusDisplayBranch, isGitRepository, NON_GIT_REPOSITORY_MESSAGE } from '../src/server-admin-git.js';
 
 // Execute the production status and update handlers against disposable repositories.
@@ -38,7 +40,7 @@ async function updateFixture(t, configuredAutoStash = false) {
     let update;
     let restarted = false;
     const context = vm.createContext({
-        fs, path, console: { info() {}, warn() {}, error() {} },
+        uiText, formatLocaleSlots, fs, path, console: { info() {}, warn() {}, error() {} },
         commandExistsSync: () => true, simpleGit, serverDirectory: checkout, GIT_OPTIONS: {},
         isGitRepository, NON_GIT_REPOSITORY_MESSAGE, getStatusDisplayBranch,
         toTrimmedString: value => String(value).trim(), getConfigValue: () => configuredAutoStash,
@@ -128,6 +130,37 @@ test('auto-stash never permits a diverged branch update', async t => {
     assert.equal(fs.readFileSync(path.join(fixture.checkout, 'untracked.txt'), 'utf8'), 'my new file\n');
 });
 
+test('a failed restore sends one sentence without the reason and logs the reason', async t => {
+    const cases = [
+        ['after no-op update', 200, fixture => fixture.git.pull()],
+        ['after diverged-branch update stop', 409, async fixture => {
+            await fixture.git.add('local.txt');
+            await fixture.git.commit('Local commit');
+        }],
+    ];
+    for (const [reason, code, arrange] of cases) {
+        const fixture = await updateFixture(t);
+        await arrange(fixture);
+        const warnings = [];
+        fixture.context.console = { info() {}, warn: line => warnings.push(line), error() {} };
+        fixture.context.simpleGit = options => {
+            const git = simpleGit(options);
+            const stash = git.stash.bind(git);
+            git.stash = async args => {
+                if (args[0] === 'pop') throw new Error('Fixture pop failure');
+                return await stash(args);
+            };
+            return git;
+        };
+        const result = await fixture.update({ autoStash: true });
+        assert.equal(result.code, code);
+        assert.equal(result.body.stashed, true);
+        assert.equal(result.body.stashPopWarning, 'Auto-stashed changes could not be restored: Fixture pop failure. Your changes remain in git stash.');
+        assert.deepEqual(warnings, [`Auto-stashed changes could not be restored ${reason}: Fixture pop failure. Your changes remain in git stash.`]);
+        assert.equal((await fixture.git.stashList()).total, 1);
+    }
+});
+
 test('installation failure does not pop an older stash after restoring this update', async t => {
     const fixture = await updateFixture(t);
     await fixture.git.stash(['push', '-u', '-m', 'User stash']);
@@ -171,7 +204,7 @@ test('checking repository status preserves staged versions and unstaged lockfile
     const declaration = source.match(/^async function getRepositoryStatus\([\s\S]*?^}/m)?.[0];
     assert(declaration);
     const context = vm.createContext({
-        commandExistsSync: () => true, simpleGit, serverDirectory: directory, GIT_OPTIONS: {},
+        uiText, formatLocaleSlots, commandExistsSync: () => true, simpleGit, serverDirectory: directory, GIT_OPTIONS: {},
         isGitRepository, NON_GIT_REPOSITORY_MESSAGE, getStatusDisplayBranch,
         toTrimmedString: value => String(value).trim(), getConfigValue: () => false,
         refreshRepositoryRemote: createRemoteRefresh(),
@@ -199,7 +232,7 @@ for (const host of ['desktop', 'ios']) {
             let handler;
             let restartCalls = 0;
             const context = vm.createContext({
-                fs, path, yaml, process: { env: host === 'ios' ? { NECONYAN_IOS_APP: '1' } : {} },
+                uiText, formatLocaleSlots, fs, path, yaml, process: { env: host === 'ios' ? { NECONYAN_IOS_APP: '1' } : {} },
                 console: { error() {} }, requireAdminMiddleware() {},
                 getConfigFilePath: () => configPath,
                 getConfigValue: () => { throw new Error('Non-Android save must not read Android managed authority.'); },

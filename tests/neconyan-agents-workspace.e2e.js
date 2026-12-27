@@ -575,7 +575,7 @@ for (const width of [1280, 393]) {
             const count = page.locator('#ica--companionAutoCleanupOlderNotes');
             await expect(enabled).not.toBeChecked();
             await expect(count).toBeDisabled();
-            await expect(count).toHaveValue('3');
+            await expect(count).toHaveValue('4');
             const before = await page.evaluate(async () => {
                 const context = window.SillyTavern.getContext();
                 const { getAgents } = await import('/scripts/extensions/in-chat-agents/agent-store.js');
@@ -585,9 +585,10 @@ for (const width of [1280, 393]) {
             await expect(count).toBeEnabled();
             const savedSetting = page.waitForResponse(response => response.url().endsWith('/api/settings/save') && response.ok()
                 && response.request().postDataJSON()?.extension_settings?.inChatAgents?.globalSettings?.companionAutoCleanupOlderNotes === 0);
-            await count.fill('0');
+            // The field counts the newest note, so 1 saves no older ones.
+            await count.fill('1');
             await count.blur();
-            await expect(count).toHaveValue('0');
+            await expect(count).toHaveValue('1');
             await expect(page.locator('#ica--cleanup-help')).toContainText('cannot');
             await page.locator('#ica--cleanup-group-title').scrollIntoViewIfNeeded();
             await count.scrollIntoViewIfNeeded();
@@ -606,7 +607,7 @@ for (const width of [1280, 393]) {
             await page.locator('.ica--workspace-tab[data-workspace-view="connections"]').click();
             await page.locator('#ica--cleanup-group > summary').click();
             await expect(enabled).toBeChecked();
-            await expect(count).toHaveValue('0');
+            await expect(count).toHaveValue('1');
             await enabled.uncheck();
             await expect(count).toBeDisabled();
             expect(await page.evaluate(async () => {

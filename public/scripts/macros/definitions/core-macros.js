@@ -6,6 +6,7 @@ import { MACRO_VARIABLE_SHORTHAND_PATTERN } from '../engine/MacroLexer.js';
 import { MacroParser } from '../engine/MacroParser.js';
 import { MacroCstWalker } from '../engine/MacroCstWalker.js';
 import { ELSE_MARKER } from '../engine/macro-console.js';
+import { uiText } from '../../ui-text.js';
 
 export { ELSE_MARKER };
 
@@ -78,7 +79,7 @@ export function registerCoreMacros() {
             },
         ],
         description: 'Inserts one or more newlines. One newline by default, more if the count argument is specified.',
-        returns: 'One or more \\n.',
+        returns: uiText('One or more \\n.'),
         exampleUsage: ['{{newline}}', '{{newline::2}}'],
         handler: ({ unnamedArgs: [count] }) => '\n'.repeat(clampMacroRepeatCount(count)),
     });
@@ -160,7 +161,7 @@ export function registerCoreMacros() {
             },
             {
                 name: 'content',
-                description: 'The content to return if condition is truthy (typically provided as scoped content). May contain {{else}} to define an else branch.',
+                description: uiText('The content to return if condition is truthy (typically provided as scoped content). May contain {{else}} to define an else branch.'),
             },
         ],
         displayOverride: '{{if condition}}then{{else}}other{{/if}}',
@@ -236,11 +237,11 @@ export function registerCoreMacros() {
     // Only meaningful inside a scoped {{if}} macro
     MacroRegistry.registerMacro('else', {
         category: MacroCategory.UTILITY,
-        description: 'Marks the else branch inside a scoped {{if}} block. Only works inside {{if}}...{{/if}}. If used outside, returns an invisible marker.',
+        description: uiText('Marks the else branch inside a scoped {{if}} block. Only works inside {{if}}...{{/if}}. If used outside, returns an invisible marker.'),
         exampleUsage: [
             '{{if condition}}true branch{{else}}false branch{{/if}}',
         ],
-        returns: 'Invisible marker (consumed by the enclosing {{if}} macro).',
+        returns: uiText('Invisible marker (consumed by the enclosing {{if}} macro).'),
         handler: () => ELSE_MARKER,
     });
 
@@ -339,7 +340,7 @@ export function registerCoreMacros() {
                 type: 'string',
             },
         ],
-        description: 'Rolls dice using droll syntax (e.g. {{roll 1d20}}).',
+        description: uiText('Rolls dice using droll syntax (e.g. {{roll 1d20}}).'),
         returns: 'Dice roll result.',
         returnType: MacroValueType.INTEGER,
         exampleUsage: [

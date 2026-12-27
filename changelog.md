@@ -202,6 +202,35 @@
 - In Boxes & Kitties, your story model now chooses which downloaded art suits each place and person while automatic drawing is off, and **Switch to downloaded art** in the Workshop changes over in the middle of a campaign.
 - Characters and their chats disappear from the library straight away when moved to the **Litterbox**, chats kept with a card stay out of **Chat Archive** until the card is restored, and **Litterbox** messages now have a close button.
 - **Mewmory**, **Scratchpad** and **Notebooks** now appear in all 17 languages, along with the messages they show when something goes wrong; in every language, renaming a note now tells you how many links in other notes were updated, and note and canvas history names each change in words instead of codes.
+- Captions no longer stick out of their buttons in **Notebooks** and **Scratchpad**: a button that is too narrow for its words, such as **Exit full screen** above a note on a phone, now moves to the next row, in every language.
+- **Continue** now keeps the dialogue colours and words you saved when a regex rule only changes what the AI is sent, unless the reply was cut off inside a coloured quote.
+- In all 17 languages, imports and backups, sign-in, the **Server** page and the help for macros and slash commands now appear translated, along with leftovers in the bundled extensions, **Connections** and **Catelier**. Several English messages now say more clearly what happened and what to do next.
+- A lorebook you switch on or off just before sending now also counts when the server writes the reply.
+- **Meower** refreshes and profiles now work on the active connection when a character is allowed to use its own regex rules.
+- Regex rules no longer lose the matched text when a number comes straight after {{match}} in the replacement.
+- **Vector Storage** summary prompts now fill {{user}} with your name and, outside group chats, {{char}} with the character's name.
+- On the active connection, regex rules on AI replies no longer break **Meower** refreshes or profiles, and are no longer applied to them. On every connection, a reply that carries the model's thinking with only the closing `</think>` tag no longer spoils a refresh or a profile.
+- **Let AI choose** for **Natural activation** now picks lore for replies written on the server too, including **Text Completion** profiles and the saved main connection.
+- After a run of failed API replies, a **Roleplay** chat no longer gets stuck saying 'Another reply for this chat is still being written' even once you clear the job history; chats already stuck accept your next message, and old failed replies make room for new ones instead of filling the job list.
+- Background prompts, such as the /gen command, now work in a one-to-one chat on Chat Completion and Text Completion connections. They used to stop with 'This raw generation option cannot run on the server.'
+- When a reply you asked for in **Conversation** does not come, the app now says who did not reply and why, such as an empty reply from the model or an error from your provider, and a message that could not be sent shows a plain sentence instead of a code.
+- Restoring a lorebook from the **Litterbox** now keeps it switched on for all chats if it was before you deleted it, even if you reloaded the page in between.
+- A **Regex** rule that uses $1 when its pattern has no matching group now leaves that spot empty, instead of writing a stray number into the message or stopping with an error.
+- **Reinstall** in **Manage extensions** now works for extensions installed from a link. It downloads the new copy before replacing the old one, so a failed download changes nothing, and the extension's settings are kept.
+- The /run command now explains what to change when there is text beside its {: :} block, instead of ending in a technical error.
+- When an AI provider refuses a chat reply and quotes your API key, or an address that contains one, **Roleplay**, **Conversation** and the server log now show '[redacted]' in its place. The rest of the error stays readable.
+- The **Visual Map** agent's 'You are here', 'Beyond the map' and 'Whereabouts unknown' labels no longer cover the icon and name of the place under them, and on phones the map no longer splits names and notes in the middle of a word.
+- **Agents** now say plainly where a companion's notes go: **Sent to the main chat model** covers what the model writing your replies gets, **Connections** covers what other companions get, the ? explanations are rewritten, **Preview newest notes** shows only what is really sent, and note clean-up now asks for the total **Notes to keep for each companion, newest included**, so your saved number shows one higher but keeps the same notes.
+- Opening Neconyan again after the first visit is quicker, most noticeably over a slow or distant connection: it no longer asks the server whether every bundled extension file has changed, fetches the extension list earlier and stops repainting your theme colours over and over while it loads.
+- The Android and iPhone apps, and any install that serves the packaged frontend, now load compact copies of Neconyan's own scripts instead of the full-size ones, so there's less to download and read on opening. Crash reports still point at the right line.
+- New **Usage** page in the sidebar: see the tokens, reply times and cost of your replies by day, model, preset or feature. Counting starts with your next reply, costs marked 'about' are estimates, and everything stays on your own server.
+- Selected buttons in the **Litterbox** stay readable while you point at them, whatever your accent colour.
+- **BotSearcher** has bookmarks: press the bookmark icon on a card to keep it for later without importing it, then find it again under **Bookmarks**. Its blur setting works again too, so pictures that are sensitive or have no rating stay blurred until you choose to look.
+- **Usage** now estimates the cost of models from proxies and custom endpoints: a name with something added, such as `proxy/gemini-3.5-flash`, gets that model's public API price, and grouping by **Model** shows which one it used.
+- Agent cards such as **NPC Profile Cards**, **Direction Menu**, **Relationship Tracker** and **The Census** now draw in full when the model indents the block or leaves blank lines in it, and on phones they no longer split words like 'Acquaintance' in half. The compass on the **Visual Map** shows its whole N again.
+- New **Quest Log** Agent in the Library: it keeps your active, finished and failed quests with their goals and what's left to do. It's off until you add it and switch it on.
+- New **Share** button in the open chat's row: save the chat as a single web page file, or create a link that opens without a login, lasts 1, 7 or 30 days and can be cancelled any time. The character card stays out unless you include it.
+- When a reply breaks off or forgets a closing tag, the **Quest Log** card now shows every line it has, and Quest Log, **Scene Tracker**, **Status Tracker** and 25 other trackers no longer replace your saved details with a bare title.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -435,6 +464,35 @@
 - PR #1350 (2026-12-24) `feat(boxes-and-kitties): let the story model pick downloaded art`
 - PR #1351 (2026-12-24) `fix(litterbox): hide moved cards and chats from the library`
 - PR #1352 (2026-12-24) `fix(i18n): translate Mewmory, Scratchpad and Notebooks in all 17 languages`
+- PR #1353 (2026-12-24) `fix(ui): make Notebooks and Scratchpad buttons hold their captions in every language`
+- PR #1355 (2026-12-25) `fix(regex): keep the matched text when a digit follows {{match}}`
+- PR #1356 (2026-12-25) `fix(meower): allow refreshes when a character has its own regex rules`
+- PR #1357 (2026-12-25) `fix(lorebooks): use a changed selection at once`
+- PR #1358 (2026-12-25) `fix(vectors): use the real names in summary prompts`
+- PR #1359 (2026-12-25) `fix(chat): continue from the saved reply, not the prompt's copy`
+- PR #1360 (2026-12-25) `fix(i18n): translate imports, macros and server messages everywhere`
+- PR #1361 (2026-12-25) `fix(meower): keep regex rules away from replies read as data`
+- PR #1362 (2026-12-25) `fix(lorebooks): choose natural lore on server replies`
+- PR #1363 (2026-12-25) `fix(roleplay): free chats stuck behind refused replies`
+- PR #1364 (2026-12-26) `fix(regex): leave missing groups empty in replacements`
+- PR #1365 (2026-12-26) `fix(slash-commands): explain text beside a /run block`
+- PR #1366 (2026-12-26) `fix(lorebooks): keep a restored lorebook on for all chats`
+- PR #1367 (2026-12-26) `fix(generation): run background prompts on the active connection`
+- PR #1368 (2026-12-26) `fix(extensions): make Reinstall work for third-party extensions`
+- PR #1369 (2026-12-26) `fix(conversation): say why a reply did not come`
+- PR #1372 (2026-12-26) `fix(privacy): hide API keys that a provider quotes in its errors`
+- PR #1373 (2026-12-27) `fix(agents): keep Visual Map labels clear and words whole`
+- PR #1374 (2026-12-27) `fix(agents): say which model gets a companion's notes`
+- PR #1375 (2026-12-27) `perf(startup): speed up repeat visits`
+- PR #1376 (2026-12-27) `perf(build): serve compact scripts in the packaged frontend`
+- PR #1377 (2026-12-27) `fix(litterbox): keep selected buttons readable on hover`
+- PR #1378 (2026-12-27) `feat(usage): add a page for tokens, reply times and cost`
+- PR #1379 (2026-12-27) `feat(botsearcher): bookmark cards for later`
+- PR #1380 (2026-12-27) `fix(usage): price models from proxies and custom endpoints`
+- PR #1381 (2026-12-27) `fix(agents): draw cards from untidy blocks and keep words whole`
+- PR #1382 (2026-12-27) `feat(agents): add a quest log`
+- PR #1383 (2026-12-27) `feat(chats): share a chat as a web page or link`
+- PR #1384 (2026-12-27) `fix(agents): keep unclosed quest cards and saved tracker details whole`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

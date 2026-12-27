@@ -420,19 +420,24 @@ export function runRegexScript(regexScript, rawString, { characterOverride } = {
     // Run replacement. Currently does not support the Overlay strategy
     newString = replaceWithRegex(rawString, findRegex, function (match) {
         const args = [...arguments];
-        const replaceString = preserveRelationshipQuotePair(regexScript.replaceString, match, args[17]).replace(/{{match}}/gi, '$0');
-        const replaceWithGroups = replaceString.replaceAll(/\$(\d+)|\$<([^>]+)>/g, (_, num, groupName) => {
-            if (num) {
+        // The arguments end with the position, the whole text and, only when the pattern names a group, the named groups.
+        const namedGroups = args[args.length - 1] && typeof args[args.length - 1] === 'object' ? args[args.length - 1] : null;
+        const captureCount = args.length - 3 - (namedGroups ? 1 : 0);
+        const replaceString = preserveRelationshipQuotePair(regexScript.replaceString, match, args[17]);
+        const replaceWithGroups = replaceString.replaceAll(/{{match}}|\$(\d+)|\$<([^>]+)>/gi, (_, num, groupName) => {
+            if (num === undefined && groupName === undefined) {
+                // `match` holds the previous capture by now, so read the whole match from args.
+                match = args[0];
+            } else if (num) {
                 // Handle numbered capture groups ($1, $2, etc.)
-                match = args[Number(num)];
+                match = Number(num) <= captureCount ? args[Number(num)] : undefined;
             } else if (groupName) {
                 // Handle named capture groups ($<name>)
-                const groups = args[args.length - 1];
-                match = groups && typeof groups === 'object' && groups[groupName];
+                match = namedGroups?.[groupName];
             }
 
             // No match found - return the empty string
-            if (!match) {
+            if (typeof match !== 'string' || !match) {
                 return '';
             }
 

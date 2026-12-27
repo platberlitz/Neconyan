@@ -8,6 +8,7 @@ import { getIpAddress, retryAfter } from '../express-common.js';
 import { color, Cache, getConfigValue } from '../util.js';
 import { KEY_PREFIX, getUserAvatar, toKey, getPasswordHash, getPasswordSalt, getAccountVersion, isAcceptablePasswordInput, verifyPasswordHash } from '../users.js';
 import { writeTerminalOnly } from '../server-log-buffer.js';
+import { uiText } from '../../public/scripts/ui-text.js';
 
 const DISCREET_LOGIN = getConfigValue('enableDiscreetLogin', false, 'boolean');
 const PREFER_REAL_IP_HEADER = getConfigValue('rateLimiting.preferRealIpHeader', false, 'boolean');
@@ -77,13 +78,13 @@ router.post('/login', async (request, response) => {
     try {
         if (typeof request.body?.handle !== 'string' || !request.body.handle) {
             console.warn('Login failed: Missing required fields');
-            return response.status(400).json({ error: 'Some details are missing. Fill in every field and try again.' });
+            return response.status(400).json({ error: uiText('Some details are missing. Fill in every field and try again.') });
         }
 
         const candidatePassword = request.body.password ?? '';
         if (!isAcceptablePasswordInput(candidatePassword)) {
             console.warn('Login failed: Invalid password input');
-            return response.status(400).json({ error: 'That name or password is not correct.' });
+            return response.status(400).json({ error: uiText('That name or password is not correct.') });
         }
 
         const ip = getIpAddress(request, PREFER_REAL_IP_HEADER);
@@ -95,21 +96,21 @@ router.post('/login', async (request, response) => {
         if (!user) {
             verifyPasswordHash(candidatePassword, '', '');
             console.error('Login failed: User', request.body.handle, 'not found');
-            return response.status(403).json({ error: 'That name or password is not correct.' });
+            return response.status(403).json({ error: uiText('That name or password is not correct.') });
         }
 
         if (!user.enabled) {
             verifyPasswordHash(candidatePassword, user.password, user.salt);
             console.warn('Login failed: User', user.handle, 'is disabled');
             if (DISCREET_LOGIN) {
-                return response.status(403).json({ error: 'That name or password is not correct.' });
+                return response.status(403).json({ error: uiText('That name or password is not correct.') });
             }
-            return response.status(403).json({ error: 'This account is turned off. Ask an admin to turn it back on.' });
+            return response.status(403).json({ error: uiText('This account is turned off. Ask an admin to turn it back on.') });
         }
 
         if (user.password && !verifyPasswordHash(candidatePassword, user.password, user.salt)) {
             console.warn('Login failed: Incorrect password for', user.handle);
-            return response.status(403).json({ error: 'That name or password is not correct.' });
+            return response.status(403).json({ error: uiText('That name or password is not correct.') });
         }
 
         if (!request.session) {
@@ -125,7 +126,7 @@ router.post('/login', async (request, response) => {
     } catch (error) {
         if (error instanceof RateLimiterRes) {
             console.error('Login failed: Rate limited from', getIpAddress(request, PREFER_REAL_IP_HEADER));
-            return retryAfter(response, error).status(429).send({ error: 'Too many attempts. Try again later or recover your password.' });
+            return retryAfter(response, error).status(429).send({ error: uiText('Too many attempts. Try again later or recover your password.') });
         }
 
         console.error('Login failed:', error);
@@ -137,7 +138,7 @@ router.post('/recover-step1', async (request, response) => {
     try {
         if (typeof request.body?.handle !== 'string' || !request.body.handle) {
             console.warn('Recover step 1 failed: Missing required fields');
-            return response.status(400).json({ error: 'Some details are missing. Fill in every field and try again.' });
+            return response.status(400).json({ error: uiText('Some details are missing. Fill in every field and try again.') });
         }
 
         const ip = getIpAddress(request, PREFER_REAL_IP_HEADER);
@@ -151,7 +152,7 @@ router.post('/recover-step1', async (request, response) => {
             if (DISCREET_LOGIN) {
                 return response.sendStatus(204);
             }
-            return response.status(404).json({ error: 'That user could not be found.' });
+            return response.status(404).json({ error: uiText('That user could not be found.') });
         }
 
         if (!user.enabled) {
@@ -159,7 +160,7 @@ router.post('/recover-step1', async (request, response) => {
             if (DISCREET_LOGIN) {
                 return response.sendStatus(204);
             }
-            return response.status(403).json({ error: 'This account is turned off. Ask an admin to turn it back on.' });
+            return response.status(403).json({ error: uiText('This account is turned off. Ask an admin to turn it back on.') });
         }
 
         const mfaCode = generateRecoveryCode();
@@ -174,7 +175,7 @@ router.post('/recover-step1', async (request, response) => {
     } catch (error) {
         if (error instanceof RateLimiterRes) {
             console.error('Recover step 1 failed: Rate limited from', getIpAddress(request, PREFER_REAL_IP_HEADER));
-            return retryAfter(response, error).status(429).send({ error: 'Too many attempts. Try again later or contact your admin.' });
+            return retryAfter(response, error).status(429).send({ error: uiText('Too many attempts. Try again later or contact your admin.') });
         }
 
         console.error('Recover step 1 failed:', error);
@@ -186,11 +187,11 @@ router.post('/recover-step2', async (request, response) => {
     try {
         if (typeof request.body?.handle !== 'string' || !request.body.handle || typeof request.body?.code !== 'string' || !request.body.code) {
             console.warn('Recover step 2 failed: Missing required fields');
-            return response.status(400).json({ error: 'Some details are missing. Fill in every field and try again.' });
+            return response.status(400).json({ error: uiText('Some details are missing. Fill in every field and try again.') });
         }
 
         if (request.body.newPassword !== undefined && request.body.newPassword !== '' && !isAcceptablePasswordInput(request.body.newPassword)) {
-            return response.status(400).json({ error: 'That password is not valid.' });
+            return response.status(400).json({ error: uiText('That password is not valid.') });
         }
 
         /** @type {import('../users.js').User} */
@@ -206,18 +207,18 @@ router.post('/recover-step2', async (request, response) => {
             await recoverVerifyLimiter.consume(ip);
             console.error('Recover step 2 failed: User', request.body.handle, 'not found');
             if (DISCREET_LOGIN) {
-                return response.status(403).json({ error: 'That code is not correct.' });
+                return response.status(403).json({ error: uiText('That code is not correct.') });
             }
-            return response.status(404).json({ error: 'That user could not be found.' });
+            return response.status(404).json({ error: uiText('That user could not be found.') });
         }
 
         if (!user.enabled) {
             await recoverVerifyLimiter.consume(ip);
             console.warn('Recover step 2 failed: User', user.handle, 'is disabled');
             if (DISCREET_LOGIN) {
-                return response.status(403).json({ error: 'That code is not correct.' });
+                return response.status(403).json({ error: uiText('That code is not correct.') });
             }
-            return response.status(403).json({ error: 'This account is turned off. Ask an admin to turn it back on.' });
+            return response.status(403).json({ error: uiText('This account is turned off. Ask an admin to turn it back on.') });
         }
 
         const mfaCode = MFA_CACHE.get(user.handle);
@@ -232,7 +233,7 @@ router.post('/recover-step2', async (request, response) => {
             }
             await recoverVerifyLimiter.consume(ip);
             console.warn('Recover step 2 failed: Incorrect code');
-            return response.status(403).json({ error: 'That code is not correct.' });
+            return response.status(403).json({ error: uiText('That code is not correct.') });
         }
 
         if (request.body.newPassword) {
@@ -258,7 +259,7 @@ router.post('/recover-step2', async (request, response) => {
     } catch (error) {
         if (error instanceof RateLimiterRes) {
             console.error('Recover step 2 failed: Rate limited from', getIpAddress(request, PREFER_REAL_IP_HEADER));
-            return retryAfter(response, error).status(429).send({ error: 'Too many attempts. Try again later or contact your admin.' });
+            return retryAfter(response, error).status(429).send({ error: uiText('Too many attempts. Try again later or contact your admin.') });
         }
 
         console.error('Recover step 2 failed:', error);

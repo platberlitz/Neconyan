@@ -34,6 +34,7 @@ import { getEventSourceStream } from './sse-stream.js';
 import { isGenerationLengthFinish } from './generation-request-controls.js';
 import { streamCompletionSignal } from './generation-outcome.js';
 import { fetchResumable } from './resumable-generation.js';
+import { usageHeaders } from './usage-label.js';
 import { getLocalPromptCacheValue, isLikelyLocalServerUrl } from './local-url-utils.js';
 import { getCurrentDreamGenModelTokenizer, getCurrentOpenRouterModelTokenizer, loadAphroditeModels, loadDreamGenModels, loadFeatherlessModels, loadGenericModels, loadInfermaticAIModels, loadLlamaCppModels, loadMancerModels, loadOllamaModels, loadOpenRouterModels, loadTabbyModels, loadTogetherAIModels, loadVllmModels, setOpenRouterProviders, updateOpenRouterProvidersWarning } from './textgen-models.js';
 import { ENCODE_TOKENIZERS, TEXTGEN_TOKENIZERS, TOKENIZER_SUPPORTED_KEY, getTextTokens, getTokenizerBestMatch, tokenizers } from './tokenizers.js';
@@ -586,7 +587,7 @@ export async function loadTextGenSettings(data, loadedSettings) {
     displayLogitBias(textgenerationwebui_settings.logit_bias, BIAS_KEY);
 
     registerDebugFunction('change-mancer-url', 'Change Mancer base URL', 'Change Mancer API server base URL', () => {
-        const result = prompt(`Enter Mancer base URL\nDefault: ${MANCER_SERVER_DEFAULT}`, MANCER_SERVER);
+        const result = prompt(`${t`Enter Mancer base URL`}\nDefault: ${MANCER_SERVER_DEFAULT}`, MANCER_SERVER);
 
         if (result) {
             try {
@@ -1300,6 +1301,7 @@ export async function generateTextGenWithStreaming(generate_data, signal, { quie
         const response = await fetchResumable('/api/backends/text-completions/generate', {
             headers: {
                 ...getRequestHeaders(),
+                ...usageHeaders({ feature: quiet ? 'Background tasks' : 'Roleplay', preset: textgenerationwebui_settings.preset }),
             },
             body: JSON.stringify(generate_data),
             method: 'POST',

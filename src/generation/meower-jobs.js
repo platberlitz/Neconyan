@@ -34,7 +34,7 @@ async function source(context, plan) {
     withRoleplayAccount({ owner: context.owner, directories: context.directories }, plan.account, () => {});
     const current = await readMeowerStore(context.directories, context.owner);
     receiptFor(context, current.receipts);
-    if (!validSource(current.store, plan)) throw meowerError('The Meower timeline was deleted or reset. Generated work was kept out of the replacement.');
+    if (!validSource(current.store, plan)) throw meowerError(uiText('The Meower timeline was deleted or reset. Generated work was kept out of the replacement.'));
     return current.store;
 }
 
@@ -142,6 +142,8 @@ async function generateText(context, plan, messages, step, dependencies) {
         messages, maxTokens: plan.settings.maxTokens, jobContext: context, signal: context.signal, stepNamespace: `meower:${step}`,
         macroEnvironment: createMacroEnvironment(macros), userName: macros.names.user, characterName: macros.names.char,
         overridePayload: plan.overridePayload,
+        // The reply is JSON, so output rules are not run on it.
+        replyIsData: true,
         rawOptions: plan.binding.kind === 'profile' ? { includePreset: false, ...(plan.binding.backend === 'text' ? { includeInstruct: false } : {}) } : {},
         beforeDispatch: () => source(context, plan) })).text;
 }
@@ -168,11 +170,11 @@ async function profiles(context, plan, keys, unit, dependencies) {
         withRoleplayAccount({ owner: context.owner, directories: context.directories }, plan.account, () => {});
         const receipt = receiptFor(context, receipts);
         if (receipt.units[unit]) return { unchanged: true, unit: receipt.units[unit] };
-        if (!validSource(store, plan)) throw meowerError('The Meower timeline was deleted or reset. Your changes were kept.');
+        if (!validSource(store, plan)) throw meowerError(uiText('The Meower timeline was deleted or reset. Your changes were kept.'));
         let result;
         if (plan.input.mode === 'persona') {
             const session = store.settings.sessions[plan.input.sessionId];
-            if (hash([session.personaId, session.personaProfile, session.scenarioNoteIds]) !== hash([plan.session.personaId, plan.session.personaProfile, plan.session.scenarioNoteIds])) throw meowerError('The persona or its profile changed while generation was running. Your edits were kept.');
+            if (hash([session.personaId, session.personaProfile, session.scenarioNoteIds]) !== hash([plan.session.personaId, plan.session.personaProfile, plan.session.scenarioNoteIds])) throw meowerError(uiText('The persona or its profile changed while generation was running. Your edits were kept.'));
             result = { profile: generated[keys[0]] || null, written: 0 };
         } else {
             const saved = {};
@@ -212,7 +214,7 @@ async function generatedBatch(context, plan, unit, input, dependencies) {
         try { return parseRefreshResponse(raw); } catch (error) {
             reason = error.message;
             if (attempt === 1) {
-                if (!input.turn) throw meowerError('The model returned no usable activity after its correction attempt.', 422);
+                if (!input.turn) throw meowerError(uiText('The model returned no usable activity after its correction attempt.'), 422);
                 return { ...emptyResult(), warnings: ['The model returned no usable activity.'] };
             }
         }
@@ -279,7 +281,7 @@ export async function commitMeowerActivity(context, plan, unit, result) {
         withRoleplayAccount({ owner: context.owner, directories: context.directories }, plan.account, () => {});
         const receipt = receiptFor(context, receipts);
         if (receipt.units[unit]) return { unchanged: true, unit: receipt.units[unit] };
-        if (!validSource(store, plan)) throw meowerError('The Meower timeline was deleted or reset. Your changes were kept.');
+        if (!validSource(store, plan)) throw meowerError(uiText('The Meower timeline was deleted or reset. Your changes were kept.'));
         const feed = store.feeds[plan.input.sessionId];
         const posts = [...feed.posts, ...result.posts.filter(post => !feed.posts.some(saved => saved.id === post.id))];
         const interactions = reconcileInteractions(posts, [...feed.interactions, ...result.interactions.filter(item => !feed.interactions.some(saved => saved.id === item.id))]);
@@ -335,7 +337,7 @@ export function createMeowerJobHandler({ generate = runChatProfile, image = rend
         if (plan.input.kind === 'profile') {
             await context.progress({ stage: 'Writing profiles' });
             result = await profiles(context, plan, plan.profileKeys, 'profiles', dependencies);
-            if (result.conflicts && !result.written) throw meowerError('The profiles changed while generation was running. Your edits were kept.');
+            if (result.conflicts && !result.written) throw meowerError(uiText('The profiles changed while generation was running. Your edits were kept.'));
         } else {
             const missing = plan.accounts.filter(account => plan.activeKeys.includes(account.key) && account.kind === KIND_CHARACTER && !account.hasProfile).map(account => account.key);
             const profileResult = missing.length ? await profiles(context, plan, missing, 'profiles', dependencies) : { written: 0 };

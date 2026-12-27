@@ -171,7 +171,7 @@ import {
 import { describeAgentRunModel } from './model-label.js';
 import { DEFAULT_TRACKER_REPAIR_TIMEOUT_SECONDS, normalizeTrackerRepairTimeoutSeconds } from './tracker-repair-run.js';
 import { captureCompanionResultTarget, collectRecentCompanionResults, getCompanionResults, initCompanionRunner, getLatestValidCompanionMessageIndex, runCompanionAgentOnMessage, runTrackerCompanionsOnMessage, syncCompanionChatHistoryConfig } from './companion/companion-runner.js';
-import { getCompanionReferenceIds, isEmptyOutputSentinel, MEMORY_SHARD_TEMPLATE_ID } from './companion/companion-shared.js';
+import { getCompanionReferenceIds, isEmptyOutputSentinel, isPlotCompassAgent, isTropeGuardAgent, MEMORY_SHARD_TEMPLATE_ID } from './companion/companion-shared.js';
 import { stripStateChangingMacros } from './companion/companion-macros.js';
 import { withReadOnlyVariables } from '../../variable-read-only.js';
 import { initCompanionCardUi, refreshCompanionCards, sanitizeCompanionHtml, updateCompanionButtonVisibility } from './companion/companion-ui.js';
@@ -664,33 +664,33 @@ async function finishAgentLibraryInitialization() {
     await seedMemoryShardForNewAccount();
     const startupCounts = new Map();
     const startupUpdates = [];
-    const noteUpdate = (count, singular, plural) => {
-        if (count > 0) startupCounts.set(singular, { count: (startupCounts.get(singular)?.count || 0) + count, plural });
+    const noteUpdate = (count, sense) => {
+        if (count > 0) startupCounts.set(sense, (startupCounts.get(sense) || 0) + count);
     };
     const latestBundledAgentMigration = await refreshBundledAgentsFromLatestTemplates();
-    noteUpdate(latestBundledAgentMigration.updatedCount, 'built-in agent refreshed to the latest version', 'built-in agents refreshed to the latest version');
-    noteUpdate(latestBundledAgentMigration.removedCount, 'duplicate built-in agent removed', 'duplicate built-in agents removed');
+    noteUpdate(latestBundledAgentMigration.updatedCount, 'ica_updated_refreshed');
+    noteUpdate(latestBundledAgentMigration.removedCount, 'ica_updated_duplicates');
 
     await migrateBundledRegexScriptsToSavedAgents();
-    noteUpdate(await migratePlotCompassRegexScriptsToSavedAgents(), 'Plot Compass agent had its card scripts restored', 'Plot Compass agents had their card scripts restored');
-    noteUpdate(await migrateCyoaChoiceRegexCleanupToSavedAgents(), 'CYOA choice regex rule updated', 'CYOA choice regex rules updated');
-    noteUpdate(await migrateRetiredRegexFindPatternsToSavedAgents(), 'agent regex rule updated to read more replies', 'agent regex rules updated to read more replies');
-    noteUpdate(await migrateRetiredRegexReplacementsToSavedAgents(), 'agent card updated to fit narrow screens', 'agent cards updated to fit narrow screens');
-    noteUpdate(await migrateRetiredBundledPromptsToSavedAgents(), 'built-in agent prompt updated', 'built-in agent prompts updated');
-    noteUpdate(await migrateBundledTemplateMetadataToSavedAgents(), 'agent credit updated', 'agent credits updated');
+    noteUpdate(await migratePlotCompassRegexScriptsToSavedAgents(), 'ica_updated_plot_compass');
+    noteUpdate(await migrateCyoaChoiceRegexCleanupToSavedAgents(), 'ica_updated_cyoa');
+    noteUpdate(await migrateRetiredRegexFindPatternsToSavedAgents(), 'ica_updated_regex_rules');
+    noteUpdate(await migrateRetiredRegexReplacementsToSavedAgents(), 'ica_updated_narrow');
+    noteUpdate(await migrateRetiredBundledPromptsToSavedAgents(), 'ica_updated_prompts');
+    noteUpdate(await migrateBundledTemplateMetadataToSavedAgents(), 'ica_updated_credits');
     if (await migrateLegacyParallelTrackerPromptToSavedAgents() > 0) {
-        startupUpdates.push('Parallel Off-Screen now asks for "Person: what they are doing" lines');
+        startupUpdates.push(t`Parallel Off-Screen now asks for "Person: what they are doing" lines`);
     }
-    noteUpdate(await migrateBundledTrackerPromptPassesToSavedAgents(), 'tracker agent now runs before the reply', 'tracker agents now run before the reply');
-    noteUpdate(await migrateBundledRegexPostDefaultsToSavedAgents(), 'regex agent now runs after the reply', 'regex agents now run after the reply');
+    noteUpdate(await migrateBundledTrackerPromptPassesToSavedAgents(), 'ica_updated_tracker_before');
+    noteUpdate(await migrateBundledRegexPostDefaultsToSavedAgents(), 'ica_updated_regex_after');
     if (isPathfinderSubmoduleEnabled()) {
-        noteUpdate(await migratePathfinderAgentToolsFromTemplate(), 'Pawthfinder agent given its default tools', 'Pawthfinder agents given their default tools');
+        noteUpdate(await migratePathfinderAgentToolsFromTemplate(), 'ica_updated_pawthfinder');
     }
-    noteUpdate(await migrateBundledPromptTransformImpersonateToSavedAgents(), 'prompt-rewriting agent now also runs for impersonations', 'prompt-rewriting agents now also run for impersonations');
-    noteUpdate(await migrateLegacyPromptTransformMaxTokens(), 'agent moved to the new 8192-token prompt rewrite limit', 'agents moved to the new 8192-token prompt rewrite limit');
-    noteUpdate(await removeRedundantBundledAgentDuplicates(), 'duplicate built-in agent removed', 'duplicate built-in agents removed');
-    noteUpdate(await migrateTrackerCompanionsToAutoLoop(), 'tracker companion now runs automatically and shows in the Companion panel', 'tracker companions now run automatically and show in the Companion panel');
-    startupCounts.forEach(({ count, plural }, singular) => startupUpdates.push(`${count} ${count === 1 ? singular : plural}`));
+    noteUpdate(await migrateBundledPromptTransformImpersonateToSavedAgents(), 'ica_updated_rewriting');
+    noteUpdate(await migrateLegacyPromptTransformMaxTokens(), 'ica_updated_rewrite_limit');
+    noteUpdate(await removeRedundantBundledAgentDuplicates(), 'ica_updated_duplicates');
+    noteUpdate(await migrateTrackerCompanionsToAutoLoop(), 'ica_updated_tracker_companions');
+    startupCounts.forEach((count, sense) => startupUpdates.push(formatInterfaceCount(sense, count, { translate, getCurrentLocale })));
     if (startupUpdates.length) {
         toastr.success(startupUpdates.map(item => escapeHtml(item)).join('<br>'), 'Agents updated', { escapeHtml: false });
     }
@@ -1678,7 +1678,7 @@ async function migrateLevelUpStatsContextLinks() {
 const KEPT_NOTES_PLACEMENT_DEFAULTS_VERSION = 1;
 
 /**
- * Gives installed bundled agents their template's 'Where kept notes go' choice once.
+ * Gives installed bundled agents their template's 'Where history notes go' choice once.
  * The setting is new, so a bundled agent still on 'latest' has never had it chosen;
  * custom agents have no source template and keep 'latest', which matches the old behaviour.
  */
@@ -2066,7 +2066,7 @@ function buildAgentQuickSummary(agent) {
         companionExecution ? translate('Companion note') : translate('Prompt or reply'),
         t`Order ${getAgentOrderValue(agent)}`,
     ];
-    if (companionExecution && isCompanionPromptExcluded(agent.id)) parts.push(translate('Kept out of the chat prompt'));
+    if (companionExecution && isCompanionPromptExcluded(agent.id)) parts.push(translate('Nothing is sent to the main chat model'));
     const injectsBeforeReply = agent.phase === 'pre' || agent.phase === 'both';
     if (!companionExecution && injectsBeforeReply && !isPreGenerationInterceptAgent(agent) && agent.injection.position === 1) {
         parts.push(t`depth ${agent.injection.depth}`);
@@ -2087,16 +2087,28 @@ function getAgentCardPhaseLabel(agent) {
     return AGENT_PHASE_LABELS[agent?.phase] || agent?.phase || '';
 }
 
-function buildCompanionFeedbackPreviewText(agent, excluded = isCompanionPromptExcluded(agent.id)) {
-    if (excluded) return translate('Kept out of the chat prompt');
+/** The clean-up field counts the newest note too, while the saved setting counts only the older ones. */
+function getCleanupNotesToKeep() {
+    return (getGlobalSettings().companionAutoCleanupOlderNotes ?? 3) + 1;
+}
+
+function buildCompanionFeedbackPreview(agent, excluded = isCompanionPromptExcluded(agent.id)) {
+    if (excluded) return { hasNotes: false, text: translate('Nothing is sent to the main chat model') };
     const companion = getCompanionConfig(agent);
     if (!companion.feedback.enabled) {
-        return 'Feedback is disabled for this companion.';
+        return {
+            hasNotes: false,
+            text: [
+                translate('Send the newest notes is off for this companion.'),
+                isPlotCompassAgent(agent) || isTropeGuardAgent(agent) ? translate('This companion sends its guidance even with this off.') : '',
+            ].filter(Boolean).join(' '),
+        };
     }
 
     const results = collectRecentCompanionResults(agent.id, {
         beforeMessageIndex: chat.length,
         depth: companion.feedback.depth,
+        excludeChatHistory: true,
     });
     const body = results
         .map(result => `Message ${result.messageIndex}:\n${normalizeContentText(result.content)}`)
@@ -2104,18 +2116,18 @@ function buildCompanionFeedbackPreviewText(agent, excluded = isCompanionPromptEx
         .join('\n\n');
 
     if (!body.trim()) {
-        return `[${agent.name || 'Companion'} - auxiliary notes]\n(no completed companion notes found)`;
+        return { hasNotes: false, text: translate('There are no separate notes to send. Notes covered by note history are skipped here.') };
     }
 
-    return `[${agent.name || 'Companion'} - auxiliary notes]\n${body}`;
+    return { hasNotes: true, text: `[${agent.name || 'Companion'} - auxiliary notes]\n${body}` };
 }
 
 async function previewCompanionFeedbackPrompt(agent, excluded) {
-    const previewText = buildCompanionFeedbackPreviewText(agent, excluded);
+    const { hasNotes, text } = buildCompanionFeedbackPreview(agent, excluded);
     const previewHtml = $(
         `<div class="ica--prompt-preview">
-            <div class="ica--regex-note">Preview of current notes for the next reply.</div>
-            <pre>${escapeHtml(previewText)}</pre>
+            ${hasNotes ? '<div class="ica--regex-note">These newest notes go to the main chat model with the next reply.</div>' : ''}
+            <pre>${escapeHtml(text)}</pre>
         </div>`,
     );
 
@@ -4014,7 +4026,7 @@ function renderAgentList() {
                 ? `<button type="button" class="ica--card-btn ica--btn-preview-prompt" title="Preview this before-reply prompt after macro substitution" aria-label="${preInterceptEnabled ? 'Preview instruction' : 'Preview prompt'}"><i class="fa-solid fa-eye"></i><span>${preInterceptEnabled ? 'Preview instruction' : 'Preview prompt'}</span></button>`
                 : '';
             const previewCompanionButton = companionExecution
-                ? '<button type="button" class="ica--card-btn ica--btn-preview-companion-feedback" title="Preview companion feedback prompt" aria-label="Preview companion feedback"><i class="fa-solid fa-eye"></i><span>Preview feedback</span></button>'
+                ? '<button type="button" class="ica--card-btn ica--btn-preview-companion-feedback" title="Preview newest notes" aria-label="Preview newest notes"><i class="fa-solid fa-eye"></i><span>Preview newest notes</span></button>'
                 : '';
             const applyTitle = companionExecution ? 'Run this companion on the last assistant reply' : 'Manually apply this agent to the last assistant reply';
             const applyAria = companionExecution ? 'Run Companion on Last Reply' : 'Apply to Last Reply';
@@ -5076,9 +5088,8 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         const history = editorEl.find('#ica--editor-companion-includeInChatHistory').prop('checked');
         const showChatHistoryOptions = companionExecution && (history || excluded);
         const blockPlacement = editorEl.find('#ica--editor-companion-chatHistoryPlacement').val() === 'block';
-        // The lines under 'What the chat model sees' explain themselves on their help button.
-        const draft = { draft: true };
-        setPromptHelpText(editorEl.find('#ica--companion-exclude-help')[0], getPromptHelpText('exclude', agent, draft));
+        // The lines under 'Sent to the main chat model' explain themselves on their help button.
+        setPromptHelpText(editorEl.find('#ica--companion-exclude-help')[0], getPromptHelpText('exclude', agent));
         editorEl.find('#ica--companion-prompt-paused').prop('hidden', !excluded);
         const historyLabel = getCompanionHistoryPromptLabel(category);
         editorEl.find('#ica--companion-history-label').text(historyLabel).attr('data-i18n-ignore', '');
@@ -5086,12 +5097,12 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         editorEl.find('#ica--companion-prompt-controls .ica--prompt-help-btn[aria-describedby="ica--companion-history-help"]')
             .attr('data-prompt-help-label', historyLabel)
             .attr('aria-label', getPromptHelpLabel(historyLabel));
-        setPromptHelpText(editorEl.find('#ica--companion-feedback-help')[0], getPromptHelpText('feedback', { category }, draft));
+        setPromptHelpText(editorEl.find('#ica--companion-feedback-help')[0], getPromptHelpText('feedback', { ...agent, category }));
         editorEl.find('[data-companion-prompt-setting]').prop('disabled', excluded);
         editorEl.find('#ica--companion-chat-history-row').toggle(showChatHistoryOptions);
         historyDepthInput.prop('disabled', excluded || allHistoryInput.prop('checked'));
         historyCount.sync();
-        setPromptHelpText(editorEl.find('#ica--companion-placement-help')[0], getPromptHelpText('placement', agent, { ...draft, block: isEditorKeptNotesBlock() }));
+        setPromptHelpText(editorEl.find('#ica--companion-placement-help')[0], getPromptHelpText('placement', agent, { block: isEditorKeptNotesBlock() }));
         editorEl.find('#ica--companion-chat-history-insert-depth').toggle(blockPlacement || excluded);
         editorEl.find('#ica--companion-batch-row').toggle(companionExecution);
         editorEl.find('#ica--companion-batch-select-row').toggle(companionExecution && editorEl.find('#ica--editor-companion-batch').prop('checked'));
@@ -7708,7 +7719,7 @@ function populateGlobalExecutionModeDropdown() {
     $('#ica--companionExecutionMode').val(getGlobalSettings().companionExecutionMode || 'parallel');
     $('#ica--companionConcurrent').prop('checked', Boolean(getGlobalSettings().companionConcurrentWithPostGen));
     $('#ica--companionAutoCleanupEnabled').prop('checked', getGlobalSettings().companionAutoCleanupEnabled === true);
-    $('#ica--companionAutoCleanupOlderNotes').val(getGlobalSettings().companionAutoCleanupOlderNotes ?? 3)
+    $('#ica--companionAutoCleanupOlderNotes').val(getCleanupNotesToKeep())
         .prop('disabled', getGlobalSettings().companionAutoCleanupEnabled !== true);
     $('#ica--companionPanelLauncher').val(getCompanionPanelLauncher());
 }
@@ -8574,8 +8585,8 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         persistExtensionState();
     });
     $('#ica--companionAutoCleanupOlderNotes').on('change', function () {
-        setGlobalSettings({ companionAutoCleanupOlderNotes: this.value });
-        $(this).val(getGlobalSettings().companionAutoCleanupOlderNotes);
+        setGlobalSettings({ companionAutoCleanupOlderNotes: this.value === '' ? null : Number(this.value) - 1 });
+        $(this).val(getCleanupNotesToKeep());
         persistExtensionState();
     });
     $('#ica--helperPrefillMessages').on('input', function () {

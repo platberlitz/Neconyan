@@ -253,7 +253,7 @@ function translateElement(element) {
     // so markup that reaches the page from a message or card cannot use translations to set it.
     const translatableAttributes = [
         'title', 'placeholder', 'aria-label', 'aria-description', 'alt', 'label', 'value',
-        'data-tooltip', 'data-empty-text', 'no_desc_text', 'no_items_text', 'no_favs', 'no_connection_text',
+        'data-tooltip', 'data-label', 'data-empty-text', 'no_desc_text', 'no_items_text', 'no_favs', 'no_connection_text',
         'no_characters_text', 'missing_key_text', 'group_empty_text', 'external_piece_text',
         'connected_text', 'key_saved_text',
     ];

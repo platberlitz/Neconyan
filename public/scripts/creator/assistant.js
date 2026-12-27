@@ -13,7 +13,7 @@ import { assertCreatorReplyNotRefused } from './refusal.js';
 import { anyAbortSignal } from './abort-signals.js';
 import { applyCreatorLorePull, creatorIndexedUids, creatorLoreNeedsLookup, creatorLorePullStatus, creatorLoreSource, creatorRequestFocus, creatorRequestLorebooks, creatorWebBrief, runCreatorLoreLookup } from './lore-context.js';
 import { creatorWebMessages, runCreatorWebSearch } from './web-search.js';
-import { rendered, translate } from './captions.js';
+import { rendered, shownReason, translate } from './captions.js';
 import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
 import { uiText } from '../ui-text.js';
 // reference-lore.js reaches world-info.js and the DOM, so it loads on demand; this module also runs under Node.
@@ -60,7 +60,7 @@ export async function requestCreatorReply(workspace, draft, messages, { signal, 
                 request = creatorWebMessages(messages, web.cached);
                 updateCreatorLiveReply(workspace, { draftId: draft.id, status: formatInterfaceCount('catelier_web_reused', count, globalThis.SillyTavern?.getContext?.()), statusRendered: true, webSearch: web.cached.metadata });
             } else {
-                updateCreatorLiveReply(workspace, { draftId: draft.id, status: `Web search failed: ${web.cached.metadata?.error || uiText('the search service did not answer')}. Writing without it.`, webSearch: web.cached.metadata });
+                updateCreatorLiveReply(workspace, { draftId: draft.id, status: webSearchFailedStatus(web.cached.metadata?.error), statusRendered: true, webSearch: web.cached.metadata });
             }
         } else {
             webPlan = { text: String(web?.text ?? requestFocus).slice(0, 6000), brief: web?.brief ?? creatorWebBrief(draft) };
@@ -94,6 +94,10 @@ async function resolveCreatorLoreBrowser(workspace, draft, messages, { reference
     return { messages: applyCreatorLorePull(messages, pulled), pulled };
 }
 
+function webSearchFailedStatus(reason) {
+    return formatLocaleSlots(translate('Web search failed: ${0}. Writing without it.'), shownReason(reason || uiText('the search service did not answer')));
+}
+
 /** Searches the web through the server, then places the evidence before the request's final user message. */
 async function searchCreatorWebBrowser(workspace, draft, messages, web, send, signal) {
     updateCreatorLiveReply(workspace, { draftId: draft.id, status: 'Searching the web…' });
@@ -103,15 +107,15 @@ async function searchCreatorWebBrowser(workspace, draft, messages, web, send, si
         const metadata = outcome.metadata ?? { error: outcome.error || 'Web search did not run.' };
         const status = outcome.ok
             ? formatInterfaceCount('catelier_web_found', results.length, globalThis.SillyTavern?.getContext?.())
-            : `Web search failed: ${metadata.error || uiText('the search service did not answer')}. Writing without it.`;
-        updateCreatorLiveReply(workspace, { status, statusRendered: Boolean(outcome.ok), webSearch: metadata });
+            : webSearchFailedStatus(metadata.error);
+        updateCreatorLiveReply(workspace, { status, statusRendered: true, webSearch: metadata });
         if (!outcome.prompt || !outcome.acknowledgement || !messages.length) return { messages, metadata };
         workspace.webOutcome = { prompt: outcome.prompt, acknowledgement: outcome.acknowledgement, metadata };
         return { messages: creatorWebMessages(messages, workspace.webOutcome), metadata };
     } catch (error) {
         if (signal?.aborted) throw error;
         const metadata = { error: String(error?.message || uiText('the search service did not answer')).slice(0, 300) };
-        updateCreatorLiveReply(workspace, { status: `Web search failed: ${metadata.error}. Writing without it.`, webSearch: metadata });
+        updateCreatorLiveReply(workspace, { status: webSearchFailedStatus(metadata.error), statusRendered: true, webSearch: metadata });
         return { messages, metadata };
     }
 }

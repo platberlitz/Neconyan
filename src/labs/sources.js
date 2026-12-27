@@ -11,6 +11,7 @@ import { selectSavedRoleplayPersona } from '../generation/world-info.js';
 import { labError } from './store.js';
 import { readAccountSettingsFile } from '../account-settings-file.js';
 import { uiText } from '../../public/scripts/ui-text.js';
+import { getCharacterChatName } from '../character-names.js';
 
 /** Saved chats are read with the same ceiling as replies, so long chats open in Labs too. */
 export const LAB_CHAT_LIMIT = 64 * 1024 * 1024;
@@ -49,9 +50,11 @@ export function captureLabChat(base, account, locator) {
         const settings = readLabSettings(base);
         const persona = selectSavedRoleplayPersona(settings, { locator: selected, records: parsed.records },
             { groupId }, selected.avatar, base.directories);
-        const name = persona.name || settings.name1 || parsed.records[0].user_name || 'User';
+        // Chats now save 'unused' in the header instead of names.
+        const headerName = key => parsed.records[0][key] !== 'unused' && parsed.records[0][key];
+        const name = persona.name || settings.name1 || headerName('user_name') || 'User';
         return { locator: selected, records: parsed.records, rawHash: file.rawHash, physical: file.physical, persona: { ...persona, name },
-            macros: { names: { user: name, char: character.name || parsed.records[0].character_name || 'Character' },
+            macros: { names: { user: name, char: getCharacterChatName(character) || headerName('character_name') || 'Character' },
                 macroEnhanced: captureEnhancedMacros(settings, character.extensions, { personaAvatar: persona.evidence?.avatar, group: Boolean(selected.group) }),
                 character: { ...character, persona: persona?.description || '' },
                 variables: { global: settings.extension_settings?.variables?.global || {}, local: parsed.records[0].chat_metadata?.variables || {} },

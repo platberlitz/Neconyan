@@ -1,4 +1,5 @@
 import { getPreviewString, saveTtsProviderSettings } from './index.js';
+import { t } from '../../i18n.js';
 import { getBase64Async } from '../../utils.js';
 import { getRequestHeaders } from '../../../script.js';
 
@@ -116,7 +117,7 @@ class SpeechT5TtsProvider {
             this.onSettingsChange();
         });
         $('#speecht5_tts_delete_speaker_button').on('click', () => {
-            const confirmDelete = confirm('Are you sure you want to delete this speaker?');
+            const confirmDelete = confirm(t`Are you sure you want to delete this speaker?`);
 
             if (!confirmDelete) {
                 return;

@@ -5,6 +5,8 @@ import { roleplayHash, roleplayLease } from '../roleplay-store.js';
 import { ROLEPLAY_SETTINGS_MAX_BYTES } from '../settings-read-limit.js';
 import { getSettingsVersion, prepareSettingsSave } from '../settings-version.js';
 import { operationError } from './store.js';
+import { uiText } from '../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const LIMIT = 32 * 1024 * 1024;
 const plain = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -17,7 +19,7 @@ function settingsObject(bytes, current = false) {
         if (!plain(value)) throw new Error('Not an object');
         return value;
     } catch {
-        throw damaged(current ? 'The current settings could not be read. Persona names and descriptions were left unchanged.' : 'The file is not valid JSON.');
+        throw damaged(current ? uiText('The current settings could not be read. Persona names and descriptions were left unchanged.') : uiText('The file is not valid JSON.'));
     }
 }
 
@@ -25,15 +27,15 @@ function settingsObject(bytes, current = false) {
 export function readImportPersonas(bytes) {
     const incoming = settingsObject(bytes);
     const power = incoming.power_user ?? {};
-    if (!plain(power)) throw damaged('The persona settings are not an object.');
+    if (!plain(power)) throw damaged(uiText('The persona settings are not an object.'));
     const names = power.personas ?? {};
     const descriptions = power.persona_descriptions ?? {};
-    if (!plain(names) || !plain(descriptions)) throw damaged('The persona names or descriptions are not an object.');
+    if (!plain(names) || !plain(descriptions)) throw damaged(uiText('The persona names or descriptions are not an object.'));
     for (const key of new Set([...Object.keys(names), ...Object.keys(descriptions)])) {
-        if (!key || key !== sanitize(key) || ['.', '..', '__proto__', 'constructor', 'prototype'].includes(key)) throw damaged('A persona has an invalid avatar filename.');
-        if (Object.hasOwn(names, key) && typeof names[key] !== 'string') throw damaged('A persona name is not text.');
+        if (!key || key !== sanitize(key) || ['.', '..', '__proto__', 'constructor', 'prototype'].includes(key)) throw damaged(uiText('A persona has an invalid avatar filename.'));
+        if (Object.hasOwn(names, key) && typeof names[key] !== 'string') throw damaged(uiText('A persona name is not text.'));
         if (Object.hasOwn(descriptions, key) && (!plain(descriptions[key])
-            || descriptions[key].description !== undefined && typeof descriptions[key].description !== 'string')) throw damaged('A persona description is not valid.');
+            || descriptions[key].description !== undefined && typeof descriptions[key].description !== 'string')) throw damaged(uiText('A persona description is not valid.'));
     }
     return { names, descriptions };
 }
@@ -48,7 +50,7 @@ export function publishImportPersonasLocked(lease, value, save, file, index, byt
     const current = readAuthoringFileLocked(lease, filename, ROLEPLAY_SETTINGS_MAX_BYTES);
     if (effect && !same(authoringEvidence(current), effect.staged.before) && !same(authoringEvidence(current), effect.staged.after)) {
         // An interrupted import must never restore a persona over a later edit or deletion.
-        const reason = `Cannot import '${file.relative}': Settings changed after the persona import was interrupted. The newer settings were kept.`;
+        const reason = formatLocaleSlots(uiText('Cannot import \'${0}\': Settings changed after the persona import was interrupted. The newer settings were kept.'), file.relative);
         value.effects[key] = { ...effect, state: 'done', skipped: reason };
         save();
         return reason;
@@ -61,18 +63,18 @@ export function publishImportPersonasLocked(lease, value, save, file, index, byt
             return null;
         }
         const latest = current ? settingsObject(current.bytes, true) : {};
-        if (latest.power_user !== undefined && !plain(latest.power_user)) throw damaged('The current persona settings are invalid. They were left unchanged.');
+        if (latest.power_user !== undefined && !plain(latest.power_user)) throw damaged(uiText('The current persona settings are invalid. They were left unchanged.'));
         const power = latest.power_user ?? {};
         if (power.personas !== undefined && !plain(power.personas) || power.persona_descriptions !== undefined && !plain(power.persona_descriptions)) {
-            throw damaged('The current persona library is invalid. It was left unchanged.');
+            throw damaged(uiText('The current persona library is invalid. It was left unchanged.'));
         }
         const prepared = prepareSettingsSave({ ...latest, _version: getSettingsVersion(latest), _conversationOmitted: true, power_user: { ...power,
             personas: { ...(plain(power.personas) ? power.personas : {}), ...names },
             persona_descriptions: { ...(plain(power.persona_descriptions) ? power.persona_descriptions : {}), ...descriptions },
         } }, latest);
-        if (!prepared.ok) throw damaged('The persona names and descriptions could not be merged safely. Current settings were kept.');
+        if (!prepared.ok) throw damaged(uiText('The persona names and descriptions could not be merged safely. Current settings were kept.'));
         const output = JSON.stringify(prepared.settings, null, 4);
-        if (Buffer.byteLength(output) > LIMIT) throw damaged('The merged persona settings exceed the 32 MiB settings limit.');
+        if (Buffer.byteLength(output) > LIMIT) throw damaged(uiText('The merged persona settings exceed the 32 MiB settings limit.'));
         effect = value.effects[key] = { state: 'prepared', staged: stageAuthoringFileLocked(lease, filename, output, { expected: authoringEvidence(current), limit: LIMIT }) };
         save();
         dependencies.afterPersonaSettingsPrepared?.();

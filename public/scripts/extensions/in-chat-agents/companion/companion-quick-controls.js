@@ -7,7 +7,7 @@ import { getCompanionReferenceIds } from './companion-shared.js';
 import { bindPromptHelp, buildPromptHelpHtml, getPromptExclusionFollowUp, getPromptHelpText, promptHelpId } from './prompt-help.js';
 
 export function getCompanionHistoryPromptLabel(category) {
-    return category === 'tracker' ? translate('Include tracker history in the prompt') : translate('Include note history in the prompt');
+    return category === 'tracker' ? translate('Send tracker history') : translate('Send note history');
 }
 
 function describeCompanionHistoryCount(all, count) {
@@ -103,9 +103,9 @@ export function describePausedCompanionSummary(agent, companions = getOtherCompa
     const config = getCompanionConfig(agent);
     const parts = [];
     if (isCompanionPromptExcluded(agent.id)) {
-        parts.push(translate('Kept out of the chat prompt'));
+        parts.push(translate('Nothing is sent to the main chat model'));
     } else if (config.includeInChatHistory) {
-        parts.push(formatLocaleSlots(translate('Note history in the prompt: ${0}'), describeCompanionHistoryCount(config.includeAllChatHistory, config.chatHistoryDepth)));
+        parts.push(formatLocaleSlots(translate('Note history sent to the main chat model: ${0}'), describeCompanionHistoryCount(config.includeAllChatHistory, config.chatHistoryDepth)));
     } else {
         parts.push(translate('Note history is off'));
     }
@@ -333,11 +333,11 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
                     <span class="ica--prompt-line">
                         <label class="checkbox_label">
                             <input type="checkbox" data-quick-exclude${excluded ? ' checked' : ''}>
-                            <span>Keep this companion out of the chat prompt</span>
+                            <span>Send nothing to the main chat model</span>
                         </label>
-                        ${promptHelp('exclude', 'Keep this companion out of the chat prompt')}
+                        ${promptHelp('exclude', 'Send nothing to the main chat model')}
                     </span>
-                    ${excluded ? `<span class="ica--prompt-line"><small>Kept out of the chat prompt</small>${promptHelp('paused', 'Kept out of the chat prompt')}</span>` : ''}
+                    ${excluded ? `<span class="ica--prompt-line"><small>Nothing is sent to the main chat model</small>${promptHelp('paused', 'Nothing is sent to the main chat model')}</span>` : ''}
                 </div>
                 <div class="ica--companion-quick-history ica--companion-quick-history--group"${excluded ? ' data-prompt-disabled="true"' : ''}>
                     <span class="ica--prompt-line">
@@ -349,11 +349,11 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
                     </span>
                     <span class="ica--prompt-line">
                         <label class="ica--companion-quick-depth">
-                            <span>History count</span>
+                            <span>How many history notes</span>
                             ${depth ? '<span aria-hidden="true">Latest</span>' : ''}
                             <input type="number" class="text_pole" min="1" step="1" inputmode="numeric" placeholder="${escapeHtml(translate('All'))}" value="${depth}" data-quick-depth${disabled}>
                         </label>
-                        ${promptHelp('historyCount', 'History count', { compact: true })}
+                        ${promptHelp('historyCount', 'How many history notes', { compact: true })}
                     </span>
                     ${insertDepthHtml}
                 </div>
@@ -361,25 +361,28 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
                     <span class="ica--prompt-line">
                         <label class="checkbox_label">
                             <input type="checkbox" data-quick-feedback${feedback?.enabled ? ' checked' : ''}${disabled}>
-                            <span>Include current notes in the prompt</span>
+                            <span>Send the newest notes</span>
                         </label>
-                        ${promptHelp('feedback', 'Include current notes in the prompt')}
+                        ${promptHelp('feedback', 'Send the newest notes')}
                     </span>
                     <span class="ica--prompt-line">
                         <label class="ica--companion-quick-depth">
-                            <span>Recent notes to include</span>
+                            <span>How many newest notes</span>
                             <input type="number" class="text_pole" min="1" max="10" step="1" required inputmode="numeric" value="${feedback?.depth ?? 1}" data-quick-feedback-depth${disabled}>
                         </label>
-                        ${promptHelp('feedbackDepth', 'Recent notes to include')}
+                        ${promptHelp('feedbackDepth', 'How many newest notes')}
                     </span>
                 </div>`;
+    const scopeHint = '<p class="ica--prompt-scope-hint">This is the model that writes your replies. To share notes with other companions, use Connections.</p>';
     const promptSettings = scope === 'panel'
         ? `<details class="ica--companion-prompt-settings ica--advanced-options" data-quick-prompt-settings${openPanelPromptSettings.has(agent.id) ? ' open' : ''}>
-                <summary class="ica--companion-prompt-summary" aria-label="What the chat model sees">What the chat model sees</summary>
+                <summary class="ica--companion-prompt-summary" aria-label="Sent to the main chat model">Sent to the main chat model</summary>
+                ${scopeHint}
                 ${promptFields}
             </details>`
-        : `<div class="ica--companion-prompt-group" role="group" aria-label="What the chat model sees">
-                <div class="ica--companion-prompt-header"><strong>What the chat model sees</strong></div>
+        : `<div class="ica--companion-prompt-group" role="group" aria-label="Sent to the main chat model">
+                <div class="ica--companion-prompt-header"><strong>Sent to the main chat model</strong></div>
+                ${scopeHint}
                 ${promptFields}
             </div>`;
     return `

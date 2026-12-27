@@ -99,6 +99,15 @@ describe('frontend asset fallback headers', () => {
         expect(getCacheControlFor('/script.js', { stat })).toBe('no-cache');
     });
 
+    test('caches a template only under its own file label', () => {
+        const stat = { isFile: () => true, size: 1234, mtimeMs: 1_700_000_000_000 };
+        const stamp = getPublicAssetStamp(stat);
+        const template = '/scripts/extensions/quick-reply/html/settings.html';
+        expect(getCacheControlFor(template, { query: { v: stamp }, stat })).toContain('immutable');
+        expect(getCacheControlFor(template, { query: { v: '1.7.0' }, stat })).toBe('no-cache');
+        expect(getCacheControlFor('/manifest.json', { query: { v: stamp }, stat })).toBe('no-cache');
+    });
+
     test('revalidates unversioned stylesheets alongside their scripts', () => {
         expect(getCacheControlFor('/style.css')).toBe('no-cache');
         expect(getCacheControlFor('/scripts/extensions/in-chat-agents/style.css')).toBe('no-cache');

@@ -228,7 +228,7 @@ describe('Quick Reply editor parse error display', () => {
 
     function render(ex) {
         const target = new FakeElement('div');
-        const context = vm.createContext({ document: fakeDocument, SlashCommandParserError, ex, editorHolder: { editorExecuteErrors: target } });
+        const context = vm.createContext({ document: fakeDocument, SlashCommandParserError, ex, localizeMessage: text => String(text ?? ''), editorHolder: { editorExecuteErrors: target } });
         vm.runInContext(`(function () { ${catchBody.replace(/this\./g, 'editorHolder.')} })()`, context);
         return target;
     }

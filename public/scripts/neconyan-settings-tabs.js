@@ -3,8 +3,9 @@ import { eventSource, event_types } from './events.js';
 import { getRequestHeaders } from '../script.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { t } from './i18n.js';
-import { getCurrentLocale, localeReady, translate } from './i18n.js';
-import { formatInterfaceCount } from './localization-format.js';
+import { getCurrentLocale, localeReady, localizeMessage, translate } from './i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from './localization-format.js';
+import { shownError } from './shown-error.js';
 import { uiText } from './ui-text.js';
 import { createDefaultLowMemoryPreferences, getLowMemoryState } from './low-memory-mode.js';
 import { BUNDLED_MOVING_UI_NAMES, getEffectiveFastUiMode, getEffectiveLowMemoryPolicy, power_user, syncLowMemorySettingsUi } from './power-user.js';
@@ -498,13 +499,13 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
                 method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(payload),
             });
             const data = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
+            if (!response.ok) throw new Error(data.error || formatLocaleSlots(uiText('Request failed (${0}).'), response.status));
             return data;
         };
         const fetchInventory = async () => {
             const data = await request('list', {});
             if (typeof data.handle !== 'string' || !data.handle || !Array.isArray(data.candidates) || !Array.isArray(data.archived)) {
-                throw new Error('The recovery list could not be read. Please retry.');
+                throw new Error(uiText('The recovery list could not be read. Please retry.'));
             }
             if (state.handle !== data.handle) {
                 state.selected.clear();
@@ -514,7 +515,7 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
             state.candidates = data.candidates;
             state.archived = data.archived;
             state.loaded = true;
-            return Array.isArray(data.warnings) ? data.warnings.join(' ') : '';
+            return Array.isArray(data.warnings) ? data.warnings.map(warning => localizeMessage(warning)).join(' ') : '';
         };
         const render = () => {
             list.replaceChildren();
@@ -608,7 +609,7 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
                 const warning = await fetchInventory();
                 status.textContent = warning || (state.candidates.length ? '' : 'All tidy. No old defaults are waiting. Purrfect.');
             } catch (error) {
-                status.textContent = error.message;
+                status.textContent = shownError(error);
                 state.retry = load;
             } finally {
                 state.busy = false;
@@ -628,18 +629,18 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
             render();
             try {
                 const data = await request('archive', { handle, ids });
-                if (!Array.isArray(data.results)) throw new Error('The archive result could not be read. Check old defaults before retrying.');
+                if (!Array.isArray(data.results)) throw new Error(uiText('The archive result could not be read. Check old defaults before retrying.'));
                 const failed = data.results.filter(result => !result.ok);
                 for (const result of data.results) {
                     if (result.ok) { state.selected.delete(result.id); state.changed = true; }
                 }
-                message = failed.length ? failed.map(result => `${names.get(result.id) || 'File'}: ${result.reason || 'Could not archive this file.'}`).join(' ')
-                    : 'Selected old defaults are safely archived.';
+                message = failed.length ? failed.map(result => `${names.get(result.id) || t`File`}: ${result.reason ? localizeMessage(result.reason) : t`Could not archive this file.`}`).join(' ')
+                    : t`Selected old defaults are safely archived.`;
                 const warning = await fetchInventory();
                 status.textContent = handle === state.handle ? [message, warning].filter(Boolean).join(' ') : 'Account changed. Check the files for this account.';
                 if (failed.length) state.retry = archive;
             } catch (error) {
-                status.textContent = [message, error.message].filter(Boolean).join(' ');
+                status.textContent = [message, shownError(error)].filter(Boolean).join(' ');
                 state.retry = message ? load : archive;
             } finally {
                 state.busy = false;
@@ -657,13 +658,13 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
             render();
             try {
                 const data = await request('restore', { handle, id });
-                if (!data.ok || typeof data.name !== 'string') throw new Error('The restore result could not be read. Check old defaults before retrying.');
-                message = `Restored as ${data.name}.`;
+                if (!data.ok || typeof data.name !== 'string') throw new Error(uiText('The restore result could not be read. Check old defaults before retrying.'));
+                message = t`Restored as ${data.name}.`;
                 state.changed = true;
                 const warning = await fetchInventory();
                 status.textContent = handle === state.handle ? [message, warning].filter(Boolean).join(' ') : 'Account changed. Check the files for this account.';
             } catch (error) {
-                status.textContent = [message, error.message].filter(Boolean).join(' ');
+                status.textContent = [message, shownError(error)].filter(Boolean).join(' ');
                 state.retry = message ? load : () => restoreOne(id);
             } finally {
                 state.busy = false;

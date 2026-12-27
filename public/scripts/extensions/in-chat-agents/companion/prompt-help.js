@@ -1,5 +1,5 @@
 /**
- * Help buttons for the lines under 'What the chat model sees'.
+ * Help buttons for the lines under 'Sent to the main chat model'.
  *
  * One helper builds the button and its tooltip and binds the behaviour for every surface that
  * shows those lines (the companion card, the companion panel, Quick settings and the editor), so
@@ -10,7 +10,7 @@
  * hide it. Browsers without the Popover API fall back to a tooltip positioned on the button.
  */
 import { translate } from '../../../i18n.js';
-import { isDiceRollerAgent } from './companion-shared.js';
+import { isDiceRollerAgent, isPlotCompassAgent, isTropeGuardAgent } from './companion-shared.js';
 
 const BUTTON_SELECTOR = '.ica--prompt-help-btn';
 const TIP_SELECTOR = '.ica--prompt-help-tip';
@@ -49,73 +49,50 @@ export function getPromptExclusionFollowUp(agent) {
  * The explanation for one line, keyed by the setting it describes.
  * @param {'exclude'|'paused'|'history'|'historyCount'|'all'|'feedback'|'feedbackDepth'|'placement'|'insertDepth'|'hiddenHost'} key
  * @param {object} [agent]
- * @param {{ draft?: boolean, block?: boolean, compact?: boolean }} [options] `draft`: the line previews an
- * unsaved choice in the editor. `block`: 'One labelled block' is the chosen placement. `compact`: the line
- * is on the companion card or panel, where a blank History count means all notes.
+ * @param {{ block?: boolean, compact?: boolean }} [options] `block`: 'One labelled block' is the chosen
+ * placement. `compact`: the line is on the companion card or panel, where a blank count means the whole history.
  * @returns {string}
  */
-export function getPromptHelpText(key, agent = {}, { draft = false, block = false, compact = false } = {}) {
+export function getPromptHelpText(key, agent = {}, { block = false, compact = false } = {}) {
     switch (key) {
         case 'exclude':
             return sentences(
-                translate('The chat model gets none of this companion’s notes while this is on.'),
+                translate('The main chat model gets nothing from this companion while this is on. Other companions linked under Connections can still read its notes.'),
                 getPromptExclusionFollowUp(agent),
-                translate('Untick this to send them again.'),
             );
         case 'paused':
-            return draft ? sentences(
-                translate('Saved like this, the chat model gets none of this companion’s notes.'),
-                translate('Untick Keep this companion out of the chat prompt to send them again.'),
-            ) : sentences(
-                translate('This companion is kept out of the chat prompt, so the chat model gets none of its notes.'),
-                translate('Untick Keep this companion out of the chat prompt to send them again.'),
-            );
+            return translate('While this is on, the main chat model gets nothing from this companion. Untick Send nothing to the main chat model to use the settings below again.');
         case 'history':
-            return sentences(
-                translate('Sends this companion’s finished notes to the chat model in later replies.'),
-                translate('With it off, notes are shown but never kept for the prompt.'),
-            );
+            return translate('Each time the main chat model writes a reply, it also gets the notes this companion has saved. With this off, notes are still saved but aren’t sent as history.');
         case 'historyCount':
-            // Only the card and the panel turn a blank count into 'all'. Quick settings and the editor keep
-            // the saved number instead, so the blank count is not offered there.
+            // Only the card and the panel turn a blank count into the whole history. Quick settings and the
+            // editor keep the saved number instead, so the blank count is not offered there.
             return sentences(
-                translate('Choose all completed notes or set how many recent notes to include.'),
-                compact
-                    ? translate('Leave the count blank for all of them. A new count applies once the companion has kept its next note.')
-                    : translate('A new count applies once the companion has kept its next note.'),
+                translate('How many saved notes the main chat model gets, counting back from the newest.'),
+                compact ? translate('Leave it blank to send all of them.') : '',
+                translate('Once saved, a change applies to this chat straight away and to other chats after the companion’s next note there.'),
             );
         case 'all':
-            return sentences(
-                translate('Every finished note this companion keeps goes into the prompt.'),
-                translate('Untick it to set a History count instead.'),
-            );
+            return translate('The main chat model gets every saved note, which can use a lot of tokens in a long chat. Untick it to set a number.');
         case 'feedback':
             return sentences(
-                translate('Adds the most recent notes in a separate block. The default is 1. A note already included in history is sent once.'),
-                translate('The block uses this companion’s own Position and Depth.'),
+                translate('The main chat model gets only the latest notes, in a separate block placed by Position and Depth under What it changes. Notes covered by note history are skipped, so with history on this usually adds nothing.'),
                 agent?.category === 'tracker' ? translate('Converting a tracker to a companion turns this on.') : '',
+                isPlotCompassAgent(agent) || isTropeGuardAgent(agent) ? translate('This companion sends its guidance even with this off.') : '',
             );
         case 'feedbackDepth':
-            return sentences(
-                translate('How many of the latest notes go in the separate block.'),
-                translate('From 1 to 10. The default is 1.'),
-            );
+            return translate('How many of the latest notes go in that block, from 1 to 10.');
         case 'placement':
             return sentences(
-                translate('Newest reply gathers all kept notes onto the newest reply in the prompt.'),
-                translate('Each note’s own reply keeps a note with the reply it was written after.'),
-                translate('One labelled block sends all kept notes together as one block named after the companion.'),
-                block ? translate('A labelled block uses the agent\'s Position, Depth, Role, and World Info scan fields under What it changes.') : '',
+                translate('Newest reply adds all of them to the newest reply that has a note. Each note\'s own reply adds each one to the reply it was written for. One labelled block keeps them together in a block named after the companion.'),
+                block ? translate('The block uses the settings under What it changes. A Block depth replaces its Position and Depth.') : '',
             );
         case 'insertDepth':
-            return sentences(
-                translate('For one labelled block, depth counts messages back from the newest reply.'),
-                translate('0 sits right after it. Leave it blank to use the agent’s Position and Depth.'),
-            );
+            return translate('How many messages up from the newest one the labelled block sits. 0 puts it after the newest message. Leave it blank to use Position and Depth under What it changes.');
         case 'hiddenHost':
             return sentences(
-                translate('A reply you hide is left out of the prompt, and so are the notes kept on it.'),
-                translate('With this on, notes kept on a hidden reply are still sent. It applies to notes kept after you turn it on.'),
+                translate('When you hide a reply, its note stops being sent too. Turn this on to keep sending it.'),
+                translate('Once saved, a change applies to this chat straight away and to other chats after the companion’s next note there.'),
             );
         default:
             return '';
