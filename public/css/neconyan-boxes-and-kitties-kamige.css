@@ -124,8 +124,8 @@
 #bk-root .bk-hearing button:focus-visible { outline: 2px solid var(--bk-point); outline-offset: 2px; }
 @keyframes bk-hearing-break { 0% { transform: translateX(0); } 20% { transform: translateX(-6px) rotate(-0.6deg); } 45% { transform: translateX(5px) rotate(0.5deg); } 70% { transform: translateX(-3px); } 100% { transform: translateX(0); } }
 #bk-root .bk-hearing[data-bk-flourish='true'] :is(.bk-hearing-statement, .bk-hearing-more) { animation: bk-hearing-break 420ms ease-out; }
-#bk-root[data-bk-perf='lite'] .bk-hearing *, body.reduced-motion #bk-root .bk-hearing * { animation: none; }
-@media (prefers-reduced-motion: reduce) { #bk-root .bk-hearing * { animation: none; } }
+#bk-root[data-bk-perf='lite'] :is(.bk-hearing *, .bk-hearing[data-bk-flourish='true'] :is(.bk-hearing-statement, .bk-hearing-more)), body.reduced-motion #bk-root :is(.bk-hearing *, .bk-hearing[data-bk-flourish='true'] :is(.bk-hearing-statement, .bk-hearing-more)) { animation: none; }
+@media (prefers-reduced-motion: reduce) { #bk-root .bk-hearing *, #bk-root .bk-hearing[data-bk-flourish='true'] :is(.bk-hearing-statement, .bk-hearing-more) { animation: none; } }
 
 /* A kamige can end by Health, Resolve or Doom, so a phone shows them beside the story too. */
 @media (max-width: 768px) {
