@@ -1,0 +1,46 @@
+{
+  "id": "tpl-quest-log",
+  "name": "Quest Log",
+  "description": "Keeps a lasting list of active, finished and failed quests with their objectives.",
+  "icon": "",
+  "category": "tracker",
+  "subcategory": "progress",
+  "tags": [
+    "tracker",
+    "quests",
+    "goals",
+    "progress"
+  ],
+  "version": 1,
+  "author": "Purachina",
+  "prompt": "{{// Use regex.}}{{trim}}\n### Quest Log\nKeep a lasting record of the quests, jobs and personal goals {{user}} has taken on, including the finished and failed ones. Use this EXACT format, one block per quest:\n\n[QUEST|Status|Title|Given by]\ngoal: MANDATORY; what has to happen\ndone: objectives already met, separated by semicolons, or none\nleft: objectives still open, separated by semicolons, or none\noutcome: how it ended, or pending\n[/QUEST]\n\nStatus options: 📜 ACTIVE | ✅ FINISHED | ❌ FAILED\n\nSaved log so far (blank until the first quest is recorded):\n{{getvar::agent_quest_data}}\n\nRules:\n- The log appears AFTER narrative content, only when a quest starts, moves forward, finishes or fails\n- Each time it appears, write the COMPLETE log: every saved quest, with this scene's changes applied, plus any new one\n- Keep finished and failed quests in the log, below the active ones, with done and left set to none\n- Keep each title the same from one log to the next\n- Add a quest only when {{user}} accepts it or clearly sets out to do it; offers and rumours stay out\n- When nothing qualifies this scene, output the single line tracker-none in place of the block",
+  "phase": "both",
+  "injection": {
+    "position": 0,
+    "depth": 4,
+    "role": 1,
+    "order": 100,
+    "scan": false
+  },
+  "postProcess": {
+    "enabled": true,
+    "type": "extract",
+    "regexFind": "",
+    "regexReplace": "",
+    "regexFlags": "g",
+    "appendText": "",
+    "extractPattern": "\\[QUEST\\|[^\\]\\r\\n]*\\](?:(?!\\[QUEST(?=[:|\\]]))[\\s\\S])*?\\[/QUEST\\]",
+    "extractVariable": "quest_data"
+  },
+  "enabled": false,
+  "conditions": {
+    "triggerKeywords": [],
+    "triggerProbability": 100,
+    "generationTypes": [
+      "normal"
+    ]
+  },
+  "companion": {
+    "includeSystemPrompt": false
+  }
+}

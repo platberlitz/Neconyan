@@ -722,7 +722,7 @@ describe('tracker-family selection through the real apply path', () => {
         expect(tally.regexScripts).toEqual(scriptsFor('tpl-the-tally'));
         expect(await reconcile()).toMatchObject({ repaired: 0, reverted: 20, needsAttention: [] });
         updateSettings({ trackerScope: 'ethereal' });
-        expect(await reconcile()).toMatchObject({ repaired: 21, reverted: 16, needsAttention: [] });
+        expect(await reconcile()).toMatchObject({ repaired: 21, reverted: 17, needsAttention: [] });
     });
 
     test('scope changes protect manual edits and altered source patterns', async () => {
