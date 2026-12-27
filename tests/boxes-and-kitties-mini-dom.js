@@ -57,9 +57,16 @@ export class MiniNode {
         return node;
     }
 
-    append(...items) { for (const item of items) this.childNodes.push(this.adopt(item)); }
+    // Adopting takes the node out of its old place first, which may be here.
+    append(...items) {
+        const nodes = items.map(item => this.adopt(item));
+        this.childNodes.push(...nodes);
+    }
     appendChild(node) { this.append(node); return node; }
-    prepend(...items) { this.childNodes.unshift(...items.map(item => this.adopt(item))); }
+    prepend(...items) {
+        const nodes = items.map(item => this.adopt(item));
+        this.childNodes.unshift(...nodes);
+    }
     insertBefore(node, ref) {
         const adopted = this.adopt(node);
         const at = ref ? this.childNodes.indexOf(ref) : -1;

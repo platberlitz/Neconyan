@@ -118,6 +118,7 @@ export function createTableSide({
     let liveProgress = initialProgress || null;
     let tableMotionBaseline = true;
     let noticeKey = '';
+    let noticeCard = null;
     let logPage = '';
 
     function ensurePartyPanel() {
@@ -231,18 +232,41 @@ export function createTableSide({
         const key = notice ? `${notice.step}:${notice.reason}:${notice.detail}:${allowRetry ? 'retry' : 'plain'}:${busyRetry ? 'busy' : 'idle'}` : '';
         if (key === noticeKey) return;
         noticeKey = key;
-        clear(noticeHost);
+        noticeCard?.remove();
         if (!notice) return;
         if (!storytellerMod) {
             ensureStorytellerNotice();
             return;
         }
-        const card = storytellerMod.storytellerNotice(notice, {
+        noticeCard = storytellerMod.storytellerNotice(notice, {
             onSettings: actions?.studio ? () => actions.studio('storyteller') : null,
             onRetry: (allowRetry || busyRetry) ? () => onRetryOpening() : null,
             retryBusy: busyRetry,
         });
-        if (card) noticeHost.append(card);
+        if (noticeCard) noticeHost.append(noticeCard);
+    }
+
+    // The announcer reads this out, so it is no live region.
+    let refusal = null;
+    const who = state => String(state.party?.active?.map(member => member.id));
+    function refused(error, said, was) {
+        refusal?.remove();
+        if (!error) return;
+        const now = error.code === 'stale_seq' && error.body?.state;
+        const text = !now ? said : now.advance && now.advance.act === was.advance?.act && who(now) !== who(was)
+            ? 'Your party was changed on another device. Check it, then choose again.'
+            : 'The story moved on before that press arrived. Choose again.';
+        refusal = h('div', { class: 'bk-storyteller-notice bk-press-failed' }, [
+            icon('fa-triangle-exclamation', 'bk-storyteller-notice-mark'),
+            h('p', { class: 'bk-storyteller-notice-text', text }),
+        ]);
+        // What was pressed stays in sight.
+        const page = choicesBox.closest('.bk-page') ?? choicesBox;
+        const room = page.clientHeight;
+        noticeHost.append(refusal);
+        page.scrollTop += room - page.clientHeight;
+        refusal.scrollIntoView?.({ block: 'nearest' });
+        return text;
     }
 
     function renderPartyPips() {
@@ -847,6 +871,7 @@ export function createTableSide({
     }
 
     return Object.freeze({
+        refused,
         renderSide,
         renderStrip,
         renderLog,

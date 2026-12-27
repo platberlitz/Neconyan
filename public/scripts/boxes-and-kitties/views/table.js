@@ -361,7 +361,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         onOpenLog: trigger => openStoryLog(trigger),
     });
     // Mounted before the first page is drawn, so a line is never seen whole and then hidden.
-    const tools = { api, view: () => view, intent, update, cue, say: text => { announcer.textContent = text; } };
+    const tools = { api, view: () => view, intent, update, cue, say };
     reader = scene?.mountReader(storyPages.element, document.getElementById('bk-root'), tools);
     const hearing = scene?.createHearing(tools);
     const battleHolder = h('div', { class: 'bk-battle-holder' });
@@ -452,14 +452,18 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     async function intent(run) {
         setBusy(true);
         try {
-            return await run();
+            const result = await run();
+            sideController?.refused();
+            return result;
         } catch (error) {
             if (error?.status === 409 && error.code === 'campaign_sealed') {
                 handleSealed();
                 return null;
             }
             if (error?.name !== 'AbortError') {
-                announcer.textContent = error?.message || 'That did not go through. Try again.';
+                const { state } = view;
+                const said = (error?.status && error.message) || 'That did not go through. Try again.';
+                ensureSide().catch(() => null).then(side => say(side?.refused(error, said, state) || said));
                 if (error?.body?.state) refetch();
             }
             return null;
@@ -489,7 +493,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         const said = composer ? composer.takeSpeech() : { ok: true, spoken: null };
         if (!said.ok) {
-            announcer.textContent = said.reason;
+            say(said.reason);
             choicesBox.querySelector('#bk-say-input')?.focus();
             return;
         }
@@ -516,7 +520,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (said.spoken && view.state.seq > sentSeq) renderChoices();
         if (choice.kind === 'battle' || choice.kind === 'encounter') {
             if (result.battle?.result) cue('battle-end', result.battle);
-            if (result.battle?.report) announcer.textContent = result.battle.result ? `The battle is over: ${result.battle.result.replace(/-/g, ' ')}.` : 'Round resolved.';
+            if (result.battle?.report) say(result.battle.result ? `The battle is over: ${result.battle.result.replace(/-/g, ' ')}.` : 'Round resolved.');
             if (result.ruling?.check && grand()) roll(result.ruling, { compact: true, stop: () => destroyed });
             return;
         }
@@ -598,7 +602,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     const seqBody = extra => ({ seq: view.state.seq, ...extra });
     const reroll = () => view.state.phase === 'awaiting-choice' ? intent(() => api.reroll(view.id, seqBody())) : undefined;
-    // A background note can move the count on mid-press: the same press is sent again while what it answers, and who travels along, still stand.
+    // A background note can move the count on mid-press: it is sent again while what it answers and the party still stand.
     const who = state => String(state.party?.active?.map(member => member.id));
     const again = (send, body, key, part, party = who(view.state)) => intent(() => send(view.id, body).catch(error => {
         const now = error?.code === 'stale_seq' && error.body?.state;
@@ -670,7 +674,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     function announceRuling(turnNumber, ruling, choice) {
         if (!(Number(turnNumber) > announcedTurn) || rollHeld === Number(turnNumber)) return;
         announcedTurn = Number(turnNumber);
-        announcer.textContent = rulingSummary(ruling, choice, namesFor(view));
+        say(rulingSummary(ruling, choice, namesFor(view)));
     }
 
     function handleSealed() {
@@ -1376,7 +1380,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         momentsLoading ??= Promise.all([import('../components/moment.js'), actions?.ensurePlayStyles?.()]).then(([{ createMomentStage }]) => {
             if (destroyed) return;
-            moments = createMomentStage({ stage, campaignId: view.id, announce: text => { announcer.textContent = text; }, pick: moment => drawingFor(moment.url, moment.uprightUrl) });
+            moments = createMomentStage({ stage, campaignId: view.id, announce: say, pick: moment => drawingFor(moment.url, moment.uprightUrl) });
             moments.update(view, choosing || submittingFreeAction);
         }).catch(() => { momentsLoading = null; });
     }
@@ -1486,7 +1490,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         onRouteNotice: notice => {
             if (!destroyed && notice?.message) {
                 sideController?.setWorkingNotice(notice.message);
-                announcer.textContent = notice.message;
+                say(notice.message);
             }
         },
         onStoryEvent: event => {
@@ -1499,10 +1503,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             artBadge.hidden = pending <= 0;
             artBadge.textContent = pending > 1 ? `Drawing art (${pending})` : 'Drawing art...';
             if (info.status === 'done') {
-                announcer.textContent = 'New artwork is ready.';
+                say('New artwork is ready.');
                 follower?.poke();
             } else if (info.status === 'failed' && info.error) {
-                announcer.textContent = info.error;
+                say(info.error);
             }
         },
         onRoom: room => sideController?.syncRoom(room),

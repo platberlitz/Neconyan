@@ -39,7 +39,7 @@ const atBreak = (more = {}) => ({ ...base(), phase: 'awaiting-advance', advance:
 const plaque = (id, text) => ({ id, text, kind: 'explore', risk: 'low', chance: 60, band: 'standard' });
 const inStory = (more = {}) => ({ ...base(), phase: 'awaiting-choice', choices: { set: 0, offered: [plaque('a', 'Open the door'), plaque('b', 'Wait')] }, ...more });
 
-/** Mounts the table; every press is refused with the next of `refusals`, and accepted when none is left. */
+/** Mounts the table; every press is refused with the next of `refusals` (a newer state, or an error), and accepted when none is left. */
 function mount(state, refusals) {
     const root = document.getElementById('bk-root') || page.mount(Object.assign(document.createElement('div'), { id: 'bk-root' }));
     root.dataset.bkDevice = 'desktop';
@@ -50,7 +50,9 @@ function mount(state, refusals) {
     const send = kind => async (_id, body) => {
         sent.push([kind, body]);
         if (!left.length) return {};
-        now = left.shift();
+        const refusal = left.shift();
+        if (refusal instanceof Error) throw refusal;
+        now = refusal;
         throw Object.assign(new Error('This campaign has moved on.'), { status: 409, code: 'stale_seq', body: { state: now } });
     };
     const api = { choose: send('choose'), advance: send('advance'), party: send('party'), campaign: async () => { read += 1; return view(); } };
@@ -135,5 +137,44 @@ describe('Boxes & Kitties presses that meet a background note', () => {
             expect(sent.map(([, body]) => body.seq)).toEqual([4, 5]);
             table.destroy();
         }
+    });
+});
+
+describe('Boxes & Kitties presses that did not go through say so', () => {
+    const MOVED = 'The story moved on before that press arrived. Choose again.';
+    const PARTY = 'Your party was changed on another device. Check it, then choose again.';
+    const changed = more => atBreak({ seq: 5, party: party([bella], [beau, ivy]), ...more });
+
+    test.each([
+        ['a lost connection', pressChoice, new TypeError('Failed to fetch'), 'That did not go through. Try again.'],
+        ['a refusal, in its own words', pressAdvance, Object.assign(new Error('Pick one of the offers.'), { status: 400, code: 'bad_advance' }), 'Pick one of the offers.'],
+        ['a story that moved on', pressChoice, inStory({ seq: 5, choices: { set: 1, offered: [plaque('c', 'Run')] } }), MOVED],
+        ['another act break', pressAdvance, atBreak({ seq: 5, act: 2, advance: { ...atBreak().advance, act: 2 } }), MOVED],
+        ['a party changed before an advance', pressAdvance, changed(), PARTY],
+        ['a party changed before a party press', pressParty, changed(), PARTY],
+        ['a party that changed because the story moved on', pressAdvance, changed({ act: 2, advance: { ...atBreak().advance, act: 2 } }), MOVED],
+    ])('shows a message for %s, read out once', async (_name, act, refusal, words) => {
+        const { find, all, table } = await act([refusal]);
+        const shown = await waitFor(() => find('.bk-table-notice .bk-press-failed'));
+        expect(shown.textContent).toBe(words);
+        expect(find('.bk-announce').textContent).toBe(words);
+        // The hidden status line reads it out, so the visible one is no live region.
+        expect(shown.getAttribute('role')).toBe(null);
+        expect(shown.getAttribute('aria-live')).toBe(null);
+        expect(all('.bk-press-failed')).toHaveLength(1);
+        table.destroy();
+    });
+
+    test('the message goes with the next press that works, and leaves the notice place empty', async () => {
+        const { find, all, sent, table } = await pressChoice([new TypeError('Failed to fetch'), new TypeError('Failed to fetch')]);
+        await waitFor(() => find('.bk-press-failed'));
+        all('.bk-choices .bk-plaque')[0].click();
+        await waitFor(() => sent.length === 2);
+        await later();
+        expect(all('.bk-press-failed')).toHaveLength(1);
+        all('.bk-choices .bk-plaque')[0].click();
+        await waitFor(() => !find('.bk-press-failed'));
+        expect(find('.bk-table-notice').childNodes).toHaveLength(0);
+        table.destroy();
     });
 });
