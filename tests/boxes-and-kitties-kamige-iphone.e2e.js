@@ -4,6 +4,7 @@ import { expect } from '@playwright/test';
 import { createBuild } from '../src/boxes-and-kitties/builder/commands.js';
 import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { trackNavigationErrors } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, goToChoicesPage, goToSetupStep, openBuilderTab, openWebKitAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
 import { beginStory, closeStageCard, expectWrittenEnding, follow, openKamige, playOne, settled, showEvidence } from './boxes-and-kitties-kamige-e2e-helpers.js';
@@ -40,9 +41,13 @@ async function dress(page) {
     await settle(page);
 }
 
+/** Each page's errors, heard from before its first load. What WebKit cancels when a page is left is not one. */
+const heard = new WeakMap();
+const listen = page => heard.set(page, trackNavigationErrors(page));
+
 const PASSES = {
     'real WebKit': async app => {
-        const { browser, page } = await openWebKitAccount(app, { phone: true, viewport: VIEWPORT });
+        const { browser, page } = await openWebKitAccount(app, { phone: true, viewport: VIEWPORT, beforeLoad: listen });
         return { page, close: () => browser.close() };
     },
     'the iPhone emulation': async app => {
@@ -56,6 +61,7 @@ const PASSES = {
             contextOptions: { ...IPHONE_SAFARI_CONTEXT, viewport: VIEWPORT },
         });
         await installIPhoneSafari(account.context);
+        account.context.on('page', listen);
         const page = await account.open({ workspace: false, timeout: 30000 });
         await dress(page);
         return { page, close: async () => {} };
@@ -64,7 +70,7 @@ const PASSES = {
 
 /** Loads an address of the mode and waits for what it shows. */
 async function visit(page, query, shown) {
-    await page.goto(new URL(`/?neconyanView=kamige-maker${query}`, page.url()).href);
+    await heard.get(page).navigate(() => page.goto(new URL(`/?neconyanView=kamige-maker${query}`, page.url()).href));
     await expect(page.locator(`${ROOT} ${shown}`)).toBeVisible({ timeout: 60000 });
     await dress(page);
 }
@@ -317,6 +323,14 @@ async function playBuild(app, page, show) {
     await goToChoicesPage(page, true);
     await allInReach(page, page.locator(`${CHOICES} :is(.bk-plaque, .bk-talk-chip):not([disabled]):visible`));
     await show('build-played');
+
+    const turn = async () => (await (await page.request.get(new URL(`/api/boxes-and-kitties/campaigns/${await liveId(page)}`, page.url()).href)).json()).state.turn;
+    const [before, shown] = [await turn(), await meta(page).textContent()];
+    // Choosing whom to talk to opens the talk; what is said there moves the story.
+    for (let presses = 0; presses < 4 && await turn() === before; presses += 1) await follow(page, () => playOne(page, true, presses));
+    expect(await turn()).toBeGreaterThan(before);
+    await expect(meta(page)).not.toHaveText(shown, { timeout: 30000 });
+    await show('build-moved-on');
 }
 
 const WALKS = {
@@ -333,12 +347,10 @@ for (const [pass, enter] of Object.entries(PASSES)) {
             test.setTimeout(480000);
             const { page, close } = await enter(app);
             try {
-                const errors = [];
-                page.on('pageerror', error => errors.push(error.message));
                 await openKamige(page);
                 await applyIOSOnlyCss(page);
                 await steps(app, page, name => screenshot(page, info, `iphone-${name}-${pass === 'real WebKit' ? 'webkit' : 'emulation'}`));
-                expect(errors).toEqual([]);
+                expect(heard.get(page).errors).toEqual([]);
             } finally {
                 await close();
             }

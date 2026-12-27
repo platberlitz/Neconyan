@@ -31,7 +31,7 @@ export async function openAccount(app, { phone = false, activeConnection = false
 // Real Linux WebKit (Safari's engine) with the iPhone Safari spoof on phones. Linux WebKit paints
 // backdrop filters at a few frames per second, so they are dropped for frame sampling. Results are
 // inferred for iOS, not measured on an iPhone. The caller closes the returned browser.
-export async function openWebKitAccount(app, { phone = false, activeConnection = false, configureSettings, viewport = null, standalone = false, beforeMode = null } = {}) {
+export async function openWebKitAccount(app, { phone = false, activeConnection = false, configureSettings, viewport = null, standalone = false, beforeMode = null, beforeLoad = null } = {}) {
     await app.account({
         phone,
         seedConversation: false,
@@ -55,6 +55,7 @@ export async function openWebKitAccount(app, { phone = false, activeConnection =
     });
     if (phone) await installIPhoneSafari(context, { standalone });
     const page = await context.newPage();
+    beforeLoad?.(page);
     await page.route('**/api/server-admin/status', route => route.fulfill({ json: { repository: { isRepo: false } } }));
     await page.addInitScript(() => window.addEventListener('neconyan:ready', () => { window.durableFixtureAppReady = true; }, { once: true }));
     await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60000 });
