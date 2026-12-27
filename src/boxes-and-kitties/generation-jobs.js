@@ -393,7 +393,7 @@ export async function retryGeneration({ root, directories, owner, id }) {
         return { record, ticket };
     };
     // Refused before anything is written, the request can still be tried again; another retry may have come first meanwhile.
-    await hooks.mayRetry?.(root, retryable().ticket);
+    await hooks.mayRetry?.(root, retryable().ticket, directories);
     const { record, ticket } = retryable();
     const attempt = (record.bk.attempt ?? 1) + 1;
     writeGenerationRecord(directories, id, current => ({

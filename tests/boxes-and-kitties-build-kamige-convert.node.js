@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -39,6 +40,29 @@ const uneven = [
     { about: '', actions: ['Ask the innkeeper'] },
     { about: 'Nothing to do here yet.', actions: [] },
 ];
+
+/** The Jobs panel's 'Try again' in a server that has only just started: nothing else of the mode was asked for before it. */
+function tryAgainAfterRestart(server, id) {
+    const script = `
+        import express from 'express';
+        import { setConfigFilePath } from './src/util.js';
+        setConfigFilePath('./default/config.yaml');
+        const { router } = await import('./src/endpoints/jobs.js');
+        const app = express().use(express.json(), (request, _response, next) => {
+            request.user = { profile: { handle: 'default-user' }, directories: ${JSON.stringify(server.directories)} };
+            next();
+        }, router);
+        const listening = app.listen(0, '127.0.0.1', async () => {
+            const answer = await fetch('http://127.0.0.1:' + listening.address().port + '/${id}/retry', { method: 'POST' });
+            console.log('ANSWER' + JSON.stringify({ status: answer.status, data: await answer.json() }));
+            process.exit(0);
+        });
+    `;
+    const { stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', script], { cwd: new URL('..', import.meta.url), encoding: 'utf8', timeout: 60000 });
+    const said = stdout.split('\n').find(line => line.startsWith('ANSWER'));
+    assert.ok(said, stderr.slice(-1500));
+    return JSON.parse(said.slice('ANSWER'.length));
+}
 
 describe('A kamige made from a campaign', () => {
     for (const [name, { parts, lock = [], setup = {}, invited = false, withCard = false, bonded = false }] of Object.entries({
@@ -283,6 +307,24 @@ describe('Play before it writes', () => {
             assert.deepEqual([answer.status, answer.data.error], [409, 'part_locked']);
             assert.equal(server.model.requests.length, sent);
         });
+    });
+
+    it('looks for the invited characters again when writing is tried again after a restart', async t => {
+        const server = await startServer(t);
+        writeAnything(server);
+        const { id } = (await convert(server, (await writtenCampaign(server, { withCard: true })).id)).build;
+        server.model.hold('build-loot');
+        const { data } = await run(server, id);
+        const { operationId } = data.generation;
+        await call(server, 'POST', `/generations/${operationId}/stop`, {});
+        server.model.releaseAll();
+        await settled(server, operationId);
+        fs.unlinkSync(path.join(server.directories.characters, 'mira.png'));
+        const before = bytes(server, id);
+        const refused = tryAgainAfterRestart(server, operationId);
+        assert.deepEqual([refused.status, refused.data.code], [409, 'cast_selection_missing'], JSON.stringify(refused));
+        assert.match(refused.data.error, /Mira/);
+        assert.equal(bytes(server, id), before);
     });
 
     it('names Play when no version can be saved before it writes', async t => {

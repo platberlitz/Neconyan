@@ -4082,11 +4082,13 @@ async function stopGenerationWork(accountRoot, ticket) {
     return { state: 'cancelled', reason: 'skipped', retryable: false };
 }
 
-async function mayRetryGeneration(accountRoot, ticket) {
+async function mayRetryGeneration(accountRoot, ticket, directories) {
+    // The Jobs panel may be the first to ask for this account since the server started.
+    rememberDirectories(accountRoot, directories);
     if (ticket.kind !== 'build' || !ticket.run?.finish || !ticket.buildId) return;
     const root = await ready(accountRoot);
     await assertModelWork(root, ticket.buildId, ticket.run, {
-        directories: accountDirectories.get(root) ?? null,
+        directories,
         writing: Boolean(buildJobs.liveJob(root, ticket.buildId)),
     });
 }
