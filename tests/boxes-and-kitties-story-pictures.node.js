@@ -10,12 +10,17 @@ import { matchCampaignArt } from '../src/boxes-and-kitties/art/match.js';
 import { artTesting, chapterDir, listArtPacks, PACK_RECEIPT_FILE, resolveArtAsset } from '../src/boxes-and-kitties/art/packs.js';
 import { saveCampaignAsset } from '../src/boxes-and-kitties/art/store.js';
 import { currentStoryCg, seenStoryCgs, storyBackground, storyChapterId, storyIds } from '../src/boxes-and-kitties/art/story-art.js';
+import { advanceOffers } from '../src/boxes-and-kitties/rules/arc.js';
+import { evaluateEnding } from '../src/boxes-and-kitties/rules/endings.js';
+import { advance } from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { bundledEntry, bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { forgetTellings } from '../src/boxes-and-kitties/store/carry.js';
 import { campaignDir } from '../src/boxes-and-kitties/store/paths.js';
+import { sealCampaign } from '../src/boxes-and-kitties/store/seal.js';
 import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
 import { begin, ok } from './boxes-and-kitties-kamige-server.js';
+import { openRun } from './boxes-and-kitties-kamige-stored.js';
 import { finish, requestId } from './boxes-and-kitties-kamige-tellings.js';
 
 const PICTURES = JSON.parse(fs.readFileSync(new URL('../src/boxes-and-kitties/art/story-pictures.json', import.meta.url), 'utf8')).stories;
@@ -138,6 +143,74 @@ describe('Story pictures', () => {
         assert.equal(currentStoryCg(talked(5), CROWN).id, cgOf(CROWN, 'flag:wil_harrow_trusts_you').id, 'a lead solved in a talk');
         assert.equal(currentStoryCg(talked(3), CROWN), null);
     });
+
+    it('keep the finale\'s picture for a lost finale in every campaign, and out of every early loss', () => {
+        const campaigns = storyIds().filter(id => bundledEntry(id));
+        assert.equal(campaigns.length, 12);
+        for (const story of campaigns) {
+            const { world } = bundledEntry(story);
+            const lose = (changes, options = {}) => {
+                const state = { status: 'active', mode: 'story', turn: 9, flags: {}, scars: [], battles: [], turns: [], choices: { finale: Boolean(options.finale) }, character: { health: { now: 5, max: 5 }, resolve: { now: 5, max: 5 } }, clocks: { doom: { now: 2, max: 6 } }, ...changes };
+                const seen = seenStoryCgs({ ...state, status: 'archived', ending: evaluateEnding(state, world, options) }, story);
+                return seen.filter(cg => cg.proof.some(proof => proof.startsWith('ending:'))).map(cg => cg.id);
+            };
+            const full = { clocks: { doom: { now: 6, max: 6 } } };
+            const finale = { finale: { outcome: 'failure' } };
+            const lost = lose({}, finale);
+            assert.equal(lost.length, 1, `${story} keeps the picture of its lost finale`);
+            assert.deepEqual(lose(full), [], `${story}: doom in an ordinary turn`);
+            assert.deepEqual(lose(full, finale), [], `${story}: doom on the finale turn`);
+            assert.deepEqual(lose({}, { forfeit: true }), [], `${story}: walking away`);
+            assert.deepEqual(lose({ character: { health: { now: 0, max: 5 }, resolve: { now: 5, max: 5 } } }), [], `${story}: health`);
+            assert.deepEqual(lose({ character: { health: { now: 5, max: 5 }, resolve: { now: 0, max: 5 } } }), [], `${story}: resolve`);
+            const classes = new Set(world.sealed.endings.map(ending => ending.class));
+            for (const early of ['death', 'broken', 'forfeit']) assert.ok(!classes.has(early), `${story} writes no ending for ${early}`);
+        }
+    });
+
+    for (const [name, way] of Object.entries({
+        'an ordinary turn': { doom: true },
+        'an act break': { doom: true, actBreak: true },
+        'the finale turn': { doom: true, finale: true },
+        'a lost finale': { finale: true },
+    })) {
+        it(`show the right ending picture everywhere after ${name}`, async t => {
+            const { server, id, commit } = await crown(t);
+            const lost = cgOf(CROWN, 'ending:end-defeat');
+            if (way.finale) commit([{ type: 'choices.offered', data: { turn: 1, set: 1, source: 'template', finale: true, choices: [] } }]);
+            if (way.doom) {
+                const { now, max } = loadCampaign(server.root, id).state.clocks.doom;
+                commit([{ type: 'effects.applied', data: { effects: [{ type: 'doom', value: max - now, source: 'outcome' }], stage: 'outcome' } }]);
+            }
+            if (way.actBreak) {
+                const { state } = loadCampaign(server.root, id);
+                commit([{ type: 'act.completed', data: { act: state.act, offers: advanceOffers(state), settled: true } }]);
+                const { state: atBreak, game, step } = openRun({ root: server.root }, id);
+                step(atBreak, advance(atBreak, game, { seq: atBreak.seq, advanceId: 'hardy' }).events);
+            } else {
+                const { state, world } = openRun({ root: server.root }, id);
+                const ending = evaluateEnding(state, world, way.finale ? { finale: { outcome: 'failure' } } : {});
+                commit([{ type: 'ending.triggered', data: { ...ending, at: '2026-12-27T00:00:00.000Z' } }]);
+            }
+            const { state } = loadCampaign(server.root, id);
+            assert.equal(state.ending.id, 'end-defeat', 'the saved ending is the same either way');
+
+            const picture = async () => (await call(server, 'GET', `/campaigns/${id}/story/${lost.id}`)).status;
+            const has = list => list.some(entry => entry.id === lost.id);
+            const own = !way.doom;
+            assert.equal(has((await ok(server, 'GET', `/campaigns/${id}/assets`)).storyPictures), own, 'Workshop');
+            const unknown = await call(server, 'GET', `/campaigns/${id}/story/cg-0000000000`);
+            if (own) assert.equal((await fetch(`${server.url}/campaigns/${id}/story/${lost.id}`)).status, 200);
+            else assert.deepEqual(await call(server, 'GET', `/campaigns/${id}/story/${lost.id}`), unknown);
+
+            sealCampaign(server.root, id);
+            const page = await ok(server, 'GET', `/archive/${id}`);
+            assert.equal(has(page.storyPictures), own, 'Chronicle');
+            assert.equal(Boolean(page.art.plateUprightUrl), own, 'ending page');
+            assert.equal(String(page.art.plateUrl).includes(lost.id), own, 'ending page');
+            if (!own) assert.equal(await picture(), 404);
+        });
+    }
 
     it('stay hidden until the save holds the proof, whatever the storyteller writes', async t => {
         const { server, id, commit, tell, won, view } = await crown(t);

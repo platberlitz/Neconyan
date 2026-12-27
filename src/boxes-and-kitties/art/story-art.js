@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { isDoomFull } from '../rules/arc.js';
 import { ASSET_MAP, uprightUrlFor, versionedAssetUrl } from './manifest.js';
 
 /**
@@ -24,7 +25,8 @@ export function proofSeen(state, proof) {
         case 'battle': return state?.battle?.encounterId === id || list(state?.battles).some(battle => battle?.encounterId === id);
         case 'flag': return state?.flags?.[id] === true;
         case 'finale': return state?.choices?.finale === true;
-        case 'ending': return state?.ending?.id === id;
+        // A full doom clock ends a campaign early, but saves the same ending as a lost finale.
+        case 'ending': return state?.ending?.id === id && (Boolean(kamige) || !isDoomFull(state));
         case 'scene': return kamige?.scene?.id === id || list(kamige?.past).includes(id);
         case 'heart': return Object.values(kamige?.bonds ?? {}).some(bond => list(bond?.events).some(event => event?.id === id));
         case 'deduction':
@@ -70,7 +72,10 @@ export function currentStoryCg(state, storyId) {
     return null;
 }
 
-export const endingStoryCg = (endingId, storyId) => (endingId ? cgFor(storyId, `ending:${endingId}`) : null);
+export function endingStoryCg(state, storyId) {
+    const proof = `ending:${state?.ending?.id}`;
+    return proofSeen(state, proof) ? cgFor(storyId, proof) : null;
+}
 
 export const storyCgAlt = (storyId, id) => storyOf(storyId)?.cgs.find(cg => cg.id === id)?.alt ?? null;
 

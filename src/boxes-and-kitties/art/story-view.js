@@ -36,7 +36,7 @@ export function storyMomentView(id, campaign, state, dataRoot) {
 /** The picture an ending is told with, in place of the shared plate. */
 export function storyEndingArt(id, campaign, state, dataRoot) {
     const storyId = drawnStory(campaign, state, dataRoot);
-    const cg = storyId ? endingStoryCg(state?.ending?.id, storyId) : null;
+    const cg = storyId ? endingStoryCg(state, storyId) : null;
     if (!cg) return null;
     const picture = pictureOf(id, cg);
     return { plateUrl: picture.url, plateUprightUrl: picture.uprightUrl, plateAlt: picture.alt };
