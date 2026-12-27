@@ -212,7 +212,7 @@ function invitedCard(ctx) {
                 note(item.role === 'starter' ? 'Main character. The card stays exactly as written.' : 'Guest. The card stays exactly as written.'),
                 textField({
                     name: 'castFit',
-                    label: 'How they fit this campaign',
+                    label: 'How they fit this story',
                     value: state.setup().castFit?.[item.key] ?? '',
                     max: 1200,
                     area: true,
@@ -267,7 +267,7 @@ function sheetCard({ state, api }) {
                 const v = id && await api.call('GET', `/drafts/${id}/sheet`);
                 const ok = v?.status === 'ready' && v.personaId === persona.id;
                 if (ok) state.editSetup({ sheet: { personaId: v.personaId, personaHash: v.personaHash, draftRevision: v.revision, sheet: v.sheet } });
-                out.textContent = ok ? 'Kept: every campaign from this build starts with it while your persona stays the same.' : 'Draft the sheet first.';
+                out.textContent = ok ? 'Kept: every story from this build starts with it while your persona stays the same.' : 'Draft the sheet first.';
             };
             return [host, h('div', { class: 'bk-powers-actions' }, [
                 button('Keep this sheet in the build', { iconName: 'fa-floppy-disk', onclick: () => void keep() }),

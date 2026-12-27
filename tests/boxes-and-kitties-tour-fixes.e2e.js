@@ -167,10 +167,17 @@ test('BK20 & BK21: cold Table menu gets one replay before Forfeit on desktop and
     expect(errors).toEqual([]);
 });
 
-for (const phone of [true, false]) {
-    test(`the Hall paints New game where it stays, clear of Beau's tour button, on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+for (const [phone, late] of [[true, false], [false, false], [true, true], [false, true]]) {
+    test(`the Hall paints New game where it stays, clear of Beau's tour button${late ? ' that comes late' : ''}, on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
         test.setTimeout(120000);
         const { page } = await openAccount(app, { phone });
+        if (late) {
+            await page.route(url => url.pathname.endsWith('/css/neconyan-bk-tour.css'), async route => {
+                await page.waitForFunction(() => window.newGameTops?.length);
+                await page.waitForTimeout(500);
+                await route.continue();
+            });
+        }
         await page.evaluate(() => {
             window.newGameTops = [];
             const channel = new MessageChannel();
@@ -191,5 +198,15 @@ for (const phone of [true, false]) {
         await expect(page.locator(`${ROOT} .neconyan-bk-tour-invite`)).toBeVisible();
         await page.waitForTimeout(500);
         expect(await page.evaluate(() => window.newGameTops)).toHaveLength(1);
+        // Nothing is kept free for a button that is turned off in Settings.
+        const kept = await page.evaluate(() => {
+            const titles = document.querySelector('#bk-root .bk-hall-titles');
+            titles.querySelector('.neconyan-bk-tour-button').remove();
+            const row = () => getComputedStyle(titles, '::after').content;
+            const waiting = row();
+            document.documentElement.dataset.sbTourButtonsHidden = 'true';
+            return [waiting, row()];
+        });
+        expect(kept).toEqual(['""', 'none']);
     });
 }

@@ -153,8 +153,8 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         textarea.disabled = busy;
         const used = Number(view?.compiles) || 0;
         usage.textContent = view && used
-            ? `${used} of ${Number(view.compileLimit) || 8} compiles used. These powers are frozen when the campaign begins.`
-            : 'These powers are frozen when the campaign begins.';
+            ? `${used} of ${Number(view.compileLimit) || 8} compiles used. These powers are frozen when the story begins.`
+            : 'These powers are frozen when the story begins.';
     }
 
     async function draftId() {

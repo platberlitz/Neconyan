@@ -284,7 +284,7 @@ for (const device of ['phone', 'desktop']) {
             await expect(fluffChip).toHaveAttribute('aria-pressed', 'false');
             await expect(studioStory.locator('.bk-story-status')).toContainText('Two tones are on. Turn one off to choose another.');
 
-            // Open Tone instructions editor drawer -> Edit Comedy -> Save for this campaign ONLY.
+            // Open Tone instructions editor drawer -> Edit Comedy -> Save for this story ONLY.
             const editorDrawer = studioStory.locator('[data-bk-story-editor]');
             await press(page, editorDrawer.locator('> summary'), phone);
             const editToneSelect = editorDrawer.locator('[data-bk-story-edit-tone]');
@@ -294,7 +294,7 @@ for (const device of ['phone', 'desktop']) {
             const campaignOnlyInstruction = `Keep ${device} comedy crisp with dry tavern timing.`;
             await toneTextarea.fill(campaignOnlyInstruction);
             await press(page, editorDrawer.locator('[data-bk-story-action="save-campaign"]'), phone);
-            await expect(studioStory.locator('.bk-story-status')).toContainText('Saved for this campaign; applies from the next turn.');
+            await expect(studioStory.locator('.bk-story-status')).toContainText('Saved for this story; applies from the next turn.');
 
             const afterCampaignSave = await fetchBkSettings(page);
             expect(afterCampaignSave.values?.toneInstructionDefaults?.comedy).toBeUndefined();

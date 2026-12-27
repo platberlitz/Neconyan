@@ -221,7 +221,7 @@ for (const device of ['phone', 'desktop']) {
             await playToEnd(page, { phone });
             const ending = page.locator(`${ROOT} .bk-ending`);
             await expect(ending).toBeVisible({ timeout: 30000 });
-            await expect(ending.locator('.bk-colophon')).toContainText('Mixed: turned on for part of the campaign');
+            await expect(ending.locator('.bk-colophon')).toContainText('Mixed: turned on for part of the story');
             await press(page, ending.locator('.bk-open-chronicle'), phone);
             const chronicle = page.locator(`${ROOT} .bk-chronicle`);
             await expect(chronicle).toBeVisible();

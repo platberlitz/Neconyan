@@ -43,7 +43,7 @@ function verificationBadge(result) {
 
 function personaVoiceLabel(mode) {
     if (mode === 'on') return 'Game Master wrote short lines for your persona (choices and rules stayed locked)';
-    if (mode === 'mixed') return 'Mixed: turned on for part of the campaign (choices and rules stayed locked)';
+    if (mode === 'mixed') return 'Mixed: turned on for part of the story (choices and rules stayed locked)';
     return 'Off (only your own spoken lines)';
 }
 

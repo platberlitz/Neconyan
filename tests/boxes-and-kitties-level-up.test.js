@@ -112,7 +112,7 @@ describe('sheet level row', () => {
 
     test('says when the cap is reached and shows nothing for a campaign without levelling', () => {
         const capped = rows.sheetRows(SHEET, { level: 5, marks: 0, needed: 3, atCap: true, heldPerkSlots: 0, pendingPowerUpgrades: 0 });
-        expect(capped.querySelector('[data-bk-widget=\'level\']').textContent).toBe('The highest level for this campaign');
+        expect(capped.querySelector('[data-bk-widget=\'level\']').textContent).toBe('The highest level for this story');
         expect(rows.sheetRows(SHEET).querySelector('[data-bk-widget=\'level\']')).toBe(null);
     });
 
