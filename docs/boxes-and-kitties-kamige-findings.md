@@ -586,7 +586,7 @@ So a kamige build is stored without indentation. The character limit alone does 
 
 **Not shown yet**
 
-- Surprise Me, Customise and Make a kamige have no button. No page offers kamige builds before V10.
+- When V9 was finished, Surprise Me, Customise and Make a kamige had no button. The Maker's screen came with V10. 'Surprise Me' and 'Make a kamige from this' got theirs in V12, described below.
 
 **Not proven**
 
@@ -716,6 +716,39 @@ These come from Claude Opus 5.5, which judged its own work, so they are weaker e
 - Pressing a statement, typed answers and the Mystery charts with the 5.6 models. They were not measured again. The older model wrote them, and it judged its own work on presses and typed answers.
 - How long a build takes with Claude Opus 5.6 and the new wording for goals. The four times above come from Claude Opus 5.5 and the old wording.
 - A real sleeping phone. One test imitates it at 393x852 in Chromium with a mock model: the page is told it is hidden and loses its connection, some words are typed, and the run finishes on the server. When the connection is back, the page shows the finished parts and the result without a reload, the words are saved and no second run has started. The test does not freeze the page, lock a screen or use an iPhone.
+
+## V12: playing, surprises and conversion
+
+**Surprise Me**
+
+- `createSurprise` stores a sealed kamige that is still empty, with a genre and a focus drawn from the build's own secret seed. What the player asked for wins over the draw. Without a choice it is short and written as you play, and the last hearing cannot end the story.
+- Play's own run writes it. There is no second way of writing for surprises.
+- The next surprise replaces the last one only when nobody kept it or played it, and only after the new one is stored. If the new one cannot be made, the old one stays. A surprise whose setup another game borrows also stays.
+- 'Keep this surprise' marks the sealed build as kept. It does not open it.
+- 'Build it with me' makes an open copy with a new id. The sealed build and its Album stay as they are. Question rounds the sealed build never showed are left out of the copy.
+
+**Playing a build**
+
+- Play looks at the finished parts before it asks a model for anything, and refuses at once when more writing cannot cure the fault, such as too many people. The same check runs again before 'Carry on' and when a job is tried again after a restart.
+- 'Write the rest and play' saves a version first and writes the missing parts into the build itself.
+
+**Make a kamige from this**
+
+- `convertBuild` only reads the campaign build. The kamige gets its premise, goals, places, people, Bible, setup and a copy of the invited characters. Everything a kamige tells in its own way starts empty: scenes, hearings, questions, meters, routes, endings and the script.
+- A campaign knows by its position which skill an action tests, and a kamige action names it. The conversion writes the skill the campaign already tests and leaves the sentence alone.
+- A sealed campaign gives a sealed kamige.
+- When a campaign brings more people than a kamige has room for, the kamige is still made and a notice says so.
+
+**Where the code differs from the plan**
+
+- The plan's 'Surprise me has no button' was true only until V12.
+- `room.js` moved from `builder/` to `components/`.
+- The limit for all scripts was raised to 1,780 KiB for this milestone.
+
+**Not proven**
+
+- How good a whole surprise reads when a real model writes it. The browser tests use a mock model. V11's measurements cover written builds, not surprises.
+- Whether a converted campaign makes a good kamige. The tests check what is carried over, not how it reads.
 
 ## Repeating the shell measurement
 
