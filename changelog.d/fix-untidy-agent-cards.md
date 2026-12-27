@@ -1,1 +1,0 @@
-Agent cards such as **NPC Profile Cards**, **Direction Menu**, **Relationship Tracker** and **The Census** now draw in full when the model indents the block or leaves blank lines in it, and on phones they no longer split words like 'Acquaintance' in half. The compass on the **Visual Map** shows its whole N again.
