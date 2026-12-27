@@ -112,6 +112,7 @@ export class MiniNode {
     dispatchEvent(event) {
         if (!event.target) Object.defineProperty(event, 'target', { value: this, configurable: true });
         for (let node = this; node; node = event.bubbles ? node.parentNode : null) {
+            Object.defineProperty(event, 'currentTarget', { value: node, configurable: true });
             for (const entry of [...(node.listeners.get(event.type) ?? [])]) {
                 if (entry.once) node.removeEventListener(event.type, entry.listener);
                 entry.listener.call(node, event);

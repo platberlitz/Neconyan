@@ -6,12 +6,13 @@ import { MiniEvent, installMiniDom, waitFor } from './boxes-and-kitties-mini-dom
 
 let page;
 let createStoryControls;
+let personaModeField;
 let saves;
 let panel;
 
 beforeAll(async () => {
     page = installMiniDom();
-    ({ createStoryControls } = await import('../public/scripts/boxes-and-kitties/components/story-controls.js'));
+    ({ createStoryControls, personaModeField } = await import('../public/scripts/boxes-and-kitties/components/story-controls.js'));
 });
 
 const find = selector => panel.element.querySelector(selector);
@@ -225,4 +226,190 @@ describe('Boxes & Kitties story settings and tone defaults that fail', () => {
         expect(unlocked()).toBe(true);
         expect(status()).toMatch(/^Saved/);
     });
+});
+
+describe('Boxes & Kitties tone buttons and typed fields, saved or not', () => {
+    const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+    const settle = async () => { for (let turn = 0; turn < 16; turn += 1) await flush(); };
+    const box = () => find('textarea');
+    const typeTone = text => { box().value = text; box().dispatchEvent(new MiniEvent('input')); };
+    const press = action => find(`[data-bk-story-action="${action}"]`).click();
+    const enter = (input, text) => {
+        input.focus();
+        input.value = text;
+        input.dispatchEvent(new MiniEvent('input'));
+        input.dispatchEvent(new MiniEvent('change'));
+    };
+    const field = name => find(name === 'note' ? '[data-bk-story-note]' : `[data-bk-story-pace="${name}-custom"]`);
+    const unsavedMark = name => {
+        const mark = field(name).parentNode.querySelector('.bk-story-unsaved');
+        return mark.hidden ? '' : mark.textContent;
+    };
+
+    /** Mounts the controls over a server that answers in order: each entry of `answers` says whether that request works. */
+    function serve(answers = [], initial = {}) {
+        const left = [...answers];
+        const server = { story: { tones: ['comedy'], toneInstructions: {}, ...initial }, defaults: {}, saves: 0 };
+        const answer = async write => {
+            await flush();
+            if (left.shift() === false) throw new Error('offline');
+            server.saves += 1;
+            return write();
+        };
+        document.activeElement = document.body;
+        panel = createStoryControls({
+            mode: 'campaign',
+            initial: server.story,
+            onSaveCampaign: story => answer(() => { server.story = story; return ''; }),
+            onSaveToneDefault: (id, text) => answer(() => { server.defaults[id] = text; return Object.fromEntries(Object.entries(server.defaults).filter(([, kept]) => kept)); }),
+        });
+        page.mount(Object.assign(document.createElement('div'), { id: 'bk-root' })).replaceChildren(panel.element);
+        return server;
+    }
+
+    test('Reset pressed while the default is still being saved: message, box and story agree', async () => {
+        const server = serve();
+        typeTone('Dry asides.');
+        press('save-default');
+        press('reset-tone');
+        await settle();
+        const kept = server.story.toneInstructions.comedy ?? '';
+        expect(box().value).toBe(kept);
+        expect(panel.value().toneInstructions.comedy ?? '').toBe(kept);
+        expect(status()).toBe(kept ? 'comedy saved as your default for future stories.' : 'comedy reset to built-in for this story.');
+    });
+
+    // Every order of two or three presses out of these four, with every way their requests can end.
+    const PRESSES = ['save-campaign', 'save-default', 'reset-tone', 'switch'];
+    const orders = PRESSES.flatMap(a => PRESSES.flatMap(b => [[a, b], ...PRESSES.map(c => [a, b, c])]));
+    test.each(orders.map(order => [order.join(', '), order]))('message, box and story agree after %s', async (_name, order) => {
+        for (let bits = 0; bits < 16; bits += 1) {
+            const answers = Array.from({ length: 4 }, (_, at) => Boolean(bits & (1 << at)));
+            const server = serve(answers, { toneInstructions: { comedy: 'Old comedy.' } });
+            typeTone('Dry asides.');
+            for (const action of order) {
+                if (action === 'switch') toggle('nsfwMode').click();
+                else press(action);
+            }
+            await settle();
+            const name = `${order} ${answers}`;
+            const story = server.story.toneInstructions.comedy ?? '';
+            const said = status();
+            expect([name, panel.value().toneInstructions.comedy ?? '', toggle('nsfwMode').getAttribute('aria-checked')])
+                .toEqual([name, story, String(Boolean(server.story.nsfwMode))]);
+            // The box shows the story's text, or says that what it holds is not saved.
+            const meta = find('.bk-story-tone-meta').textContent;
+            expect([name, box().value === story || meta.startsWith('Not saved yet')]).toEqual([name, true]);
+            expect([name, box().value !== story || !meta.startsWith('Not saved yet')]).toEqual([name, true]);
+            // What each good message promises, against what the server holds.
+            const broken = [
+                ['instruction saved for this story', story === 'Dry asides.'],
+                ['reset to built-in for this story', story === ''],
+                ['saved as your default for future', story === 'Dry asides.' && server.defaults.comedy === 'Dry asides.'],
+            ].filter(([words, kept]) => said.includes(words) && !kept);
+            expect([name, broken]).toEqual([name, []]);
+            expect([name, PRESSES.slice(0, 3).some(action => find(`[data-bk-story-action="${action}"]`).disabled)]).toEqual([name, false]);
+        }
+    });
+
+    test('a tone button cannot be pressed twice over, a switch can be pressed all along, and the focus comes back', async () => {
+        serve();
+        typeTone('Dry asides.');
+        const button = find('[data-bk-story-action="save-default"]');
+        button.focus();
+        button.click();
+        expect(find('[data-bk-story-action="reset-tone"]').disabled).toBe(true);
+        expect(toggle('nsfwMode').disabled).toBe(false);
+        document.activeElement = document.body;
+        await settle();
+        expect(button.disabled).toBe(false);
+        expect(document.activeElement === button).toBe(true);
+    });
+
+    test('a failed Save for this story keeps the typed text and says it is not saved', async () => {
+        const server = serve([false], { toneInstructions: { comedy: 'Old comedy.' } });
+        typeTone('Dry asides.');
+        press('save-campaign');
+        await settle();
+        expect(status()).toBe('offline');
+        expect(box().value).toBe('Dry asides.');
+        expect(find('.bk-story-tone-meta').textContent).toMatch(/^Not saved yet/);
+        press('save-campaign');
+        await settle();
+        expect(server.story.toneInstructions.comedy).toBe('Dry asides.');
+        expect(find('.bk-story-tone-meta').textContent).toMatch(/^Custom for this story/);
+    });
+
+    test.each([
+        ['note', 'more puns', story => story.note, 'Old note.', { note: 'Old note.' }],
+        ['targetWords', '900', story => String(story.targetWords), '300', { targetWords: 300 }],
+        ['targetWords', '900', story => String(story.targetWords), 'null', {}],
+        ['minExchanges', '7', story => String(story.minExchanges), '9', { minExchanges: 9 }],
+    ])('a failed %s keeps what was typed, marked as not saved, until it is saved', async (name, text, read, old, initial) => {
+        for (const leaves of [false, true]) {
+            const server = serve([false, true, false, true], initial);
+            const input = field(name);
+            enter(input, text);
+            if (leaves) input.blur();
+            await settle();
+            expect(read({ note: '', targetWords: null, minExchanges: 0, ...server.story })).toBe(old);
+            expect([input.value, unsavedMark(name), status()]).toEqual([text, 'Not saved yet.', 'offline']);
+            expect(input.parentNode.hidden).toBe(false);
+
+            // Another setting saves, and the typed text is neither lost nor taken for saved.
+            toggle('nsfwMode').click();
+            await settle();
+            expect(server.story.nsfwMode).toBe(true);
+            expect(read({ note: '', targetWords: null, minExchanges: 0, ...server.story })).toBe(old);
+            expect([input.value, unsavedMark(name)]).toEqual([text, 'Not saved yet.']);
+
+            // Enter tries again, although the words are the same; a second failure keeps them once more.
+            const again = () => input.dispatchEvent(new MiniEvent('keydown', { key: 'Enter' }));
+            again();
+            await settle();
+            expect([input.value, unsavedMark(name)]).toEqual([text, 'Not saved yet.']);
+            again();
+            await settle();
+            expect(read(server.story)).toBe(text);
+            expect([input.value, unsavedMark(name)]).toEqual([text, '']);
+        }
+    });
+
+    test('newer typing is not overwritten when the save before it fails', async () => {
+        serve([false]);
+        const input = field('note');
+        enter(input, 'more puns');
+        input.value = 'more puns, and rain';
+        await settle();
+        expect([input.value, unsavedMark('note')]).toEqual(['more puns, and rain', 'Not saved yet.']);
+    });
+
+    test('a length picked from the list drops an unsaved count, and a failed pick opens no field', async () => {
+        const server = serve([false, true, false]);
+        enter(field('targetWords'), '900');
+        field('targetWords').blur();
+        await settle();
+        const list = find('[data-bk-story-pace="targetWords"]');
+        const pick = id => { list.value = id; list.dispatchEvent(new MiniEvent('change')); };
+        pick('long');
+        await settle();
+        expect(server.story.targetWords).toBe(500);
+        expect([unsavedMark('targetWords'), field('targetWords').parentNode.hidden]).toEqual(['', true]);
+        pick('extended');
+        await settle();
+        expect([list.value, unsavedMark('targetWords'), field('targetWords').parentNode.hidden]).toEqual(['long', '', true]);
+    });
+});
+
+test('Write for me says what the chosen way does, and goes back when its save fails', async () => {
+    const node = personaModeField({ id: 'bk-who', mode: 'brief', note: 'From the next turn.', onPick: async () => { throw new Error('offline'); } });
+    const list = node.querySelector('select');
+    const said = () => node.querySelector('.bk-story-focus-note').textContent;
+    expect(node.querySelector('label').getAttribute('for')).toBe('bk-who');
+    expect(said()).toBe('Brief reactions: a short reply or gesture. From the next turn.');
+    list.value = 'full';
+    list.dispatchEvent(new MiniEvent('change'));
+    expect(said()).toMatch(/^Full character: .* From the next turn\.$/);
+    await waitFor(() => list.value === 'brief');
+    expect(said()).toMatch(/^Brief reactions/);
 });

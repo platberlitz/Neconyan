@@ -27,6 +27,10 @@ function turnLengthText(targetWords, minExchanges) {
     ].filter(Boolean).join(' ');
 }
 
+const hint = (text, extra = '', rest = {}) => h('p', { class: `bk-quiet bk-studio-note${extra}`, text, ...rest });
+const FOCUS_NOTE = ' bk-story-focus-note';
+const field = (label, id, kids, extra = ' bk-story-focus-field', rest = {}) => h('div', { class: `bk-studio-field${extra}`, ...rest }, [h('label', { class: 'bk-studio-label', for: id, text: label }), ...kids]);
+
 const PERSONA_MODES = [
     ['off', 'Off', 'Off: I write my own lines.'],
     ['brief', 'Brief reactions', 'Brief reactions: a short reply or gesture.'],
@@ -53,7 +57,7 @@ export function personaModeOf(source) {
 
 export function personaModeField({ id, mode = 'off', disabled = false, note = '', onPick }) {
     let current = mode;
-    const help = h('p', { class: 'bk-quiet bk-studio-note bk-story-focus-note' });
+    const help = hint(undefined, FOCUS_NOTE);
     const show = () => { help.textContent = [PERSONA_MODES.find(m => m[0] === select.value)?.[2], note].filter(Boolean).join(' '); };
     const select = h('select', {
         id,
@@ -77,11 +81,7 @@ export function personaModeField({ id, mode = 'off', disabled = false, note = ''
     }, PERSONA_MODES.map(m => h('option', { value: m[0], text: m[1] })));
     select.value = current;
     show();
-    return h('div', { class: 'bk-studio-field bk-story-focus-field bk-setup-persona-voice' }, [
-        h('label', { class: 'bk-studio-label', for: id, text: 'Write for me' }),
-        select,
-        help,
-    ]);
+    return field('Write for me', id, [select, help], ' bk-story-focus-field bk-setup-persona-voice');
 }
 
 export function normaliseStoryUi(input, defaults = null) {
@@ -157,10 +157,9 @@ export function createStoryControls({
     let selectedTone = value.tones[0] || tones[0]?.id || 'comedy';
     let saved = value;
     let waiting = 0;
-    let savingDefault = false;
     let queue = Promise.resolve();
 
-    const status = h('p', { class: 'bk-quiet bk-studio-note bk-story-status', role: 'status', 'aria-live': 'polite' });
+    const status = hint(undefined, ' bk-story-status', { role: 'status', 'aria-live': 'polite' });
 
     function builtIn(id) {
         return String(toneById[id]?.defaultInstruction || '');
@@ -214,9 +213,42 @@ export function createStoryControls({
     }
 
     function restore() {
+        const lost = value;
         value = saved;
+        for (const entry of typed) entry.giveBack(lost[entry.key]);
+        if (lost.toneInstructions[selectedTone] !== saved.toneInstructions[selectedTone]) shown = null;
         syncUi();
         onChange?.(cloneStory(value));
+    }
+
+    // A field typed into. What a failed save gives back stays in it, marked, until it is saved or given up.
+    const typed = [];
+    function typedField(key, input, read, notice) {
+        const mark = hint('Not saved yet.', ' bk-story-unsaved', { hidden: true });
+        let byHand = false;
+        const put = text => { if (document.activeElement !== input) input.value = String(text || ''); };
+        const send = () => {
+            const next = read();
+            if (next === null || (mark.hidden && next === value[key])) return;
+            mark.hidden = byHand = true;
+            void persistCampaign({ ...value, [key]: next }, notice);
+        };
+        input.addEventListener('change', send);
+        // The same words again are no change, so Enter tries them once more.
+        input.addEventListener('keydown', event => { if (event.key === 'Enter' && !mark.hidden) send(); });
+        const entry = {
+            key,
+            mark,
+            drop() { byHand = false; mark.hidden = true; },
+            giveBack(text) {
+                if (!byHand || text === saved[key]) return;
+                mark.hidden = false;
+                put(text);
+            },
+            sync() { if (mark.hidden) put(value[key]); },
+        };
+        typed.push(entry);
+        return entry;
     }
 
     function lock(on) {
@@ -238,11 +270,7 @@ export function createStoryControls({
         }, [h('span', { class: 'bk-studio-flag-knob', 'aria-hidden': 'true' }), h('span', { class: 'bk-story-flag-state' })]);
         return {
             btn,
-            node: h('div', { class: 'bk-studio-field bk-story-mode-field', dataset: { bkField: `story.${key}` } }, [
-                h('label', { class: 'bk-studio-label', for: `${idPrefix}-${key}`, text: label }),
-                btn,
-                h('p', { class: 'bk-quiet bk-studio-note', text: noteText }),
-            ]),
+            node: field(label, btn.id, [btn, hint(noteText)], ' bk-story-mode-field', { dataset: { bkField: `story.${key}` } }),
         };
     }
 
@@ -258,7 +286,7 @@ export function createStoryControls({
             void persistCampaign({ ...value, focus: event.target.value });
         },
     }, focuses.map(f => h('option', { value: f.id, text: f.label })));
-    const focusSummary = h('p', { class: 'bk-quiet bk-studio-note bk-story-focus-note' });
+    const focusSummary = hint(undefined, FOCUS_NOTE);
 
     function pace(key, label, presets, customLabel, min, max, unset) {
         const preset = v => (presets.find(p => p[2] === v) || presets[presets.length - 1])[0];
@@ -276,15 +304,9 @@ export function createStoryControls({
                 const n = read();
                 if (n !== null) paceNote.textContent = turnLengthText(key === 'targetWords' ? n : value.targetWords, key === 'minExchanges' ? n : value.minExchanges);
             },
-            onchange: () => {
-                const n = read();
-                if (n !== null) void persistCampaign({ ...value, [key]: n });
-            },
         });
-        const custom = h('div', { class: 'bk-studio-field bk-story-focus-field', hidden: true }, [
-            h('label', { class: 'bk-studio-label', for: `${idPrefix}-${key}-custom`, text: customLabel }),
-            number,
-        ]);
+        const entry = typedField(key, number, read);
+        const custom = field(customLabel, number.id, [number, entry.mark], undefined, { hidden: true });
         const select = h('select', {
             id: `${idPrefix}-${key}`,
             class: 'bk-select bk-story-select',
@@ -293,6 +315,7 @@ export function createStoryControls({
             onchange: event => {
                 const picked = presets.find(p => p[0] === event.target.value);
                 if (picked && picked.length > 2) {
+                    entry.drop();
                     void persistCampaign({ ...value, [key]: picked[2] });
                     return;
                 }
@@ -302,29 +325,25 @@ export function createStoryControls({
             },
         }, presets.map(p => h('option', { value: p[0], text: p[1] })));
         return {
-            node: h('div', { class: 'bk-studio-field bk-story-focus-field' }, [
-                h('label', { class: 'bk-studio-label', for: `${idPrefix}-${key}`, text: label }),
-                select,
-                custom,
-            ]),
+            node: field(label, select.id, [select, custom]),
             sync() {
                 const id = preset(value[key]);
                 select.value = id;
-                custom.hidden = id !== 'custom';
-                if (document.activeElement !== number) number.value = value[key] ? String(value[key]) : '';
+                custom.hidden = id !== 'custom' && entry.mark.hidden;
+                entry.sync();
             },
         };
     }
 
     const lengthControl = pace('targetWords', 'Turn length', LENGTHS, 'Words per turn', 80, 1600, 300);
     const depthControl = pace('minExchanges', 'Dialogue depth', DEPTHS, 'Exchanges per turn', 1, 30, 8);
-    const paceNote = h('p', { class: 'bk-quiet bk-studio-note bk-story-focus-note', dataset: { bkStoryPaceNote: 'true' } });
+    const paceNote = hint(undefined, FOCUS_NOTE, { dataset: { bkStoryPaceNote: 'true' } });
 
     let lenState = campaignLength ? { ...campaignLength } : null;
     let campaignLengthNode = null;
     let syncCampaignLength = () => {};
     if (isCampaign && lenState) {
-        const lenNote = h('p', { class: 'bk-quiet bk-studio-note bk-story-focus-note', dataset: { bkCampaignLengthNote: 'true' }, role: 'status' });
+        const lenNote = hint(undefined, FOCUS_NOTE, { dataset: { bkCampaignLengthNote: 'true' }, role: 'status' });
         const lenSelect = h('select', {
             id: `${idPrefix}-campaign-length`,
             class: 'bk-select bk-story-select',
@@ -365,55 +384,34 @@ export function createStoryControls({
             else if (start && start[0] !== cur[0]) lenNote.textContent = `Started as ${start[1]}; live override active (${cap}-turn cap). Spent rerolls stay spent.`;
             else lenNote.textContent = `Between turns only (${cap}-turn cap). Spent rerolls stay spent.`;
         };
-        campaignLengthNode = h('div', { class: 'bk-studio-field bk-story-focus-field', dataset: { bkField: 'campaign.length' } }, [
-            h('label', { class: 'bk-studio-label', for: `${idPrefix}-campaign-length`, text: 'Campaign length' }),
-            lenSelect,
-            lenNote,
-        ]);
+        campaignLengthNode = field('Campaign length', lenSelect.id, [lenSelect, lenNote], undefined, { dataset: { bkField: 'campaign.length' } });
     }
 
-    const switchBoxes = switches.map(sw => {
+    function tick(id, dataset, words, change) {
         const input = h('input', {
             type: 'checkbox',
-            id: `${idPrefix}-sw-${sw.id}`,
+            id: `${idPrefix}-${id}`,
             class: 'bk-accept-box',
-            dataset: { bkStorySwitch: sw.id },
+            dataset,
             disabled: readOnly,
-            onchange: event => {
-                void persistCampaign({ ...value, switches: { ...value.switches, [sw.id]: Boolean(event.target.checked) } });
-            },
+            onchange: event => void persistCampaign({ ...value, ...change(Boolean(event.target.checked)) }),
         });
-        return {
-            id: sw.id,
-            input,
-            node: h('label', { class: 'bk-accept bk-story-switch-row', for: `${idPrefix}-sw-${sw.id}` }, [
-                input,
-                h('span', { class: 'bk-story-switch-text' }, [
-                    h('strong', { text: sw.label }),
-                    sw.summary ? h('span', { class: 'bk-quiet', text: ` - ${sw.summary}` }) : null,
-                ]),
-            ]),
-        };
-    });
+        return { input, node: h('label', { class: 'bk-accept bk-story-switch-row', for: input.id }, [input, h('span', { class: 'bk-story-switch-text' }, words)]) };
+    }
 
-    const styledBox = h('input', {
-        type: 'checkbox',
-        id: `${idPrefix}-styled`,
-        class: 'bk-accept-box',
-        dataset: { bkStoryStyled: 'true' },
-        disabled: readOnly,
-        onchange: event => {
-            void persistCampaign({ ...value, styledObjects: Boolean(event.target.checked) });
-        },
-    });
-    const styledRow = h('label', { class: 'bk-accept bk-story-switch-row', for: `${idPrefix}-styled` }, [
-        styledBox,
-        h('span', { class: 'bk-story-switch-text' }, [
-            h('strong', { text: 'Style clues and objects' }),
-            ' - ',
-            h('span', { class: 'bk-quiet', text: 'Open letters, maps and clues as interactive objects. Plain text is always available.' }),
-        ]),
-    ]);
+    const switchBoxes = switches.map(sw => ({
+        id: sw.id,
+        ...tick(`sw-${sw.id}`, { bkStorySwitch: sw.id }, [
+            h('strong', { text: sw.label }),
+            sw.summary ? h('span', { class: 'bk-quiet', text: ` - ${sw.summary}` }) : null,
+        ], on => ({ switches: { ...value.switches, [sw.id]: on } })),
+    }));
+
+    const styled = tick('styled', { bkStoryStyled: 'true' }, [
+        h('strong', { text: 'Style clues and objects' }),
+        ' - ',
+        h('span', { class: 'bk-quiet', text: 'Open letters, maps and clues as interactive objects. Plain text is always available.' }),
+    ], on => ({ styledObjects: on }));
 
     const replyButtons = [['written', 'Written'], ['quick', 'Quick']].map(([id, label]) => h('button', {
         type: 'button',
@@ -479,7 +477,7 @@ export function createStoryControls({
             updateEditorMeta();
         },
     });
-    const toneMeta = h('p', { class: 'bk-quiet bk-studio-note bk-story-tone-meta' });
+    const toneMeta = hint(undefined, ' bk-story-tone-meta');
 
     function updateEditorMeta() {
         const current = clean(toneTextarea.value, maxTone);
@@ -490,15 +488,15 @@ export function createStoryControls({
             : (value.toneInstructions[selectedTone] && value.toneInstructions[selectedTone] !== def
                 ? (value.toneInstructions[selectedTone] === saved ? 'Using your saved default' : 'Custom for this story')
                 : 'Built-in default');
-        toneMeta.textContent = `${badge} · ${current.length}/${maxTone} characters`;
+        toneMeta.textContent = `${current === clean(effectiveText(selectedTone), maxTone) ? badge : 'Not saved yet'} · ${current.length}/${maxTone} characters`;
     }
 
     // Typed text stays until it is saved.
     let shown = '';
     function syncEditor(forceValue = false) {
-        const typed = editToneSelect.value === selectedTone && toneTextarea.value !== shown;
+        const kept = editToneSelect.value === selectedTone && toneTextarea.value !== shown;
         editToneSelect.value = selectedTone;
-        if (forceValue || !typed) shown = toneTextarea.value = effectiveText(selectedTone);
+        if (forceValue || !kept || clean(toneTextarea.value, maxTone) === effectiveText(selectedTone)) shown = toneTextarea.value = effectiveText(selectedTone);
         updateEditorMeta();
     }
 
@@ -512,16 +510,12 @@ export function createStoryControls({
     async function saveToneForCampaign() {
         const text = clean(toneTextarea.value, maxTone);
         await persistCampaign(withToneText(selectedTone, text), `${toneById[selectedTone]?.label || 'Tone'} instruction saved for this story.`);
-        syncEditor(true);
     }
 
     async function saveToneAsDefault() {
-        if (savingDefault) return;
-        savingDefault = true;
         const id = selectedTone;
         const text = clean(toneTextarea.value, maxTone);
         await enqueue(() => saveDefault(id, text));
-        savingDefault = false;
     }
 
     async function saveDefault(id, text) {
@@ -543,7 +537,6 @@ export function createStoryControls({
             status.textContent = isBuiltIn
                 ? `${label} default reset to built-in for future stories.`
                 : `${label} saved as your default for future stories.`;
-            syncEditor(true);
         } catch (error) {
             status.textContent = defaultSaved
                 ? `${label} saved as your default, but this story could not be updated.`
@@ -554,12 +547,19 @@ export function createStoryControls({
 
     async function resetToneInstruction() {
         toneTextarea.value = builtIn(selectedTone);
-        if (isDefaultsOnly) {
-            await saveToneAsDefault();
-            return;
-        }
-        await persistCampaign(withToneText(selectedTone, ''), `${toneById[selectedTone]?.label || 'Tone'} reset to built-in for this story.`);
+        if (isDefaultsOnly) await saveToneAsDefault();
+        else await persistCampaign(withToneText(selectedTone, ''), `${toneById[selectedTone]?.label || 'Tone'} reset to built-in for this story.`);
         syncEditor(true);
+    }
+
+    // One tone text at a time: until it is saved, the three buttons wait and the switches do not.
+    async function toneAction(run, { currentTarget: pressed }) {
+        const wait = on => { for (const node of toneActions.querySelectorAll('button')) node.disabled = on; };
+        wait(true);
+        await run();
+        wait(false);
+        syncEditor();
+        if (document.activeElement === document.body) pressed.focus({ preventScroll: true });
     }
 
     const toneActions = h('div', { class: 'bk-story-tone-actions' }, [
@@ -567,19 +567,19 @@ export function createStoryControls({
             iconName: 'fa-check',
             className: 'bk-story-btn-campaign',
             dataset: { bkStoryAction: 'save-campaign' },
-            onclick: () => void saveToneForCampaign(),
+            onclick: event => toneAction(saveToneForCampaign, event),
         }) : null,
         typeof onSaveToneDefault === 'function' && (!readOnly || isDefaultsOnly) ? button('Save as my default', {
             iconName: 'fa-bookmark',
             className: 'bk-story-btn-default',
             dataset: { bkStoryAction: 'save-default' },
-            onclick: () => void saveToneAsDefault(),
+            onclick: event => toneAction(saveToneAsDefault, event),
         }) : null,
         !readOnly || isDefaultsOnly ? button('Reset to built-in', {
             iconName: 'fa-rotate-left',
             className: 'bk-story-btn-reset',
             dataset: { bkStoryAction: 'reset-tone' },
-            onclick: () => void resetToneInstruction(),
+            onclick: event => toneAction(resetToneInstruction, event),
         }) : null,
     ].filter(Boolean));
 
@@ -597,26 +597,14 @@ export function createStoryControls({
                 onChange?.(cloneStory(value));
             }
         },
-        onchange: () => {
-            if (isCampaign && !readOnly) void persistCampaign({ ...value, note: clean(noteInput.value, maxNote) }, 'Tone note saved for this story.');
-        },
     });
+    const noteEntry = typedField('note', noteInput, () => (isCampaign ? clean(noteInput.value, maxNote) : null), 'Tone note saved for this story.');
 
     const editorBody = h('div', { class: 'bk-story-editor-body' }, [
-        h('div', { class: 'bk-studio-field' }, [
-            h('label', { class: 'bk-studio-label', for: `${idPrefix}-edit-tone`, text: 'Tone to edit' }),
-            editToneSelect,
-        ]),
-        h('div', { class: 'bk-studio-field' }, [
-            h('label', { class: 'bk-studio-label', for: `${idPrefix}-tone-text`, text: 'Tone instructions' }),
-            toneTextarea,
-            toneMeta,
-        ]),
+        field('Tone to edit', editToneSelect.id, [editToneSelect], ''),
+        field('Tone instructions', toneTextarea.id, [toneTextarea, toneMeta], ''),
         toneActions,
-        !isDefaultsOnly ? h('div', { class: 'bk-studio-field bk-story-note-field' }, [
-            h('label', { class: 'bk-studio-label', for: `${idPrefix}-note`, text: 'Extra tone note (this story only)' }),
-            noteInput,
-        ]) : null,
+        !isDefaultsOnly ? field('Extra tone note (this story only)', noteInput.id, [noteInput, noteEntry.mark], ' bk-story-note-field') : null,
     ].filter(Boolean));
 
     function syncUi() {
@@ -632,7 +620,7 @@ export function createStoryControls({
         syncCampaignLength();
         paceNote.textContent = turnLengthText(value.targetWords, value.minExchanges);
         for (const item of switchBoxes) item.input.checked = Boolean(value.switches[item.id]);
-        styledBox.checked = value.styledObjects !== false;
+        styled.input.checked = value.styledObjects !== false;
         for (const node of replyButtons) node.setAttribute('aria-pressed', String(node.dataset.bkValue === value.dialogueReplies));
         for (const item of toneButtons) {
             const idx = value.tones.indexOf(item.id);
@@ -642,18 +630,18 @@ export function createStoryControls({
             item.rank.textContent = idx === 0 ? 'Main' : (idx === 1 ? 'Second' : '');
         }
         noteInput.disabled = readOnly || value.tones.length === 0;
-        if (document.activeElement !== noteInput) noteInput.value = value.note;
+        noteEntry.sync();
         syncEditor(false);
     }
 
     const lengths = [
-        readOnly ? h('p', { class: 'bk-quiet bk-studio-note', text: 'This story is sealed in the archive. Its settings can no longer be changed.' }) : null,
+        readOnly ? hint('This story is sealed in the archive. Its settings can no longer be changed.') : null,
         campaignLengthNode,
         h('div', { class: 'bk-story-modes-grid' }, [lengthControl.node, depthControl.node]),
         paceNote,
     ];
     const element = h('div', { class: 'bk-story-controls', dataset: { bkStoryControls: 'true', bkStoryMode: mode } }, isDefaultsOnly ? [
-        h('p', { class: 'bk-quiet bk-studio-note', text: 'NSFW Mode, Gooner Mode, scene focus, story switches, and active tones are chosen per story and always start off in new stories.' }),
+        hint('NSFW Mode, Gooner Mode, scene focus, story switches, and active tones are chosen per story and always start off in new stories.'),
         editorBody,
         status,
     ] : (lengthOnly ? [
@@ -662,19 +650,15 @@ export function createStoryControls({
     ] : [
         ...lengths,
         h('div', { class: 'bk-story-modes-grid' }, [nsfwControl.node, goonerControl.node]),
-        h('div', { class: 'bk-studio-field bk-story-focus-field' }, [
-            h('label', { class: 'bk-studio-label', for: `${idPrefix}-focus`, text: 'Scene focus' }),
-            focusSelect,
-            focusSummary,
-        ]),
+        field('Scene focus', focusSelect.id, [focusSelect, focusSummary]),
         h('div', { class: 'bk-studio-field bk-story-switches-field' }, [
             h('span', { class: 'bk-studio-label', text: 'Story switches' }),
-            h('div', { class: 'bk-story-switches-list' }, [...switchBoxes.map(s => s.node), styledRow]),
+            h('div', { class: 'bk-story-switches-list' }, [...switchBoxes.map(s => s.node), styled.node]),
         ]),
         isCampaign ? h('div', { class: 'bk-studio-field', dataset: { bkField: 'story.dialogueReplies' } }, [
             h('span', { class: 'bk-studio-label', text: 'Dialogue replies' }),
             h('div', { class: 'bk-studio-segments', role: 'group', 'aria-label': 'Dialogue replies' }, replyButtons),
-            h('p', { class: 'bk-quiet bk-studio-note', text: 'Written asks the storyteller for each reply in a talk. Quick shows the prepared reply at once.' }),
+            hint('Written asks the storyteller for each reply in a talk. Quick shows the prepared reply at once.'),
         ]) : null,
         h('div', { class: 'bk-studio-field bk-story-tones-field' }, [
             h('span', { class: 'bk-studio-label', text: 'Tones (choose up to 2)' }),

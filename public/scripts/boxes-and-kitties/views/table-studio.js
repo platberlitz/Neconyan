@@ -626,6 +626,8 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         status.textContent = text;
     }
 
+    const told = text => (say(text), text);
+
     function drawn() {
         return look.get().drawn || { values: resolveUi(ui), capped: {} };
     }
@@ -1480,8 +1482,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
 
     async function saveDefaultCustomPrompt(next) {
         await putGlobalSetting({ customPrompt: String(next ?? '') });
-        say('Default narrator notes saved.');
-        return 'Default narrator notes saved.';
+        return told('Default narrator notes saved.');
     }
 
     async function saveCampaignCustomPrompt(next) {
@@ -1490,8 +1491,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         await putCampaignTable({ customPrompt: text });
         // The default notes lead the prompt, so a failed default save is reported, not hidden.
         const said = await putGlobalSetting({ customPrompt: text }).then(() => 'Narrator notes saved.', error => `Saved for this story, but your default notes still apply: ${error?.message || 'they could not be saved'}`);
-        say(said);
-        return said;
+        return told(said);
     }
 
     const PERSONA_SAID = {
@@ -1634,8 +1634,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
 
     async function saveDefaultProse(next) {
         await putGlobalSetting({ prose: next });
-        say('Default prose settings saved.');
-        return 'Default prose settings saved.';
+        return told('Default prose settings saved.');
     }
 
     async function saveCampaignProse(next) {
@@ -1645,8 +1644,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             const refreshed = await api.settings().catch(() => null);
             if (refreshed) look.adopt(refreshed);
         }
-        say('Campaign prose settings saved.');
-        return 'Campaign prose settings saved.';
+        return told('Campaign prose settings saved.');
     }
 
     function mountProsePanel(savedSettings) {
