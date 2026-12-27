@@ -377,7 +377,7 @@ export function createStoryControls({
         return {
             node: field(label, select.id, [select, custom]),
             sync() {
-                const id = preset(value[key]);
+                const id = document.activeElement === number ? 'custom' : preset(value[key]);
                 select.value = id;
                 entry.sync();
                 custom.hidden = id !== 'custom' && entry.mark.hidden;

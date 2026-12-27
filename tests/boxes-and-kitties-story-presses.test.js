@@ -547,6 +547,21 @@ describe.each([
         expect(status()).toBe(`${Comedy} saved as your default, but this story could not be updated.`);
     });
 
+    test('Custom chosen while another setting is being saved keeps its number box open', async () => {
+        const server = serve([], { targetWords: 500 });
+        toggle('nsfwMode').click();
+        const select = find('[data-bk-story-pace="targetWords"]');
+        select.value = 'custom';
+        select.dispatchEvent(new MiniEvent('change'));
+        await settle();
+        const input = field('targetWords');
+        expect([server.story.nsfwMode, select.value, input.parentNode.hidden, input.value]).toEqual([true, 'custom', false, '500']);
+        enter(input, '300');
+        input.blur();
+        await settle();
+        expect([server.story.targetWords, select.value, input.parentNode.hidden]).toEqual([300, 'custom', false]);
+    });
+
     test('a note that cannot be tried again shows no mark, keeps its words, and is marked again with a tone', async () => {
         const server = serve([false]);
         enter(field('note'), 'more puns');
