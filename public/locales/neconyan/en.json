@@ -32431,6 +32431,7 @@
   "Using your saved default": "Using your saved default",
   "Custom for this story": "Custom for this story",
   "Saved as your default": "Saved as your default",
+  "${0} default reset to built-in, but this story could not be updated.": "${0} default reset to built-in, but this story could not be updated.",
   "${0} saved as your default, but this story could not be updated.": "${0} saved as your default, but this story could not be updated.",
   "Two tones are on. Turn one off to choose another.": "Two tones are on. Turn one off to choose another.",
   "NSFW Mode, Gooner Mode, scene focus, story switches, and active tones are chosen per story and always start off in new stories.": "NSFW Mode, Gooner Mode, scene focus, story switches, and active tones are chosen per story and always start off in new stories.",

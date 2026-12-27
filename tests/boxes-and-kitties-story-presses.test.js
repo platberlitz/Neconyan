@@ -521,6 +521,32 @@ describe.each([
         expect([server.story.note ?? '', field('note').value, unsavedMark('note'), server.saves]).toEqual(['', '', '', 0]);
     });
 
+    test.each([
+        ['save-campaign', [false], 'offline'],
+        ['save-default', [false], 'offline'],
+        ['save-default', [true, false], null],
+    ])('a cleared box shows the built-in wording, not saved yet, when %s fails (%j)', async (action, answers, words) => {
+        const server = serve(answers, { toneInstructions: { comedy: 'Old comedy.' } });
+        typeTone('');
+        press(action);
+        await settle();
+        expect(server.story.toneInstructions.comedy).toBe('Old comedy.');
+        expect([box().value, status()]).toEqual([wording('comedy'), words ?? `${Comedy} default reset to built-in, but this story could not be updated.`]);
+        expect(find('.bk-story-tone-meta').textContent).toMatch(/^Not saved yet/);
+        press(action);
+        await settle();
+        expect(server.story.toneInstructions.comedy).toBeUndefined();
+        expect(find('.bk-story-tone-meta').textContent).toMatch(/^Built-in default/);
+    });
+
+    test('a default that saved is named as saved when the story could not take it', async () => {
+        serve([true, false]);
+        typeTone('Dry asides.');
+        press('save-default');
+        await settle();
+        expect(status()).toBe(`${Comedy} saved as your default, but this story could not be updated.`);
+    });
+
     test('a note that cannot be tried again shows no mark, keeps its words, and is marked again with a tone', async () => {
         const server = serve([false]);
         enter(field('note'), 'more puns');

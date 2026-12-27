@@ -576,9 +576,9 @@ export function createStoryControls({
                 ? `${label} default reset to built-in for future stories.`
                 : `${label} saved as your default for future stories.`;
         } catch (error) {
-            status.textContent = defaultSaved
-                ? `${label} saved as your default, but this story could not be updated.`
-                : error?.message || 'Tone default could not be saved.';
+            status.textContent = !defaultSaved ? error?.message || 'Tone default could not be saved.'
+                : isBuiltIn ? `${label} default reset to built-in, but this story could not be updated.`
+                    : `${label} saved as your default, but this story could not be updated.`;
             if (!defaultSaved && unsaved()) status.append(' Story settings could not be saved.');
         }
     }
@@ -594,6 +594,7 @@ export function createStoryControls({
     async function toneAction(run, { currentTarget: pressed }) {
         const wait = on => { for (const node of toneActions.querySelectorAll('button')) node.disabled = on; };
         wait(true);
+        if (!typedTone()) toneTextarea.value = builtIn(selectedTone);
         await run();
         wait(false);
         syncEditor();
