@@ -1,4 +1,4 @@
-/* global document, window */
+/* global document, getComputedStyle, window */
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { createBuild } from '../src/boxes-and-kitties/builder/commands.js';
@@ -256,6 +256,14 @@ async function breakStatement(app, page, show) {
 
     await tap(page, at('.bk-hearing-present'));
     await allInReach(page, page.locator(`${ROOT} .bk-present-option`));
+    // At the end of the list the last option stands clear of the buttons and of the fade above them.
+    const covered = await page.locator(CHOICES).evaluate(node => {
+        node.scrollTop = node.scrollHeight;
+        const bar = node.querySelector('.bk-present-actions');
+        const fade = parseFloat(getComputedStyle(bar, '::before').height);
+        return [...node.querySelectorAll('.bk-present-option')].at(-1).getBoundingClientRect().bottom - (bar.getBoundingClientRect().top - fade);
+    });
+    expect(covered, 'the last option under the fade').toBeLessThanOrEqual(0.5);
     // 'Present' is off until something is chosen.
     await tap(page, page.locator(`${ROOT} .bk-present-option`).first());
     await expect(page.locator(`${ROOT} .bk-present-send`)).toBeEnabled();
