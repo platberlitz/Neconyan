@@ -116,6 +116,18 @@ describe('The Album', () => {
         expect(page.text()).toContain('This kamige doesn\'t carry anything from one telling to the next. The endings you find are still kept here.');
     });
 
+    it('names the optional download once, and calls only a lost picture gone', () => {
+        const notice = 'This story\'s pictures are an optional download. To get them, go back to the Hall, open the Workshop, then Packs, and look under Story pictures.';
+        const page = draw([entry({ download: true })]);
+        expect(page.text()).toContain('Special moments');
+        expect(page.text().split(notice)).toHaveLength(2);
+        expect(page.text()).not.toContain('gone missing');
+        expect(page.text()).not.toContain('No special moments yet');
+        const both = draw([entry({ download: true, pictures: [{ label: 'My own drawing', url: null }] })]);
+        expect(both.text().split(notice)).toHaveLength(2);
+        expect(both.text()).toContain('This picture has gone missing. The moment still counts.');
+    });
+
     it('forgets only when asked to, and says why when it could not', async () => {
         const forget = async (call, given) => {
             answer = given;

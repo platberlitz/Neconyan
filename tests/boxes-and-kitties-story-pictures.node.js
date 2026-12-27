@@ -252,13 +252,29 @@ describe('Story pictures', () => {
 
         fs.rmSync(chapterDir(storyChapterId(story), dataRoot), { recursive: true });
         artTesting.reset();
-        const gone = await album();
-        assert.equal(gone.length, first.length, 'the moments still count');
-        assert.ok(gone.every(entry => entry.url === null));
-
+        const without = (await ok(server, 'GET', '/kamige/album')).kamige.find(entry => entry.id === story);
+        assert.equal(without.download, true, 'its pictures are a download away');
+        assert.deepEqual(without.pictures, []);
+        const said = JSON.stringify({ ...without, endings: [] });
+        assert.ok(![...labels, ...PICTURES[story].cgs.map(cg => cg.id)].some(secret => said.includes(secret)), 'nor does it say which they were');
         install(dataRoot, storyChapterId(story));
+        assert.deepEqual((await album()).map(entry => entry.label).sort(), [...labels].sort(), 'the moments still count');
+
         forgetTellings(server.root, story);
         assert.deepEqual(await album(), []);
+    });
+
+    it('tells a player who never downloaded them that they are a download, once the story was played', async t => {
+        const server = await startServer(t);
+        const entry = async () => (await ok(server, 'GET', '/kamige/album')).kamige.find(found => found.id === SUPPER.scenario.id);
+        assert.equal((await entry()).download, undefined, 'nothing to say before the first telling');
+        finish(server.root, await begin(server, SUPPER), SUPPER, 'a-place-laid-for-you');
+        const played = await entry();
+        assert.equal(played.download, true);
+        assert.deepEqual(played.pictures, [], 'nor a word on which or how many there are');
+        install(path.dirname(server.accountRoot), storyChapterId(SUPPER.scenario.id));
+        assert.equal((await entry()).download, undefined);
+        assert.ok((await entry()).pictures.length > 0);
     });
 });
 

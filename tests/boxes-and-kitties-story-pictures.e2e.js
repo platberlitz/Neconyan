@@ -296,8 +296,19 @@ for (const phone of [true, false]) {
 
         fs.rmSync(chapterDir('story-twelve-for-supper', app.dataRoot), { recursive: true });
         await album();
-        await expect(page.locator(`${ROOT} .bk-album-moments`)).toContainText('This picture has gone missing. The moment still counts.');
+        const story = page.locator(`${ROOT} .bk-album-kamige[data-kamige-id="twelve-for-supper"]`);
+        const notice = story.locator('.bk-album-download');
+        await expect(notice).toHaveText('This story\'s pictures are an optional download. To get them, go back to the Hall, open the Workshop, then Packs, and look under Story pictures.');
+        await notice.scrollIntoViewIfNeeded();
+        await expect(story).not.toContainText('gone missing');
         await expect(kept).toHaveCount(0);
+        expect(await layoutProblems(page)).toEqual([]);
         await show(page, info, 'album-missing');
+        // The way it names is there: every word in it is on the screen it leads to.
+        await press(page, page.getByRole('button', { name: 'Back to the Hall' }), phone);
+        await press(page, page.locator(`${ROOT} .bk-hall`).getByRole('button', { name: 'Workshop' }), phone);
+        await press(page, page.locator(`${ROOT} .bk-workshop`).getByRole('tab', { name: 'Packs' }), phone);
+        await expect(page.locator(`${ROOT} .bk-workshop`).getByRole('heading', { name: 'Story pictures' })).toBeVisible({ timeout: 30000 });
+        await expect(page.locator(`${ROOT} .bk-art-card[data-bk-art-chapter='story-twelve-for-supper'] .bk-art-download`)).toBeAttached();
     });
 }

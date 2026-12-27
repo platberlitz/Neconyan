@@ -2,7 +2,7 @@
 // what was found and how many endings there are, never the name of one that was not found.
 
 import { uprightUrlFor } from './art/manifest.js';
-import { storyCgAlt } from './art/story-art.js';
+import { storyCgAlt, storyIds } from './art/story-art.js';
 import { joinTellings, opensMore } from './rules/loops.js';
 import { attempt, canForget, hasAlbumPicture, runsOf, syncCarry } from './store/carry.js';
 import { exists } from './store/files.js';
@@ -62,7 +62,10 @@ export function albumEntries(root, cards, worldOf, storyInstalled = () => false)
         const world = worldOf(id);
         const runs = runsOf(carry);
         const stories = new Map(runs.filter(run => run.own && run.story).map(run => [run.route, run.story]));
-        const pictures = Object.entries(carry?.pictures ?? {}).filter(isOriginal).map(([name, { label, cg }]) => {
+        const kept = Object.entries(carry?.pictures ?? {});
+        // Without its download a story shows no picture and no count of them, only that there is one to get.
+        const missing = storyIds().includes(id) && !storyInstalled(id);
+        const pictures = kept.filter(isOriginal).filter(([, { cg }]) => !(cg && missing)).map(([name, { label, cg }]) => {
             const url = `/api/boxes-and-kitties/kamige/${id}/album/${name}`;
             if (!cg) return { label, url: hasAlbumPicture(root, id, name) ? url : null };
             const shown = storyInstalled(id);
@@ -79,9 +82,10 @@ export function albumEntries(root, cards, worldOf, storyInstalled = () => false)
             pictures,
             loops: world?.sealed.kamige.systems?.loops !== false,
             canForget: canForget(root, id, carry),
+            ...(missing && (runs.length || kept.length) ? { download: true } : {}),
             ...(carry?.damaged ? { damaged: true } : {}),
         };
-        return isGone && !runs.length && !pictures.length && !entry.damaged ? null : entry;
+        return isGone && !runs.length && !kept.length && !entry.damaged ? null : entry;
     }).filter(Boolean);
 }
 
