@@ -484,6 +484,43 @@ describe.each([
         }
     });
 
+    test.each([
+        ['on leaving the box', input => input.blur()],
+        ['with the box still in use', () => {}],
+    ])('a note emptied after a failed save is removed, %s', async (_when, leave) => {
+        for (const fails of [false, true]) {
+            const server = serve(fails ? [false, false, true] : [false, true], { note: 'old note' });
+            const seen = [];
+            const input = field('note');
+            enter(input, 'more puns');
+            await settle();
+            expect([server.story.note, input.value, unsavedMark('note')]).toEqual(['old note', 'more puns', 'Not saved yet.']);
+            enter(input, '');
+            leave(input);
+            await settle();
+            if (fails) {
+                // The removal failed too: the empty box says so, and Enter tries it again.
+                seen.push(server.story.note, input.value, unsavedMark('note'), status());
+                input.dispatchEvent(new MiniEvent('keydown', { key: 'Enter' }));
+                await settle();
+            }
+            expect(seen).toEqual(fails ? ['old note', '', 'Not saved yet.', 'offline'] : []);
+            input.blur();
+            toggle('nsfwMode').click();
+            await settle();
+            expect([server.story.note, input.value, unsavedMark('note')]).toEqual(['', '', '']);
+        }
+    });
+
+    test('a note emptied after a failed save has nothing to remove when none was saved', async () => {
+        const server = serve([false]);
+        enter(field('note'), 'more puns');
+        await settle();
+        enter(field('note'), '');
+        await settle();
+        expect([server.story.note ?? '', field('note').value, unsavedMark('note'), server.saves]).toEqual(['', '', '', 0]);
+    });
+
     test('a note that cannot be tried again shows no mark, keeps its words, and is marked again with a tone', async () => {
         const server = serve([false]);
         enter(field('note'), 'more puns');

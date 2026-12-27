@@ -261,7 +261,7 @@ export function createStoryControls({
         onChange?.(cloneStory(value));
     }
 
-    // What a failed save gives back stays in its field, marked, until it is saved or given up.
+    // What a failed save gives back stays in its field, marked, until saved or given up.
     const typed = [];
     function typedField(key, input, read) {
         const mark = hint('Not saved yet.', '', { hidden: true, dataset: { bkUnsaved: 'true' } });
@@ -270,7 +270,7 @@ export function createStoryControls({
         const put = text => { if (document.activeElement !== input) input.value = String(text || ''); };
         const send = () => {
             const next = read();
-            if (kept && (next === value[key] || !input.value)) {
+            if (kept && (next === null || next === value[key])) {
                 entry.drop();
                 return void syncUi();
             }
@@ -280,7 +280,7 @@ export function createStoryControls({
             void persistCampaign({ [key]: next });
         };
         input.addEventListener('change', send);
-        // The same words again are no change, so Enter tries them once more.
+        // Enter tries the same words once more.
         input.addEventListener('keydown', event => { if (event.key === 'Enter' && kept) send(); });
         const entry = {
             key,
