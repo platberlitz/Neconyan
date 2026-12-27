@@ -221,31 +221,41 @@ export function createStoryControls({
         onChange?.(cloneStory(value));
     }
 
-    // A field typed into. What a failed save gives back stays in it, marked, until it is saved or given up.
+    // What a failed save gives back stays in its field, marked, until it is saved or given up.
     const typed = [];
     function typedField(key, input, read, notice) {
-        const mark = hint('Not saved yet.', ' bk-story-unsaved', { hidden: true });
+        const mark = hint('Not saved yet.', '', { hidden: true, dataset: { bkUnsaved: 'true' } });
         let byHand = false;
+        let kept = false;
         const put = text => { if (document.activeElement !== input) input.value = String(text || ''); };
         const send = () => {
             const next = read();
-            if (next === null || (mark.hidden && next === value[key])) return;
-            mark.hidden = byHand = true;
+            if (kept && (next === value[key] || !input.value)) {
+                entry.drop();
+                return void syncUi();
+            }
+            if (next === null || next === value[key]) return;
+            kept = false;
+            byHand = true;
             void persistCampaign({ ...value, [key]: next }, notice);
         };
         input.addEventListener('change', send);
         // The same words again are no change, so Enter tries them once more.
-        input.addEventListener('keydown', event => { if (event.key === 'Enter' && !mark.hidden) send(); });
+        input.addEventListener('keydown', event => { if (event.key === 'Enter' && kept) send(); });
         const entry = {
             key,
             mark,
-            drop() { byHand = false; mark.hidden = true; },
+            drop() { byHand = kept = false; },
             giveBack(text) {
                 if (!byHand || text === saved[key]) return;
-                mark.hidden = false;
+                kept = true;
                 put(text);
             },
-            sync() { if (mark.hidden) put(value[key]); },
+            // Greyed out, it cannot be tried again.
+            sync() {
+                if (!kept) put(value[key]);
+                mark.hidden = !kept || input.disabled;
+            },
         };
         typed.push(entry);
         return entry;
@@ -329,8 +339,8 @@ export function createStoryControls({
             sync() {
                 const id = preset(value[key]);
                 select.value = id;
-                custom.hidden = id !== 'custom' && entry.mark.hidden;
                 entry.sync();
+                custom.hidden = id !== 'custom' && entry.mark.hidden;
             },
         };
     }
@@ -441,7 +451,8 @@ export function createStoryControls({
                     status.textContent = 'Two tones are on. Turn one off to choose another.';
                     return;
                 }
-                selectedTone = tone.id;
+                // Unsaved text keeps the box.
+                if (isSaved() && !toneActions.querySelector(':disabled')) selectedTone = tone.id;
                 void persistCampaign({ ...value, tones: [...value.tones, tone.id] });
             },
         }, [h('span', { class: 'bk-story-tone-name', text: tone.label }), rank]);
@@ -467,7 +478,7 @@ export function createStoryControls({
         dataset: { bkStoryToneText: 'true' },
         oninput: () => {
             if (mode === 'setup') {
-                const nextText = clean(toneTextarea.value, maxTone);
+                const nextText = typedTone();
                 const nextMap = { ...value.toneInstructions };
                 if (nextText && nextText !== builtIn(selectedTone)) nextMap[selectedTone] = nextText;
                 else delete nextMap[selectedTone];
@@ -479,16 +490,18 @@ export function createStoryControls({
     });
     const toneMeta = hint(undefined, ' bk-story-tone-meta');
 
+    // An emptied box asks for the built-in wording.
+    const typedTone = () => clean(toneTextarea.value, maxTone);
+    const isSaved = () => (typedTone() || clean(builtIn(selectedTone), maxTone)) === clean(effectiveText(selectedTone), maxTone);
+
     function updateEditorMeta() {
-        const current = clean(toneTextarea.value, maxTone);
-        const def = builtIn(selectedTone);
-        const saved = savedDefaults[selectedTone] || '';
-        const badge = isDefaultsOnly
-            ? (saved ? 'Saved as your default' : 'Built-in default')
-            : (value.toneInstructions[selectedTone] && value.toneInstructions[selectedTone] !== def
-                ? (value.toneInstructions[selectedTone] === saved ? 'Using your saved default' : 'Custom for this story')
-                : 'Built-in default');
-        toneMeta.textContent = `${current === clean(effectiveText(selectedTone), maxTone) ? badge : 'Not saved yet'} · ${current.length}/${maxTone} characters`;
+        const mine = savedDefaults[selectedTone];
+        const own = isDefaultsOnly ? mine : value.toneInstructions[selectedTone];
+        const badge = !isSaved() ? 'Not saved yet'
+            : !own || own === builtIn(selectedTone) ? 'Built-in default'
+                : isDefaultsOnly ? 'Saved as your default'
+                    : own === mine ? 'Using your saved default' : 'Custom for this story';
+        toneMeta.textContent = `${badge} · ${typedTone().length}/${maxTone} characters`;
     }
 
     // Typed text stays until it is saved.
@@ -496,7 +509,7 @@ export function createStoryControls({
     function syncEditor(forceValue = false) {
         const kept = editToneSelect.value === selectedTone && toneTextarea.value !== shown;
         editToneSelect.value = selectedTone;
-        if (forceValue || !kept || clean(toneTextarea.value, maxTone) === effectiveText(selectedTone)) shown = toneTextarea.value = effectiveText(selectedTone);
+        if (forceValue || !kept || isSaved()) shown = toneTextarea.value = effectiveText(selectedTone);
         updateEditorMeta();
     }
 
@@ -508,14 +521,13 @@ export function createStoryControls({
     }
 
     async function saveToneForCampaign() {
-        const text = clean(toneTextarea.value, maxTone);
+        const text = typedTone();
         await persistCampaign(withToneText(selectedTone, text), `${toneById[selectedTone]?.label || 'Tone'} instruction saved for this story.`);
     }
 
     async function saveToneAsDefault() {
-        const id = selectedTone;
-        const text = clean(toneTextarea.value, maxTone);
-        await enqueue(() => saveDefault(id, text));
+        const args = [selectedTone, typedTone()];
+        await enqueue(() => saveDefault(...args));
     }
 
     async function saveDefault(id, text) {
@@ -552,7 +564,7 @@ export function createStoryControls({
         syncEditor(true);
     }
 
-    // One tone text at a time: until it is saved, the three buttons wait and the switches do not.
+    // One tone text at a time: the three buttons wait for it, the switches do not.
     async function toneAction(run, { currentTarget: pressed }) {
         const wait = on => { for (const node of toneActions.querySelectorAll('button')) node.disabled = on; };
         wait(true);

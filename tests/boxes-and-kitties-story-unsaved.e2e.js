@@ -22,7 +22,7 @@ for (const phone of [true, false]) {
         const note = story.locator('[data-bk-story-note]');
         const box = story.locator('[data-bk-story-tone-text]');
         const meta = story.locator('.bk-story-tone-meta');
-        const mark = input => input.locator('xpath=..').locator('.bk-story-unsaved');
+        const mark = input => input.locator('xpath=..').locator('[data-bk-unsaved]');
         await press(page, story.locator('[data-bk-story-tone="comedy"]'), phone);
         await expect(status).toContainText('Saved for this story');
         await press(page, story.locator('[data-bk-story-editor] > summary'), phone);
@@ -45,7 +45,7 @@ for (const phone of [true, false]) {
         await expect(box).toHaveValue('Dry asides.');
         await expect(story.locator('[data-bk-story-pace="targetWords"]'), 'the list shows what is saved').toHaveValue('standard');
         expect(await layoutProblems(page)).toEqual([]);
-        expect(await contrastProblems(page, { text: ['.bk-story-unsaved', '.bk-story-tone-meta'] })).toEqual([]);
+        expect(await contrastProblems(page, { text: ['[data-bk-unsaved]', '.bk-story-tone-meta'] })).toEqual([]);
         await words.scrollIntoViewIfNeeded();
         await screenshot(page, info, `unsaved-words-${size}`);
         await note.scrollIntoViewIfNeeded();
