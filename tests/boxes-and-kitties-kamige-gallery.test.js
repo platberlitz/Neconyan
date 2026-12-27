@@ -149,6 +149,18 @@ describe('Surprise Me for kamige', () => {
         expect(await offered({ ...DRAWN, origin: 'mine', sealed: false })).toBe(false);
         expect(await offered({ ...DRAWN, loose: true })).toBe(false);
     });
+
+    test('says that the secrets of a campaign show too, unless the kamige was drawn as a surprise', async () => {
+        const asked = async origin => {
+            const { root, press } = await mount({ builds: [{ ...DRAWN, origin }] });
+            await press(root.querySelector(`[data-bk-build-open='${ID}']`));
+            return root.querySelector('.bk-scn-album').textContent;
+        };
+        for (const origin of ['mine', 'import']) expect(await asked(origin)).toContain('If it came from a campaign, that campaign\'s secrets show too.');
+        const surprise = await asked('surprise');
+        expect(surprise).toContain('The copy shows every scene, answer, route and ending.');
+        expect(surprise).not.toContain('campaign');
+    });
 });
 
 describe('playing a kamige that is not finished', () => {

@@ -372,12 +372,12 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
             button('Keep it', { className: 'bk-scn-action', onclick: () => removeBuild(entry, 'keep') }),
             button('Forget it', { className: 'bk-scn-action', onclick: () => removeBuild(entry, 'forget') }),
         ]),
-        // The one place where something sealed leaves the server readable, so it is said first.
+        // Only here do sealed words leave the server readable.
         file: entry => question('Export the sealed story?', [
             'The file is not sealed. Anybody who opens it in a text editor can read the whole story, with its secrets and endings.',
             kamige && 'It also holds the names of any characters you invited, so whoever imports it knows whom to invite.',
         ], [exportLink(entry, 'Export anyway')]),
-        open: entry => question('Open a copy to build on?', ['The copy shows every scene, answer, route and ending. The sealed kamige and its Album stay as they are.'], [
+        open: entry => question('Open a copy to build on?', ['The copy shows every scene, answer, route and ending. The sealed kamige and its Album stay as they are.', entry.origin !== 'surprise' && 'If it came from a campaign, that campaign\'s secrets show too.'], [
             button('Open a copy', { variant: 'primary', className: 'bk-scn-action', 'data-bk-build-unseal': entry.id, onclick: () => openCopy(entry) }),
         ]),
     };
