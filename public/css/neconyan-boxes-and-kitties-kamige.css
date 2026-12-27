@@ -1,10 +1,12 @@
 /* Kamige Maker: the reader row, the scene's Choices page and what a kamige leaves out. Loaded only when a kamige opens. */
 #bk-root ::highlight(bk-unread) { color: transparent; text-shadow: none; }
-#bk-root .bk-reader { display: flex; flex: 0 0 auto; gap: 0.375rem; width: 100%; margin-top: 0.375rem; }
+#bk-root .bk-reader { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 0.375rem; width: 100%; margin-top: 0.375rem; }
 #bk-root .bk-table-view .bk-reader > button[hidden] { display: none; }
-#bk-root .bk-table-view .bk-reader > button:not([hidden]) { display: inline-flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 0.375rem; min-width: max-content; min-height: 44px; margin: 0; padding: 0 0.5rem; white-space: nowrap; }
-/* With Skip in the row, the longest label gets the room it needs. */
-#bk-root .bk-table-view .bk-reader:has(> .bk-reader-skip:not([hidden])) > button { flex-basis: auto; min-width: 44px; }
+#bk-root .bk-table-view .bk-reader > button:not([hidden]) { display: inline-flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 0.375rem; min-width: fit-content; min-height: 44px; margin: 0; padding: 0 0.5rem; white-space: normal; overflow-wrap: anywhere; }
+/* With Skip in the row, the longest label gets the room it needs. What still does not fit goes to a second row. */
+#bk-root .bk-table-view .bk-reader:has(> .bk-reader-skip:not([hidden])) > button { flex-basis: auto; padding-inline: 0.125rem; }
+#bk-root[data-bk-kind='kamige'] .bk-table-view .bk-story-pager .bk-pager-bar { flex-wrap: wrap; }
+#bk-root[data-bk-kind='kamige'] .bk-story-pager .bk-pager-bar > button { min-width: fit-content; white-space: normal; overflow-wrap: anywhere; }
 #bk-root .bk-table-view .bk-reader > button:focus-visible { outline: 2px solid var(--neco-ginger); outline-offset: 2px; }
 #bk-root .bk-table-view .bk-reader > button[aria-pressed='true'] { border-color: var(--neco-ginger); box-shadow: inset 0 0 0 1px var(--neco-ginger); }
 

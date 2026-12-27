@@ -86,6 +86,24 @@ for (const phone of [true, false]) {
             }
             await press(page, speed, phone);
         }
+        // Narrow windows and a long label, as another language may have: what does not fit goes to a further row.
+        const { height } = page.viewportSize();
+        // Below 900 px the story column itself is narrower than one button in some layouts.
+        for (const width of phone ? [393, 320] : [1280, 1000, 900]) {
+            await page.setViewportSize({ width, height });
+            for (const label of ['Speed: Normal', 'Geschwindigkeit: Augenblicklich']) {
+                await speed.locator('.bk-reader-speed').evaluate((node, words) => { node.textContent = words; }, label);
+                for (const layout of LAYOUTS) {
+                    await page.locator(ROOT).evaluate((node, value) => { node.dataset.bkLayout = value; }, layout);
+                    await settle(page);
+                    for (const extra of [false, true]) {
+                        const found = await measure(page, extra);
+                        problems.push(...found.problems.map(problem => `${layout}, ${width} px, ${label}, ${extra}: ${problem}`));
+                    }
+                    if (width === 1000 && label === 'Speed: Normal') await screenshot(page, info, `reader-row-1000-${layout}`);
+                }
+            }
+        }
         await info.attach('sizes', { body: JSON.stringify(sizes), contentType: 'application/json' });
         expect([...labels].sort()).toEqual(SPEEDS.map(name => `Speed: ${name}`).sort());
         expect(problems).toEqual([]);
