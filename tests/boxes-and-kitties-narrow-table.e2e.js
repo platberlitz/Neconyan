@@ -128,6 +128,25 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
     });
 }
 
+test('every button of a battle can be seen in a low window', async ({ app }, info) => {
+    test.setTimeout(240000);
+    const { page } = await openAccount(app, { phone: false });
+    await openTable(app, page, 'battle');
+    const problems = [];
+    for (const height of [800, 750, 700]) {
+        for (const width of [1280, 1100, 900, 780]) {
+            await page.setViewportSize({ width, height });
+            for (const layout of LAYOUTS) {
+                await page.locator(ROOT).evaluate((node, value) => { node.dataset.bkLayout = value; }, layout);
+                await settle(page);
+                problems.push(...(await hiddenParts(page)).map(problem => `${width} x ${height} px, ${layout}: ${problem}`));
+                if (layout === 'classic-adv') await screenshot(page, info, `low-battle-${width}-${height}`);
+            }
+        }
+    }
+    expect(problems).toEqual([]);
+});
+
 test('a stage card covers neither the story nor the character sheet in a narrow window', async ({ app }, info) => {
     test.setTimeout(400000);
     const { page } = await openAccount(app, { phone: false });
