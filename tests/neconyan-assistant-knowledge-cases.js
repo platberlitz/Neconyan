@@ -1140,7 +1140,7 @@ export const refreshedKnowledgeCases = [
     ['How do I make Beau, Bella or Mecha-Kris wear a genre outfit in Boxes & Kitties?', 'bk.gm-outfits', 'Match GM outfit to genre is on by default'],
     ['How do I generate a genre outfit for my custom Game Master in Boxes & Kitties?', 'bk.gm-outfits', 'Generate genre outfit'],
     ['How do NSFW Mode and Gooner Mode work in Boxes & Kitties?', 'bk.story-controls', 'independent switches, set for each story; they always start off in new stories'],
-    ['Why do my tone instructions in Boxes & Kitties say Not saved yet?', 'bk.story-controls', 'Not saved yet marks typed text whose save failed'],
+    ['Why do my tone instructions in Boxes & Kitties say Not saved yet?', 'bk.story-controls', 'Not saved yet marks typed text that is not saved, because you are still typing or because its save failed'],
     ['Does Save as my default change this story too in Boxes & Kitties tones?', 'bk.story-controls', 'Save as my default also keeps it for future stories'],
     ['How do Scene focus, Social friction, Warning signs, Callbacks and editable tones work in Boxes & Kitties?', 'bk.story-controls', 'Save as my default'],
     ['How do I make Boxes & Kitties turns longer with more back-and-forth dialogue using Turn length and Dialogue depth?', 'bk.turn-length-write-for-me', '20 exchanges means at least 40 spoken lines'],
