@@ -111,14 +111,13 @@ export function createTropeGuardControls({
             onclick: async () => {
                 saveBtn.disabled = true;
                 status.textContent = 'Saving...';
-                const base = saved;
+                const sent = read();
                 busy = true;
                 try {
-                    saved = read();
-                    waiting = (await onSave(saved, base)) || waiting;
+                    waiting = (await onSave(sent, saved)) || waiting;
+                    saved = sent;
                     status.textContent = 'Saved.';
                 } catch (error) {
-                    saved = base;
                     status.textContent = error?.message || 'Could not save Trope Guard settings.';
                 }
                 busy = false;
@@ -160,7 +159,7 @@ export function createTropeGuardControls({
 
     function commitChange() {
         current = read();
-        if (saveBtn) saveBtn.disabled = false;
+        if (saveBtn) saveBtn.disabled = busy;
         status.textContent = '';
         syncVisuals();
         onChange?.(current);

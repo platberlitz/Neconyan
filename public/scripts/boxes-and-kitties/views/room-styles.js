@@ -41,7 +41,7 @@ function ask(host, { title, text, ok, cancel }) {
 
 /**
  * Opens the editor over the table or the builder.
- * @param {object} options current: the style in use; useLabel and onUse(id): the 'use' button; onChange(): the account's styles changed
+ * @param {object} options current: the style in use; useLabel, onUse(id): the 'use' button; onChange(): styles changed
  */
 export async function openRoomStyles({ api, trigger, current = '', useLabel = 'Use this style', onUse, onChange = () => {} }) {
     await loadRoomStyles();

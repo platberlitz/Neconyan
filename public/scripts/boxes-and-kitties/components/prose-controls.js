@@ -49,7 +49,7 @@ const polishFlagsFor = (m, orch = 'swift') => {
     return { proofreader: r === 'proofreader' || r === 'both', dialogue: r === 'dialogue' || r === 'both', isAuto: m === 'auto' };
 };
 const polishModeFromFlags = (p, d) => (p && d ? 'both' : p ? 'proofreader' : d ? 'dialogue' : 'off');
-const snap = v => ({ ...v, extraBannedNames: [...v.extraBannedNames], allowNames: [...v.allowNames], extraBannedPhrases: [...v.extraBannedPhrases] });
+const snap = v => structuredClone(v);
 
 export function createProseControls({
     initial = null,
@@ -67,7 +67,8 @@ export function createProseControls({
 } = {}) {
     let value = normaliseProseUi(initial);
     let saved = value;
-    let queue = null;
+    let queue = Promise.resolve();
+    let failed = [];
     let running = 0;
     // What came in from outside while a save was running.
     let waiting = null;
@@ -93,31 +94,39 @@ export function createProseControls({
     const status = h('p', { class: 'bk-quiet bk-studio-note', role: 'status', 'aria-live': 'polite' });
     const notify = () => onChange?.(snap(value));
 
-    // Saves run one after another, each with what it was changed from.
+    // Saves run one after another; the next one carries what a failed one could not save.
     async function persist(next, notice = '') {
-        const base = saved, previous = value, sent = normaliseProseUi(next);
+        const previous = value, sent = normaliseProseUi(next);
         value = sent;
-        if (onSave) saved = sent;
         syncUi();
         notify();
         if (!onSave) return true;
         status.textContent = 'Saving...';
         running += 1;
-        let ok = true;
-        try {
-            queue = Promise.resolve(queue).catch(() => {}).then(() => onSave(snap(sent), base));
-            status.textContent = (await queue) || notice || 'Prose settings saved.';
-        } catch (err) {
-            ok = false;
-            value = rebase(sent, previous, value);
-            saved = rebase(sent, base, saved);
-            syncUi();
-            notify();
-            status.textContent = err?.message || 'Prose settings could not be saved.';
-        }
-        running -= 1;
-        if (waiting) set(...waiting);
-        return ok;
+        const turn = queue = queue.then(async () => {
+            let ok = true, said;
+            try {
+                said = (await onSave(snap(sent), saved)) || notice || 'Prose settings saved.';
+                saved = sent;
+                failed = [];
+            } catch (err) {
+                ok = false;
+                said = err?.message || 'Prose settings could not be saved.';
+                failed.unshift([sent, previous]);
+            }
+            running -= 1;
+            if (running) return ok;
+            if (!ok) {
+                for (const [from, to] of failed) value = rebase(from, to, value);
+                failed = [];
+                syncUi();
+                notify();
+            }
+            status.textContent = said;
+            if (waiting) set(...waiting);
+            return ok;
+        });
+        return await turn || queue;
     }
 
     /** Shows what is saved now. Typed text that is not saved stays. */
@@ -149,8 +158,13 @@ export function createProseControls({
         dataset: { bkProseToggle: key }, disabled: readOnly, onclick,
     }, [h('span', { class: 'bk-studio-flag-knob', 'aria-hidden': 'true' }), h('span', { class: 'bk-story-flag-state' })]);
 
-    const proofBtn = toggle('proofreader', 'proofreader', () => { const f = polishFlagsFor(value.polishMode, orchestration); void persist({ ...value, polishMode: polishModeFromFlags(!f.proofreader, f.dialogue) }); });
-    const dialogueBtn = toggle('dialogue', 'dialogue', () => { const f = polishFlagsFor(value.polishMode, orchestration); void persist({ ...value, polishMode: polishModeFromFlags(f.proofreader, !f.dialogue) }); });
+    const polishBtn = key => toggle(key, key, () => {
+        const flags = polishFlagsFor(value.polishMode, orchestration);
+        flags[key] = !flags[key];
+        void persist({ ...value, polishMode: polishModeFromFlags(flags.proofreader, flags.dialogue) });
+    });
+    const proofBtn = polishBtn('proofreader');
+    const dialogueBtn = polishBtn('dialogue');
     const groundedInlineBtn = toggle('grounded-inline', 'groundedInline', () => void persist({ ...value, groundedInline: !value.groundedInline }));
 
     const groundedError = h('p', { class: 'bk-error bk-prose-inline-error', role: 'alert', hidden: true, dataset: { bkProseGroundedError: 'true' } });

@@ -2,6 +2,7 @@
 import { beforeAll, describe, expect, test } from '@jest/globals';
 import { normaliseProseSettings } from '../src/boxes-and-kitties/prompts/banned-names.js';
 import { normaliseTropeGuardSettings } from '../src/boxes-and-kitties/prompts/trope-guard.js';
+import { defaultUi, safeUi } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
 import { MiniEvent, installMiniDom, settle } from './boxes-and-kitties-mini-dom.js';
 
 // The prose and Trope Guard panels send only what was changed, and show what is saved.
@@ -77,17 +78,40 @@ describe('Boxes & Kitties prose settings', () => {
         expect([server.stored.groundedInline, button.getAttribute('aria-checked')]).toEqual([false, 'false']);
     });
 
-    test('a failed save gives its own press back and keeps the one after it', async () => {
-        const { server, find } = prose([true]);
+    test.each([
+        ['is sent with the next one', [true], 'minimal', 'on', 'Prose settings saved.'],
+        ['before a good one is given back alone', [false, true], 'minimal', 'auto', 'No connection.'],
+        ['is given back with the next one that fails too', [true, true], 'standard', 'auto', 'No connection.'],
+    ])('two presses in quick succession: one that fails %s', async (_name, fails, director, grounded, words) => {
+        const { server, panel, find } = prose(fails);
         find('[data-bk-prose-director="minimal"]').click();
         find('[data-bk-prose-grounded="on"]').click();
         await settle(20);
-        expect(server.stored).toMatchObject({ directorStyle: 'standard', groundedRules: 'on' });
-        expect(find('[data-bk-prose-director="standard"]').getAttribute('aria-pressed')).toBe('true');
-        expect(find('[data-bk-prose-grounded="on"]').getAttribute('aria-pressed')).toBe('true');
+        expect(server.stored).toMatchObject({ directorStyle: director, groundedRules: grounded });
+        expect(find(`[data-bk-prose-director="${director}"]`).getAttribute('aria-pressed')).toBe('true');
+        expect(find(`[data-bk-prose-grounded="${grounded}"]`).getAttribute('aria-pressed')).toBe('true');
+        expect(panel.element.textContent).toContain(words);
         find('[data-bk-prose-director="minimal"]').click();
         await settle();
         expect(server.stored.directorStyle).toBe('minimal');
+    });
+
+    test.each([
+        ['fails then passes', [true], ['Draven'], 'Prose and ban lists saved.'],
+        ['passes then fails', [false, true], ['Draven'], 'No connection.'],
+        ['fails twice', [true, true], [], 'No connection.'],
+    ])('lists saved twice, when it %s, say what is stored', async (_name, fails, stored, words) => {
+        const { server, panel, find } = prose(fails);
+        enter(find('#bk-prose-extra-names'), 'Draven');
+        find('.bk-prose-save').click();
+        find('.bk-prose-save').click();
+        await settle(20);
+        expect(server.stored.extraBannedNames).toEqual(stored);
+        expect(find('#bk-prose-extra-names').value).toBe('Draven');
+        expect(panel.element.textContent).toContain(words);
+        find('.bk-prose-save').click();
+        await settle();
+        expect(server.stored.extraBannedNames).toEqual(['Draven']);
     });
 
     test('a list being typed keeps its words, and names added or removed elsewhere stay so', async () => {
@@ -143,6 +167,28 @@ describe('Boxes & Kitties Trope Guard settings', () => {
         await settle();
         expect(server.stored.tropes).toEqual(['Sudden rain']);
     });
+
+    test.each([
+        ['fails then passes', [true]],
+        ['passes then fails', [false, true]],
+        ['passes twice', []],
+    ])('saved, changed and saved again while the first is on its way: %s', async (_name, fails) => {
+        const { server, panel, find } = guard(fails);
+        const save = find('.bk-tg-save-btn');
+        enter(find('.bk-tg-list-input'), 'Sudden rain');
+        save.click();
+        enter(find('.bk-tg-list-input'), 'Sudden rain\nSmirks');
+        save.click();
+        await settle(20);
+        // Never 'Saved.' with nothing left to press while the list is not stored.
+        for (let press = 0; press < 3 && !save.disabled; press += 1) {
+            save.click();
+            await settle(20);
+        }
+        expect(server.stored.tropes).toEqual(['Sudden rain', 'Smirks']);
+        expect(save.disabled).toBe(true);
+        expect(panel.node.textContent).toContain('Saved.');
+    });
 });
 
 test('an account change worked out by a function is done again on newer settings; a plain one is refused', async () => {
@@ -174,5 +220,26 @@ describe('one screen\'s change done to newer settings', () => {
     test('names and settings added and removed on both screens all count', () => {
         expect(rebase(['Ash', 'Bo'], ['Ash', 'Cy'], ['Ash', 'Bo', 'Di'])).toEqual(['Ash', 'Di', 'Cy']);
         expect(rebase({ a: 1, b: 2 }, { b: 2 }, { a: 1, b: 3, c: 4 })).toEqual({ b: 3, c: 4 });
+    });
+
+    // A look holds only the sections that differ from its preset, so any of them can be missing.
+    const V = { vignette: false }, S = { scrim: 30 }, H = { height: 'tall' };
+    test.each([
+        ['both add to a section neither had', undefined, V, S, { ...S, ...V }],
+        ['the last own setting goes back to normal', V, undefined, { ...V, ...S }, S],
+        ['one own setting of two goes back to normal', { ...V, ...H }, H, { ...V, ...H, ...S }, { ...H, ...S }],
+        ['the other screen put the section back to normal', V, { ...V, ...S }, undefined, S],
+        ['both put the section back to normal', V, undefined, undefined, undefined],
+        ['a reset here meets a section changed there', { ...V, ...H }, undefined, { ...V, scrim: 50 }, { scrim: 50 }],
+    ])('looks: %s', (_name, was, mine, theirs, wanted) => {
+        for (const part of ['overrides', 'phoneOverrides']) {
+            const look = stage => safeUi({ ...defaultUi(), [part]: stage ? { stage } : {} });
+            expect([part, safeUi(rebase(look(was), look(mine), look(theirs)))]).toEqual([part, look(wanted)]);
+        }
+    });
+
+    test('a group inside a group may be missing too', () => {
+        expect(rebase({}, { a: { b: { mine: 1 } } }, { a: { b: { theirs: 2 } } })).toEqual({ a: { b: { theirs: 2, mine: 1 } } });
+        expect(changes({}, { a: { mine: 1 } }, { a: { theirs: 2 } })).toEqual({ a: { theirs: 2, mine: 1 } });
     });
 });

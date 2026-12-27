@@ -420,7 +420,7 @@ export function attachJobs(ctx, { root, bar }) {
         get busy() { return Boolean(job || busy); },
         failure: part => failures[part],
         partState: part => job?.progress?.parts?.[part],
-        /** Lock, 'Use suggestion', 'Discard': the build the route returns is adopted. An unlock never waits: unsaved words may need it. */
+        /** Lock, 'Use suggestion', 'Discard': adopts the build returned. An unlock never waits: unsaved words may need it. */
         async act(method, suffix, body, unlock) {
             if (!(await saved('Your last changes are not saved yet, so that change did not go through. Try again in a moment.') || unlock && !state.conflict) || !state.id) return false;
             alert.textContent = note.textContent = '';

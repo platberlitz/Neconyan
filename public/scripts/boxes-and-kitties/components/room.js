@@ -8,7 +8,7 @@ import { note } from '../builder/fields.js';
 
 const MAX_EXTRAS = 12;
 
-/** The cast picker's selection calls, answered from the build itself: nothing is saved on the server until the build is. */
+/** The cast picker's selection calls, answered from the build: the server saves nothing until the build is. */
 export function localSelection(api, { read, write }) {
     const names = new Map();
     let undo = null;
