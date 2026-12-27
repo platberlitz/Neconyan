@@ -140,11 +140,11 @@ test('a top bar button without room for its word says its name on hover', async 
         await expect(top(selector)).toHaveAttribute('title', name);
         await expect(top(selector)).toHaveAccessibleName(name);
     }
-    // With its word in sight a button needs none.
+    // With its word in sight a button needs none; the sound button says on or off either way.
     await page.setViewportSize({ width: 1280, height: 900 });
     for (const selector of Object.keys(names)) {
         await top(selector).hover();
-        await expect(top(selector)).toHaveAttribute('title', '');
+        await expect(top(selector)).toHaveAttribute('title', selector === '.bk-mute' ? names[selector] : '');
     }
 });
 

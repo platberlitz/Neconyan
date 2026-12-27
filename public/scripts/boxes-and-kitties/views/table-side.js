@@ -89,9 +89,9 @@ export function createTableSide({
     cue,
     say,
 }) {
-    // A word hidden for want of room shows on hover.
+    // A word hidden for want of room shows on hover. Mute has its own.
     tableElement.addEventListener('pointerover', ({ target }) => {
-        const node = target.closest('.bk-topbar :is(.bk-icon-btn, .bk-bonds-switch-btn)');
+        const node = target.closest('.bk-topbar :is(.bk-icon-btn:not(.bk-mute), .bk-bonds-switch-btn)');
         if (node) node.title = getComputedStyle(node.querySelector('span')).fontSize === '0px' ? node.ariaLabel || node.textContent : '';
     });
     let bag = null;
