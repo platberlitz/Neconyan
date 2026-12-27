@@ -4,18 +4,19 @@ import { expect } from '@playwright/test';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, beginCampaign, goToChoicesPage, openAccount, openMode, screenshot, settle, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
-import { beginStory, closeStageCard, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { beginStory, closeStageCard, follow, openKamige, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { playKamige } from './boxes-and-kitties-kamige-fixture.js';
 import { player } from './boxes-and-kitties-kamige-reader.js';
 import { open } from './boxes-and-kitties-kamige-tellings.js';
 
 // From a wide window down to where the phone layout begins, with the app's sidebar open and closed: every choice and
-// button of the story column can be seen whole and pressed, and nothing in the top bar overlaps or leaves the window.
+// button of the story column and the character sheet can be seen whole and pressed, and nothing in the top bar overlaps
+// or leaves the window.
 
 const LAYOUTS = ['phantom-stage', 'standing-stage', 'pantheon-plaque', 'classic-adv', 'nvl-overlay', 'casebook-column', 'storybook-folio', 'tactical-minimal', 'cinema-dock'];
 const WIDTHS = [1280, 1180, 1100, 1040, 1000, 960, 900, 840, 780, 769];
 
-/** What a player cannot see or press in the story column and the top bar. A button is first scrolled to: up and down, and sideways only in a rail. */
+/** What a player cannot see or press in the story column, the character sheet and the top bar. A button is first scrolled to: up and down, and sideways only in a rail. */
 const hiddenParts = page => page.evaluate(() => {
     const problems = new Set();
     const said = node => (node.textContent.trim() || node.getAttribute('aria-label') || node.className).slice(0, 28);
@@ -39,13 +40,15 @@ const hiddenParts = page => page.evaluate(() => {
         }
     };
     const root = document.querySelector('#bk-root');
-    for (const node of root.querySelectorAll('.bk-left button, .bk-topbar button')) {
+    for (const node of root.querySelectorAll('.bk-left button, .bk-right button, .bk-topbar button')) {
         const page = node.closest('.bk-page');
         if (!node.getClientRects().length || (page && page.dataset.bkActive !== 'true') || node.closest('.bk-menu')) continue;
         scrollTo(node);
         const box = node.getBoundingClientRect();
         const clip = clipOf(node);
         const cut = Math.max(clip.left - box.left, box.right - clip.right, clip.top - box.top, box.bottom - clip.bottom);
+        const column = node.closest('.bk-left, .bk-right')?.getBoundingClientRect();
+        if (column && (box.left < column.left - 1 || box.right > column.right + 1) && !node.closest('.bk-rail')) problems.add(`${said(node)}: outside its column`);
         // A fighter's portrait lifts two pixels under the pointer.
         if (cut > 2.5) { problems.add(`${said(node)}: ${Math.round(cut)} px cut off`); continue; }
         if (getComputedStyle(node).pointerEvents === 'none') continue;
@@ -124,6 +127,49 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
         expect(problems).toEqual([]);
     });
 }
+
+test('a stage card covers neither the story nor the character sheet in a narrow window', async ({ app }, info) => {
+    test.setTimeout(400000);
+    const { page } = await openAccount(app, { phone: false });
+    await openKamige(page);
+    await beginStory(page, 'Kneading You', false);
+    const card = page.locator(`${ROOT} .bk-stagecard`);
+    for (let turn = 0; turn < 60 && !await card.count(); turn++) {
+        await follow(page, () => playOne(page, false, turn));
+        await page.waitForTimeout(300);
+    }
+    await expect(card).toBeVisible();
+    const problems = [];
+    for (const sidebar of ['open', 'closed']) {
+        await page.setViewportSize({ width: 1280, height: 900 });
+        if (sidebar === 'closed') await page.locator('#neconyan-sidebar-toggle').click();
+        for (const width of WIDTHS) {
+            await page.setViewportSize({ width, height: 900 });
+            for (const layout of LAYOUTS) {
+                await page.locator(ROOT).evaluate((node, value) => { node.dataset.bkLayout = value; }, layout);
+                await settle(page);
+                const found = await card.evaluate(node => {
+                    const box = node.getBoundingClientRect();
+                    const frame = document.querySelector('#bk-root .bk-scroll').getBoundingClientRect();
+                    const out = [];
+                    // Only what shows inside the scrolling part of the table can be covered.
+                    for (const part of document.querySelectorAll('#bk-root :is(.bk-left, .bk-right-inner, .bk-topbar)')) {
+                        const at = part.getBoundingClientRect();
+                        const inside = part.matches('.bk-topbar') ? at : { left: Math.max(at.left, frame.left), right: Math.min(at.right, frame.right), top: Math.max(at.top, frame.top), bottom: Math.min(at.bottom, frame.bottom) };
+                        if (Math.min(box.right, inside.right) - Math.max(box.left, inside.left) > 1 && Math.min(box.bottom, inside.bottom) - Math.max(box.top, inside.top) > 1) out.push(`the card lies over ${part.classList[0]}`);
+                    }
+                    if ([[box.left + 8, box.top + 8], [box.right - 8, box.top + 8], [box.left + 8, box.bottom - 8], [box.right - 8, box.bottom - 8]].some(([x, y]) => !node.contains(document.elementFromPoint(x, y)))) out.push('part of the card is out of sight');
+                    return out;
+                });
+                problems.push(...found.map(problem => `${width} px, sidebar ${sidebar}, ${layout}: ${problem}`));
+                if ([1280, 900].includes(width)) await screenshot(page, info, `card-${width}-${sidebar}-${layout}`);
+            }
+        }
+    }
+    expect(problems).toEqual([]);
+    await closeStageCard(page, false);
+    await expect(card).toHaveCount(0);
+});
 
 test('Bonds opens and closes again in a window between a phone and a desktop', async ({ app }, info) => {
     test.setTimeout(180000);
