@@ -93,6 +93,7 @@ import { chatroomTerms, copiedCast, namesList, openingLeavesOut, playChatroom, p
 import { assertBeginCast, lostCastError, unreadableCastError } from './builder/kamige-cast.js';
 import { sampleSource, writeSampleOpening } from './builder/sample.js';
 import { deleteBuild, keepCampaign, keepSurprise, looseSurprises } from './builder/commands.js';
+import { isLooseSurprise } from './builder/model.js';
 import { kamigeOutline } from './builder/kamige-compile.js';
 import { campaignBible, campaignKeepsakes, campaignOpeningDirection } from './builder/notes.js';
 import { createBuildJobs } from './builder/jobs.js';
@@ -5134,19 +5135,21 @@ export async function beginCampaign(accountRoot, body) {
 
 // One Begin at a time owns a draft: a second Begin for the same draft is
 // refused, and the draft is consumed only at the revision Begin published.
+// A claim also covers the build the draft plays, until the game is noted on it.
 const beginClaims = new Set();
 
-function claimBeginDrafts(root, drafts) {
+function claimBeginDrafts(root, drafts, buildId = null) {
     const keys = drafts.map(draft => `${root}:${draft.id}`);
-    if (keys.some(key => beginClaims.has(key))) {
+    if ([...beginClaims].some(claim => claim.keys.some(key => keys.includes(key)))) {
         throw new StoreError(409, 'begin_in_progress', 'This adventure is already starting.');
     }
-    for (const key of keys) beginClaims.add(key);
-    return { keys, revisions: Object.fromEntries(drafts.map(draft => [draft.id, draft.revision])) };
+    const claim = { keys, build: buildId && `${root}:${buildId}`, revisions: Object.fromEntries(drafts.map(draft => [draft.id, draft.revision])) };
+    beginClaims.add(claim);
+    return claim;
 }
 
 function releaseBeginClaim(claim) {
-    for (const key of claim?.keys ?? []) beginClaims.delete(key);
+    beginClaims.delete(claim);
 }
 
 // Runs inside the publication lock, just before the campaign is created.
@@ -5868,16 +5871,16 @@ function forgetDraft(root, id) {
 
 /**
  * Takes a surprise kamige away that a newer one replaces, together with its setup: a setup left behind could
- * still begin a story whose build is gone. One that is being begun, or was kept meanwhile, stays.
+ * still begin a story whose build is gone. One that is being begun, or was kept or played meanwhile, stays whole:
+ * whether it may go is asked again under the build's own lock, where keeping and playing are written.
  */
 async function dropSurpriseBuild(accountRoot, id) {
     const root = await ready(accountRoot);
     return withLock(draftLockKey(root), async () => {
-        const setups = listDraftIds(root).filter(draftId => readDraft(root, draftId)?.build?.id === id);
-        if (!looseSurprises(root).includes(id) || setups.some(draftId => beginClaims.has(`${root}:${draftId}`))) return;
-        buildJobs.stop(root, id, 'deleted');
-        await deleteBuild(root, id);
-        for (const draftId of setups) forgetDraft(root, draftId);
+        if (!looseSurprises(root).includes(id) || [...beginClaims].some(claim => claim.build === `${root}:${id}`)) return;
+        const { removed } = await deleteBuild(root, id, { only: isLooseSurprise, onRemoved: () => buildJobs.stop(root, id, 'deleted') });
+        if (!removed) return;
+        for (const draftId of listDraftIds(root)) if (readDraft(root, draftId)?.build?.id === id) forgetDraft(root, draftId);
         tidyCastSelections(root);
     });
 }
@@ -6144,7 +6147,7 @@ export async function beginDraft(accountRoot, id, body) {
         if (!built) throw new StoreError(409, 'world_not_ready', 'The world is still being built.');
         const powersDraft = powersDraftId !== id ? readDraft(root, powersDraftId) : null;
         const sheetDraft = body.sheetDraftId && body.sheetDraftId !== id && body.sheetDraftId !== powersDraftId ? readDraft(root, body.sheetDraftId) : null;
-        return { draft: found, world: built, claim: claimBeginDrafts(root, [found, ...(powersDraft ? [powersDraft] : []), ...(sheetDraft ? [sheetDraft] : [])]) };
+        return { draft: found, world: built, claim: claimBeginDrafts(root, [found, ...(powersDraft ? [powersDraft] : []), ...(sheetDraft ? [sheetDraft] : [])], found.build?.id) };
     });
     try {
         // Picks the player handed to the surprise stand, whatever the form says.

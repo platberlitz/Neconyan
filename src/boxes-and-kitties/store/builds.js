@@ -212,8 +212,11 @@ export async function writeBuild(root, id, next, { revision, at, saveId } = {}) 
     return updateBuild(root, id, { revision, at, saveId }, () => next);
 }
 
-/** Deletes a build and its versions. Campaigns started from it are untouched. */
-export async function removeBuild(root, id) {
+/**
+ * Deletes a build and its versions. Campaigns started from it are untouched. With `only`, a build it does not
+ * hold for at that moment stays as it is. `onRemoved` runs before anything else can touch the build.
+ */
+export async function removeBuild(root, id, { only = null, onRemoved = null } = {}) {
     return withLock(buildLockKey(root, id), async () => {
         let found = null;
         try {
@@ -225,7 +228,9 @@ export async function removeBuild(root, id) {
         }
         if (!found) throw new StoreError(404, 'unknown_build', 'No campaign build has that id.');
         if (found.readOnly) throw newerError();
+        if (only && !(found.build && only(found.build))) return { id, removed: false };
         removePath(buildDir(root, id));
+        onRemoved?.();
         return { id, removed: true };
     });
 }

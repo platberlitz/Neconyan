@@ -4,11 +4,13 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 
 import { write as writeCard } from '../src/character-card-parser.js';
+import { keepKamigeSurprise } from '../src/boxes-and-kitties/builder/commands.js';
 import { requiredParts } from '../src/boxes-and-kitties/builder/model.js';
 import { GM_AVATAR_ID } from '../src/boxes-and-kitties/rules/gm-avatar.js';
 import { createCastSelection } from '../src/boxes-and-kitties/store/cast.js';
 import { buildDir } from '../src/boxes-and-kitties/store/paths.js';
-import { requireBuild, updateBuild } from '../src/boxes-and-kitties/store/builds.js';
+import { buildLockKey, requireBuild, updateBuild } from '../src/boxes-and-kitties/store/builds.js';
+import { isLocked, withLock } from '../src/boxes-and-kitties/store/lock.js';
 import { call, makeBuild, PART_VALUES, startServer } from './boxes-and-kitties-build-run-fixture.js';
 import { ok } from './boxes-and-kitties-kamige-server.js';
 import { beginBuild, finishWriting, withoutParts, writeAnything, writtenCampaign } from './boxes-and-kitties-kamige-writer.js';
@@ -226,6 +228,83 @@ describe('A surprise that is drawn again', () => {
         const left = await kamige(server);
         assert.equal(left.includes(one), begun.status === 'fulfilled', 'a story that began has its build, and one that lost it never began');
         assert.ok(left.includes(drawn.value.data.build.id));
+    });
+
+    /** Holds the lock of one build, so that whatever wants to write to it waits in the order it came. */
+    function holdBuild(server, id) {
+        let open;
+        const held = withLock(buildLockKey(server.root, id), () => new Promise(resolve => {
+            open = resolve;
+        }));
+        return () => {
+            open();
+            return held;
+        };
+    }
+    const until = async (what, check) => {
+        for (let tries = 0; tries < 400; tries++) {
+            if (await check()) return;
+            await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        assert.fail(`never happened: ${what}`);
+    };
+
+    it('keeps the build of a game that has started and is not noted on it yet', async t => {
+        const server = await startServer(t);
+        writeAnything(server);
+        const one = (await draw(server)).data.build.id;
+        await finishWriting(server, one);
+        const { draft } = (await play(server, one)).data;
+        const open = holdBuild(server, one);
+        const begun = beginBuild(server, one);
+        await until('the setup is used up', async () => (await call(server, 'GET', `/drafts/${draft.id}`)).status === 404);
+        assert.deepEqual(stored(server, one).plays, [], 'the game is there, and its build does not know yet');
+        const drawn = draw(server);
+        const left = await Promise.race([drawn.then(() => true), new Promise(resolve => setTimeout(resolve, 2000, false))]);
+        await open();
+        const [campaign, two] = [await begun, (await drawn).data.build.id];
+        assert.deepEqual(await kamige(server), [one, two].sort());
+        assert.deepEqual(stored(server, one).plays.map(entry => entry.campaignId), [campaign]);
+        assert.ok(left, 'the new surprise never asks for the build of a game that is starting');
+    });
+
+    it('keeps one that is being kept, with its setup and its writing', async t => {
+        const server = await startServer(t);
+        writeAnything(server);
+        const one = (await draw(server)).data.build.id;
+        await finishWriting(server, one);
+        const { draft } = (await play(server, one)).data;
+        await withoutParts(server, one, ['finale']);
+        server.model.hold('build-finale');
+        assert.equal((await run(server, one)).status, 202);
+        await server.model.waitFor('build-finale');
+        const open = holdBuild(server, one);
+        const kept = keepKamigeSurprise(server.root, one);
+        const drawn = draw(server);
+        await until('the new surprise waits to clear the old one away', async () => (await kamige(server)).length === 2 && isLocked(`${server.root}:bk-drafts`));
+        await open();
+        assert.equal((await kept).build.id, one);
+        const two = (await drawn).data.build.id;
+        assert.deepEqual(await kamige(server), [one, two].sort());
+        assert.equal(stored(server, one).origin.kept, true);
+        assert.ok((await ok(server, 'GET', `/builds/${one}/job`)).job, 'its writing goes on');
+        assert.equal((await call(server, 'GET', `/drafts/${draft.id}`)).status, 200);
+        server.model.releaseAll();
+    });
+
+    it('leaves setup and build as they were when a game cannot begin', async t => {
+        const server = await startServer(t);
+        writeAnything(server);
+        const one = (await draw(server)).data.build.id;
+        await finishWriting(server, one);
+        const { draft } = (await play(server, one)).data;
+        const before = bytes(server, one);
+        const failed = await call(server, 'POST', `/drafts/${draft.id}/begin`, { revision: draft.revision, character: { name: 'Pip', archetype: 'scout' }, accept: true, tier: draft.scenario.recommendedTier, length: draft.scenario.length, castSelection: { id: 'abcdefghijklmnopqrst', revision: 1, manifestHash: 'a'.repeat(64) } });
+        assert.ok(failed.status >= 400 && failed.data.error !== 'invalid_request', JSON.stringify(failed));
+        assert.equal((await call(server, 'GET', `/drafts/${draft.id}`)).status, 200);
+        assert.equal(bytes(server, one), before);
+        const campaign = await beginBuild(server, one);
+        assert.deepEqual(stored(server, one).plays.map(entry => entry.campaignId), [campaign]);
     });
 
     it('leaves the old one writing when the new one cannot be made', async t => {
