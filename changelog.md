@@ -231,6 +231,7 @@
 - New **Quest Log** Agent in the Library: it keeps your active, finished and failed quests with their goals and what's left to do. It's off until you add it and switch it on.
 - New **Share** button in the open chat's row: save the chat as a single web page file, or create a link that opens without a login, lasts 1, 7 or 30 days and can be cancelled any time. The character card stays out unless you include it.
 - When a reply breaks off or forgets a closing tag, the **Quest Log** card now shows every line it has, and Quest Log, **Scene Tracker**, **Status Tracker** and 25 other trackers no longer replace your saved details with a bare title.
+- The **Quest Log** card has a new look: active, finished and failed quests each get their own ribbon or seal, and what's done and what's left are proper checklists.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -493,6 +494,7 @@
 - PR #1382 (2026-12-27) `feat(agents): add a quest log`
 - PR #1383 (2026-12-27) `feat(chats): share a chat as a web page or link`
 - PR #1384 (2026-12-27) `fix(agents): keep unclosed quest cards and saved tracker details whole`
+- PR #1385 (2026-12-27) `feat(agents): give the Quest Log card its own look`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
