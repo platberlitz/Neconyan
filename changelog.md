@@ -230,6 +230,7 @@
 - Agent cards such as **NPC Profile Cards**, **Direction Menu**, **Relationship Tracker** and **The Census** now draw in full when the model indents the block or leaves blank lines in it, and on phones they no longer split words like 'Acquaintance' in half. The compass on the **Visual Map** shows its whole N again.
 - New **Quest Log** Agent in the Library: it keeps your active, finished and failed quests with their goals and what's left to do. It's off until you add it and switch it on.
 - New **Share** button in the open chat's row: save the chat as a single web page file, or create a link that opens without a login, lasts 1, 7 or 30 days and can be cancelled any time. The character card stays out unless you include it.
+- When a reply breaks off or forgets a closing tag, the **Quest Log** card now shows every line it has, and Quest Log, **Scene Tracker**, **Status Tracker** and 25 other trackers no longer replace your saved details with a bare title.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -491,6 +492,7 @@
 - PR #1381 (2026-12-27) `fix(agents): draw cards from untidy blocks and keep words whole`
 - PR #1382 (2026-12-27) `feat(agents): add a quest log`
 - PR #1383 (2026-12-27) `feat(chats): share a chat as a web page or link`
+- PR #1384 (2026-12-27) `fix(agents): keep unclosed quest cards and saved tracker details whole`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
