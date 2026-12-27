@@ -344,7 +344,7 @@ export function getArtSearchIndex(manifest = ART_MANIFEST) {
         byId.set(entry.id, entry);
         if (entry.asset?.subkind === 'genre-outfit') continue;
         if (entry.kind === 'scenario-sprite-expression') {
-            const baseId = entry.asset?.baseId || '';
+            const baseId = entry.asset?.baseAssetId || '';
             const expr = entry.asset?.expression || '';
             if (baseId && expr) {
                 if (!scenarioExpressionsByBase.has(baseId)) scenarioExpressionsByBase.set(baseId, new Map());
@@ -841,6 +841,21 @@ function actorFocusEntry(focus, framing = 'standing') {
 }
 
 /**
+ * Combat poses whose raised weapon or tail pushes the face out of the battle frame; these keep the neutral picture.
+ * Found by looking at every combat pose in the real battle card, because the manifest has no head box per pose.
+ */
+const OFF_FRAME_POSES = /\/sc-(?:ashfall-road-sparrow|crown-of-thistles-hill-troll|salt-and-thunder-mister-barnacle)-combat-ready$/;
+
+/** The combat face for someone in the current battle: struck by the same rule the battle screen uses. */
+function combatFace(fighter, expressions) {
+    if (!fighter || !expressions) return null;
+    const struck = fighter.alive === false || Boolean(fighter.downed)
+        || (Number(fighter.hpMax) > 0 && Number(fighter.hp) <= Number(fighter.hpMax) * 0.4);
+    const url = expressions[struck ? 'combat-struck' : 'combat-ready'] ?? null;
+    return url && !OFF_FRAME_POSES.test(url) ? url : null;
+}
+
+/**
  * A bundled scenario's own sprite for one of its people, matched by the
  * scenario id and the person's exact in-game name. Nothing else can use it.
  */
@@ -1065,6 +1080,7 @@ export function matchCampaignArt({
             if (entry === undefined) return null;
             return entry ? { url: `api/boxes-and-kitties/art/asset/${entry.id}`, focus: entry.focus ?? { x: 50, y: 20 } } : {};
         };
+        const fighters = Object.values((battle || state?.current?.battleClose?.snapshot)?.actors ?? {});
         for (const [kind, actors, allowBestEffort] of groups) {
             for (const actor of actors) {
                 if (hasRealActorArt(actor)) continue;
@@ -1076,8 +1092,19 @@ export function matchCampaignArt({
                     actorSprites[slot] = match.url;
                     actorFocus[slot] = actorFocusEntry(match.focus);
                     if (match.expressions) {
+                        const fighter = kind === 'enemy' ? actor : kind === 'party' && fighters.find(entry => entry?.id === actor.id);
                         for (const [expr, exprUrl] of Object.entries(match.expressions)) {
+                            // The browser fetches listed combat pictures at once, so only those a fight can need are listed.
+                            if (expr.startsWith('combat-') && !fighter && (kind !== 'party' || expr !== 'combat-ready')) continue;
                             actorSprites[`${slot}:${expr}`] = exprUrl;
+                            actorFocus[`${slot}:${expr}`] = actorFocus[slot];
+                        }
+                        // The battle screen asks for the plain slot, so that slot wears the combat face meanwhile.
+                        const face = combatFace(fighter, match.expressions);
+                        if (face) {
+                            actorSprites[`${slot}:neutral`] = match.url;
+                            actorFocus[`${slot}:neutral`] = actorFocus[slot];
+                            actorSprites[slot] = face;
                         }
                     }
                 }

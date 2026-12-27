@@ -1,10 +1,11 @@
 import { distinctSprites } from '../shared/gm-face.js';
 
-/** Every picture of the people on stage, one level of faces deep. */
+/** People's pictures, without their story faces: the pages ask for those they show. */
 function actorSprites(view) {
-    return Object.values(view?.art?.actorSprites || {})
-        .flatMap(value => (value && typeof value === 'object' ? Object.values(value) : [value]))
-        .filter(url => typeof url === 'string' && url);
+    return Object.entries(view.art?.actorSprites || {})
+        .filter(([slot]) => !/:.+:(?!combat)/.test(slot))
+        .flatMap(([, value]) => (typeof value === 'string' ? value : Object.values(value || {})))
+        .map(url => url?.replace(/^api/, '/api'));
 }
 
 /** Fetches and decodes stage pictures before they are shown. The table loads it after its first page. */

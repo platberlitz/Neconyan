@@ -160,10 +160,16 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         const art = actor ? artForActor(actor, liveSpeaker.expression) : (liveSpeaker.portraitUrl ? { url: liveSpeaker.portraitUrl, focal: { x: 50, y: 20 } } : null);
         let portrait = null;
         if (art?.url) {
-            const img = h('img', { class: 'bk-speaker-img', alt: '', decoding: 'async', draggable: 'false' });
-            setImageSource(img, art.url);
+            const old = stage.querySelector('.bk-speaker-img');
+            const img = h('img', { class: 'bk-speaker-img', alt: '', decoding: 'async', draggable: 'false', dataset: { id: actor?.id } });
             portrait = h('span', { class: 'bk-speaker-frame', style: `--bk-focal-x: ${Number(art.focal?.x ?? 50)}%; --bk-focal-y: ${Number(art.focal?.y ?? 20)}%` }, [img]);
-            fitBust(img, portrait, art.url, art.focal);
+            const show = (url) => {
+                setImageSource(portrait.firstChild, url);
+                fitBust(portrait.firstChild, portrait, url, art.focal);
+            };
+            // The present face stays until the next has loaded.
+            const next = h('img', { src: art.url, onload: () => show(art.url) });
+            show(next.complete || !actor ? art.url : old?.dataset.id === actor.id ? old.getAttribute('src') : artForActor(actor)?.url || art.url);
         }
         return h('div', {
             class: 'bk-battle-speaker',
