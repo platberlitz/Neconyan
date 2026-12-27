@@ -1068,6 +1068,8 @@ export const refreshedKnowledgeCases = [
     ['Where is Clean-Up?', 'recovery.clean-up', 'Settings → Advanced → Tools → Clean-Up'],
     ['Where do I add a passkey?', 'privacy.signin', 'Settings → Account & data → Account Settings → Passkeys'],
     ['Where is Device sync in Settings?', 'sync.start', 'Settings → Account & data → Device sync'],
+    ['How do I share a chat with a friend?', 'recovery.share-chat', 'Save as web page downloads one file'],
+    ['How do I cancel a share link?', 'recovery.share-chat', 'press Cancel link under Your links'],
     ['Where is Import & Restore?', 'recovery.exports', 'Settings → Account & data → Import & Restore'],
     ['Why is there no Advanced tab in Settings?', 'settings.advanced', 'hidden while Simple Mode is on'],
     ['Where is Name chats automatically?', 'chat.auto-naming', 'Settings → Chat → Chat & messages → Chat window'],
