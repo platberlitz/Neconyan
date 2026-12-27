@@ -1,1 +1,1 @@
-The **Visual Map** agent's 'You are here', 'Beyond the map' and 'Whereabouts unknown' labels no longer cover the icon and name of the place under them, on phone or desktop.
+The **Visual Map** agent's 'You are here', 'Beyond the map' and 'Whereabouts unknown' labels no longer cover the icon and name of the place under them, and on phones the map no longer splits names and notes in the middle of a word.

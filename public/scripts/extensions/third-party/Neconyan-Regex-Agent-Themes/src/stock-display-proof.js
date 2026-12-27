@@ -92,7 +92,7 @@ export const STOCK_DISPLAY_PROOF = [
     ["clothing-icon-other","tpl-clothing-tracker-companion","b2c020d143a83ab647b032dc530fee13845d87263d184e046cc7f20debfd3a46","56a45b1cef24a669b79aa74812e458c3688cadf3100b0e4535b7ea414e9f94e7"],
     ["clothing-close","tpl-clothing-tracker-companion","09a62ae46f2b728edb242cdafa98f3a6dbfff4c5c8d36b50ee1606c8c8e3931f","d092d9ab52ffeb616326f0237c6a323aca2ef971fe3567b771a395523fffaa1f"],
     ["visual-map-tail-cleanup","tpl-visual-map-companion","4b87511b3135ad4b312bc501c65a02ffb6e0a3a0762723e18ddbd290f4cd1e41","da3518ac7d61d8ebd2b93604a32d31ee294ccc5308ec790890e9b464a94937ef"],
-    ["visual-map-map-open","tpl-visual-map-companion","817c0ddb64e0edbbfa2753f522b56763fbd2752be19388a987ee52a0392888ca","45ffded5cfe18457202b9023aaf02f737d5ee6db2c82516872344d5743af9c27"],
+    ["visual-map-map-open","tpl-visual-map-companion","441accb505e3cda750fcd06301ae48506c30b51673eb67d927f1ea0227a52b92","45ffded5cfe18457202b9023aaf02f737d5ee6db2c82516872344d5743af9c27"],
     ["visual-map-place","tpl-visual-map-companion","3d301fcd7406f402bb8b4b8a61a58af1eda24a94eb62c55cd1b16cdc1638205c","137db85670817175439c3bcdb1e5c888f5cca7725daadd8ec2db0d1aac2057a3"],
     ["visual-map-pin","tpl-visual-map-companion","44bb89f4d60839ab991ec61c1aed2ffcd461dedba3a1f1483bbbdab9af19bcc0","7c60e360a267d36359ef42e5a5ab8ac1438e1e1ae518fb19ba0cee936fd2e0ed"],
     ["visual-map-trail-open","tpl-visual-map-companion","9581eb8c43f16f1c8296c61d0d2561350e50476b9769ae024e802f289fc19fda","35b27dfb4b8b342070b510ca436f5721bbddf8d12d89c96bce853d24761cc65b"],
@@ -363,4 +363,4 @@ export const DEFAULT_DISPLAY_PROOF_IDS = [
     'vitals-open',
 ];
 
-export const DEFAULT_DISPLAY_PROOF_VERSION = '405987bbbd2da37cabd32648550f96ac153afd4ca5ba505b657a4b49fc2badd4';
+export const DEFAULT_DISPLAY_PROOF_VERSION = '8be7728b06892b477da37dd6d9690785d1792ef3ebf0f3f0d52060fc25888ac4';

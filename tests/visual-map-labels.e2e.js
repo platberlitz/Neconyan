@@ -1,4 +1,4 @@
-/* global window, document, getComputedStyle */
+/* global window, document, getComputedStyle, DOMMatrix, NodeFilter */
 import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
@@ -22,14 +22,31 @@ const map = ({ here, far, unknown, people = true }) => [
 ].join('\n');
 
 const LONG = ' behind the old harbour wall and the long row of shuttered winter storehouses, past the second bridge and the empty market square';
+const UNBREAKABLE = 'Harbourmaster'.repeat(5);
 const MAPS = {
     'one-line': map({ here: 'Tavern', far: ['Mill'], unknown: 'Cellar' }),
     'two-line': map({ here: `Tavern${LONG}`, far: [`Mill${LONG}`, `Lighthouse${LONG}`], unknown: `Cellar${LONG}` }),
     'empty places': map({ here: 'Tavern', far: ['Mill', 'Lighthouse'], unknown: 'Cellar', people: false }),
+    'full row': [
+        'map-start|Harbour at dusk|Rain easing',
+        'place|Lighthouse|north|building|Lamp burning brightly',
+        'pin|Fran|Upstairs|Polishing the lantern',
+        'place|Storehouse|west|building|Shuttered since yesterday',
+        'pin|Ryuunosuke|Against the doorway|Counting the barrels',
+        'place|Tavern|here|building|Warm and crowded',
+        'pin|Kris|By the hearth|Drying a coat',
+        'place|Boatyard|east|water|Quiet after sunset',
+        'pin|Miruku|Beside the boat|Checking the ropes',
+        `place|${UNBREAKABLE}|far|building|Half a day on foot`,
+        'pin|Makiri|At the gate|Waiting for word from the harbour',
+        'place|Cellar|unknown|building|Last seen before the rain',
+        'move|Ryuunosuke|Lighthouse|Storehouse',
+        'map-end',
+    ].join('\n'),
 };
 
 for (const phone of [true, false]) {
-    test(`Visual Map labels leave room for the place below them on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+    test(`Visual Map labels leave room and words stay whole on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
         test.setTimeout(120000);
         const account = await app.account({ phone });
         const created = await account.context.request.post('/api/characters/create', { headers: account.headers, data: { ch_name: 'Miruku' } });
@@ -43,6 +60,7 @@ for (const phone of [true, false]) {
         await expect(page.locator('#send_textarea')).toBeVisible();
         const cards = page.locator('#chat .ica--companion-card[data-agent-id="visual-map-labels"]');
         const measured = [];
+        const faults = [];
 
         for (const theme of [null, 'obsidian-ink']) {
             for (const [name, content] of Object.entries(MAPS)) {
@@ -96,6 +114,34 @@ for (const phone of [true, false]) {
                             }];
                         });
                     }, scale);
+                    const broken = await cards.evaluate((card, longest) => {
+                        const found = [];
+                        const sheet = card.querySelector('[class*="-sheet"]').getBoundingClientRect();
+                        const outside = (rect, box) => rect.left < box.left - 1 || rect.right > box.right + 1 || rect.bottom > box.bottom + 1;
+                        for (const box of card.querySelectorAll('[data-vm-d], [class$="-trail"]')) {
+                            const edges = box.getBoundingClientRect();
+                            const where = box.getAttribute('data-vm-d') ?? 'trail';
+                            if (outside(edges, sheet)) found.push(`${where}: box leaves the map`);
+                            const label = getComputedStyle(box, '::before');
+                            if (box.hasAttribute('data-vm-d') && label.content !== 'none') {
+                                const left = edges.left + box.clientLeft + parseFloat(label.left) + (label.transform === 'none' ? 0 : new DOMMatrix(label.transform).m41);
+                                if (left < sheet.left || left + parseFloat(label.width) > sheet.right) found.push(`${where}: label leaves the map`);
+                            }
+                            const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+                            while (texts.nextNode()) {
+                                for (const word of texts.currentNode.data.matchAll(/\S+/g)) {
+                                    const range = document.createRange();
+                                    range.setStart(texts.currentNode, word.index);
+                                    range.setEnd(texts.currentNode, word.index + word[0].length);
+                                    const rects = [...range.getClientRects()].filter(rect => rect.width > 0);
+                                    if (word[0].length < longest && new Set(rects.map(rect => Math.round(rect.top))).size > 1) found.push(`${where}: split ${word[0]}`);
+                                    if (rects.some(rect => outside(rect, edges))) found.push(`${where}: ${word[0]} leaves its box`);
+                                }
+                            }
+                        }
+                        return found;
+                    }, UNBREAKABLE.length);
+                    faults.push(...broken.map(fault => `${theme ?? 'stock'}, ${name}, x${scale}, ${fault}`));
                     measured.push(...places.map(place => ({ theme: theme ?? 'stock', map: name, scale, ...place })));
                 }
                 await page.evaluate(() => document.documentElement.style.setProperty('--fontScale', 1));
@@ -106,9 +152,10 @@ for (const phone of [true, false]) {
             }
         }
 
-        if (process.env.NECONYAN_SCREENSHOT_PHASE) console.log(measured.map(place => JSON.stringify(place)).join('\n'));
+        if (process.env.NECONYAN_SCREENSHOT_PHASE) console.log([...faults, ...measured.map(place => JSON.stringify(place))].join('\n'));
         expect(new Set(measured.map(place => place.label))).toEqual(new Set(['You are here', 'Beyond the map', 'Whereabouts unknown']));
         expect(measured.filter(place => place.map === 'two-line' && place.lines < 2)).toEqual([]);
         expect(measured.filter(place => place.room < 2)).toEqual([]);
+        expect(faults).toEqual([]);
     });
 }
