@@ -103,7 +103,9 @@ body.neconyan .sbbs-root,
 .sbbs-root[data-view="settings"] > .sbbs-body,
 .sbbs-root[data-view="settings"] > .sbbs-detail,
 .sbbs-root[data-view="settings"] > .sbbs-intake,
-.sbbs-root:not([data-view="settings"]) > .sbbs-settings-view {
+.sbbs-root:not([data-view="settings"]) > .sbbs-settings-view,
+.sbbs-root[data-view="bookmarks"] > :not(.sbbs-bookmarks-view),
+.sbbs-root:not([data-view="bookmarks"]) > .sbbs-bookmarks-view {
     display: none;
 }
 
@@ -481,6 +483,7 @@ body.neconyan .sbbs-root button.sbbs-go.menu_button,
 .sbbs-settings-open.menu_button,
 .sbbs-choose-sources.menu_button,
 .sbbs-refresh.menu_button,
+.sbbs-bookmarks-open.menu_button,
 .sbbs-filters-clear.menu_button,
 .sbbs-reload-source.menu_button,
 .sbbs-retry-source.menu_button {
@@ -525,6 +528,15 @@ body.neconyan .sbbs-root button.sbbs-go.menu_button,
 .sbbs-bar-row-actions {
     margin-left: auto;
     gap: 8px;
+}
+
+/* On its own beside the title, so phones keep the two action rows they had. */
+.sbbs-bookmarks-open.menu_button {
+    margin-left: auto;
+}
+
+.sbbs-bookmarks-open + .sbbs-bar-row-actions {
+    margin-left: -8px;
 }
 
 .sbbs-selection {
@@ -1342,6 +1354,63 @@ body.neconyan .sbbs-root .sbbs-card button.sbbs-shortlist-toggle.menu_button,
     justify-content: center;
 }
 
+.sbbs-card-actions {
+    display: flex;
+}
+
+body.neconyan .sbbs-root .sbbs-card button.sbbs-bookmark-toggle.menu_button,
+.sbbs-root .sbbs-card button.sbbs-bookmark-toggle.menu_button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: calc(100% - 16px);
+    min-height: 30px;
+    margin: 0 8px 8px;
+    padding: 4px 12px;
+    border-radius: var(--sbbs-radius-pill);
+    font-size: 0.76rem;
+    font-weight: 700;
+}
+
+/* Beside Shortlist there is room for the icon only; its label and tooltip carry the words. */
+body.neconyan .sbbs-root .sbbs-card .sbbs-card-actions button.sbbs-bookmark-toggle.menu_button,
+.sbbs-root .sbbs-card .sbbs-card-actions button.sbbs-bookmark-toggle.menu_button {
+    flex: 0 0 38px;
+    width: 38px;
+    margin-inline-start: 0;
+    padding: 4px;
+}
+
+.sbbs-card-actions .sbbs-bookmark-toggle span {
+    display: none;
+}
+
+.sbbs-detail-header .sbbs-bookmark-toggle.menu_button {
+    width: auto;
+    min-height: 36px;
+    margin: 0;
+    /* Clear of the dialog's close button. */
+    margin-inline: auto 24px;
+    padding: 0 14px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.82rem;
+}
+
+.sbbs-card-open:disabled {
+    cursor: default;
+    opacity: 0.6;
+}
+
+.sbbs-bookmark-note {
+    margin: 0;
+    padding: 0 10px 8px;
+    color: var(--sbbs-muted);
+    font-size: 0.76rem;
+}
+
 .sbbs-more.menu_button {
     align-self: center;
     width: auto;
@@ -1374,7 +1443,8 @@ body.neconyan .sbbs-root .sbbs-card button.sbbs-shortlist-toggle.menu_button,
 /* --- Detail & Intake Views --- */
 .sbbs-detail,
 .sbbs-intake,
-.sbbs-settings-view {
+.sbbs-settings-view,
+.sbbs-bookmarks-view {
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -2087,6 +2157,24 @@ p.sbbs-intake-warn,
         padding: 0;
     }
 
+    /* Shares a line with the title and the dialog's close button. */
+    .sbbs-bookmarks-open.menu_button {
+        margin-inline-end: 28px;
+        padding: 0 10px;
+    }
+
+    body.neconyan .sbbs-root .sbbs-masthead .sbbs-bookmarks-open i.fa-solid {
+        display: none;
+    }
+
+    .sbbs-detail-header .sbbs-bookmark-toggle.menu_button {
+        margin-inline-end: 28px;
+    }
+
+    .sbbs-bookmarks-open + .sbbs-bar-row-actions {
+        margin-left: auto;
+    }
+
     .sbbs-brand-icon {
         width: 32px;
         height: 32px;
@@ -2237,6 +2325,19 @@ p.sbbs-intake-warn,
         width: calc(100% - 20px);
         min-height: 34px;
         margin: 0 10px 10px;
+    }
+
+    body.neconyan .sbbs-root .sbbs-card button.sbbs-bookmark-toggle.menu_button,
+    .sbbs-root .sbbs-card button.sbbs-bookmark-toggle.menu_button {
+        width: calc(100% - 20px);
+        min-height: 34px;
+        margin: 0 10px 10px;
+    }
+
+    body.neconyan .sbbs-root .sbbs-card .sbbs-card-actions button.sbbs-bookmark-toggle.menu_button,
+    .sbbs-root .sbbs-card .sbbs-card-actions button.sbbs-bookmark-toggle.menu_button {
+        flex-basis: 44px;
+        width: 44px;
     }
 
     /* Single-column detail view on phone */

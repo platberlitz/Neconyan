@@ -12,7 +12,8 @@ import { asWritten, el, setText, setImgSafe, setLinkSafe } from './render.js';
 import { formatLocaleSlots } from '../../../../localization-format.js';
 import { uiText } from '../../../../ui-text.js';
 import { postRouted, thumbSrc } from './api.js';
-import { getSettings, simpleModeActive, skipsReview } from './settings.js';
+import { bookmarkKeys, getSettings, simpleModeActive, skipsReview, toggleBookmark } from './settings.js';
+import { MAX_BOOKMARKS, bookmarkKey } from './bookmarks.js';
 import { noteBotbooruAccountError } from './account.js';
 import {
     cardName,
@@ -43,7 +44,8 @@ export async function showDetail(container, summary, source, onBack, options = {
     backIcon.setAttribute('aria-hidden', 'true');
     back.append(backIcon, el('span', undefined, 'Back'));
     back.addEventListener('click', onBack);
-    header.append(back);
+    // Outside the loaded details, so a card its site has removed can still be taken out.
+    header.append(back, bookmarkButton(summary));
     container.append(header);
 
     // The detail pane replaces the grid, so focus has to follow it or the user
@@ -234,6 +236,32 @@ export async function showDetail(container, summary, source, onBack, options = {
 
     // ---- actions ----
     container.append(actionBar(card, source, onIntake, skipsReview()));
+}
+
+/** The Bookmark toggle, shared by the result cards, the Bookmarks view and this pane. */
+export function bookmarkButton(card, keys = bookmarkKeys()) {
+    const button = el('button', 'menu_button sbbs-bookmark-toggle');
+    button.type = 'button';
+    const icon = el('i', 'fa-solid fa-bookmark');
+    icon.setAttribute('aria-hidden', 'true');
+    button.append(icon, el('span'));
+    button.setAttribute('aria-label', hostT`Bookmark ${cardName(card)}`);
+    refreshBookmarkButton(button, card, keys);
+    button.addEventListener('click', () => {
+        const result = toggleBookmark(card);
+        refreshBookmarkButton(button, card);
+        if (result === 'full') {
+            globalThis.toastr?.warning(`You can keep up to ${MAX_BOOKMARKS} bookmarks. Remove one to add another.`);
+        }
+    });
+    return button;
+}
+
+export function refreshBookmarkButton(button, card, keys = bookmarkKeys()) {
+    const saved = keys.has(bookmarkKey(card.source, card.id));
+    button.setAttribute('aria-pressed', String(saved));
+    setText(button.querySelector('span'), saved ? 'Bookmarked' : 'Bookmark');
+    button.title = saved ? 'Remove bookmark' : 'Bookmark';
 }
 
 function isExpectedDetail(card, summary, source) {

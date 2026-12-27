@@ -36,6 +36,7 @@ import {
     subscribeSaucepanAccount,
 } from './account.js';
 import { accountErrorMessage, NAMED_SEARCH_COPY } from './copy.js';
+import { MAX_BOOKMARKS, bookmarkKey, normalizeBookmarks, toBookmark } from './bookmarks.js';
 import { uiText } from '../../../../ui-text.js';
 
 const PAGE_SIZES = [12, 24, 48];
@@ -80,6 +81,7 @@ const DEFAULTS = Object.freeze({
     /** Named searches require their own opt-in, independent of query history. */
     saveNamedSearches: false,
     namedSearches: Object.freeze([]),
+    bookmarks: Object.freeze([]),
     _v: 4,
 });
 
@@ -295,6 +297,7 @@ function normalizeSettings(raw) {
             : [],
         saveNamedSearches: read('saveNamedSearches') === true,
         namedSearches: read('saveNamedSearches') === true ? normalizeNamedSearches(read('namedSearches')) : [],
+        bookmarks: normalizeBookmarks(read('bookmarks')),
         _v: DEFAULTS._v,
     };
 }
@@ -347,6 +350,34 @@ export function saveNamedSearch(raw) {
     }
     updateSettings({ namedSearches: [entry, ...rest] });
     return true;
+}
+
+/** @returns {Set<string>} Keys of every bookmarked card, so a page of results reads the list once. */
+export function bookmarkKeys() {
+    return new Set(getSettings().bookmarks.map((entry) => bookmarkKey(entry.source, entry.id)));
+}
+
+/**
+ * Adds a card to the bookmarks, or takes it out again.
+ * @returns {'added'|'removed'|'full'|'invalid'}
+ */
+export function toggleBookmark(card) {
+    const { bookmarks } = getSettings();
+    const entry = toBookmark(card);
+    if (!entry) {
+        return 'invalid';
+    }
+    const key = bookmarkKey(entry.source, entry.id);
+    const rest = bookmarks.filter((saved) => bookmarkKey(saved.source, saved.id) !== key);
+    if (rest.length < bookmarks.length) {
+        updateSettings({ bookmarks: rest });
+        return 'removed';
+    }
+    if (bookmarks.length >= MAX_BOOKMARKS) {
+        return 'full';
+    }
+    updateSettings({ bookmarks: [entry, ...bookmarks] });
+    return 'added';
 }
 
 /** Returns true only when an existing name was removed. */
@@ -487,6 +518,7 @@ export async function mountSettings() {
         ),
         historyControl(),
         namedSearchesControl(),
+        bookmarksControl(),
     );
 
     drawer.append(header, content);
@@ -514,6 +546,9 @@ export async function mountSettings() {
         const named = content.querySelector('#sbbs_clear_named_searches');
         named.disabled = value.namedSearches.length === 0;
         setText(named, named.disabled ? NAMED_SEARCH_COPY.empty : `Clear all named searches (${value.namedSearches.length})`);
+        const bookmarks = content.querySelector('#sbbs_clear_bookmarks');
+        bookmarks.disabled = value.bookmarks.length === 0;
+        setText(bookmarks, bookmarks.disabled ? 'No bookmarks' : `Clear all bookmarks (${value.bookmarks.length})`);
     };
     const unsubscribeSettings = subscribeSettings(refreshControls);
     const refreshOnOpen = () => requestAnimationFrame(() => {
@@ -1186,6 +1221,20 @@ function namedSearchesControl() {
     button.type = 'button';
     button.addEventListener('click', () => updateSettings({ namedSearches: [] }));
     wrapper.append(el('label', undefined, NAMED_SEARCH_COPY.title), button);
+    return wrapper;
+}
+
+function bookmarksControl() {
+    const wrapper = el('div', 'sbbs-setting sbbs-setting-select');
+    const button = el('button', 'menu_button');
+    button.id = 'sbbs_clear_bookmarks';
+    button.type = 'button';
+    button.addEventListener('click', () => updateSettings({ bookmarks: [] }));
+    wrapper.append(el('label', undefined, 'Bookmarks'), button, el(
+        'span',
+        'sbbs-setting-note',
+        'Bookmarked card names, creators and links are stored in your Neconyan profile settings and may be included in server backups.',
+    ));
     return wrapper;
 }
 
