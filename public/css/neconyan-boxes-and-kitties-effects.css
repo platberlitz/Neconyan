@@ -275,6 +275,7 @@ gap:.6rem;
 #bk-root[data-bk-layout='standing-stage'] .bk-table-view .bk-pager-bar{border-radius:4px;background:color-mix(in oklch,var(--bk-stage-dark) 90%,transparent);color:var(--bk-stage-dark-ink)}
 #bk-root:is([data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv'],[data-bk-layout='nvl-overlay']) .bk-table-view .bk-pager-bar{border-radius:4px;background:var(--bk-page);color:var(--bk-ink)}
 #bk-root:is([data-bk-layout='phantom-stage'],[data-bk-layout='standing-stage'],[data-bk-layout='cinema-dock'],[data-bk-layout='casebook-column']) .bk-table-view .bk-pager-counter{color:inherit}
+#bk-root:is([data-bk-layout='standing-stage'],[data-bk-layout='cinema-dock']) .bk-pager-dot[data-bk-current='true']{background:currentColor}
 :root[data-sb-theme='clean-minimal'] #bk-root:is([data-bk-layout='phantom-stage'],[data-bk-layout='standing-stage'],[data-bk-layout='cinema-dock'],[data-bk-layout='casebook-column']) .bk-table-view .bk-pager-bar .bk-button.menu_button:not(.menu_button_primary){color:inherit}
 @media not all and (max-width:768px){
 #bk-root:is([data-bk-layout='standing-stage'],[data-bk-layout='classic-adv'],[data-bk-layout='nvl-overlay']) .bk-table-view .bk-pager-bar{padding:.25rem .5rem}
