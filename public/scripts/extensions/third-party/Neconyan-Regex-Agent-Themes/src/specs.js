@@ -83,6 +83,15 @@ const SPEC_LIST = [
         rows: [{ g: 4, pre: true }],
     },
     {
+        templateId: 'tpl-quest-log',
+        scriptId: 'cc9799b4-d028-4092-a340-062a62dd4292',
+        scriptName: 'Replace Quest Log',
+        key: 'quest', archetype: ARCHETYPES.PANEL, groups: 4, accent: 4,
+        icon: null,
+        head: [{ g: 1, glue: ' ' }, { g: 2 }, { g: 3 }],
+        rows: [{ g: 4, pre: true }],
+    },
+    {
         templateId: 'tpl-world-detail',
         scriptId: 'a0c2d813-1d47-4250-bd53-cd8fac504259',
         scriptName: 'Replace World Detail',

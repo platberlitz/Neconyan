@@ -649,6 +649,25 @@ test('prompt contributions and interceptors can use saved tracker macros before 
     assert.equal(calls, 2);
 });
 
+test('the quest log shows the reply its saved quests, and nothing before the first one', async t => {
+    const template = JSON.parse(fs.readFileSync(new URL('../public/scripts/extensions/in-chat-agents/templates/quest-log.json', import.meta.url), 'utf8'));
+    const saved = '[QUEST|✅ FINISHED|A letter for Oren|Mira]\ngoal: deliver the letter\ndone: none\nleft: none\noutcome: Oren read it\n[/QUEST]';
+    for (const value of [saved, '']) {
+        const f = prepared(t, [{ ...template, id: 'quests', sourceTemplateId: template.id, enabled: true }],
+            { configure: records => { records[0].chat_metadata = value ? { variables: { agent_quest_data: value } } : {}; } });
+        let calls = 0;
+        await f.run({ generate: paid('main', ({ messages }) => {
+            calls++;
+            const prompt = messages.map(message => message.content).join('\n');
+            assert.match(prompt, /### Quest Log/);
+            assert.doesNotMatch(prompt, /getvar|agent_quest_data/);
+            assert.equal(prompt.includes(saved), Boolean(value));
+            return 'Main output';
+        }) });
+        assert.equal(calls, 1);
+    }
+});
+
 test('before-reply interceptors fill tracker state without the secrets macro', async t => {
     const f = prepared(t, [
         { id: 'state', phase: 'pre', prompt: 'CHECK_STATE {{tracker-state}}',

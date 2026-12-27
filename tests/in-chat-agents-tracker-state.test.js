@@ -63,6 +63,21 @@ describe('tracker repair display audit', () => {
             .toBe(`Before\n${second}\n\n${first}\nBetween\n\nAfter`);
     });
 
+    test('the quest log saves active, finished and failed quests together', () => {
+        const quests = [
+            '[QUEST|📜 ACTIVE|The missing lantern|Mira]\ngoal: bring the lantern home\ndone: searched the pier\nleft: ask the ferryman\noutcome: pending\n[/QUEST]',
+            '[QUEST|✅ FINISHED|A letter for Oren|Mira]\ngoal: deliver the letter\ndone: none\nleft: none\noutcome: Oren read it\n[/QUEST]',
+            '[QUEST|❌ FAILED|Hold the bridge|Captain Vey]\ngoal: keep the bridge standing\ndone: none\nleft: none\noutcome: it fell\n[/QUEST]',
+        ];
+        const agent = tracker('tpl-quest-log');
+        const state = inspectTrackerState(agent, `They rest by the fire.\n\n${quests.join('\n')}`);
+        expect(state.status).toBe('valid');
+        expect(state.payloads).toEqual(quests);
+        expect(state.value).toBe(quests.join('\n\n'));
+        expect(inspectTrackerRepairState(agent, quests.join('\n')).status).toBe('valid');
+        expect(inspectTrackerState(agent, 'They rest by the fire.\n\ntracker-none').status).toBe('missing');
+    });
+
     test('repairs an unrenderable event even when the neighbouring record renders', () => {
         const mixed = `${brokenEvent}\n\n${promise}`;
         expect(inspectTrackerState(eventAgent, mixed).status).toBe('valid');

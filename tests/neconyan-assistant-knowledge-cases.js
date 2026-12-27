@@ -723,6 +723,8 @@ export const refreshedKnowledgeCases = [
     ['Do Companion windows open in Conversation Mode?', 'agents.companion-windows', 'hidden in Conversation Mode'],
     ['What are the plain-language agent types?', 'agents.type-sorting', 'All agents, Switched on and Pinned'],
     ['Where did the agent category filter go?', 'agents.type-sorting', 'Types'],
+    ['How do I track quests in my story?', 'agents.quest-log', 'marked active, finished or failed'],
+    ['Do finished quests stay in the Quest Log?', 'agents.quest-log', 'Finished and failed quests stay in the log'],
     ['What does Parallel Off-Screen (Extended) write?', 'agents.parallel-offscreen-extended', 'three short off-screen scenes'],
     ['Can I run Parallel Off-Screen and its Extended version together?', 'agents.parallel-offscreen-extended', 'pick one'],
     ['How do I reorder the sidebar?', 'navigation.reorder-sidebar', 'Edit sidebar'],

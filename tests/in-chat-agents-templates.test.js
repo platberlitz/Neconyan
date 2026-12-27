@@ -70,6 +70,7 @@ const sourceFilenames = [
     'position-tracker-companion.json',
     'prompt-adherence-checker.json',
     'proofreader.json',
+    'quest-log.json',
     'relationship-lens-companion.json',
     'relationship-tracker.json',
     'repeat-spotter.json',
@@ -251,6 +252,7 @@ describe('in-chat agent bundled templates', () => {
             ['event-tracker', 'EVENT', 'A|B|C'], ['achievements-tracker', 'ACH', 'A|B|C'],
             ['reputation-tracker', 'REP', 'A|B|C'], ['secrets-tracker', 'SECRET', 'A|B|C'],
             ['item-tracker', 'ITEM', 'A|B|C'], ['world-detail', 'WORLD', 'A|B'],
+            ['quest-log', 'QUEST', 'A|B|C'],
         ]) {
             const suffix = '\nNarrative outside.\n[NEXT]untouched[/NEXT]';
             const render = text => applyRegexScriptList(text, bundles[`tpl-${id}`], AGENT_REGEX_PLACEMENT.AI_OUTPUT, { isMarkdown: true });
@@ -327,6 +329,7 @@ describe('in-chat agent bundled templates', () => {
             ['tpl-npc-profiles', '[NPC:REF|Ava|red scarf|wary][/NPC]'],
             ['tpl-parallel-tracker', '[PARALLEL|Background|threat]\n- A\n- B\n- C\n[/PARALLEL]'],
             ['tpl-parallel-tracker-extended', '[OFFSCREEN|Background|threat]\nScene 1: Docks - Ava\nA\n\nScene 2: Inn - Ben\nB\n\nScene 3: Road - Cy\nC\n[/OFFSCREEN]'],
+            ['tpl-quest-log', '[QUEST|ACTIVE|Find it|Ava]\ngoal: find it\ndone: none\nleft: look\noutcome: pending\n[/QUEST]'],
             ['tpl-relationship-tracker', '[METER|Ava|5/10|6/10|Friendly|STABLE]\nreason\n[/METER]'],
             ['tpl-reputation-tracker', '[REP|Town|Helpful|RISING]\ncause: rescue\n[/REP]'],
             ['tpl-scene-tracker', '[SCENE|Harbor|Dusk|Foggy]\ndetail: bells\n[/SCENE]'],
@@ -593,6 +596,7 @@ describe('in-chat agent bundled templates', () => {
             'event-tracker.json',
             'item-tracker.json',
             'npc-profiles.json',
+            'quest-log.json',
             'relationship-tracker.json',
             'reputation-tracker.json',
             'scene-tracker.json',

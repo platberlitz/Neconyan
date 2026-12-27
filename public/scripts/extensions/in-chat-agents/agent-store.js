@@ -1256,6 +1256,7 @@ const TRACKER_CATEGORY_TEMPLATE_IDS = new Set([
     'tpl-item-tracker',
     'tpl-parallel-tracker',
     'tpl-parallel-tracker-extended',
+    'tpl-quest-log',
     'tpl-relationship-tracker',
     'tpl-reputation-tracker',
     'tpl-scene-tracker',

@@ -20,6 +20,9 @@ export const SAMPLES = Object.freeze({
     event: {
         full: '[EVENT|🎯 QUEST|Deliver the sealed letter|Before dawn]\ncontext: Miruku is waiting at the docks.\n[/EVENT]',
     },
+    quest: {
+        full: '[QUEST|📜 ACTIVE|Recover the harbour ledger|Miruku]\ngoal: Bring the ledger back before the watch changes.\ndone: Found the brass key\nleft: Open the upper vault; Slip past the clerk\noutcome: pending\n[/QUEST]',
+    },
     world: {
         full: '[WORLD|🏛 CULTURE|Ashfall Quarter]\ndetail: The bells ring twice at dusk, never once.\n[/WORLD]',
     },

@@ -72,6 +72,14 @@ const SAMPLES = [
         'next: a kept secret, returned unopened',
         '[/METER]',
     ]],
+    ['tpl-quest-log', 'quest', [
+        '[QUEST|📜 ACTIVE|Recover the harbour ledger|Miruku]',
+        'goal: Bring the ledger back before the watch changes.',
+        'done: Found the brass key',
+        'left: Open the upper vault; Slip past the clerk',
+        'outcome: pending',
+        '[/QUEST]',
+    ]],
     ['tpl-parallel-tracker', 'off-screen list', [
         '[PARALLEL|Multiple locations|regularities]',
         '- Makiri: mending a net by the stove',
