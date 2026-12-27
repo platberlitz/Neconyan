@@ -1,6 +1,6 @@
 // The Album: what was found in every kamige, over all its tellings, and forgetting it.
-import { setImageSource } from '../../loaded-images.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../popup.js';
+import { pictureButton } from '../components/picture-view.js';
 import { button, h, heading } from '../ui.js';
 import { storyName } from './ending.js';
 
@@ -29,13 +29,9 @@ function endingRow({ title, opens, archiveId, older = [] }, openChronicle) {
     ]);
 }
 
-function moment({ label, url }) {
+function moment(picture) {
     const gone = () => said('This picture has gone missing. The moment still counts.');
-    if (!url) return h('li', {}, [gone()]);
-    const img = h('img', { alt: label || '', decoding: 'async', loading: 'lazy' });
-    img.addEventListener('error', () => img.replaceWith(gone()), { once: true });
-    setImageSource(img, url);
-    return h('li', {}, [img]);
+    return h('li', {}, [picture.url ? pictureButton(picture, '', gone) : gone()]);
 }
 
 function forgetButton(entry, forget) {

@@ -14,6 +14,7 @@ const effectsStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-box
 const battleStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-battle.css');
 const audioStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-audio.css');
 const playStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-play.css');
+const picturesStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-pictures.css');
 const builderStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-builder.css');
 const chatroomStylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties-chatroom.css');
 const stylesheet = fs.readFileSync(stylesheetPath, 'utf8');
@@ -24,6 +25,7 @@ const effectsStylesheet = fs.readFileSync(effectsStylesheetPath, 'utf8');
 const battleStylesheet = fs.readFileSync(battleStylesheetPath, 'utf8');
 const audioStylesheet = fs.readFileSync(audioStylesheetPath, 'utf8');
 const playStylesheet = fs.readFileSync(playStylesheetPath, 'utf8');
+const picturesStylesheet = fs.readFileSync(picturesStylesheetPath, 'utf8');
 const builderStylesheet = fs.readFileSync(builderStylesheetPath, 'utf8');
 const chatroomStylesheet = fs.readFileSync(chatroomStylesheetPath, 'utf8');
 const allStylesheets = [
@@ -35,6 +37,7 @@ const allStylesheets = [
     { name: 'neconyan-boxes-and-kitties-battle.css', source: battleStylesheet, ast: parse(battleStylesheet, { source: 'neconyan-boxes-and-kitties-battle.css' }) },
     { name: 'neconyan-boxes-and-kitties-audio.css', source: audioStylesheet, ast: parse(audioStylesheet, { source: 'neconyan-boxes-and-kitties-audio.css' }) },
     { name: 'neconyan-boxes-and-kitties-play.css', source: playStylesheet, ast: parse(playStylesheet, { source: 'neconyan-boxes-and-kitties-play.css' }) },
+    { name: 'neconyan-boxes-and-kitties-pictures.css', source: picturesStylesheet, ast: parse(picturesStylesheet, { source: 'neconyan-boxes-and-kitties-pictures.css' }) },
     { name: 'neconyan-boxes-and-kitties-builder.css', source: builderStylesheet, ast: parse(builderStylesheet, { source: 'neconyan-boxes-and-kitties-builder.css' }) },
     { name: 'neconyan-boxes-and-kitties-chatroom.css', source: chatroomStylesheet, ast: parse(chatroomStylesheet, { source: 'neconyan-boxes-and-kitties-chatroom.css' }) },
 ];
@@ -109,6 +112,8 @@ describe('Boxes & Kitties budgets', () => {
         // New: 19.5 KiB (19,558 B measured) for the Chatroom page and its nine looks, fetched when a room first opens.
         // Raised 19.5 -> 22 KiB (22,103 B measured) for the style editor: its tabs, list, fields and look preview.
         expect(Buffer.byteLength(chatroomStylesheet)).toBeLessThanOrEqual(22 * KIB);
+        // New: 2.5 KiB (2,303 B measured) for one picture shown whole, fetched with the first screen that has one.
+        expect(Buffer.byteLength(picturesStylesheet)).toBeLessThanOrEqual(2.5 * KIB);
     });
 
     test('keeps the entry module and the Hall under 61 KiB', () => {

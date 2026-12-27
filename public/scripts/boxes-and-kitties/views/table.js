@@ -266,6 +266,15 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         stageBg.fetchPriority = 'low';
     }
     let shownStageBg = '';
+    let stageUpright = null;
+    // A turned phone or another layout can change which drawing suits the stage.
+    const stageShape = window.ResizeObserver && new ResizeObserver(() => {
+        const upright = stage.clientHeight > stage.clientWidth;
+        if (!stage.clientWidth || upright === stageUpright) return;
+        stageUpright = upright;
+        renderTop();
+        moments?.update(view);
+    });
     const secondaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
     const secondaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-secondary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [secondaryActorImg]);
     const primaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
@@ -294,6 +303,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             h('span', { text: 'Game Master' }),
         ]),
     ]);
+    stageShape?.observe(stage);
     const story = h('section', { class: 'bk-story', 'aria-label': 'Story', 'aria-live': 'polite' });
     const choicesBox = h('section', { class: 'bk-choices', id: 'bk-choices', 'aria-label': 'Choices' });
     const noticeHost = h('div', { class: 'bk-table-notice' });
@@ -692,7 +702,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const location = state.scene?.locationName || view.world?.setting || '';
         stageLocation.textContent = location === stageTitle.textContent ? '' : location;
         stageLocation.hidden = !stageLocation.textContent;
-        const nextBg = view.art?.sceneBg || '';
+        const nextBg = drawingFor(view.art?.sceneBg, view.art?.sceneBgUpright) ?? shownStageBg;
         const bgFocal = view.art?.sceneBgFocal;
         if (nextBg !== shownStageBg) {
             shownStageBg = nextBg;
@@ -1283,15 +1293,17 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         for (const [url, image] of faces) {
             image.hidden = url !== shown;
         }
-        if (faces.size === 0) {
-            clear(crestDisc);
-            crestDisc.append(fallbackCrestIcon());
-            crestDisc.dataset.bkPortrait = 'false';
-        }
+        if (!faces.size) emptyCrest();
         stage.dataset.bkExpression = expression;
         fetchAhead();
         renderStageActors(shown, expression);
         renderStageProp();
+    }
+
+    function emptyCrest() {
+        clear(crestDisc);
+        crestDisc.append(fallbackCrestIcon());
+        crestDisc.dataset.bkPortrait = 'false';
     }
 
     function releaseCache({ aggressive = false } = {}) {
@@ -1303,11 +1315,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             faces.delete(url);
             releasedFaces += 1;
         }
-        if (faces.size === 0) {
-            clear(crestDisc);
-            crestDisc.append(fallbackCrestIcon());
-            crestDisc.dataset.bkPortrait = 'false';
-        }
+        if (!faces.size) emptyCrest();
         let releasedStage = false;
         if (aggressive && shownStageBg) {
             stageBg.removeAttribute('src');
@@ -1351,6 +1359,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     let renderedStateKey = '';
     let seenLevel = view.state.levels?.latest?.key;
+    /** The drawing that suits the stage's shape; nothing until the stage has one. */
+    function drawingFor(wide, upright) {
+        if (!upright) return wide || '';
+        if (!stage.clientWidth && stageShape) return null;
+        return stage.clientHeight > stage.clientWidth ? upright : wide;
+    }
+
     // A special-moment picture fills the stage; its code loads only when one exists.
     function syncMoment() {
         if (moments || !view.moment) {
@@ -1359,7 +1374,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         momentsLoading ??= Promise.all([import('../components/moment.js'), actions?.ensurePlayStyles?.()]).then(([{ createMomentStage }]) => {
             if (destroyed) return;
-            moments = createMomentStage({ stage, campaignId: view.id, announce: text => { announcer.textContent = text; } });
+            moments = createMomentStage({ stage, campaignId: view.id, announce: text => { announcer.textContent = text; }, pick: moment => drawingFor(moment.url, moment.uprightUrl) });
             moments.update(view);
         }).catch(() => { momentsLoading = null; });
     }
@@ -1522,6 +1537,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             battleView?.destroy?.();
             sideController?.destroyStageMotion();
             moments?.destroy();
+            stageShape?.disconnect();
             reader?.destroy();
             bonds?.destroy();
             storyPages.destroy();

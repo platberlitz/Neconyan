@@ -1,5 +1,6 @@
 import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
+import { pictureButton } from '../components/picture-view.js';
 import { createWorkingCard } from '../components/working.js';
 import { errText, exportArt, fileInput, keepFocus, patchTable, readImage } from './asset-studio.js';
 
@@ -369,6 +370,12 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
         const old = [...gallery.children];
         clear(gallery);
         const saved = (data.assets || []).filter(asset => asset.kind === 'background');
+        if (data.storyPictures?.length) {
+            gallery.append(sectionTitle('Story pictures'), h('div', { class: 'bk-as-lib-grid' }, data.storyPictures.map(picture => h('figure', { class: 'bk-as-card' }, [
+                pictureButton(picture),
+                h('figcaption', { class: 'bk-as-card-meta', text: picture.caption }),
+            ]))));
+        }
         gallery.append(sectionTitle('Saved campaign backgrounds'));
         if (saved.length) gallery.append(h('div', { class: 'bk-as-actions bk-ws-export' }, [button('Export all backgrounds', { iconName: 'fa-file-zipper', className: 'bk-ws-export-backgrounds', onclick: () => exportArt(api, say, { campaign: campaignId, part: 'backgrounds' }) })]));
         if (!saved.length) {

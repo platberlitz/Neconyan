@@ -3,7 +3,9 @@
 // come back as soon as the player goes back to the scene, the next turn
 // starts, a fight begins or the picture cannot load.
 
+import { setImageSource } from '../../loaded-images.js';
 import { button, h } from '../ui.js';
+import { showPicture } from './picture-view.js';
 
 const seenKey = campaignId => `bk-moment-seen:${campaignId}`;
 
@@ -15,9 +17,10 @@ function writeSeen(campaignId, key) {
     try { localStorage.setItem(seenKey(campaignId), key); } catch { /* private mode: it just shows again */ }
 }
 
-export function createMomentStage({ stage, campaignId, announce = () => {} }) {
+export function createMomentStage({ stage, campaignId, announce = () => {}, pick = moment => moment.url }) {
     let shown = '';
     let figure = null;
+    let art = null;
     let seen = readSeen(campaignId);
 
     function restore() {
@@ -37,11 +40,15 @@ export function createMomentStage({ stage, campaignId, announce = () => {} }) {
     function show(moment) {
         restore();
         shown = moment.key;
-        const art = h('img', { class: 'bk-moment-art', alt: moment.caption, decoding: 'async' });
+        art = h('img', { class: 'bk-moment-art', alt: moment.alt || moment.caption, decoding: 'async' });
         const close = button('Back to the scene', { variant: 'primary', iconName: 'fa-arrow-left', className: 'bk-moment-back', onclick: back });
         figure = h('figure', { class: 'bk-moment', dataset: { bkMomentKind: moment.kind }, hidden: true }, [
             art,
-            h('figcaption', { class: 'bk-moment-caption' }, [h('span', { class: 'bk-moment-title', text: moment.caption }), close]),
+            h('figcaption', { class: 'bk-moment-caption' }, [
+                h('span', { class: 'bk-moment-title', text: moment.caption }),
+                moment.kind === 'story' ? button('See the whole picture', { iconName: 'fa-expand', className: 'bk-moment-whole', onclick: () => showPicture(moment) }) : null,
+                close,
+            ]),
         ]);
         stage.append(figure);
         const key = moment.key;
@@ -53,12 +60,18 @@ export function createMomentStage({ stage, campaignId, announce = () => {} }) {
             announce(`${moment.caption}: a picture of this moment.`);
         }, { once: true });
         art.addEventListener('error', () => { if (shown === key) restore(); }, { once: true });
-        art.src = moment.url;
     }
 
     return {
         update(view) {
             const moment = view?.moment;
+            // A fight has no room on its stage: its picture opens by itself, once, and never over something else.
+            if (moment?.battle && moment.key !== seen && view.state?.mode === 'battle'
+                && !document.querySelector('dialog[open]') && !document.activeElement?.matches('input, textarea')) {
+                writeSeen(campaignId, moment.key);
+                seen = moment.key;
+                showPicture(moment, 'Carry on');
+            }
             const live = moment?.status === 'ready' && moment.url && moment.key !== seen
                 && view.state?.mode !== 'battle' && view.state?.status === 'active';
             if (!live) {
@@ -66,6 +79,8 @@ export function createMomentStage({ stage, campaignId, announce = () => {} }) {
                 return;
             }
             if (moment.key !== shown) show(moment);
+            const url = pick(moment);
+            if (url) setImageSource(art, url);
         },
         destroy: restore,
     };
