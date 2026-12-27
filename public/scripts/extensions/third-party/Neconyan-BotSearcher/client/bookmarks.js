@@ -14,10 +14,13 @@ function text(value, limit) {
     return typeof value === 'string' ? value.slice(0, limit) : '';
 }
 
-// A plain prefix test, because the list is read with every settings read. Links and pictures are
-// checked properly where they are used.
 function webAddress(value) {
-    return typeof value === 'string' && value.length <= 2048 && value.startsWith('https://') ? value : null;
+    if (typeof value !== 'string' || value.length > 2048) { return null; }
+    try {
+        return new URL(value).protocol === 'https:' ? value : null;
+    } catch {
+        return null;
+    }
 }
 
 /** @returns {string} The key that tells two cards apart: the same id can exist on two sources. */
