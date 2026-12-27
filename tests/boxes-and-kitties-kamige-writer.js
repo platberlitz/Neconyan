@@ -1,4 +1,5 @@
 // A scripted connection that can write every part of whatever kamige it is asked about.
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -10,7 +11,7 @@ import { KAMIGE_WORD_PARTS, kamigeSteps, slotsFor } from '../src/boxes-and-kitti
 import { allowedGenres } from '../src/boxes-and-kitties/modules/build-part.js';
 import { requireBuild, updateBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { setConfigFilePath } from '../src/util.js';
-import { PART_VALUES, call, moduleOf, settled } from './boxes-and-kitties-build-run-fixture.js';
+import { PART_VALUES, call, makeBuild, moduleOf, settled } from './boxes-and-kitties-build-run-fixture.js';
 import { ok } from './boxes-and-kitties-kamige-server.js';
 
 // A narration job's lore counter reads the server config, which the server process has set before any job runs.
@@ -89,4 +90,12 @@ export async function beginBuild(server, buildId) {
     return (await ok(server, 'POST', `/drafts/${draft.id}/begin`, {
         revision: draft.revision, character: { name: 'Pip', archetype: 'scout' }, accept: true, tier: scenario.recommendedTier, length: scenario.length,
     })).campaignId;
+}
+
+/** A campaign build that really holds these part values, so no test converts or plays an empty one by mistake. */
+export async function writtenCampaign(server, { parts = PART_VALUES, ...options } = {}) {
+    const build = await makeBuild(server, { ...options, parts: Object.fromEntries(Object.entries(parts).map(([part, value]) => [part, { value, status: 'edited' }])) });
+    const held = requireBuild(server.root, build.id).build.parts;
+    for (const part of Object.keys(parts)) assert.notEqual(held[part].status, 'empty', `the campaign holds its ${part}`);
+    return build;
 }

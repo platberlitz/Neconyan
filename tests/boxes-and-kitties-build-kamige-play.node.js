@@ -9,11 +9,11 @@ import { requiredParts } from '../src/boxes-and-kitties/builder/model.js';
 import { buildDir } from '../src/boxes-and-kitties/store/paths.js';
 import { requireBuild, updateBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { kamigeSurprise } from '../src/boxes-and-kitties/surprise.js';
-import { call, makeBuild, PART_VALUES, startServer } from './boxes-and-kitties-build-run-fixture.js';
+import { call, PART_VALUES, startServer } from './boxes-and-kitties-build-run-fixture.js';
 import { ok } from './boxes-and-kitties-kamige-server.js';
 import { openRun } from './boxes-and-kitties-kamige-stored.js';
 import { finish } from './boxes-and-kitties-kamige-tellings.js';
-import { beginBuild, finishWriting, withoutParts, writeAnything } from './boxes-and-kitties-kamige-writer.js';
+import { beginBuild, finishWriting, withoutParts, writeAnything, writtenCampaign } from './boxes-and-kitties-kamige-writer.js';
 
 const BAKERY = bundledKamige().entries['kneading-you'];
 const make = async (server, scenarioId) => (await ok(server, 'POST', '/builds', { kind: 'kamige', scenarioId, sealed: false })).build;
@@ -222,7 +222,7 @@ describe('Copies of a build', () => {
 
     it('makes a kamige from a campaign, seen only in Kamige Maker, with the campaign build unchanged', async t => {
         const server = await startServer(t);
-        const { id } = await makeBuild(server);
+        const { id } = await writtenCampaign(server);
         const source = stored(server, id);
         const before = bytes(server, id);
         const made = await ok(server, 'POST', `/builds/${id}/copy`, { as: 'kamige' });
@@ -239,7 +239,7 @@ describe('Copies of a build', () => {
 
     it('can be finished and played when the campaign was set in a world of its own', async t => {
         const server = await startServer(t);
-        const { id } = await makeBuild(server, { parts: { ...PART_VALUES, premise: { ...PART_VALUES.premise, genre: 'open-table', secondaryGenre: null, intensity: null } } });
+        const { id } = await writtenCampaign(server, { parts: { ...PART_VALUES, premise: { ...PART_VALUES.premise, genre: 'open-table', secondaryGenre: null, intensity: null } } });
         writeAnything(server);
         const { build } = await ok(server, 'POST', `/builds/${id}/copy`, { as: 'kamige' });
         const { done } = await finishWriting(server, build.id);
@@ -251,7 +251,7 @@ describe('Copies of a build', () => {
 
     it('makes a sealed kamige from a sealed campaign', async t => {
         const server = await startServer(t);
-        const { id } = await makeBuild(server, { sealed: true });
+        const { id } = await writtenCampaign(server, { sealed: true });
         const made = await ok(server, 'POST', `/builds/${id}/copy`, { as: 'kamige' });
         assert.equal(made.build.sealed, true);
         assert.equal(made.build.parts?.cast?.value, undefined);

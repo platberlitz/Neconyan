@@ -20,6 +20,7 @@ import { StoreError, archiveDir, campaignDir, isCampaignId, newId } from '../sto
 import { readUserScenario } from '../store/user-scenarios.js';
 import { kamigeSurprise } from '../surprise.js';
 import { worldgenInput } from '../worldgen/run.js';
+import { slotSkill } from '../worldgen/stock.js';
 import { buildSkeleton, compileBuild } from './compile.js';
 import { buildFromKamige } from './kamige-compile.js';
 import { castForFile, castMissingError, castMissingMessage, crowdedError, kamigeCast, publicMissing, verifyInvitedCast, withCardsMovedSince, withInvitedCast } from './kamige-cast.js';
@@ -773,6 +774,11 @@ function openInterview(build) {
     };
 }
 
+/** A campaign knows by its position which skill an action tests; a kamige action names it. The sentences stay as written. */
+function withSkills(places) {
+    return places.map((place, index) => ({ ...place, actions: place.actions.map((text, at) => ({ skill: slotSkill(index, at) ?? 'notice', text })) }));
+}
+
 /**
  * 'Make a kamige from this' on a campaign build: a new kamige with its premise, goals, places, people, Bible
  * and invited characters. Everything a kamige tells in its own way starts empty. The campaign build is only read.
@@ -783,7 +789,7 @@ async function convertBuild(root, source, { at, directories }) {
     const copied = copiedSelection(root, castSelection);
     const parts = Object.fromEntries(CARRIED_PARTS.filter(part => source.parts[part].status !== 'empty').map(part => {
         const { value, status, locked, by, at: when } = clone(source.parts[part]);
-        return [part, { value, status, locked, by, at: when }];
+        return [part, { value: part === 'places' ? withSkills(value) : value, status, locked, by, at: when }];
     }));
     try {
         const whole = await withInvitedCast(root, {
@@ -797,7 +803,8 @@ async function convertBuild(root, source, { at, directories }) {
         }, null, directories);
         const build = await store.createBuild(root, whole, { at });
         const crowded = crowdedError(build, kamigeCast(root, build).invited);
-        const notices = crowded ? [uiText('A kamige has room for fewer people than this campaign brings. Take some out on the Cast tab, or on the Brief tab under Bring along, before you play it.')] : [];
+        const notices = parts.places && !source.sealed ? [uiText('Each action on the World tab now names the skill your campaign tests for it, and you can change it there.')] : [];
+        if (crowded) notices.push(uiText('A kamige has room for fewer people than this campaign brings. Take some out on the Cast tab, or on the Brief tab under Bring along, before you play it.'));
         return { status: 201, body: await resolveAnswer(root, build, { directories, extras: notices.length ? { notices } : {} }) };
     } catch (error) {
         if (copied) deleteCastSelection(root, copied.id);
