@@ -594,7 +594,7 @@ describe('P1-28 and P1-29 tone instruction saves', () => {
         expect(ui0.campaignSaves.at(-1).toneInstructions).toMatchObject({ comedy: 'New comedy.', angst: 'Keep angst.', grit: null });
         expect(ui0.select.disabled).toBe(false);
         expect(ui0.text.disabled).toBe(false);
-        expect(ui0.status.textContent).toBe('comedy saved as your default for future campaigns.');
+        expect(ui0.status.textContent).toBe('comedy saved as your default for future stories.');
     });
 
     test('a failed campaign write keeps the saved default, restores the campaign value and says which write failed', async () => {
@@ -606,7 +606,7 @@ describe('P1-28 and P1-29 tone instruction saves', () => {
         await flush();
         await flush();
         expect(ui0.panel.value().toneInstructions).toEqual({ comedy: 'Old comedy.', angst: 'Keep angst.' });
-        expect(ui0.status.textContent).toBe('comedy saved as your default, but this campaign could not be updated.');
+        expect(ui0.status.textContent).toBe('comedy saved as your default, but this story could not be updated.');
         expect(ui0.select.disabled).toBe(false);
     });
 });

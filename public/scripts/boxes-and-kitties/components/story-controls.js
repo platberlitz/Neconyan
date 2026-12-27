@@ -171,8 +171,7 @@ export function createStoryControls({
         return value.toneInstructions[id] || builtIn(id);
     }
 
-    // A press made while a save is on its way waits for it rather than being lost.
-    // Once nothing waits, the controls go back to what was saved, whichever save failed.
+    // A press waits for the save before it. Once nothing waits, the controls show what was saved.
     function enqueue(run) {
         waiting += 1;
         lock(true);
@@ -247,8 +246,8 @@ export function createStoryControls({
         };
     }
 
-    const nsfwControl = makeSwitch('nsfwMode', 'NSFW Mode', 'Explicit adult prose once intimacy begins. Guides choices too; off on new campaigns.');
-    const goonerControl = makeSwitch('goonerMode', 'Gooner Mode', 'Over-the-top erotic comedy immediately. Independent of NSFW Mode; off on new campaigns.');
+    const nsfwControl = makeSwitch('nsfwMode', 'NSFW Mode', 'Explicit adult prose once intimacy begins. Guides choices too; off in new stories.');
+    const goonerControl = makeSwitch('goonerMode', 'Gooner Mode', 'Over-the-top erotic comedy immediately. Independent of NSFW Mode; off in new stories.');
 
     const focusSelect = h('select', {
         id: `${idPrefix}-focus`,
@@ -256,7 +255,6 @@ export function createStoryControls({
         dataset: { bkStoryFocus: 'true' },
         disabled: readOnly,
         onchange: event => {
-            if (readOnly) return;
             void persistCampaign({ ...value, focus: event.target.value });
         },
     }, focuses.map(f => h('option', { value: f.id, text: f.label })));
@@ -495,7 +493,7 @@ export function createStoryControls({
         toneMeta.textContent = `${badge} · ${current.length}/${maxTone} characters`;
     }
 
-    // Text typed for this tone stays in the box until it is saved.
+    // Typed text stays until it is saved.
     let shown = '';
     function syncEditor(forceValue = false) {
         const typed = editToneSelect.value === selectedTone && toneTextarea.value !== shown;
@@ -518,7 +516,6 @@ export function createStoryControls({
     }
 
     async function saveToneAsDefault() {
-        // The text is locked until it is saved, so a second press has nothing new to say.
         if (savingDefault) return;
         savingDefault = true;
         const id = selectedTone;
@@ -544,12 +541,12 @@ export function createStoryControls({
                 onChange?.(cloneStory(value));
             }
             status.textContent = isBuiltIn
-                ? `${label} default reset to built-in for future campaigns.`
-                : `${label} saved as your default for future campaigns.`;
+                ? `${label} default reset to built-in for future stories.`
+                : `${label} saved as your default for future stories.`;
             syncEditor(true);
         } catch (error) {
             status.textContent = defaultSaved
-                ? `${label} saved as your default, but this campaign could not be updated.`
+                ? `${label} saved as your default, but this story could not be updated.`
                 : error?.message || 'Tone default could not be saved.';
             if (!defaultSaved && unsaved()) status.append(' Story settings could not be saved.');
         }
@@ -617,7 +614,7 @@ export function createStoryControls({
         ]),
         toneActions,
         !isDefaultsOnly ? h('div', { class: 'bk-studio-field bk-story-note-field' }, [
-            h('label', { class: 'bk-studio-label', for: `${idPrefix}-note`, text: 'Extra tone note (campaign only)' }),
+            h('label', { class: 'bk-studio-label', for: `${idPrefix}-note`, text: 'Extra tone note (this story only)' }),
             noteInput,
         ]) : null,
     ].filter(Boolean));
@@ -649,21 +646,21 @@ export function createStoryControls({
         syncEditor(false);
     }
 
+    const lengths = [
+        readOnly ? h('p', { class: 'bk-quiet bk-studio-note', text: 'This story is sealed in the archive. Its settings can no longer be changed.' }) : null,
+        campaignLengthNode,
+        h('div', { class: 'bk-story-modes-grid' }, [lengthControl.node, depthControl.node]),
+        paceNote,
+    ];
     const element = h('div', { class: 'bk-story-controls', dataset: { bkStoryControls: 'true', bkStoryMode: mode } }, isDefaultsOnly ? [
-        h('p', { class: 'bk-quiet bk-studio-note', text: 'NSFW Mode, Gooner Mode, scene focus, story switches, and active tones are chosen per campaign and always start off on new campaigns.' }),
+        h('p', { class: 'bk-quiet bk-studio-note', text: 'NSFW Mode, Gooner Mode, scene focus, story switches, and active tones are chosen per story and always start off in new stories.' }),
         editorBody,
         status,
     ] : (lengthOnly ? [
-        readOnly ? h('p', { class: 'bk-quiet bk-studio-note', text: 'This campaign is sealed in the archive. Story settings can no longer be changed.' }) : null,
-        campaignLengthNode,
-        h('div', { class: 'bk-story-modes-grid' }, [lengthControl.node, depthControl.node]),
-        paceNote,
+        ...lengths,
         status,
     ] : [
-        readOnly ? h('p', { class: 'bk-quiet bk-studio-note', text: 'This campaign is sealed in the archive. Story settings can no longer be changed.' }) : null,
-        campaignLengthNode,
-        h('div', { class: 'bk-story-modes-grid' }, [lengthControl.node, depthControl.node]),
-        paceNote,
+        ...lengths,
         h('div', { class: 'bk-story-modes-grid' }, [nsfwControl.node, goonerControl.node]),
         h('div', { class: 'bk-studio-field bk-story-focus-field' }, [
             h('label', { class: 'bk-studio-label', for: `${idPrefix}-focus`, text: 'Scene focus' }),

@@ -87,7 +87,7 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
             },
             onSaveCampaign: async next => {
                 await putTable({ story: next });
-                say?.('Story settings saved for this story.');
+                say?.('Story settings saved.');
                 return 'Saved for this story; applies from the next turn.';
             },
         });

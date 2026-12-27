@@ -319,7 +319,7 @@ for (const device of ['phone', 'desktop']) {
             await settle(page);
             await saveShot(page, `${device}-tones-editor`);
             await press(page, editorDrawer.locator('[data-bk-story-action="save-default"]'), phone);
-            await expect(studioStory.locator('.bk-story-status')).toContainText('Angst saved as your default for future campaigns.');
+            await expect(studioStory.locator('.bk-story-status')).toContainText('Angst saved as your default for future stories.');
 
             const afterDefaultSave = await fetchBkSettings(page);
             expect(afterDefaultSave.values?.toneInstructionDefaults?.angst).toBe(accountDefaultInstruction);
