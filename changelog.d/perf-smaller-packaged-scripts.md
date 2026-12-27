@@ -1,0 +1,1 @@
+The Android and iPhone apps, and any install that serves the packaged frontend, now load compact copies of Neconyan's own scripts instead of the full-size ones, so there's less to download and read on opening. Crash reports still point at the right line.
