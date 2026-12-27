@@ -215,13 +215,14 @@ describe('a quest without its closing tag', () => {
     const open = quest.replace('\n[/QUEST]', '');
     const draw = text => applyRegexScriptList(text, scriptsFor('tpl-quest-log'), AGENT_REGEX_PLACEMENT.AI_OUTPUT, { isMarkdown: true });
     const outside = html => html.replace(/<details[\s\S]*?<\/details>/g, '').trim();
-    const inside = html => (html.match(/<details[\s\S]*?<\/details>/g) ?? []).map(card => card.replace(/<[^>]+>/g, ''));
+    const inside = html => (html.match(/<details[\s\S]*?<\/details>/g) ?? []).map(card => card.replace(/<style>[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ''));
+    const texts = open.split('\n').slice(1).flatMap(line => line.replace(/^\w+: /, '').split(/;\s*/)).filter(text => !/^(?:none|pending)$/.test(text));
 
     test('keeps every line in its card, and leaves the story after it alone', () => {
         const html = draw(`${START}\n\n${open}\n\n${END}`);
 
         expect(inside(html)).toHaveLength(1);
-        for (const line of open.split('\n').slice(1)) expect(inside(html)[0]).toContain(line);
+        for (const text of texts) expect(inside(html)[0]).toContain(text);
         expect(outside(html).replace(/\s+/g, ' ')).toBe(`${START} ${END}`);
     });
 
@@ -229,7 +230,7 @@ describe('a quest without its closing tag', () => {
         const html = draw(`${START}\n\n${open}\n\n${quest.replace('Recover the harbour ledger', 'Catch the night ferry')}`);
 
         expect(inside(html)).toHaveLength(2);
-        expect(inside(html)[0]).toContain('outcome: pending');
+        for (const text of texts) expect(inside(html)[0]).toContain(text);
         expect(inside(html)[0]).not.toContain('Catch the night ferry');
         expect(outside(html)).toBe(START);
     });

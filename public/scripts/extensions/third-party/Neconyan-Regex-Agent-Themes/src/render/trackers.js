@@ -31,12 +31,33 @@ export function renderPanel(spec, tokens, options) {
     if (spec.variant === 'liminal-committee') return renderLiminalCommittee(spec, tokens, options);
     if (spec.variant === 'liminal-meanwhile') return renderLiminalMeanwhile(spec, tokens, options);
     if (spec.variant === 'liminal-prewrap') return renderLiminalPrewrap(spec, tokens, options);
+    if (spec.variant === 'quest') return renderQuest(spec, tokens, options);
 
     const rows = spec.rows
         .map((rowSpec, index) => row(rowSpec, tokens, spec.accent, index))
         .join('');
     const open = resolveOpen(spec, options);
     return collapsible(spec, tokens, headerChip(spec, tokens) + bodyPanel(tokens, rows), { open });
+}
+
+const QUEST_STYLE = '<style>'
+    + '.ratq-text:empty,.ratq-part:not(:has(.ratq-text:not(:empty))){display:none}'
+    + '.ratq-done,.ratq-left{display:block;position:relative;padding-left:1.6em}'
+    + '.ratq-done::before,.ratq-left::before{content:"";position:absolute;left:.15em;top:.32em;box-sizing:border-box;width:.9em;height:.9em;border:1.5px solid currentColor;border-radius:3px}'
+    + '.ratq-done::after{content:"";position:absolute;left:.44em;top:.4em;box-sizing:border-box;width:.32em;height:.58em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}'
+    + '</style>';
+
+/** Quest Log: goal, a checklist each for done and left, the outcome, then any other line of the block. */
+function renderQuest(spec, tokens, options) {
+    const rows = spec.rows.map((rowSpec, index) => {
+        const groups = Array.from({ length: (rowSpec.to ?? rowSpec.g) - rowSpec.g + 1 }, (_, i) => rowSpec.g + i);
+        const mark = rowSpec.mark ? ` ratq-${rowSpec.mark}` : '';
+        const values = groups.map(g => `<span class="ratq-text${mark}">$${g}</span>`).join('');
+        const html = row(rowSpec, tokens, spec.accent, index).replace(`>$${rowSpec.g}</span>`, () => `>${values}</span>`);
+        return `<div class="ratq-part">${html}</div>`;
+    }).join('');
+    const open = resolveOpen(spec, options);
+    return collapsible(spec, tokens, headerChip(spec, tokens) + bodyPanel(tokens, QUEST_STYLE + rows), { open });
 }
 
 /** Archetype C: a header chip over a stack of labelled sections. */
