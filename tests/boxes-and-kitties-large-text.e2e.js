@@ -63,6 +63,8 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
             await expect(page.locator(`${ROOT} .bk-choices .bk-deck`).first()).toBeVisible({ timeout: 30000 });
         }
         await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
+        // The party's badges let a press through, but they would still hide the button they lie on.
+        await page.addStyleTag({ content: '#bk-root .bk-party-pips * { pointer-events: auto !important; }' });
         const problems = [];
         for (const pages of kind === 'battle' ? ['the battle'] : ['the story', 'the choices']) {
             if (pages === 'the choices') await goToChoicesPage(page, false);
