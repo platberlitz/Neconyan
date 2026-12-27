@@ -50,7 +50,7 @@ describe('Boxes & Kitties 1.0.0 pack alignment and version-collision protection'
     it('aligns both art and audio pack versions to 1.0.0 and tracks legacy release tags for old on-disk installs', () => {
         assert.equal(ART_MANIFEST.artVersion, '1.0.0');
         assert.equal(AUDIO_MANIFEST.audioVersion, '1.0.0');
-        assert.equal(CATALOGUE_VERSION, 'art-1.0.0+audio-1.0.0');
+        assert.equal(CATALOGUE_VERSION, 'art-1.0.0.33+audio-1.0.0');
         assert.equal(ART_MANIFEST_ACTUAL_SHA256, ART_MANIFEST_SHA256);
         assert.equal(AUDIO_MANIFEST_ACTUAL_SHA256, AUDIO_MANIFEST_SHA256);
 

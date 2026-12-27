@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export const ART_MANIFEST_SHA256 = '85315092eda8c9b37f41199cf076d2e860170108bd24bd1dd716689164efe3bc';
+export const ART_MANIFEST_SHA256 = 'b7d4858fce97a9e7e6724798d7a6cc5c2f8a0adb9cba7460794e92717a29f37a';
 export const ART_MANIFEST_PATH = fileURLToPath(new URL('./manifest-v1.json', import.meta.url));
 
 const rawManifestBytes = fs.readFileSync(ART_MANIFEST_PATH);
@@ -41,6 +41,8 @@ export const SCENARIO_COVER_IDS = Object.freeze({
     'the-quiet-between-stars': 'cover-quiet-between-stars',
     'blackwater-manor': 'cover-blackwater-manor',
     'the-jade-stair': 'cover-jade-stair',
+    'kneading-you': 'cover-kneading-you',
+    'twelve-for-supper': 'cover-twelve-for-supper',
 });
 
 export const ENDING_PLATE_IDS = Object.freeze({
@@ -142,6 +144,18 @@ export function genreChapterIdFor(genreKey, manifest = ART_MANIFEST) {
         return CHAPTER_MAP.has(chapterId) ? chapterId : null;
     }
     return (manifest.chapters ?? []).some(ch => ch?.id === chapterId) ? chapterId : null;
+}
+
+/** A bundled story's cover, once the pack that holds it is installed. */
+export function scenarioCoverId(scenarioId, installedChapters) {
+    const coverId = scenarioId && Object.hasOwn(SCENARIO_COVER_IDS, scenarioId) ? SCENARIO_COVER_IDS[scenarioId] : null;
+    return coverId && installedChapters.has(ASSET_MAP.get(coverId)?.chapter) ? coverId : null;
+}
+
+/** The address of a picture's own upright drawing, or null when it has only the wide one. */
+export function uprightUrlFor(assetId) {
+    const upright = ASSET_MAP.get(assetId)?.renditions?.some(item => item.variant === 'phone-portrait' && item.file);
+    return upright ? versionedAssetUrl(assetId, 'phone-portrait') : null;
 }
 
 export function versionedAssetUrl(assetId, variant = null, artVersion = ART_MANIFEST.artVersion) {

@@ -266,16 +266,16 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
         fs.rmSync(tempDataRoot, { recursive: true, force: true });
     });
 
-    it('bundles the verified art-v1.0.0 manifest with 18 chapters, 2255 files, and 19 core WebPs on disk', () => {
+    it('bundles the verified art-v1.0.0 manifest with 33 chapters, 2659 files, and 19 core WebPs on disk', () => {
         assert.equal(ART_MANIFEST.schema, 'bk.art-manifest/1');
         assert.equal(ART_MANIFEST.artVersion, '1.0.0');
         assert.equal(ART_MANIFEST.releaseTag, 'art-v1.0.0');
         assert.equal(ART_MANIFEST.catalogue?.revision, 5);
         assert.equal(ART_MANIFEST_ACTUAL_SHA256, ART_MANIFEST_SHA256);
-        assert.equal(ART_MANIFEST_SHA256, '85315092eda8c9b37f41199cf076d2e860170108bd24bd1dd716689164efe3bc');
-        assert.equal(ART_MANIFEST.chapters.length, 18);
-        assert.equal(ART_MANIFEST.counts.chapterFiles, 2255);
-        assert.equal(ART_MANIFEST.counts.phonePortraitRenditions, 16);
+        assert.equal(ART_MANIFEST_SHA256, 'b7d4858fce97a9e7e6724798d7a6cc5c2f8a0adb9cba7460794e92717a29f37a');
+        assert.equal(ART_MANIFEST.chapters.length, 33);
+        assert.equal(ART_MANIFEST.counts.chapterFiles, 2659);
+        assert.equal(ART_MANIFEST.counts.phonePortraitRenditions, 218);
 
         for (const chapter of ART_MANIFEST.chapters) {
             assert.equal(Number.isInteger(chapter.bytes) && chapter.bytes > 0, true, `Invalid bytes on ${chapter.id}`);
@@ -293,7 +293,7 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
         }
 
         const totalFiles = ART_MANIFEST.chapters.reduce((sum, chapter) => sum + chapter.files.length, 0);
-        assert.equal(totalFiles, 2255);
+        assert.equal(totalFiles, 2659);
 
         const coreFiles = ART_MANIFEST.assets.filter(asset => asset.coreFile).map(asset => asset.coreFile);
         assert.equal(coreFiles.length, 19);
@@ -418,7 +418,7 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
             const listing = listArtPacks({ dataRoot: tempDataRoot });
             assert.equal(listing.version, '1.0.0');
             assert.equal(listing.installedCount, 3);
-            assert.equal(listing.totalChapters, 18);
+            assert.equal(listing.totalChapters, 33);
 
             // Asset fallback order: phone-portrait -> full pack -> core -> graceful fallback -> 404.
             const phoneCover = resolveArtAsset('cover-lantern-below', { variant: 'phone', dataRoot: tempDataRoot });
@@ -491,7 +491,7 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
             const listBefore = await httpRequest(apiBaseUrl, 'GET', '/api/boxes-and-kitties/art/packs');
             assert.equal(listBefore.status, 200);
             assert.equal(listBefore.json.version, '1.0.0');
-            assert.equal(listBefore.json.totalChapters, 18);
+            assert.equal(listBefore.json.totalChapters, 33);
 
             // POST /art/packs/:chapter/download rejects arbitrary body fields (never accepts user URL!)
             const rejected = await httpRequest(apiBaseUrl, 'POST', '/api/boxes-and-kitties/art/packs/covers/download', {

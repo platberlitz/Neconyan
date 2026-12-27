@@ -2,11 +2,13 @@ import {
     ART_MANIFEST,
     ENDING_PLATE_IDS,
     GENRE_CORE_BG,
-    SCENARIO_COVER_IDS,
+    scenarioCoverId,
+    uprightUrlFor,
     genreChapterIdFor,
 } from './manifest.js';
 import { resolveGmAppearance } from './gm-appearance.js';
 import { lookKeyFor, ownLook } from '../genres.js';
+import { storyBackground } from './story-art.js';
 
 export function isArtPlaceholder(value) {
     return typeof value === 'string' && value.trim().startsWith('bk-art/');
@@ -685,8 +687,7 @@ export function matchScenarioArt({ scenario = {}, installedChapters = new Set(),
     const coversInstalled = installedChapters.has('covers');
 
     // Exact bundled cover only for known bundled scenarios when covers pack is installed and art packs are enabled.
-    const bundledCoverId = useArtPacks && scenario.id ? SCENARIO_COVER_IDS[scenario.id] : null;
-    const coverAssetId = bundledCoverId && coversInstalled ? bundledCoverId : null;
+    const coverAssetId = useArtPacks ? scenarioCoverId(scenario.id, installedChapters) : null;
 
     const backdrop = matchBackdrop({
         descriptor: {
@@ -717,7 +718,7 @@ export function matchScenarioArt({ scenario = {}, installedChapters = new Set(),
         bgSource: backdrop?.source ?? null,
         focus: backdrop?.focus ?? { x: 50, y: 50 },
         chapter,
-        installed: Boolean((useArtPacks && chapterInstalled) || (coverAssetId && coversInstalled)),
+        installed: Boolean((useArtPacks && chapterInstalled) || coverAssetId),
         chapterInstalled,
         coversInstalled,
         useArtPacks: Boolean(useArtPacks),
@@ -971,7 +972,8 @@ export function artPickTargets({ campaign = {}, state = {}, world = null, instal
         const target = scenePickTarget(scene);
         const place = (world?.sealed?.locations ?? []).find(entry => entry.id === scene.location);
         const text = describe([scene.locationName || place?.name, scene.title, scene.heading, scene.artCue, scene.mood || state?.turns?.at?.(-1)?.mood]);
-        if (text && !manual(target.key) && !manual('scene')) targets.set(target.key, { ...target, text });
+        const drawnForStory = storyBackground({ state, storyId: campaign?.frozen?.scenario?.id, installedChapters });
+        if (text && !drawnForStory && !manual(target.key) && !manual('scene')) targets.set(target.key, { ...target, text });
     }
     if (state?.table?.autoArt?.sprites !== true) {
         const scenarioId = campaign?.frozen?.scenario?.id || null;
@@ -1053,9 +1055,11 @@ export function matchCampaignArt({
     const scenePicks = picksFor('backgrounds');
     const spritePicks = picksFor('sprites');
     const picked = scenePicks ? pickedBackdrop({ scene, artPicks: scenePicks, descriptor, installedChapters }) : undefined;
-    const backdrop = picked === undefined ? matchBackdrop({ descriptor, installedChapters, useArtPacks }) : picked;
+    const matched = picked === undefined ? matchBackdrop({ descriptor, installedChapters, useArtPacks }) : picked;
+    const drawnForStory = useArtPacks && !own ? storyBackground({ state, storyId: scenarioId, installedChapters }) : null;
+    const backdrop = drawnForStory ?? matched;
 
-    const coverId = useArtPacks && scenarioId && coversInstalled ? (SCENARIO_COVER_IDS[scenarioId] || null) : null;
+    const coverId = useArtPacks ? scenarioCoverId(scenarioId, installedChapters) : null;
     const endingClass = state?.ending?.class || '';
     const endingId = useArtPacks && coversInstalled && endingClass ? (ENDING_PLATE_IDS[endingClass] || null) : null;
 
@@ -1181,11 +1185,14 @@ export function matchCampaignArt({
 
     return {
         sceneBg: backdrop?.url ?? null,
+        sceneBgUpright: uprightUrlFor(backdrop?.assetId),
         sceneBgChapter: chapter,
         sceneBgAssetId: backdrop?.assetId ?? null,
         sceneBgSource: backdrop?.source ?? 'none',
         sceneBgFocal: backdrop?.focus ?? { x: 50, y: 50 },
         sceneBgInstalled: Boolean(backdrop?.installed),
+        // An automatic drawing keeps the place it already had before the story's own picture arrived.
+        sceneBgKeepsDrawing: Boolean(drawnForStory && !matched?.installed),
         gmInstalled,
         coversInstalled,
         endingPlate: endingId ? versionedAssetUrl(endingId) : null,

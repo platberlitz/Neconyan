@@ -1,6 +1,8 @@
 // What the Album and the Hall of Records show of the tellings that ended. The browser gets
 // what was found and how many endings there are, never the name of one that was not found.
 
+import { uprightUrlFor } from './art/manifest.js';
+import { storyCgAlt } from './art/story-art.js';
 import { joinTellings, opensMore } from './rules/loops.js';
 import { attempt, canForget, hasAlbumPicture, runsOf, syncCarry } from './store/carry.js';
 import { exists } from './store/files.js';
@@ -45,13 +47,14 @@ function foundOf(root, runs, own, world) {
 }
 
 /** An older app filed a moment again for the telling begun after it: the same moment, drawn at the same time. */
-function isOriginal([name, { label, at }], index, all) {
+function isOriginal([name, { label, at, cg }], index, all) {
+    if (cg) return all.findIndex(([, picture]) => picture.cg === cg) === index;
     const keyOf = id => id.slice(id.indexOf('-') + 1);
     return !at || all.findIndex(([other, picture]) => picture.at === at && picture.label === label && keyOf(other) === keyOf(name)) === index;
 }
 
 /** Every kamige with what was found in it: the ones on offer, then those that are gone but not forgotten. */
-export function albumEntries(root, cards, worldOf) {
+export function albumEntries(root, cards, worldOf, storyInstalled = () => false) {
     const carries = syncCarry(root);
     const gone = [...carries.keys()].filter(key => !cards.some(card => card.id === key));
     return [...cards.map(card => ({ id: card.id, title: card.title })), ...gone.map(key => ({ id: key, title: carries.get(key).title, gone: true }))].map(({ id, title, gone: isGone = false }) => {
@@ -59,10 +62,13 @@ export function albumEntries(root, cards, worldOf) {
         const world = worldOf(id);
         const runs = runsOf(carry);
         const stories = new Map(runs.filter(run => run.own && run.story).map(run => [run.route, run.story]));
-        const pictures = Object.entries(carry?.pictures ?? {}).filter(isOriginal).map(([name, { label }]) => ({
-            label,
-            url: hasAlbumPicture(root, id, name) ? `/api/boxes-and-kitties/kamige/${id}/album/${name}` : null,
-        }));
+        const pictures = Object.entries(carry?.pictures ?? {}).filter(isOriginal).map(([name, { label, cg }]) => {
+            const url = `/api/boxes-and-kitties/kamige/${id}/album/${name}`;
+            if (!cg) return { label, url: hasAlbumPicture(root, id, name) ? url : null };
+            const shown = storyInstalled(id);
+            const upright = shown && uprightUrlFor(cg);
+            return { label, alt: storyCgAlt(id, cg) ?? label, url: shown ? url : null, ...(upright ? { uprightUrl: `${url}?variant=phone-portrait` } : {}) };
+        });
         const entry = {
             id,
             title,
