@@ -102,6 +102,11 @@ const RETIRED_FIND_PATTERNS = Object.freeze([
         scriptId: 'b780606f-07d0-4646-b917-581a45ef6fac',
         findRegex: String.raw`/\[CENSUS:PROMOTED\|([^\]\n\r|]+)\|([^\]\n\r|]+)\]\s*b:[ \t]*([^\n\r]*)(?:\r?\n)+a:[ \t]*([^\n\r]*)(?:\r?\n)+s:[ \t]*([^\n\r]*)(?:\r?\n)+p:[ \t]*([^\n\r]*)(?:\s*\[\/CENSUS\])?/g`,
     }),
+    // Replace Quest Log.
+    Object.freeze({
+        scriptId: 'cc9799b4-d028-4092-a340-062a62dd4292',
+        findRegex: String.raw`/\[QUEST\|([^\]\n\r|]+)\|([^\]\n\r|]+)\|([^\]\n\r|]+)\]\s*((?:(?!\[\/?(?:REP|SECRET|STATUS|EVENT|QUEST|SCENE|ACH|ITEM|TIME|METER|NPC|CHOICES|WORLD|PARALLEL|DIRECTIONS|USER_STATS|LEVEL_UP)\b)[\s\S])*?(?=\s*\[\/QUEST\])|[^\r\n\[]*)(?:\s*\[\/QUEST\])?/g`,
+    }),
 ]);
 
 /**
@@ -140,6 +145,12 @@ const RETIRED_REPLACEMENTS = Object.freeze([
     Object.freeze({ scriptId: 'c81e4b95-2d7a-4a60-8f3c-7b9e0d6a4c22', hash: 5463418370444986, length: 8220 }),
     // Relationship Bond before its route steps wrapped between words on narrow cards.
     Object.freeze({ scriptId: 'c81e4b95-2d7a-4a60-8f3c-7b9e0d6a4c22', hash: 7080230718991008, length: 8249 }),
+    // Replace Quest Log, before its long words wrapped.
+    Object.freeze({
+        scriptId: 'cc9799b4-d028-4092-a340-062a62dd4292',
+        hash: 6269731484998541,
+        length: 715,
+    }),
 ]);
 
 /**

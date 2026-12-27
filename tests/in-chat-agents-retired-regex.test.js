@@ -132,3 +132,24 @@ describe('updateRetiredReplacements', () => {
         expect(initialisation).toContain('await migrateRetiredRegexReplacementsToSavedAgents()');
     });
 });
+
+describe('Quest Log card', () => {
+    const quest = bundles['tpl-quest-log'][0];
+    const retiredFind = String.raw`/\[QUEST\|([^\]\n\r|]+)\|([^\]\n\r|]+)\|([^\]\n\r|]+)\]\s*((?:(?!\[\/?(?:REP|SECRET|STATUS|EVENT|QUEST|SCENE|ACH|ITEM|TIME|METER|NPC|CHOICES|WORLD|PARALLEL|DIRECTIONS|USER_STATS|LEVEL_UP)\b)[\s\S])*?(?=\s*\[\/QUEST\])|[^\r\n\[]*)(?:\s*\[\/QUEST\])?/g`;
+    const retiredCard = quest.replaceString.replace('white-space:pre-line;overflow-wrap:break-word', 'white-space:pre-line');
+
+    test('an unedited saved copy takes the new pattern and card', () => {
+        const saved = [{ id: 'saved-copy', scriptName: 'Replace Quest Log', findRegex: retiredFind, replaceString: retiredCard }];
+        const found = updateRetiredFindPatterns(saved, findBundledScript);
+        const updated = updateRetiredReplacements(found, findBundledScript);
+
+        expect(updated).toEqual([{ ...saved[0], findRegex: quest.findRegex, replaceString: quest.replaceString }]);
+    });
+
+    test('an edited copy keeps its own', () => {
+        const edited = [{ id: quest.id, findRegex: `${retiredFind}i`, replaceString: retiredCard.replace('#ffb86c', '#00ffcc') }];
+
+        expect(updateRetiredFindPatterns(edited, findBundledScript)).toBeNull();
+        expect(updateRetiredReplacements(edited, findBundledScript)).toBeNull();
+    });
+});
