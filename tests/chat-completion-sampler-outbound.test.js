@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import { CHAT_COMPLETION_SOURCES } from '../src/constants.js';
@@ -106,6 +107,26 @@ describe('Chat Completion sampler wire filtering', () => {
             }),
         });
     }
+
+    test('only OpenAI itself is asked for token counts, and only with a streamed reply', async () => {
+        const answer = nodeFetchMock.getMockImplementation();
+        nodeFetchMock.mockImplementation(async (url, options) => {
+            const response = await answer(url, options);
+            if (!capturedBody.stream) return response;
+            return {
+                ok: true, status: 200, statusText: 'OK', headers: new Headers({ 'Content-Type': 'text/event-stream' }),
+                body: Readable.from(['data: {"choices":[{"delta":{"content":"ok"}}]}\n\n', 'data: [DONE]\n\n']),
+            };
+        });
+        await (await request(CHAT_COMPLETION_SOURCES.OPENAI, { stream: true })).text();
+        expect(capturedBody.stream_options).toEqual({ include_usage: true });
+        await request(CHAT_COMPLETION_SOURCES.OPENAI);
+        expect(capturedBody).not.toHaveProperty('stream_options');
+        await (await request(CHAT_COMPLETION_SOURCES.OPENAI, { stream: true, reverse_proxy: 'http://127.0.0.1:9/v1' })).text();
+        expect(capturedBody).not.toHaveProperty('stream_options');
+        await (await request(CHAT_COMPLETION_SOURCES.CUSTOM, { stream: true, custom_url: 'http://127.0.0.1:9/v1' })).text();
+        expect(capturedBody).not.toHaveProperty('stream_options');
+    });
 
     test('OpenRouter keeps only its conservative fields without exact model metadata', async () => {
         expect((await request(CHAT_COMPLETION_SOURCES.OPENROUTER)).status).toBe(200);

@@ -1,0 +1,1 @@
+New **Usage** page in the sidebar: see the tokens, reply times and cost of your replies by day, model, preset or feature. Counting starts with your next reply, costs marked 'about' are estimates, and everything stays on your own server.

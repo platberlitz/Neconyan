@@ -429,6 +429,7 @@ import { bindIOSFastTapSendButton, isIOSWebKitPlatform } from './scripts/mobile-
 import { formatMobileStreamingPreview, getMobileStreamingBottomPinBehavior, getStreamingUpdateInterval, isAndroidStreamingPlatform, shouldReduceStreamingDomWork, shouldUsePlainTextStreamingPreview } from './scripts/mobile-streaming.js';
 import { readableBackendError, watchTextBackend } from './scripts/text-backend-failures.js';
 import { fetchResumable, setGenerationContext, releaseGenerationContext, listRecoverableGenerations, openHeldGeneration, discardGeneration, heldReplyHasMore } from './scripts/resumable-generation.js';
+import { usageHeaders } from './scripts/usage-label.js';
 import { captureRecoveryAnchor, getHeldReplyTarget } from './scripts/held-generation-recovery.js';
 import { applyGenerationRequestControls, isGenerationLengthFinish, limitGenerationProse, reasoningOnlyWarningKind } from './scripts/generation-request-controls.js';
 import { cleanGeneratedText, createRawPrompt as createRawPromptPure, normalizeContentText as normalizeContentTextPure, extractMessageFromData as extractMessageFromDataPure, extractJsonFromData as extractJsonFromDataPure } from './scripts/generation-format.js';
@@ -10091,7 +10092,7 @@ export async function generateRawData({ prompt = '', api = null, instructOverrid
         } else if (api === 'textgenerationwebui' && typeof onChunk === 'function') {
             data = await generateTextGenWithStreaming(generateData, abortController.signal, { quiet: true });
         } else {
-            data = await requestBackendJson(api, generateData, abortController.signal);
+            data = await requestBackendJson(api, generateData, abortController.signal, null, 'quiet');
         }
 
         if (typeof data === 'function' && typeof onChunk === 'function') {
@@ -13301,7 +13302,7 @@ export async function sendGenerationRequest(type, data, options = {}) {
         return await generateHorde(data.prompt, data, signal, true);
     }
 
-    return await requestBackendJson(main_api, data, signal, options.validateStoryRoute);
+    return await requestBackendJson(main_api, data, signal, options.validateStoryRoute, type);
 }
 
 /**
@@ -13310,9 +13311,11 @@ export async function sendGenerationRequest(type, data, options = {}) {
  * @param {string} api Main API id
  * @param {object} data Generation data
  * @param {AbortSignal} signal
+ * @param {() => void} [validateStoryRoute]
+ * @param {string} [type] Generation type
  * @returns {Promise<any>}
  */
-async function requestBackendJson(api, data, signal, validateStoryRoute) {
+async function requestBackendJson(api, data, signal, validateStoryRoute, type) {
     const kind = api === 'kobold' ? 'kobold' : api === 'novel' ? 'novel' : 'text';
     const model = kind === 'kobold' ? (api === main_api && online_status !== 'no_connection' ? online_status : '') : data?.model;
     const watch = watchTextBackend({ kind, type: data?.api_type ?? textgen_settings.type, model, data, signal });
@@ -13320,7 +13323,7 @@ async function requestBackendJson(api, data, signal, validateStoryRoute) {
         validateStoryRoute?.();
         const response = await fetchResumable(getGenerateUrl(api), {
             method: 'POST',
-            headers: getRequestHeaders(),
+            headers: { ...getRequestHeaders(), ...usageHeaders({ feature: type === 'quiet' ? 'Background tasks' : 'Roleplay', preset: textgen_settings.preset }) },
             cache: 'no-cache',
             body: JSON.stringify(data),
             signal,

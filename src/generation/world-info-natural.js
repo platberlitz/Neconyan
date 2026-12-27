@@ -252,14 +252,14 @@ export async function requestNaturalChoice(directories, model, request, { signal
         const { extractGeneratedText } = await import('../endpoints/conversation-generation.js');
         if (model.protocol === 'text') {
             const prompt = buildNaturalChooserMessages(request).map(message => message.content).join('\n\n');
-            const result = await run({ user: { directories }, headers: {} }, 'text', {
+            const result = await run({ user: { directories }, headers: {}, usageLabel: { feature: 'Lorebooks' } }, 'text', {
                 ...model.payload, prompt, max_tokens: NATURAL_CHOOSER_LIMITS.outputTokens,
                 max_new_tokens: NATURAL_CHOOSER_LIMITS.outputTokens, stream: false,
             }, { signal: combined, anonymousCustom: false });
             const parsed = parseNaturalChooserReply(extractGeneratedText(result), request);
             return parsed.ok ? parsed : failure('invalid_reply', parsed.reason);
         }
-        const result = await run({ user: { directories }, headers: {} }, 'chat', {
+        const result = await run({ user: { directories }, headers: {}, usageLabel: { feature: 'Lorebooks' } }, 'chat', {
             ...model.payload, messages: buildNaturalChooserMessages(request), max_tokens: NATURAL_CHOOSER_LIMITS.outputTokens, stream: false,
         }, { signal: combined, anonymousCustom: model.anonymousCustom === true });
         const parsed = parseNaturalChooserReply(extractGeneratedText(result), request);

@@ -150,7 +150,7 @@ function makeRuntime({ api = 'openai', model = 'gpt-4o', stream = false, buffer 
         modelSamplerMetadataBySource: new Map(), nanoGptModelList: [], model_list: [],
         applyClaudeModelParameterConstraints, applyKimiK3ModelParameterConstraints, isKimiK3Model,
         getLinkApiRequestFormat: () => 'openai',
-        getRequestHeaders: () => ({}),
+        getRequestHeaders: () => ({}), usageHeaders: () => ({}),
         getCharacterCardFields: () => Object.fromEntries(['description', 'personality', 'persona', 'scenario', 'mesExamples', 'system', 'jailbreak', 'charDepthPrompt', 'creatorNotes'].map(key => [key, ''])),
         getGroupDepthPrompts: () => [], getGroupMemberDepthPrompts: () => [], getExtensionPromptRoleByName: () => 0,
         getExcludedCompanionPromptIds: () => new Set(), hasCompanionChatHistoryForHiddenHost: () => false,
@@ -1727,7 +1727,7 @@ test.each([true, false])('text-profile transport checks the inherited preset at 
                 inspect() {},
                 observe: stream => stream,
             }),
-            getGenerateUrl: () => '/api/backends/text-completions/generate', getRequestHeaders: () => ({}),
+            getGenerateUrl: () => '/api/backends/text-completions/generate', getRequestHeaders: () => ({}), usageHeaders: () => ({}),
             classifyGenerationOutcome: () => null, parseJsonResponse: reply => reply.json(), AbortController,
             EventSourceStream: TransformStream,
             fetchResumable: async (_url, init) => {

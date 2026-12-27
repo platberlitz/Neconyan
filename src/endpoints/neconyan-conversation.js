@@ -1053,6 +1053,7 @@ router.post('/message/send', asyncRoute(async (request, response) => {
             speaker: character?.name,
             contextLimit: Number(generationSettings?.max_context ?? generationSettings?.openai_max_context ?? generationSettings?.context_length) || 0,
         });
+        request.usageLabel = { feature: 'Conversation' };
         let generationResponse;
         try {
             generationResponse = await runBackendGeneration(request, backend, payload, { signal: cancellationController.signal });

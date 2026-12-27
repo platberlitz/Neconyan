@@ -51,7 +51,7 @@ async function sendCustom(body) {
         secretIdExists: () => true,
         embedOpenRouterMedia: () => {}, applyLocalPromptCacheScope: () => {}, abortOnRequestClose: () => {},
         logVerboseGenerationRequest: () => {}, summarizeLlmPayloadForLog: value => value,
-        isExpectedStreamAbort: () => false, getResumableGeneration: () => undefined,
+        isExpectedStreamAbort: () => false, getResumableGeneration: () => undefined, trackReplyUsage: () => {},
         fetch: jest.fn(async () => ({ ok: true, json: async () => ({ choices: [] }) })),
     });
     load(context, 'util.js', ['mergeObjectWithYaml', 'excludeKeysByYaml']);

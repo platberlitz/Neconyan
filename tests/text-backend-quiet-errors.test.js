@@ -25,7 +25,7 @@ function runtime(file, names) {
         main_api: 'kobold', online_status: 'model',
         nai_settings: { streaming_novel: true },
         textgenerationwebui_settings: { type: 'llamacpp' },
-        getRequestHeaders: () => ({}),
+        getRequestHeaders: () => ({}), usageHeaders: () => ({}),
         readableBackendError,
         watchTextBackend: () => ({ run: work => work(), rejected: () => {}, inspect: async () => {} }),
         streamCompletionSignal: () => false, isGenerationLengthFinish: () => false, parseTextgenLogprobs: () => null,

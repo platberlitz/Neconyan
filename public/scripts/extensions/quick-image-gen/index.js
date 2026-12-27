@@ -305,6 +305,7 @@ import { SCOPED_CAPTIONS, shownStyleName } from "./captions.js";
 import { providerError } from "./lib/provider-error.js";
 import { bindImageInputRefreshEvents, bindImageInputRefreshPage } from "./lib/image-input-refresh.js";
 import { loadStylesheetAsync } from "../../dynamic-styles.js";
+import { usageHeaders } from "../../usage-label.js";
 
 const { t, translate, localizeMessage } = i18n;
 
@@ -2093,7 +2094,7 @@ async function callDirectMainChatRawRequest(instruction, {
     const response = await runAbortableTask(async () => {
         const result = await fetch("/api/backends/chat-completions/generate", {
             method: "POST",
-            headers: getRequestHeaders(),
+            headers: { ...getRequestHeaders(), ...usageHeaders({ feature: "Quick Image Gen", preset: settings.preset_settings_openai }) },
             cache: "no-cache",
             body: JSON.stringify(generate_data),
             signal,

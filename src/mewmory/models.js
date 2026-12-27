@@ -11,6 +11,8 @@ import { withChatFileLocks } from '../chat-file-lock.js';
 import { fail, hash, list, object, ROLE_NAMES, SOURCE_TYPES, text } from './core.js';
 import { readJson, writeJson } from './store.js';
 import { recordSpend } from './spend.js';
+import { normaliseUsage } from '../usage/reply-usage.js';
+import { recordReply } from '../usage/store.js';
 import { isBusyStatus, markServiceBusy, markServiceWorking, parseRetryAfter, serviceBusyUntil, waitLabel } from './cooldown.js';
 import { getCounter, getTokenizerModel, TOKENIZERS } from './tokens.js';
 import { listModelProfiles, resolveModelProfile } from './connection-profiles.js';
@@ -653,7 +655,7 @@ async function requestModel(directories, config, name, payload, dataTypes, signa
             data = { data: result.vectors.map((embedding, index) => ({ embedding, index })) };
         } else if (role.connection && name !== 'embedding' && !(decision && decisionUrl)) {
             const { runBackendGeneration, extractGeneratedText } = await import('../endpoints/conversation-generation.js');
-            const request = { user: { directories }, headers: {} };
+            const request = { user: { directories }, headers: {}, usageLabel: { feature: 'Mewmory' } };
             const connection = { ...role.connection.payload };
             if (role.connection.api === 'custom') connection.custom_url = endpoint;
             else if (connection.reverse_proxy) connection.reverse_proxy = endpoint;
@@ -689,6 +691,8 @@ async function requestModel(directories, config, name, payload, dataTypes, signa
                 return response.json();
             };
             data = decision ? await requestDecisionBatches(url, body, dispatch) : await dispatch(body);
+            // Sent straight to the service, so the shared handlers never see it.
+            void recordReply(directories, { feature: 'Mewmory', provider: role.connection?.api || 'custom', model: role.model, usage: normaliseUsage(data?.usage), time: Date.now() - started });
         }
         if (!cached) markServiceWorking(serviceKey);
         if (decision) {

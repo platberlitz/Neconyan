@@ -644,6 +644,7 @@ export async function runBackendRequest(request, handler, payload, { signal, fet
         anonymousCustom,
         boundProfile,
         resumableGeneration: request.resumableGeneration,
+        usageLabel: request.usageLabel,
         generationSignal: upstream.signal,
         socket: request.socket || inertSocket,
         get: typeof request.get === 'function' ? request.get.bind(request) : undefined,

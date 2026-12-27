@@ -37,6 +37,7 @@ import { reasoningOnlyResult, separateConfiguredReasoning } from './reasoning-on
 import { CUSTOM_API_FORMATS, getChatProtocolSource } from '../../public/scripts/custom-api-format.js';
 import { getMaterialApiFormat } from './material-protocol.js';
 import { uiText } from '../../public/scripts/ui-text.js';
+import { jobFeature, materialPresetName } from '../usage/features.js';
 
 const REASONING_STEP_DOWN_FIELD = 'neconyan_reasoning_step_down';
 const transportFields = ['proxy_password', 'custom_include_headers', 'custom_include_body', 'reverse_proxy', 'custom_url', 'api_server', 'azure_base_url'];
@@ -65,7 +66,7 @@ function restoreTransport(payload, material) {
  * server transport the Conversation API uses. Callers supply an already-built
  * request; saved chat profiles use runChatProfile below.
  */
-export async function runTextGeneration({ context, backend, payload, signal, anonymousCustom = false, boundProfile = false, fetch: fetchImpl, validatePrompt, beforeDispatch, onStream, idleTimeoutMs } = {}) {
+export async function runTextGeneration({ context, backend, payload, signal, anonymousCustom = false, boundProfile = false, fetch: fetchImpl, validatePrompt, beforeDispatch, onStream, idleTimeoutMs, jobType, usagePreset } = {}) {
     if (!context?.directories) throw Object.assign(new Error('A generation context is required.'), { status: 400, code: 'GENERATION_CONTEXT_MISSING' });
     if (!payload || typeof payload !== 'object' || Object.keys(payload).length === 0) {
         throw Object.assign(new Error('A generation payload is required.'), { status: 400, code: 'GENERATION_PAYLOAD_MISSING' });
@@ -74,6 +75,7 @@ export async function runTextGeneration({ context, backend, payload, signal, ano
     const request = {
         user: { profile: { handle: context.owner }, directories: context.directories },
         headers: {},
+        usageLabel: { feature: jobFeature(jobType ?? context.job?.type), preset: usagePreset },
     };
     let validationError;
     const send = validatePrompt && payload.chat_completion_source === 'custom' ? async (url, options) => {
@@ -415,7 +417,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
             }
             const requestPayload = payload;
             notifyPromptReady(onPromptReady, requestPayload, current, binding);
-            const result = separateConfiguredReasoning(await runTextGeneration({ context, backend: binding.backend, payload: refuseUnsupportedReasoning ? withoutStepDown(requestPayload) : requestPayload, signal, fetch: fetchImpl, validatePrompt,
+            const result = separateConfiguredReasoning(await runTextGeneration({ context, jobType: jobContext?.job?.type, usagePreset: materialPresetName(material), backend: binding.backend, payload: refuseUnsupportedReasoning ? withoutStepDown(requestPayload) : requestPayload, signal, fetch: fetchImpl, validatePrompt,
                 beforeDispatch: dispatchValidation ? beforeDispatch : undefined,
                 onStream: onStream && (value => onStream({ ...separateConfiguredReasoning(value, reasoningSettings, protocol), generation })),
                 anonymousCustom: binding.backend === 'text' ? !material.secretId : payload.chat_completion_source === 'custom' && !payload.secret_id && !payload.reverse_proxy, boundProfile: true }), reasoningSettings, protocol);
@@ -471,7 +473,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
             try { await beforeDispatch?.(); } catch (error) { throw providerNotDispatched(error); }
         }
         notifyPromptReady(onPromptReady, payload, material, binding);
-        return runTextGeneration({ context, backend: 'chat', payload: refuseUnsupportedReasoning ? withoutStepDown(payload) : payload, signal, fetch: fetchImpl, validatePrompt,
+        return runTextGeneration({ context, jobType: jobContext?.job?.type, usagePreset: materialPresetName(material), backend: 'chat', payload: refuseUnsupportedReasoning ? withoutStepDown(payload) : payload, signal, fetch: fetchImpl, validatePrompt,
             beforeDispatch: dispatchValidation ? beforeDispatch : undefined,
             onStream: onStream && (value => onStream({ ...separateConfiguredReasoning(value, reasoningSettings, protocol), generation })),
             anonymousCustom: payload.chat_completion_source === 'custom' && !payload.secret_id && !payload.reverse_proxy, boundProfile: true })
