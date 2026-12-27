@@ -154,7 +154,8 @@ export function createStoryControls({
     }
     let value = normaliseStoryUi(initial, mode === 'setup' ? savedDefaults : null);
     let selectedTone = value.tones[0] || tones[0]?.id || 'comedy';
-    let busy = false;
+    let saved = value;
+    let waiting = 0;
     let queue = Promise.resolve();
 
     const status = h('p', { class: 'bk-quiet bk-studio-note bk-story-status', role: 'status', 'aria-live': 'polite' });
@@ -168,37 +169,49 @@ export function createStoryControls({
         return value.toneInstructions[id] || builtIn(id);
     }
 
+    // A press made while a save is on its way waits for it rather than being lost.
+    function enqueue(run) {
+        waiting += 1;
+        return queue = queue.then(async () => {
+            lock(true);
+            await run();
+            waiting -= 1;
+            lock(false);
+        });
+    }
+
     async function persistCampaign(next, notice = 'Saved for this story; applies from the next turn.') {
-        const prev = cloneStory(value);
         value = normaliseStoryUi(next);
         syncUi();
         onChange?.(cloneStory(value));
         if (!isCampaign || typeof onSaveCampaign !== 'function') return;
-        // A pick made while another save is in flight waits for it rather than being lost.
-        queue = queue.then(async () => {
-            lock(true);
+        return enqueue(async () => {
             status.textContent = 'Saving...';
             try {
-                const msg = await onSaveCampaign(wireStory(value));
-                status.textContent = msg || notice;
+                status.textContent = await saveStory() || notice;
             } catch (error) {
-                restore(prev);
+                restore();
                 status.textContent = error?.message || 'Story settings could not be saved.';
-            } finally {
-                lock(false);
             }
         });
-        return queue;
     }
 
-    function restore(prev) {
-        value = prev;
+    async function saveStory() {
+        const sent = value;
+        const msg = await onSaveCampaign(wireStory(sent));
+        saved = sent;
+        return msg;
+    }
+
+    // A save still waiting carries this change too, so only the last failure goes back.
+    function restore() {
+        if (waiting > 1) return;
+        value = saved;
         syncUi();
         onChange?.(cloneStory(value));
     }
 
     function lock(on) {
-        busy = on;
         editToneSelect.disabled = on;
         toneTextarea.disabled = on || (readOnly && !isDefaultsOnly);
     }
@@ -212,7 +225,6 @@ export function createStoryControls({
             dataset: { bkStoryToggle: key },
             disabled: readOnly,
             onclick: () => {
-                if (busy || readOnly) return;
                 void persistCampaign({ ...value, [key]: !value[key] });
             },
         }, [h('span', { class: 'bk-studio-flag-knob', 'aria-hidden': 'true' }), h('span', { class: 'bk-story-flag-state' })]);
@@ -361,7 +373,6 @@ export function createStoryControls({
             dataset: { bkStorySwitch: sw.id },
             disabled: readOnly,
             onchange: event => {
-                if (busy || readOnly) return;
                 void persistCampaign({ ...value, switches: { ...value.switches, [sw.id]: Boolean(event.target.checked) } });
             },
         });
@@ -385,7 +396,6 @@ export function createStoryControls({
         dataset: { bkStoryStyled: 'true' },
         disabled: readOnly,
         onchange: event => {
-            if (busy || readOnly) return;
             void persistCampaign({ ...value, styledObjects: Boolean(event.target.checked) });
         },
     });
@@ -404,7 +414,7 @@ export function createStoryControls({
         dataset: { bkValue: id },
         disabled: readOnly,
         onclick: () => {
-            if (!busy && !readOnly && value.dialogueReplies !== id) void persistCampaign({ ...value, dialogueReplies: id });
+            if (value.dialogueReplies !== id) void persistCampaign({ ...value, dialogueReplies: id });
         },
     }, [h('span', { text: label })]));
 
@@ -416,7 +426,6 @@ export function createStoryControls({
             dataset: { bkStoryTone: tone.id },
             disabled: readOnly,
             onclick: () => {
-                if (busy || readOnly) return;
                 const idx = value.tones.indexOf(tone.id);
                 if (idx >= 0) {
                     const nextTones = value.tones.filter(id => id !== tone.id);
@@ -491,21 +500,21 @@ export function createStoryControls({
     }
 
     async function saveToneForCampaign() {
-        if (busy || readOnly) return;
         const text = clean(toneTextarea.value, maxTone);
         await persistCampaign(withToneText(selectedTone, text), `${toneById[selectedTone]?.label || 'Tone'} instruction saved for this story.`);
         syncEditor(true);
     }
 
     async function saveToneAsDefault() {
-        if (busy || typeof onSaveToneDefault !== 'function') return;
         const id = selectedTone;
-        const label = toneById[id]?.label || 'Tone';
         const text = clean(toneTextarea.value, maxTone);
+        await enqueue(() => saveDefault(id, text));
+    }
+
+    async function saveDefault(id, text) {
+        const label = toneById[id]?.label || 'Tone';
         const isBuiltIn = !text || text === builtIn(id);
-        const prev = cloneStory(value);
         let defaultSaved = false;
-        lock(true);
         status.textContent = 'Saving default...';
         try {
             const nextDefaults = await onSaveToneDefault(id, isBuiltIn ? null : text);
@@ -515,7 +524,7 @@ export function createStoryControls({
             else savedDefaults[id] = text;
             if (!isDefaultsOnly && !readOnly) {
                 value = normaliseStoryUi(withToneText(id, isBuiltIn ? '' : text));
-                if (isCampaign && typeof onSaveCampaign === 'function') await onSaveCampaign(wireStory(value));
+                if (isCampaign && typeof onSaveCampaign === 'function') await saveStory();
                 onChange?.(cloneStory(value));
             }
             status.textContent = isBuiltIn
@@ -523,17 +532,14 @@ export function createStoryControls({
                 : `${label} saved as your default for future campaigns.`;
             syncEditor(true);
         } catch (error) {
-            if (defaultSaved) restore(prev);
+            if (defaultSaved) restore();
             status.textContent = defaultSaved
                 ? `${label} saved as your default, but this campaign could not be updated.`
                 : error?.message || 'Tone default could not be saved.';
-        } finally {
-            lock(false);
         }
     }
 
     async function resetToneInstruction() {
-        if (busy || (readOnly && !isDefaultsOnly)) return;
         toneTextarea.value = builtIn(selectedTone);
         if (isDefaultsOnly) {
             await saveToneAsDefault();
@@ -677,7 +683,7 @@ export function createStoryControls({
         element,
         value: () => cloneStory(value),
         set(next) {
-            value = normaliseStoryUi(next);
+            saved = value = normaliseStoryUi(next);
             syncUi();
         },
         setCampaignLength(next) {

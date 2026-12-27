@@ -196,12 +196,24 @@ for (const device of ['phone', 'desktop']) {
             // Independent NSFW Mode & Gooner Mode toggles.
             await expect(nsfwToggle).toHaveAttribute('aria-checked', 'false');
             await expect(goonerToggle).toHaveAttribute('aria-checked', 'false');
+            // The first save is held back, so the second press always comes while it is on its way.
+            let answerSave;
+            const answered = new Promise(resolve => { answerSave = resolve; });
+            await page.route(url => url.pathname.endsWith('/table'), async route => {
+                await answered;
+                await route.continue();
+            }, { times: 1 });
+            const firstSave = page.waitForRequest(r => r.url().includes('/table') && r.method() === 'PUT');
             await press(page, nsfwToggle, phone);
+            await firstSave;
             await expect(nsfwToggle).toHaveAttribute('aria-checked', 'true');
             await expect(goonerToggle).toHaveAttribute('aria-checked', 'false');
+            const secondSave = page.waitForRequest(r => r.url().includes('/table') && r.method() === 'PUT');
             await press(page, goonerToggle, phone);
             await expect(nsfwToggle).toHaveAttribute('aria-checked', 'true');
             await expect(goonerToggle).toHaveAttribute('aria-checked', 'true');
+            answerSave();
+            expect((await secondSave).postDataJSON().story).toMatchObject({ nsfwMode: true, goonerMode: true });
             await press(page, nsfwToggle, phone);
             await expect(nsfwToggle).toHaveAttribute('aria-checked', 'false');
             await expect(goonerToggle).toHaveAttribute('aria-checked', 'true');
