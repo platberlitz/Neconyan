@@ -226,7 +226,8 @@ describe('Presents in Kneading You', () => {
         state = await settledState(server, id);
         const before = heart();
         const give = (itemKey, requestId) => ok(server, 'POST', `/campaigns/${id}/item`, { seq: state.seq, requestId, verb: 'give', itemKey, npc: 'billie-oduya' });
-        await give('gift-hand-warmers', 'first');
+        const thanks = await give('gift-hand-warmers', 'first');
+        assert.equal(thanks.result.line, 'They take it with thanks.');
         state = await settledState(server, id);
         assert.equal(heart(), before + 1);
         assert.equal(state.sheet.inventory.some(item => item.key === 'gift-hand-warmers'), false);

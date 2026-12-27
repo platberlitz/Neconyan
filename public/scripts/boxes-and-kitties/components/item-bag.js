@@ -106,7 +106,7 @@ export function createItemBag({ api, getView, onRefetch, cue = () => {}, say = (
             // A lead step: the server's own line for what changed, then what it gave.
             if (result.lead) notice = [result.line, lines.join('. ')].filter(Boolean).join(' ');
             else if (result.result === 'matched' && result.made) notice = `Made ${result.made}`;
-            else if (result.result === 'applied') notice = [...lines, lines.length > 1 ? '' : itemEffect(thing, info(action.itemKey).kind)].filter(Boolean).join('. ');
+            else if (result.result === 'applied') notice = [...lines, lines.length > 1 ? '' : result.line || itemEffect(thing, info(action.itemKey).kind)].filter(Boolean).join('. ');
             else notice = result.line || lines.join('. ') || 'Nothing happens.';
             cue(CUES[result.result] || 'item-refuse');
             if (result.result === 'applied' || result.result === 'matched') selected = null;

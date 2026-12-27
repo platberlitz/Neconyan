@@ -184,6 +184,15 @@ describe('Boxes & Kitties item bag', () => {
         expect(t.cues).toEqual(['item-use']);
     });
 
+    test('a present given in a kamige is answered with thanks, not with what a present is for', async () => {
+        const t = harness({}, () => ({ seq: 8, result: { action: 'give', result: 'applied', line: 'They take it with thanks.', effects: [{ type: 'item.use', key: 'tin-1' }] } }));
+        t.slot('tin-1').click();
+        t.verb('give').click();
+        t.node.querySelectorAll('.bk-bag-chip').find(entry => entry.textContent === 'Ada Marsh').click();
+        await settle();
+        expect(t.node.querySelector('.bk-bag-notice').textContent).toBe('Used Tin of good biscuits. They take it with thanks.');
+    });
+
     test('asks what to use a key item on when the scene has objects', async () => {
         const t = harness({ objects: [{ id: 'door', name: 'Cellar door' }] }, () => ({ seq: 8, result: { action: 'use-on', result: 'no-match', line: 'Nothing happens.', effects: [] } }));
         t.slot('key-1').click();
