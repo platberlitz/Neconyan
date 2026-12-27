@@ -1,0 +1,1 @@
+Opening Neconyan again after the first visit is quicker, most noticeably over a slow or distant connection: it no longer asks the server whether every bundled extension file has changed, fetches the extension list earlier and stops repainting your theme colours over and over while it loads.

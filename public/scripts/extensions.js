@@ -12,6 +12,7 @@ import { getPendingChatNameCommit } from './chat-label.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { SimpleMutex } from './util/SimpleMutex.js';
 import { loadStylesheetAsync } from './dynamic-styles.js';
+import { styleUrl } from './style-url.js';
 import { createExtensionScriptLoadError, formatExtensionLoadError } from './extension-load-errors.js';
 import {
     EXTENSION_BOOT_ACTIVATION_ACTION,
@@ -180,8 +181,25 @@ function getExtensionAssetVersion() {
     return encodeURIComponent(CLIENT_VERSION || 'dev');
 }
 
+/**
+ * The address the page's import map gives a module, or null when it has none.
+ * A script tag must use the same address as imports of the same file, or the browser runs it twice.
+ */
+function getMappedModuleUrl(path) {
+    try {
+        const url = new URL(import.meta.resolve(path));
+        return url.pathname === path && url.search ? `${url.pathname}${url.search}` : null;
+    } catch {
+        return null;
+    }
+}
+
 function getExtensionAssetUrl(name, assetPath) {
-    return `/scripts/extensions/${name}/${assetPath}?v=${getExtensionAssetVersion()}`;
+    const path = `/scripts/extensions/${name}/${assetPath}`;
+    // Bundled files carry a label calculated from the file, which lets the browser keep them until they change.
+    // Files the server has not labelled, such as those of an extension someone installed, use the app version.
+    const labelled = /\.m?js$/i.test(path) ? getMappedModuleUrl(path) : `/${styleUrl(path.slice(1))}`;
+    return labelled && labelled !== path ? labelled : `${path}?v=${getExtensionAssetVersion()}`;
 }
 
 export function cancelDebouncedMetadataSave() {
@@ -617,13 +635,24 @@ function markExtensionInactive(name) {
     activatingExtensionDedupKeys.delete(extensionKey);
 }
 
+let startupDiscoveryPromise = null;
+
+/** Requests the extension list early in start-up. The first discovery uses this response. */
+export function prefetchExtensionDiscovery() {
+    startupDiscoveryPromise ??= fetch('/api/extensions/discover?manifests=1');
+    // discoverExtensions reports a failure when it reads the response.
+    startupDiscoveryPromise.catch(() => { });
+}
+
 /**
  * Discovers extensions from the API.
  * @returns {Promise<{name: string, type: string}[]>}
  */
 async function discoverExtensions() {
     try {
-        const response = await fetch('/api/extensions/discover?manifests=1');
+        const pendingResponse = startupDiscoveryPromise;
+        startupDiscoveryPromise = null;
+        const response = await (pendingResponse ?? fetch('/api/extensions/discover?manifests=1'));
 
         if (response.ok) {
             const extensions = await response.json();
