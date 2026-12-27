@@ -19,7 +19,8 @@ for (const device of ['phone', 'desktop']) {
 
     test(`all nine Chatroom looks read well on ${device}`, async ({ app }, info) => {
         test.setTimeout(420000);
-        const { page, id, tab, room } = await openRoom(app, phone);
+        const { page, id, call, tab, room } = await openRoom(app, phone);
+        await call('PUT', `/campaigns/${id}/chatroom`, { revision: 0, enabled: true });
         const styles = CHATROOM_BUILTIN_STYLES.map(style => style.id);
         writeRoom(campaignDir(featureRoot(path.join(app.dataRoot, 'default-user')), id), {
             ...emptyRoom(), enabled: true, feeds: styles.map((style, at) => ({ turn: at + 1, style, look: style, rows: FEEDS[style], createdAt: null })),
