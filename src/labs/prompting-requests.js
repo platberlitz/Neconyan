@@ -10,6 +10,7 @@ import { buildAnalysisMessages, buildExperimentMessages } from '../../public/scr
 import { captureLabChat, captureLabConnection, readLabSettings } from './sources.js';
 import { labError, withLabRecord } from './store.js';
 import { uiText } from '../../public/scripts/ui-text.js';
+import { getCharacterChatName } from '../character-names.js';
 
 function promptValue(value) {
     if (typeof value === 'string' && value.trim()) return value;
@@ -25,7 +26,7 @@ function characterValue(base, avatar) {
     if (!file) throw labError(uiText('The selected experiment character no longer exists.'));
     const card = roleplayEntityContent('character', avatar, file.bytes).data;
     const data = card.data ?? card;
-    return { avatar, name: String(data.name || avatar), description: String(data.description || ''),
+    return { avatar, name: String(getCharacterChatName(card) || avatar), description: String(data.description || ''),
         personality: String(data.personality || ''), scenario: String(data.scenario || ''), firstMessage: String(data.first_mes || ''),
         greetings: [data.first_mes, ...(data.alternate_greetings || [])].filter(value => typeof value === 'string' && value.trim()) };
 }
