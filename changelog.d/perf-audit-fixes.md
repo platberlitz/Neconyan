@@ -1,0 +1,1 @@
+Tapping a recent, sidebar or **Chats archive** chat now loads it once instead of twice, **Show more messages** keeps your place on phones and finishes much sooner, and big lorebooks no longer send hundreds of token-count requests before a reply starts.
