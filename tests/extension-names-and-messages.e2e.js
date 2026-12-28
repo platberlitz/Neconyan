@@ -45,6 +45,8 @@ const captions = {
     'Shortlist': 'Merkliste',
     'Shortlist ${0}': '${0} vormerken',
     'Filter by tag ${0}': 'Nach Tag ${0} filtern',
+    'Bookmark': 'Lesezeichen setzen',
+    'Remove bookmark': 'Lesezeichen entfernen',
     'scoped.botsearcher.imported': 'Importiert: ${0}',
     'Already in your collection: ${0}': 'Schon in deiner Sammlung: ${0}',
     // Meower
@@ -442,6 +444,17 @@ test('a BotSearcher card and tag called Default keep their names beside the tran
     await expect(review).toBeVisible();
     await expect.soft(review).toHaveText('Prüfen');
     await expect.soft(review).toHaveAttribute('aria-label', 'Default prüfen');
+});
+
+test('the tooltip of a BotSearcher bookmark button stays German after a click', async ({ app }) => {
+    const page = await openBotSearcher(app, ['Harbour Anna', 'Harbour Ben']);
+    const bookmark = page.locator('#sbbs_grid .sbbs-bookmark-toggle');
+    await expect(bookmark.first()).toHaveAttribute('title', 'Lesezeichen setzen');
+    await bookmark.first().click();
+    await expect(bookmark.first()).toHaveAttribute('aria-pressed', 'true');
+    await expect.soft(bookmark.first()).toHaveAttribute('title', 'Lesezeichen entfernen');
+    // One click refreshes the button of every card.
+    await expect.soft(bookmark.nth(1)).toHaveAttribute('title', 'Lesezeichen setzen');
 });
 
 test('BotSearcher counts one and five imported cards in German', async ({ app }) => {

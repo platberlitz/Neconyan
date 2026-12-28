@@ -47,6 +47,10 @@ export function stageSpot(layout, phone, duo, index = 0, bias = 'left') {
     return { head, ax, ay };
 }
 
+/** Head centres of two people where a layout has one spot. NVL Overlay's page leaves room for one. */
+const standsApart = (layout, phone, duo) => Boolean(duo) && spotsOf(layout, phone).length < 3 && layout !== 'nvl-overlay';
+const apartAt = (layout, phone, index) => (!phone && layout === 'casebook-column' ? [0.2, 0.8] : [0.27, 0.75])[index ? 1 : 0];
+
 /** Worst-case dialogue box top, never the live box, so text cannot move a figure. */
 export function dockReference(layout, phone, stageH) {
     if (phone && ['phantom-stage', 'standing-stage', 'pantheon-plaque', 'classic-adv'].includes(layout)) return stageH - Math.min(0.48 * stageH, 384);
@@ -83,9 +87,12 @@ export function estimateHeadBox(rows, naturalWidth = 1, naturalHeight = 1) {
     let sum = 0;
     let n = 0;
     for (let i = top; i < top + Math.max(1, Math.round(height / rowH)); i += 1) if (list[i]) { sum += list[i][0] + list[i][1]; n += 2; }
-    const box = { top: top / list.length, h: height / naturalHeight, cx: n ? sum / n : 0.5 };
+    const box = { top: top / list.length, h: height / naturalHeight, cx: n ? sum / n : 0.5, guess: true };
     const widest = Math.max(...list.map((_, i) => widthAt(i)));
     if (bottom === list.length - 1 && shoulder <= bottom && (shoulder - top) * rowH > 0.27 * figH && figH >= widest && widthAt(bottom) >= 0.75 * widest) box.bust = true;
+    // The first rows are head alone, before any shoulder; a face is a little longer than it is wide.
+    const skull = Math.max(...list.slice(top, top + Math.max(1, Math.round((bottom - top + 1) * 0.08))).map((_, i) => widthAt(top + i)));
+    if (!box.bust) box.chin = clamp(1.15 * skull / height, 0.5, 1.25);
     return box;
 }
 
@@ -100,7 +107,7 @@ export function manualHeadBox(focus) {
 const FULL = { minX: 0, maxX: 1, minY: 0, maxY: 1 };
 
 /** The guarded fit; opaque art or no head box gives a standee. `own`: the stage is its own column. Busts keep a figure's head size; feet reach `floor`, heads clear `plate`. */
-export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop, stageW, stageH, dockRef, phone, duo, side = 0, crop = false, own = false, floor = 0, plate = null }) {
+export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop, stageW, stageH, dockRef, phone, duo, side = 0, crop = false, own = false, apart = false, floor = 0, plate = null }) {
     const maxW = own ? (duo ? 0.52 : 0.96) : phone ? (duo ? 0.52 : 0.86) : (duo ? 0.4 : 0.5);
     const room = Math.max(1, (Number.isFinite(dockRef) ? dockRef : stageH) - anchorTop);
     const [lo, hi] = duo ? (side ? [0.45, 0.98] : [0.02, 0.55]) : [0.02, 0.98];
@@ -117,12 +124,13 @@ export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop,
     const headPx = fine ? clamp(head.h * nh, figH / 8.5, figH * 0.7) : 0;
     const span = own ? Math.min(figW, 2.8 * headPx) : figW;
     const res = Math.max(phone ? 1 : 1.5, 0.3 * stageH / figH);
-    let scale = !fine ? 0 : crop ? Math.min(target / headPx, res) : Math.min(target / headPx, maxW * stageW / span, res, (room - 12) / headPx, room / (0.3 * figH));
+    // An estimated head may stop at the nose, so a round frame leaves it more room.
+    let scale = !fine ? 0 : crop ? Math.min(target * (head.guess ? 0.8 : 1) / headPx, res) : Math.min(target / headPx, maxW * stageW / span, res, (room - 12) / headPx, room / (0.3 * figH));
     if (fine && head.bust && !crop) scale = Math.min(scale, 1.25 * Math.min(target, maxW * stageW / (own ? 2.8 : 3.32), room - 12, room / 2.08) / headPx);
     if (scale > 0 && Number.isFinite(scale)) {
         const x = head.cx * nw * scale;
         const y = nh * scale;
-        const left = crop ? anchorX - x : own ? place(anchorX - x, x - span * scale / 2, x + span * scale / 2) : place(anchorX - x, b.minX * nw * scale, b.maxX * nw * scale);
+        const left = crop || apart ? anchorX - x : own ? place(anchorX - x, x - span * scale / 2, x + span * scale / 2) : place(anchorX - x, b.minX * nw * scale, b.maxX * nw * scale);
         let top = anchorTop - head.top * y;
         if (!crop) {
             const hw = 0.45 * headPx * scale;
@@ -135,10 +143,21 @@ export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop,
     return w ? { cutout: false, scale: 0, width: round(w), height: round(w * 1.1), left: round(place(anchorX - w / 2, 0, w)), top: round(anchorTop - w * 0.11) } : null;
 }
 
-export function fitFigure({ layout, phone, duo, index = 0, bias = 'left', size = 1, stageW, stageH, ...art }) {
+/** Where a face belongs, for a picture or for the initials of somebody without one. */
+export function faceSpot({ layout, phone, duo, index = 0, bias = 'left' }) {
     const two = Boolean(duo) && spotsOf(layout, phone).length > 2;
     const spot = stageSpot(layout, phone, two, index, bias);
-    return safeStageFit({ ...art, target: spot.head * stageH * size, anchorX: spot.ax * stageW, anchorTop: spot.ay * stageH, stageW, stageH, dockRef: dockReference(layout, phone, stageH), floor: floorReference(layout, phone, stageH), phone, duo: two, side: spot.ax > 0.5 ? 1 : 0, crop: phone && layout === 'nvl-overlay', own: !phone && (layout === 'casebook-column' || layout === 'tactical-minimal') });
+    const apart = standsApart(layout, phone, duo);
+    if (apart) spot.ax = bias === 'right' ? 1 - apartAt(layout, phone, index) : apartAt(layout, phone, index);
+    // The page of NVL Overlay covers the left of a wide stage, so a face stands beside it.
+    const besidePage = !phone && layout === 'nvl-overlay';
+    if (besidePage) spot.ax = 0.8;
+    return { spot, two, apart: apart || besidePage };
+}
+
+export function fitFigure({ layout, phone, duo, index = 0, bias = 'left', size = 1, stageW, stageH, ...art }) {
+    const { spot, two, apart } = faceSpot({ layout, phone, duo, index, bias });
+    return safeStageFit({ ...art, target: spot.head * stageH * size, anchorX: spot.ax * stageW, anchorTop: spot.ay * stageH, stageW, stageH, dockRef: dockReference(layout, phone, stageH), floor: floorReference(layout, phone, stageH), phone, duo: two, side: spot.ax > 0.5 ? 1 : 0, crop: phone && layout === 'nvl-overlay', apart, own: !phone && (layout === 'casebook-column' || layout === 'tactical-minimal') });
 }
 
 /** Two figures on a pair layout share one head size: the smaller one either can reach, so the other only shrinks. */

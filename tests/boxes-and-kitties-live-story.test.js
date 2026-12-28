@@ -235,6 +235,215 @@ describe('P1-32 the page being read owns the stage speaker', () => {
         }
     });
 
+    test('the waiting card gives way before a phone page does, and a long live line keeps its first words', async () => {
+        const { innerWidth, innerHeight, getComputedStyle } = globalThis;
+        Object.assign(globalThis, {
+            innerWidth: 393,
+            innerHeight: 852,
+            getComputedStyle: () => ({ fontSize: '16px', getPropertyValue: () => '' }),
+        });
+        document.getElementById('bk-root').dataset.bkDevice = 'phone';
+        await import('../public/scripts/boxes-and-kitties/components/page-fit.js');
+        const card = ui.h('div', { class: 'bk-working' });
+        // The tall card leaves room for five characters, the short one for forty.
+        const create = document.createElement;
+        document.createElement = tag => {
+            const node = create(tag);
+            Object.defineProperty(node, 'clientHeight', { get: () => ('bkTight' in card.dataset ? 40 : 5) });
+            Object.defineProperty(node, 'scrollHeight', {
+                get: () => node.querySelectorAll('.bk-bubble-text').reduce((length, line) => length + line.textContent.length, 0),
+            });
+            return node;
+        };
+        const view = makeView();
+        const ctrl = liveController(view);
+        const story = pagesMod.createStoryPages({ choicesBox: ui.h('div'), kittyless: false });
+        const line = 'Lanterns swing over the wet stones while the rain taps at the awning and the bell tolls twice.';
+        const shown = () => [...story.pager.track.children].map(slide => slide.querySelector('.bk-bubble-text')?.textContent.trim()).join(' ');
+        const render = () => story.render({
+            view, names: {}, pendingRuling: null, rolledShown: 0, setRolledShown() {}, clearPending() {},
+            isOpeningWaiting: false, hasChoices: false, liveStory: ctrl, workingNode: card,
+        });
+        try {
+            ctrl.apply({ type: 'story-start' });
+            streamLine(ctrl, 0, { tag: 'narrate' }, line);
+            render();
+            await flush();
+            expect('bkTight' in card.dataset).toBe(true);
+            expect(story.pager.count()).toBeGreaterThan(1);
+            expect([...story.pager.track.children].some(slide => slide.className.includes('full-content'))).toBe(false);
+            expect(shown()).toBe(line);
+            // Fitting the same words again starts from the whole line, not from what the last page shows.
+            render();
+            expect(shown()).toBe(line);
+        } finally {
+            story.destroy();
+            Object.assign(globalThis, { innerWidth, innerHeight, getComputedStyle });
+        }
+    });
+
+    test('a finished turn that is slow to lay out is measured piece by piece, and what was read stays until it is ready', async () => {
+        const { innerWidth, innerHeight, getComputedStyle } = globalThis;
+        Object.assign(globalThis, { innerWidth: 393, innerHeight: 852, getComputedStyle: () => ({ fontSize: '16px', getPropertyValue: () => '' }) });
+        document.getElementById('bk-root').dataset.bkDevice = 'phone';
+        await import('../public/scripts/boxes-and-kitties/components/page-fit.js');
+        const create = document.createElement;
+        document.createElement = tag => {
+            const node = create(tag);
+            Object.defineProperty(node, 'clientHeight', { get: () => 60 });
+            Object.defineProperty(node, 'scrollHeight', { get: () => node.querySelectorAll('.bk-bubble-text').reduce((length, line) => length + line.textContent.length, 0) });
+            return node;
+        };
+        const view = makeView();
+        const ctrl = liveController(view);
+        const story = pagesMod.createStoryPages({ choicesBox: ui.h('div', {}, [ui.h('button', { type: 'button', text: 'Go in' })]), kittyless: false });
+        const shared = { view, names: {}, pendingRuling: null, rolledShown: 0, setRolledShown() {}, clearPending() {}, isOpeningWaiting: false };
+        const words = () => story.pager.track.querySelectorAll('.bk-bubble-text').map(line => line.textContent.trim());
+        // Each look at the clock is 200 ms later, as on a slow phone.
+        let time = 0;
+        const clock = jest.spyOn(performance, 'now').mockImplementation(() => time += 200);
+        try {
+            ctrl.apply({ type: 'story-start' });
+            streamLine(ctrl, 0, { tag: 'narrate' }, 'The latch is wet.', false);
+            story.render({ ...shared, hasChoices: false, liveStory: ctrl });
+            await flush();
+            story.render({ ...shared, hasChoices: false, liveStory: ctrl });
+            const reading = words();
+            expect(reading).toEqual(['The latch is wet.']);
+            view.state.phase = 'awaiting-choice';
+            view.state.turns = [turnOf(3, [{ tag: 'narrate', text: 'The latch is wet.' }, { tag: 'narrate', text: 'The gate opens.' }])];
+            story.render({ ...shared, hasChoices: true });
+            expect(words()).toEqual(reading);
+            // Another redraw meanwhile does not show a half-finished turn either.
+            story.render({ ...shared, hasChoices: true });
+            expect(words()).toEqual(reading);
+            for (let i = 0; i < 6; i += 1) await flush();
+            expect(words()).toEqual(['The latch is wet.', 'The gate opens.']);
+            expect(story.pager.track.querySelectorAll('.bk-page--choices')).toHaveLength(1);
+        } finally {
+            clock.mockRestore();
+            story.destroy();
+            document.createElement = create;
+            Object.assign(globalThis, { innerWidth, innerHeight, getComputedStyle });
+        }
+    });
+
+    test('words read beside a ruling are followed when the page splits, and a ruling waiting for them stays', async () => {
+        const { innerWidth, innerHeight, getComputedStyle } = globalThis;
+        Object.assign(globalThis, { innerWidth: 393, innerHeight: 852, getComputedStyle: () => ({ fontSize: '16px', getPropertyValue: () => '' }) });
+        document.getElementById('bk-root').dataset.bkDevice = 'phone';
+        await import('../public/scripts/boxes-and-kitties/components/page-fit.js');
+        // A ruling takes twenty characters of the page's room.
+        let room = 60;
+        const create = document.createElement;
+        document.createElement = tag => {
+            const node = create(tag);
+            Object.defineProperty(node, 'clientHeight', { get: () => room });
+            Object.defineProperty(node, 'scrollHeight', {
+                get: () => node.querySelectorAll('.bk-bubble-text').reduce((length, line) => length + line.textContent.length, 0) + (node.querySelector('.bk-ruling') ? 20 : 0),
+            });
+            return node;
+        };
+        const view = makeView();
+        const ctrl = liveController(view);
+        const story = pagesMod.createStoryPages({ choicesBox: ui.h('div'), kittyless: false });
+        const line = 'The brass latch is wet.';
+        const render = n => story.render({
+            view, names: {}, pendingRuling: { n, roll: 12, target: 10, skill: 'wits', outcome: 'success' }, rolledShown: 0, setRolledShown() {}, clearPending() {},
+            isOpeningWaiting: false, hasChoices: false, liveStory: ctrl,
+        });
+        const open = () => story.pager.current().node;
+        const sees = () => ({ ruling: Boolean(open().querySelector('.bk-ruling')), words: (open().querySelector('.bk-bubble-text')?.textContent || '').trim() });
+        try {
+            ctrl.apply({ type: 'story-start' });
+            render(90);
+            await flush();
+            expect(sees()).toEqual({ ruling: true, words: '' });
+            // The first words arrive beside the ruling, and then the page loses the room for both.
+            streamLine(ctrl, 0, { tag: 'narrate' }, line, false);
+            render(90);
+            expect(sees()).toEqual({ ruling: true, words: line });
+            room = 30;
+            render(90);
+            expect(sees()).toEqual({ ruling: false, words: line });
+            // Another layout keeps them, and so does one that has room for both again.
+            render(90);
+            expect(sees()).toEqual({ ruling: false, words: line });
+            room = 60;
+            render(90);
+            expect(sees()).toEqual({ ruling: true, words: line });
+            // A second attempt takes the words away and brings them back on a page of their own.
+            room = 30;
+            render(90);
+            ctrl.apply({ type: 'story-reset' });
+            render(90);
+            expect(sees()).toEqual({ ruling: true, words: '' });
+            streamLine(ctrl, 0, { tag: 'narrate' }, line, false);
+            render(90);
+            expect(sees()).toEqual({ ruling: false, words: line });
+            // Someone who goes back to the ruling stays there.
+            story.pager.prev();
+            render(90);
+            expect(sees()).toEqual({ ruling: true, words: '' });
+            // Words that never shared the page do not take the next ruling away.
+            ctrl.apply({ type: 'story-start' });
+            render(91);
+            streamLine(ctrl, 0, { tag: 'narrate' }, line, false);
+            render(91);
+            expect(sees()).toEqual({ ruling: true, words: '' });
+        } finally {
+            document.createElement = create;
+            story.destroy();
+            Object.assign(globalThis, { innerWidth, innerHeight, getComputedStyle });
+        }
+    });
+
+    test('a notice keeps its place while the words fit, and gives way when they do not', async () => {
+        const { innerWidth, innerHeight, getComputedStyle } = globalThis;
+        Object.assign(globalThis, { innerWidth: 393, innerHeight: 852, getComputedStyle: () => ({ fontSize: '16px', getPropertyValue: () => '' }) });
+        document.getElementById('bk-root').dataset.bkDevice = 'phone';
+        await import('../public/scripts/boxes-and-kitties/components/page-fit.js');
+        const notice = ui.h('div', { class: 'bk-table-notice' });
+        let ordinary = 40;
+        const create = document.createElement;
+        document.createElement = tag => {
+            const node = create(tag);
+            Object.defineProperty(node, 'clientHeight', { get: () => ('bkTight' in notice.dataset ? 40 : ordinary) });
+            Object.defineProperty(node, 'scrollHeight', {
+                get: () => node.querySelectorAll('.bk-bubble-text').reduce((length, line) => length + line.textContent.length, 0),
+            });
+            return node;
+        };
+        const view = makeView();
+        const ctrl = liveController(view);
+        const story = pagesMod.createStoryPages({ choicesBox: ui.h('div'), kittyless: false });
+        const render = () => story.render({
+            view, names: {}, pendingRuling: null, rolledShown: 0, setRolledShown() {}, clearPending() {},
+            isOpeningWaiting: false, hasChoices: false, liveStory: ctrl, notice,
+        });
+        const full = () => [...story.pager.track.children].some(slide => slide.className.includes('full-content'));
+        try {
+            ctrl.apply({ type: 'story-start' });
+            streamLine(ctrl, 0, { tag: 'narrate' }, 'Lanterns swing over the wet stones while the rain taps at the awning.');
+            notice.append(ui.h('p', { text: 'No connection.' }));
+            render();
+            await flush();
+            expect('bkTight' in notice.dataset).toBe(false);
+            ordinary = 5;
+            render();
+            expect('bkTight' in notice.dataset).toBe(true);
+            expect(full()).toBe(false);
+            // Another notice, or none, is tried in the ordinary place first.
+            ordinary = 40;
+            notice.replaceChildren();
+            render();
+            expect('bkTight' in notice.dataset).toBe(false);
+        } finally {
+            story.destroy();
+            Object.assign(globalThis, { innerWidth, innerHeight, getComputedStyle });
+        }
+    });
+
     test('swiping back to the first speaker holds while the second keeps talking, in both directions', () => {
         const { ctrl, story, seen, render } = setup();
         ctrl.apply({ type: 'story-start' });

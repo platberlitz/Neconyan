@@ -211,6 +211,31 @@ describe('Neconyan assistant catalog and installer', () => {
                 expect(source.data.extensions.depth_prompt).toMatchObject({ depth: 4, role: 'system' });
                 expect(source.data.extensions.depth_prompt.prompt).toMatch(/^\[[\s\S]*'s persona:[\s\S]*\]$/);
                 expect(JSON.stringify(source.data)).not.toMatch(/NSFW|sexual|erotic|\bsex\b|\u2014/i);
+                for (const pattern of variant.gender !== 'male' ? [/\b(?:he|him|his|himself)\b/i] : []) {
+                    expect(JSON.stringify(source.data)).not.toMatch(pattern);
+                }
+                for (const pattern of variant.gender !== 'female' ? [/\b(?:she|her|hers|herself)\b/i] : []) {
+                    expect(JSON.stringify([source.data.description, source.data.personality, source.data.scenario, source.data.first_mes, source.data.creator_notes, source.data.extensions.depth_prompt.prompt])).not.toMatch(pattern);
+                }
+                const taroChecks = {
+                    'taro-female': {
+                        description: ['clears her throat softly', 'clears her throat with a flustered frown'],
+                        creatorNotes: 'she still thinks land',
+                        depthPrompt: 'groans at her puns;',
+                    },
+                    'taro-neutral': {
+                        description: ['clears their throat softly', 'clears their throat with a flustered frown'],
+                        creatorNotes: 'they still think land',
+                        depthPrompt: 'groans at their puns;',
+                    },
+                }[variant.id];
+                for (const check of taroChecks ? [taroChecks] : []) {
+                    for (const phrase of check.description) {
+                        expect(source.data.description).toContain(phrase);
+                    }
+                    expect(source.data.creator_notes).toContain(check.creatorNotes);
+                    expect(source.data.extensions.depth_prompt.prompt).toContain(check.depthPrompt);
+                }
                 expect(source.data.extensions.neconyan_assistant).toMatchObject({ id: variant.id, gender: variant.gender, pronouns: variant.pronouns, version: 1 });
                 return source.data;
             });

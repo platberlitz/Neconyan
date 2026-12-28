@@ -1494,7 +1494,8 @@ test('active output transformations preserve scope, order and refusal before dis
         messages: [{ role: 'user', content: 'Hi' }], maxTokens: 73,
         macroEnvironment: createMacroEnvironment({ extra: { characterAvatar: 'ada.png',
             character: { extensions: { regex_scripts: [script('Gamma', 'Final')] } } } }),
-        fetch: async () => { calls++; return new Response(JSON.stringify({ choices: [{ message: { content: 'Alpha' } }] })); },
+        // The model list is read without a body; count replies only.
+        fetch: async (_url, init) => { if (init?.body) calls++; return new Response(JSON.stringify({ choices: [{ message: { content: 'Alpha' } }] })); },
     };
     assert.equal((await runChatProfile(options)).text, 'Final');
     assert.equal(calls, 1);
@@ -1649,8 +1650,9 @@ test('active capability checks cover indirect macros and refuse dynamic regex on
     const capture = () => { fixture.save(); return captureGenerationBinding(fixture.directories, { kind: 'active' }, { settingsRevision: 3 }); };
     let calls = 0;
     const options = { context: { owner: 'alice', directories: fixture.directories }, binding: capture(), maxTokens: 73,
-        macroEnvironment: createMacroEnvironment(), fetch: async () => {
-            calls++; return new Response(JSON.stringify({ choices: [{ message: { content: '{"text":"User: * original *"}' } }] }));
+        // The model list is read without a body; count replies only.
+        macroEnvironment: createMacroEnvironment(), fetch: async (_url, init) => {
+            if (init?.body) calls++; return new Response(JSON.stringify({ choices: [{ message: { content: '{"text":"User: * original *"}' } }] }));
         } };
     for (const content of ['{{if isMobile}}phone{{else}}desktop{{/if}}', '{{if::isMobile}}phone{{else}}desktop{{/if}}',
         '{{if {{reverse::eliboMsi}}}}phone{{else}}desktop{{/if}}', '{{if {{hasExtension::regex}}}}yes{{/if}}']) {
@@ -1700,7 +1702,12 @@ test('active preflight resolves token bans in isolated state and ignores unused 
     await validateActiveGenerationContext(bindingMaterial, env, [{ role: 'user', content: 'Hello' }]);
     const result = await runChatProfile({ context: { owner: 'alice', directories: fixture.directories },
         binding: captureGenerationBinding(fixture.directories, { kind: 'active' }, { settingsRevision: 3 }), messages: [{ role: 'user', content: 'Hello' }],
-        maxTokens: 73, macroEnvironment: env, fetch: async (_url, request) => {
+        // The model list is read without a body; count replies only.
+        maxTokens: 73, macroEnvironment: env, fetch: async (url, request) => {
+            if (!request?.body) {
+                assert.match(String(url), /\/models$/);
+                return new Response(JSON.stringify({ data: [] }));
+            }
             calls++;
             assert.ok(JSON.parse(request.body).stop.includes('{{isMobile}}'));
             return new Response(JSON.stringify({ choices: [{ message: { content: 'Valid reply' } }] }));

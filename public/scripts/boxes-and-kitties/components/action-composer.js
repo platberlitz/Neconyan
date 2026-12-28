@@ -1,5 +1,5 @@
 import { button, h, icon } from '../ui.js';
-import { createSpeech, speechField } from './speech.js';
+import { createSpeech, speechField, usesSheet } from './speech.js';
 
 export const FREE_ACTION_MAX_CHARS = 2000;
 
@@ -117,7 +117,7 @@ function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () =>
 
     const freeActionMode = () => root?.dataset.bkFreeAction === 'bar' ? 'bar' : 'pill';
     const speechHidden = () => root?.dataset.bkSpeech === 'hidden';
-    const phone = () => root?.dataset.bkDevice === 'phone';
+    const phone = () => usesSheet(root);
     const barAlways = () => freeActionMode() === 'bar' && !phone();
 
     function changed() {
@@ -148,6 +148,18 @@ function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () =>
             submitNote.textContent = '';
             if (buttonEl) buttonEl.disabled = true;
             if (input) input.disabled = true;
+            // Held sideways the sheet fills the screen, so it steps aside for the page that says who is thinking.
+            if (root?.dataset.bkDevice !== 'phone') {
+                sheet.close();
+                sheet.style.display = 'none';
+            }
+            // Upright the sheet stays over that page, so its note line says the same.
+            const waiting = setTimeout(() => {
+                const line = sheetSending && sheet.open ? root?.querySelector('.bk-talk-wait') : null;
+                if (!line) return;
+                submitNote.textContent = ['strong', 'span'].map(part => line.querySelector(part)?.textContent).filter(Boolean).join(' ');
+                submitNote.hidden = false;
+            });
             try {
                 const ok = await run();
                 if (ok) {
@@ -160,8 +172,13 @@ function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () =>
                 submitNote.textContent = 'Could not send right now. Your text is still here, so please try again.';
                 submitNote.hidden = false;
             } finally {
+                clearTimeout(waiting);
                 sheetSending = false;
                 if (dialog === sheet) {
+                    if (!sheet.open) {
+                        sheet.style.display = '';
+                        sheet.showModal();
+                    }
                     if (input) input.disabled = false;
                     if (buttonEl) buttonEl.disabled = false;
                     input?.focus();
@@ -359,7 +376,7 @@ function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () =>
         },
         pillControls({ disabled = false } = {}) {
             const locked = disabled || busy;
-            if (phone()) {
+            if (root?.dataset.bkDevice === 'phone') {
                 const showSpeech = !speechHidden() && !speech?.hasDraft?.();
                 return [actSpeakPill({
                     disabled: locked,
@@ -368,8 +385,8 @@ function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () =>
                 })];
             }
             const controls = [];
-            if (!barAlways() && !open) {
-                controls.push(freeActionPill({ disabled: locked, onclick: () => startDesktopBar() }));
+            if (phone() || (!barAlways() && !open)) {
+                controls.push(freeActionPill({ disabled: locked, onclick: () => (phone() ? openSheet('action', { disabled: locked }) : startDesktopBar()) }));
             }
             const sayControl = speech?.control?.({ disabled: locked });
             if (sayControl) controls.push(sayControl);

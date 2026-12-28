@@ -852,10 +852,13 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
 #bk-root .bk-working-dot:nth-child(2) { --bk-dot-delay: .18s; }
 #bk-root .bk-working-dot:nth-child(3) { --bk-dot-delay: .36s; }
 #bk-root .bk-working-label { font-weight: 700; font-size: .9375rem; color: var(--bk-ink); overflow-wrap: anywhere; }
-#bk-root .bk-working-timer { margin-inline-start: auto; color: var(--bk-ink-quiet); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+#bk-root .bk-working-timer { margin-inline-start: auto; color: var(--bk-ink-quiet); font-size: .8125rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #bk-root .bk-working-detail, #bk-root .bk-working-cue { margin: 0; color: var(--bk-ink-quiet); font-size: .875rem; line-height: 1.4; }
 #bk-root .bk-working-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 #bk-root .bk-working-template, #bk-root .bk-working-cancel, #bk-root .bk-working-retry { min-height: 44px; }
+/* Short of room: the face goes, and the note is only spoken. */
+#bk-root [data-bk-tight] .bk-working-face, #bk-root .bk-pager:has([data-bk-tight]) .bk-page--tight :is(.bk-bubble-role, .bk-bubble-expr) { display: none; }
+#bk-root [data-bk-tight] .bk-working-cue { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #bk-root .bk-setup-persona-voice { display: grid; gap: .125rem; margin-top: .5rem; }
 /* Shared segments */
 #bk-root .bk-studio-field { display: grid; gap: .375rem; min-width: 0; }
@@ -1026,9 +1029,17 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
 #bk-root .bk-bubble--context :is(.bk-bubble-media, .bk-bubble-part, .bk-bubble-expr, .bk-bubble-badge, .bk-bubble-role) { display: none; }
 #bk-root .bk-bubble--context .bk-bubble-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: .875rem; }
 #bk-root [data-bk-small-pages] .bk-bubble--context .bk-bubble-text { -webkit-line-clamp: unset; }
+#bk-root .bk-page[data-bk-measure] :is(.bk-bubble, .bk-plaque) { translate: none !important; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble { padding-block: .375rem; row-gap: .25rem; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble-media { display: none; }
+#bk-root [data-bk-small-pages] .bk-page--tight .bk-aside-box { width: 100%; max-height: none; }
+#bk-root [data-bk-small-pages] .bk-page--bare :is(.bk-bubble-role, .bk-bubble-expr) { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble-body { grid-column: 1 / -1; }
+#bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble { padding-block: 0 .125rem; &, > .bk-bubble-body { row-gap: 0; } }
+#bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble-head { flex-wrap: nowrap; margin-block-end: 0; padding: 0 .5rem; line-height: 1.2; }
+#bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble-text { line-height: 1.3; }
+#bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble-name { min-width: 0; overflow: hidden; font-size: .75rem; letter-spacing: 0; text-overflow: ellipsis; white-space: nowrap; }
+#bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble-part { flex: none; }
 /* Narration has no name tab to leave room for, and its part number stands beside the words. */
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble[data-bk-tag='narrate'] { margin-top: 0; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble[data-bk-tag='narrate'] > .bk-bubble-body:has(> .bk-bubble-part) { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
@@ -1079,6 +1090,7 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
   #bk-root .bk-table-view .bk-storyteller-notice-actions > :not(:first-child) { flex: none; min-width: 44px; padding-inline: .625rem; }
   #bk-root .bk-table-view .bk-storyteller-notice-actions > :not(:first-child) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+#bk-root .bk-storyteller-notice-more { display: none; }
 /* Too narrow for two columns: the sheet goes below the story */
 @container (width <= 795px) {
   #bk-root:is([data-bk-layout='casebook-column'], [data-bk-layout='phantom-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='nvl-overlay']) .bk-table { --bk-cols: minmax(0, 1fr); --bk-tall: none; --bk-over: 0; }
@@ -1103,7 +1115,7 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
   /* Only with text larger than 16px */
   @container (width < calc(999rem - 15984px)) { #bk-root[data-bk-layout='nvl-overlay'] .bk-table-view .bk-story-pager .bk-pager-bar { flex-wrap: wrap; } }
   @container (width < min(999rem - 15984px, 30rem)) {
-    #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle']) .bk-manuscript { margin-top: 5rem; }
+    #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle']) .bk-manuscript { margin-top: max(5rem, calc(var(--bk-names-end, 0px) + .5rem)); }
     #bk-root[data-bk-layout='nvl-overlay'] .bk-table-view .bk-stage .bk-stage-plate { max-width: none; }
   }
 }

@@ -3,6 +3,7 @@ import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { gmName, personaSpriteOf } from '../shared/gm-face.js';
 import { personaNameOf } from '../shared/beats.js';
 import { resolveActorArt } from '../shared/actor-art.js';
+import { shortLandscapeMedia } from './story-pages.js';
 import { clockLine, clockUrgent, rerollLabel, statusLabel } from '../shared/labels.js';
 
 function compactVitals({ now = 0, max = 0 } = {}, resolve = false) {
@@ -230,7 +231,45 @@ export function createTableSide({
         });
     }
 
+    /** The notices put away on this device: [story, notice], the newest last. */
+    function putAway(id, identity) {
+        let all = [];
+        try { all = JSON.parse(localStorage.getItem('bk-notice-read')) ?? []; } catch { /* Kept for this visit only. */ }
+        if (!identity) return all.find(([story]) => story === id)?.[1];
+        try {
+            localStorage.setItem('bk-notice-read', JSON.stringify([...all.filter(([story]) => story !== id), [id, identity]].slice(-20)));
+        } catch { /* Kept for this visit only. */ }
+    }
+
     let dismissedNotice = '';
+    let offFaces = false;
+    let overStage = false;
+
+    /** A closed notice leaves faces clear: one laid over the scene goes to the story, where it can take less room. Touching a chin is fine, except where large text lets it take less room anyway. */
+    function clearFaces(faces) {
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+        const large = noticeOverlay.parentElement?.clientWidth <= 20 * rem;
+        const covers = node => {
+            const box = node.getBoundingClientRect();
+            return box.height > 0 && faces.some(face => box.left < face.right && box.right > face.left
+                && box.bottom > face.top && box.top < face.chin + (large ? 4 : (face.top - face.chin) * 0.12));
+        };
+        if (noticeCard?.parentElement === noticeOverlay && covers(noticeCard)) {
+            offFaces = true;
+            placeNotice();
+        }
+        storyPages.clearFaces(covers);
+    }
+
+    /** A notice that can be put away lies over the stage. Where it would also cover the story, it takes its own room. */
+    function placeNotice() {
+        if (!noticeCard) return;
+        const left = noticeOverlay.parentElement;
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+        const narrow = shortLandscapeMedia().matches || (bkRoot?.dataset.bkDevice === 'phone' && left?.clientWidth <= 18 * rem);
+        const host = overStage && !((narrow || offFaces) && 'bkSmallPages' in tableElement.dataset) ? noticeOverlay : noticeHost;
+        if (noticeCard.parentElement !== host) host.append(noticeCard);
+    }
 
     function renderNotice() {
         const view = getView();
@@ -243,7 +282,9 @@ export function createTableSide({
         if (key === noticeKey) return;
         noticeKey = key;
         noticeCard?.remove();
-        if (!notice || (dismissible && dismissedNotice === identity)) return;
+        noticeCard = null;
+        offFaces = false;
+        if (!notice || (dismissible && (dismissedNotice || putAway(view.id)) === identity)) return;
         if (!storytellerMod) {
             ensureStorytellerNotice();
             return;
@@ -254,26 +295,31 @@ export function createTableSide({
             onRetry: (allowRetry || busyRetry) ? () => onRetryOpening() : null,
             onDismiss: dismissible ? () => {
                 dismissedNotice = identity;
-                noticeCard.remove();
+                putAway(view.id, identity);
+                noticeCard?.remove();
+                noticeCard = null;
                 const focus = tableElement.contains(previous) && previous.getClientRects().length && !previous.closest('.bk-page[data-bk-active="false"]')
                     ? previous : tableElement.querySelector('.bk-pager-bar button:not(:disabled)') ?? menuButton;
                 focus?.focus({ preventScroll: true });
             } : null,
             retryBusy: busyRetry,
         });
-        if (noticeCard) (dismissible ? noticeOverlay : noticeHost).append(noticeCard);
+        overStage = Boolean(dismissible);
+        placeNotice();
     }
 
     // The announcer reads this out, so it is no live region.
     let refusal = null;
     const who = state => String(state.party?.active?.map(member => member.id));
-    function refused(error, said, was) {
+    /** `told`: the table shows the words among the choices, so no card is added here. */
+    function refused(error, said, was, told = false) {
         refusal?.remove();
         if (!error) return;
         const now = error.code === 'stale_seq' && error.body?.state;
         const text = !now ? said : now.advance && now.advance.act === was.advance?.act && who(now) !== who(was)
             ? 'Your party was changed on another device. Check it, then choose again.'
             : 'The story moved on before that press arrived. Choose again.';
+        if (told) return text;
         refusal = h('div', { class: 'bk-storyteller-notice bk-press-failed' }, [
             icon('fa-triangle-exclamation', 'bk-storyteller-notice-mark'),
             h('p', { class: 'bk-storyteller-notice-text', text }),
@@ -659,7 +705,7 @@ export function createTableSide({
         }
         stageFitLoading ??= import('../components/stage-fit.js').then(({ createStageFit }) => {
             if (isDestroyed()) return;
-            stageFit = createStageFit({ stage, slots: [primaryActorSlot, secondaryActorSlot].filter(Boolean), getArt: () => getView()?.art });
+            stageFit = createStageFit({ stage, slots: [primaryActorSlot, secondaryActorSlot].filter(Boolean), getArt: () => getView()?.art, onFaces: clearFaces });
             stageFit.refit();
         }).catch(() => {
             stageFitLoading = null;
@@ -895,6 +941,7 @@ export function createTableSide({
         renderLog,
         renderPartyPips,
         renderNotice,
+        placeNotice,
         syncParkedBanner,
         syncSaveMenuItems,
         syncRoom,

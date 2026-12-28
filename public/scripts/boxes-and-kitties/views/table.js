@@ -230,6 +230,15 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         h('div', { class: 'bk-menu-wrap' }, [menuButton, menu]),
     ]);
 
+    /** On a phone the difficulty gives way when the title or the turn is cut beside it. */
+    function fitTopbar() {
+        delete topbar.dataset.bkShort;
+        if ([topTitle.parentElement, topTitle, topMeta].some(node => node.scrollWidth > node.clientWidth + 1)) topbar.dataset.bkShort = '';
+    }
+    const topbarFit = window.ResizeObserver && new ResizeObserver(fitTopbar);
+    topbarFit?.observe(topbar);
+    topbarFit?.observe(topTitle);
+
     const strip = h('div', { class: 'bk-strip', 'aria-label': 'At a glance' });
     const stageTitle = h('h2', { class: 'bk-scene-title bk-heading' });
     const stageLocation = h('span', { class: 'bk-scene-location' });
@@ -460,12 +469,40 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (open) menu.querySelector('[role="menuitem"]:not([disabled]):not([hidden])')?.focus();
     }
 
+    let refusal = null;
+    let refusals = 0;
+
+    /** A refused move is told among the choices where a card beside the story has no room of its own. */
+    function toldInChoices() {
+        if (!('bkSmallPages' in element.dataset) || view.state.phase !== 'awaiting-choice' || inBattle(view.state)) return false;
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+        return shortLandscape.matches || left.clientWidth <= 20 * rem || Boolean(noticeHost.firstChild);
+    }
+
+    function forgetRefusal() {
+        sideController?.refused();
+        refusal = null;
+        delete element.dataset.bkRefused;
+        for (const line of element.querySelectorAll('.bk-press-refused')) line.remove();
+    }
+
+    function showRefusal(side, error, said, state) {
+        if (destroyed) return;
+        const inline = Boolean(side) && toldInChoices();
+        const text = side?.refused(error, said, state, inline) || said;
+        if (inline) {
+            refusal = h('p', { class: 'bk-free-action-status bk-press-refused', text });
+            element.dataset.bkRefused = String(refusals += 1);
+            renderChoices();
+        }
+        say(text);
+    }
+
     async function intent(run) {
         setBusy(true);
+        forgetRefusal();
         try {
-            const result = await run();
-            sideController?.refused();
-            return result;
+            return await run();
         } catch (error) {
             if (error?.status === 409 && error.code === 'campaign_sealed') {
                 handleSealed();
@@ -474,7 +511,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             if (error?.name !== 'AbortError') {
                 const { state } = view;
                 const said = (error?.status && error.message) || 'That did not go through. Try again.';
-                ensureSide().catch(() => null).then(side => say(side?.refused(error, said, state) || said));
+                ensureSide().catch(() => null).then(side => showRefusal(side, error, said, state));
                 if (error?.body?.state) refetch();
             }
             return null;
@@ -713,6 +750,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         tierBadge.textContent = tierDisplayLabel(view.frozen?.tier, { kittyless, continuedFromSave });
         tierBadge.dataset.bkTier = view.frozen?.tier || '';
         tierBadge.dataset.bkContinued = continuedFromSave ? 'true' : 'false';
+        if (topbar.isConnected) fitTopbar();
         syncSaveMenuItems();
         syncParkedBanner();
         stageTitle.textContent = state.scene?.title || view.world?.title || '';
@@ -791,6 +829,26 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     const isStoryWaiting = (t = view) => Boolean(t?.state && (isOpeningWaiting(t) || t.state.phase === 'narrating' || t.state.status === 'ending' || t.state.phase === 'ending'));
 
+    let livePart = false;
+    let liveTimer = 0;
+    let liveRest = 0;
+
+    /** Words can arrive faster than a long turn is laid out: the table rests as long as the last layout took. */
+    function drawLive() {
+        const structural = livePart;
+        livePart = false;
+        liveTimer = 0;
+        if (destroyed || !isStoryWaiting()) return;
+        const began = performance.now();
+        if (structural) renderStory();
+        else {
+            if (activeBeat?.live && inBattle(view.state)) battleView?.setSpeaker(activeBeat);
+            storyPages.refit(true, true);
+        }
+        const ended = performance.now();
+        liveRest = ended - began > 30 ? ended * 2 - began : 0;
+    }
+
     function pushLiveStoryEvent(event) {
         if (destroyed || !event) return;
         if (!isStoryWaiting() && event.type === 'story-snapshot' && !event.beats?.length) return;
@@ -805,12 +863,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                         getView: () => view,
                         kittyless,
                         onChange: ({ structural }) => {
-                            if (destroyed || !isStoryWaiting()) return;
-                            if (structural) renderStory();
-                            else {
-                                if (activeBeat?.live && inBattle(view.state)) battleView?.setSpeaker(activeBeat);
-                                storyPages.refit(true, true);
-                            }
+                            livePart ||= structural;
+                            if (liveTimer) return;
+                            const wait = liveRest - performance.now();
+                            if (wait > 0) liveTimer = setTimeout(drawLive, wait);
+                            else drawLive();
                         },
                         onProp: nextProp => { if (!destroyed) { liveProp = nextProp || null; renderStageProp(); } },
                     });
@@ -844,6 +901,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function renderStory() {
+        unfitted = false;
         const turns = Array.isArray(view.state.turns) ? view.state.turns : [];
         if (pendingRuling && turns.some(turn => turn.n === pendingRuling.n)) pendingRuling = null;
         // A check from the server alone (a reload, another device), never for our own choice.
@@ -867,6 +925,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             battleView,
             isOpeningWaiting: isOpeningWaiting(),
             workingNode: syncWorkingCard(),
+            notice: noticeHost,
+            placeNotice: () => sideController?.placeNotice(),
             liveStory: !held && isStoryWaiting() && liveStory?.hasBeats() ? liveStory : null,
         };
         if ((shortLandscape.matches || bkRoot?.dataset.bkDevice === 'phone') && (currentFlow === 'pages' || phoneTalk)) element.dataset.bkSmallPages = '';
@@ -888,6 +948,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     // A late piece of the table redraws the same choices, once a press under way lands.
     let pressed = false;
     let owed = false;
+    let unfitted = false;
     manuscript.addEventListener('pointerdown', event => {
         if (!event.target.closest?.('.bk-choices')) return;
         pressed = true;
@@ -902,7 +963,15 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, land, { signal: done.signal });
     });
 
+    /** Redrawn choices are laid out over their pages again, unless the caller draws the story itself. */
     function renderChoices() {
+        drawChoices();
+        if (owed || unfitted || !('bkSmallPages' in element.dataset)) return;
+        unfitted = true;
+        queueMicrotask(() => { if (unfitted && !destroyed) renderStory(); });
+    }
+
+    function drawChoices() {
         const state = view.state;
         const offered = state.phase === 'awaiting-choice' ? (state.choices?.offered || []) : [];
         // A kamige scene may offer only people to talk to, or only a question.
@@ -956,6 +1025,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (state.mode === 'dialogue' || (!any && state.adventure?.lastTalk)) {
             if (!talk) return void ensureTalk();
             const conversation = talk.render(freeFocused);
+            if (refusal) conversation?.querySelector('.bk-talk-own')?.prepend(refusal);
             append(choicesBox, conversation);
             if (bkRoot?.dataset.bkDevice === 'phone' || shortLandscape.matches) {
                 phoneTalk = talk.pages(conversation);
@@ -1039,7 +1109,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const speechChip = composer?.speechChip() || null;
         const liveStatus = submittingFreeAction
             ? h('p', { class: 'bk-free-action-status', role: 'status', 'aria-live': 'polite', text: liveProgress?.label || 'Weighing your move...' })
-            : battle && !battleView ? h('p', { class: 'bk-quiet', role: 'status' }, battleLoading ? 'Setting up the battle...' : ['The battle did not load. ', button('Try again', { onclick: () => { loadBattleView(); renderChoices(); } })]) : null;
+            : !battle && refusal ? refusal : battle && !battleView ? h('p', { class: 'bk-quiet', role: 'status' }, battleLoading ? 'Setting up the battle...' : ['The battle did not load. ', button('Try again', { onclick: () => { loadBattleView(); renderChoices(); } })]) : null;
         choicesBox.append(...(battle
             ? [h('div', { class: 'bk-deck-head' }, [sectionTitle('Your move'), rerollControl(freeBar)]), speechChip, liveStatus, ...deck]
             : state.kamige && scene
@@ -1246,12 +1316,14 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         paintActor(secondaryActorSlot, secondaryActorImg, b, focus[1], art);
         const pictured = [!primaryActorSlot.hidden && a, !secondaryActorSlot.hidden && b].filter(Boolean);
         const unpictured = narrationCast?.filter(person => !pictured.some(actor => actor.id === person.id));
-        const names = unpictured?.length && !pictureless ? [...pictured, ...unpictured].map(person => person.name) : [];
+        // NVL Overlay has room for one person, so the row names everybody.
+        const oneFrame = narrationCast && pictured.length > 1 && bkRoot?.dataset.bkLayout === 'nvl-overlay';
+        const names = (unpictured?.length || oneFrame) && !pictureless ? [...pictured, ...unpictured].map(person => person.name) : [];
         const castKey = names.join('\n');
         stageCast.hidden = !names.length;
         if (castKey !== castNames.dataset.bkPeople) {
             castNames.dataset.bkPeople = castKey;
-            castSpace.replaceChildren(...(names.length ? unpictured.map(person => h('span', { text: person.name })) : []));
+            castSpace.replaceChildren(...(unpictured?.length ? unpictured.map(person => person.name) : names).map(name => h('span', { text: name })));
             castNames.replaceChildren(...names.map(name => h('span', { text: name })));
         }
         const crest = !narrationCast && a?.monogram && primaryActorSlot.hidden && (a.portraitUrl || !['gm', 'player'].includes(a.role)) ? a : null;
@@ -1456,12 +1528,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (layout) element.dataset.bkLayout = layout;
         if (device) element.dataset.bkDevice = device;
         syncSafeLookControl();
-        if (deviceChanged && (phoneTalk || view.state.mode === 'dialogue' || view.state.adventure?.lastTalk)) renderChoices();
+        if (deviceChanged) renderChoices();
         renderStory();
         renderGm();
     }
     const onShortLandscape = () => {
-        if (phoneTalk || view.state.mode === 'dialogue' || view.state.adventure?.lastTalk) renderChoices();
+        renderChoices();
         renderStory();
     };
     shortLandscape.addEventListener?.('change', onShortLandscape);
@@ -1499,7 +1571,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     });
 
     update(firstView);
-    Promise.all([actions?.ensurePlayStyles?.(), import('../components/roll-card.js')]).then(() => !destroyed && story.querySelector('.bk-tray') && renderStory(), () => {});
+    Promise.all([actions?.ensurePlayStyles?.(), import('../components/roll-card.js')]).then(() => !destroyed && renderStory(), () => {});
     follower = sealed ? null : followCampaign(api, view.id, {
         onView: next => update(next),
         onProgress: progress => setProgress(progress),
@@ -1561,6 +1633,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             sideController?.destroyStageMotion();
             moments?.destroy();
             stageShape?.disconnect();
+            topbarFit?.disconnect();
             reader?.destroy();
             bonds?.destroy();
             storyPages.destroy();

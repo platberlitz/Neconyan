@@ -118,7 +118,8 @@ for (const device of ['phone', 'desktop']) {
             await press(page, page.getByRole('button', { name: /^Continue / }).first(), phone);
             await waitForChoices(page);
             if (phone) await press(page, page.locator(`${ROOT} .bk-tab[data-bk-tab='sheet']`), phone);
-            await keepsakes.scrollIntoViewIfNeeded();
+            // The sheet is drawn once more when its late parts arrive.
+            await expect(() => keepsakes.scrollIntoViewIfNeeded({ timeout: 2000 })).toPass({ timeout: 15000 });
             await page.mouse.move(0, 0);
             await settle(page);
             await screenshot(page, info, `before-${device}-builder-keepsakes-sheet`);

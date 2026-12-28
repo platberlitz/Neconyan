@@ -39,6 +39,8 @@ export class QuickReplySet {
     /**@type {QuickReply[]}*/ qrList = [];
     /**@type {number}*/ idIndex = 0;
     /**@type {boolean}*/ isDeleted = false;
+    /**@type {boolean}*/ isDeleting = false;
+    /**@type {Promise<boolean> | null}*/ _inFlightSave = null;
     /**@type {function}*/ save;
     /**@type {HTMLElement}*/ dom;
     /**@type {HTMLElement}*/ settingsDom;
@@ -378,41 +380,81 @@ export class QuickReplySet {
     }
 
     async performSave() {
-        const response = await fetch('/api/quick-replies/save', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify(this),
-        });
+        if (this.isDeleted || this.isDeleting) {
+            return false;
+        }
+        const prevSave = this._inFlightSave;
+        const savePromise = (async () => {
+            if (prevSave) {
+                try {
+                    await prevSave;
+                } catch {
+                    // Earlier save failed; proceed with the latest state unless deleted.
+                }
+            }
+            if (this.isDeleted || this.isDeleting) {
+                return false;
+            }
+            const response = await fetch('/api/quick-replies/save', {
+                method: 'POST',
+                headers: getRequestHeaders(),
+                body: JSON.stringify(this),
+            });
 
-        if (response.ok) {
-            this.rerender();
-        } else {
+            if (response.ok) {
+                if (!this.isDeleted && !this.isDeleting) {
+                    this.rerender();
+                }
+                return true;
+            }
             warn(`Failed to save Quick Reply Set: ${this.name}`);
             console.error('QR could not be saved', response);
+            return false;
+        })();
+        this._inFlightSave = savePromise;
+        try {
+            return await savePromise;
+        } finally {
+            if (this._inFlightSave === savePromise) {
+                this._inFlightSave = null;
+            }
         }
     }
 
     async delete() {
-        const response = await fetch('/api/quick-replies/delete', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify(this),
-        });
-
-        if (response.ok) {
-            this.unrender();
-            const idx = QuickReplySet.list.indexOf(this);
-            if (idx > -1) {
-                QuickReplySet.list.splice(idx, 1);
-                this.isDeleted = true;
-            } else {
-                warn(`Deleted Quick Reply Set was not found in the list of sets: ${this.name}`);
-            }
-        } else {
-            warn(`Failed to delete Quick Reply Set: ${this.name}`);
+        if (this.isDeleted || this.isDeleting) {
             return false;
         }
+        this.isDeleting = true;
+        try {
+            if (this._inFlightSave) {
+                try {
+                    await this._inFlightSave;
+                } catch {
+                    /* proceed with delete */
+                }
+            }
+            const response = await fetch('/api/quick-replies/delete', {
+                method: 'POST',
+                headers: getRequestHeaders(),
+                body: JSON.stringify(this),
+            });
 
-        return true;
+            if (response.ok) {
+                this.unrender();
+                this.isDeleted = true;
+                const idx = QuickReplySet.list.indexOf(this);
+                if (idx > -1) {
+                    QuickReplySet.list.splice(idx, 1);
+                } else {
+                    warn(`Deleted Quick Reply Set was not found in the list of sets: ${this.name}`);
+                }
+                return true;
+            }
+            warn(`Failed to delete Quick Reply Set: ${this.name}`);
+            return false;
+        } finally {
+            this.isDeleting = false;
+        }
     }
 }

@@ -569,6 +569,22 @@ describe('Boxes & Kitties turn-machine free-action end-to-end rules', () => {
         assert.equal(retry.duplicate, true);
     });
 
+    it('keeps a long typed move whole for the storyteller and shortens only what the ruling shows', () => {
+        const { state, world } = makeReadyState();
+        const game = makeGame({ world });
+        const move = `I creep along the shadowed pier, ${'counting every crate and every lantern as I pass, '.repeat(30)}and I leave a chalk mark on the last one.`;
+        assert.ok(move.length > 1000 && move.length <= FREE_ACTION_MAX_CHARS);
+        const model = { classification: 'check', text: move, skill: 'stealth', band: 'standard', risk: 'medium', stakes: ['time'], reward: ['info'] };
+        for (const adjudication of [null, model, { ...model, classification: 'safe' }]) {
+            const res = choose(state, { ...game, freeActionAdjudication: adjudication }, { seq: state.seq, freeAction: move });
+            const next = applyEvents(state, res.events);
+            assert.equal(next.current.freeAction.rawText, move);
+            const shown = next.current.freeAction.text;
+            assert.ok(shown.length <= 140 && shown.endsWith('...'), shown);
+            assert.ok(move.startsWith(shown.slice(0, -3)) && /[\s,]/.test(move[shown.length - 3]), 'it ends after a whole word');
+        }
+    });
+
     it('commits blatant freeAction as gm.callout with consequences, increments counters, resets heat on act advance and projects safely', () => {
         const { state, world } = makeReadyState({ tierId: 'ironcat' });
         const game = makeGame({ world, tierId: 'ironcat' });

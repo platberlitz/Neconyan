@@ -3,6 +3,7 @@ import storage from 'node-persist';
 import { RateLimiterMemory } from 'rate-limiter-flexible';
 
 import { uiText } from '../../public/scripts/ui-text.js';
+import { chooseRequestLocale, getPageTranslations, renderPageTemplate } from '../page-translations.js';
 import { cancelShare, createShare, listShares, openShare } from '../shares/store.js';
 import { KEY_PREFIX } from '../users.js';
 
@@ -11,12 +12,35 @@ const PAGE_POLICY = [
     'default-src \'none\'', 'img-src data:', 'style-src \'unsafe-inline\'', 'base-uri \'none\'', 'form-action \'none\'',
     'frame-ancestors \'none\'', 'sandbox allow-popups allow-popups-to-escape-sandbox',
 ].join('; ');
-const NOT_FOUND = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Not found</title><body style="font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:20vh auto;padding:0 16px"><h1 style="font-size:1.4rem">This page isn\'t here</h1><p>The link may have expired, been cancelled or been copied wrongly. Ask the person who sent it for a new one.</p>';
+const NOTICE = {
+    title: uiText('Not found'),
+    heading: uiText('This page isn\'t here'),
+    advice: uiText('The link may have expired, been cancelled or been copied wrongly. Ask the person who sent it for a new one.'),
+    busy: uiText('Too many requests. Wait a minute, then try again.'),
+};
+const NOT_FOUND = '<!doctype html><html lang="{{lang}}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{{t title}}</title><body style="font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:20vh auto;padding:0 16px"><h1 style="font-size:1.4rem">{{t heading}}</h1><p>{{t advice}}</p>';
+
+/**
+ * Chooses the language of the notice. A visitor has no account, so the browser decides. The link is never looked at
+ * here, and unless every text has a translation the whole notice is English.
+ */
+async function noticeLanguage(request, localesRoot) {
+    const english = { locale: 'en', translations: new Map() };
+    try {
+        const locale = chooseRequestLocale(request, { localesRoot });
+        const keys = Object.values(NOTICE);
+        const translations = await getPageTranslations(locale, keys, { localesRoot });
+        return keys.every(key => translations.get(key)) ? { locale, translations } : english;
+    } catch (error) {
+        console.error('Could not translate the shared page notice:', error);
+        return english;
+    }
+}
 
 const accountEnabled = async owner => Boolean((await storage.getItem(KEY_PREFIX + owner))?.enabled);
 
 /** Opened without a login, so every kind of bad link gets the same answer. */
-export function createShareReader({ userEnabled = accountEnabled, limiter = new RateLimiterMemory({ points: 120, duration: 60 }) } = {}) {
+export function createShareReader({ userEnabled = accountEnabled, limiter = new RateLimiterMemory({ points: 120, duration: 60 }), localesRoot } = {}) {
     const reader = express.Router();
     reader.get('/:token', async (request, response) => {
         response.set({
@@ -29,7 +53,8 @@ export function createShareReader({ userEnabled = accountEnabled, limiter = new 
         try {
             await limiter.consume(request.ip || 'unknown');
         } catch {
-            return response.status(429).type('text/plain').send('Too many requests. Wait a minute, then try again.');
+            const { locale, translations } = await noticeLanguage(request, localesRoot);
+            return response.status(429).vary('Accept-Language').set('Content-Language', locale).type('text/plain').send(translations.get(NOTICE.busy) ?? NOTICE.busy);
         }
         let page = null;
         try {
@@ -38,7 +63,10 @@ export function createShareReader({ userEnabled = accountEnabled, limiter = new 
         } catch (error) {
             console.error('Could not open a shared page.', error);
         }
-        return response.status(page ? 200 : 404).type('html').send(page ?? NOT_FOUND);
+        if (page) return response.status(200).type('html').send(page);
+        const { locale, translations } = await noticeLanguage(request, localesRoot);
+        return response.status(404).vary('Accept-Language').set('Content-Language', locale).type('html')
+            .send(renderPageTemplate(NOT_FOUND, { locale, translations, context: NOTICE }));
     });
     return reader;
 }

@@ -19,7 +19,7 @@ import { applyAll, applyToAgent, inspectAgent, reconcile, revertAgent } from '..
 import { __setHostForTests } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/host.js';
 import { DEFAULTS, getSettings, resolveThemeSlug, updateSettings } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/settings.js';
 import { SETTINGS_KEY, STOCK_THEME } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/constants.js';
-import { AGENT_REGEX_PLACEMENT, applyRegexScriptList } from '../public/scripts/extensions/in-chat-agents/regex-scripts.js';
+import { AGENT_REGEX_PLACEMENT, applyRegexScript, applyRegexScriptList } from '../public/scripts/extensions/in-chat-agents/regex-scripts.js';
 
 const templates = new URL('../public/scripts/extensions/in-chat-agents/templates/', import.meta.url);
 const read = name => JSON.parse(readFileSync(new URL(name, templates), 'utf8'));
@@ -1278,5 +1278,41 @@ describe('preview replacements', () => {
         ['/(?<v>c)at/', '[$1|$2|$3|$4|$<v>|$<w>]', 'abc [c||||c|]'],
     ])('%s with %s', (findRegex, replaceString, expected) => {
         expect(applyOne('abc cat', findRegex, replaceString)).toBe(expected);
+    });
+
+    test('applyOne and applyList apply trimStrings with substituteParams like applyRegexScript', () => {
+        const expand = value => value.replaceAll('{{user}}', 'Alice');
+        const script = {
+            id: 'trim-test',
+            findRegex: '/\\[([^\\]]+)\\]/g',
+            replaceString: '($1)',
+            trimStrings: ['{{user}}:', ' '],
+            placement: [AGENT_REGEX_PLACEMENT.AI_OUTPUT],
+        };
+        const input = '[Alice: hi] [Alice: ]';
+        expect(applyOne(input, script.findRegex, script.replaceString, expand, null, script.trimStrings))
+            .toBe(applyRegexScript(script, input, { substituteParamsFn: expand }));
+        expect(applyList(input, [script], expand))
+            .toBe(applyRegexScriptList(input, [script], AGENT_REGEX_PLACEMENT.AI_OUTPUT, { isMarkdown: true, substituteParamsFn: expand }));
+    });
+
+    test('applyList with display projection and trimStrings matches applyRegexScriptList', () => {
+        const translate = (source, key) => key === 'scoped.regex_display.memory_critical' ? 'Pivotal' : source;
+        const expand = value => value.replaceAll('{{user}}', 'Alice');
+        const critical = scriptsFor('tpl-memory-shard-companion').find(script => script.id === 'memory-shard-tag-critical');
+        const scripts = [
+            critical,
+            { id: 'user-trim', findRegex: '/\\[([^\\]]+)\\]/g', replaceString: '<em>$1</em>', trimStrings: ['{{user}}:', ' '] },
+        ];
+        const input = '[Critical] [Alice: steady] [untrimmed]';
+        const preview = withStockProof(() => applyList(input, scripts, expand, { translate }));
+        const real = withStockProof(() => applyRegexScriptList(input, scripts, AGENT_REGEX_PLACEMENT.AI_OUTPUT, {
+            isMarkdown: true,
+            localizeDisplay: translate,
+            substituteParamsFn: expand,
+        }));
+        expect(preview).toBe(real);
+        expect(preview).toContain('Pivotal');
+        expect(preview).toContain('<em>steady</em> <em>untrimmed</em>');
     });
 });
