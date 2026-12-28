@@ -196,6 +196,10 @@ for (const layouts of [LAYOUTS.slice(0, 3), LAYOUTS.slice(3, 6), LAYOUTS.slice(6
         const touch = await page.context().newCDPSession(page);
         await goToChoicesPage(page, true);
         await page.setViewportSize({ width: 780, height: 420 });
+        await page.locator(`${ROOT} .bk-choices .bk-plaque-text`).evaluateAll(labels => {
+            const longPlan = 'Ask the keeper what she saw after the last bell, compare her story with the marks on the window, and check the ledger without letting the others know which names you recognise. If the back steps are still wet, follow the marks down to the landing, get a good look at the boat that left them, and come back inside before anyone starts counting who has gone. Leave the ledger where she will find it and put the key back in the drawer so she can still lock up.';
+            for (const label of labels.slice(0, 3)) label.textContent = `${label.textContent} ${longPlan}`;
+        });
         const problems = [];
         const ways = {
             keyboard: () => page.keyboard.press('PageDown'),

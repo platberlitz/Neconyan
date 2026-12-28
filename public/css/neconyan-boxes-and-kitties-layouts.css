@@ -334,9 +334,8 @@
 }
 body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-actor-slot, body.reduced-motion #bk-root .bk-actor-slot .bk-actor-sprite { transition: none; animation: none; }
 
-/* Large text on a phone: the words get the room */
-@media (max-width: 768px) { #bk-root .bk-story-pager { container-type: inline-size; } }
-@container (width <= 18rem) {
+@media (max-width: 768px) { #bk-root .bk-left { container: bk-reading / inline-size; } }
+@container bk-reading (width <= 18rem) {
   #bk-root .bk-story-pager .bk-to-choices-btn > span { font-size: 0; }
   #bk-root .bk-story-pager .bk-bubble-role { display: none; }
   #bk-root .bk-table-view .bk-story-pager .bk-pager-bar { padding-block: 0; }
