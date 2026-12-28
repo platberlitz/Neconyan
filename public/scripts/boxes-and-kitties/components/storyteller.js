@@ -461,12 +461,23 @@ export function storytellerNotice(notice, { onSettings, onRetry, onDismiss, retr
     const retryLabel = retryBusy
         ? 'Retrying...'
         : (notice.step === 'battle' ? 'Retry narration' : notice.retry ? 'Retry' : 'Retry opening');
+    const more = h('button', {
+        type: 'button', class: 'bk-storyteller-notice-more', 'aria-label': 'Read the whole notice', 'aria-expanded': 'false',
+        onclick: () => {
+            const card = more.closest('.bk-storyteller-notice');
+            const open = !('bkOpen' in card.dataset);
+            if (open) card.dataset.bkOpen = '';
+            else delete card.dataset.bkOpen;
+            more.setAttribute('aria-expanded', String(open));
+        },
+    });
     return h('div', { class: 'bk-storyteller-notice', role: 'status', dataset: { bkNotice: notice.reason } }, [
         h('span', { class: 'bk-storyteller-notice-mark', 'aria-hidden': 'true' }, [icon('fa-feather')]),
         h('p', { class: 'bk-storyteller-notice-text' }, [
             lead ? h('strong', { class: 'bk-storyteller-notice-step', text: lead }) : null,
             h('span', { text }),
         ]),
+        more,
         h('div', { class: 'bk-storyteller-notice-actions' }, [
             onRetry ? button(retryLabel, {
                 iconName: 'fa-rotate-right',

@@ -126,7 +126,7 @@ async function openTable(app, kind, phone = false) {
         await waitForChoices(page);
     }
     if (kind === 'battle') {
-        const fight = page.locator(`${ROOT} .bk-encounter .bk-plaque`);
+        const fight = page.locator(`${ROOT} .bk-encounter button.bk-plaque`);
         await goToChoicesPage(page, phone);
         await goToChoice(page, fight, phone);
         await press(page, fight, phone);
@@ -162,6 +162,83 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
     });
 }
 
+/** A difficulty that takes no room, and is still there to be read aloud. */
+const titleFirst = page => page.locator(`${ROOT} .bk-topbar .bk-tier-badge`).evaluate(badge =>
+    badge.getBoundingClientRect().width <= 2 && getComputedStyle(badge).display !== 'none' && badge.textContent !== '');
+
+/** What lies over a face or the place's title, a title broken inside a word, and lines of the open page cut by the buttons. */
+const covered = page => page.evaluate(() => {
+    const root = document.querySelector('#bk-root');
+    const problems = [];
+    const card = root.querySelector('.bk-manuscript > .bk-table-notice .bk-storyteller-notice')?.getBoundingClientRect();
+    const over = (a, b) => a && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+    const lines = node => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return [...range.getClientRects()].filter(box => box.width && box.height);
+    };
+    const faces = [...root.querySelectorAll('.bk-actor-slot[data-bk-fit="head"]:not([hidden])')].map(slot => {
+        const box = slot.getBoundingClientRect();
+        const [x, y, size] = ['x', 'y', 's'].map(name => parseFloat(slot.style.getPropertyValue(`--bk-head-${name}`)));
+        return { left: box.left + x - size * 0.35, right: box.left + x + size * 0.35, top: box.top + y, bottom: box.top + y + size };
+    });
+    if (faces.some(face => over(card, face))) problems.push('the notice covers a face');
+    const title = root.querySelector('.bk-scene-title');
+    if (lines(title).some(line => over(card, line))) problems.push('the notice covers the title');
+    const text = title.firstChild;
+    for (const word of text.data.matchAll(/\S+/g)) {
+        const range = document.createRange();
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        if (range.getClientRects().length > 1) problems.push(`the title breaks inside ${word[0]}`);
+    }
+    const track = root.querySelector('.bk-story-pager .bk-pages').getBoundingClientRect();
+    for (const node of root.querySelectorAll('.bk-page[data-bk-active="true"] :is(.bk-bubble-text, .bk-plaque-text)')) {
+        if (lines(node).some(line => line.top < track.top - 2 || line.bottom > track.bottom + 2)) problems.push(`cut: ${node.textContent.slice(0, 40)}`);
+    }
+    return { faces: faces.length, problems };
+});
+
+test('at large text a sideways phone keeps one row of page buttons in place, and every page is whole', async ({ app }, info) => {
+    test.setTimeout(240000);
+    const page = await openTable(app, 'campaign', true);
+    await page.setViewportSize({ width: 852, height: 393 });
+    await settleCssTransitions(page);
+    const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+    const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+    while (await previous.isEnabled()) await previous.tap();
+    const places = new Set();
+    const kinds = new Set();
+    for (let turned = 0; turned < 60; turned++) {
+        await expect.poll(async () => (await covered(page)).problems, { message: `page ${turned + 1}` }).toEqual([]);
+        const row = await page.locator(`${ROOT} .bk-story-pager`).evaluate(host => {
+            const buttons = [...host.querySelectorAll(':is(.bk-pager-bar, .bk-reader) button')].filter(button => button.getClientRects().length);
+            const boxes = buttons.map(button => button.getBoundingClientRect());
+            const at = name => ['x', 'y'].map(axis => Math.round(host.querySelector(name).getBoundingClientRect()[axis]));
+            return {
+                place: JSON.stringify([at('.bk-pager-prev'), at('.bk-pager-next')]),
+                oneRow: Math.max(...boxes.map(box => box.top)) - Math.min(...boxes.map(box => box.top)) <= 1,
+                large: boxes.every(box => box.width >= 43.5 && box.height >= 43.5),
+                named: buttons.every(button => button.getAttribute('aria-label') || button.textContent.trim()),
+            };
+        });
+        places.add(row.place);
+        expect(row).toEqual({ place: row.place, oneRow: true, large: true, named: true });
+        kinds.add(await page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active='true']`).getAttribute('data-bk-page-kind'));
+        if (turned === 0) await screenshot(page, info, 'sideways-large-first-page');
+        if (!await next.isEnabled()) break;
+        await next.tap();
+    }
+    expect(kinds.size, 'story and choices').toBeGreaterThan(1);
+    expect([...places], 'Previous and Next stay where they are').toHaveLength(1);
+    await screenshot(page, info, 'sideways-large-last-page');
+    // The last choice is whole and can be used.
+    const last = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active='true'] button.bk-plaque:enabled`).last();
+    await expect(last).toBeInViewport({ ratio: 0.99 });
+    await last.tap();
+    await expect(page.locator(ROOT)).toHaveAttribute('data-bk-mode', 'battle', { timeout: 30000 });
+});
+
 for (const kind of ['kamige', 'campaign', 'battle']) {
     test(`large text fits the top bar of a phone: ${kind}`, async ({ app }, info) => {
         test.setTimeout(180000);
@@ -179,6 +256,12 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
             await page.setViewportSize({ width: 360, height: 640 });
             await settle(page);
             problems.push(...(await outOfPlace(page)).map(problem => `360x640 at 150%: ${problem}`));
+            expect(await titleFirst(page), 'the title comes before the difficulty at 360x640').toBe(true);
+            await page.setViewportSize({ width: 852, height: 393 });
+            await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
+            await settle(page);
+            expect(await titleFirst(page), 'the title comes before the difficulty at 852x393').toBe(true);
+            expect(await page.locator(`${ROOT} .bk-topbar-title`).evaluate(title => title.scrollWidth - title.clientWidth)).toBeLessThanOrEqual(1);
         }
         await page.setViewportSize({ width: 393, height: 852 });
         for (const zoom of ['100%', '125%']) {
@@ -187,13 +270,15 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
             await settle(page);
             await screenshot(page, info, `${kind}-top-bar-${parseInt(zoom)}`);
             problems.push(...(await outOfPlace(page)).map(problem => `393x852 at ${zoom}: ${problem}`));
-            if (kind !== 'battle') continue;
+            if (kind === 'kamige') continue;
             const apart = await page.locator(`${ROOT} .bk-topbar`).evaluate(bar => {
                 const box = selector => bar.querySelector(selector).getBoundingClientRect();
                 const [title, meta, badge] = ['.bk-topbar-title', '.bk-topbar-meta', '.bk-tier-badge'].map(box);
-                return { title: title.width > 24, clear: Math.max(title.right, meta.right) <= badge.left + 1, badge: badge.width > 0 };
+                const shown = badge.width > 2;
+                const whole = ['.bk-topbar-title', '.bk-topbar-meta'].map(selector => bar.querySelector(selector)).every(node => node.scrollWidth <= node.clientWidth + 1);
+                return { title: title.width > 24, whole: !shown || whole, clear: !shown || Math.max(title.right, meta.right) <= badge.left + 1, shown, named: bar.querySelector('.bk-tier-badge').textContent !== '' };
             });
-            expect(apart, `the title and the difficulty at ${zoom}`).toEqual({ title: true, clear: true, badge: true });
+            expect(apart, `the title and the difficulty at ${zoom}`).toEqual({ title: true, whole: true, clear: true, shown: kind === 'battle' ? apart.shown : zoom === '100%', named: true });
         }
         expect(problems).toEqual([]);
     });
@@ -248,7 +333,7 @@ for (const kind of ['standing', 'portrait']) {
             await page.locator(`${ROOT} [data-campaign-id='${id}']`).first().tap();
             await waitForChoices(page);
             await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
-            const fight = page.locator(`${ROOT} .bk-encounter .bk-plaque`);
+            const fight = page.locator(`${ROOT} .bk-encounter button.bk-plaque`);
             await goToChoicesPage(page, true);
             await goToChoice(page, fight, true);
             await fight.tap();
@@ -351,7 +436,10 @@ test('a Storyteller notice keeps its ordinary place until the choices need the r
     test.setTimeout(180000);
     const page = await openTable(app, 'campaign', true);
     const notice = page.locator(`${ROOT} .bk-manuscript > .bk-table-notice`);
-    for (const [width, height, font, tight] of [[393, 852, '16px', false], [360, 640, '24px', true], [852, 393, '16px', null], [393, 852, '16px', false]]) {
+    for (const [width, height, font, tight] of [
+        [393, 852, '16px', false], [360, 640, '24px', true], [852, 393, '16px', null], [852, 393, '17.6px', null],
+        [852, 393, '20px', null], [852, 393, '24px', true], [393, 852, '16px', false],
+    ]) {
         await page.setViewportSize({ width, height });
         await page.evaluate(size => { document.documentElement.style.fontSize = size; }, font);
         await settleCssTransitions(page);
@@ -365,7 +453,20 @@ test('a Storyteller notice keeps its ordinary place until the choices need the r
             await expect(control).toBeInViewport({ ratio: 0.99 });
             await control.tap({ trial: true });
         }
+        await expect.poll(async () => (await covered(page)).problems, { message: `${width}x${height} at ${font}` }).toEqual([]);
+        expect((await covered(page)).faces, 'somebody stands on the stage').toBeGreaterThan(0);
         await screenshot(page, info, `storyteller-notice-${width}-${parseInt(font)}`);
+        const more = notice.getByRole('button', { name: 'Read the whole notice', exact: true });
+        if (!await more.isVisible()) continue;
+        const words = notice.locator('.bk-storyteller-notice-text');
+        const hidden = () => words.evaluate(node => node.scrollHeight - node.clientHeight);
+        await more.tap();
+        await expect(more).toHaveAttribute('aria-expanded', 'true');
+        await expect.poll(hidden).toBeLessThanOrEqual(1);
+        await expect(words).toBeInViewport({ ratio: 0.99 });
+        await screenshot(page, info, `storyteller-notice-open-${width}-${parseInt(font)}`);
+        await more.tap();
+        await expect(more).toHaveAttribute('aria-expanded', 'false');
     }
 });
 

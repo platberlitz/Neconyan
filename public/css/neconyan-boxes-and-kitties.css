@@ -1082,6 +1082,7 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
   #bk-root .bk-table-view .bk-storyteller-notice-actions > :not(:first-child) { flex: none; min-width: 44px; padding-inline: .625rem; }
   #bk-root .bk-table-view .bk-storyteller-notice-actions > :not(:first-child) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+#bk-root .bk-storyteller-notice-more { display: none; }
 /* Too narrow for two columns: the sheet goes below the story */
 @container (width <= 795px) {
   #bk-root:is([data-bk-layout='casebook-column'], [data-bk-layout='phantom-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='nvl-overlay']) .bk-table { --bk-cols: minmax(0, 1fr); --bk-tall: none; --bk-over: 0; }

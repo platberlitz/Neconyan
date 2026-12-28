@@ -200,6 +200,31 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(node.querySelectorAll('button')).toEqual(controls);
     });
 
+    test('splits a fight card that is taller than the page, and keeps its button', () => {
+        const doc = installFakeDom();
+        const create = doc.createElement;
+        doc.createElement = tag => {
+            const node = create(tag);
+            node.clientHeight = 140;
+            Object.defineProperty(node, 'scrollHeight', { get: () => 2 * node.textContent.length });
+            return node;
+        };
+        const track = h('div', { class: 'bk-pages' });
+        const element = h('div', { class: 'bk-story-pager' }, [track]);
+        h('div', { class: 'bk-table-view' }, [element]);
+        const caption = 'A hill troll and two goblins stand between you and the ford, and none of them has eaten since the bridge fell.';
+        const fight = h('button', { class: 'bk-plaque' }, [h('span', { class: 'bk-plaque-text', text: caption })]);
+        const card = h('div', { class: 'bk-encounter' }, [h('p', { class: 'bk-quiet', text: 'Or stand and fight. The battle runs until one side gives way.' }), fight]);
+        const node = h('div', { class: 'bk-page-choices' }, [h('div', { class: 'bk-choices' }, [card])]);
+        const { pages, restore } = fitControls([{ node, kind: 'choices', className: 'bk-page--choices' }], { track, element, index: () => 0 });
+        expect(pages.length).toBeGreaterThan(2);
+        expect(pages.some(page => page.className.includes('bk-page--full-content'))).toBe(false);
+        expect(pages.flatMap(page => page.node.querySelectorAll('.bk-plaque-text')).map(part => part.textContent).join(' ')).toBe(caption);
+        expect(pages.at(-1).node.querySelector('button')).toBe(fight);
+        restore();
+        expect(fight.querySelector('.bk-plaque-text').textContent).toBe(caption);
+    });
+
     test('fits the aside and its spoken context on separate pages when they cannot fit together', () => {
         const spoken = { tag: 'say', text: 'We can go back when the watch returns. I left the light on by the stairs.', speakerName: 'Ada' };
         const aside = { tag: 'aside', text: 'She means the stairs next to the pantry. The other stairs were bricked up when the foundations slipped.', speakerName: 'Ada' };

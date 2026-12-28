@@ -338,9 +338,27 @@
   .bk-story-pager .bk-page[data-bk-active='true'] { max-height: 100cqh; }
   :is(.bk-pager-bar, .bk-reader) { flex: 0 0 auto; }
   .bk-stage::before, :is(.bk-pager-dots, .bk-right) { display: none; }
+  /* Large text: one row of icons, the same on every page, leaves the lines their room. */
+  @container (width <= 38rem) {
+   .bk-scene-title { font-size: 1.25rem; }
+   .bk-story-pager { display: grid; grid-template: minmax(0, 1fr) auto auto auto / minmax(0, 1fr) auto; column-gap: .25rem; row-gap: 0; }
+   .bk-story-pager > :is(.bk-pages, .bk-working-dock, .bk-bond-why) { grid-column: 1 / -1; min-width: 0; }
+   .bk-story-pager > .bk-pages { grid-row: 1; }
+   .bk-story-pager > .bk-working-dock { grid-row: 2; }
+   .bk-story-pager > .bk-bond-why { grid-row: 3; }
+   .bk-story-pager.bk-story-pager > .bk-pager-bar { grid-area: 4 / 1; flex-wrap: nowrap; gap: .25rem; margin: .25rem 0 0; padding: 0; }
+   .bk-story-pager.bk-story-pager > .bk-reader { grid-area: 4 / 2; flex-wrap: nowrap; gap: .25rem; width: auto; margin: .25rem 0 0; }
+   /* What comes and goes stands beside the counter, so Previous, Next and Log never move. */
+   .bk-pager-bar > .bk-pager-status { flex: 1 1 auto; justify-content: flex-start; }
+   .bk-pager-bar > .bk-more-below { order: 2; margin-inline: 0; }
+   .bk-pager-bar > .bk-pager-extras { order: 3; flex: 0 0 auto; flex-direction: row-reverse; margin: 0; }
+   .bk-pager-bar > .bk-pager-next { order: 5; }
+   .bk-story-pager.bk-story-pager :is(.bk-pager-bar, .bk-reader) button.menu_button:not([hidden]) { flex: 0 0 44px; gap: 0; width: 44px; min-width: 44px; height: 44px; min-height: 44px; margin-block: 0; padding: 0; }
+   .bk-story-pager :is(.bk-pager-bar, .bk-reader) button > span { font-size: 0; }
+  }
   /* Set by the page fit: a notice that leaves no room for a line or a choice lies on the scene. */
   .bk-manuscript.bk-manuscript:has(> .bk-table-notice[data-bk-tight]:not(:empty)) { overflow: visible; }
-  .bk-manuscript.bk-manuscript > .bk-table-notice.bk-table-notice[data-bk-tight] { position: absolute; inset: auto 100% .375rem -44.93%; z-index: 6; margin: 0 .375rem; }
+  .bk-manuscript.bk-manuscript > .bk-table-notice.bk-table-notice[data-bk-tight] { position: absolute; inset: auto 100% .375rem -44.93%; z-index: 6; margin: 0 .375rem; .bk-storyteller-notice[data-bk-open] { inset: auto 0 0; } }
   &:has(.bk-page--full-content[data-bk-active='true']) {
    > .bk-scroll, .bk-left { grid-template-rows: auto; }
    .bk-left { contain: none; }
@@ -403,18 +421,28 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
   #bk-root .bk-story-pager .bk-bubble-role { display: none; }
   #bk-root .bk-table-view .bk-story-pager .bk-pager-bar { padding-block: 0; }
 }
+/* The story's title and turn come before the difficulty, which screen readers still hear. */
+@media (max-width: 768px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
+  #bk-root .bk-topbar[data-bk-short] { gap: .5rem; }
+  #bk-root .bk-topbar[data-bk-short] > .bk-tier-badge { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 #bk-root#bk-root:not([data-bk-mode='battle']) [data-bk-small-pages] .bk-table-notice[data-bk-tight] {
- .bk-storyteller-notice { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .375rem; padding: .25rem .5rem; }
+ /* Two lines at most, so faces and the place's title stay clear. A tap on the words opens the rest. */
+ &:has(> .bk-storyteller-notice) { height: max(48px, 2.4rem); }
+ .bk-storyteller-notice { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem; box-sizing: border-box; height: 100%; padding: .0625rem .25rem .0625rem .5rem; }
  .bk-storyteller-notice-mark { display: none; }
- .bk-storyteller-notice-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; font-size: .8125rem; line-height: 1.35; }
- .bk-storyteller-notice-actions { display: grid; grid: repeat(2, 44px) / auto-flow 44px; grid-column: 2; gap: .25rem; }
+ .bk-storyteller-notice-text { display: -webkit-box; -webkit-box-orient: vertical; grid-area: 1 / 1; -webkit-line-clamp: 2; overflow: hidden; font-size: .8125rem; line-height: 1.2; }
+ .bk-storyteller-notice-more { display: block; grid-area: 1 / 1; place-self: stretch; margin: 0; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+ .bk-storyteller-notice[data-bk-open] { position: absolute; inset: 0 0 auto; z-index: 1; height: auto; min-height: 100%; max-height: 48dvh; overflow-y: auto; }
+ .bk-storyteller-notice[data-bk-open] .bk-storyteller-notice-text { display: block; }
+ .bk-storyteller-notice-actions { display: grid; grid: 44px / auto-flow 44px; grid-area: 1 / 2; gap: .25rem; }
  .bk-storyteller-notice-actions > .menu_button { min-width: 44px; padding: 0; }
  .bk-storyteller-notice-actions > * > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 @media (max-width: 768px) and (orientation: portrait) {
  #bk-root#bk-root:not([data-bk-mode='battle']) [data-bk-small-pages] .bk-left:not(:has(.bk-act-break)) > .bk-manuscript:has(> .bk-table-notice[data-bk-tight]:not(:empty)) {
   overflow: visible;
-  > .bk-table-notice { position: absolute; inset: auto .5rem 100%; margin: 0 0 .25rem; }
+  > .bk-table-notice { position: relative; order: -1; flex: 0 0 auto; inset: auto; margin: 0 0 .25rem; }
  }
- #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv']):not([data-bk-mode='battle']) [data-bk-small-pages] .bk-manuscript:has(> .bk-table-notice[data-bk-tight]:not(:empty)):not(:has(.bk-page--full-content[data-bk-active='true'], .bk-act-break)) { max-height: min(72%, 34rem); }
+ #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv']):not([data-bk-mode='battle']) [data-bk-small-pages] .bk-manuscript:has(> .bk-table-notice[data-bk-tight]:not(:empty)):not(:has(.bk-page--full-content[data-bk-active='true'], .bk-act-break)) { max-height: min(66%, 34rem); }
 }

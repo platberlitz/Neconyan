@@ -29,6 +29,23 @@ describe('the kept opening notice', () => {
     });
 });
 
+describe('a notice shortened to two lines', () => {
+    test('opens and closes from its words, and always holds all of them', () => {
+        const card = storyteller.storytellerNotice({ step: 'opening', reason: 'opening_unkept', detail: 'Sir Hesketh Marr' });
+        const words = card.querySelector('.bk-storyteller-notice-text').textContent;
+        const more = card.querySelector('.bk-storyteller-notice-more');
+        expect(more.getAttribute('aria-label')).toBe('Read the whole notice');
+        expect(more.getAttribute('aria-expanded')).toBe('false');
+        more.click();
+        expect(card.dataset.bkOpen).toBe('');
+        expect(more.getAttribute('aria-expanded')).toBe('true');
+        more.click();
+        expect(card.dataset.bkOpen).toBeUndefined();
+        expect(more.getAttribute('aria-expanded')).toBe('false');
+        expect(card.querySelector('.bk-storyteller-notice-text').textContent).toBe(words);
+    });
+});
+
 describe('the action check notice', () => {
     const attempts = [{ attempt: 1, label: 'Judge', ok: false, reason: 'checks_failed' }];
     const words = notice => {

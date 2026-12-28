@@ -590,18 +590,26 @@ async function sidewaysTalk(page, phone, info) {
     await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
     await settle(page);
     let controls = 0;
+    let last;
+    const places = new Set();
     while ((await open(page)).kind === 'choices') {
+        await expect.poll(async () => Math.max((await open(page)).over, (await open(page)).cut)).toBeLessThanOrEqual(1);
+        places.add(await page.locator(`${ROOT} .bk-story-pager`).evaluate(host => JSON.stringify(['.bk-pager-prev', '.bk-pager-next']
+            .map(name => host.querySelector(name).getBoundingClientRect()).map(({ x, y, width, height }) => [x, y, width, height].map(Math.round)))));
         const slide = await open(page);
         expect(slide.fullContent).toBe(false);
         expect(Math.max(slide.over, slide.cut)).toBeLessThanOrEqual(1);
         for (const choice of await page.locator(`${ACTIVE} .bk-choices button:enabled`).all()) {
             await choice.tap({ trial: true });
+            last = choice;
             controls++;
         }
         if (!await pager(page, 'next').isEnabled()) break;
         await press(page, pager(page, 'next'), phone);
     }
     expect(controls).toBeGreaterThan(0);
+    expect([...places], 'Previous and Next stay where they are').toHaveLength(1);
+    await expect(last).toBeInViewport({ ratio: 0.99 });
     await screenshot(page, info, 'talk-sideways-controls');
     await page.setViewportSize({ width: 393, height: 852 });
 }

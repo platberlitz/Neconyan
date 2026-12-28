@@ -340,7 +340,7 @@ export async function takeAdvance(page, phone) {
 
 // Plays ordinary turns until the table offers a fight.
 export async function findEncounter(page, phone) {
-    const encounter = page.locator(`${ROOT} .bk-encounter .bk-plaque`);
+    const encounter = page.locator(`${ROOT} .bk-encounter button.bk-plaque`);
     for (let step = 0; step < 40; step++) {
         const state = await waitForChoices(page);
         if (state.view !== 'table') break;

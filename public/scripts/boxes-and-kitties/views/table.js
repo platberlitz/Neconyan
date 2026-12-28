@@ -230,6 +230,15 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         h('div', { class: 'bk-menu-wrap' }, [menuButton, menu]),
     ]);
 
+    /** On a phone the difficulty gives way when the title or the turn is cut beside it. */
+    function fitTopbar() {
+        delete topbar.dataset.bkShort;
+        if ([topTitle.parentElement, topTitle, topMeta].some(node => node.scrollWidth > node.clientWidth + 1)) topbar.dataset.bkShort = '';
+    }
+    const topbarFit = window.ResizeObserver && new ResizeObserver(fitTopbar);
+    topbarFit?.observe(topbar);
+    topbarFit?.observe(topTitle);
+
     const strip = h('div', { class: 'bk-strip', 'aria-label': 'At a glance' });
     const stageTitle = h('h2', { class: 'bk-scene-title bk-heading' });
     const stageLocation = h('span', { class: 'bk-scene-location' });
@@ -713,6 +722,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         tierBadge.textContent = tierDisplayLabel(view.frozen?.tier, { kittyless, continuedFromSave });
         tierBadge.dataset.bkTier = view.frozen?.tier || '';
         tierBadge.dataset.bkContinued = continuedFromSave ? 'true' : 'false';
+        if (topbar.isConnected) fitTopbar();
         syncSaveMenuItems();
         syncParkedBanner();
         stageTitle.textContent = state.scene?.title || view.world?.title || '';
@@ -1561,6 +1571,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             sideController?.destroyStageMotion();
             moments?.destroy();
             stageShape?.disconnect();
+            topbarFit?.disconnect();
             reader?.destroy();
             bonds?.destroy();
             storyPages.destroy();

@@ -205,7 +205,7 @@ export function fitControls(pages, pager) {
     pager.track.append(probe);
     sizeProbe(probe);
     const undo = [];
-    const branches = '.bk-page-choices, .bk-choices, .bk-talk, .bk-talk-lines, .bk-talk-actions, .bk-plaques, .bk-talk-row, .bk-lead-routes, .bk-scene-choices';
+    const branches = '.bk-page-choices, .bk-choices, .bk-talk, .bk-talk-lines, .bk-talk-actions, .bk-plaques, .bk-talk-row, .bk-lead-routes, .bk-encounter, .bk-scene-choices';
     const fits = node => {
         if (probe.firstChild !== node) {
             for (const choice of node.querySelectorAll('.bk-choices[data-bk-fresh]')) choice.removeAttribute('data-bk-fresh');

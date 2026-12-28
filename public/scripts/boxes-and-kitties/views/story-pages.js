@@ -64,6 +64,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let drawnFor = '';
     let measured = 0;
     let correctedTrack = null;
+    const correctedPages = new Set();
     const correctedAssets = new Set();
     let recovering = false;
     let fittedNotice = '';
@@ -136,11 +137,17 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 // A fit can itself resize the track. Correct it once for this view, viewport and height of the
                 // waiting card and notice, without feeding each new content height back into another fit.
                 const dock = `${pager.dock.offsetHeight || 0}:${lastRenderArgs.notice?.offsetHeight || 0}`;
-                if (correctedTrack === dock || (!recovering && !pageFit.tooTall(slide))) return;
+                // A page turned to later may be cut although the first one fitted: correct each such page once.
+                const cut = pageFit.tooTall(slide);
+                const page = `${dock}:${pager.index()}`;
+                const lost = cut && !slide.classList.contains('bk-page--full-content') && !correctedPages.has(page);
+                if (!lost && (correctedTrack === dock || (!recovering && !cut))) return;
                 correctedTrack = dock;
+                correctedPages.add(page);
             }
         } else {
             correctedTrack = null;
+            correctedPages.clear();
             correctedAssets.clear();
         }
         // On a short sideways screen the live track already excludes both control rows.
@@ -210,6 +217,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         restoreChoices();
         if (args !== lastRenderArgs) {
             correctedTrack = null;
+            correctedPages.clear();
             correctedAssets.clear();
         }
         lastRenderArgs = args;
