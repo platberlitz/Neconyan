@@ -208,6 +208,8 @@ export class SettingsUi {
                 this.color.color = qrs.color;
                 return;
             }
+            // Showing a set puts its saved colour in the picker, which reports that as a change.
+            if (qrs.color === evt.detail.rgb || qrs.color === evt.detail.rgba) return;
             // @ts-ignore
             qrs.color = evt.detail.rgb;
             qrs.save();

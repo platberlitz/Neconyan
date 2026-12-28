@@ -382,7 +382,7 @@ describe('strict host chat saves', () => {
         const sendChatSave = context.sendRoleplaySave;
         const finishChatSave = context.finishRoleplaySave;
         Object.assign(context, {
-            markGroupSaveDirty: () => 1, groupReadEvidence: new WeakMap(),
+            markGroupSaveDirty: () => 1, groupReadEvidence: new WeakMap(), openingGroupChats: new Map(),
             beginRoleplaySave: (locator, options) => locator.kind === 'group' ? { locator } : beginChatSave(locator, options),
             sendRoleplaySave: async (token, payload, send, vacancy) => {
                 if (token.locator.kind !== 'group') return sendChatSave(token, payload, send, vacancy);

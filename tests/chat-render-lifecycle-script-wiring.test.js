@@ -174,8 +174,7 @@ describe('chat render lifecycle script wiring', () => {
         expect(source).toContain('preserveAnchor: messagesToLoad === null');
         expect(source).toContain('const firstId = clamp(messageId - count, 0, Infinity);');
         expect(source).toContain('const messages = chat.slice(firstId, messageId);');
-        expect(source).toContain('const anchor = captureVisibleChatMessageAnchor();');
-        expect(source).toContain('await renderShowMoreMessages({');
+        expect(source).toContain('const { inserted, anchor, rows } = await renderShowMoreMessages({');
         expect(source).toContain('pruneRenderedChatMessagesToWindow({ windowSize, pruneFrom: \'end\' });');
         expect(source).toContain('syncChatHistoryWindowControls();');
         expect(source).toContain('refreshSwipeButtons();');
@@ -227,13 +226,11 @@ describe('chat render lifecycle script wiring', () => {
         expect(source).toContain('firstMessageId: firstId');
         expect(source).toContain('batchSize,');
         expect(source).toContain('renderMessageElement: (message, messageId) => updateMessageElement(message, { messageId })');
-        expect(source).toContain('insertFragment: fragment => insertShowMoreFragment(insertionReference, fragment)');
-        expect(source).toContain('waitForNextFrame: async () =>');
-        expect(source).toContain('await waitForNextFrame();');
-        expect(source).toContain('afterBatch: restoreAnchorIfNeeded');
+        expect(source).toContain('shouldContinue: isCurrent');
+        expect(source).not.toContain('insertShowMoreFragment');
     });
 
-    test('guard-off showMoreMessages keeps legacy inline batching and anchor restores', () => {
+    test('guard-off showMoreMessages keeps legacy inline batching', () => {
         const renderShowMoreMessagesLegacy = findFunctionDeclaration('renderShowMoreMessagesLegacy');
         const source = getSource(renderShowMoreMessagesLegacy);
 
@@ -241,8 +238,7 @@ describe('chat render lifecycle script wiring', () => {
         expect(source).toContain('const fragment = document.createDocumentFragment();');
         expect(source).toContain('const batch = messages.slice(offset, offset + batchSize);');
         expect(source).toContain('const messageElement = updateMessageElement(message, { messageId: firstId + offset + id });');
-        expect(source).toContain('insertShowMoreFragment(insertionReference, fragment);');
-        expect(source).toContain('restoreVisibleChatMessageAnchor(anchor);');
+        expect(source).not.toContain('insertShowMoreFragment');
         expect(source).toContain('await waitForNextFrame();');
     });
 

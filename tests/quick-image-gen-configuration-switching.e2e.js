@@ -377,6 +377,17 @@ test('desktop config switch and reload keep PixAI LoRA rows and a Nanobanana cus
     expect(saved._backupConfigurations.find(record => record.id === nano.id).nanobananaModel).toBe(nano.nanobananaModel);
 });
 
+async function createChat(account, name) {
+    const fields = { avatar_url: account.avatar, file_name: name };
+    const source = await account.context.request.post('/api/chats/get', { headers: account.headers, data: { ...fields, allow_create: true } });
+    expect(source.ok(), await source.text()).toBe(true);
+    const vacancy = JSON.parse(source.headers()['x-neconyan-roleplay']);
+    await account.post('/api/chats/save', { ...fields, chat: [
+        { user_name: 'User', character_name: 'Durable Nova', chat_metadata: {} },
+        { name: 'Durable Nova', is_user: false, mes: `The tide turns in ${name}.`, extra: {} },
+    ], roleplay: { account: vacancy.account, vacancy: vacancy.vacancy, operationKey: randomUUID() } });
+}
+
 async function openChat(page, avatar, chat) {
     const selection = await page.evaluate(async ({ avatar, chat }) => {
         const core = await import('/script.js');
@@ -391,6 +402,8 @@ test('desktop global edits survive opening another chat of the same character wi
     const b = { ...a, id: 'second', name: 'Second', prompt: 'A garden', width: 768 };
     const fixture = await setup(app, { roleplay: true, records: [a, b] });
     const { page, account } = fixture;
+    await createChat(account, 'First chat');
+    await createChat(account, 'Second chat');
     await openChat(page, account.avatar, 'First chat');
     await openPanel(page);
     await page.locator('#qig-config-select').selectOption(b.id);

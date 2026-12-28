@@ -664,6 +664,29 @@ test('a saved root parks for one child, keeps the old chat until durable complet
         intentHash: roleplayHash(getJob(f.dirs, f.jobId).intent) }), output.result);
 });
 
+test('finishing a reply reads the saved chat only as often as its checks need', async t => {
+    const f = prepared(t, 'append', { history: 40 });
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    await runRoleplayWorkflowJob(f.context());
+    await f.candidate('Raw reply.', { count: 0 });
+    const chatFile = path.resolve(f.f.filename);
+    const originalOpen = fs.openSync;
+    let opens = 0;
+    fs.openSync = function (file, ...args) {
+        if (path.resolve(String(file)) === chatFile) opens += 1;
+        return originalOpen.call(this, file, ...args);
+    };
+    let output;
+    try {
+        output = await runRoleplayWorkflowJob(f.context());
+    } finally {
+        fs.openSync = originalOpen;
+    }
+    assert.equal(output.result.status, 'completed');
+    assert.equal(f.records().at(-1).mes, 'Raw reply.');
+    assert.equal(opens, 9);
+});
+
 test('an automatic alternative freezes its rejection before paying another model turn and retains old swipes', async t => {
     const f = prepared(t, 'swipe', { autoSwipe: true });
     assert.equal(f.request.capacity.companionTurns, 16);

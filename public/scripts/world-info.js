@@ -1,18 +1,18 @@
 import { Fuse, lodash } from '../lib.js';
 
-import { saveSettings, saveSettingsDebounced as saveSettingsLater, substituteParams, getRequestHeaders, chat_metadata, this_chid, characters, saveCharacterDebounced, menu_type, eventSource, event_types, getExtensionPromptByName, saveMetadata, getCurrentChatId, extension_prompt_roles, create_save, createOrEditCharacter, name1, getEntitiesList } from '../script.js';
+import { saveSettings, saveSettingsDebounced as saveSettingsLater, substituteParams, getRequestHeaders, chat_metadata, this_chid, characters, saveCharacterDebounced, menu_type, eventSource, event_types, getExtensionPromptByName, saveMetadata, getCurrentChatId, extension_prompt_roles, create_save, createOrEditCharacter, name1, getEntitiesList, main_api } from '../script.js';
 import { download, debounce, initScrollHeight, resetScrollHeight, parseJsonFile, extractDataFromPng, getFileBuffer, getCharaFilename, getSortableDelay, escapeRegex, PAGINATION_TEMPLATE, navigation_option, waitUntilCondition, isTrueBoolean, setValueByPath, flashHighlight, select2ModifyOptions, getSelect2OptionId, dynamicSelect2DataViaAjax, highlightRegex, select2ChoiceClickSubscribe, isFalseBoolean, getSanitizedFilename, checkOverwriteExistingData, parseStringArray, cancelDebounce, findChar, onlyUnique, equalsIgnoreCaseAndAccents, uuidv4, normalizeArray, getUniqueName, logSlashCommandWarn, addLongPressEvent, escapeHtml } from './utils.js';
 import { extension_settings, getContext } from './extensions.js';
 import { NOTE_MODULE_NAME, getAuthorsNoteDepth, getAuthorsNotePosition, getAuthorsNoteRole, shouldWIAddPrompt } from './authors-note.js';
 import { isMobile } from './RossAscends-mods.js';
 import { FILTER_TYPES, FilterHelper } from './filters.js';
-import { getTokenCountAsync } from './tokenizers.js';
+import { getTokenCountAsync, getTokenizerModel } from './tokenizers.js';
 import { power_user } from './power-user.js';
 import { getTagKeyForEntity } from './tags.js';
 import { debounce_timeout } from './constants.js';
 import { newWorldInfoEntryDefinition, newWorldInfoEntryTemplate } from './world-info-entry.js';
 export { newWorldInfoEntryDefinition, newWorldInfoEntryTemplate } from './world-info-entry.js';
-import { composeKeywordActivationPolicies, isEntryRetrievedElsewhere, isKeywordActivationSuppressed } from './world-info-policy.js';
+import { composeKeywordActivationPolicies, createWorldInfoTokenBudget, getTokenBoundKind, isEntryRetrievedElsewhere, isKeywordActivationSuppressed } from './world-info-policy.js';
 import { createWorldInfoCardContext, getWorldInfoScanRejection, worldInfoEntryIdentityKey } from './world-info-eligibility.js';
 import { CARD_ENTRY_EXCLUSIONS_KEY, getCardExcludedEntryKeys, getEntryTitle, isEntryInExclusions, normalizeCardEntryExclusions, removeCardFromExclusions, removeEntryFromExclusions, renameCardInExclusions, updateEntryTitleInExclusions } from './world-info-card-exclusions.js';
 import { moveEntryInCardExclusions } from './world-info-natural-ui-core.js';
@@ -2407,14 +2407,24 @@ export async function showWorldEditor(name) {
  * @return {Promise<Object|null>} A promise that resolves to the loaded world information, or null if the request fails.
  */
 export async function loadWorldInfo(name) {
+    const data = await loadWorldInfoCopy(name);
+    if (data && typeof data === 'object') worldInfoDataSnapshots.set(data, { name, data: cloneWorldInfoData(data), revision: getWorldInfoLoadedRevision(data), committed: true });
+    return data;
+}
+
+/**
+ * Loads a private copy of a lorebook without the second copy that saving an edited book compares against.
+ * For readers that never save what they read, such as the prompt scan.
+ * @param {string} name - The name of the world to load
+ * @return {Promise<Object|null>}
+ */
+async function loadWorldInfoCopy(name) {
     if (!name) {
         return;
     }
 
     if (worldInfoCache.has(name)) {
-        const data = getWorldInfoCachedData(name);
-        if (data && typeof data === 'object') worldInfoDataSnapshots.set(data, { name, data: cloneWorldInfoData(data), revision: getWorldInfoLoadedRevision(data), committed: true });
-        return data;
+        return getWorldInfoCachedData(name);
     }
 
     const version = worldInfoCacheVersions.get(name);
@@ -2428,7 +2438,7 @@ export async function loadWorldInfo(name) {
     if (response.ok) {
         let data = await response.json();
         if (worldInfoCacheVersions.get(name) !== version) {
-            return worldInfoCache.has(name) ? loadWorldInfo(name) : null;
+            return worldInfoCache.has(name) ? loadWorldInfoCopy(name) : null;
         }
         const loadedRevision = response.headers?.get?.('X-World-Info-Revision');
         if (loadedRevision) worldInfoKnownRevisions.set(name, loadedRevision);
@@ -2437,9 +2447,7 @@ export async function loadWorldInfo(name) {
         worldInfoDataRevisions.set(data, { name, revision: loadedRevision || undefined });
         worldInfoCommittedEntryInstances.set(name, worldInfoEntryInstances.get(data));
         worldInfoCache.set(name, data);
-        data = cloneWorldInfoData(data);
-        if (data && typeof data === 'object') worldInfoDataSnapshots.set(data, { name, data: cloneWorldInfoData(data), revision: getWorldInfoLoadedRevision(data), committed: true });
-        return data;
+        return cloneWorldInfoData(data);
     }
 
     return null;
@@ -6038,7 +6046,7 @@ async function getCharacterLore() {
             continue;
         }
 
-        const data = await loadWorldInfo(worldName);
+        const data = await loadWorldInfoCopy(worldName);
         const newEntries = getWorldEntries(data, worldName);
         entries = entries.concat(newEntries);
 
@@ -6074,7 +6082,7 @@ async function getGlobalLore() {
 
     let entries = [];
     for (const worldName of selected_world_info) {
-        const data = await loadWorldInfo(worldName);
+        const data = await loadWorldInfoCopy(worldName);
         const newEntries = getWorldEntries(data, worldName);
         entries = entries.concat(newEntries);
     }
@@ -6096,7 +6104,7 @@ async function getChatLore() {
         return [];
     }
 
-    const data = await loadWorldInfo(chatWorld);
+    const data = await loadWorldInfoCopy(chatWorld);
     const entries = getWorldEntries(data, chatWorld);
 
     console.debug(`[WI] Chat lore has ${entries.length} entries`, [chatWorld]);
@@ -6122,7 +6130,7 @@ async function getPersonaLore() {
         return [];
     }
 
-    const data = await loadWorldInfo(personaWorld);
+    const data = await loadWorldInfoCopy(personaWorld);
     const entries = getWorldEntries(data, personaWorld);
 
     console.debug(`[WI] Persona lore has ${entries.length} entries`, [personaWorld]);
@@ -6454,9 +6462,14 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
             newEntries = [...activatedNow];
         }
 
-        let acceptedContent = '';
         const successfulNewEntries = [];
         const textToScanTokens = await getTokenCountAsync(allActivatedText);
+        const acceptedText = createWorldInfoTokenBudget({
+            countTokens: getTokenCountAsync,
+            budget: budget - textToScanTokens,
+            // Only tokenisers with a proven upper limit may skip a count; every other one counts each entry.
+            boundKind: main_api === 'openai' ? getTokenBoundKind(getTokenizerModel()) : '',
+        });
 
         filterByInclusionGroups(newEntries, allActivatedEntries, buffer, scanState, timedEffects);
 
@@ -6493,9 +6506,8 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
 
             // Substitute macros inline, for both this checking and also future processing
             entry.content = globalScanData.expandPrompt ? globalScanData.expandPrompt(() => substituteParams(entry.content)) : substituteParams(entry.content);
-            const nextContent = `${acceptedContent}${entry.content}\n`;
 
-            if (!entry.ignoreBudget && (textToScanTokens + (await getTokenCountAsync(nextContent))) >= budget) {
+            if (!await acceptedText.add(`${entry.content}\n`, { ignoreBudget: entry.ignoreBudget })) {
                 if (!token_budget_overflowed) {
                     console.debug('[WI] --- BUDGET OVERFLOW CHECK ---');
                     if (world_info_overflow_alert) {
@@ -6514,15 +6526,14 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
                 continue;
             }
 
-            acceptedContent = nextContent;
             successfulNewEntries.push(entry);
             allActivatedEntries.add(entry);
             console.debug(`[WI] Entry ${entry.uid} activation successful, adding to prompt`, entry);
         }
 
         const successfulNewEntriesForRecursion = successfulNewEntries.filter(x => !x.preventRecursion);
-        if (acceptedContent) {
-            allActivatedText = acceptedContent + allActivatedText;
+        if (acceptedText.content) {
+            allActivatedText = acceptedText.content + allActivatedText;
         }
 
         console.debug(`[WI] --- LOOP #${count} RESULT ---`);

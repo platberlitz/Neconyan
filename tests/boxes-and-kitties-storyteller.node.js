@@ -140,14 +140,23 @@ function lastBattleBlock(request) {
     return blocks.at(-1) ?? '';
 }
 
+function battleStepOf(request) {
+    // The writer's module ID comes after the round or closing step.
+    return /^bk:[^:]+:battle-\d+-(r\d+|end):battle-(?:narration|impact|aftermath)(?::|$)/.exec(request.stepNamespace)?.[1];
+}
+
 function battleConnection() {
     const connection = activeConnection();
     const plain = connection.modules.service.runChatProfile;
     connection.modules.service.runChatProfile = async request => {
-        if (!stepOf(request).startsWith('battle-')) return plain(request);
+        const step = battleStepOf(request);
+        if (!step) return plain(request);
         connection.calls.push(request);
-        const mustShow = /^MUST SHOW: (.*)$/m.exec(lastBattleBlock(request))?.[1] ?? '';
-        const text = ` The hedge-maze shudders under every blow and lantern light jumps across the wet thorns. ${mustShow} Nobody on either side gives an inch.`;
+        const block = lastBattleBlock(request);
+        const mustShow = /^MUST SHOW: (.*)$/m.exec(block)?.[1] ?? '';
+        const text = step === 'end' && /\bYield\b/.test(block)
+            ? ` The wreckers close a ring around you. You lower your weapon and yield. ${mustShow} Salt water washes over the stones as they lead you from the quay.`
+            : ` The hedge-maze shudders under every blow and lantern light jumps across the wet thorns. ${mustShow} Nobody on either side gives an inch.`;
         return { text: `<think>${THINKING}</think>${text}`, reasoning_content: THINKING, model: 'mock-reasoner' };
     };
     return connection;
@@ -336,10 +345,10 @@ test('the Chronicle keeps the model narration when a battle ends the campaign', 
         { encounterId: BATTLE_ENCOUNTER, result: 'captured', rounds: 1 },
     ]);
     assertBattleCalls(calls);
-    assert.ok(calls.some(call => /^battle-\d+-end$/.test(stepOf(call))));
+    assert.ok(calls.some(call => battleStepOf(call) === 'end'), `closing writer for seed ${BATTLE_SEED}: ${calls.map(call => call.stepNamespace).join(', ')}`);
     const finalTurn = chronicle.turns.at(-1);
     assert.equal(finalTurn.narrationSource, 'model');
-    assert.match(finalTurn.narration, /The hedge-maze shudders/);
+    assert.match(finalTurn.narration, /Salt water washes over the stones/);
     assertNoThinking(chronicle);
 });
 

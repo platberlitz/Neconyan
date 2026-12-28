@@ -61,17 +61,17 @@ export function heightOf(slide) {
     return height;
 }
 
-function sizeProbe(slide) {
+function sizeProbe(slide, ceiling = Infinity) {
     // Fill the lane before measuring it: the previous page only describes its own contents.
     slide.append(h('div', { style: 'height:200vh' }));
-    const height = heightOf(slide);
+    const height = Math.min(heightOf(slide), ceiling);
     // Test content against a fixed box without changing the layout of the whole table.
     slide.style.cssText = `visibility:hidden;position:absolute;inset:0 auto auto 0;box-sizing:border-box;width:${slide.offsetWidth}px;height:${Math.max(1, height)}px;min-height:0;max-height:none;contain:strict`;
     return height;
 }
 
 /** Lays out pages that never scroll: a longer one goes on over further pages. */
-export function fitPages(pages, pager) {
+export function fitPages(pages, pager, { reading, limit } = {}) {
     const slide = h('div', { class: 'bk-page', style: 'visibility:hidden', dataset: { bkActive: 'true', bkPageKind: 'beat' } });
     // The Choices page may stand taller; it must not lend its height to the words.
     const open = pager.track.children[pager.index()];
@@ -81,7 +81,7 @@ export function fitPages(pages, pager) {
     if (table) table.dataset.bkPageKind = 'beat';
     if (open) open.dataset.bkActive = 'false';
     pager.track.append(slide);
-    const height = Math.max(1, sizeProbe(slide));
+    const height = Math.max(1, sizeProbe(slide, limit));
     let placed = null;
     function fit(page) {
         slide.classList.remove('bk-page--tight');
@@ -106,13 +106,17 @@ export function fitPages(pages, pager) {
         };
         main.querySelector('.bk-bubble-part')?.remove();
         if (beat) beat.from = 0;
-        if (fits(text, kids)) return [page];
+        const keepFrom = page.kind === 'talk' && reading?.[0] === i ? reading[1] - offset : 0;
+        const keepBreak = keepFrom > 0 && keepFrom < text.length;
+        if (fits(text, kids) && !keepBreak) return [page];
         const context = main.matches('.bk-aside-box') && story.find(kid => kid.matches('.bk-bubble--context'));
         if (context) {
             const contextBeat = { ...page.contextBeat };
             context.remove();
+            const contextBubble = renderBubble(contextBeat, { kittyless: page.kittyless });
+            contextBubble.dataset.bkContext = 'true';
             const next = h('div', { class: 'bk-page-inner bk-entry', 'data-i18n-ignore': 'true' }, [
-                renderBubble(contextBeat, { kittyless: page.kittyless }), ...kids.slice(kids.indexOf(main) + 1),
+                contextBubble, ...kids.slice(kids.indexOf(main) + 1),
             ]);
             return [...fit(page), ...fit({ ...page, beat: contextBeat, live: false, node: next, at: [i, offset + text.length + 1] })];
         }
@@ -143,7 +147,13 @@ export function fitPages(pages, pager) {
             }
             page = { ...page, className: 'bk-page--tight' };
         }
-        const split = lead => { const first = [...lead, ...story]; return splitToFit(text, (part, n) => fits(part, n || !lead.length ? story : first), page.live); };
+        const split = lead => {
+            const first = [...lead, ...story];
+            const divide = (value, start = 0) => splitToFit(value, (part, n) => fits(part, start || n || !lead.length ? story : first), page.live);
+            if (!keepBreak) return divide(text);
+            return [...divide(text.slice(0, keepFrom)), ...divide(text.slice(keepFrom), keepFrom)
+                .map(part => ({ ...part, from: part.from + keepFrom }))];
+        };
         let lead = text ? before : [];
         let parts = text ? split(lead) : [{ from: 0, text }];
         // What comes before the words leaves room for a whole sentence, or takes a page of its own.

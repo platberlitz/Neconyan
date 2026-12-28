@@ -286,7 +286,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const primaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
     const primaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-primary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [primaryActorImg]);
     const stageCrest = h('div', { class: 'bk-stage-crest', hidden: true });
-    const castNames = h('div', { class: 'bk-stage-cast', hidden: true });
+    const castSpace = h('div', { class: 'bk-stage-cast-space', 'aria-hidden': 'true' });
+    const castNames = h('div', { class: 'bk-stage-cast' });
+    const stageCast = h('div', { class: 'bk-stage-cast-wrap', hidden: true }, [castSpace, castNames]);
     const stageActors = h('div', { class: 'bk-stage-actors', 'aria-hidden': 'true' }, [secondaryActorSlot, primaryActorSlot, stageCrest]);
     for (const img of [primaryActorImg, secondaryActorImg]) img.addEventListener('error', () => pictureFailed(img.getAttribute('src')));
     const stagePropDock = h('div', { class: 'bk-prop-dock', hidden: true });
@@ -298,7 +300,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const stagePlate = h('div', { class: 'bk-plate' }, [
         stageBg,
         h('div', { class: 'bk-stage-tint', 'aria-hidden': 'true' }),
-        h('div', { class: 'bk-stage-plate' }, [stageTitle, stageLocation, castNames]),
+        h('div', { class: 'bk-stage-plate' }, [stageTitle, stageLocation, stageCast]),
     ]);
     const stage = h('section', { class: 'bk-stage', 'aria-label': 'Scene' }, [
         stagePlate,
@@ -1242,12 +1244,14 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const art = { view, broken, sprites, failed: pictureFailed, load: (url) => spritesLoading.then(() => !destroyed && sprites?.load(url)) };
         paintActor(primaryActorSlot, primaryActorImg, a, focus[0], art);
         paintActor(secondaryActorSlot, secondaryActorImg, b, focus[1], art);
-        const pictured = [!primaryActorSlot.hidden && a?.id, !secondaryActorSlot.hidden && b?.id];
-        const names = narrationCast && !pictureless ? narrationCast.filter(person => !pictured.includes(person.id)).map(person => person.name) : [];
+        const pictured = [!primaryActorSlot.hidden && a, !secondaryActorSlot.hidden && b].filter(Boolean);
+        const unpictured = narrationCast?.filter(person => !pictured.some(actor => actor.id === person.id));
+        const names = unpictured?.length && !pictureless ? [...pictured, ...unpictured].map(person => person.name) : [];
         const castKey = names.join('\n');
-        castNames.hidden = !names.length;
+        stageCast.hidden = !names.length;
         if (castKey !== castNames.dataset.bkPeople) {
             castNames.dataset.bkPeople = castKey;
+            castSpace.replaceChildren(...(names.length ? unpictured.map(person => h('span', { text: person.name })) : []));
             castNames.replaceChildren(...names.map(name => h('span', { text: name })));
         }
         const crest = !narrationCast && a?.monogram && primaryActorSlot.hidden && (a.portraitUrl || !['gm', 'player'].includes(a.role)) ? a : null;

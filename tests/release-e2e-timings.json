@@ -57,7 +57,7 @@
             "tests": 4
         },
         "boxes-and-kitties-builder-recovery.e2e.js": {
-            "seconds": 52,
+            "seconds": 73,
             "tests": 3
         },
         "boxes-and-kitties-builder.e2e.js": {
@@ -101,7 +101,7 @@
             "tests": 2
         },
         "boxes-and-kitties-kamige-local-voice.e2e.js": {
-            "seconds": 0.036,
+            "seconds": 1,
             "tests": 2
         },
         "boxes-and-kitties-kamige-maker-drafting.e2e.js": {
@@ -177,7 +177,7 @@
             "tests": 2
         },
         "boxes-and-kitties-sheet.e2e.js": {
-            "seconds": 51,
+            "seconds": 61,
             "tests": 3
         },
         "boxes-and-kitties-story-steady.e2e.js": {

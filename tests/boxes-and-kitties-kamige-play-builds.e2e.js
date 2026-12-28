@@ -168,7 +168,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         await tap(card(id).locator('[data-bk-build-play]'));
         await expect(page.locator(`${BUILDER} .bk-bld-progress`)).toBeVisible();
         await expect(question, 'nothing is asked while it is being written').toBeHidden();
-        await expect(page.locator(`${BUILDER} .bk-bld-job-alert`)).not.toBeEmpty();
+        await expect(page.locator(`${BUILDER} .bk-bld-job-alert`), 'a running finish job no longer shows the missing-parts refusal').toBeEmpty();
         expect(writes).toHaveLength(1);
 
         // Replay the existing build response to exercise rediscovery from Surprise Me, too.
