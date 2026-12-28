@@ -1,9 +1,12 @@
-/* global document, getComputedStyle, innerHeight, innerWidth, KeyboardEvent, NodeFilter */
+/* global document, getComputedStyle, innerHeight, innerWidth, KeyboardEvent, NodeFilter, window */
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect } from '@playwright/test';
+import { PNG } from 'pngjs';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, goToChoicesPage, openAccount, openMode, screenshot, settle, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
-import { beginStory, closeStageCard, openKamige } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { ROOT, beginCampaign, chooseBest, goToChoice, goToChoicesPage, goToSetupStep, openAccount, openMode, press, screenshot, settle, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { beginStory, closeStageCard, follow, lastRoll, openKamige, phase, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // A browser set to 24 px text: the buttons under the story are in sight, or come into sight with the focus; nothing in
 // the top bar overlaps or leaves the window, and the sheet's numbers stay in their boxes.
@@ -170,22 +173,168 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
             if (layout === LAYOUTS[0]) await screenshot(page, info, `large-${kind}-phone`);
             problems.push(...(await outOfPlace(page)).map(problem => `${layout}: ${problem}`));
         }
-        if (kind === 'battle') {
-            await page.setViewportSize({ width: 393, height: 852 });
-            for (const zoom of ['100%', '125%']) {
-                await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
-                await settleCssTransitions(page);
-                await settle(page);
-                const apart = await page.locator(`${ROOT} .bk-topbar`).evaluate(bar => {
-                    const box = selector => bar.querySelector(selector).getBoundingClientRect();
-                    const [title, meta, badge] = ['.bk-topbar-title', '.bk-topbar-meta', '.bk-tier-badge'].map(box);
-                    return { title: title.width > 24, clear: Math.max(title.right, meta.right) <= badge.left + 1, badge: badge.width > 0 };
-                });
-                await screenshot(page, info, `battle-top-bar-${zoom.slice(0, -1)}`);
-                expect(apart, `the title and the difficulty at ${zoom}`).toEqual({ title: true, clear: true, badge: true });
-            }
+        await page.setViewportSize({ width: 393, height: 852 });
+        for (const zoom of ['100%', '125%']) {
+            await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+            await settleCssTransitions(page);
+            await settle(page);
+            await screenshot(page, info, `${kind}-top-bar-${parseInt(zoom)}`);
+            problems.push(...(await outOfPlace(page)).map(problem => `393x852 at ${zoom}: ${problem}`));
+            if (kind !== 'battle') continue;
+            const apart = await page.locator(`${ROOT} .bk-topbar`).evaluate(bar => {
+                const box = selector => bar.querySelector(selector).getBoundingClientRect();
+                const [title, meta, badge] = ['.bk-topbar-title', '.bk-topbar-meta', '.bk-tier-badge'].map(box);
+                return { title: title.width > 24, clear: Math.max(title.right, meta.right) <= badge.left + 1, badge: badge.width > 0 };
+            });
+            expect(apart, `the title and the difficulty at ${zoom}`).toEqual({ title: true, clear: true, badge: true });
         }
         expect(problems).toEqual([]);
+    });
+}
+
+/** A standing figure on a clear ground, 400 x 600: the head takes 2% to 14% of the height. */
+function standingFigure() {
+    const png = new PNG({ width: 400, height: 600 });
+    for (let y = 0; y < 600; y++) {
+        for (let x = 0; x < 400; x++) {
+            const head = Math.hypot(x - 200, y - 48) <= 36;
+            const body = x >= 110 && x < 290 && y >= 84 && y < 594;
+            if (head || body) png.data.set(head ? [217, 160, 102, 255] : [47, 79, 143, 255], (y * 400 + x) * 4);
+        }
+    }
+    return PNG.sync.write(png);
+}
+
+const PERSONA = 'fight-persona.png';
+// A saved sprite is framed as 'standing', the Persona's own picture as 'portrait'.
+for (const kind of ['standing', 'portrait']) {
+    for (const zoom of ['100%', '125%']) {
+        test(`the first fight after a fresh load shows the head of the Persona's ${kind} picture on a phone at ${zoom}`, async ({ app }, info) => {
+            test.setTimeout(180000);
+            const figure = standingFigure();
+            const portrait = kind === 'portrait';
+            if (portrait) {
+                const avatars = path.join(app.dataRoot, 'default-user', 'User Avatars');
+                fs.mkdirSync(avatars, { recursive: true });
+                fs.writeFileSync(path.join(avatars, PERSONA), figure);
+            }
+            const { page } = await openAccount(app, { phone: true, configureSettings: portrait ? ({ power_user: saved }) => {
+                saved.personas = { ...saved.personas, [PERSONA]: 'Viktor' };
+                saved.persona_descriptions = { ...saved.persona_descriptions, [PERSONA]: { description: 'Viktor is a detective.', title: '', position: 0 } };
+            } : undefined });
+            await openMode(page);
+            await beginCampaign(page, { phone: true, beforeBegin: portrait ? async () => {
+                await goToSetupStep(page, 'character', true);
+                await press(page, page.locator(`${ROOT} .bk-persona-option[data-bk-persona='${PERSONA}']`), true);
+            } : null });
+            await waitForChoices(page);
+            const id = await page.evaluate(async sprite => {
+                const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
+                const api = createApi();
+                const [{ id }] = (await api.overview()).active;
+                if (sprite) await api.uploadCampaignAsset(id, { kind: 'sprite', slot: 'pc:neutral', data: sprite, mime: 'image/png', label: 'Standing figure', cutout: false });
+                return id;
+            }, portrait ? null : `data:image/png;base64,${figure.toString('base64')}`);
+            await page.reload();
+            await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 90000 });
+            await openMode(page);
+            await page.locator(`${ROOT} [data-campaign-id='${id}']`).first().tap();
+            await waitForChoices(page);
+            await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+            await goToChoicesPage(page, true);
+            await page.locator(`${ROOT} .bk-encounter .bk-plaque`).tap();
+            const box = page.locator(`${ROOT} .bk-battle-plate .bk-actor[data-actor-id='pc'] .bk-medallion`);
+            await expect(box.locator('img')).toBeVisible({ timeout: 30000 });
+            const framing = () => box.evaluate(node => {
+                const img = node.querySelector('img');
+                const { clientWidth, clientHeight } = node;
+                const { naturalWidth: width, naturalHeight: height } = img;
+                const look = getComputedStyle(img);
+                const seen = Math.min(height, width * clientHeight / clientWidth) / (parseFloat(look.scale) || 1);
+                const top = parseFloat(look.objectPosition.split(' ')[1]) / 100 * (height - seen);
+                return { framing: node.dataset.bkFraming, style: node.getAttribute('style'), box: node.offsetHeight, top: top / height, bottom: (top + seen) / height };
+            });
+            await expect.poll(async () => {
+                const now = await framing();
+                return { framing: now.framing, box: now.box, head: now.top <= 0.03 && now.bottom >= 0.14 };
+            }, { message: 'the whole head is inside a picture of the usual size' }).toEqual({ framing: kind, box: 64, head: true });
+            await info.attach('battle-portrait', { contentType: 'application/json', body: JSON.stringify(await framing()) });
+            await box.scrollIntoViewIfNeeded();
+            await screenshot(page, info, `battle-portrait-${kind}-${parseInt(zoom)}`);
+        });
+    }
+}
+
+/** Drags one finger up the middle of the screen. */
+async function swipeUp(page, cdp) {
+    const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y ? [{ x: 196, y, id: 1 }] : [] });
+    await touch('touchStart', 600);
+    for (let y = 570; y >= 330; y -= 30) await touch('touchMove', y);
+    await touch('touchEnd');
+    await settle(page);
+}
+
+for (const zoom of ['100%', '125%']) {
+    test(`a finger reaches the next chapter from the top of the chapter end at ${zoom}`, async ({ app }, info) => {
+        test.setTimeout(300000);
+        const { page } = await openAccount(app, { phone: true });
+        await openKamige(page);
+        await beginStory(page, 'Kneading You', true);
+        for (let turn = 0; turn < 60; turn++) {
+            await settled(page);
+            await closeStageCard(page, true);
+            if (await phase(page) === 'awaiting-advance') break;
+            await goToChoicesPage(page, true);
+            const plain = await page.locator(`${ROOT} .bk-page--choices :is(.bk-plaque-plain, .bk-talk-chip, .bk-talk-leave, .bk-hearing)`).count();
+            if (plain) await follow(page, () => playOne(page, true, turn));
+            else await lastRoll(page, () => chooseBest(page, true));
+        }
+        expect(await phase(page)).toBe('awaiting-advance');
+        await page.setViewportSize({ width: 393, height: 852 });
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+        await settle(page);
+        expect(await outOfPlace(page), 'every button of the top bar is on the screen').toEqual([]);
+
+        const offer = page.locator(`${ROOT} .bk-offer`).filter({ hasText: 'Learn something new' });
+        await goToChoice(page, offer, true);
+        await press(page, offer, true);
+        const broken = await offer.locator('.bk-plaque-text').evaluate(label => {
+            const words = [];
+            const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+                for (const match of walker.currentNode.data.matchAll(/\S+/g)) {
+                    const range = document.createRange();
+                    range.setStart(walker.currentNode, match.index);
+                    range.setEnd(walker.currentNode, match.index + match[0].length);
+                    if (new Set([...range.getClientRects()].map(line => Math.round(line.top))).size > 1) words.push(match[0]);
+                }
+            }
+            return words;
+        });
+        expect(broken, 'no word is split over two lines').toEqual([]);
+
+        const advance = page.locator(`${ROOT} .bk-advance-go`);
+        await goToChoice(page, advance, true);
+        await advance.evaluate(button => {
+            for (let node = button.parentElement; node; node = node.parentElement) node.scrollTop = 0;
+        });
+        await settle(page);
+        await screenshot(page, info, `chapter-end-top-${parseInt(zoom)}`);
+        const reach = () => advance.evaluate(button => {
+            const { left, right, top, bottom } = button.getBoundingClientRect();
+            const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+            const free = button.contains(document.elementFromPoint(x, y));
+            const lane = button.closest('.bk-scroll').getBoundingClientRect();
+            return { x, y, ready: free && top >= lane.top - 1 && bottom <= lane.bottom + 1 && left >= 0 && right <= innerWidth };
+        });
+        const cdp = await page.context().newCDPSession(page);
+        for (let swipes = 0; swipes < 8 && !(await reach()).ready; swipes++) await swipeUp(page, cdp);
+        await expect.poll(async () => (await reach()).ready, { message: 'the button is whole and nothing lies over it' }).toBe(true);
+        await screenshot(page, info, `chapter-end-button-${parseInt(zoom)}`);
+        const { x, y } = await reach();
+        await page.touchscreen.tap(x, y);
+        await expect(page.locator(`${ROOT} .bk-act-break`)).toHaveCount(0, { timeout: 30000 });
+        await expect(page.locator(`${ROOT} .bk-topbar-meta`)).toContainText('Chapter 2');
     });
 }
 

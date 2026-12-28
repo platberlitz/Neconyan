@@ -26,7 +26,7 @@ import { authoredEnding, causeText, earlyEnding, evaluateEnding, writtenEnding }
 import { buildFallbackChoices, buildFinaleChoices, burnedIntents } from './fallback-choices.js';
 import { avatarEvents } from './gm-avatar.js';
 import { actJoinEvents, recruitEvents } from './recruits.js';
-import { answerLines, closingLines, openingLines, plainWords, rolledWords, scripted } from './script.js';
+import { answerLines, closingLines, openingLines, partingLines, plainWords, rolledWords, scripted } from './script.js';
 import { signatureFor } from './signature.js';
 import { CONSUMABLES, SKILLS, TIERS } from './tables/v1.js';
 import { EDGE_KEEP } from './tables/adventure-v1.js';
@@ -252,6 +252,9 @@ function choiceWords(state, game) {
     const chosen = state.kamige ? lockedChoice(state) : null;
     const written = Boolean(chosen) && scripted(state, game.world);
     const given = written ? yielded(state, game.world) : [];
+    // The talk closes with its last reply, so the turn has to show those words.
+    const parting = written && chosen.kind === 'talk' ? partingLines(state, game.world) : [];
+    if (parting.length) given.push(...parting, { tag: 'narrate', text: templateNarration(state, game.world) });
     return {
         written,
         said: given.length ? given : answerLines(state, game.world, chosen?.decision),

@@ -25,12 +25,13 @@ async function chooseAndWait(page, phone, campaignId, control) {
     await closeStageCard(page, phone);
 }
 
-async function hearClue(page, phone, campaignId, person, prompt) {
+async function hearClue(page, phone, campaignId, state, person, prompt) {
     const choices = page.locator(`${ROOT} .bk-page--choices`);
-    const talk = choices.getByRole('button', { name: `Talk to ${person}`, exact: true, includeHidden: true });
+    const talk = choices.getByRole('button', { name: new RegExp(`^Talk to ${person}\\b`), includeHidden: true });
     await chooseAndWait(page, phone, campaignId, talk);
     await chooseAndWait(page, phone, campaignId, choices.locator('.bk-talk-line').filter({ hasText: prompt }));
-    await chooseAndWait(page, phone, campaignId, choices.locator('.bk-talk-leave'));
+    // A talk with nothing more to ask closes itself.
+    if ((await state()).mode === 'dialogue') await chooseAndWait(page, phone, campaignId, choices.locator('.bk-talk-leave'));
 }
 
 async function takeOfferedChoice(page, phone, campaignId, state) {
@@ -81,7 +82,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         const party = choices.locator('.bk-my-party');
         const choose = control => chooseAndWait(page, phone, campaignId, control);
         await expect(party).toHaveCount(0);
-        await hearClue(page, phone, campaignId, 'Toby', 'Ask Toby about the letter Philippa left him');
+        await hearClue(page, phone, campaignId, state, 'Toby', 'Ask Toby about the letter Philippa left him');
         await expect(party).toHaveCount(1);
         const scene = await state();
         const take = name => screenshot(page, info, `kamige-my-party-${name}-${size}`);
@@ -108,7 +109,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         const after = await state();
         expect(after).toMatchObject({ turn: scene.turn, clocks: scene.clocks, choices: scene.choices });
         expect(after.kamige.myParty.log.at(-1)).toMatchObject({ player: line, name: 'Mira' });
-        await choose(choices.getByRole('button', { name: 'Talk to Mira', exact: true, includeHidden: true }));
+        await choose(choices.getByRole('button', { name: /^Talk to Mira\b/, includeHidden: true }));
         const active = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`);
         await choose(choices.locator('.bk-talk-lines .bk-plaque').first());
         if (phone) {
@@ -220,8 +221,8 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         const choices = page.locator(`${ROOT} .bk-page--choices`);
         const trigger = choices.locator('.bk-my-party');
         await expect(trigger).toHaveCount(0);
-        await hearClue(page, phone, campaignId, 'Kit', 'Ask Kit whether he has seen Rumia');
-        await hearClue(page, phone, campaignId, 'Bryony', 'Ask Bryony about the scratches on her arms');
+        await hearClue(page, phone, campaignId, state, 'Kit', 'Ask Kit whether he has seen Rumia');
+        await hearClue(page, phone, campaignId, state, 'Bryony', 'Ask Bryony about the scratches on her arms');
         await expect(trigger).toHaveCount(1);
         const { token } = await (await page.request.get('/csrf-token')).json();
         const mira = (await state()).kamige.myParty.roster.find(member => member.name === 'Mira');

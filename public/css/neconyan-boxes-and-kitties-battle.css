@@ -237,7 +237,6 @@
 #bk-root .bk-party-strip{display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:.35rem;overflow-x:auto;}
 #bk-root .bk-party-strip .bk-actor-chip{flex:1 1 0;min-width:84px;max-width:none;width:auto;}
 #bk-root .bk-actor-chip .bk-medallion{height:64px;}
-#bk-root .bk-actor-chip .bk-medallion[data-bk-framing='portrait'] .bk-actor-sprite{object-position:var(--bk-focal-x,50%) 22%;}
 #bk-root .bk-actor-text{padding:.22rem .34rem .26rem;gap:.12rem;}
 #bk-root .bk-actor-name{font-size:.76rem;}
 #bk-root .bk-intent{padding:.14rem .36rem;font-size:.68rem;}

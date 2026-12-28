@@ -81,6 +81,14 @@ export function scriptedReply(state, world, topicId) {
     return { text, source: 'script', ...(voice?.expression ? { expression: voice.expression } : {}) };
 }
 
+/** The reply that ended a conversation, for the turn it closes. Leaving a talk repeats nothing. */
+export function partingLines(state, world) {
+    const last = state.adventure?.lastTalk;
+    const topic = String(list(last?.log).at(-1)?.topic ?? '');
+    if (last?.answered !== true || !topic.startsWith('line-')) return [];
+    return spoken(sceneScript(world, state.kamige?.scene?.id)?.after?.[`line:${topic.slice(5)}`], state, world);
+}
+
 /** What a written story says about the roll of one of its own actions, or null: typed actions have no words here. */
 export function rolledWords(state, world, choice, outcome) {
     if (!outcome || !choice || choice.origin === 'free-action' || !scripted(state, world)) return null;
