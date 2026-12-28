@@ -156,7 +156,11 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
         const groups = another ? library().groups.filter(group => members(group).length) : [];
         wholeGroup.hidden = !groups.length;
         wholeGroup.replaceChildren(h('option', { value: '', text: 'Bring a whole group' }), ...groups.map(group => h('option', { value: String(group.id), 'data-i18n-ignore': '', text: group.name })));
-        if (!list.children.length) void load();
+        // Each time somebody else is looked for, so the last search would only hide them.
+        if (search.value || !list.children.length) {
+            search.value = '';
+            void load();
+        }
         title.focus({ preventScroll: true });
     }
 

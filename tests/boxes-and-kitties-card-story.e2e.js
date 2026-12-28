@@ -102,6 +102,10 @@ const pick = (page, name) => page.locator(`${PAGE} .bk-cast-picker-option`).filt
 
 async function check(page, info, name) {
     await settle(page);
+    await expect.poll(() => page.locator(PAGE).evaluate(node => [...node.querySelectorAll('img')].filter(image => {
+        const { top, bottom, height } = image.getBoundingClientRect();
+        return height && bottom > 0 && top < window.innerHeight && !image.complete;
+    }).length), 'the portraits on screen have loaded').toBe(0);
     await screenshot(page, info, name);
     expect(await layoutProblems(page)).toEqual([]);
     const small = await page.locator(PAGE).evaluate(node => [...node.querySelectorAll('button, select, input[type=search], label')]
@@ -129,8 +133,11 @@ async function makeBuild(page, phone) {
     return (await response.json()).build;
 }
 
+/** The parts a kamige has no use for when nothing on its Brief asks for them, so a run leaves them empty. */
+const UNUSED = ['ally', 'bestiary', 'calamities', 'encounters', 'script'];
+
 /** Writes the whole build from the bar, checks it from Fine-tuning, and presses Play. */
-async function writeCheckPlay(page, info, phone, id, name) {
+async function writeCheckPlay(page, info, phone, id, name, unused = []) {
     const primary = page.locator(`${BUILDER} .bk-bld-primary`);
     await expect(primary).toHaveAttribute('data-bk-mode', /^(?:questions|write)$/, { timeout: 30000 });
     if (await primary.getAttribute('data-bk-mode') === 'questions') {
@@ -139,7 +146,7 @@ async function writeCheckPlay(page, info, phone, id, name) {
     }
     await press(page, primary, phone);
     await expect(primary).toHaveAttribute('data-bk-mode', 'play', { timeout: 180000 });
-    expect(Object.entries((await readBuild(page, id)).parts).filter(([, part]) => part.status === 'empty').map(([part]) => part)).toEqual([]);
+    expect(Object.entries((await readBuild(page, id)).parts).filter(([, part]) => part.status === 'empty').map(([part]) => part).sort()).toEqual(unused);
     await settle(page);
     await screenshot(page, info, `card-story-${name}-written`);
 
@@ -357,7 +364,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         expect(model.seen, 'choosing a card asks the model nothing').toEqual([]);
 
         // Written, checked and played to the end of the first chapter, one press after another.
-        await writeCheckPlay(page, info, phone, build.id, `kamige-${size}`);
+        await writeCheckPlay(page, info, phone, build.id, `kamige-${size}`, UNUSED);
         await settled(page);
         await settle(page);
         await screenshot(page, info, `card-story-kamige-table-${size}`);
