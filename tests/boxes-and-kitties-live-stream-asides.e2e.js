@@ -365,7 +365,7 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
                 await expect(allLive.locator('.bk-bubble-text').filter({ has: page.locator('.bk-live-caret') })).toContainText(lastWord);
                 // Words already on screen are followed; a ruling still waiting for them stays.
                 if (wordsBefore) {
-                    await expect.poll(openWords).toContain(ahead ? wordsBefore.split(' ')[0] : firstWords(wordsBefore));
+                    await expect.poll(openWords).toContain(firstWords(wordsBefore));
                 } else {
                     await expect(activeRuling).toBeVisible();
                     await expect(activeRuling.locator('.bk-die')).toHaveText(originalRoll);
