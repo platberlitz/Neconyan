@@ -335,7 +335,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             })(),
         ]);
         expect(begun.ok()).toBe(true);
-        const { campaign } = await begun.json();
+        const { campaignId, campaign } = await begun.json();
         expect(campaign.invitedCast).toMatchObject({ count: 1, starters: 1, members: [{ name: 'Rowan Kite' }] });
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
         await settled(page);
@@ -350,7 +350,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         const choose = async name => {
             const button = choices.getByRole('button', { name, includeHidden: true });
             await goToChoice(page, button, phone);
-            await follow(page, () => press(page, button, phone));
+            await follow(page, () => press(page, button, phone), campaignId);
         };
         await expect(choices.locator('.bk-my-party')).toHaveCount(0);
         await choose(/^Talk to Auntie\b/);
@@ -360,7 +360,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         const answer = choices.getByRole('button', { name: /Tell Mecha-Kris exactly how stupid the hat looks/, includeHidden: true });
         await goToChoice(page, answer, phone);
         await storyScreenshot(page, info, scenario, phone, 'choice');
-        await follow(page, () => press(page, answer, phone));
+        await follow(page, () => press(page, answer, phone), campaignId);
         await settled(page);
         await expect(choices.getByRole('button', { name: /Pull your stool in against Mecha-Kris/ })).toBeVisible();
         expect(await layoutProblems(page)).toEqual([]);
