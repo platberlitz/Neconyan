@@ -19,12 +19,27 @@ async function pick(page, control, phone) {
     await press(page, control, phone);
 }
 
-async function takeOfferedChoice(page, phone, state) {
-    const choice = next(await state());
-    expect(choice, 'the story offers a way to continue').toBeDefined();
-    await pick(page, page.locator(`${ROOT} .bk-page--choices [data-choice-id="${choice.id}"]`).first(), phone);
+async function chooseAndWait(page, phone, campaignId, control) {
+    await follow(page, () => pick(page, control, phone), campaignId);
     await settled(page);
     await closeStageCard(page, phone);
+}
+
+async function hearClue(page, phone, campaignId, person, prompt) {
+    const choices = page.locator(`${ROOT} .bk-page--choices`);
+    const talk = choices.getByRole('button', { name: `Talk to ${person}`, exact: true, includeHidden: true });
+    await chooseAndWait(page, phone, campaignId, talk);
+    await chooseAndWait(page, phone, campaignId, choices.locator('.bk-talk-line').filter({ hasText: prompt }));
+    await chooseAndWait(page, phone, campaignId, choices.locator('.bk-talk-leave'));
+}
+
+async function takeOfferedChoice(page, phone, campaignId, state) {
+    const choice = next(await state());
+    expect(choice, 'the story offers a way to continue').toBeDefined();
+    const selector = choice.kind === 'leave' || choice.line?.topic === 'leave'
+        ? '.bk-talk-leave'
+        : `[data-choice-id="${choice.id}"]`;
+    await chooseAndWait(page, phone, campaignId, page.locator(`${ROOT} .bk-page--choices ${selector}`).first());
 }
 
 for (const [size, phone] of [['phone', true], ['desktop', false]]) {
@@ -64,15 +79,10 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await closeStageCard(page, phone);
         const choices = page.locator(`${ROOT} .bk-page--choices`);
         const party = choices.locator('.bk-my-party');
-        const move = choices.getByRole('group', { name: 'Move on', exact: true, includeHidden: true })
-            .getByRole('button', { includeHidden: true }).first();
-        const before = await state();
-        while (!await party.count()) {
-            await pick(page, move, phone);
-            await settled(page);
-            await closeStageCard(page, phone);
-            expect((await state()).turn).toBeLessThan(before.turn + 5);
-        }
+        const choose = control => chooseAndWait(page, phone, campaignId, control);
+        await expect(party).toHaveCount(0);
+        await hearClue(page, phone, campaignId, 'Toby', 'Ask Toby about the letter Philippa left him');
+        await expect(party).toHaveCount(1);
         const scene = await state();
         const take = name => screenshot(page, info, `kamige-my-party-${name}-${size}`);
         await goToChoice(page, party, phone);
@@ -98,11 +108,9 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         const after = await state();
         expect(after).toMatchObject({ turn: scene.turn, clocks: scene.clocks, choices: scene.choices });
         expect(after.kamige.myParty.log.at(-1)).toMatchObject({ player: line, name: 'Mira' });
-        await pick(page, choices.getByRole('button', { name: 'Talk to Mira', includeHidden: true }), phone);
-        await settled(page);
+        await choose(choices.getByRole('button', { name: 'Talk to Mira', exact: true, includeHidden: true }));
         const active = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`);
-        await pick(page, choices.locator('.bk-talk-lines .bk-plaque').first(), phone);
-        await settled(page);
+        await choose(choices.locator('.bk-talk-lines .bk-plaque').first());
         if (phone) {
             await expect(active).toHaveAttribute('data-bk-page-kind', 'talk');
             await expect.poll(() => active.evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
@@ -110,11 +118,11 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         }
         await settle(page);
         await take('table-talk');
-        await pick(page, choices.locator('.bk-talk-leave'), phone);
-        await settled(page);
-        await pick(page, move, phone);
-        await settled(page);
-        await expect.poll(async () => (await state()).kamige.scene?.title).not.toBe(scene.kamige.scene.title);
+        await choose(choices.locator('.bk-talk-leave'));
+        for (let step = 0; step < 4 && (await state()).kamige.scene?.title === scene.kamige.scene.title; step++) {
+            await takeOfferedChoice(page, phone, campaignId, state);
+        }
+        expect((await state()).kamige.scene?.title).not.toBe(scene.kamige.scene.title);
         await closeStageCard(page, phone);
         await goToChoicesPage(page, phone);
         await expect(phone ? active.and(choices) : choices.first()).toBeVisible();
@@ -211,9 +219,10 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await closeStageCard(page, phone);
         const choices = page.locator(`${ROOT} .bk-page--choices`);
         const trigger = choices.locator('.bk-my-party');
-        for (let step = 0; step < 10 && !await trigger.count(); step++) {
-            await takeOfferedChoice(page, phone, state);
-        }
+        await expect(trigger).toHaveCount(0);
+        await hearClue(page, phone, campaignId, 'Kit', 'Ask Kit whether he has seen Rumia');
+        await hearClue(page, phone, campaignId, 'Bryony', 'Ask Bryony about the scratches on her arms');
+        await expect(trigger).toHaveCount(1);
         const { token } = await (await page.request.get('/csrf-token')).json();
         const mira = (await state()).kamige.myParty.roster.find(member => member.name === 'Mira');
         expect(mira).toBeDefined();
@@ -280,7 +289,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await expect(trigger).toBeFocused();
         const atScene = (await state()).kamige.scene.title;
         for (let step = 0; step < 8 && (await state()).kamige.scene?.title === atScene; step++) {
-            await takeOfferedChoice(page, phone, state);
+            await takeOfferedChoice(page, phone, campaignId, state);
         }
         expect((await state()).kamige.scene?.title).not.toBe(atScene);
         await screenshot(page, info, `kamige-my-party-owned-next-scene-${size}`);

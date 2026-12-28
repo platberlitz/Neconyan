@@ -143,10 +143,13 @@ function trainingOf(sheet, skill) {
     return Number.isInteger(sheet.skills?.[skill]) ? sheet.skills[skill] : 0;
 }
 
+function fightFreeKamige(state) {
+    return Boolean(state.kamige && state.kamige.systems?.fights !== true);
+}
+
 // A story without fights never offers training in Melee or Ranged.
 function usableSkills(state) {
-    if (!state.noFights && (!state.kamige || state.kamige.systems?.fights === true)) return SKILL_ORDER;
-    return SKILL_ORDER.filter(skill => !['melee', 'ranged'].includes(skill));
+    return state.noFights || fightFreeKamige(state) ? SKILL_ORDER.filter(skill => !['melee', 'ranged'].includes(skill)) : SKILL_ORDER;
 }
 
 function mostUsedSkill(state) {
@@ -179,8 +182,13 @@ function lowestUnusedSkills(state, count) {
 
 // Saved chapter breaks can predate the fight-free offers.
 export function chapterOffers(state, offers = state.advance?.offers ?? []) {
-    if (!state.kamige || state.kamige.systems?.fights === true) return offers;
-    return offers.filter(offer => offer.id !== 'hardy');
+    return fightFreeKamige(state) ? offers.filter(offer => offer.id !== 'hardy') : offers;
+}
+
+// Failed checks can cost Health even without fights. Recover at the chapter break
+// instead of making the player choose Hardy to keep going.
+export function chapterRecovery(state) {
+    return fightFreeKamige(state) ? ADVANCE_AMOUNTS.hardyHeal : 0;
 }
 
 // The advancement offers shown at an act boundary, fixed by code.

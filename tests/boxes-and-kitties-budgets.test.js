@@ -97,8 +97,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 35.375 KiB (36,192 B measured) for the same controls on waiting games.
         expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(35.375 * KIB);
         // Raised 42.5 -> 45 KiB (45,937 B measured) for the short landscape story view.
-        // Raised to 45.875 KiB (46,942 B measured) to reserve room for both short landscape control rows.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(45.875 * KIB);
+        // The short landscape reader and Hall share 46.125 KiB (47,183 B measured).
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(46.125 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
@@ -147,7 +147,8 @@ describe('Boxes & Kitties budgets', () => {
         // Combined table (189,807 B) keeps the reading place during live replies and Talk reloads.
         // Raised to 185.875 KiB (190,295 B measured) to keep the ruling and remeasure as space changes.
         // Raised to 186.625 KiB (191,093 B measured) so refitting Talk preserves the active control.
-            .toBeLessThanOrEqual(186.625 * KIB);
+        // Includes per-picture refitting and the chapter recovery notice.
+            .toBeLessThanOrEqual(186.75 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
@@ -165,7 +166,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together within 1,836.875 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together within 1,837 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -326,7 +327,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 1833.375 KiB (1,877,347 B measured) to keep Talk controls in place on phones.
         // Raised to 1836.125 KiB (1,880,166 B measured) with the written cast, Workroom stories and trade redraw.
         // Raised to 1836.875 KiB (1,880,923 B measured) to bound phone choice fitting after a turn.
-        expect(total).toBeLessThanOrEqual(1836.875 * KIB);
+        // Raised to 1837 KiB (1,881,080 B measured) for per-picture refitting and the chapter recovery notice.
+        expect(total).toBeLessThanOrEqual(1837 * KIB);
     });
 
     test('loads My party only when it opens from a kamige', () => {

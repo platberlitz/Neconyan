@@ -33,6 +33,16 @@ const straight = option => (cards, state) => {
         ?? (state.kamige.scene.kind === 'finale' ? cards[0] : cards.find(card => card.kind === 'talk'));
 };
 
+function atChapterBreak() {
+    const play = newKamige();
+    const straightOn = straight('warm');
+    for (let presses = 0; play.state.phase !== 'awaiting-advance'; presses++) {
+        assert.ok(presses < 200 && play.state.status === 'active', 'chapter one ends');
+        press(play, straightOn(cardsOf(play.state), play.state));
+    }
+    return play;
+}
+
 const opened = log => log.filter(event => event.type === 'scene.opened').map(event => event.data.scene);
 
 /** A world whose scene has been changed by `edit`. */
@@ -446,23 +456,14 @@ describe('Kamige scenes', () => {
     it('offers no fight skill at a chapter end while fights are off, and every offer opens the next chapter', () => {
         const trained = offers => offers.flatMap(offer => Object.keys(offer.training ?? {}));
         const fought = state => ({ ...state, clocks: { ...state.clocks, extra: { ...state.clocks.extra, skillsUsed: { melee: 9, ranged: 8, notice: 1 } } } });
-        const atBreak = () => {
-            const play = newKamige();
-            const straightOn = straight('warm');
-            for (let presses = 0; play.state.phase !== 'awaiting-advance'; presses++) {
-                assert.ok(presses < 200 && play.state.status === 'active', 'chapter one ends');
-                press(play, straightOn(cardsOf(play.state), play.state));
-            }
-            return play;
-        };
-        const { state } = atBreak();
+        const { state } = atChapterBreak();
         for (const offers of [state.advance.offers, advanceOffers(fought(state))]) {
             assert.deepEqual(offers.map(offer => offer.id), ['train-most', 'train-two']);
             assert.ok(trained(offers).length > 0);
             assert.deepEqual(trained(offers).filter(skill => ['melee', 'ranged'].includes(skill)), []);
         }
         for (const { id } of state.advance.offers) {
-            const play = atBreak();
+            const play = atChapterBreak();
             play.state = play.step(play.state, tm.advance(play.state, play.game, { seq: play.state.seq, advanceId: id, rest: 0 }).events);
             assert.equal(play.state.act, 2, id);
             assert.equal(play.state.phase, 'awaiting-choice', id);
@@ -473,5 +474,36 @@ describe('Kamige scenes', () => {
         const fighting = { ...fought(state), kamige: { ...kamige, systems: { ...kamige.systems, fights: true } } };
         assert.equal(trained(advanceOffers(fighting))[0], 'melee', 'so does a kamige with fights');
         assert.ok(advanceOffers(fighting).some(offer => offer.id === 'hardy'), 'kamige with fights still offer Hardy');
+    });
+
+    it('restores up to eight Health once when leaving a chapter break without fights', () => {
+        const { state, game, step } = atChapterBreak();
+        const { max } = state.sheet.health;
+        const hurt = (start, missing) => ({
+            ...start,
+            sheet: { ...start.sheet, health: { now: max - missing, max } },
+        });
+        const take = (start, advanceId) => tm.advance(start, game, { seq: start.seq, advanceId, rest: 0 });
+        const recovery = result => result.events.flatMap(event => event.data.effects ?? []).filter(effect => effect.source === 'chapter');
+        for (const [id, missing, expected] of [['train-most', 9, 8], ['train-two', 3, 3], ['train-most', 0, 0]]) {
+            const start = hurt(state, missing);
+            const result = take(start, id);
+            assert.deepEqual(recovery(result), expected ? [{ type: 'health', value: expected, source: 'chapter' }] : []);
+            assert.deepEqual(result.after.sheet.health, { now: max - missing + expected, max });
+            assert.equal(result.after.sheet.supplies, start.sheet.supplies);
+            assert.equal(result.after.phase, 'awaiting-choice');
+            assert.throws(() => take(result.after, id), { code: 'wrong_phase' });
+        }
+        const fighting = hurt({ ...state, kamige: { ...state.kamige, systems: { ...state.kamige.systems, fights: true } } }, 9);
+        fighting.advance = { ...state.advance, offers: advanceOffers(fighting) };
+        const training = take(fighting, 'train-most');
+        const hardy = take(fighting, 'hardy');
+        assert.deepEqual(training.after.sheet.health, { now: max - 9, max });
+        assert.deepEqual(hardy.after.sheet.health, { now: max - 1, max: max + 4 });
+        assert.deepEqual(recovery(hardy), []);
+        // A fight-free save that used Hardy under the old rules must retain exactly its recorded gain.
+        const replayed = step(hurt(state, 9), hardy.events);
+        assert.equal(replayed.lastAdvance.advanceId, 'hardy');
+        assert.deepEqual(replayed.sheet.health, hardy.after.sheet.health);
     });
 });
