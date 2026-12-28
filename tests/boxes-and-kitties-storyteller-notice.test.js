@@ -33,7 +33,7 @@ describe('the action check notice', () => {
     const attempts = [{ attempt: 1, label: 'Judge', ok: false, reason: 'checks_failed' }];
     const words = notice => {
         const card = storyteller.storytellerNotice(notice);
-        return [card.querySelector('.bk-storyteller-notice-step')?.textContent, card.querySelector('.bk-storyteller-notice-text').textContent];
+        return [card.querySelector('.bk-storyteller-notice-step')?.textContent, card.querySelector('.bk-storyteller-notice-text > span').textContent];
     };
 
     test('says the house rules judged the action and keeps what was tried', () => {

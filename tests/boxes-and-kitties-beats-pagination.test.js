@@ -1,7 +1,33 @@
-import { splitToFit } from '../public/scripts/boxes-and-kitties/components/page-fit.js';
-import { stageActorsForBeat } from '../public/scripts/boxes-and-kitties/shared/beats.js';
-import { bareSpeech, quoteSpeech } from '../public/scripts/boxes-and-kitties/components/bubble.js';
+import { fitPages, splitToFit } from '../public/scripts/boxes-and-kitties/components/page-fit.js';
+import { beatsForLines, stageActorsForBeat } from '../public/scripts/boxes-and-kitties/shared/beats.js';
+import { bareSpeech, quoteSpeech, renderBubble } from '../public/scripts/boxes-and-kitties/components/bubble.js';
 import { unmark } from '../public/scripts/boxes-and-kitties/shared/narration-format.js';
+import { h } from '../public/scripts/boxes-and-kitties/ui.js';
+import { installFakeDom } from './boxes-and-kitties-fake-dom.js';
+
+/** A deterministic substitute for browser layout: measure only the story and its attachments. */
+function measurePages(beats, attachment) {
+    const doc = installFakeDom();
+    globalThis.getComputedStyle = () => ({ maxHeight: '140px' });
+    const create = doc.createElement;
+    doc.createElement = tag => {
+        const node = create(tag);
+        Object.defineProperty(node, 'scrollHeight', {
+            get: () => node.querySelectorAll('.bk-bubble-text, .attachment')
+                .reduce((length, item) => length + item.textContent.length, 0),
+        });
+        node.clientHeight = 140;
+        node.offsetWidth = 360;
+        return node;
+    };
+    const track = h('div', { class: 'bk-pages' });
+    const element = h('div', { class: 'bk-story-pager' }, [track]);
+    const pages = beats.map((beat, i) => ({
+        at: [i, 0], beat,
+        node: h('div', { class: 'bk-page-inner' }, [renderBubble(beat), i === beats.length - 1 ? attachment?.() : null]),
+    }));
+    return fitPages(pages, { track, element, index: () => 0 }, 140).pages;
+}
 
 describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () => {
     const upTo = limit => part => part.length <= limit;
@@ -46,6 +72,43 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(words(parts)).toBe(text);
         expect(parts[1].text.length).toBeGreaterThan(15);
         expect(parts.every(part => part.text.length <= 53)).toBe(true);
+    });
+
+    test('retains the exact speech, tone and identity on every numbered page', () => {
+        const text = `${'The bells are ringing across the harbour and the tide gate is jamming fast, '.repeat(6)}hurry!!`;
+        const [beat] = beatsForLines([{ tag: 'say', speaker: 'guard', text }], '', {
+            state: { npcs: [{ id: 'guard', name: 'Harbour Guard' }], party: [] },
+        });
+        const pages = measurePages([beat]);
+        const bubbles = pages.map(page => page.node.querySelector('.bk-bubble'));
+        expect(pages.length).toBeGreaterThan(2);
+        expect(pages.map(page => page.beat.text).join(' ')).toBe(text);
+        expect(bubbles.map(bubble => bubble.querySelector('.bk-bubble-part').textContent)).toEqual(pages.map((_, i) => `${i + 1}/${pages.length}`));
+        for (const bubble of bubbles) {
+            expect(bubble.dataset.bkLineTone).toBe('exclaim');
+            expect(bubble.dataset.bkSpeakerId).toBe('guard');
+            expect(bubble.querySelector('.bk-bubble-name').textContent).toBe('Harbour Guard');
+        }
+    });
+
+    test('leaves a report that fits intact and keeps a long report, result and attachment exactly once', () => {
+        const report = { kind: 'report', tag: 'narrate', text: 'Check the lock.', roll: '17', outcomeWord: 'Pass' };
+        const [short] = measurePages([report]);
+        expect(short.beat).toBe(report);
+        expect(short.node.querySelector('.bk-bubble-part')).toBeNull();
+        const detail = [
+            'The lantern swings low over the wet flagstones while rain taps against the copper awning.',
+            'Three alleys branch away into the fog, each smelling of wet timber, salt water, and toasted chestnuts.',
+        ].join(' ');
+        const attachment = 'The sealed envelope was found beside the door.';
+        const pages = measurePages([{ ...report, detail }], () => h('p', { class: 'attachment', text: attachment }));
+        const shown = selector => pages.flatMap(page => page.node.querySelectorAll(selector).map(node => node.textContent));
+        expect(pages.length).toBeGreaterThan(2);
+        expect(shown('.bk-bubble-report-what')).toEqual([report.text]);
+        expect(shown('.bk-report-roll')).toEqual(['17']);
+        expect(shown('.bk-report-outcome')).toEqual(['Pass']);
+        expect(shown('.bk-bubble-report-detail').join(' ')).toBe(detail);
+        expect(shown('.attachment')).toEqual([attachment]);
     });
 
     test('uses one set of quotes for speech and keeps dialogue mixed with actions readable', () => {

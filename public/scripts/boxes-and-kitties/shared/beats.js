@@ -254,7 +254,7 @@ export function stageActorsForBeat(beat, {
     if (narrationCast) {
         const cast = narrationCast.filter(person => person.portraitUrl && !(kittyless && person.isCatArt))
             .slice(0, 2).map(person => actor(person.id, person.name, person.role, person.portraitUrl, { ...person, state: 'active' }));
-        return mode === 'always' && pcActor ? done(cast[0] || pcActor, cast[0] && pcActor) : done(cast[0], cast[1]);
+        return pcActor ? done(cast[0] || pcActor, cast[0] && pcActor) : done(cast[0], cast[1]);
     }
     if (!speakerId) return gmActor ? done(gmActor, pcActor) : done(pcActor && { ...pcActor, state: 'active' }, null);
     const role = beat.role || 'gm';

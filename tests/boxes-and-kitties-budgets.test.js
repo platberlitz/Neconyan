@@ -159,7 +159,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file within the combined budget', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,807 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -308,7 +308,7 @@ describe('Boxes & Kitties budgets', () => {
         // The page fitter loads separately; the entry and table budgets are unchanged.
         // Raised 1788 -> 1797 KiB (1,839,909 B measured) for the playtest fixes above,
         // including the dynamically loaded page fitter and setup reload route.
-        // Raised to 1807 KiB (1,850,073 B measured) for Talk, cast saves, writing jobs and restoring Setup.
+        // Raised to 1807 KiB (1,850,058 B measured) for Talk, cast saves, writing jobs and restoring Setup.
         expect(total).toBeLessThanOrEqual(1807 * KIB);
     });
 
@@ -372,10 +372,11 @@ describe('Boxes & Kitties budgets', () => {
         expect(fs.readFileSync(path.join(modeRoot, 'views', 'table-side.js'), 'utf8')).toMatch(/import\('\.\.\/components\/leads\.js'\)/);
     });
 
-    test('keeps the talk view lazy and small (talk view <= 10.5 KiB, talk labels <= 2 KiB)', () => {
+    test('keeps the talk view lazy and small (talk view <= 14.25 KiB, talk labels <= 2 KiB)', () => {
         const size = file => fs.statSync(path.join(modeRoot, file)).size;
         // Raised 10 -> 11 KiB (10,999 B measured) for Talk direct speak submission, speech retention with action, stale-reply/error-announcement guards, and typed reload persistence, and 11 -> 12 KiB (11,801 B measured) for hiding unrewritten Talk intents while Write for me generates actual spoken lines.
-        expect(size(path.join('views', 'table-talk.js'))).toBeLessThanOrEqual(12 * KIB);
+        // Raised to 14.25 KiB (14,555 B measured) for the phone Talk pages and speaker focus.
+        expect(size(path.join('views', 'table-talk.js'))).toBeLessThanOrEqual(14.25 * KIB);
         expect(size(path.join('shared', 'talk-labels.js'))).toBeLessThanOrEqual(2 * KIB);
         const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
         for (const file of ['views/table-talk.js', 'shared/talk-labels.js']) {

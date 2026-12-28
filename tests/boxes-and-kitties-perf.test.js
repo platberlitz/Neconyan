@@ -196,6 +196,7 @@ function makeEnv({
 globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 globalThis.addEventListener ??= () => {};
 globalThis.removeEventListener ??= () => {};
+globalThis.matchMedia ??= query => globalThis.window.matchMedia(query);
 
 describe('Boxes & Kitties performance tiers & memory hooks (M5.1)', () => {
     afterEach(() => {

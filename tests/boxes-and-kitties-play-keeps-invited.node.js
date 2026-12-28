@@ -24,7 +24,7 @@ async function table(t) {
     const server = await startServer(t);
     writeAnything(server);
     for (const [file, name] of Object.entries(NAMES)) {
-        fs.writeFileSync(path.join(server.directories.characters, file), makeCharacterPng({ name, description: `${name} keeps a ledger of favours.`, personality: 'dry and loyal' }));
+        fs.writeFileSync(path.join(server.directories.characters, file), makeCharacterPng({ name, description: `${name} keeps a record of favours.`, personality: 'dry and loyal' }));
     }
     return server;
 }
