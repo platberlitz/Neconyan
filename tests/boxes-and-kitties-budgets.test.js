@@ -90,7 +90,8 @@ function rules(nodes, visit, media = '') {
 describe('Boxes & Kitties budgets', () => {
     test('keeps the lazy stylesheets within their individual budgets', () => {
         // Raised to 130.625 KiB (133,642 B measured) for the short desktop reader and phone pager.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130.625 * KIB);
+        // Raised to 131.125 KiB (134,199 B measured) so narration still splits on a short sideways phone.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(131.125 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
@@ -98,7 +99,8 @@ describe('Boxes & Kitties budgets', () => {
         expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(35.375 * KIB);
         // Raised 42.5 -> 45 KiB (45,937 B measured) for the short landscape story view.
         // The short landscape reader and Hall, and a story column that focus cannot scroll, take 46.5 KiB (47,552 B measured).
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(46.5 * KIB);
+        // Raised to 47.5 KiB (48,541 B measured) for one stage height while writing, and pages that can grow to their end.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(47.5 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);

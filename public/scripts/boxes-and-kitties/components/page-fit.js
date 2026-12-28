@@ -66,7 +66,8 @@ function sizeProbe(slide, ceiling = Infinity) {
     slide.append(h('div', { style: 'height:200vh' }));
     const height = Math.min(heightOf(slide), ceiling);
     // Test content against a fixed box without changing the layout of the whole table.
-    slide.style.cssText = `visibility:hidden;position:absolute;inset:0 auto auto 0;box-sizing:border-box;width:${slide.offsetWidth}px;height:${Math.max(1, height)}px;min-height:0;max-height:none;contain:strict`;
+    // Its width keeps the fraction: a rounded one can hold a word that wraps on the real page.
+    slide.style.cssText = `visibility:hidden;position:absolute;inset:0 auto auto 0;box-sizing:border-box;width:${slide.getBoundingClientRect().width}px;height:${Math.max(1, height)}px;min-height:0;max-height:none;contain:strict`;
     return height;
 }
 

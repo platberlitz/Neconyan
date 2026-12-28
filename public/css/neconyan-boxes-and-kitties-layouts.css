@@ -338,6 +338,9 @@
   .bk-stage::before, :is(.bk-pager-dots, .bk-right) { display: none; }
   &:has(.bk-page--full-content[data-bk-active='true']) {
    > .bk-scroll, .bk-left { grid-template-rows: auto; }
+   .bk-left { contain: none; }
+   .bk-stage { position: sticky; top: 0; align-self: start; height: 100cqh; }
+   .bk-manuscript { overflow: visible; }
    :is(.bk-story, .bk-pager, .bk-pages) { flex-basis: auto; }
    .bk-story-pager .bk-pages { container-type: normal; }
   }
@@ -357,6 +360,14 @@
   .bk-stage { position: relative; inset: auto; }
   .bk-manuscript { position: relative; inset: auto; max-height: none; }
   .bk-story-pager .bk-page--full-content[data-bk-active='true'] { max-height: none; }
+  /* The chapter's end still covers the scene, and grows with its card. */
+  @media (max-width: 768px) {
+   .bk-left:has(.bk-page[data-bk-active='true'] .bk-act-break) {
+    grid-template-rows: auto;
+    > .bk-stage { position: absolute; inset: 0; }
+    > .bk-manuscript.bk-manuscript { position: relative; inset: auto; }
+   }
+  }
  }
 }
 #bk-root .bk-actor-slot[data-bk-initials]::after {
