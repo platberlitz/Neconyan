@@ -184,7 +184,8 @@ describe('Bundled hearings', () => {
 
         it(`gets through '${hearing.title}' by the costly way, with no roll and its written reply`, async () => {
             const isNori = hearing.id === 'noris-account';
-            const play = atHearing(story, hearing.id, 'costly', isNori ? reader(['kettle-hour:with-nori']) : reader(0));
+            const read = cards => (isNori ? named(cards, ['kettle-hour:with-nori']) : null) ?? cards[0];
+            const play = atHearing(story, hearing.id, 'costly', read);
             const from = play.log.length;
             const cost = hearing.routes.costly.effects.find(effect => effect.type === 'meter.add');
             const balance = ({ kamige }) => (cost.npc ? kamige.bonds[cost.npc].values : kamige.story)[cost.meter] ?? 0;
