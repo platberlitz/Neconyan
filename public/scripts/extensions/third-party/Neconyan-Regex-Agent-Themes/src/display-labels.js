@@ -1,7 +1,18 @@
 // These literals have been inventoried in the pinned stock and generated replacement
 // templates. Their key space is separate from chat, agent names and picker captions.
 // Fallback retains the exact case, punctuation and HTML entity spelling of the template.
+
+// Everyday words, so they are captions on the Quest Log card only.
+const questLog = 'cc9799b4-d028-4092-a340-062a62dd4292';
 const labels = {
+    "goal": (translate, scriptId) => scriptId === questLog ? translate('Goal', 'scoped.regex_display.quest_goal') : null,
+    "done": (translate, scriptId) => scriptId === questLog ? translate('Done', 'scoped.regex_display.quest_done') : null,
+    "left": (translate, scriptId) => scriptId === questLog ? translate('Left', 'scoped.regex_display.quest_left') : null,
+    "outcome": (translate, scriptId) => scriptId === questLog ? translate('Outcome', 'scoped.regex_display.quest_outcome') : null,
+    "from": (translate, scriptId) => scriptId === questLog ? translate('From', 'scoped.regex_display.quest_from') : null,
+    "active": (translate, scriptId) => scriptId === questLog ? translate('Active', 'scoped.regex_display.quest_active') : null,
+    "finished": (translate, scriptId) => scriptId === questLog ? translate('Finished', 'scoped.regex_display.quest_finished') : null,
+    "failed": (translate, scriptId) => scriptId === questLog ? translate('Failed', 'scoped.regex_display.quest_failed') : null,
     "context": translate => translate("Context", 'scoped.regex_display.context'),
     "world": translate => translate("World", 'scoped.regex_display.world'),
     "severity": translate => translate("Severity", 'scoped.regex_display.severity'),
@@ -200,7 +211,7 @@ export function localizeDisplayLabel(source, translate, scriptId) {
         const localized = translate(english, id);
         return localized === english || typeof localized !== 'string' ? source : localized;
     }, scriptId);
-    return result;
+    return result ?? source;
 }
 
 const voidElements = new Set('area base br col embed hr img input link meta param source track wbr'.split(' '));

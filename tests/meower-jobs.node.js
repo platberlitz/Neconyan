@@ -12,7 +12,7 @@ import { setConfigFilePath } from '../src/util.js';
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 const { acceptMeowerJob, createMeowerJobHandler, finalizeMeowerSubmission } = await import('../src/generation/meower-jobs.js');
 const { readMeowerStore, mutateMeowerStore } = await import('../public/scripts/extensions/third-party/Neconyan-Hopper/server/index.js');
-const { normalizeSettings, normalizeSession, parseRefreshResponse } = await import('../public/scripts/extensions/third-party/Neconyan-Hopper/src/core.js');
+const { normalizeSettings, normalizeSession, parseRefreshResponse, parseProfileResponse, parseJsonObject, salvageTruncatedJson } = await import('../public/scripts/extensions/third-party/Neconyan-Hopper/src/core.js');
 const { readArtifact, writeArtifact, providerStep, providerRefused } = await import('../src/jobs/artifacts.js');
 const { getJob, updateJob, markProviderUncertain } = await import('../src/jobs/store.js');
 const { cancelAutoSaves } = await import('../src/endpoints/settings.js');
@@ -650,4 +650,292 @@ test('a closing thinking tag inside post text is kept', () => {
     for (const content of ['a </think> {b}', 'Moon </think> {']) {
         assert.equal(parseRefreshResponse('Sure: ' + postText.replace('Moon garden', content)).posts[0].content, content);
     }
+});
+
+const profileAccount = [{ entityId: 'nova.png', key: 'character:nova.png', name: 'Nova' }];
+const profileSample = JSON.stringify({ profiles: [{ entityId: 'nova.png', name: 'SAMPLE', handle: 'sample_handle', bio: 'SAMPLE', location: 'SAMPLE' }] });
+const profileReply = JSON.stringify({ profiles: [{ entityId: 'nova.png', name: 'Nova', handle: 'nova', bio: 'Astronaut', location: 'Moon' }] });
+const truncatedPostReply = '{"posts":[{"authorHandle":"nova","tempId":"post1","content":"Moon garden","imagePrompt":null},{"authorHandle":"nova","content":"cut';
+
+test('M238 R1: same-line prose after </think> before plain JSON', async () => {
+    const reply = `Format: ${sample}\n</think>Here is the JSON: ${postText}`;
+    assert.deepEqual(parseRefreshResponse(reply).posts.map(post => post.content), ['Moon garden']);
+    const f = await fixture('tester', { incremental: false });
+    await createMeowerJobHandler({ generate: async () => ({ text: reply }) })(f.context);
+    assert.deepEqual((await getFeed(f)).posts.map(post => post.body), ['Moon garden']);
+});
+
+test('M238 R1: same-line prose after </think> before fenced JSON', () => {
+    const reply = `Format: ${fenced(sample)}\n</think> Here is the JSON:\n${fenced(postText)}`;
+    assert.deepEqual(parseRefreshResponse(reply).posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R1: same-line prose after </think> before truncated JSON salvages first post', () => {
+    const reply = `Format: ${sample}\n</think>Here is the JSON: ${truncatedPostReply}`;
+    const parsed = parseRefreshResponse(reply);
+    assert.equal(parsed.salvaged, true);
+    assert.deepEqual(parsed.posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R1: same-line prose after </think> before truncated JSON skips sample in job handler', async () => {
+    const f = await fixture('tester', { incremental: false });
+    const reply = `Format: ${sample}\n</think>Here is the JSON: ${truncatedPostReply}`;
+    await createMeowerJobHandler({ generate: async () => ({ text: reply }) })(f.context);
+    assert.deepEqual((await getFeed(f)).posts.map(post => post.body), ['Moon garden']);
+});
+
+test('M238 R2: bare </reasoning> and </reflection> before newline and JSON', () => {
+    for (const tag of ['</reasoning>', '</reflection>']) {
+        const reply = `Format: ${sample}\n${tag}\n${postText}`;
+        assert.deepEqual(parseRefreshResponse(reply).posts.map(post => post.content), ['Moon garden']);
+    }
+});
+
+test('M238 R2: bare </reasoning> with same-line prose before JSON', () => {
+    const reply = `Format: ${sample}\n</reasoning> Here is the JSON: ${postText}`;
+    assert.deepEqual(parseRefreshResponse(reply).posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R2: bare [/THINK] before newline and JSON', () => {
+    const reply = `Format: ${sample}\n[/THINK]\n${postText}`;
+    assert.deepEqual(parseRefreshResponse(reply).posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R2: bare [/THINK] with same-line prose before JSON', () => {
+    const reply = `Format: ${sample}\n[/THINK] Here is the JSON: ${postText}`;
+    assert.deepEqual(parseRefreshResponse(reply).posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R2: paired [THINK]...[/THINK] containing sample before JSON', () => {
+    const reply = `[THINK]Format: ${sample}[/THINK]\n${postText}`;
+    assert.deepEqual(parseRefreshResponse(reply).posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R2: bare </reasoning> with same-line prose for parseProfileResponse', () => {
+    const reply = `Format: ${profileSample}\n</reasoning> Here is the JSON: ${profileReply}`;
+    assert.equal(parseProfileResponse(reply, profileAccount)['character:nova.png'].bio, 'Astronaut');
+});
+
+test('M238 R2: bare [/THINK] with same-line prose for parseProfileResponse', () => {
+    const reply = `Format: ${profileSample}\n[/THINK] Here is the JSON: ${profileReply}`;
+    assert.equal(parseProfileResponse(reply, profileAccount)['character:nova.png'].bio, 'Astronaut');
+});
+
+test('M238 R3: good posts followed by stray </think> and note with opening brace', () => {
+    const reply = `${postText}\n</think>\nNote: {brace`;
+    assert.deepEqual(parseRefreshResponse(reply).posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R3: good posts followed by stray </think> and note with closing brace', () => {
+    const reply = `${postText}\n</think>\nNote: brace}`;
+    assert.deepEqual(parseRefreshResponse(reply).posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R3: good posts followed by stray </think> and unshaped valid JSON note', () => {
+    const reply = `${postText}\n</think>\n{"note":"ok"}`;
+    assert.deepEqual(parseRefreshResponse(reply).posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R3: good posts followed by paired <think>...</think> and braced note', () => {
+    const reply = `${postText}\n<think>Done</think>\nNote: {brace}`;
+    assert.deepEqual(parseRefreshResponse(reply).posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R3: fenced good posts followed by paired <think>...</think> and braced note', () => {
+    const reply = `${fenced(postText)}\n<think>Done</think>\nNote: {brace}`;
+    assert.deepEqual(parseRefreshResponse(reply).posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R3: good posts followed by paired [THINK]...[/THINK] and braced note', () => {
+    const reply = `${postText}\n[THINK]Done[/THINK]\nNote: {brace}`;
+    assert.deepEqual(parseRefreshResponse(reply).posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R3: thinking sample then good posts then stray </think> and braced note', () => {
+    const reply = `Format: ${sample}\n</think>\n${postText}\n</think>\nNote: {brace}`;
+    assert.deepEqual(parseRefreshResponse(reply).posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R3: good profiles followed by stray </think> or paired <think>...</think> and braced note', () => {
+    for (const tail of ['\n</think>\nNote: {brace}', '\n<think>Done</think>\nNote: {brace}']) {
+        assert.equal(parseProfileResponse(`${profileReply}${tail}`, profileAccount)['character:nova.png'].bio, 'Astronaut');
+    }
+});
+
+test('M238 R4: post content keeps serialized </think> with newline, JSON, and [/THINK]', () => {
+    const content = 'Line 1\n</think>\n{"a":1}\n[/THINK]';
+    const reply = JSON.stringify({ posts: [{ authorHandle: 'nova', tempId: 'post1', content, imagePrompt: null }], interactions: [], follows: [], strangers: [], trends: [] });
+    assert.equal(parseRefreshResponse(reply).posts[0].content, content);
+});
+
+test('M238 R4: thinking sample before </think> and {"posts":"bad"} throws instead of leaking sample', () => {
+    const reply = `Format: ${sample}\n</think>\n{"posts":"bad"}`;
+    assert.throws(() => parseRefreshResponse(reply));
+});
+
+test('M238 R4: thinking sample before </think> and {} or {"post":[...]} throws instead of leaking sample', () => {
+    for (const bad of ['{}', '{"post":[{"authorHandle":"nova","content":"wrong"}]}']) {
+        assert.throws(() => parseRefreshResponse(`Format: ${sample}\n</think>\n${bad}`));
+    }
+});
+
+test('M238 R4: profile thinking sample before </think> and bare profile object returns empty instead of sample', () => {
+    const reply = `Format: ${profileSample}\n</think>\n{"entityId":"nova.png","name":"Nova","handle":"nova","bio":"Bare","location":"Moon"}`;
+    assert.deepEqual(parseProfileResponse(reply, profileAccount), {});
+});
+
+test('M238 R4: thinking sample (plain and fenced) before </think> and plain-text refusal throws', () => {
+    for (const prefix of [`Format: ${sample}`, `Format: ${fenced(sample)}`]) {
+        assert.throws(() => parseRefreshResponse(`${prefix}\n</think>\nSorry, I cannot fulfil this request.`));
+    }
+});
+
+test('M238 R4: Format sample plus unclosed-quote draft on earlier line then </think> returns real posts', () => {
+    const reply = `Format: ${sample}\nDraft: "unclosed quote\n</think>\n${postText}`;
+    assert.deepEqual(parseRefreshResponse(reply).posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R4: multi-item thinking draft with unclosed quote then </think> salvages real trailing-comma reply', () => {
+    const reply = 'Draft: {"posts":[{"authorHandle":"x","content":"SAMPLE"},{"authorHandle":"x","content":"cut\n</think>\n{"posts":[{"authorHandle":"nova","content":"Moon garden"},]}';
+    const parsed = parseRefreshResponse(reply);
+    assert.equal(parsed.salvaged, true);
+    assert.deepEqual(parsed.posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R4: same-line unclosed quote before </think>Here returns real posts instead of Format sample', () => {
+    const reply = `Format: ${sample}\n"cut</think>Here: ${postText}`;
+    assert.deepEqual(parseRefreshResponse(reply).posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R4: direct parseJsonObject resolves same-line prose after </think>', () => {
+    const reply = `Format: ${sample}\n</think>Here is the JSON: ${postText}`;
+    assert.deepEqual(parseJsonObject(reply).posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R4: direct parseJsonObject throws on truncated JSON after </think> and salvageTruncatedJson rescues it', () => {
+    const reply = `Format: ${sample}\n</think>Here is the JSON: ${truncatedPostReply}`;
+    assert.throws(() => parseJsonObject(reply));
+    assert.deepEqual(salvageTruncatedJson(reply).posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R4: direct parseJsonObject prefers post-</think> object when neither object is shaped', () => {
+    assert.deepEqual(parseJsonObject('{"a":1}\n</think>\n{"b":2}'), { b: 2 });
+});
+
+test('M238 R4: direct parseJsonObject rescues pre-</think> standalone object when post-</think> note is non-JSON', () => {
+    assert.deepEqual(parseJsonObject('{"a":1}\n</think>\nNote: {brace'), { a: 1 });
+});
+
+test('M238 R4: 30000 repeated </think> tags with trailing braced note finish under 1000 ms', () => {
+    const reply = `${postText}\n${'</think>'.repeat(30000)}\nNote: {brace}`;
+    const start = performance.now();
+    const parsed = parseRefreshResponse(reply);
+    const elapsed = performance.now() - start;
+    assert.deepEqual(parsed.posts.map(post => post.content), ['Moon garden']);
+    assert.ok(elapsed < 1000, `Expected < 1000 ms, took ${elapsed.toFixed(1)} ms`);
+});
+
+test('M238 R4: 30000 unclosed <think> tags before JSON finish under 1000 ms', () => {
+    const reply = `${'<think>'.repeat(30000)}\n${postText}`;
+    const start = performance.now();
+    const parsed = parseRefreshResponse(reply);
+    const elapsed = performance.now() - start;
+    assert.deepEqual(parsed.posts.map(post => post.content), ['Moon garden']);
+    assert.ok(elapsed < 1000, `Expected < 1000 ms, took ${elapsed.toFixed(1)} ms`);
+});
+
+test('M238 R5: escaped newlines around </think> in an unfinished draft allow a trailing-comma reply', () => {
+    const reply = '{"posts":[{"authorHandle":"x","content":"unclosed\\n</think>\\n{"posts":[{"authorHandle":"nova","tempId":"post1","content":"Moon garden","imagePrompt":null},],}';
+    const parsed = parseRefreshResponse(reply);
+    assert.equal(parsed.salvaged, true);
+    assert.deepEqual(parsed.posts.map(post => post.content), ['Moon garden']);
+});
+
+test('M238 R5: escaped newlines never let a completed draft post replace the answer', t => {
+    const prefix = '{"posts":[{"authorHandle":"x","content":"SAMPLE"},{"authorHandle":"x","content":"unclosed\\n</think>\\n';
+    const invalid = prefix + '{"post":[]}';
+    const salvaged = salvageTruncatedJson(invalid);
+    t.diagnostic(`Malformed answer salvage: ${JSON.stringify(salvaged)}`);
+    const parsed = parseRefreshResponse(prefix + '{"posts":[{"authorHandle":"nova","tempId":"post1","content":"Moon garden","imagePrompt":null},],}');
+    assert.equal(parsed.salvaged, true);
+    assert.deepEqual(parsed.posts.map(post => post.content), ['Moon garden']);
+    assert.throws(() => parseRefreshResponse(invalid));
+    if (salvaged !== null) assert.deepEqual(salvaged, { post: [] });
+});
+
+test('M238 R5: an unmatched prose quote cannot hide a reply containing escaped quotes', () => {
+    const answer = { posts: [{ authorHandle: 'nova', content: 'say "hi"' }] };
+    const reply = `Format: ${sample}\n"cut</think>Here: ${JSON.stringify(answer)}`;
+    assert.deepEqual(parseJsonObject(reply), answer);
+    const parsed = parseRefreshResponse(reply);
+    assert.equal(parsed.salvaged, false);
+    assert.deepEqual(parsed.posts, answer.posts);
+});
+
+test('M238 R5: a literal closing tag in a complete post survives truncation of the next post', () => {
+    const content = 'a </think> {b}';
+    const parsed = parseRefreshResponse(truncatedPostReply.replace('Moon garden', content));
+    assert.equal(parsed.salvaged, true);
+    assert.deepEqual(parsed.posts.map(post => post.content), [content]);
+});
+
+test('M238 R5: invalid timeline objects reach validation instead of being replaced by a bare sample', () => {
+    for (const answer of [{}, { post: [] }, { posts: 'bad' }]) {
+        const reply = `${sample}\n</think>\n${JSON.stringify(answer)}`;
+        assert.deepEqual(parseJsonObject(reply), answer);
+        assert.throws(() => parseRefreshResponse(reply), 'posts' in answer ? /posts must be an array/ : /no timeline arrays/);
+        const salvaged = salvageTruncatedJson(reply);
+        if (salvaged !== null) assert.deepEqual(salvaged, answer);
+    }
+});
+
+test('M238 R5: a bare profile answer cannot import a draft profile', () => {
+    const reply = `${profileSample}\n</think>\n{"entityId":"nova.png","bio":"Bare"}`;
+    assert.deepEqual(parseProfileResponse(reply, profileAccount), {});
+});
+
+test('M238 R5: a sample followed by more thinking cannot replace a refusal', () => {
+    for (const prefix of [fenced(sample), sample]) {
+        const reply = `${prefix}\nLet me think again.\n</think>\nSorry, I cannot.`;
+        assert.throws(() => parseJsonObject(reply));
+        assert.throws(() => parseRefreshResponse(reply));
+        assert.equal(salvageTruncatedJson(reply), null);
+    }
+});
+
+test('M238 R5: refusals and unrecoverable answers never fall back to an earlier complete sample', () => {
+    for (const prefix of [sample, fenced(sample)]) {
+        for (const answer of ['Sorry, I cannot.', '{"posts":[']) {
+            const reply = `${prefix}\n</think>\n${answer}`;
+            assert.throws(() => parseRefreshResponse(reply));
+            assert.equal(salvageTruncatedJson(reply), null);
+        }
+    }
+});
+
+test('M238 R5: fenced samples inside paired reasoning blocks are ignored before plain and fenced replies', () => {
+    for (const block of [`<think>${fenced(sample)}</think>`, `[THINK]${fenced(sample)}[/THINK]`]) {
+        for (const answer of [postText, fenced(postText)]) {
+            const parsed = parseRefreshResponse(`${block}\n${answer}`);
+            assert.deepEqual(parsed.posts.map(post => post.content), ['Moon garden']);
+        }
+    }
+});
+
+test('M238 R5: an empty final answer cannot fall back to a sample between closing tags', () => {
+    const reply = `Format: ${sample}\n</think>\n${sample}\n</think>\n{}`;
+    assert.throws(() => parseRefreshResponse(reply), /no timeline arrays/);
+    const salvaged = salvageTruncatedJson(reply);
+    if (salvaged !== null) assert.deepEqual(salvaged, {});
+});
+
+test('M238 R5: a batch refresh corrects an empty answer without saving a draft post', async () => {
+    const f = await fixture('tester', { incremental: false });
+    let calls = 0;
+    await createMeowerJobHandler({ generate: async () => {
+        calls++;
+        return { text: calls === 1 ? `${sample}\n</think>\n{}` : postText };
+    } })(f.context);
+    assert.equal(calls, 2);
+    assert.deepEqual((await getFeed(f)).posts.map(post => post.body), ['Moon garden']);
 });

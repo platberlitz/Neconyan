@@ -232,7 +232,10 @@ test('server proposals merge with answers, notes and accepted fields made while 
 test('Design a display and the Simple Mode library restore respect newer choices', () => {
     const regex = source('../public/scripts/creator/regex.js');
     assert.match(regex, /requestCreatorReply\(workspace, source, \[[\s\S]*?\], \{ signal: controller\.signal, isCurrent \}\)/);
+    assert.match(regex, /normalizeCreatorTrimStrings\(kit\.trimStrings, uiText\('The model returned an incomplete display\. Nothing was applied\.'\)\)/);
     assert.match(regex, /if \(!isCurrent\(\)\) throw new Error\(uiText\('The display changed while Catelier was designing it\./);
+    assert.equal(regex.match(/previewCreatorRegex\(kit\.pattern, kit\.replacement, kit\.sample, kit\.trimStrings\)/g)?.length, 2);
+    assert.match(regex, /const trimStrings = normalizeCreatorTrimStrings\(kit\.trimStrings, uiText\('Keep each preview field within 100,000 characters\.'\)\);[\s\S]*?regex_scripts\.push\(\{[^}]*\btrimStrings,/);
     const tabs = source('../public/scripts/neconyan-tabs.js');
     const list = tabs.slice(tabs.indexOf('async function showCharacterListView('), tabs.indexOf('async function showCharacterListView(') + 3000);
     assert.match(list, /await setCharacterListEntityView\(normalizedView\);\s+\/\/[^\n]*\n\s+if \(panel instanceof HTMLElement && panel\.dataset\.menuType !== normalizedView\) \{\s+return false;/);

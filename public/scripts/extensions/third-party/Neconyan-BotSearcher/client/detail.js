@@ -261,7 +261,7 @@ export function refreshBookmarkButton(button, card, keys = bookmarkKeys()) {
     const saved = keys.has(bookmarkKey(card.source, card.id));
     button.setAttribute('aria-pressed', String(saved));
     setText(button.querySelector('span'), saved ? 'Bookmarked' : 'Bookmark');
-    button.title = saved ? 'Remove bookmark' : 'Bookmark';
+    button.title = translate(saved ? 'Remove bookmark' : 'Bookmark');
 }
 
 function isExpectedDetail(card, summary, source) {

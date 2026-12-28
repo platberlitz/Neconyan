@@ -1,5 +1,5 @@
 /* global globalThis */
-import { describe, test, expect, jest, beforeAll } from '@jest/globals';
+import { describe, test, expect, jest, beforeAll, beforeEach } from '@jest/globals';
 import fs from 'node:fs';
 
 const readSource = file => fs.readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -14,6 +14,12 @@ function mockNames(names, overrides = {}) {
 
 describe('regex debugger escaping and selector safety', () => {
     let executeRegexScriptForDebugging;
+    let buildReplacementHtml;
+    const substituteParams = jest.fn(value => value);
+
+    beforeEach(() => {
+        substituteParams.mockImplementation(value => value);
+    });
 
     beforeAll(async () => {
         jest.resetModules();
@@ -35,6 +41,8 @@ describe('regex debugger escaping and selector safety', () => {
             chat: [],
             event_types: { APP_READY: 'app_ready' },
             eventSource: { on: jest.fn() },
+            substituteParams,
+            substituteParamsExtended: jest.fn(value => value),
         }));
         await jest.unstable_mockModule('../public/scripts/extensions/regex/ai-draft.js', mockNames([
             'CURRENT_CONNECTION_ID', 'listRegexDraftProfiles', 'requestRegexDraft', 'resolveRegexDraftProfileId', 'trimRegexDraftSample', 'setupRegexAiDraft',
@@ -89,7 +97,7 @@ describe('regex debugger escaping and selector safety', () => {
         };
         globalThis.$ = globalThis.jQuery;
 
-        ({ executeRegexScriptForDebugging } = await import('../public/scripts/extensions/regex/index.js'));
+        ({ executeRegexScriptForDebugging, buildReplacementHtml } = await import('../public/scripts/extensions/regex/index.js'));
     });
 
     test('escapes highlightedOutput when findRegex fails to compile', () => {
@@ -118,5 +126,135 @@ describe('regex debugger escaping and selector safety', () => {
         expect(source).not.toContain('$(`#regex_debugger_rules [data-id="${scriptId}"]`)');
         expect(source).not.toContain('$(`#step-result-${scriptId}`)');
         expect(source).not.toContain('contentPanel.find(`#${targetId}`)');
+    });
+
+    test('expands {{match}}, $0, $01, multi-digit groups, and safe named groups', () => {
+        const matchResult = executeRegexScriptForDebugging({
+            findRegex: '/(?<word>c(a)t)/',
+            replaceString: '{{match}}|{{MATCH}}9|$0|$01|$1|$2|$<word>|$<constructor>',
+        }, 'cat');
+        expect(matchResult.error).toBeNull();
+        expect(matchResult.output).toBe('cat|cat9|cat|cat|cat|a|cat|');
+        expect(matchResult.highlightedOutput).toContain('<mark class="red_hl">cat</mark> → ');
+        expect(matchResult.highlightedOutput).toContain('<mark class="yellow_hl">cat</mark>');
+        expect(matchResult.highlightedOutput).toContain('<mark class="yellow_hl">a</mark>');
+
+        const hundredGroups = `${'x'.repeat(99)}z`;
+        const hundredPattern = `/${'(x)'.repeat(99)}(z)/`;
+        const hundredResult = executeRegexScriptForDebugging({
+            findRegex: hundredPattern,
+            replaceString: '[$100]',
+        }, hundredGroups);
+        expect(hundredResult.error).toBeNull();
+        expect(hundredResult.output).toBe('[z]');
+    });
+
+    test('omits unmatched optional, out-of-range, and missing named groups in output and highlightedOutput', () => {
+        const optional = executeRegexScriptForDebugging({ findRegex: '/(a)?b/', replaceString: '[$1]' }, 'b');
+        expect(optional.error).toBeNull();
+        expect(optional.output).toBe('[]');
+        expect(optional.highlightedOutput).toBe('<mark class="red_hl">b</mark> → <mark class="green_hl">[</mark><mark class="green_hl">]</mark>');
+
+        const outOfRange = executeRegexScriptForDebugging({ findRegex: '/(a)b/', replaceString: '[$9]' }, 'ab');
+        expect(outOfRange.output).toBe('[]');
+        expect(outOfRange.highlightedOutput).toBe('<mark class="red_hl">ab</mark> → <mark class="green_hl">[</mark><mark class="green_hl">]</mark>');
+
+        const missingWithNamed = executeRegexScriptForDebugging({ findRegex: '/(?<ok>a)b/', replaceString: '[$<ok>|$<missing>]' }, 'ab');
+        expect(missingWithNamed.output).toBe('[a|]');
+        expect(missingWithNamed.highlightedOutput).toBe('<mark class="red_hl">ab</mark> → <mark class="green_hl">[</mark><mark class="yellow_hl">a</mark><mark class="green_hl">|</mark><mark class="green_hl">]</mark>');
+
+        const missingWithoutNamed = executeRegexScriptForDebugging({ findRegex: '/ab/', replaceString: '[$<missing>]' }, 'ab');
+        expect(missingWithoutNamed.output).toBe('[]');
+        expect(missingWithoutNamed.highlightedOutput).toBe('<mark class="red_hl">ab</mark> → <mark class="green_hl">[</mark><mark class="green_hl">]</mark>');
+    });
+
+    test('keeps $$, $&, $`, and $\' literal in output and highlightedOutput', () => {
+        const result = executeRegexScriptForDebugging({
+            findRegex: '/b/',
+            replaceString: '$$|$&|$`|\x24\x27',
+        }, 'abc');
+        expect(result.error).toBeNull();
+        expect(result.output).toBe('a$$|$&|$`|\x24\x27c');
+        expect(result.highlightedOutput).toBe('a<mark class="red_hl">b</mark> → <mark class="green_hl">$$|$&amp;|$`|$&#39;</mark>c');
+    });
+
+    test.each([
+        { input: 'cat', findRegex: '/(cat)/', replaceString: '$1!$1', output: 'cat!cat', charsCaptured: 3, charsAdded: 4, charsRemoved: 0 },
+        { input: 'a', findRegex: '/(?=(a))/g', replaceString: '$1', output: 'aa', charsCaptured: 0, charsAdded: 1, charsRemoved: 0 },
+        { input: 'abc', findRegex: '/(a)|bc/g', replaceString: '$1$1', output: 'aa', charsCaptured: 3, charsAdded: 1, charsRemoved: 2 },
+    ])('counts added and removed characters per match for $findRegex', ({ input, findRegex, replaceString, ...expected }) => {
+        const result = executeRegexScriptForDebugging({ findRegex, replaceString }, input);
+        expect(result).toMatchObject(expected);
+        expect(result.charsAdded - result.charsRemoved).toBe(result.output.length - input.length);
+    });
+
+    test('applies trimStrings with substituteParams and reports post-trim counts', () => {
+        substituteParams.mockImplementation(value => value.replaceAll('{{user}}', 'Alice'));
+        const result = executeRegexScriptForDebugging({
+            findRegex: '/\\[([^\\]]+)\\]/g',
+            replaceString: '($1)',
+            trimStrings: ['{{user}}:', ' '],
+        }, '[Alice: hi] [Alice: ]');
+        expect(result.error).toBeNull();
+        expect(result.output).toBe('(hi) ()');
+        expect(result.charsCaptured).toBe(20);
+        expect(result.charsAdded).toBe(4);
+        expect(result.charsRemoved).toBe(18);
+        expect(result.highlightedOutput).toBe(
+            '<mark class="red_hl">[Alice: hi]</mark> → <mark class="green_hl">(</mark><mark class="yellow_hl">hi</mark><mark class="green_hl">)</mark>'
+            + ' '
+            + '<mark class="red_hl">[Alice: ]</mark> → <mark class="green_hl">(</mark><mark class="green_hl">)</mark>',
+        );
+    });
+
+    test('respects non-global vs global flags, empty input, and leading lookbehind fast path', () => {
+        const nonGlobal = executeRegexScriptForDebugging({ findRegex: '/cat/', replaceString: 'dog' }, 'cat cat');
+        expect(nonGlobal.output).toBe('dog cat');
+        expect(nonGlobal.highlightedOutput).toBe('<mark class="red_hl">cat</mark> → <mark class="green_hl">dog</mark> cat');
+
+        const global = executeRegexScriptForDebugging({ findRegex: '/cat/g', replaceString: 'dog' }, 'cat cat');
+        expect(global.output).toBe('dog dog');
+
+        const empty = executeRegexScriptForDebugging({ findRegex: '/^/', replaceString: 'prefix' }, '');
+        expect(empty).toEqual({
+            output: '',
+            highlightedOutput: '',
+            error: null,
+            charsCaptured: 0,
+            charsAdded: 0,
+            charsRemoved: 0,
+        });
+
+        const lbNonGlobal = executeRegexScriptForDebugging({ findRegex: '/(?<=MARK[\\s\\S]*)foo/', replaceString: 'bar' }, 'foo MARK foo foo');
+        expect(lbNonGlobal.error).toBeNull();
+        expect(lbNonGlobal.output).toBe('foo MARK bar foo');
+        expect(lbNonGlobal.charsCaptured).toBe(3);
+        expect(lbNonGlobal.charsAdded).toBe(3);
+        expect(lbNonGlobal.charsRemoved).toBe(3);
+        expect(lbNonGlobal.highlightedOutput).toBe('foo MARK <mark class="red_hl">foo</mark> → <mark class="green_hl">bar</mark> foo');
+
+        const lbGlobal = executeRegexScriptForDebugging({ findRegex: '/(?<=MARK[\\s\\S]*)foo/g', replaceString: 'bar' }, 'foo MARK foo foo');
+        expect(lbGlobal.error).toBeNull();
+        expect(lbGlobal.output).toBe('foo MARK bar bar');
+        expect(lbGlobal.charsCaptured).toBe(6);
+        expect(lbGlobal.charsAdded).toBe(6);
+        expect(lbGlobal.charsRemoved).toBe(6);
+        expect(lbGlobal.highlightedOutput).toBe('foo MARK <mark class="red_hl">foo</mark> → <mark class="green_hl">bar</mark> <mark class="red_hl">foo</mark> → <mark class="green_hl">bar</mark>');
+    });
+
+    test('buildReplacementHtml handles tokens, missing optional groups, trimStrings, and HTML escaping', () => {
+        const match = ['<x>', '<y>', undefined];
+        match.groups = { tag: '<b>' };
+        const html = buildReplacementHtml(match, '[$1|$2|$<tag>|{{match}}]', ['x']);
+        expect(html).toBe(
+            '<mark class="green_hl">[</mark>'
+            + '<mark class="yellow_hl">&lt;y&gt;</mark>'
+            + '<mark class="green_hl">|</mark>'
+            + '<mark class="green_hl">|</mark>'
+            + '<mark class="yellow_hl">&lt;b&gt;</mark>'
+            + '<mark class="green_hl">|</mark>'
+            + '<mark class="yellow_hl">&lt;&gt;</mark>'
+            + '<mark class="green_hl">]</mark>',
+        );
     });
 });

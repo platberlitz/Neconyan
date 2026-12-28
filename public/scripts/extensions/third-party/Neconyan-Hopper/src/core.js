@@ -1093,26 +1093,162 @@ export function parseProfileResponse(raw, accounts, otherAccounts = [], avoid = 
  * Models fence JSON, prefix it with prose, or trail a stray token. Pull the outermost
  * object out rather than trusting the whole string to be valid on its own.
  */
+const RESPONSE_SHAPE_KEYS = ['posts', 'profiles', 'interactions', 'follows', 'strangers', 'trends'];
+const REASONING_OPEN_SOURCE = '<(?:think|thinking|reasoning|reflection)>|\\[(?:think|thinking|reasoning|reflection)\\]';
+const REASONING_PAIR_SOURCE = '<(think|thinking|reasoning|reflection)>[\\s\\S]*?<\\/\\1>|\\[(think|thinking|reasoning|reflection)\\][\\s\\S]*?\\[\\/\\2\\]';
+const REASONING_CLOSE_SOURCE = '<\\/(?:think|thinking|reasoning|reflection)>|\\[\\/(?:think|thinking|reasoning|reflection)\\]';
+
+function hasShapedKey(object) {
+    return isPlainObject(object) && RESPONSE_SHAPE_KEYS.some(key => Object.hasOwn(object, key));
+}
+
+function isShapedJson(object) {
+    return isPlainObject(object) && RESPONSE_SHAPE_KEYS.some(key => Array.isArray(object[key]));
+}
+
+/**
+ * Scan once for unpaired closing thinking tags outside strings. Paired blocks are skipped;
+ * closing tags inside a single-line string are held in `pendingLineTags` and discarded if
+ * the string closes normally, or promoted when the draft breaks before the answer.
+ */
+function thinkingClosePositions(text) {
+    const openRe = new RegExp(REASONING_OPEN_SOURCE, 'iy');
+    const pairRe = new RegExp(REASONING_PAIR_SOURCE, 'iy');
+    const closeRe = new RegExp(REASONING_CLOSE_SOURCE, 'iy');
+    const deadPairs = new Set();
+    const entries = [];
+    const rawEntries = [];
+    let pendingLineTags = [];
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = 0; i < text.length; i += 1) {
+        const ch = text[i];
+        if (inString) {
+            if (ch === '\r' || ch === '\n') {
+                inString = false;
+                escaped = false;
+                if (pendingLineTags.length) {
+                    entries.push(...pendingLineTags);
+                    pendingLineTags = [];
+                }
+            } else if (escaped) {
+                escaped = false;
+            } else if (ch === '\\') {
+                escaped = true;
+            } else if (ch === '"') {
+                // A new object's first key can look like the end of a broken draft
+                // string. A genuine closing quote must be followed by JSON punctuation.
+                const pending = pendingLineTags.at(-1);
+                if (pending && /\{\s*$/.test(text.slice(pending.end, i)) && /^\s*[^\s,:\]}]/.test(text.slice(i + 1))) {
+                    entries.push(pending);
+                    depth = 1;
+                } else {
+                    inString = false;
+                }
+                pendingLineTags = [];
+            } else if (ch === '<' || ch === '[') {
+                closeRe.lastIndex = i;
+                const closeMatch = closeRe.exec(text);
+                if (closeMatch) {
+                    const entry = { start: i, end: i + closeMatch[0].length };
+                    rawEntries.push(entry);
+                    pendingLineTags.push(entry);
+                    i += closeMatch[0].length - 1;
+                }
+            }
+            continue;
+        }
+        if (ch === '<' || ch === '[') {
+            openRe.lastIndex = i;
+            const openMatch = openRe.exec(text);
+            if (openMatch) {
+                const key = openMatch[0].toLowerCase();
+                if (!deadPairs.has(key)) {
+                    pairRe.lastIndex = i;
+                    const pairMatch = pairRe.exec(text);
+                    if (pairMatch) {
+                        i += pairMatch[0].length - 1;
+                        continue;
+                    }
+                    deadPairs.add(key);
+                }
+            }
+            closeRe.lastIndex = i;
+            const closeMatch = closeRe.exec(text);
+            if (closeMatch) {
+                const entry = { start: i, end: i + closeMatch[0].length };
+                entries.push(entry);
+                rawEntries.push(entry);
+                depth = 0;
+                i += closeMatch[0].length - 1;
+                continue;
+            }
+        }
+        if (ch === '{' || ch === '[') {
+            depth += 1;
+        } else if (ch === '}' || ch === ']') {
+            depth = Math.max(0, depth - 1);
+        } else if (ch === '"' && depth > 0) {
+            inString = true;
+        }
+    }
+    const endedInString = inString;
+    if (endedInString && pendingLineTags.length) {
+        entries.push(...pendingLineTags);
+    }
+    return { entries, rawEntries, endedInString, depth };
+}
+
+function collectCloseSlices(text, entries, boundary) {
+    const slices = [];
+    let brace = text.lastIndexOf('{');
+    for (let i = entries.length - 1; i >= 0 && slices.length < 20 && brace >= 0; i -= 1) {
+        const { end } = entries[i];
+        if (end <= boundary) {
+            break;
+        }
+        if (brace >= end) {
+            slices.push(text.slice(end).trim());
+            brace = end > 0 ? text.lastIndexOf('{', end - 1) : -1;
+        }
+    }
+    return slices;
+}
+
 /** Remove outside reasoning, never tags inside a JSON string (including repaired JSON). */
 function stripReasoning(text) {
-    const reasoning = /<(think|thinking|reasoning|reflection)>[\s\S]*?<\/\1>/iy;
+    const openRe = new RegExp(REASONING_OPEN_SOURCE, 'iy');
+    const pairRe = new RegExp(REASONING_PAIR_SOURCE, 'iy');
+    const deadPairs = new Set();
     let out = '';
     let depth = 0;
     let inString = false;
     let escaped = false;
     for (let i = 0; i < text.length; i += 1) {
         const ch = text[i];
-        if (!inString && ch === '<') {
-            reasoning.lastIndex = i;
-            const match = reasoning.exec(text);
-            if (match) {
-                i += match[0].length - 1;
-                continue;
+        if (!inString && (ch === '<' || ch === '[')) {
+            openRe.lastIndex = i;
+            const openMatch = openRe.exec(text);
+            if (openMatch) {
+                const key = openMatch[0].toLowerCase();
+                if (!deadPairs.has(key)) {
+                    pairRe.lastIndex = i;
+                    const match = pairRe.exec(text);
+                    if (match) {
+                        i += match[0].length - 1;
+                        continue;
+                    }
+                    deadPairs.add(key);
+                }
             }
         }
         out += ch;
         if (inString) {
-            if (escaped) {
+            if (ch === '\r' || ch === '\n') {
+                inString = false;
+                escaped = false;
+            } else if (escaped) {
                 escaped = false;
             } else if (ch === '\\') {
                 escaped = true;
@@ -1131,10 +1267,15 @@ function stripReasoning(text) {
     return out.trim();
 }
 
-/** Fences are data; fences inside an outside reasoning block are only examples. */
+/** Fences are data; paired reasoning blocks are stripped by callers first. */
 function fencedJson(text) {
-    return [...text.matchAll(/<(think|thinking|reasoning|reflection)>[\s\S]*?<\/\1>|```(?:json)?\s*([\s\S]*?)(?:```|$)/gi)]
-        .filter(match => match[2] !== undefined).map(match => match[2].trim());
+    return [...text.matchAll(/```(?:json)?\s*([\s\S]*?)(?:```|$)/gi)]
+        .map(match => match[1].trim());
+}
+
+function fullFencedJson(text) {
+    const match = /^```(?:json)?\s*([\s\S]*?)```$/i.exec(text);
+    return match ? [match[1].trim()] : [];
 }
 
 /**
@@ -1219,20 +1360,18 @@ function completeObjects(text) {
     return out;
 }
 
-/** A template that opens the thinking itself sends only the closing tag. Inside valid JSON a string never holds a line break here, or `{"` then a letter. */
-function afterThinking(text) {
-    return text.replace(/^[\s\S]*<\/think(?:ing)?>(?=[^\S\r\n]*(?:[\r\n]|\{\s*"\w))(?=[\s\S]*\{)/i, '');
-}
-
-export function parseJsonObject(raw) {
-    if (raw != null && typeof raw !== 'string') {
-        throw new Error('response was not JSON text');
+function parseStandaloneOrFencedJson(text, { fullFenceOnly = false } = {}) {
+    const trimmed = text.trim();
+    if (!trimmed) {
+        return null;
     }
-    const original = afterThinking((raw ?? '').trim()).trim();
-    if (!original) {
-        throw new Error('empty response');
+    const stripped = stripReasoning(trimmed);
+    const candidates = [trimmed];
+    if (stripped && stripped !== trimmed) {
+        candidates.push(stripped);
     }
-    for (const candidate of [original, ...fencedJson(original)]) {
+    candidates.push(...(fullFenceOnly ? fullFencedJson(stripped) : fencedJson(stripped)));
+    for (const candidate of candidates) {
         try {
             const parsed = JSON.parse(candidate);
             if (isPlainObject(parsed)) {
@@ -1242,15 +1381,15 @@ export function parseJsonObject(raw) {
             // Models often wrap an otherwise valid object; try the tolerated shapes below.
         }
     }
-    const text = stripReasoning(original);
-    try {
-        const parsed = JSON.parse(text);
-        if (isPlainObject(parsed)) {
-            return parsed;
-        }
-    } catch {
-        // try complete objects in surrounding prose
+    return null;
+}
+
+function parseSingleJsonObject(original) {
+    const direct = parseStandaloneOrFencedJson(original);
+    if (direct) {
+        return direct;
     }
+    const text = stripReasoning(original);
     const objects = completeObjects(text).flatMap((candidate) => {
         try {
             const parsed = JSON.parse(candidate);
@@ -1259,12 +1398,101 @@ export function parseJsonObject(raw) {
             return [];
         }
     });
-    const shaped = objects.find(object => ['posts', 'profiles', 'interactions', 'follows', 'strangers', 'trends']
-        .some(key => Object.hasOwn(object, key)));
-    if (shaped ?? objects[0]) {
-        return shaped ?? objects[0];
+    return objects.find(isShapedJson) ?? objects.find(hasShapedKey) ?? objects[0] ?? null;
+}
+
+function salvageSingleJsonObject(original) {
+    const stripped = stripReasoning(original);
+    const candidates = [];
+    for (const text of [...fencedJson(stripped), stripped]) {
+        for (const start of objectStarts(text)) {
+            const salvaged = salvageFrom(text, start);
+            if (salvaged) {
+                candidates.push(salvaged);
+            }
+        }
     }
-    throw new Error('response was not JSON');
+    return candidates.find(isShapedJson) ?? candidates.find(hasShapedKey) ?? candidates[0] ?? null;
+}
+
+function isTrailingNote(text, parsed) {
+    if (/^note:.*[{}].*$/i.test(text)) {
+        return true;
+    }
+    if (!parsed || Object.keys(parsed).length !== 1 || typeof parsed.note !== 'string') {
+        return false;
+    }
+    // Only a whole note object qualifies, never an object scraped out of a refusal.
+    try {
+        return isPlainObject(JSON.parse(text));
+    } catch {
+        return false;
+    }
+}
+
+function priorReply(text, entries) {
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+        const start = i > 0 ? entries[i - 1].end : 0;
+        const segment = text.slice(start, entries[i].start).trim();
+        if (segment) {
+            return parseStandaloneOrFencedJson(segment, { fullFenceOnly: true });
+        }
+    }
+    return null;
+}
+
+// Strict parsing and salvage must agree where thinking ends. A failed answer
+// should trigger correction, never a second search through earlier examples.
+function parseAnswer(original, salvage) {
+    const { entries, rawEntries, endedInString, depth } = thinkingClosePositions(original);
+    const boundary = entries.at(-1)?.end ?? 0;
+    if ((endedInString || depth > 0) && rawEntries.length > entries.length) {
+        // A broken draft may have hidden a later boundary in an apparent string.
+        for (const slice of collectCloseSlices(original, rawEntries, boundary)) {
+            const parsed = parseSingleJsonObject(slice);
+            if (isShapedJson(parsed)) {
+                return parsed;
+            }
+            if (!parsed) {
+                const repaired = salvageSingleJsonObject(slice);
+                if (isShapedJson(repaired)) {
+                    return salvage ? repaired : null;
+                }
+            }
+        }
+    }
+
+    const answer = original.slice(boundary).trim();
+    const parsed = parseSingleJsonObject(answer);
+    if (boundary && !hasShapedKey(parsed) && isTrailingNote(answer, parsed)) {
+        // A stray close can separate a complete answer from a braced note.
+        // Never search past the immediately preceding non-empty segment.
+        const repaired = parsed ? null : salvageSingleJsonObject(answer);
+        if (isShapedJson(repaired)) {
+            return salvage ? repaired : null;
+        }
+        const prior = priorReply(original, entries);
+        if (isShapedJson(prior) || (prior && !parsed)) {
+            return prior;
+        }
+        return parsed ?? (salvage ? repaired : null);
+    }
+    return parsed ?? (salvage ? salvageSingleJsonObject(answer) : null);
+}
+
+export function parseJsonObject(raw) {
+    if (raw != null && typeof raw !== 'string') {
+        throw new Error('response was not JSON text');
+    }
+    const original = (raw ?? '').trim();
+    if (!original) {
+        throw new Error('empty response');
+    }
+    const parsed = parseAnswer(original, false);
+    if (!parsed) {
+        throw new Error('response was not JSON');
+    }
+    return parsed;
 }
 
 /**
@@ -1276,16 +1504,8 @@ export function parseJsonObject(raw) {
  * Returns null when nothing complete survives, so the caller can retry instead.
  */
 export function salvageTruncatedJson(raw) {
-    const original = afterThinking(stringValue(raw));
-    for (const text of [...fencedJson(original), stripReasoning(original)]) {
-        for (const start of objectStarts(text)) {
-            const salvaged = salvageFrom(text, start);
-            if (salvaged) {
-                return salvaged;
-            }
-        }
-    }
-    return null;
+    const original = stringValue(raw).trim();
+    return original ? parseAnswer(original, true) : null;
 }
 
 function salvageFrom(text, start) {
