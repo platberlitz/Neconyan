@@ -21,7 +21,7 @@ import { createCastSelection, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { compileBuild, lastingFaults, layoutCast } from './compile.js';
 import { labelsOf } from './kamige-names.js';
-import { castForBegin, castMissingError, crowdedError, leftOutError, verifyInvitedCast } from './kamige-cast.js';
+import { castForBegin, castMissingError, crowdedError, crowdedSetupError, leftOutError, lostInvitesError, verifyInvitedCast } from './kamige-cast.js';
 import { bondsClash } from './kamige-meters.js';
 import { kamigeSettings } from './kamige-parts.js';
 import { linesMissing, unfinishedParts, withPlainLines } from './kamige-run.js';
@@ -141,26 +141,67 @@ export function playPlan(build, options = {}) {
     };
 }
 
-/**
- * The setup's own copy of the build's invited characters: Begin uses up the
- * selection it is given, and the build keeps its own. A selection that is gone
- * is played without.
- * @param {object[]|null} people a kamige's invited people as they were checked, whose names and roles the copy takes
- */
-export function copiedCast(root, ref, people = null) {
-    if (!ref) return null;
-    let selection;
+/** Invited characters by key, or null when the selection is gone. */
+function selectionByKey(root, id) {
     try {
-        selection = getCastSelection(root, ref.id);
+        return new Map(getCastSelection(root, id).items.map(item => [item.key, item]));
     } catch {
         return null;
     }
-    if (!selection.items.length) return null;
+}
+
+/**
+ * Everybody who comes along when Play is pressed, in a copy for this setup
+ * alone: Begin uses up the selection it is given, and the build keeps its own.
+ * The build's people are joined by the ones the player invited in Setup, whose
+ * role for somebody in both stands. Whoever the player took out since an
+ * earlier Play stays out. A build's selection that is gone is played without.
+ * `castFrom` remembers whom the build brought, and in which role, so the next
+ * Play can tell them from the player's own.
+ * @param {object} input
+ * @param {{id: string}|null} input.ref the build's selection
+ * @param {object[]|null} [input.people] a kamige's invited people as they were checked, whose names and roles the copy takes
+ * @param {string|null} [input.invitedId] the selection Setup held when Play was pressed
+ * @param {object[]} [input.drafts] every setup there is
+ * @param {object|null} [input.kept] the setup an earlier Play of this build left
+ * @param {object|null} [input.kamige] the kamige being played, which has room for only so many
+ * @returns {{cast: object|null, castFrom: object[], setAside?: object[]}}
+ */
+export function playCast(root, { ref, people = null, invitedId = null, drafts = [], kept = null, kamige = null }) {
+    const plays = draft => (draft?.build ? [...(draft.build.setAside ?? []), draft.build] : []);
+    const holds = play => play.cast?.id === invitedId;
+    const listed = play => (play?.items ? new Map(play.items.map(item => [item.key, item])) : play?.cast && selectionByKey(root, play.cast.id));
+    const source = invitedId ? drafts.flatMap(plays).find(holds) : null;
+    const invited = invitedId ? listed(source ?? { cast: { id: invitedId } }) : new Map();
+    if (!invited) throw lostInvitesError();
+    const lent = new Set((source?.castFrom ?? []).filter(person => !person.own).map(person => person.key));
+    const own = new Map([...invited].filter(([key]) => !lent.has(key)));
+    // Only a selection that came from a Play carries on from the earlier one.
+    const last = source ? plays(kept).find(holds) ?? kept?.build : null;
+    const earlier = listed(last);
+    const before = new Map(earlier ? (last.castFrom ?? []).map(person => [person.key, person]) : []);
     const checked = new Map((people ?? []).map(person => [person.key, person]));
-    const items = selection.items.map(item => (checked.has(item.key) ? { ...item, name: checked.get(item.key).name, role: checked.get(item.key).role } : item));
-    const copy = createCastSelection(root, { items });
-    const starters = items.filter(item => item.role === 'starter').length;
-    return { id: copy.id, revision: copy.revision, manifestHash: copy.manifestHash, count: items.length, starters, guests: items.length - starters };
+
+    const items = new Map();
+    const castFrom = [];
+    for (const item of (ref ? selectionByKey(root, ref.id) : null)?.values() ?? []) {
+        const { name, role } = checked.get(item.key) ?? item;
+        const was = before.get(item.key);
+        castFrom.push({ key: item.key, role, ...(own.has(item.key) ? { own: true } : {}) });
+        if (was && !own.has(item.key) && !earlier.has(item.key)) continue;
+        const changed = was && earlier.get(item.key)?.role !== was.role ? earlier.get(item.key)?.role : null;
+        items.set(item.key, { ...item, name, role: own.get(item.key)?.role ?? changed ?? role });
+    }
+    for (const [key, item] of own) if (!items.has(key)) items.set(key, item);
+    // The builder's sheet editor makes this setup again without naming a list, while Setup still holds the one before.
+    const aside = invitedId ? null : listed(kept?.build);
+    const setAside = aside ? { setAside: [...(kept.build.setAside ?? []), { cast: { id: kept.build.cast.id }, castFrom: kept.build.castFrom ?? [], items: [...aside.values()] }].slice(-4) } : {};
+    if (!items.size && !invitedId) return { cast: null, castFrom, ...setAside };
+    const crowded = kamige && crowdedSetupError(kamige, items.size);
+    if (crowded) throw crowded;
+    const copy = createCastSelection(root, { items: [...items.values()] });
+    const starters = [...items.values()].filter(item => item.role === 'starter').length;
+    return { cast: { id: copy.id, revision: copy.revision, manifestHash: copy.manifestHash, count: items.size, starters, guests: items.size - starters }, castFrom, ...setAside };
 }
 
 /**
@@ -202,7 +243,7 @@ export async function playPlanFor(root, id, directories = null) {
         if (!people || !['build_invalid', 'build_unfinished'].includes(error?.code)) throw error;
         throw crowdedError(found.build, cast.invited) ?? await leftOutError(found.build, cast.invited, directories) ?? error;
     }
-    return { ...plan, people, castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };
+    return { ...plan, people, kamige: people && found.build, castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };
 }
 
 /**

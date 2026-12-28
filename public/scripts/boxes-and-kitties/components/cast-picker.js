@@ -440,6 +440,7 @@ export function createCastPicker({
                 const updated = await api.updateCastSelection(id, body);
                 applyServerSelection(updated);
             } catch (error) {
+                if (error?.code === 'unknown_cast_selection') selectionId = null;
                 setFeedback(error?.message || 'Could not update your character selection.');
             } finally {
                 pendingMutations = Math.max(0, pendingMutations - 1);
@@ -562,6 +563,7 @@ export function createCastPicker({
         follow(ref) {
             if (ref?.id === selectionId && ref.revision > selectionRevision) load(ref.id).catch(() => {});
         },
+        saved: () => mutationTail,
         getSelection() {
             if (!selectionId || selectedMap.size === 0) return null;
             return {

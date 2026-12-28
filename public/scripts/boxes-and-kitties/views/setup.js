@@ -216,9 +216,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             slot: srpSlot,
             signal,
             onTab: on => { surprising = on; dock(); },
-            context: () => ({
+            context: async () => ({
                 gmInStory: draft.gmInStory,
-                castSelection: draft.castSelection?.count ? { id: draft.castSelection.id, revision: draft.castSelection.revision, manifestHash: draft.castSelection.manifestHash } : undefined,
+                castSelection: await invitedCast(),
                 lore: draft.loreBooks.length ? { books: draft.loreBooks, pathfinder: draft.lorePathfinder } : undefined,
                 persona: personaPicker.current() ? { id: personaPicker.current().id, noteIds: personaPicker.current().noteIds } : undefined,
             }),
@@ -754,13 +754,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ...(draft.autoArt ? { autoArt: { backgrounds: true, sprites: true, limit: 4 } } : {}),
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId(), powersRevision: powersPanel.revision() } : {}),
             ...(sheetEditor ? await sheetEditor.forBegin() : {}),
-            ...(draft.castSelection?.id && draft.castSelection.count > 0 ? {
-                castSelection: {
-                    id: draft.castSelection.id,
-                    revision: draft.castSelection.revision,
-                    manifestHash: draft.castSelection.manifestHash,
-                },
-            } : {}),
+            castSelection: await invitedCast(),
             ...(draft.loreBooks.length ? { lore: { books: [...draft.loreBooks], pathfinder: draft.lorePathfinder } } : {}),
             webSearch: draft.webSearch,
             customPrompt: draft.customPrompt,
@@ -948,12 +942,14 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                     initialSelection: draft.castSelection?.id ?? null,
                     written: () => kamige && card?.source === 'bundled',
                     onChange: next => {
-                        draft.castSelection = next;
+                        if (castPicker !== pickerInstance) return;
+                        // An emptied list keeps its id, so Play knows who was taken out.
+                        draft.castSelection = { ...next, id: next.id || draft.castSelection?.id };
                         castPickerBadge.textContent = next && next.count > 0 ? `${next.count} selected` : '';
                         refreshTerms();
                     },
                 });
-                castPickerHost.appendChild(pickerInstance.element);
+                castPickerHost.replaceChildren(pickerInstance.element);
             }).catch(() => {
                 castPickerMounted = false;
             });
@@ -966,6 +962,21 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         ]),
         h('div', { class: 'bk-setup-extra-body' }, [castPickerHost]),
     ]);
+    /** Who is invited, once a choice still saving has landed. */
+    async function invitedCast() {
+        await castPicker?.saved();
+        const { id, revision, manifestHash, count } = draft.castSelection ?? {};
+        return count ? { id, revision, manifestHash } : undefined;
+    }
+    /** Another list takes over, and an open picker starts again from it. */
+    function useCast(cast) {
+        draft.castSelection = cast;
+        castPickerBadge.textContent = cast?.count ? `${cast.count} selected` : '';
+        castPickerMounted = false;
+        castPicker = null;
+        castPickerHost.replaceChildren();
+        castPickerDrawer.dispatchEvent(new Event('toggle'));
+    }
     const loreDrawer = extraDrawer('Lorebooks (optional)', 'lore', loreField);
     const docked = [loreDrawer, castPickerDrawer].filter(Boolean).map(node => [node, h('i', { hidden: true })]);
     function dock() {
@@ -1198,8 +1209,12 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     // step 2 opens with its Party and Table choices, all still editable.
     let playing = false;
     async function playBuild(id, done = null) {
+        await invitedCast();
         const [view, read, freshSettings] = await Promise.all([
-            api.createDraft({ buildId: id }),
+            api.createDraft({ buildId: id, castSelectionId: draft.castSelection?.id || undefined }).catch(error => {
+                if (error?.code === 'unknown_cast_selection') useCast(null);
+                throw error;
+            }),
             api.call('GET', `/builds/${id}`),
             api.settings ? api.settings().catch(() => null) : Promise.resolve(null),
         ]);
@@ -1218,7 +1233,6 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         draft.length = setup.length || scenario.length || draft.length;
         if (setup.gm) picker.select(setup.gm);
         inStory.checked = draft.gmInStory = setup.gmInStory === true;
-        castPicker?.setAuthoredCompanion(draft.gmInStory);
         if (setup.persona?.id) personaPicker.select(setup.persona.id, setup.persona.noteIds);
         const books = setup.lore?.books || [];
         draft.loreBooks = availableBooks.map(book => book.name).filter(name => books.includes(name)).slice(0, maxLorebooks);
@@ -1228,8 +1242,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         const lv = setup.levels || {};
         levelControl.select?.(lv.enabled === false ? 'off' : lv.pace || 'standard');
         draft.startLevel = lv.startLevel || 1;
-        draft.castSelection = made.build?.cast || null;
-        castPickerBadge.textContent = draft.castSelection ? `${draft.castSelection.count} selected` : '';
+        useCast(made.build?.cast || null);
         const { focus, bonds } = read?.build?.brief?.kamige ?? {};
         pickScenario({ ...scenario, id, source: 'build', draftId: made.id, build: made.build, art: made.art, locks: {}, focus, bonds: focus !== 'mystery' || bonds === true });
         kamige?.show(card);

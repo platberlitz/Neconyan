@@ -783,6 +783,16 @@ export function crowdedError(build, invited) {
     ]);
 }
 
+/** Play's refusal when the people invited in Setup and the kamige's own leave no room, or null when they fit. */
+export function crowdedSetupError(build, count) {
+    const { bonds, bonded } = kamigeSettings(build);
+    const gm = bonds && bonded.includes(GM_AVATAR_ID);
+    if ((build.parts.cast.value ?? []).length + (gm ? 1 : 0) + count <= CAST_MAX) return null;
+    return castError([gm
+        ? uiText('A kamige has room for one invited character when your Game Master is somebody to bond with, counting anybody it brings itself. Take somebody out under Invite characters from your library, then press Play again.')
+        : uiText('A kamige has room for two invited characters, counting anybody it brings itself. Take somebody out under Invite characters from your library, then press Play again.')]);
+}
+
 /** Begin's refusal when an invited card cannot be read. */
 export async function unreadableCastError(expected, items, directories, sealed = false) {
     const people = await inTurn(items, async item => ({ ...(expected.find(person => person.key === item.key) ?? invitedPerson(item)), key: item.key, reason: (await cardOf(directories, item.key)).reason }));
@@ -797,6 +807,11 @@ export function castMissingError(problems, options) {
 /** Begin's refusal when the setup's own list of invited people is gone. */
 export function lostCastError() {
     return castError([uiText('This setup no longer has its invited characters, so the kamige cannot begin.'), PLAY_AGAIN]);
+}
+
+/** Refusal when the characters the player invited in Setup cannot be found any more. */
+export function lostInvitesError() {
+    return new StoreError(404, 'unknown_cast_selection', uiText('This setup no longer has the characters you invited. Invite them again, then try again.'));
 }
 
 /**
@@ -831,4 +846,15 @@ export function assertBeginCast(expected, { selection, manifest, copyId = null, 
     if (selection && selection.id !== copyId) {
         for (const member of members.values()) if (people.get(member.id)?.role === 'starter') member.role = 'starter';
     }
+}
+
+/**
+ * The story's own list of people, brought in line with the list the player begins with: whoever was
+ * taken out since Play wrote it is gone from it, and the rest have the role chosen for them.
+ */
+export function followBeginCast(world, expected, manifest) {
+    const invited = new Set(expected.map(person => person.id));
+    const roles = new Map((manifest?.members ?? []).map(member => [member.id, member.role]));
+    world.sealed.cast = world.sealed.cast.filter(person => !invited.has(person.id) || roles.has(person.id))
+        .map(person => (invited.has(person.id) ? { ...person, role: roles.get(person.id) } : person));
 }

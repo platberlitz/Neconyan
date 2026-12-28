@@ -1,0 +1,216 @@
+/* global window */
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect } from '@playwright/test';
+import { createBuild } from '../src/boxes-and-kitties/builder/commands.js';
+import { updateBuild } from '../src/boxes-and-kitties/store/builds.js';
+import { createCastSelection } from '../src/boxes-and-kitties/store/cast.js';
+import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { test } from './neconyan-conversation-durable-fixture.js';
+import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
+import { LIVE_SETTINGS, buildFile, importBuild } from './boxes-and-kitties-builder-e2e-fixture.js';
+import { ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, openSetupExtra, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
+import { closeStageCard, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { script } from './boxes-and-kitties-kamige-maker-model.js';
+
+// Characters invited in Setup, and then Play on a finished story in step 1: they stay, beside the
+// people the story brings itself, all the way into the game.
+
+const GALLERY = `${ROOT} .bk-scn-gallery`;
+const DRAWER = `${ROOT} details[data-bk-setup-extra="cast"]`;
+const NAMES = { 'hazel.png': 'Hazel Thorne', 'mira.png': 'Mira Vale', 'jade.png': 'Jade Okafor' };
+
+for (const [size, phone] of [['phone', true], ['desktop', false]]) {
+    async function start(app, info) {
+        const model = script();
+        const prompts = [];
+        app.provider.mode.reply = body => {
+            prompts.push(JSON.stringify(body.messages));
+            return model.reply(body);
+        };
+        const characters = path.join(app.dataRoot, 'default-user', 'characters');
+        for (const [file, name] of Object.entries(NAMES)) {
+            fs.writeFileSync(path.join(characters, file), makeCharacterPng({ name, description: `${name} keeps a ledger of favours.`, personality: 'Dry and loyal.' }));
+        }
+        // Mira has sprites as well as a card picture.
+        fs.mkdirSync(path.join(characters, 'Mira Vale'), { recursive: true });
+        fs.copyFileSync(path.join(characters, 'mira.png'), path.join(characters, 'Mira Vale', 'neutral.png'));
+        const { page } = await openAccount(app, { phone, activeConnection: true, configureSettings: LIVE_SETTINGS });
+        const root = featureRoot(path.join(app.dataRoot, 'default-user'));
+        const tap = target => press(page, target, phone);
+        const row = key => page.locator(`${DRAWER} [data-cast-key="${key}"]`);
+        async function pressPlay(id) {
+            await goToSetupStep(page, 'story', phone);
+            await tap(page.locator(`${GALLERY} [data-bk-scn-tab="mine"]`));
+            const card = page.locator(`${GALLERY} .bk-scn-card[data-build-id="${id}"]:visible`);
+            await card.scrollIntoViewIfNeeded();
+            await tap(card.locator('[data-bk-build-play]'));
+        }
+        return {
+            page, root, prompts, tap, row,
+            async show(name) {
+                await settle(page);
+                expect(await layoutProblems(page), name).toEqual([]);
+                await screenshot(page, info, `invited-${name}-${size}`);
+            },
+            async reload() {
+                await page.reload();
+                await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 90000 });
+                await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
+            },
+            async gallery(tab, open = openKamige) {
+                await open(page);
+                await tap(page.locator(`${ROOT} .bk-new-game`));
+                await tap(page.locator(`${GALLERY} [data-bk-scn-tab="${tab}"]`));
+            },
+            async invite(key, role) {
+                await goToSetupStep(page, 'character', phone);
+                await openSetupExtra(page, 'cast', phone);
+                await tap(row(key).locator('.bk-cast-picker-option'));
+                await expect(row(key).locator('input')).toBeChecked();
+                const toggle = row(key).locator('.bk-cast-role-toggle');
+                if (await toggle.textContent() !== role) await tap(toggle);
+                await expect(toggle).toHaveText(role);
+            },
+            pressPlay,
+            async play(id) {
+                await pressPlay(id);
+                await expect(page.locator(`${ROOT} .bk-wizard-step[data-bk-setup-step="gm"]`)).toHaveAttribute('aria-current', 'step', { timeout: 30000 });
+            },
+            async terms(words) {
+                await goToSetupStep(page, 'terms', phone);
+                const line = page.locator(`${ROOT} [data-bk-setup-step-panel="terms"]`).getByText('Invited library cast:');
+                await expect(line).toContainText(words);
+                await line.scrollIntoViewIfNeeded();
+            },
+            async begin() {
+                await goToSetupStep(page, 'character', phone);
+                await page.locator('#bk-setup-name').fill('Pip');
+                await goToSetupStep(page, 'terms', phone);
+                await tap(page.locator('#bk-setup-accept'));
+                await tap(page.locator(`${ROOT} .bk-begin`));
+                await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 60000 });
+                await settled(page);
+                await closeStageCard(page, phone);
+            },
+            /** The people Journal > Cast lists as invited. */
+            async journal(...names) {
+                if (phone) await tap(page.locator(`${ROOT} .bk-tab[data-bk-tab="journal"]`));
+                await tap(page.locator(`${ROOT} [data-bk-log-tab="cast"]:visible`));
+                const section = page.locator(`${ROOT} .bk-invited-cast-section`);
+                await expect(section).toContainText(`Invited cast (${names.length})`);
+                for (const name of names) await expect(section).toContainText(name);
+                await section.scrollIntoViewIfNeeded();
+            },
+        };
+    }
+
+    test(`takes a character invited before Play on a finished surprise into the game on ${size}`, async ({ app }, info) => {
+        test.setTimeout(300000);
+        const { begin, gallery, invite, journal, page, play, prompts, reload, root, row, show, tap, terms } = await start(app, info);
+        await gallery('surprise');
+        await tap(page.locator(`${GALLERY} .bk-srp-draw`));
+        await expect(page.locator(`${ROOT} .bk-wizard-step[data-bk-setup-step="gm"]`)).toHaveAttribute('aria-current', 'step', { timeout: 90000 });
+        const [id] = fs.readdirSync(path.join(root, 'builds')).filter(name => fs.existsSync(path.join(root, 'builds', name, 'build.json')));
+
+        // Another day: a ready story is picked, she is invited, and then the finished surprise is played.
+        await reload();
+        await openKamige(page);
+        await tap(page.locator(`${ROOT} .bk-new-game`));
+        await tap(page.locator(`${GALLERY} button`).filter({ hasText: 'Kneading You' }).first());
+        await invite('hazel.png', 'Main character');
+        await show('surprise-1-invited');
+        await terms('1 character (1 main from turn 1, 0 guests');
+        await play(id);
+        await terms('1 character (1 main from turn 1, 0 guests');
+        await show('surprise-2-terms');
+        await goToSetupStep(page, 'character', phone);
+        await expect(row('hazel.png').locator('input')).toBeChecked();
+        await expect(page.locator(`${DRAWER} .bk-setup-cast-badge`)).toHaveText('1 selected');
+
+        await begin();
+        expect(prompts.at(-1)).toContain('Hazel Thorne');
+        await goToChoicesPage(page, phone);
+        const talk = page.locator(`${ROOT} .bk-page--choices`).getByRole('button', { name: /Talk to Hazel/ });
+        await talk.scrollIntoViewIfNeeded();
+        await show('surprise-3-talk');
+        await tap(talk);
+        await settled(page);
+        await goToChoicesPage(page, phone);
+        const line = page.locator(`${ROOT} .bk-page--choices .bk-talk-lines .bk-plaque`).first();
+        await expect(line).toBeVisible();
+        const sent = prompts.length;
+        await tap(line);
+        await expect.poll(() => prompts.length, { timeout: 30000 }).toBeGreaterThan(sent);
+        await settled(page);
+        expect(prompts.slice(sent).join('\n')).toContain('Hazel Thorne');
+        await show('surprise-4-talking');
+        await journal('Hazel Thorne');
+        await show('surprise-5-journal');
+    });
+
+    test(`joins them to the people a kamige brings itself, on every Play, on ${size}`, async ({ app }, info) => {
+        test.setTimeout(300000);
+        const setup = await start(app, info);
+        const { begin, gallery, invite, journal, page, root, row, show, tap, terms } = setup;
+        const { body } = await createBuild(root, { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: false });
+        const { id } = body.build;
+        const items = ['mira.png', 'jade.png'].map(key => ({ key, name: NAMES[key], role: 'starter' }));
+        const { id: list, revision, manifestHash } = createCastSelection(root, { items });
+        await updateBuild(root, id, {}, build => ({ ...build, setup: { ...build.setup, castSelection: { id: list, revision, manifestHash } } }));
+
+        // Three do not fit: Play says so, and she is still invited.
+        await gallery('mine');
+        await invite('hazel.png', 'Main character');
+        await setup.pressPlay(id);
+        const refusal = page.locator(ROOT).getByText(/^A kamige has room for two invited characters, counting anybody it brings itself\./);
+        await expect(refusal).toBeVisible({ timeout: 30000 });
+        await refusal.scrollIntoViewIfNeeded();
+        await show('kamige-1-refused');
+        await goToSetupStep(page, 'character', phone);
+        await expect(row('hazel.png').locator('input')).toBeChecked();
+        await tap(row('hazel.png').locator('.bk-cast-picker-option'));
+        await expect(row('hazel.png').locator('input')).not.toBeChecked();
+        await setup.play(id);
+        await terms('2 characters (2 main from turn 1, 0 guests');
+
+        // Mira makes room for her, and does not come back.
+        await goToSetupStep(page, 'character', phone);
+        await tap(row('mira.png').locator('.bk-cast-picker-option'));
+        await expect(row('mira.png').locator('input')).not.toBeChecked();
+        await invite('hazel.png', 'Main character');
+        await tap(row('jade.png').locator('.bk-cast-role-toggle'));
+        await expect(row('jade.png').locator('.bk-cast-role-toggle')).toHaveText('Guest');
+        for (let again = 0; again < 2; again += 1) {
+            await setup.play(id);
+            await terms('2 characters (1 main from turn 1, 1 guest');
+        }
+        await show('kamige-2-played-again');
+        await goToSetupStep(page, 'character', phone);
+        await expect(row('jade.png').locator('.bk-cast-role-toggle')).toHaveText('Guest');
+        await expect(row('mira.png').locator('input')).not.toBeChecked();
+        await show('kamige-3-list');
+        await begin();
+        await journal('Hazel Thorne', 'Jade Okafor');
+        await expect(page.locator(`${ROOT} [data-bk-log-page="cast"]:visible`)).toContainText('Jade Okafor');
+        await expect(page.locator(`${ROOT} [data-bk-log-page="cast"]:visible`)).not.toContainText('Mira Vale');
+        await show('kamige-4-journal');
+    });
+
+    test(`keeps them for a finished campaign too, on ${size}`, async ({ app }, info) => {
+        test.setTimeout(300000);
+        const { begin, gallery, invite, journal, page, play, reload, show, terms } = await start(app, info);
+        await openMode(page);
+        const { id } = await importBuild(page, buildFile('The Lantern Road', { complete: true }));
+        await reload();
+        await gallery('mine', openMode);
+        await invite('hazel.png', 'Main character');
+        await invite('mira.png', 'Guest');
+        await play(id);
+        await terms('2 characters (1 main from turn 1, 1 guest');
+        await show('campaign-1-terms');
+        await begin();
+        await journal('Hazel Thorne', 'Mira Vale');
+        await show('campaign-2-journal');
+    });
+}
