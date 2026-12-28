@@ -149,6 +149,17 @@ export function compileWords(build) {
             ? bundledKamige().entries[bundledId]
             : bundledEntry(bundledId);
         if (entry?.extraCast?.length) words.extraCast = entry.extraCast;
+        if (entry?.encounterLocalFoes) words.encounterLocalFoes = true;
+        const sealed = entry?.world?.sealed;
+        if (sealed?.start && words.core) {
+            const index = sealed.locations.findIndex(place => place.id === sealed.start);
+            words.core.start = words.core.places[index];
+        }
+        if (words.endings && sealed?.endings) {
+            for (const [index, ending] of words.endings.endings.entries()) {
+                if (sealed.endings[index]?.when?.flag === 'goal_won') ending.onWin = true;
+            }
+        }
     }
     return words;
 }

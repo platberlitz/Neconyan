@@ -33,6 +33,7 @@ const TABLE = Object.freeze({
     'the-quiet-between-stars': { genre: 'space-opera', length: 'long' },
     'blackwater-manor': { genre: 'gothic-horror', length: 'standard' },
     'the-jade-stair': { genre: 'wuxia', length: 'standard' },
+    'the-pale-blue-envelope': { genre: 'cyberpunk', length: 'standard' },
 });
 
 function userScenario(extra = {}) {
@@ -55,13 +56,13 @@ function userScenario(extra = {}) {
     };
 }
 
-describe('the twelve bundled scenarios', () => {
+describe('the thirteen bundled scenarios', () => {
     const loaded = loadBundledScenarios();
 
-    test('all twelve load, in table order, with nothing rejected', () => {
+    test('all thirteen load, in table order, with nothing rejected', () => {
         expect(loaded.rejected).toEqual([]);
         expect(Object.keys(loaded.entries)).toEqual([...BUNDLED_SCENARIO_IDS]);
-        expect(BUNDLED_SCENARIO_IDS).toHaveLength(12);
+        expect(BUNDLED_SCENARIO_IDS).toHaveLength(13);
     });
 
     test.each(BUNDLED_SCENARIO_IDS)('%s matches the table and ships a valid prebuilt world', id => {

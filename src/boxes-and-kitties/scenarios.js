@@ -1,4 +1,4 @@
-// Scenarios: the bundled twelve and the player's own. A scenario is the
+// Scenarios: the bundled campaigns and the player's own. A scenario is the
 // premise a world is built from. Bundled ones ship the words of a prebuilt
 // world; the player's own copies, edits and imports go through the same
 // strict check, which keeps known fields only and caps every text.
@@ -45,6 +45,7 @@ export const BUNDLED_SCENARIO_IDS = Object.freeze([
     'the-quiet-between-stars',
     'blackwater-manor',
     'the-jade-stair',
+    'the-pale-blue-envelope',
 ]);
 
 export const SCENARIO_TEXT_CAPS = Object.freeze({
@@ -278,6 +279,7 @@ export function loadBundledFile(file, expectedId) {
     if (!built.ok) return { ok: false, errors: built.errors };
     return { ok: true, errors: [], scenario: deepFreeze(scenario), world: built.world,
         ...(raw.words?.extraCast?.length ? { extraCast: deepFreeze(raw.words.extraCast) } : {}),
+        ...(raw.words?.encounterLocalFoes === true ? { encounterLocalFoes: true } : {}),
     };
 }
 

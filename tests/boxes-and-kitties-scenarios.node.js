@@ -22,6 +22,9 @@ import {
     testing,
 } from '../src/boxes-and-kitties/service.js';
 import { BUNDLED_SCENARIO_IDS, IMPORT_MAX_BYTES, bundledEntry } from '../src/boxes-and-kitties/scenarios.js';
+import { evaluateEnding } from '../src/boxes-and-kitties/rules/endings.js';
+import { OUTCOMES } from '../src/boxes-and-kitties/rules/outcome.js';
+import { GOAL_FLAG } from '../src/boxes-and-kitties/worldgen/stock.js';
 import { loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignDir, featureRoot, userScenarioPath } from '../src/boxes-and-kitties/store/paths.js';
 
@@ -63,7 +66,7 @@ function ownScenario(overrides = {}) {
     };
 }
 
-test('the gallery lists the twelve bundled scenarios and none of the player\'s yet', async t => {
+test('the gallery lists the thirteen bundled scenarios and none of the player\'s yet', async t => {
     const { accountRoot } = setup(t);
     const listed = await listScenarios(accountRoot);
     assert.deepEqual(listed.bundled.map(card => card.id), BUNDLED_SCENARIO_IDS);
@@ -82,7 +85,7 @@ test('the gallery lists the twelve bundled scenarios and none of the player\'s y
 
 test('every bundled scenario begins with its own pre-built world', async t => {
     const { accountRoot, root } = setup(t);
-    for (const scenarioId of ['murder-at-wren-cottage', 'neon-wake']) {
+    for (const scenarioId of ['murder-at-wren-cottage', 'neon-wake', 'the-pale-blue-envelope']) {
         const begun = await beginCampaign(accountRoot, { ...BEGIN, scenarioId });
         assert.equal(begun.status, 201);
         const { campaignId } = begun.body;
@@ -92,6 +95,31 @@ test('every bundled scenario begins with its own pre-built world', async t => {
         assert.equal(campaign.frozen.scenario.id, scenarioId);
         assert.equal(campaign.frozen.genre, bundledEntry(scenarioId).scenario.genre);
         await testing.idle();
+    }
+});
+
+test('the Envelope starts on the landing with one written Mecha-Kris and four reachable endings', async t => {
+    const { accountRoot, root } = setup(t);
+    const scenarioId = 'the-pale-blue-envelope';
+    for (const [gm, gmInStory] of [['mecha-kris', false], ['mecha-kris', true], ['beau', false], ['beau', true], ['bella', true]]) {
+        const begun = await beginCampaign(accountRoot, { ...BEGIN, scenarioId, gm, gmInStory });
+        assert.equal(begun.status, 201);
+        await testing.idle();
+        const { campaign, state } = loadCampaign(root, begun.body.campaignId);
+        assert.equal(state.scene.location, 'the-fourth-floor-landing');
+        assert.equal(campaign.frozen.gm.asNpc, gm !== 'mecha-kris' && gmInStory);
+        assert.equal(Object.hasOwn(state.npcs, 'npc-gm-avatar'), campaign.frozen.gm.asNpc);
+        const world = readWorld(campaignDir(root, begun.body.campaignId));
+        assert.deepEqual(world.sealed.cast.filter(person => person.houseFace).map(person => person.id), ['mecha-kris']);
+        const ready = { flags: { [GOAL_FLAG]: true } };
+        for (const [outcome, title] of [
+            [OUTCOMES.CRITICAL_SUCCESS, 'Filed in Triplicate'],
+            [OUTCOMES.SUCCESS, 'A Favour Owed'],
+            [OUTCOMES.PARTIAL_SUCCESS, 'It Holds for Now'],
+        ]) {
+            assert.equal(evaluateEnding(ready, world, { finale: { outcome } }).title, title);
+        }
+        assert.equal(evaluateEnding({}, world, { finale: { outcome: OUTCOMES.FAILURE } }).title, 'Eleven Carriers');
     }
 });
 
