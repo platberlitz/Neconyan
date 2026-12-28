@@ -344,7 +344,7 @@ function sceneText(state, world, pcName = '', mains = [], cast = null, bonds = n
         if (person?.storyVoice && state?.npcs?.[person.id]?.alive !== false) lines.push(`${person.name}'s voice: ${person.storyVoice}`);
     }
     if (world?.sealed?.storyGenders && !state?.kamige) {
-        lines.push('Miso, Taro and Nori are adults with small ears and ordinary human hands. End each page on a remark, action or consequence of its own; leave questions that pass the turn to the buttons.');
+        lines.push('Miso, Taro and Nori are adults with small ears and ordinary human hands. Setbacks are everyday mishaps and nobody gets hurt. End each page on a remark, action or consequence of its own; leave questions that pass the turn to the buttons.');
     }
     if (pcName) lines.push(`Player character: ${pcName} (speaker id pc)`);
     const facts = (state?.revealedFacts ?? []).map(id => factText(world, id)).filter(Boolean);
@@ -893,6 +893,27 @@ export function openingContext(loaded, template) {
     };
 }
 
+function workroomFinale(state) {
+    const { ending, flags = {} } = state;
+    if (!['end-triumph', 'end-victory', 'end-pyrrhic'].includes(ending.id)) return [];
+    const card = (state.adventure?.pockets ?? []).some(item => item.name === 'Osgood\'s First-day Card');
+    return [
+        flags.miso_first_line
+            ? `Miso stands on a crate and ${card ? 'starts with \'Good evening, all.\'' : 'uses the first line practised on the stairs.'}`
+            : 'Miso stands on a crate, says \'Meowlcome\', stops, and reads out the names of the people who came.',
+        flags.taro_page_two
+            ? 'Taro reads page two, which says whose desk the lamp was moved for.'
+            : 'Taro stops part-way through page one and says \'to be continued\'. People laugh kindly.',
+        flags.nori_surprise_ready
+            ? 'Nori lifts the sheet: the paper street lights up, with the player character holding a mug in the top window.'
+            : 'Nori lifts the sheet: one window of the paper street stays dark. Nori calls it an elephant.',
+        'The band plays its one tune. They play upstairs only if the tuba was brought round the stair turn earlier; otherwise they play from the pavement.',
+        ending.id === 'end-triumph'
+            ? 'Osgood opens the hatbox on his knees and takes out the tram bell.'
+            : 'Osgood pats the unopened hatbox on his knees and says that it will keep.',
+    ];
+}
+
 export function epilogueContext(loaded, template) {
     const base = baseContext(loaded);
     const ending = loaded.state?.ending ?? {};
@@ -916,6 +937,7 @@ export function epilogueContext(loaded, template) {
                 death ? 'The player character is dead and stays dead.' : '',
                 quiet ? 'End on ordinary kindness in the workroom. Nobody is injured or in danger.' : '',
                 written ?? '',
+                ...(quiet && loaded.state?.ending ? workroomFinale(loaded.state) : []),
             ].filter(Boolean),
             sheet: sheetSummary(loaded.state),
         },

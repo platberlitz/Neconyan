@@ -44,16 +44,16 @@ function factsTaught(state) {
 }
 
 /**
- * The lead the act in play may add, or null: none in a world the player
- * wrote, none once this act has its PUZZLES_ADDED_PER_ACT, none where the act
- * has no place. The pattern and holder come from one recorded draw on slot
- * puzzle:<act>, among the patterns no other lead of this act uses.
+ * The lead the act in play may add, or null: none in a world with fixed leads,
+ * once the act has its PUZZLES_ADDED_PER_ACT, or where the act has no place.
+ * The pattern and holder come from one recorded draw on slot puzzle:<act>,
+ * among the patterns no other lead of this act uses.
  */
 export function planPlayPuzzle(state, game) {
     if (!state?.adventure || state.status !== 'active' || game?.genreId === OPEN_TABLE_ID) return null;
-    // A kamige written ahead is whole: nobody adds a lead of their own to it.
-    if (state.kamige?.script === 'ahead') return null;
     const sealed = game?.world?.sealed;
+    // The written novel and the Workroom's three leads are complete.
+    if (state.kamige?.script === 'ahead' || sealed?.noFights) return null;
     const act = state.act;
     const count = playLeads(state, act).length;
     if (count >= PUZZLES_ADDED_PER_ACT) return null;

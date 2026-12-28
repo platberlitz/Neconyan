@@ -6,6 +6,11 @@ const LEADS = [
     { id: 'nori_surprise_ready', label: 'Nori has finished the paper street' },
 ];
 
+/** Build out keeps the original layout even when the story is renamed. */
+export function hasDoorsLayout(build) {
+    return build?.kind !== 'kamige' && build?.origin?.layout?.seed === 'bundled|doors-at-six';
+}
+
 /** The six places and five last checks keep their existing identities. */
 export function quietWorkroomSkeleton(skeleton) {
     const nori = skeleton.cast.find(person => person.id === 'nori');

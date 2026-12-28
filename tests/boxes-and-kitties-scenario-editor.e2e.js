@@ -34,9 +34,10 @@ for (const device of ['phone', 'desktop']) {
         await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
         await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
 
-        // Fourteen bundled scenarios, the first one chosen.
+        // The first bundled scenario is initially chosen.
         const bundled = page.locator(`${GALLERY} .bk-scn-card[data-bk-source='bundled']`);
         await expect(bundled).toHaveCount(14);
+        await expect(card(page, 'doors-at-six').locator('.bk-scn-meta')).toContainText('Slice of life');
         await expect(card(page, 'the-lantern-below').locator('.bk-scn-pick')).toHaveAttribute('aria-checked', 'true');
         await expect(page.locator(`${GALLERY} .bk-gm-tab[data-bk-scn-tab='mine']`)).toHaveText('Mine');
         await expect(page.locator(`${ROOT} .bk-terms`)).toContainText('Scenario: The Lantern Below');

@@ -8,6 +8,7 @@ import { canonicalJson, sha256Hex } from '../rules/canonical.js';
 import { OPEN_TABLE_ID } from '../rules/open-table.js';
 import { bundledEntry, bundledKamige, sanitiseScenario, SCENARIO_SCHEMA } from '../scenarios.js';
 import { authoredWorld } from '../worldgen/authored.js';
+import { hasDoorsLayout, quietWorkroomSkeleton } from '../worldgen/doors-at-six.js';
 import { actionsWithoutSkill, authoredKamige } from '../worldgen/kamige.js';
 import { applyCast, skeletonOf, worldgenInput } from '../worldgen/run.js';
 import { stockCast, stockContext } from '../worldgen/stock.js';
@@ -148,6 +149,7 @@ export function compileWords(build) {
         if (part === 'ally' && isOwnWorld(build)) continue;
         if (filled(build, part)) words[part] = toWords(build.parts[part].value);
     }
+    if (hasDoorsLayout(build)) words.encounters ??= [];
     const entry = bundledOrigin(build);
     if (entry) {
         if (entry.extraCast?.length) words.extraCast = entry.extraCast;
@@ -185,7 +187,15 @@ export function compileBuild(build, { gm = null, invited = [] } = {}) {
     if (build.kind === 'kamige') return compileKamige(build, scenario, base, { gm, invited });
     const input = compileInput(build, scenario);
     const words = compileWords(build);
-    const built = authoredWorld(input, words, { source: 'build', madeBy: { kind: 'build' }, partial: missing.length > 0, castSeeds: layoutCast(build), keptWorld: Boolean(build.origin?.layout), stockFoes: build.origin?.layout?.foes === 'stock' });
+    const built = authoredWorld(input, words, {
+        source: 'build',
+        madeBy: { kind: 'build' },
+        partial: missing.length > 0,
+        castSeeds: layoutCast(build),
+        keptWorld: Boolean(build.origin?.layout),
+        stockFoes: build.origin?.layout?.foes === 'stock',
+        noFights: hasDoorsLayout(build),
+    });
     const errors = [...new Set(built.errors)].map(code => ({ part: partForError(code), code }));
     return {
         ...base,
@@ -291,6 +301,7 @@ export function buildSkeleton(build) {
         seeds: { locations: words.core?.places ?? [], cast: [...(layoutCast(build) ?? people), words.ally?.name].filter(name => typeof name === 'string') },
     }));
     const skeleton = skeletonOf(ctx, applyCast(stockCast(ctx), null));
+    if (hasDoorsLayout(build)) quietWorkroomSkeleton(skeleton);
     return {
         places: skeleton.locations.map(place => ({ name: place.name, actions: place.affordances.map(entry => ({ skill: entry.skill, text: entry.text })) })),
         cast: skeleton.cast.map(person => ({ slot: person.slot, role: person.role, disposition: person.disposition })),
