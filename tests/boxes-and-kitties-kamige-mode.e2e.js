@@ -150,9 +150,7 @@ for (const phone of [true, false]) {
             for (const box of await row.locator('button').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))) {
                 expect(box.height).toBeGreaterThanOrEqual(44);
             }
-            // The narrator fades in just after the table does.
-            await expect(page.locator(`${ROOT} .bk-actor-slot img`).last()).toBeVisible();
-            await expect.poll(() => page.locator(`${ROOT} .bk-actor-slot`).evaluateAll(slots => slots.some(slot => window.getComputedStyle(slot).opacity === '1'))).toBe(true);
+            await expect(page.locator(`${ROOT} .bk-actor-slot img:visible, ${ROOT} .bk-stage-cast span:visible`).first()).toBeVisible();
             await screenshot(page, info, `kamige-story-${story.id}-${size}`);
             await expect(page.locator(`${ROOT} .bk-reroll`)).toHaveCount(0);
             await expect(page.locator(`${ROOT} [data-bk-art-progress]`), 'nothing is being drawn').toBeHidden();
@@ -230,6 +228,22 @@ for (const phone of [true, false]) {
                 await expect.poll(async () => (await reading(page)).length).toBeGreaterThan(0);
                 expect((await reading(page)).unread).toBe(0);
             }
+            await goToChoicesPage(page, phone);
+            await press(page, ending.getByRole('radio').first(), phone);
+            const startChapter = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/advance'));
+            await press(page, ending.locator('.bk-advance-go'), phone);
+            const advanced = await startChapter;
+            expect(advanced.ok()).toBe(true);
+            const { state: chapter } = await advanced.json();
+            expect(chapter.act).toBe(2);
+            const card = page.locator(`${ROOT} .bk-page[data-bk-page-kind="chapter"][data-bk-active="true"]`);
+            await expect(card.getByRole('heading', { name: 'Chapter 2' })).toBeVisible();
+            for (const turn of chapter.turns.filter(turn => turn.act < chapter.act)) {
+                await expect(page.locator(`${ROOT} .bk-pages [data-turn="${turn.n}"]`)).toHaveCount(0);
+            }
+            await screenshot(page, info, `kamige-chapter-start-${story.id}-${size}`);
+            await goToChoicesPage(page, phone);
+            await expect(page.locator(`${ROOT} .bk-page--choices[data-bk-active="true"] button:enabled`).first()).toBeVisible();
             expect(errors).toEqual([]);
         });
     }

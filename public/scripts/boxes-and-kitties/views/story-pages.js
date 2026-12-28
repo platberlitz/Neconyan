@@ -209,7 +209,21 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         } else {
             if (!pending) clearPending?.();
             const isEnding = state.status === 'ending' || state.phase === 'ending';
-            const newest = latestTurn(view);
+            const latest = latestTurn(view);
+            const laterChapter = state.kamige && state.act > 1;
+            const newest = laterChapter && latest?.act !== state.act ? null : latest;
+            const chapterOpening = laterChapter && (state.kamige.chapterOpening || !newest);
+            if (chapterOpening) {
+                const title = `Chapter ${state.act}`;
+                pages.push({
+                    kind: 'chapter',
+                    label: title,
+                    node: h('header', { class: 'bk-page-inner bk-act-banner' }, [
+                        h('h2', { class: 'bk-heading bk-act-title', text: title }),
+                        h('p', { class: 'bk-quiet', text: state.kamige.scene?.title || state.scene?.title || '' }),
+                    ]),
+                });
+            }
             if (newest) {
                 const beats = beatsForTurn(newest, view);
                 const suffix = [shortNote(newest.shortfall), pageCitations(newest.webSources), renderTropeCardSlot(newest.tropeGuard, { showCard: showTropeCard })];
@@ -221,6 +235,9 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 }
                 baseKey = `turn:${newest.n}`;
                 contentKey = `${baseKey}:${state.phase}:sealed:${beats.length}`;
+            } else if (laterChapter) {
+                baseKey = `chapter:${state.act}`;
+                contentKey = `${baseKey}:${state.phase}`;
             } else {
                 const unanswered = view.frozen?.worldMode === 'custom' && state.opening?.source === 'template' && view.storyteller?.notice?.step === 'opening';
                 const openingBeats = unanswered ? [] : beatsForOpening(view);
@@ -229,6 +246,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 baseKey = 'opening';
                 contentKey = `${baseKey}:${state.opening?.source || ''}:${state.phase}:sealed:${openingBeats.length}`;
             }
+            if (chapterOpening) contentKey += `:chapter:${state.act}`;
             // A failed telling keeps the last readable pages ahead of the interrupted turn.
             if (pending) {
                 addPending();
