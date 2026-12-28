@@ -398,6 +398,24 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
             });
             await expect(page.locator(`${ROOT} .bk-working-cue`)).toHaveText('Taking longer than usual: you can keep waiting or switch to the house template.');
             expect(await readingHolds()).toBe(textSize);
+            const timer = page.locator(`${ROOT} .bk-working-dock .bk-working-timer`);
+            await expect(timer).toHaveText(/^\d+m \d+s$/);
+            await expect.poll(() => timer.evaluate(node => {
+                const dock = node.closest('.bk-working-dock');
+                const card = dock.getBoundingClientRect();
+                const linesOf = element => {
+                    const words = document.createRange();
+                    words.selectNodeContents(element);
+                    return [...words.getClientRects()];
+                };
+                const inCard = box => box.width > 0 && box.left >= card.left - 1 && box.right <= card.right + 1
+                    && box.top >= card.top - 1 && box.bottom <= card.bottom + 1;
+                const time = linesOf(node);
+                return {
+                    timerLines: new Set(time.map(box => Math.round(box.top))).size,
+                    whole: [...time, ...linesOf(dock.querySelector('.bk-working-label')), dock.querySelector('.bk-working-template').getBoundingClientRect()].every(inCard),
+                };
+            }), 'the time stays on one line, with the label and the house template on the card').toEqual({ timerLines: 1, whole: true });
             await screenshot(page, info, name);
             await page.evaluate(() => { Date.now = window.bkClock; });
         };
