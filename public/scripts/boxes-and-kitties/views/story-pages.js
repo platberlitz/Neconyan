@@ -67,6 +67,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let triedChoices = '';
     let restoreControls;
     let heldFit = false;
+    let deferredTalk = null;
 
     function restoreChoices() {
         restoreControls?.();
@@ -95,7 +96,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             && (pager.track.contains(field) || root?.contains(field.closest('.bk-action-sheet')));
     }
 
-    function refit(grown) {
+    function refit(grown, live = false) {
         const slide = pager.track.children[pager.index()];
         if (!lastRenderArgs || !slide) return;
         const box = boxOf();
@@ -104,6 +105,12 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             return;
         }
         if (box === drawnFor) {
+            if (live) {
+                const tail = pager.track.querySelector('.bk-live-caret')?.closest('.bk-page');
+                const overflow = tail && (tail.scrollHeight > measured + 1 || (tail === slide && pageFit.tooTall(slide)));
+                if (drawnFor && overflow) render(lastRenderArgs);
+                return;
+            }
             if (!drawnFor || (!grown && !pageFit.tooTall(slide))) return;
             // Again only with less height than measured, or more to show.
             if (isOnChoicesPage()) {
@@ -114,7 +121,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 const height = Math.max(pageFit.heightOf(slide), 96);
                 if (grown ? slide.innerHTML === tried : height >= measured) return;
                 tried = slide.innerHTML;
-                room = Math.min(room, height);
+                room = height < measured && pageFit.tooTall(slide) ? Math.min(room, height) : Infinity;
             }
         } else {
             room = Infinity;
@@ -151,7 +158,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             onBeatChange?.(item?.beat ?? null, item?.kind ?? 'beat', index - lastPage);
             lastPage = index;
             reading = item?.at || null;
-            lastRead([lastBaseKey, reading, item?.kind === 'choices' ? index - choicesPageIndex : 0]);
+            lastRead([lastBaseKey, reading, item?.kind === 'choices' ? index - choicesPageIndex : 0, item?.kind === 'talk']);
             refit();
         },
     });
@@ -304,7 +311,8 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             contentKey += `:talk:${phoneTalk.key}`;
         }
         pages.forEach((page, i) => { page.at = [i, 0]; });
-        drawnFor = boxOf();
+        const fitBox = boxOf();
+        drawnFor = fitBox;
         if (drawnFor && pageFit) ({ pages, measured } = pageFit.fitPages(pages, pager, room));
         else if (drawnFor) {
             drawnFor = '';
@@ -312,6 +320,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 pageFit = m;
                 if (boxOf()) render(lastRenderArgs);
             }).catch(() => {});
+        }
+        // Keep a pending ruling in view when the live words start on a separate page.
+        if (pending && fitBox) {
+            const ruling = pages.find(page => page.node.querySelector('.bk-ruling'));
+            if (ruling) ruling.at[1] = -1;
         }
         choicesPageIndex = -1;
         if (hasChoices) {
@@ -346,7 +359,14 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         if (resumed) {
             reading = stored[1];
             wasOnChoices = !reading;
+            if (stored[3] && !phoneTalk) deferredTalk = stored;
         }
+        const restoredTalk = deferredTalk?.[0] === baseKey && Boolean(phoneTalk?.transcript.length);
+        if (restoredTalk) {
+            reading = deferredTalk[1];
+            wasOnChoices = false;
+        }
+        if (restoredTalk || (deferredTalk && deferredTalk[0] !== baseKey)) deferredTalk = null;
         const sameTurn = resumed || (Boolean(baseKey) && baseKey === lastBaseKey);
         if (!sameTurn) {
             returnToChoices = false;
@@ -362,7 +382,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 ? Math.min(choicesPageIndex + oldGroup, pages.length - 1) : choicesPageIndex;
             returnToChoices = false;
         }
-        const newExchange = sameTurn && !resumed && phoneTalk?.transcript.length && phoneTalk.key !== lastTalkKey
+        const newExchange = sameTurn && !resumed && !restoredTalk && phoneTalk?.transcript.length && phoneTalk.key !== lastTalkKey
             && (wasOnChoices || pager.current()?.kind === 'talk');
         if (newExchange) {
             jumpTo = placeOf([talkStart, 0]);
@@ -382,7 +402,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         syncJumpButton();
         const current = pager.current();
         if (!sameTurn || !reading) reading = current?.at || null;
-        if (newExchange && current?.at) lastRead([baseKey, current.at, 0]);
+        if (newExchange && current?.at) lastRead([baseKey, current.at, 0, current.kind === 'talk']);
         if (!sameContent && current?.kind === 'choices') topOfChoices();
         onBeatChange?.(current?.beat ?? null, current?.kind ?? 'beat');
     }

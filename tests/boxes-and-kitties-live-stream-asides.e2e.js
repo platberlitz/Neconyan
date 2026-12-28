@@ -212,22 +212,33 @@ for (const device of ['phone', 'desktop']) {
         const liveBubble = activeSlide.locator(live);
         const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
         const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+        const ruling = slides.locator('[aria-label="Ruling"]');
+        const turnTo = async target => {
+            const first = Number(await target.evaluate(node => node.closest('.bk-page').dataset.bkPageIndex));
+            const current = Number(await activeSlide.getAttribute('data-bk-page-index'));
+            for (let i = current; i !== first; i += Math.sign(first - current)) {
+                const control = first < current ? previous : next;
+                await expect(control).toBeEnabled();
+                await press(page, control, phone);
+            }
+            await expect(activeSlide).toHaveAttribute('data-bk-page-index', String(first));
+        };
         if (phone) {
             expect(page.viewportSize()).toEqual({ width: 393, height: 852 });
+            // The speaker header must not turn the page on someone who has just made a choice.
             await expect(activeSlide.getByLabel('Ruling', { exact: true })).toBeVisible();
-            await expect(allLive.locator('.bk-live-caret')).toBeAttached();
-            await expect(allLive.locator('.bk-spoken-line')).toHaveText(/^[\s‘’]*$/);
+            await turnTo(allLive.locator('.bk-live-caret'));
+            await expect(liveBubble.locator('.bk-live-caret')).toBeVisible();
+            await expect(liveBubble.locator('.bk-bubble-text')).toHaveText('');
+            await turnTo(ruling);
+            await expect(activeSlide.getByLabel('Ruling', { exact: true })).toBeVisible();
             app.provider.mode.writeStream(` ${liveLine}`);
+            await expect(allLive.locator('.bk-bubble-text').filter({ hasText: /other side\./ })).toBeAttached();
+            await expect(activeSlide.getByLabel('Ruling', { exact: true })).toBeVisible();
         }
         const firstLive = allLive.filter({ hasText: 'brass latch catches in the rain' });
         await expect(firstLive).toBeAttached({ timeout: 15000 });
-        if (phone) {
-            const first = Number(await firstLive.evaluate(bubble => bubble.closest('.bk-page').dataset.bkPageIndex));
-            const current = Number(await activeSlide.getAttribute('data-bk-page-index'));
-            for (let i = current; i !== first; i += Math.sign(first - current)) {
-                await press(page, first < current ? previous : next, phone);
-            }
-        }
+        if (phone) await turnTo(firstLive);
         await expect(liveBubble).toBeVisible({ timeout: 15000 });
         await expect(liveBubble.locator('.bk-bubble-name')).toHaveText(activeNpc.name);
         await expect(liveBubble.locator('.bk-bubble-expr')).toHaveText('Grim');
@@ -240,6 +251,7 @@ for (const device of ['phone', 'desktop']) {
         if (phone) {
             const pageCount = await slides.count();
             expect(pageCount).toBeGreaterThan(1);
+            const words = [];
             for (let i = 0; i < pageCount; i += 1) {
                 await expect.poll(() => activeSlide.evaluate(slide => {
                     const track = slide.parentElement.getBoundingClientRect();
@@ -247,10 +259,19 @@ for (const device of ['phone', 'desktop']) {
                     return slide.scrollHeight - slide.clientHeight <= 1
                         && page.top >= track.top - 1 && page.bottom <= track.bottom + 1;
                 })).toBe(true);
+                await expect(liveBubble.locator('.bk-bubble-name')).toHaveText(activeNpc.name);
+                await expect(liveBubble.locator('.bk-bubble-expr')).toHaveText('Grim');
+                words.push((await liveBubble.locator('.bk-bubble-text').innerText()).replace(/^‘|’$/g, ''));
                 if (await liveBubble.locator('.bk-live-caret').count()) break;
+                await expect(next).toBeEnabled();
                 await press(page, next, phone);
             }
+            expect(words.join(' ').replace(/\s+/g, ' ').trim()).toBe(liveLine);
             await expect(liveBubble).toContainText('echo on the other side.');
+            await expect(previous).toBeEnabled();
+            await press(page, previous, phone);
+            await expect(next).toBeEnabled();
+            await press(page, next, phone);
         }
         await expect(liveBubble.locator('.bk-live-caret')).toBeVisible();
 
