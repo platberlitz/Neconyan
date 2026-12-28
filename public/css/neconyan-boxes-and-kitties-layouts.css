@@ -306,6 +306,23 @@
  #bk-root:is([data-bk-layout='cinema-dock'],[data-bk-layout='casebook-column'],[data-bk-layout='storybook-folio'],[data-bk-layout='tactical-minimal']) .bk-table-view .bk-left { grid-template-rows: 22dvh minmax(0, 1fr); }
 }
 
+/* A short landscape touch screen fits the scene beside the page, with room for both control rows. */
+@media (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] > .bk-scroll { overflow: hidden; padding: 0; }
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] .bk-folio { display: block; height: 100%; min-height: 0; margin: 0; }
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] .bk-left { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 31%) minmax(0, 1fr); padding: 0; height: 100%; min-height: 0; }
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] .bk-stage { position: relative; inset: auto; margin: 0; height: 100%; }
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] .bk-plate { height: 100%; min-height: 0; align-items: flex-start; }
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] .bk-stage-plate { max-width: 100%; margin: 0; padding: .375rem .5rem; }
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] .bk-manuscript { position: relative; inset: auto; display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; min-height: 0; max-height: none; width: auto; margin: 0; padding: .375rem .5rem; overflow: hidden; }
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] :is(.bk-story, .bk-pager) { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; gap: .3125rem; }
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] .bk-pages { flex: 1 1 auto; min-height: 0; }
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] :is(.bk-pager-bar, .bk-reader) { flex: 0 0 auto; }
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] .bk-stage::before,
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] :is(.bk-pager-dots, .bk-right) { display: none; }
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view > .bk-tabs { display: grid; }
+}
+
 /* Shell style, Kittyless, lite perf and reduced motion guards */
 :root[data-sb-theme='windows-98'] #bk-root .bk-bubble, :root[data-sb-theme='windows-98'] #bk-root .bk-bubble-head, :root[data-sb-theme='windows-98'] #bk-root .bk-stage-plate, :root[data-sb-theme='windows-98'] #bk-root .bk-plaque, :root[data-sb-theme='windows-98'] #bk-root .bk-aside-box { border-radius: 0; transform: none; box-shadow: inset 1px 1px 0 var(--neco-raised), inset -1px -1px 0 var(--neco-border); }
 #bk-root[data-bk-motif='diamond'] .bk-bubble-head { border-radius: 2px; }

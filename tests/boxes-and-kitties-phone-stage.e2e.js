@@ -351,6 +351,22 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             const { text } = await open(page);
             await page.setViewportSize({ width: 852, height: 393 });
             await expect.poll(async () => (await open(page)).text).toContain(text.replace(/[‘’]/g, '').trim().slice(0, 12));
+            await expect.poll(() => page.locator(`${ROOT} .bk-table-view`).evaluate(table => {
+                const bounds = selector => table.querySelector(selector).getBoundingClientRect();
+                const place = bounds('.bk-stage-plate');
+                const active = bounds('.bk-page[data-bk-active="true"]');
+                const track = bounds('.bk-story-pager .bk-pages');
+                return {
+                    separate: place.right <= active.left + 1,
+                    pageFits: active.top >= track.top - 1 && active.bottom <= track.bottom + 1,
+                    controlsFit: ['.bk-pager-next', '.bk-reader', '.bk-tabs'].every(selector => {
+                        const control = bounds(selector);
+                        return control.height > 0 && control.bottom <= innerHeight + 1;
+                    }),
+                };
+            })).toEqual({ separate: true, pageFits: true, controlsFit: true });
+            await page.locator(`${ROOT} .bk-story-pager .bk-pager-next`).tap({ trial: true });
+            await screenshot(page, info, 'phone-stage-landscape');
             await page.setViewportSize({ width: 393, height: 852 });
             await expect.poll(async () => (await open(page)).text).toBe(text);
             await press(page, page.getByRole('button', { name: 'Back to the Hall' }), phone);

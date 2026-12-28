@@ -88,13 +88,13 @@ function rules(nodes, visit, media = '') {
 }
 
 describe('Boxes & Kitties budgets', () => {
-    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 42.5 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 38.5 KiB, chatroom <= 22 KiB)', () => {
+    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 45 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 38.5 KiB, chatroom <= 22 KiB)', () => {
         expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(35 * KIB);
-        // Raised 42 -> 42.5 KiB (43,194 B measured) for BK21 short-phone scrollable .bk-menu.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(42.5 * KIB);
+        // Raised 42.5 -> 45 KiB (45,937 B measured) for the short landscape story view.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(45 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
