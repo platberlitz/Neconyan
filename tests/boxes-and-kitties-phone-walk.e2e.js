@@ -285,3 +285,24 @@ for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(
         }
     });
 }
+
+for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(0, 5), LAYOUTS.slice(5)]) {
+    test(`a small phone splits a long speech when a face leaves the least room: ${kind}, ${layouts.join(', ')}`, async ({ app }, info) => {
+        test.setTimeout(600000);
+        const { page, show, told } = await openTurn(app, kind, 'checks');
+        for (const layout of layouts) {
+            await show(360, 640, '150%', layout);
+            // The room kept for faces ends halfway down the stage at the most, whoever stands there.
+            await page.locator(`${ROOT} .bk-stage`).evaluate(stage => {
+                document.querySelector('#bk-lowest-face')?.remove();
+                const style = document.createElement('style');
+                style.id = 'bk-lowest-face';
+                style.textContent = `#bk-root .bk-left { --bk-face-end: ${Math.floor(stage.clientHeight / 2)}px !important; }`;
+                document.head.append(style);
+            });
+            await settle(page);
+            expect(await walk(page, `${layout}, least room`, { count: 0 }, told)).toContain(told);
+            await screenshot(page, info, `walk-least-room-${kind}-${layout}`);
+        }
+    });
+}

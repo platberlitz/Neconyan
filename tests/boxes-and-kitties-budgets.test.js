@@ -97,7 +97,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 132 KiB (135,046 B measured) so pages are measured with their words at rest.
         // Raised to 132.5 KiB (135,450 B measured) so speech keeps its words where its heading would fill the page.
         // Raised to 132.625 KiB (135,753 B measured) so a long name and its page count share one line.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(132.625 * KIB);
+        // Raised to 132.75 KiB (135,890 B measured) so speech is still split where a low face leaves the least room.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(132.75 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
