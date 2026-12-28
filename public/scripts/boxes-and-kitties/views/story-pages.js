@@ -78,6 +78,8 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let deferredTalk = null;
     let choiceAnchor;
     let turned = null;
+    let statusPage = -1;
+    const WRITING = '.bk-act-speak-pill, .bk-free-action-pill, .bk-say-pill, .bk-say-edit, .bk-say-clear';
 
     function rememberChoice() {
         const current = pager.current();
@@ -96,9 +98,8 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const find = test => pages.findIndex(page => page.kind === 'choices' && test(page.node));
         const held = find(node => node.contains(control));
         if (held >= 0) return held;
-        const writing = '.bk-act-speak-pill, .bk-free-action-pill, .bk-say-pill, .bk-say-edit, .bk-say-clear';
         const { choiceId } = control.dataset;
-        const alike = control.matches(writing) ? node => node.matches(writing)
+        const alike = control.matches(WRITING) ? node => node.matches(WRITING)
             : node => (choiceId ? node.dataset.choiceId === choiceId : node.textContent === control.textContent);
         return find(node => [...node.querySelectorAll('button:not([hidden])')].some(alike));
     }
@@ -518,7 +519,9 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const newExchange = sameTurn && !resumed && !restoredTalk && phoneTalk?.transcript.length && phoneTalk.key !== lastTalkKey
             && (wasOnChoices || pager.current()?.kind === 'talk');
         if (newExchange) {
-            jumpTo = placeOf([talkStart, 0]);
+            // Held sideways one page holds little: until the answer comes, it is the one that says who is thinking.
+            const thinking = shortLandscape.matches ? pages.findIndex(page => page.node.querySelector('.bk-talk-wait')) : -1;
+            jumpTo = thinking >= 0 ? thinking : placeOf([talkStart, 0]);
             reading = pages[jumpTo].at;
         }
         // Regrouping can move the same controls to a different page number.
@@ -526,6 +529,14 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const anchoredPage = anchor ? pageOfControl(pages, anchor) : -1;
         choiceAnchor = null;
         if (sameTurn && wasOnChoices && !newExchange && anchoredPage >= 0) jumpTo = anchoredPage;
+        // A move just sent shows that it is being judged, and gives the writing controls back if it is refused.
+        const drawnStatus = statusPage;
+        const holding = selector => pages.findIndex(page => page.kind === 'choices' && page.node.querySelector(selector));
+        statusPage = holding('.bk-free-action-status');
+        if (sameTurn && wasOnChoices && !turned && (statusPage >= 0 ? drawnStatus < 0 || prevIndex === drawnStatus : prevIndex === drawnStatus)) {
+            const shown = statusPage >= 0 ? statusPage : holding(WRITING);
+            if (shown >= 0) jumpTo = shown;
+        }
         if (sameTurn && turned?.from >= 0 && choicesPageIndex >= 0) {
             jumpTo = choicesPageIndex;
             while (jumpTo + 1 < pages.length && lengthOf(pages.slice(choicesPageIndex, jumpTo + 1).map(page => page.node)) <= turned.from) jumpTo += 1;

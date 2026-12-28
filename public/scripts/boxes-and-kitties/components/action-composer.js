@@ -148,6 +148,11 @@ function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () =>
             submitNote.textContent = '';
             if (buttonEl) buttonEl.disabled = true;
             if (input) input.disabled = true;
+            // Held sideways the sheet fills the screen, so it steps aside for the page that says who is thinking.
+            if (root?.dataset.bkDevice !== 'phone') {
+                sheet.close();
+                sheet.style.display = 'none';
+            }
             try {
                 const ok = await run();
                 if (ok) {
@@ -162,6 +167,10 @@ function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () =>
             } finally {
                 sheetSending = false;
                 if (dialog === sheet) {
+                    if (!sheet.open) {
+                        sheet.style.display = '';
+                        sheet.showModal();
+                    }
                     if (input) input.disabled = false;
                     if (buttonEl) buttonEl.disabled = false;
                     input?.focus();

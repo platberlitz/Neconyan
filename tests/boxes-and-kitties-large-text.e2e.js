@@ -394,6 +394,27 @@ test('sideways the writing buttons stay the same, and the choices are fitted aga
         await expect.poll(buttons).toEqual(before);
         await whole('after Clear');
         await screenshot(page, info, `writing-buttons-sideways-${parseInt(zoom)}`);
+
+        // A move being judged says so on the page in view, and a move that fails gives the writing buttons back.
+        const held = Promise.withResolvers();
+        const move = url => /\/campaigns\/[^/]+\/choose$/.test(url.pathname);
+        await page.route(move, async route => {
+            await held.promise;
+            await route.fulfill({ status: 500, json: { error: 'The move was not taken.' } });
+        });
+        await goToChoice(page, pill, true);
+        await pill.tap();
+        await page.locator('#bk-free-action-input').fill('I listen at the gate.');
+        await page.locator('.bk-free-action-submit').tap();
+        const judging = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"] .bk-free-action-status`);
+        await expect(judging).toHaveText('Weighing your move...');
+        await expect(judging).toBeInViewport({ ratio: 0.99 });
+        await whole('while the move is judged');
+        await screenshot(page, info, `move-judged-sideways-${parseInt(zoom)}`);
+        held.resolve();
+        await expect(judging).toHaveCount(0);
+        await expect(pill).toBeInViewport({ ratio: 0.99 });
+        await page.unroute(move);
     }
 });
 

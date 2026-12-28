@@ -642,6 +642,37 @@ async function sidewaysTalk(page, phone, info) {
         await press(page, sheet.locator('.bk-free-action-cancel'), phone);
         await expect(sheet).toHaveCount(0);
         await expect(own).toBeInViewport({ ratio: 0.99 });
+
+        // Sending puts the sheet away and shows who is thinking; a refused line brings the sheet and its words back.
+        const held = Promise.withResolvers();
+        const move = url => /\/campaigns\/[^/]+\/choose$/.test(url.pathname);
+        await page.route(move, async route => {
+            await held.promise;
+            await route.fulfill({ status: 500, json: { error: 'The line was not taken.' } });
+        });
+        await press(page, own, phone);
+        await field.fill('I listen at the door.');
+        await press(page, sheet.locator('.bk-free-action-submit'), phone);
+        const thinking = page.locator(`${ACTIVE} .bk-talk-wait`);
+        await expect(thinking).toBeInViewport({ ratio: 0.99 });
+        await expect(page.locator(`${ROOT} dialog.bk-action-sheet`)).toBeHidden();
+        expect(await thinking.evaluate(node => {
+            const { left, top, width, height } = node.getBoundingClientRect();
+            return node.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+        }), 'nothing covers the waiting line').toBe(true);
+        const waiting = await open(page);
+        expect(waiting.fullContent).toBe(false);
+        expect(Math.max(waiting.over, waiting.cut)).toBeLessThanOrEqual(1);
+        await screenshot(page, info, `talk-sideways-thinking-${parseInt(size)}`);
+        held.resolve();
+        await expect(field).toHaveValue('I listen at the door.');
+        await expect(field).toBeEnabled();
+        await expect(sheet.getByText('Could not send right now')).toBeVisible();
+        await page.unroute(move);
+        await field.fill('');
+        await press(page, sheet.locator('.bk-free-action-cancel'), phone);
+        await expect(sheet).toHaveCount(0);
+        await goToChoice(page, own, phone);
     }
     await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
     await page.setViewportSize({ width: 393, height: 852 });
