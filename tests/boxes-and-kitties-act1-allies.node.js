@@ -18,8 +18,8 @@ function makeAccount(t) {
     return root;
 }
 
-test('all 13 bundled scenarios integrate their Act 1 ally across authored beats, setup preview, template fallback, opening and continuing story prompts without duplicates or early reveals', async t => {
-    assert.equal(BUNDLED_SCENARIO_IDS.length, 13, 'Expected all 13 bundled scenarios');
+test('all bundled scenarios integrate their Act 1 ally across authored beats, setup preview, template fallback, opening and continuing story prompts without duplicates or early reveals', async t => {
+    assert.equal(BUNDLED_SCENARIO_IDS.length, 14, 'Expected all 14 bundled scenarios');
     const root0 = makeAccount(t);
     const cards = new Map((await listScenarios(root0)).bundled.map(card => [card.id, card]));
 

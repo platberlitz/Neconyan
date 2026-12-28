@@ -98,11 +98,15 @@ const ACTION_SKILLS = {
 };
 
 describe('Bundled kamige', () => {
-    it('both pass every check and every route reaches its endings', () => {
-        assert.deepEqual([...BUNDLED_KAMIGE_IDS], ['kneading-you', 'twelve-for-supper']);
+    it('all pass every check and every route reaches its endings', () => {
+        assert.deepEqual([...BUNDLED_KAMIGE_IDS], ['kneading-you', 'twelve-for-supper', 'the-parcel-for-nobody']);
         assert.deepEqual(loadBundledKamige(KAMIGE_DIR).rejected, []);
-        const scenes = { 'kneading-you': 30, 'twelve-for-supper': 20 };
-        const routes = { 'kneading-you': ['billie', 'noor', 'own', 'toby'], 'twelve-for-supper': ['bryony', 'kit', 'own'] };
+        const scenes = { 'kneading-you': 30, 'twelve-for-supper': 20, 'the-parcel-for-nobody': 30 };
+        const routes = {
+            'kneading-you': ['billie', 'noor', 'own', 'toby'],
+            'twelve-for-supper': ['bryony', 'kit', 'own'],
+            'the-parcel-for-nobody': ['four-mugs', 'miso', 'nori', 'taro'],
+        };
         for (const id of BUNDLED_KAMIGE_IDS) {
             const { world, routes: reached } = entry(id);
             assert.equal(world.sealed.kamige.chart.scenes.length, scenes[id]);
