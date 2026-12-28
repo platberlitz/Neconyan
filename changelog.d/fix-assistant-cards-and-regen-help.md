@@ -1,0 +1,1 @@
+- Fixed stray masculine pronouns in the female and neutral **Taro** assistant cards, and updated assistant help so **Conversation** regeneration is explained as replacing the reply in place rather than keeping **Roleplay** swipes.
