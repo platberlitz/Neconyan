@@ -122,7 +122,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(61 * KIB);
     });
 
-    test('keeps the table view and its components under 180.25 KiB', () => {
+    test('keeps the table view and its components under 181 KiB', () => {
         // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, 165 -> 166 KiB (169,660 B) for Battle Retry narration + speaker contrast helper, and 166 -> 166.5 KiB (170,120 B) for Talk direct Send wiring, and 166.5 -> 168 KiB (171,884 B) for the full-bag alert and shop chip on the choices, and 168 -> 168.5 KiB (172,193 B) for the Models & profiles view guard and drawn shop icons, and 168.5 -> 169 KiB (172,917 B) for loading special-moment pictures lazily, and 169 -> 169.5 KiB (173,542 B) for reusing prepared cast expressions and preferring non-auto slots in actor-art.js.
         // Raised 169.5 -> 170 KiB (173,753 B measured) for level-ups (P5): the table's hook that loads the level-up card
         // lazily and plays its cue, and the level passed to the sheet (the act break's level line came first).
@@ -137,8 +137,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 173.5 -> 175 KiB (178,795 B measured) for Kamige Maker's hooks in views/table.js: scenes that offer only people,
         // the reader row's mount and 'Chapter' for 'Act'. The scene page and the reader themselves load only for a kamige.
         // Raised 175 -> 180.25 KiB (184,487 B measured) for paged talks, chapter starts,
-        // same-page resume and staging people without dialogue.
-            .toBeLessThanOrEqual(180.25 * KIB);
+        // same-page resume and staging people without dialogue, then to 181 KiB
+        // (185,272 B measured) for conserving the active speaker and phone Talk pages.
+            .toBeLessThanOrEqual(181 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
@@ -305,7 +306,8 @@ describe('Boxes & Kitties budgets', () => {
         // The page fitter loads separately; the entry and table budgets are unchanged.
         // Raised 1788 -> 1797 KiB (1,839,909 B measured) for the playtest fixes above,
         // including the dynamically loaded page fitter and setup reload route.
-        expect(total).toBeLessThanOrEqual(1797 * KIB);
+        // Raised 1797 -> 1803 KiB for the review fixes to Talk, cast saves, and earlier writing jobs.
+        expect(total).toBeLessThanOrEqual(1803 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
