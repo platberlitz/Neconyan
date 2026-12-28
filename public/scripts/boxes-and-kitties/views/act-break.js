@@ -54,6 +54,9 @@ export function renderActBreak(view, { onAdvance, onParty, partyPicker }) {
                     const chosen = other === card;
                     other.setAttribute('aria-checked', String(chosen));
                     other.dataset.bkState = chosen ? 'chosen' : 'rest';
+                    const seal = other.querySelector('.bk-seal i');
+                    seal.classList.toggle('fa-check', chosen);
+                    seal.classList.toggle('fa-star', !chosen);
                 }
                 refresh();
             },

@@ -187,7 +187,14 @@ for (const phone of [true, false]) {
             await expect.poll(() => scrollCue(page)).toBe('');
             await screenshot(page, info, `kamige-chapter-break-${story.id}-${size}`);
             expect(await cutOff(page, '.bk-offer'), 'every advance shows whole').toEqual([]);
+            await press(page, ending.getByRole('radio').first(), phone);
+            await expect(ending.getByRole('radio', { checked: true })).toHaveCount(1);
+            await expect(ending.locator('.bk-offer[aria-checked="true"] .fa-check')).toBeVisible();
             const more = page.locator(`${ROOT} .bk-more-below`);
+            if (phone) {
+                await expect(more).toBeHidden();
+                expect(await cutOff(page, '.bk-act-banner, .bk-advance-go')).toEqual([]);
+            }
             for (let pressed = 0; pressed < 6 && await more.isVisible(); pressed += 1) {
                 const from = await page.locator(`${ROOT} .bk-page[data-bk-active="true"]`).evaluate(node => node.scrollTop);
                 await press(page, more, phone);
