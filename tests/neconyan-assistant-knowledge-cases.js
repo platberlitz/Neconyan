@@ -1325,4 +1325,10 @@ export const refreshedKnowledgeCases = [
     ['How do I take a screenshot of several messages?', 'chat.screenshot', 'set the first and last message, then Download PNG'],
     ['Can I split a long screenshot into several images?', 'chat.screenshot', 'cuts only between messages'],
     ['Where do split screenshot images go on my phone?', 'chat.screenshot', 'Download ZIP saves every image in one file'],
+    ['How do I regenerate a reply in a Conversation?', 'chat.generation-actions', 'Conversation has no swipes'],
+    ['Are there swipes in Conversation?', 'chat.generation-actions', 'replace that reply in place'],
+    ['Can I swipe replies in Conversation?', 'chat.generation-actions', 'Conversation has no swipes'],
+    ['How do I retry a reply in Conversation?', 'chat.generation-actions', 'Conversation has no swipes'],
+    ['How do Roleplay swipes differ from regenerating in Conversation?', 'chat.generation-actions', 'swipes keep alternative versions'],
+    ['What does Regenerate message do in a DM?', 'conversation.messages', 'Conversation has no swipes'],
 ];
