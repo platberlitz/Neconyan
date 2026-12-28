@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, innerHeight, innerWidth, KeyboardEvent, NodeFilter */
+/* global document, getComputedStyle, innerHeight, innerWidth, KeyboardEvent, NodeFilter, window */
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
@@ -186,6 +186,59 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
             }
         }
         expect(problems).toEqual([]);
+    });
+}
+
+for (const zoom of ['100%', '125%']) {
+    test(`the first fight after a fresh load shows the Persona's head on a phone at ${zoom}`, async ({ app }, info) => {
+        test.setTimeout(180000);
+        const { page } = await openAccount(app, { phone: true });
+        await openMode(page);
+        await beginCampaign(page, { phone: true });
+        await waitForChoices(page);
+        const id = await page.evaluate(async () => {
+            const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
+            const api = createApi();
+            const [{ id }] = (await api.overview()).active;
+            // A standing figure on a clear ground: the head takes 2% to 14% of the height.
+            const canvas = document.createElement('canvas');
+            [canvas.width, canvas.height] = [400, 600];
+            const draw = canvas.getContext('2d');
+            draw.fillStyle = '#d9a066';
+            draw.beginPath();
+            draw.arc(200, 48, 36, 0, 2 * Math.PI);
+            draw.fill();
+            draw.fillStyle = '#2f4f8f';
+            draw.fillRect(110, 84, 180, 510);
+            await api.uploadCampaignAsset(id, { kind: 'sprite', slot: 'pc:neutral', data: canvas.toDataURL('image/png'), mime: 'image/png', label: 'Standing figure', cutout: false });
+            return id;
+        });
+        await page.reload();
+        await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 90000 });
+        await openMode(page);
+        await page.locator(`${ROOT} [data-campaign-id='${id}']`).first().tap();
+        await waitForChoices(page);
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+        await goToChoicesPage(page, true);
+        await page.locator(`${ROOT} .bk-encounter .bk-plaque`).tap();
+        const box = page.locator(`${ROOT} .bk-battle-plate .bk-actor[data-actor-id='pc'] .bk-medallion`);
+        await expect(box.locator('img')).toBeVisible({ timeout: 30000 });
+        const framing = () => box.evaluate(node => {
+            const img = node.querySelector('img');
+            const { clientWidth, clientHeight } = node;
+            const { naturalWidth: width, naturalHeight: height } = img;
+            const look = getComputedStyle(img);
+            const seen = Math.min(height, width * clientHeight / clientWidth) / (parseFloat(look.scale) || 1);
+            const top = parseFloat(look.objectPosition.split(' ')[1]) / 100 * (height - seen);
+            return { framing: node.dataset.bkFraming, style: node.getAttribute('style'), top: top / height, bottom: (top + seen) / height };
+        });
+        await expect.poll(async () => {
+            const { top, bottom } = await framing();
+            return top <= 0.03 && bottom >= 0.14;
+        }, { message: 'the whole head is inside the picture' }).toBe(true);
+        await info.attach('battle-portrait', { contentType: 'application/json', body: JSON.stringify(await framing()) });
+        await box.scrollIntoViewIfNeeded();
+        await screenshot(page, info, `battle-portrait-${parseInt(zoom)}`);
     });
 }
 

@@ -168,6 +168,60 @@ describe('Boxes & Kitties battle view', () => {
         battle.destroy();
     });
 
+    test('a redrawn card frames the picture it kept, even when the new copy never loads', async () => {
+        const { battle, draw } = mountBattle();
+        const card = () => battle.stage.querySelector('.bk-actor[data-actor-id="foe-a"] .bk-medallion');
+        draw(battleView());
+        const first = card();
+        await waitFor(() => first.querySelector('img').listenerCount('load'));
+        const picture = first.querySelector('img');
+        Object.assign(picture, { complete: true, naturalWidth: 300, naturalHeight: 600 });
+        first.rect = { width: 166, height: 64 };
+        picture.dispatchEvent(new Event('load', { bubbles: false }));
+        expect(first.dataset.bkFraming).toBe('whole');
+
+        draw(battleView({ round: 2 }));
+        const second = card();
+        expect(second).not.toBe(first);
+        expect(second.querySelector('img')).toBe(picture);
+        expect(second.dataset.bkFraming).not.toBe('whole');
+        second.rect = { width: 166, height: 64 };
+        page.runFrames();
+        expect(second.dataset.bkFraming).toBe('whole');
+        expect(second.style.getPropertyValue('--bk-focal-y')).toBe('100%');
+        battle.destroy();
+        page.runFrames();
+        expect(page.frames.size).toBe(0);
+    });
+
+    test('a portrait attached a moment after it is made is still framed, and one never shown stops trying', async () => {
+        const { fitBattleBust } = await import('../public/scripts/boxes-and-kitties/components/bust-fit.js');
+        const make = () => {
+            const box = document.createElement('span');
+            const img = document.createElement('img');
+            Object.assign(img, { complete: true, naturalWidth: 300, naturalHeight: 600 });
+            box.rect = { width: 166, height: 64 };
+            box.append(img);
+            fitBattleBust(img, box, FOE_ART, { x: 50, y: 20 });
+            return box;
+        };
+        const late = make();
+        page.runFrames();
+        page.runFrames();
+        expect(late.dataset.bkFraming).toBeUndefined();
+        page.mount(late);
+        page.runFrames();
+        expect(late.dataset.bkFraming).toBe('whole');
+
+        make();
+        for (let frame = 0; frame < 40; frame += 1) page.runFrames();
+        expect(page.frames.size).toBe(0);
+        make();
+        expect(page.frames.size).toBe(1);
+        fitBattleBust();
+        expect(page.frames.size).toBe(0);
+    });
+
     test('closing and destroying the battle starts no new image work and releases fit observations', async () => {
         const { battle, draw } = mountBattle();
         const created = [];
