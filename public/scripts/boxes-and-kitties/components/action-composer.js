@@ -153,6 +153,13 @@ function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () =>
                 sheet.close();
                 sheet.style.display = 'none';
             }
+            // Upright the sheet stays over that page, so its note line says the same.
+            const waiting = setTimeout(() => {
+                const line = sheetSending && sheet.open ? root?.querySelector('.bk-talk-wait') : null;
+                if (!line) return;
+                submitNote.textContent = ['strong', 'span'].map(part => line.querySelector(part)?.textContent).filter(Boolean).join(' ');
+                submitNote.hidden = false;
+            });
             try {
                 const ok = await run();
                 if (ok) {
@@ -165,6 +172,7 @@ function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () =>
                 submitNote.textContent = 'Could not send right now. Your text is still here, so please try again.';
                 submitNote.hidden = false;
             } finally {
+                clearTimeout(waiting);
                 sheetSending = false;
                 if (dialog === sheet) {
                     if (!sheet.open) {

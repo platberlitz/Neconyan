@@ -674,8 +674,35 @@ async function sidewaysTalk(page, phone, info) {
         await expect(sheet).toHaveCount(0);
         await goToChoice(page, own, phone);
     }
-    await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
     await page.setViewportSize({ width: 393, height: 852 });
+
+    // Upright the sheet stays open while a line is answered, and says who is thinking.
+    const upright = page.locator(`${ROOT} .bk-story-pager .bk-act-speak-pill`).first();
+    const name = (await page.locator(`${ROOT} .bk-story-pager .bk-talk-head strong`).first().textContent()).trim();
+    for (const size of ['16px', '24px']) {
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size);
+        await settle(page);
+        const held = Promise.withResolvers();
+        const move = url => /\/campaigns\/[^/]+\/choose$/.test(url.pathname);
+        await page.route(move, async route => {
+            await held.promise;
+            await route.fulfill({ status: 500, json: { error: 'The line was not taken.' } });
+        });
+        await goToChoice(page, upright, phone);
+        await press(page, upright, phone);
+        await sheet.getByRole('textbox', { name: 'Write your own action' }).fill('I listen at the door.');
+        await press(page, sheet.locator('.bk-free-action-submit'), phone);
+        const note = sheet.getByRole('alert').filter({ visible: true });
+        await expect(note).toHaveText(`${name} Thinking`);
+        for (const node of [note, sheet.locator('.bk-free-action-cancel'), sheet.locator('.bk-free-action-submit')]) await expect(node).toBeInViewport({ ratio: 1 });
+        await screenshot(page, info, `talk-upright-thinking-${parseInt(size)}`);
+        held.resolve();
+        await expect(note).toHaveText(/^Could not send right now/);
+        await page.unroute(move);
+        await sheet.getByRole('textbox', { name: 'Write your own action' }).fill('');
+        await press(page, sheet.locator('.bk-free-action-cancel'), phone);
+        await expect(sheet).toHaveCount(0);
+    }
 }
 
 async function keepTypingInTalk(page, sheet) {
