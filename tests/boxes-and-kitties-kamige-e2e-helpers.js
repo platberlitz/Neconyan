@@ -75,7 +75,7 @@ export async function playOne(page, phone, turn) {
 
 /** Makes one press and waits until the turn the server answered with is on the page. */
 export async function follow(page, act) {
-    const choices = page.locator(`${ROOT} .bk-page--choices`);
+    const choices = page.locator(`${ROOT} .bk-page--choices[data-bk-active="true"]`);
     const before = await choices.innerHTML();
     const [response] = await Promise.all([
         page.waitForResponse(answer => answer.request().method() === 'POST' && /\/(choose|present)$/.test(new URL(answer.url()).pathname), { timeout: 30000 }),

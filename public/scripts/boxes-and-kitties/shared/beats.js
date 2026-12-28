@@ -232,7 +232,7 @@ export function stageFocusFor(beat, pageKind, actors = []) {
 /** Pure: the speaker's own art or crest, plus one dimmed companion; never another actor's image. */
 export function stageActorsForBeat(beat, {
     gm = null, persona = null, pageKind = 'beat',
-    kittyless = false, personaMode = 'auto', pictureless = false, narrationCast = null,
+    kittyless = false, personaMode = 'auto', pictureless = false, narrationCast = null, talkPartner = null,
 } = {}) {
     const actor = (actorId, name, role, url, extra = {}) => ({
         actorId, id: actorId, name, role, portraitUrl: url || '', monogram: monogramOf(name), isCatArt: false, isSpriteArt: false, expression: 'neutral', state: 'dimmed', ...extra,
@@ -264,7 +264,13 @@ export function stageActorsForBeat(beat, {
         const active = url
             ? actor('pc', clean(beat.speakerName) || pcActor?.name || 'You', 'player', url, { isSpriteArt: Boolean(beat.isSpriteArt || pcActor?.isSpriteArt), expression: clean(beat.expression) || 'neutral', state: 'active' })
             : null;
-        return active && gmActor ? done(gmActor, active) : done(active, gmActor);
+        const partnerUrl = safePortraitUrl(talkPartner?.portraitUrl);
+        const companion = partnerUrl && !(kittyless && talkPartner.isCatArt)
+            ? actor(beatSpeakerId(talkPartner), talkPartner.speakerName, talkPartner.role, partnerUrl, {
+                isCatArt: talkPartner.isCatArt, isSpriteArt: talkPartner.isSpriteArt, expression: talkPartner.expression,
+            })
+            : gmActor;
+        return active && companion ? done(companion, active) : done(active, companion);
     }
     if (speakerId === 'gm' || role === 'gm') {
         const state = beat.tag === 'say' || beat.tag === 'aside' ? 'active' : 'dimmed';

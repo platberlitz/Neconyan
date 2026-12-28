@@ -375,9 +375,10 @@ async function compareOrdinaryStage(app, info, phone) {
         await turnTo(page, phone, 'Both can be true.');
         await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', 'classic-adv');
         await expect(page.locator(`${ROOT} .bk-talk-lines`)).toHaveCount(0);
-        const { who, text, kind } = await open(page);
+        const { text, kind } = await open(page);
         const words = text.trim().replace(/^['‘“"]|['’”"]$/g, '');
-        expect(who).toContain(TAMSIN.name);
+        const speaker = await page.locator(`${ROOT} .bk-page[data-bk-active="true"] .bk-bubble-name`).textContent();
+        expect(speaker).toBe(TAMSIN.name);
         expect(words).toBe('Both can be true.');
         const boxes = {};
         for (const [which, name] of [['primary', TAMSIN.name], ['secondary', 'Viktor']]) {
@@ -392,7 +393,7 @@ async function compareOrdinaryStage(app, info, phone) {
         }
         const pagerBar = await page.locator(`${ROOT} .bk-story-pager .bk-pager-bar`).boundingBox();
         await shot(label);
-        return { who, text: words, kind, boxes, narration, pagerBar };
+        return { speaker, text: words, kind, boxes, narration, pagerBar };
     }
     const after = await capture('after');
     const restoreStage = await useOriginalStage(page, info);
@@ -403,7 +404,7 @@ async function compareOrdinaryStage(app, info, phone) {
         await restoreStage();
     }
     fs.writeFileSync(path.join(evidence, 'measurements.json'), JSON.stringify({ baseline: STAGE_BASELINE, viewport: page.viewportSize(), before, after }, null, 2));
-    expect({ who: after.who, text: after.text, kind: after.kind }).toEqual({ who: before.who, text: before.text, kind: before.kind });
+    expect({ speaker: after.speaker, text: after.text, kind: after.kind }).toEqual({ speaker: before.speaker, text: before.text, kind: before.kind });
     if (phone) return;
     for (const [name, baseline] of Object.entries(before.boxes)) {
         for (const [edge, value] of Object.entries(baseline)) {
@@ -463,6 +464,32 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await expect(slot(page, 'primary')).toHaveAttribute('src', new RegExp(sprites.Beau[0]));
 
         if (phone) {
+            const active = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`);
+            const compose = active.locator('.bk-act-speak-pill');
+            while (!await compose.count()) await press(page, pager(page, 'next'), phone);
+            await press(page, compose, phone);
+            const sheet = page.locator(`${ROOT} dialog.bk-say-sheet`);
+            await press(page, sheet.locator('#bk-action-tab-say'), phone);
+            const spoken = 'I heard the bell, Beau. Did you?';
+            await sheet.locator('#bk-say-input').fill(spoken);
+            await press(page, sheet.locator('.bk-say-done'), phone);
+            await expect(sheet).toHaveCount(0);
+            await settled(page);
+            await turnTo(page, phone, spoken);
+            await expect(active.locator('.bk-bubble-badge')).toHaveText('You said');
+            await expect(page.locator(`${ROOT} .bk-actor-primary`)).toHaveAttribute('data-bk-speaking', 'false');
+            await expect(slot(page, 'primary')).toHaveAttribute('src', new RegExp(sprites.Beau[0]));
+            await expect(page.locator(`${ROOT} .bk-actor-secondary`)).toHaveAttribute('data-bk-speaking', 'true');
+            await expect(slot(page, 'secondary')).toHaveAttribute('src', new RegExp(sprites.Kris[0]));
+            expect((await open(page)).over).toBeLessThanOrEqual(1);
+            await screenshot(page, info, 'phone-stage-you-said');
+
+            await press(page, pager(page, 'next'), phone);
+            await expect(active.locator('.bk-bubble-name')).toHaveText('Beau');
+            await expect(page.locator(`${ROOT} .bk-actor-primary`)).toHaveAttribute('data-bk-speaking', 'true');
+            await expect(slot(page, 'primary')).toHaveAttribute('src', new RegExp(sprites.Beau[0]));
+            await expect(slot(page, 'secondary')).toHaveAttribute('src', new RegExp(sprites.Kris[0]));
+
             // The place is kept when the phone is turned over and back, and when the reader comes back later.
             await turnTo(page, phone, 'It closes the case');
             const { text } = await open(page);

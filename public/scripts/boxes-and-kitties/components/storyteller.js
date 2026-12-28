@@ -446,13 +446,16 @@ export function concurrencyField({ api, read, adopt, say = () => {}, id = 'bk-co
     return { element, draw, focus: () => select.focus({ preventScroll: false }) };
 }
 
+export const completedFallback = notice => Boolean(notice?.reason && !notice.retry
+    && (notice.step === 'action' || notice.reason === 'checks_failed'));
+
 // `notice` is { step, reason } or null.
 export function storytellerNotice(notice, { onSettings, onRetry, onDismiss, retryBusy = false, label = '', text: wording = '' } = {}) {
     if (!notice?.reason) return null;
     const lead = (wording || notice.reason === 'offline_mode' || notice.reason === 'opening_unkept') ? '' : (label || STEPS[notice.step] || 'This part');
     const fallback = STEP_FALLBACKS[notice.step]?.replace(/^so t/, 'T') ?? 'The house template told this part';
     const checksText = notice.reason === 'checks_failed'
-        ? `${describeChecksFailure(notice)} ${notice.retry ? 'Your roll stands' : fallback}.`
+        ? `${describeChecksFailure(notice)} ${completedFallback(notice) ? fallback : 'Your roll stands'}.`
         : '';
     const text = wording || checksText || reasonText(notice.reason, notice.detail, notice.retry, notice.step);
     const retryLabel = retryBusy

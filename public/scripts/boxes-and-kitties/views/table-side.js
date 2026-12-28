@@ -230,33 +230,34 @@ export function createTableSide({
         });
     }
 
+    let dismissedNotice = '';
+
     function renderNotice() {
         const view = getView();
         const notice = view.storyteller?.notice ?? null;
         const allowRetry = canRetryOpening();
         const busyRetry = Boolean(isRetryBusy());
-        const dismissible = (notice?.step === 'action' || notice?.reason === 'checks_failed') && !allowRetry && !busyRetry;
-        const key = notice ? `${notice.step}:${notice.reason}:${notice.detail}:${allowRetry}:${busyRetry}:${dismissible ? view.state?.seq : ''}` : '';
+        const dismissible = storytellerMod?.completedFallback(notice) && !allowRetry && !busyRetry;
+        const identity = notice ? JSON.stringify([notice.step, notice.reason, notice.detail, notice.seq]) : '';
+        const key = JSON.stringify([identity, allowRetry, busyRetry, Boolean(dismissible)]);
         if (key === noticeKey) return;
         noticeKey = key;
         noticeCard?.remove();
-        if (!notice) return;
+        if (!notice || (dismissible && dismissedNotice === identity)) return;
         if (!storytellerMod) {
             ensureStorytellerNotice();
             return;
         }
+        const previous = document.activeElement;
         noticeCard = storytellerMod.storytellerNotice(notice, {
             onSettings: actions?.studio ? () => actions.studio('storyteller') : null,
             onRetry: (allowRetry || busyRetry) ? () => onRetryOpening() : null,
             onDismiss: dismissible ? () => {
-                const focused = noticeCard.contains(document.activeElement);
+                dismissedNotice = identity;
                 noticeCard.remove();
-                if (focused) {
-                    const table = noticeOverlay.closest('.bk-table-view');
-                    const reading = table?.querySelector('.bk-story-pager .bk-pager-next:not([disabled])')
-                        ?? table?.querySelector('.bk-story-pager .bk-pages, .bk-choices button:not([disabled])');
-                    reading?.focus({ preventScroll: true });
-                }
+                const focus = tableElement.contains(previous) && previous.getClientRects().length && !previous.closest('.bk-page[data-bk-active="false"]')
+                    ? previous : tableElement.querySelector('.bk-pager-bar button:not(:disabled)') ?? menuButton;
+                focus?.focus({ preventScroll: true });
             } : null,
             retryBusy: busyRetry,
         });

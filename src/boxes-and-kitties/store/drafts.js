@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { deleteCastSelection } from './cast.js';
+import { deleteCastSelection, preserveSetupCast } from './cast.js';
 import { listDirectories, readJson, writeJsonAtomic } from './files.js';
 import { StoreError, draftDir, isCampaignId } from './paths.js';
 import { POWERS_SCHEMA } from './schemas.js';
@@ -87,19 +87,22 @@ export function writeDraftPowers(root, id, powers) {
  * The copy of a build's invited characters that 'Play' made for this setup
  * (builder/begin.js). Never a selection the player made.
  */
-export function dropPlayCast(root, draft) {
+export function dropPlayCast(root, draft, keepForSetup = false) {
     const id = draft?.build?.cast?.id;
-    if (typeof id === 'string' && isCampaignId(id)) deleteCastSelection(root, id);
+    if (typeof id !== 'string' || !isCampaignId(id)) return;
+    if (keepForSetup) preserveSetupCast(root, id, draft.build.castFrom ?? []);
+    else deleteCastSelection(root, id);
 }
 
-export function removeDraft(root, id) {
-    // A setup from 'Play' takes its own copy of the cast with it, however it goes: deleted, pruned or begun.
+export function removeDraft(root, id, { keepForSetup = false } = {}) {
+    // Finishing or deleting the setup takes its cast with it. Automatic
+    // replacements leave the cast for open tabs and the usual cast sweep.
     let draft = null;
     try {
         draft = readDraft(root, id);
     } catch {
         // A damaged draft is still removed; it can name no copy to remove with it.
     }
-    dropPlayCast(root, draft);
+    dropPlayCast(root, draft, keepForSetup);
     fs.rmSync(draftDir(root, id), { recursive: true, force: true });
 }

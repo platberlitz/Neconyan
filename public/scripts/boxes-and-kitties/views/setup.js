@@ -740,6 +740,16 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             refreshBegin();
             return;
         }
+        let castSelection;
+        try {
+            castSelection = await invitedCast();
+        } catch (failure) {
+            error.textContent = failure.message;
+            error.hidden = false;
+            beginning = false;
+            refreshBegin();
+            return;
+        }
         const chosen = personaPicker.current();
         const body = {
             tier: draft.tier,
@@ -759,6 +769,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ...(draft.autoArt ? { autoArt: { backgrounds: true, sprites: true, limit: 4 } } : {}),
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId(), powersRevision: powersPanel.revision() } : {}),
             ...(sheetEditor ? await sheetEditor.forBegin() : {}),
+            castSelection,
             ...(draft.loreBooks.length ? { lore: { books: [...draft.loreBooks], pathfinder: draft.lorePathfinder } } : {}),
             webSearch: draft.webSearch,
             customPrompt: draft.customPrompt,
@@ -768,7 +779,6 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             views: { ...draft.views },
         };
         try {
-            body.castSelection = await invitedCast();
             await globalSave;
             if (api?.putSettings && savedSettings) {
                 // Only the notes edited here; a failed save keeps Setup open with them.
@@ -969,9 +979,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     ]);
     /** Who is invited, once a choice still saving has landed. */
     async function invitedCast() {
-        if (await castPicker?.saved() === false) throw new Error('Your character selection was not saved. Check it, then try again.');
-        const { id, revision, manifestHash, count } = draft.castSelection ?? {};
-        return count ? { id, revision, manifestHash } : undefined;
+        await castPicker?.saved();
+        const { id, revision, manifestHash } = draft.castSelection ?? {};
+        return id ? { id, revision, manifestHash } : undefined;
     }
     /** Another list takes over, and an open picker starts again from it. */
     function useCast(cast) {

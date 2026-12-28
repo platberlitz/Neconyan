@@ -866,7 +866,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             workingNode: syncWorkingCard(),
             liveStory: !held && isStoryWaiting() && liveStory?.hasBeats() ? liveStory : null,
         };
-        if (currentFlow === 'scroll') {
+        if (currentFlow === 'scroll' && !phoneTalk) {
             if (choicesBox.parentNode !== manuscript) manuscript.append(choicesBox);
             if (!scrollModule) { loadScrollModule(); return; }
             showBeat(scrollModule.renderScrollStory({ ...shared, story, speaker: speakerFor(view), scroller, kittyless }));
@@ -948,7 +948,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             if (!talk) return void ensureTalk();
             const conversation = talk.render(freeFocused);
             append(choicesBox, conversation);
-            if (scene && currentFlow === 'pages' && bkRoot?.dataset.bkDevice === 'phone') {
+            if (bkRoot?.dataset.bkDevice === 'phone') {
                 phoneTalk = talk.pages(conversation);
                 if (phoneTalk) element.dataset.bkPagedTalk = 'true';
             }
@@ -1214,8 +1214,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function renderStageActors(gmUrl, expression) {
-        const talk = (activePageKind === 'choices' || (activePageKind === 'talk' && !activeBeat) || currentFlow === 'scroll') && talkBeat;
-        const beat = talk || activeBeat, kind = talk ? 'beat' : activePageKind;
+        const talk = (activePageKind === 'choices' || activePageKind === 'talk' || currentFlow === 'scroll') && talkBeat;
+        const beat = activePageKind === 'talk' && activeBeat ? activeBeat : talk || activeBeat;
+        const kind = talk || activePageKind === 'talk' ? 'beat' : activePageKind;
         const personaMode = bkRoot?.dataset.bkPersona || 'auto';
         const pictureless = bkRoot?.dataset.bkPictureless === 'true';
         const pcExpr = beat?.role === 'player' ? (beat.expression || 'neutral') : 'neutral';
@@ -1226,7 +1227,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const { primary: a, secondary: b } = stageActorsForBeat(beat, {
             gm: { name: gmName(gm), portraitUrl: gmUrl || '', isCatArt: gm.frame !== 'portrait', expression },
             persona: pcUrl ? { name: personaNameOf(view), portraitUrl: pcUrl, isSpriteArt: Boolean(pcSprite), expression: pcExpr } : null,
-            pageKind: kind, kittyless, personaMode, pictureless, narrationCast,
+            pageKind: kind, kittyless, personaMode, pictureless, narrationCast, talkPartner: talk || null,
         });
         const focus = stageFocusFor(beat, kind, [a, b]);
         lastResolvedActors = { primary: a, secondary: b };
@@ -1442,7 +1443,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (layout) element.dataset.bkLayout = layout;
         if (device) element.dataset.bkDevice = device;
         syncSafeLookControl();
-        if (deviceChanged && scene && (phoneTalk || view.state.mode === 'dialogue')) renderChoices();
+        if (deviceChanged && (phoneTalk || view.state.mode === 'dialogue' || view.state.adventure?.lastTalk)) renderChoices();
         renderStory();
         renderGm();
     }

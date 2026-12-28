@@ -132,7 +132,7 @@ describe('Play keeps the characters invited in Setup', () => {
         const server = await table(t);
         const id = await kamige(server, { brings: { 'jade.png': 'guest' } });
         const cast = await pick(server, await play(server, id, list(server, { 'hazel.png': 'guest' })), { op: 'remove', items: ['jade.png'] });
-        for (let look = 1; look <= 2; look++) await play(server, id);
+        for (let look = 1; look <= 6; look++) await play(server, id);
         const again = await play(server, id, cast);
         assert.deepEqual(rolesOf(server, again.build.cast), { 'hazel.png': 'guest' });
     });
@@ -168,6 +168,23 @@ describe('Play keeps the characters invited in Setup', () => {
         const second = await play(server, two, first.build.cast);
         assert.deepEqual(rolesOf(server, second.build.cast), { 'jade.png': 'guest', 'hazel.png': 'starter' });
     });
+
+    for (const [edit, expected] of [
+        [{ op: 'roles', roles: { 'hazel.png': 'guest' } }, { 'hazel.png': 'guest' }],
+        [{ op: 'remove', items: ['hazel.png'] }, {}],
+    ]) {
+        it(`keeps an explicit ${edit.op} for a shared character when opening a new story`, async (t) => {
+            const server = await table(t);
+            const one = await kamige(server, { brings: { 'hazel.png': 'starter' } });
+            const middle = await kamige(server, { brings: { 'mira.png': 'guest' } });
+            const two = await kamige(server, { brings: { 'hazel.png': 'starter' } });
+            const edited = await pick(server, await play(server, one), edit);
+            const between = await play(server, middle, edited);
+            assert.deepEqual(rolesOf(server, between.build.cast), { 'mira.png': 'guest' });
+            const next = await play(server, two, between.build.cast);
+            assert.deepEqual(rolesOf(server, next.build.cast), expected);
+        });
+    }
 
     it('does the same in a campaign, which has room for any number', async (t) => {
         const server = await table(t);

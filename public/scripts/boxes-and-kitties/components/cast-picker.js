@@ -124,6 +124,9 @@ export function createCastPicker({
         className: 'bk-cast-picker-feedback',
         attrs: { role: 'status', 'aria-live': 'polite', hidden: 'hidden' },
     });
+    const retrySave = el('button', {
+        className: 'bk-cast-picker-tool', text: 'Retry', attrs: { type: 'button', hidden: 'hidden' },
+    });
     const list = el('div', { className: 'bk-cast-picker-list' });
     const moreWrap = el('div', { className: 'bk-cast-picker-more-wrap', attrs: { hidden: 'hidden' } });
     const moreBtn = el('button', {
@@ -133,7 +136,7 @@ export function createCastPicker({
     });
     moreWrap.append(moreBtn);
 
-    root.append(backingSelect, header, searchRow, tagRail, roleHint, largeWarn, feedback, list, moreWrap);
+    root.append(backingSelect, header, searchRow, tagRail, roleHint, largeWarn, feedback, retrySave, list, moreWrap);
 
     let selectionId = null;
     let selectionRevision = 0;
@@ -167,7 +170,9 @@ export function createCastPicker({
         return count;
     }
 
+    let failedSave;
     function setFeedback(text = '') {
+        text = failedSave?.error.message || text;
         feedback.textContent = text;
         feedback.hidden = !text;
     }
@@ -227,6 +232,8 @@ export function createCastPicker({
         selectedOnlyBtn.setAttribute('aria-pressed', selectedOnly ? 'true' : 'false');
         undoBtn.hidden = !canUndo;
         undoBtn.disabled = busy || !canUndo;
+        retrySave.hidden = !failedSave;
+        retrySave.disabled = busy;
 
         if (total > 0) {
             matchCount.textContent = selectedOnly
@@ -437,14 +444,16 @@ export function createCastPicker({
         renderHeader();
         const run = async () => {
             try {
+                if (failedSave && failedSave.body !== body) return;
                 const id = await ensureSelection();
                 const updated = await api.updateCastSelection(id, body);
+                failedSave = null;
+                setFeedback('');
                 applyServerSelection(updated);
-                return true;
             } catch (error) {
                 if (error?.code === 'unknown_cast_selection') selectionId = null;
-                setFeedback(error?.message || 'Could not update your character selection.');
-                return false;
+                failedSave = { body, error: new Error(error?.message || 'Could not update your character selection.') };
+                setFeedback();
             } finally {
                 pendingMutations = Math.max(0, pendingMutations - 1);
                 busy = pendingMutations > 0;
@@ -455,6 +464,7 @@ export function createCastPicker({
         mutationTail = mutationTail.then(run, run);
         return mutationTail;
     }
+    retrySave.addEventListener('click', () => { if (failedSave) void mutate(failedSave.body); });
 
     const newRole = () => written() ? 'starter' : 'guest';
 
@@ -566,7 +576,13 @@ export function createCastPicker({
         follow(ref) {
             if (ref?.id === selectionId && ref.revision > selectionRevision) load(ref.id).catch(() => {});
         },
-        saved: () => pendingMutations ? mutationTail : Promise.resolve(true),
+        async saved() {
+            await mutationTail;
+            if (failedSave) {
+                root.closest('details')?.setAttribute('open', '');
+                throw failedSave.error;
+            }
+        },
         getSelection() {
             if (!selectionId || selectedMap.size === 0) return null;
             return {
