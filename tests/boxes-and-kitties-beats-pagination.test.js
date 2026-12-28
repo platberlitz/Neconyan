@@ -18,7 +18,6 @@ function measurePages(beats, attachment, contextBeat, prefix, height = 140, pref
                 .reduce((length, item) => length + item.textContent.length, node.querySelector('.bk-live-caret') ? 16 : 0),
         });
         node.clientHeight = height;
-        node.offsetWidth = 360;
         return node;
     };
     const track = h('div', { class: 'bk-pages' });
@@ -173,7 +172,6 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         doc.createElement = tag => {
             const node = create(tag);
             node.clientHeight = 140;
-            node.offsetWidth = 360;
             Object.defineProperty(node, 'scrollHeight', {
                 get: () => {
                     layouts++;

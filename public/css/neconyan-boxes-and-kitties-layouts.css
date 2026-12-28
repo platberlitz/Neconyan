@@ -337,6 +337,9 @@
   .bk-stage::before, :is(.bk-pager-dots, .bk-right) { display: none; }
   &:has(.bk-page--full-content[data-bk-active='true']) {
    > .bk-scroll, .bk-left { grid-template-rows: auto; }
+   .bk-left { contain: none; }
+   .bk-stage { position: sticky; top: 0; align-self: start; height: 100cqh; }
+   .bk-manuscript { overflow: visible; }
    :is(.bk-story, .bk-pager, .bk-pages) { flex-basis: auto; }
    .bk-story-pager .bk-pages { container-type: normal; }
   }
@@ -356,7 +359,20 @@
   .bk-stage { position: relative; inset: auto; }
   .bk-manuscript { position: relative; inset: auto; max-height: none; }
   .bk-story-pager .bk-page--full-content[data-bk-active='true'] { max-height: none; }
+  /* The chapter's end still covers the scene, and grows with its card. */
+  @media (max-width: 768px) {
+   .bk-left:has(.bk-page[data-bk-active='true'] .bk-act-break) {
+    grid-template-rows: auto;
+    > .bk-stage { position: absolute; inset: 0; }
+    > .bk-manuscript.bk-manuscript { position: relative; inset: auto; }
+   }
+  }
  }
+}
+/* A ruling waiting for its first words keeps its place, with its whole tap area inside the page. */
+#bk-root:not([data-bk-mode='battle']) [data-bk-small-pages] .bk-story-pager {
+ .bk-pages:has(> .bk-page[data-bk-active='true'] > .bk-page-inner > .bk-ruling:only-child > .bk-roll-strip:only-child:not([open])) { flex-basis: 10rem; }
+ .bk-page[data-bk-active='true']:has(> .bk-page-inner > .bk-ruling:only-child > .bk-roll-strip:only-child:not([open])) { align-content: start; padding-block-end: .625rem; }
 }
 #bk-root .bk-actor-slot[data-bk-initials]::after {
  content: attr(data-bk-initials); position: absolute; inset: 14% 20% auto; display: grid; place-items: center;
