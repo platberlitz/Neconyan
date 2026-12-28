@@ -1289,7 +1289,7 @@ export const refreshedKnowledgeCases = [
     ['Where can I see the pictures from my campaign again?', 'bk.story-pictures', 'under Campaign artwork in the Chronicle once it ends'],
     ['The Album says This picture has gone missing', 'bk.story-pictures', 'means one that is really lost'],
     ['The Album says the pictures are an optional download', 'bk.story-pictures', 'the Album says that the pictures are an optional download and where to get them'],
-    ['Why is the finale picture missing after my Doom clock filled up in Boxes & Kitties?', 'bk.story-pictures', 'If a full Doom clock ends a campaign, the picture of the lost finale is not shown'],
+    ['Why is the finale picture missing after my Doom clock filled up in Boxes & Kitties?', 'bk.story-pictures', 'A full Doom clock usually ends a campaign before its lost-finale picture'],
     ['What is a surprise kamige?', 'bk.kamige-surprise', 'You see only its premise'],
     ['What does Build it with me do on a sealed kamige?', 'bk.kamige-surprise', 'opens a copy that shows every scene, answer, route and ending'],
     ['How do I make a visual novel instead of a campaign?', 'bk.kamige-maker', 'Make a kamige writes your own'],

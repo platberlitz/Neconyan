@@ -341,7 +341,8 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await checkTravellingInvite(page, phone, 'Rowan Kite');
         await follow(page, () => press(page, choices.getByRole('button', { name: /^Talk to Auntie\b/ }), phone));
         await follow(page, () => press(page, choices.getByRole('button', { name: 'Ask Berta who she is watching the stairs for' }), phone));
-        await follow(page, () => press(page, choices.locator('.bk-talk-leave'), phone));
+        await expect(page.locator(`${ROOT} .bk-story-pager`)).toContainText('Somebody has walked off with a canister of bearings');
+        await goToChoicesPage(page, phone);
         await follow(page, () => press(page, choices.getByRole('button', { name: /Tell Mecha-Kris exactly how stupid the hat looks/ }), phone));
         await settled(page);
         await expect(choices.getByRole('button', { name: /Pull your stool in against Mecha-Kris/ })).toBeVisible();
