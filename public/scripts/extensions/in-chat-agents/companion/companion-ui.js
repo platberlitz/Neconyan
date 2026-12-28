@@ -251,6 +251,30 @@ function getCompanionPortraitCharacter(message) {
     return characters?.find(character => characterMatchesName(character, messageName)) ?? current;
 }
 
+/**
+ * Markdown would read the asterisks in a card's styling as emphasis, so the styling sits out that step.
+ * A style tag that is only shown, such as one in a code block, goes through Markdown like any other text.
+ */
+function makeNoteHtml(text) {
+    const converter = getMarkdownConverter();
+    const convert = (isHeld) => {
+        const styles = [];
+        const held = text.replace(/(<style(?:\s[^>]*)?>)([\s\S]*?)(<\/style\s*>)/gi, (whole, open, css, close) => {
+            if (/<style/i.test(css)) return whole;
+            const index = styles.push(css) - 1;
+            return isHeld(index) ? `${open}nnstyle${index}x${close}` : whole;
+        });
+        const drawn = new Set();
+        const html = converter.makeHtml(held).replace(/(<style(?:\s[^>]*)?>)nnstyle(\d+)x(?=<\/style\s*>)/gi, (_, open, index) => {
+            drawn.add(Number(index));
+            return open + styles[index];
+        });
+        return { html, drawn, total: styles.length };
+    };
+    const first = convert(() => true);
+    return first.drawn.size === first.total ? first.html : convert(index => first.drawn.has(index)).html;
+}
+
 export function formatCompanionContent(agentId, result = {}, message = null, stylePrefix = '.ica--companion-body ') {
     const rawContent = String(result.content ?? '').trim();
     if (isSuppressedCompanionResult(agentId, result)) {
@@ -282,7 +306,7 @@ export function formatCompanionContent(agentId, result = {}, message = null, sty
         return `<pre class="ica--companion-text">${escapeHtml(resolved)}</pre>`;
     }
 
-    return decorate(sanitizeCompanionHtml(bindPortraits(getMarkdownConverter().makeHtml(resolved)), sanitizeOptions));
+    return decorate(sanitizeCompanionHtml(bindPortraits(makeNoteHtml(resolved)), sanitizeOptions));
 }
 
 function getResultStatus(result = {}) {

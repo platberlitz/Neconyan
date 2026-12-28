@@ -1,0 +1,1 @@
+**Quest Log** cards no longer spill out of their box when a quest has a lot of objectives, and they show their state and exact progress in the side panel and note cards too. **Regex Agent Themes** now reach agents you add later without a reload, and style side panel and note cards fully. Saved agents that missed their update at start-up get it now.

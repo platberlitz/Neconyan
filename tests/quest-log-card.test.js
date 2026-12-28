@@ -21,7 +21,7 @@ const draw = (text, scripts = stock) => applyRegexScriptList(text, scripts, AGEN
 const seen = html => html.replace(/<style>[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, '\n').replace(/\s+/g, ' ').trim();
 const cards = html => html.match(/<details[\s\S]*?<\/details>/g) ?? [];
 const loose = html => html.replace(/<details[\s\S]*?<\/details>/g, '').trim();
-const items = (html, list) => [...html.matchAll(new RegExp(`<li class="ql-(?:${list}\\d|more)">([^<]*)</li>`, 'g'))].map(match => match[1]).filter(Boolean);
+const items = (html, list) => [...html.matchAll(new RegExp(`<li class="ql-(?:${list}\\d+|more)">([^<]*)</li>`, 'g'))].map(match => match[1]).filter(Boolean);
 const quest = (status, lines, title = 'Recover the harbour ledger') => [`[QUEST|${status}|${title}|Miruku]`, ...lines, '[/QUEST]'].join('\n');
 
 const LINES = [
@@ -48,8 +48,20 @@ describe('the Quest Log card', () => {
     ])('names and marks a quest that is %s', (status, word) => {
         const [card] = cards(draw(quest(status, LINES)));
 
-        expect(card).toMatch(new RegExp(`^<details class="ql ${status}">`));
+        expect(card).toMatch(new RegExp(`^<details class="ql" data-ql="${status}">`));
         expect(card).toContain(`>${word}</b>`);
+    });
+
+    test.each([[8, 5], [12, 13], [20, 5], [24, 24]])('keeps %i done and %i left as entries of their own', (done, left) => {
+        const steps = (count, word) => Array.from({ length: count }, (_, index) => `${word} ${index + 1}`);
+        const html = draw(quest('📜 ACTIVE', [`done: ${steps(done, 'Checked berth').join('; ')}`, `left: ${steps(left, 'Ask at pier').join('; ')}`]));
+
+        expect(items(html, 'd')).toEqual(steps(done, 'Checked berth'));
+        expect(items(html, 'l')).toEqual(steps(left, 'Ask at pier'));
+    });
+
+    test('has no asterisk in its styling for Markdown to read as emphasis', () => {
+        expect(stock[0].replaceString.match(/<style>([\s\S]*?)<\/style>/)[1]).not.toContain('*');
     });
 
     test('shows a status of its own as written', () => {

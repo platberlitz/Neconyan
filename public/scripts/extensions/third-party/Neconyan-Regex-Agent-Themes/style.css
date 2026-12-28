@@ -6,6 +6,9 @@
  *    rotation, hover, empty-row collapse, reduced motion, narrow-container refinement.
  *    Removing this file must be cosmetic only.
  *
+ *    A card is drawn in a message, in a companion note, in the side panel and in a companion
+ *    window, so every rule names all four places.
+ *
  *    Selectors here MUST use `[data-rat-part]` attributes, never `.rat-*` classes.
  *    A DOMPurify hook (Neconyan public/scripts/chats.js:1916) rewrites every class in
  *    message HTML to `custom-<name>`, so `.rat-row` would never match. Users writing their
@@ -17,30 +20,30 @@
 
 /* ------------------------------------------------------------------ message content */
 
-.mes_text details[data-rat] > summary {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) details[data-rat] > summary {
     /* Chrome and Safari still render the default marker without this. */
     list-style: none;
 }
 
-.mes_text details[data-rat] > summary::-webkit-details-marker {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) details[data-rat] > summary::-webkit-details-marker {
     display: none;
 }
 
-.mes_text [data-rat] [data-rat-part='chevron'] {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] [data-rat-part='chevron'] {
     transition: transform 0.18s ease;
 }
 
-.mes_text details[data-rat][open] > summary [data-rat-part='chevron'] {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) details[data-rat][open] > summary [data-rat-part='chevron'] {
     transform: rotate(180deg);
 }
 
-.mes_text [data-rat] summary[data-rat-part='header']:hover {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] summary[data-rat-part='header']:hover {
     text-decoration: underline;
     text-decoration-thickness: 1px;
     text-underline-offset: 2px;
 }
 
-.mes_text [data-rat] summary[data-rat-part='header']:focus-visible {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] summary[data-rat-part='header']:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: 2px;
 }
@@ -50,70 +53,70 @@
  * renders as a childless element. The generated cleanup regex removes most of them from
  * the string itself; this is the belt-and-braces pass for anything it misses.
  */
-.mes_text [data-rat] [data-rat-part='slot']:empty,
-.mes_text [data-rat] [data-rat-part='row']:empty,
-.mes_text [data-rat] [data-rat-part='section']:empty {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] [data-rat-part='slot']:empty,
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] [data-rat-part='row']:empty,
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] [data-rat-part='section']:empty {
     display: none;
 }
 
-.mes_text [data-rat] [data-rat-part='pair']:not(:has([data-rat-part='pair-label']:not(:empty))) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] [data-rat-part='pair']:not(:has([data-rat-part='pair-label']:not(:empty))) {
     display: none;
 }
 
-.mes_text [data-rat] [data-rat-part='row']:has(> [data-rat-part='row-value']):not(:has(> [data-rat-part='row-value']:not(:empty))) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] [data-rat-part='row']:has(> [data-rat-part='row-value']):not(:has(> [data-rat-part='row-value']:not(:empty))) {
     display: none;
 }
 
-.mes_text [data-rat] [data-rat-part='section']:has(> [data-rat-part='section-value']):not(:has(> [data-rat-part='section-value']:not(:empty))) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] [data-rat-part='section']:has(> [data-rat-part='section-value']):not(:has(> [data-rat-part='section-value']:not(:empty))) {
     display: none;
 }
 
-.mes_text [data-rat] [data-rat-part='meterbar'] {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] [data-rat-part='meterbar'] {
     /* A zero-width fill still needs to be visible as an empty track. */
     min-width: 2px;
 }
 
 /* Wide archetypes must never push the message body into horizontal scroll. */
-.mes_text [data-rat] [data-rat-part='grid'] {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] [data-rat-part='grid'] {
     min-width: 0;
 }
 
-.mes_text [data-rat] [data-rat-part='stat'],
-.mes_text [data-rat] [data-rat-part='stat-value'] {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] [data-rat-part='stat'],
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] [data-rat-part='stat-value'] {
     min-width: 0;
     overflow-wrap: anywhere;
 }
 
 @container (max-width: 380px) {
-    .mes_text [data-rat] [data-rat-part='grid'] {
+    :is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] [data-rat-part='grid'] {
         grid-template-columns: 1fr;
     }
 
-    .mes_text [data-rat] [data-rat-part='stepper'] {
+    :is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] [data-rat-part='stepper'] {
         flex-direction: column;
         align-items: stretch;
     }
 
-    .mes_text [data-rat] [data-rat-part='step-line'] {
+    :is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] [data-rat-part='step-line'] {
         display: none;
     }
 
-    .mes_text [data-rat] [data-rat-part='seal-row'] {
+    :is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] [data-rat-part='seal-row'] {
         flex-direction: column;
         align-items: flex-start;
     }
 
-    .mes_text [data-rat] summary[data-rat-part='header'] {
+    :is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] summary[data-rat-part='header'] {
         line-height: 1.5;
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .mes_text [data-rat] [data-rat-part='chevron'] {
+    :is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat] [data-rat-part='chevron'] {
         transition: none;
     }
 
-    .mes_text [data-rat-motion][data-rat-part='root'] {
+    :is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion][data-rat-part='root'] {
         animation: none !important;
     }
 }
@@ -123,7 +126,7 @@
 /* Animated themes keep movement on decorative root glows, never text or layout.
    A glow is a box-shadow, which the browser repaints on every frame it changes, so each one
    moves in about six steps a second rather than sixty. */
-.mes_text [data-rat-motion='aurora-drift'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='aurora-drift'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-aurora-drift 16s steps(48) infinite;
 }
 
@@ -137,7 +140,7 @@
     }
 }
 
-.mes_text [data-rat-motion='signal-pulse'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='signal-pulse'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-signal-pulse 5s steps(15) infinite;
 }
 
@@ -151,7 +154,7 @@
     }
 }
 
-.mes_text [data-rat-motion='moonlit-garden'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='moonlit-garden'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-moonlit-garden 22s steps(66) infinite;
 }
 
@@ -165,7 +168,7 @@
     }
 }
 
-.mes_text [data-rat-motion='firefly-glow'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='firefly-glow'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-firefly-glow 32s steps(96) infinite;
 }
 
@@ -179,7 +182,7 @@
     }
 }
 
-.mes_text [data-rat-motion='ocean-breath'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='ocean-breath'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-ocean-breath 36s steps(108) infinite;
 }
 
@@ -193,7 +196,7 @@
     }
 }
 
-.mes_text [data-rat-motion='prism-haze'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='prism-haze'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-prism-haze 30s steps(90) infinite;
 }
 
@@ -207,7 +210,7 @@
     }
 }
 
-.mes_text [data-rat-motion='lantern-warmth'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='lantern-warmth'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-lantern-warmth 38s steps(114) infinite;
 }
 
@@ -221,7 +224,7 @@
     }
 }
 
-.mes_text [data-rat-motion='plasma-ring'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='plasma-ring'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-plasma-ring 34s steps(102) infinite;
 }
 
@@ -235,7 +238,7 @@
     }
 }
 
-.mes_text [data-rat-motion='comet-trail'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='comet-trail'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-comet-trail 40s steps(120) infinite;
 }
 
@@ -249,7 +252,7 @@
     }
 }
 
-.mes_text [data-rat-motion='tidepool-shimmer'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='tidepool-shimmer'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-tidepool-shimmer 28s steps(84) infinite;
 }
 
@@ -263,7 +266,7 @@
     }
 }
 
-.mes_text [data-rat-motion='candlelit-page'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='candlelit-page'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-candlelit-page 44s steps(132) infinite;
 }
 
@@ -277,7 +280,7 @@
     }
 }
 
-.mes_text [data-rat-motion='storm-charge'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='storm-charge'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-storm-charge 42s steps(126) infinite;
 }
 
@@ -291,7 +294,7 @@
     }
 }
 
-.mes_text [data-rat-motion='dawn-glow'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='dawn-glow'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-dawn-glow 46s steps(138) infinite;
 }
 
@@ -306,7 +309,7 @@
 }
 
 /* Second animated set: the same root-glow rule, with box-shadow as the only moving property. */
-.mes_text [data-rat-motion='neon-heartbeat'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='neon-heartbeat'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-neon-heartbeat 4.8s steps(6) infinite;
 }
 
@@ -328,7 +331,7 @@
     }
 }
 
-.mes_text [data-rat-motion='nebula-swirl'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='nebula-swirl'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-nebula-swirl 22s steps(44) infinite;
 }
 
@@ -346,7 +349,7 @@
     }
 }
 
-.mes_text [data-rat-motion='lava-lamp'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='lava-lamp'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-lava-lamp 18s steps(54) infinite;
 }
 
@@ -360,7 +363,7 @@
     }
 }
 
-.mes_text [data-rat-motion='rain-on-glass'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='rain-on-glass'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-rain-on-glass 12s steps(36) infinite;
 }
 
@@ -374,7 +377,7 @@
     }
 }
 
-.mes_text [data-rat-motion='campfire-flicker'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='campfire-flicker'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-campfire-flicker 3.6s steps(4) infinite;
 }
 
@@ -400,7 +403,7 @@
     }
 }
 
-.mes_text [data-rat-motion='bioluminescent-tide'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='bioluminescent-tide'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-bioluminescent-tide 14s steps(28) infinite;
 }
 
@@ -418,7 +421,7 @@
     }
 }
 
-.mes_text [data-rat-motion='radar-sweep'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='radar-sweep'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-radar-sweep 6s steps(9) infinite;
 }
 
@@ -440,7 +443,7 @@
     }
 }
 
-.mes_text [data-rat-motion='petal-breeze'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='petal-breeze'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-petal-breeze 16s steps(48) infinite;
 }
 
@@ -454,7 +457,7 @@
     }
 }
 
-.mes_text [data-rat-motion='sunbeam-dust'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='sunbeam-dust'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-sunbeam-dust 24s steps(72) infinite;
 }
 
@@ -468,7 +471,7 @@
     }
 }
 
-.mes_text [data-rat-motion='soap-bubble'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='soap-bubble'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-soap-bubble 20s steps(40) infinite;
 }
 
@@ -486,7 +489,7 @@
     }
 }
 
-.mes_text [data-rat-motion='meadow-sway'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='meadow-sway'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-meadow-sway 10s steps(30) infinite;
 }
 
@@ -500,7 +503,7 @@
     }
 }
 
-.mes_text [data-rat-motion='holo-foil'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='holo-foil'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-holo-foil 9s steps(18) infinite;
 }
 
@@ -518,7 +521,7 @@
     }
 }
 
-.mes_text [data-rat-motion='heat-haze'][data-rat-part='root']:not([data-rat-arch='bold']) {
+:is(.mes_text, .ica--companion-body, .ica--tpanel-agent-body, .ica--cwin-body) [data-rat-motion='heat-haze'][data-rat-part='root']:not([data-rat-arch='bold']) {
     animation: rat-heat-haze 7s steps(21) infinite;
 }
 

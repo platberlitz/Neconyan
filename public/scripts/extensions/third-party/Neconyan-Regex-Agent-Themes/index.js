@@ -9,13 +9,18 @@
 import { mountSettings, registerCommands, removeSettings, unregisterCommands } from './src/ui.js';
 import { getSettings, pruneApplied } from './src/settings.js';
 import { reconcile } from './src/apply.js';
-import { getContext, waitForAgents } from './src/host.js';
+import { getContext, loadHost, waitForAgents } from './src/host.js';
 import { t } from '../../../i18n.js';
 
 let booted = false;
 let refresh = () => {};
 let activation = 0;
 let bootController = null;
+let bootPass = Promise.resolve();
+let themeNewAgentsTimer = 0;
+/** Agents a pass has already looked at, by template version. */
+const seenAgents = new Set();
+const agentKey = agent => `${agent.id}@${agent.version}`;
 const subscriptions = [];
 
 function subscribe(eventType, handler) {
@@ -40,7 +45,9 @@ async function reconcileOnce(epoch, signal) {
         return;
     }
 
-    pruneApplied((host.store.getAgents() ?? []).map(agent => agent.id));
+    const agents = host.store.getAgents() ?? [];
+    const keys = agents.map(agentKey);
+    pruneApplied(agents.map(agent => agent.id));
 
     if (signal.aborted || epoch !== activation) {
         return;
@@ -49,6 +56,7 @@ async function reconcileOnce(epoch, signal) {
     if (!result.ok || result.cancelled || signal.aborted || epoch !== activation) {
         return;
     }
+    keys.forEach(key => seenAgents.add(key));
 
     if (result.repaired > 0) {
         globalThis.toastr?.info?.(
@@ -75,6 +83,44 @@ async function reconcileOnce(epoch, signal) {
     refresh();
 }
 
+/**
+ * An agent added or updated from its template after the boot pass arrives with its bundled cards, so
+ * it gets the chosen theme as soon as the library announces it. Other changes start no pass.
+ */
+async function themeNewAgents(epoch, signal) {
+    await bootPass;
+    const host = await loadHost();
+    if (!host.ok || signal.aborted || epoch !== activation) {
+        return;
+    }
+    const added = (host.store.getAgents() ?? []).map(agentKey).filter(key => !seenAgents.has(key));
+    if (added.length === 0) {
+        return;
+    }
+    const result = await reconcile({ signal });
+    if (!result.ok || result.cancelled || signal.aborted || epoch !== activation) {
+        return;
+    }
+    added.forEach(key => seenAgents.add(key));
+    refresh();
+}
+
+function onAgentsChanged() {
+    clearTimeout(themeNewAgentsTimer);
+    const epoch = activation;
+    const signal = bootController?.signal;
+    if (!signal) {
+        return;
+    }
+    themeNewAgentsTimer = setTimeout(() => {
+        void themeNewAgents(epoch, signal).catch((error) => {
+            if (!signal.aborted && epoch === activation) {
+                console.error('Regex Agent Themes could not theme a new agent', error);
+            }
+        });
+    }, 300);
+}
+
 export function init() {
     if (booted) {
         return;
@@ -97,12 +143,13 @@ export function init() {
     // APP_READY is sticky in Neconyan's emitter, so subscribing after it has already
     // fired still runs the handler.
     subscribe(events.APP_READY, () => {
-        void reconcileOnce(epoch, signal).catch((error) => {
+        bootPass = reconcileOnce(epoch, signal).catch((error) => {
             if (!signal.aborted && epoch === activation) {
                 console.error('Regex Agent Themes boot reconciliation failed', error);
             }
         });
     });
+    document.addEventListener('neconyan:agents-changed', onAgentsChanged);
     subscribe(events.SETTINGS_UPDATED, () => refresh());
     subscribe(events.CHAT_CHANGED, () => refresh());
 }
@@ -112,6 +159,9 @@ export function deactivate() {
     activation++;
     bootController?.abort();
     bootController = null;
+    clearTimeout(themeNewAgentsTimer);
+    document.removeEventListener('neconyan:agents-changed', onAgentsChanged);
+    seenAgents.clear();
     unregisterCommands();
     removeSettings();
 

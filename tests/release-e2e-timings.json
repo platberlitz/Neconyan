@@ -132,6 +132,10 @@
             "seconds": 227,
             "tests": 12
         },
+        "companion-note-styling.e2e.js": {
+            "seconds": 22,
+            "tests": 1
+        },
         "companion-tracker-portrait.e2e.js": {
             "seconds": 25,
             "tests": 2
@@ -1156,6 +1160,10 @@
             "seconds": 348,
             "tests": 14
         },
+        "quest-log-wrap.e2e.js": {
+            "seconds": 180,
+            "tests": 4
+        },
         "quick-image-gen-responses.e2e.js": {
             "seconds": 32,
             "tests": 2
@@ -1174,6 +1182,14 @@
         },
         "regex-agent-themes-layout.e2e.js": {
             "seconds": 31,
+            "tests": 2
+        },
+        "regex-agent-themes-new-agents.e2e.js": {
+            "seconds": 114,
+            "tests": 2
+        },
+        "regex-agent-themes-quest-log.e2e.js": {
+            "seconds": 366,
             "tests": 2
         },
         "relationship-tracker-portrait.e2e.js": {

@@ -155,9 +155,11 @@ export function frameDecoration(tokens, accent) {
             })}></span>`;
         }
         case 'diecut': {
+            // An outline sits outside the card without widening the panel around it.
             return `<span aria-hidden="true"${decl({
-                position: 'absolute', inset: '-3px', 'pointer-events': 'none',
-                border: `2px dashed ${alpha(accent, 0.58)}`,
+                position: 'absolute', inset: '0', 'pointer-events': 'none',
+                outline: `2px dashed ${alpha(accent, 0.58)}`,
+                'outline-offset': '1px',
                 'border-radius': tokens.radius.body,
             })}></span>`;
         }
@@ -525,7 +527,7 @@ export function chip(spec, tokens, { tag = 'span' } = {}) {
 export function collapsible(spec, tokens, children, { open }) {
     const accent = accentAt(tokens, spec.accent);
     const style = withExtra(decl({
-        margin: `${tokens.space.outer} 0`,
+        margin: `${tokens.space.outer} ${tokens.frame === 'diecut' ? '3px' : '0'}`,
         position: needsPositioning(tokens) ? 'relative' : '',
         'container-type': 'inline-size',
     }), tokens, 'root');
