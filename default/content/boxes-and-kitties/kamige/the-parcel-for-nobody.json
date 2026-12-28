@@ -2703,7 +2703,7 @@
           "npc": "osgood-pym",
           "kind": "tell",
           "label": "Ask who else was about on Monday morning",
-          "gist": "He grumbles that Nori rode in on the twenty to nine with no change and a speech. Nori shows him the stamped ticket. It has become a bookmark. Nori says it is the only ticket that ever went anywhere.",
+          "gist": "Osgood grumbles that Nori rode in on the twenty to nine with no change and a speech. Nori shows Osgood the stamped ticket. It has become a bookmark. Nori says it is the only ticket that ever went anywhere.",
           "effects": [
             {
               "type": "fact.reveal",
@@ -2995,7 +2995,7 @@
           "npc": "ottoline-brannigan",
           "kind": "banter",
           "label": "Tell Ottoline that hers is the last door",
-          "gist": "She has her lamp ready on the sill already, and she has polished it. She asks Miso how many windows that makes. Miso says eleven, and claps both hands over {miso.their} mouth.",
+          "gist": "Ottoline's lamp is ready on the sill already, freshly polished. Ottoline asks Miso how many windows that makes. Miso says eleven, and claps both hands over {miso.their} mouth.",
           "effects": []
         }
       ],
@@ -3182,7 +3182,7 @@
           "npc": "nori",
           "kind": "ask",
           "label": "Ask how it has gone so far",
-          "gist": "Horribly. Nori told the piano tuner that his hat was a mistake. Nori told Miso that Nori likes Miso. It is twenty past ten and Nori has never been so tired.",
+          "gist": "Horribly. Nori told the piano tuner that the hat was a mistake. Nori told Miso that Nori likes Miso. It is twenty past ten and Nori has never been so tired.",
           "effects": [
             {
               "type": "meter.add",
@@ -4692,13 +4692,13 @@
             "osgoods-promise:ask-about-trams": [
               {
                 "tag": "narrate",
-                "text": "He does the bell for you, with his voice, twice. Miso claps. A woman at the stop looks round for a tram."
+                "text": "Osgood imitates the bell for you, twice. Miso claps. A woman at the stop looks round for a tram."
               }
             ],
             "osgoods-promise:bet-him": [
               {
                 "tag": "narrate",
-                "text": "He shakes on it. Nori wants to know the odds and offers to hold the money, and is told no by everybody."
+                "text": "Osgood shakes on it. Nori wants to know the odds and offers to hold the money, and is told no by everybody."
               }
             ],
             "osgoods-promise:leave-it-be": [
@@ -4716,7 +4716,7 @@
             "line:s4-ticket": [
               {
                 "tag": "narrate",
-                "text": "He grumbles that Nori rode in on the twenty to nine with no change and a speech. Nori shows him the stamped ticket. It has become a bookmark. Nori says it is the only ticket that ever went anywhere."
+                "text": "Osgood grumbles that Nori rode in on the twenty to nine with no change and a speech. Nori shows Osgood the stamped ticket. It has become a bookmark. Nori says it is the only ticket that ever went anywhere."
               }
             ],
             "line:s4-rings": [
@@ -4951,7 +4951,7 @@
             },
             {
               "tag": "narrate",
-              "text": "Ottoline has been writing names on a sheet on her knee. She turns it over when she sees you, and takes it with her when she goes in. The top step creaks once under Miso."
+              "text": "Ottoline has been writing names on a sheet balanced on one knee. At the sight of you, Ottoline turns it over and takes it inside. The top step creaks once under Miso."
             }
           ],
           "after": {
@@ -5218,7 +5218,7 @@
             "line:m11-ottoline": [
               {
                 "tag": "narrate",
-                "text": "She has her lamp ready on the sill already, and she has polished it. She asks Miso how many windows that makes. Miso says eleven, and claps both hands over {miso.their} mouth."
+                "text": "Ottoline's lamp is ready on the sill already, freshly polished. Ottoline asks Miso how many windows that makes. Miso says eleven, and claps both hands over {miso.their} mouth."
               }
             ]
           },
@@ -5507,7 +5507,7 @@
           "lines": [
             {
               "tag": "narrate",
-              "text": "The mending book is lying open on the paper shop counter. Taro explains why moving it would be wrong, then puts one finger on the corner so the draught will not close it. Priyanka comes in behind you, shaking the rain off her sleeves."
+              "text": "The mending book is lying open on the paper shop counter. Taro explains why moving it would be wrong, then puts one finger on the corner so the draught will not close it. Priyanka comes in behind you and shakes rain off both sleeves."
             }
           ],
           "after": {
@@ -5656,7 +5656,7 @@
             },
             {
               "tag": "narrate",
-              "text": "Nori tells the tuner his flowers have come up, and the twins that they sound happier when they answer the door together. By the third landing people are queuing for a true thing."
+              "text": "Nori tells the tuner that the flowers have come up, and the twins that they sound happier when they answer the door together. By the third landing people are queuing for a true thing."
             }
           ],
           "after": {
@@ -5687,7 +5687,7 @@
             "line:n11-morning": [
               {
                 "tag": "narrate",
-                "text": "Horribly. Nori told the piano tuner that his hat was a mistake. Nori told Miso that Nori likes Miso. It is twenty past ten and Nori has never been so tired."
+                "text": "Horribly. Nori told the piano tuner that the hat was a mistake. Nori told Miso that Nori likes Miso. It is twenty past ten and Nori has never been so tired."
               }
             ],
             "line:n11-crescent": [
