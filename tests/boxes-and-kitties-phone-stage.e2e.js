@@ -9,7 +9,7 @@ import { write as writeCard } from '../src/character-card-parser.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { LIVE_SETTINGS, PART_VALUES, openBuild, openTab } from './boxes-and-kitties-builder-e2e-fixture.js';
-import { ROOT, STAGE_BASELINE, beginCampaign, goToChoicesPage, goToSetupStep, openAccount, openMode, openSetupExtra, openStudioTab, openWebKitAccount, press, screenshot, settle, useOriginalStage } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, STAGE_BASELINE, beginCampaign, goToChoice, goToChoicesPage, goToSetupStep, openAccount, openMode, openSetupExtra, openStudioTab, openWebKitAccount, press, screenshot, settle, useOriginalStage } from './boxes-and-kitties-e2e-helpers.js';
 import { beginStory, closeStageCard, follow, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { applyIOSOnlyCss } from './ios-safari-emulation.js';
 
@@ -78,6 +78,15 @@ test('keeps the first Twelve for Supper narration visible when a large-text phon
         await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
         await settle(page);
         await expect(active.locator('.bk-bubble-text')).toContainText('The bus sets you down');
+        const geometry = await page.locator(`${ROOT} .bk-table-view`).evaluate(table => {
+            const selectors = ['.bk-scroll', '.bk-folio', '.bk-left', '.bk-manuscript', '.bk-story-pager', '.bk-pages', '.bk-pager-bar', '.bk-reader', '.bk-tabs', '.bk-page[data-bk-active="true"]'];
+            const boxes = [table, ...selectors.map(selector => table.querySelector(selector))];
+            const line = table.querySelector('.bk-page[data-bk-active="true"] .bk-bubble-text');
+            const words = document.createRange();
+            words.selectNodeContents(line);
+            return { boxes: boxes.map(node => node.getBoundingClientRect().toJSON()), words: words.getBoundingClientRect().toJSON() };
+        });
+        await info.attach(`sideways-geometry-${zoom}`, { contentType: 'application/json', body: JSON.stringify(geometry) });
         await textFits(active.locator('.bk-bubble-text'));
         await expect(persona).toBeInViewport({ ratio: 0.5 });
         await expect(pager(page, 'prev')).toBeInViewport({ ratio: 0.99 });
@@ -445,16 +454,19 @@ async function readTalk(page, phone, sprites, info) {
         expect(Math.max(slide.over, slide.cut), slide.text).toBeLessThanOrEqual(1);
     };
     const firstControl = page.locator(`${ACTIVE} ${phone ? '.bk-act-speak-pill' : '.bk-say-pill'}`).first();
-    for (let n = 0; !await firstControl.count() && n < 8; n++) {
-        if (phone) {
-            await fits('choices');
-            await expect(page.locator(`${ROOT} .bk-story-pager .bk-more-below`)).toBeHidden();
-        }
-        await press(page, pager(page, 'next'), phone);
-    }
     if (phone) {
+        await goToChoice(page, page.locator(`${ROOT} .bk-story-pager .bk-act-speak-pill`).first(), phone);
+        await expect(firstControl).toBeInViewport({ ratio: 1 });
+        const original = page.viewportSize();
+        await page.setViewportSize({ ...original, height: original.height - 96 });
         await expect(firstControl).toBeInViewport({ ratio: 1 });
         await fits('choices');
+        await page.setViewportSize(original);
+        await expect(firstControl).toBeInViewport({ ratio: 1 });
+        await fits('choices');
+        await expect(page.locator(`${ROOT} .bk-story-pager .bk-more-below`)).toBeHidden();
+    } else {
+        for (let n = 0; !await firstControl.count() && n < 8; n++) await press(page, pager(page, 'next'), phone);
     }
     await press(page, firstControl, phone);
     if (phone) {
@@ -769,7 +781,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             await turnTo(page, phone, 'It closes the case');
             const { text } = await open(page);
             await page.setViewportSize({ width: 852, height: 393 });
-            await expect.poll(async () => (await open(page)).text).toContain(text.replace(/[‘’]/g, '').trim().slice(0, 12));
+            await expect(active.locator('.bk-bubble-text')).toContainText(text.replace(/[‘’]/g, '').trim().slice(0, 12));
             await expect.poll(() => page.locator(`${ROOT} .bk-table-view`).evaluate(table => {
                 const bounds = selector => table.querySelector(selector).getBoundingClientRect();
                 const place = bounds('.bk-stage-plate');
@@ -841,23 +853,26 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await expect(cast.locator('.bk-cast-role-toggle').filter({ hasText: 'Main character' })).toHaveCount(2);
         await goToSetupStep(page, 'terms', phone);
         await press(page, page.locator('#bk-setup-accept'), phone);
-        await press(page, page.locator(`${ROOT} .bk-begin`), phone);
+        const [begun] = await Promise.all([
+            page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/boxes-and-kitties/begin'),
+            press(page, page.locator(`${ROOT} .bk-begin`), phone),
+        ]);
+        const { campaignId } = await begun.json();
+        expect(campaignId).toBeTruthy();
         await settled(page);
         await closeStageCard(page, phone);
         for (const name of Object.keys(people)) {
             await goToChoicesPage(page, phone);
             const leave = page.locator(`${ROOT} .bk-page--choices .bk-talk-leave:not([disabled])`);
             if (await leave.count()) {
-                while (!await leave.evaluate(node => node.closest('.bk-page').dataset.bkActive === 'true')) {
-                    const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
-                    await expect(next).toBeEnabled();
-                    await press(page, next, phone);
-                }
-                await follow(page, () => press(page, leave.first(), phone));
+                await goToChoice(page, leave.first(), phone);
+                await follow(page, () => press(page, leave.first(), phone), campaignId);
                 await settled(page);
                 await goToChoicesPage(page, phone);
             }
-            await press(page, page.locator(`${ROOT} .bk-page--choices`).getByRole('button', { name: `Talk to ${name}` }), phone);
+            const talkTo = page.locator(`${ROOT} .bk-page--choices`).getByRole('button', { name: `Talk to ${name}` });
+            await goToChoice(page, talkTo, phone);
+            await press(page, talkTo, phone);
             await settled(page);
             await goToChoicesPage(page, phone);
             await expect(page.locator(`${ROOT} .bk-actor-primary`)).toHaveAttribute('data-bk-role', /party|npc/);
