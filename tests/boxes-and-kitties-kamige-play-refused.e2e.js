@@ -50,6 +50,18 @@ for (const size of ['phone', 'desktop']) {
 
         // Back in the gallery, Play on the card opens the Maker with the reason and the way on.
         await tap(page.locator(`${BUILDER} .bk-bld-back`));
+        const address = `**/api/boxes-and-kitties/builds/${id}/job`;
+        let running = true;
+        const earlier = { jobId: 'earlier-review', operationId: 'earlier-review', run: { action: 'review' } };
+        const previousJob = route => route.fulfill({ json: {
+            job: running ? { jobId: earlier.jobId, action: 'review' } : null,
+            generations: [{ ...earlier, status: running ? 'running' : 'completed' }],
+        } });
+        await page.route(address, previousJob);
+        const finishRequests = [];
+        page.on('request', request => {
+            if (request.url().endsWith(`/builds/${id}/run`) && request.postDataJSON()?.finish) finishRequests.push(request);
+        });
         const jobRead = page.waitForResponse(answer => answer.url().endsWith(`/builds/${id}/job`));
         await tap(page.locator(`${GALLERY} .bk-scn-card[data-build-id="${id}"]:visible [data-bk-build-play]`));
         await (await jobRead).finished();
@@ -59,12 +71,18 @@ for (const size of ['phone', 'desktop']) {
         await expect(rest).toBeFocused();
         await expect(alert).toContainText('This kamige still needs the finale before it can be played.');
         await expect(alert).toBeInViewport({ ratio: 1 });
+        await expect(primary).toHaveAttribute('data-bk-mode', 'stop');
         expect(await layoutProblems(page)).toEqual([]);
         await screenshot(page, info, `play-refused-${size}`);
 
         // The offer writes the missing part only, then the story opens by itself.
         broken = false;
         await tap(rest);
+        expect(finishRequests).toHaveLength(0);
+        running = false;
+        const finishRequest = await page.waitForRequest(request => request.url().endsWith(`/builds/${id}/run`) && request.postDataJSON()?.finish);
+        await page.unroute(address, previousJob);
+        expect(finishRequest.postDataJSON()).toMatchObject({ action: 'write', finish: true });
         const step = page.locator(`${ROOT} .bk-wizard-step[data-bk-setup-step="gm"]`);
         await expect(step).toHaveAttribute('aria-current', 'step', { timeout: 90000 });
         await expect(step).toBeVisible();
@@ -72,6 +90,7 @@ for (const size of ['phone', 'desktop']) {
         await screenshot(page, info, `play-goes-on-${size}`);
         expect(stored().parts.finale.value.length).toBeGreaterThan(0);
         expect(stored().parts.scenes.value).toEqual(before.scenes.value);
+        expect(finishRequests).toHaveLength(1);
         expect(faults).toEqual([]);
     });
 

@@ -122,7 +122,10 @@ export function attachJobs(ctx, { root, bar }) {
         const timer = setTimeout(end, ms);
         signal.addEventListener('abort', end);
     });
+    const { refused, finish } = ctx.target ?? {};
     let ticket = null, job = null, carry = null, busy = false, findings = null, findingsRev = null, findingsIncomplete = false, clean = null, plan = null, planKey = '', lost = null, playNext = false;
+    let cardRefusal = refused;
+    let discovering = Boolean(state.id);
     const failures = {};
     const watchers = new Set();
     try { ctx.askFirst ??= globalThis.localStorage?.getItem(ASK_FIRST_KEY) !== 'off'; } catch { ctx.askFirst = true; }
@@ -186,7 +189,7 @@ export function attachJobs(ctx, { root, bar }) {
         const key = JSON.stringify([now, saved.id, Object.values(saved.parts ?? {}).map(record => record.status + record.locked), saved.interview?.rounds?.length, saved.setup?.gm, state.answer?.toWrite, ctx.settings?.()?.values?.builder?.thinking]);
         [primary.lastChild.textContent, primary.firstChild.className] = [say?.[now] || LABELS[now][0], `fa-solid ${LABELS[now][1]}`];
         primary.dataset.bkMode = now;
-        primary.disabled = busy;
+        primary.disabled = busy || discovering;
         progress.textContent = job ? progressLine(job, [...(ctx.gms?.house ?? []), ...(ctx.gms?.custom ?? [])].find(gm => gm.id === state.setup()?.gm)?.displayName, shell, names) : runs ? requestLine(plan ?? {}) : '';
         if (job || !runs || key === planKey || !state.id || state.dirty) return;
         planKey = key;
@@ -238,7 +241,7 @@ export function attachJobs(ctx, { root, bar }) {
 
     function changed() {
         draw();
-        drawFindings();
+        if (!cardRefusal) drawFindings();
         watchers.forEach(watcher => watcher());
     }
 
@@ -255,6 +258,7 @@ export function attachJobs(ctx, { root, bar }) {
         }
         busy = false;
         if (answer?.job || answer?.replay) return follow(answer.generation, answer.job);
+        playNext = false;
         if (answer) await reread();
         changed();
     }
@@ -310,9 +314,12 @@ export function attachJobs(ctx, { root, bar }) {
         }
         if (fresh || failedPolish) [alert.textContent, ctx.jobs.arrived] = [failLine(done, say, names), result.proposal?.id];
         changed();
-        const next = playNext && run?.finish;
-        playNext = false;
-        if (next && done.status === 'completed' && !result.failed?.length) void play();
+        if (playNext) {
+            if (!run?.finish) return finishAndPlay();
+            playNext = false;
+            if (done.status === 'completed' && !result.failed?.length) return void play();
+        }
+        if (fresh && cardRefusal) refuse(cardRefusal);
     }
 
     function run(action, extra = {}) {
@@ -335,6 +342,7 @@ export function attachJobs(ctx, { root, bar }) {
     }
 
     function press() {
+        if (discovering) return;
         const [now, stopped] = [mode(), carry];
         if (now === 'stop') return ticket && ticketCall(ticket, 'stop').catch(error => shout(error, 'Stop did not reach the server. Try again.'));
         if (now === 'connect') return connect();
@@ -354,6 +362,7 @@ export function attachJobs(ctx, { root, bar }) {
     }
 
     async function play() {
+        cardRefusal = null;
         busy = true;
         alert.textContent = '';
         draw();
@@ -363,6 +372,16 @@ export function attachJobs(ctx, { root, bar }) {
         if (ready) await Promise.resolve(state.id && ctx.onPlay(state.id)).catch(refuse);
         busy = false;
         draw();
+    }
+
+    function finishAndPlay() {
+        cardRefusal = null;
+        if (!connected(ctx.settings?.())) {
+            playNext = false;
+            return connect();
+        }
+        playNext = true;
+        if (!job && !discovering) return run('write', { finish: true });
     }
 
     /** Why the story did not start, and what to do next. */
@@ -386,10 +405,7 @@ export function attachJobs(ctx, { root, bar }) {
             h('p', { text: 'A version is saved first. The missing parts are then written into this kamige itself, and what is already written stays word for word.' }),
             h('p', { text: 'Writing can take several minutes. You can leave this page and press Play again later.' }),
             h('div', { dataset: { bkPair: 'true' } }, [
-                answer('Write the rest and play', () => {
-                    playNext = true;
-                    void run('write', { finish: true });
-                }, { variant: 'primary', className: 'bk-bld-rest' }),
+                answer('Write the rest and play', finishAndPlay, { variant: 'primary', className: 'bk-bld-rest' }),
                 answer('Cancel', () => primary.focus()),
             ]),
         ]));
@@ -442,22 +458,34 @@ export function attachJobs(ctx, { root, bar }) {
         },
         watch: watcher => watchers.add(watcher) && (() => watchers.delete(watcher)),
     };
-    state.subscribe(() => { draw(); if (findings) drawFindings(); });
+    state.subscribe(() => { draw(); if (findings && !cardRefusal) drawFindings(); });
     draw();
     // Play on a card was refused, or a surprise was just drawn.
-    const { refused, finish } = ctx.target ?? {};
+    if (cardRefusal) refuse(cardRefusal);
     // A job started earlier, on this screen or another, is found again.
     if (state.id) {
         void own('GET', '/job').then(view => {
             const list = view?.generations ?? [];
             if (signal.aborted) return;
-            if (view?.job) return follow(list.find(item => item.jobId === view.job.jobId) ?? list[0], view.job);
+            discovering = false;
+            if (view?.job) {
+                playNext ||= finish;
+                return follow(list.find(item => item.jobId === view.job.jobId) ?? list[0], view.job);
+            }
             // A surprise just drawn is written, then it begins.
-            playNext ||= finish;
-            if (finish) return run('write', { finish });
+            if (finish || playNext) return finishAndPlay();
             if (SETTLED.includes(list[0]?.status)) settle(list[0], false);
-            if (refused) refuse(refused);
-        }).catch(error => (refused || finish) && refuse(refused || error));
+            else draw();
+            if (cardRefusal) refuse(cardRefusal);
+        }).catch(error => {
+            if (signal.aborted) return;
+            discovering = false;
+            draw();
+            if (finish || playNext) {
+                playNext = false;
+                refuse(error);
+            }
+        });
     }
     return ctx.jobs;
 }
