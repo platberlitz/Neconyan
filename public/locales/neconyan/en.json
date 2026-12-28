@@ -37683,5 +37683,7 @@
   "Access or modify the global variable \"${0}\".": "Access or modify the global variable \"${0}\".",
   "Invalid syntax or variable name. Names start with a letter, use only letters, numbers, underscores or hyphens, and do not end with a hyphen. Use a valid macro name or syntax.": "Invalid syntax or variable name. Names start with a letter, use only letters, numbers, underscores or hyphens, and do not end with a hyphen. Use a valid macro name or syntax.",
   "Catelier could not save this server request.": "Catelier could not save this server request.",
-  "Edit lorebooks for character cards here. Read the guide": "Edit lorebooks for character cards here. Read the guide"
+  "Edit lorebooks for character cards here. Read the guide": "Edit lorebooks for character cards here. Read the guide",
+  "Open this chat before sharing it.": "Open this chat before sharing it.",
+  "Sharing could not open. Try reloading the page.": "Sharing could not open. Try reloading the page."
 }
