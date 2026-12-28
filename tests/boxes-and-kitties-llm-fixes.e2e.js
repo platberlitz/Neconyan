@@ -286,7 +286,9 @@ for (const device of ['phone', 'desktop']) {
             await waitForChoices(page);
             await expect(notice).toHaveCount(0);
             if (phone) {
-                app.provider.mode.httpError = { status: 503, body: { error: { message: 'Fixture connection unavailable' } } };
+                app.provider.mode.httpError = body => isActionCheck(body)
+                    ? { status: 503, body: { error: { message: 'Fixture connection unavailable' } } }
+                    : null;
                 await press(page, page.locator(`${ROOT} .bk-act-speak-pill`).first(), phone);
                 await page.locator('#bk-free-action-input').fill('I study the hinges on the garden gate for scratches.');
                 await press(page, page.locator(`${ROOT} .bk-free-action-submit`), phone);

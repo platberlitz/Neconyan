@@ -85,7 +85,7 @@ export async function follow(page, act) {
     const markup = () => choices.evaluateAll(pages => pages.map(card => card.innerHTML));
     const saved = id => page.evaluate(async id => {
         const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
-        const api = createApi();
+        const api = createApi({ kind: () => 'kamige' });
         const campaignId = id || (await api.overview()).active[0].id;
         const { state } = await api.campaign(campaignId);
         return { campaignId, seq: state.seq, turn: state.turn, phase: state.phase };

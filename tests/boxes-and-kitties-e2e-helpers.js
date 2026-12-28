@@ -95,9 +95,10 @@ export async function openWebKitAccount(app, { phone = false, activeConnection =
     return { browser, context, page };
 }
 
-export async function openMode(page) {
+export async function openMode(page, view = 'hall') {
     await page.evaluate(() => window.NeconyanShell.activateMode('boxes-and-kitties'));
-    await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 30000 });
+    await expect(page.locator(`${ROOT} .bk-${view}`)).toBeVisible({ timeout: 30000 });
+    if (view === 'setup') await expect(page.locator(`${ROOT} .bk-hall`)).toBeHidden();
     await page.waitForFunction(() => Boolean(document.querySelector('#bk-stylesheet')?.sheet && document.querySelector('#bk-layouts-stylesheet')?.sheet));
 }
 
@@ -328,8 +329,12 @@ export async function chooseBest(page, phone) {
 
 export async function takeAdvance(page, phone) {
     await goToChoicesPage(page, phone);
-    await press(page, page.locator(`${ROOT} .bk-offer`).first(), phone);
-    await press(page, page.locator(`${ROOT} .bk-advance-go`), phone);
+    const offer = page.locator(`${ROOT} .bk-offer`).first();
+    const advance = page.locator(`${ROOT} .bk-advance-go`);
+    await goToChoice(page, offer, phone);
+    await press(page, offer, phone);
+    await goToChoice(page, advance, phone);
+    await press(page, advance, phone);
     await expect(page.locator(`${ROOT} .bk-act-break`)).toHaveCount(0, { timeout: 30000 });
 }
 
