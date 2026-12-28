@@ -117,9 +117,11 @@ describe('Noon at Midnight', () => {
         it(`reaches the quieter ending on ${route}`, () => {
             const play = finish({ ...weights, heat: -0.4 }, { chosen: QUIET_ANSWERS[route] });
             assert.equal(play.state.kamige.route, route);
-            assert.ok(play.state.kamige.story.heat < 7);
             assert.equal(play.log.find(event => event.type === 'ending.triggered')?.data.id, clean);
             assert.equal(play.log.filter(event => event.type === 'testimony.ended').at(-1).data.reason, 'solved');
+            const heat = play.state.kamige.story.heat ?? 0;
+            assert.ok(heat < 7, `${route} finished with ${heat} Heat`);
+            if (QUIET_ANSWERS[route]) assert.equal(heat, 0);
         });
     }
 

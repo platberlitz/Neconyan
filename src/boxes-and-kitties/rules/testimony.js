@@ -228,11 +228,19 @@ function priceOf(state, costs) {
     }).filter(Boolean).join(', ');
 }
 
+/** Taking the costly way can give the facts without earning credit for proving them. */
+export function costlyHearingEffects(def, remaining = list(def.contradictions)) {
+    const route = def.routes?.costly;
+    const proof = remaining.flatMap(entry => list(entry?.effects));
+    const earned = route?.proofRewards === false ? proof.filter(effect => KAMIGE_TABLES.summaryEffects.includes(effect?.type)) : proof;
+    return [...list(route?.effects), ...earned, ...list(def.rewards)];
+}
+
 function costlyCard(state, { def, live }, id) {
     const route = def.routes?.costly;
     const costs = list(route?.effects);
     if (!route || !costsPayable(state, costs)) return null;
-    const rows = clone([...costs, ...unbroken(def, live).flatMap(entry => list(entry.effects)), ...list(def.rewards)]);
+    const rows = clone(costlyHearingEffects(def, unbroken(def, live)));
     return card(id('cost'), 'act', route.text, {
         chance: 100,
         sealed: { criticalSuccess: rows, success: rows, partial: rows, failure: rows, criticalFailure: rows },

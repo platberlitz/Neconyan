@@ -93,14 +93,14 @@ async function readChapters({ lengthId, world }, nth) {
 }
 
 /** Plays a bundled story until one of its hearings has been opened. */
-function atHearing({ lengthId, world }, id, seedText) {
+function atHearing({ lengthId, world }, id, seedText, read = reader(0)) {
     const play = newKamige({ lengthId, world, seedText });
     for (let presses = 0; play.state.kamige.testimony?.id !== id; presses++) {
         assert.ok(presses < 160, `stuck in ${play.state.kamige.scene.id}`);
         const needed = evidenceFor(play.state, world);
         if (play.state.phase === 'awaiting-advance') nextChapter(play);
         else if (needed) play.state = play.step(play.state, tm.present(play.state, play.game, { requestId: `show-${presses}`, ...needed }).events);
-        else press(play, nextCard(play.state, world, reader(0)));
+        else press(play, nextCard(play.state, world, read));
     }
     return play;
 }
@@ -125,43 +125,75 @@ describe('Bundled hearings', () => {
             assert.equal(play.state.status, 'active');
         };
 
-        /** Shows the right evidence against every statement, and loses no patience. */
-        const argue = play => {
+        /** Shows the right evidence without spending patience or a turn. */
+        const prove = (play, entry, index) => {
             const { patience } = play.state.kamige.testimony;
             const { turn } = play.state;
-            for (const [index, entry] of hearing.contradictions.entries()) {
-                assert.equal(play.state.kamige.testimony.patience, patience);
-                play.state = play.step(play.state, tm.present(play.state, play.game, {
-                    requestId: `right-${index}`, statement: entry.statement, evidence: held(play.state, entry.evidence),
-                }).events);
-            }
+            play.state = play.step(play.state, tm.present(play.state, play.game, {
+                requestId: `right-${index}`, statement: entry.statement, evidence: held(play.state, entry.evidence),
+            }).events);
             assert.equal(play.state.turn, turn);
+            if (play.state.kamige.testimony) assert.equal(play.state.kamige.testimony.patience, patience);
+        };
+        const proved = play => {
             over(play, 'solved');
             assert.equal(publicKamige(play.state, story.world).verdict.text, hearing.contradictions.at(-1).reveal, 'the last piece of evidence gets its own reply');
         };
 
-        it(`solves '${hearing.title}' with the right evidence`, () => argue(atHearing(story, hearing.id, 'evidence')));
+        it(`solves '${hearing.title}' with the right evidence`, () => {
+            const play = atHearing(story, hearing.id, 'evidence');
+            const nori = hearing.id === 'noris-account' ? play.state.kamige.bonds.nori.values : null;
+            for (const [index, entry] of hearing.contradictions.entries()) prove(play, entry, index);
+            proved(play);
+            if (nori) {
+                const values = play.state.kamige.bonds.nori.values;
+                assert.equal(values.heart, (nori.heart ?? 0) + 1);
+                assert.equal(values.trust, (nori.trust ?? 0) + 1);
+            }
+        });
 
         it(`shows every weak statement of '${hearing.title}' by skill, for the evidence to break`, () => {
-            const weak = hearing.contradictions.map(entry => entry.statement);
+            const later = hearing.statements.filter(entry => entry.later).map(entry => entry.id);
             for (let n = 0; n < 12; n++) {
                 const play = atHearing(story, hearing.id, `skill-${n}`);
-                for (let tries = 0; tries < 8 && byRoute(play, 'skill') && play.state.status === 'active'; tries++) press(play, byRoute(play, 'skill'));
-                if (play.state.kamige.testimony?.marked.length !== weak.length) continue;
-                assert.deepEqual(play.state.kamige.testimony.marked, weak);
-                assert.deepEqual([play.state.kamige.testimony.broken, play.state.kamige.solved?.[hearing.id]], [[], undefined]);
-                argue(play);
-                return;
+                assert.ok(later.every(id => !play.state.kamige.testimony.shown.includes(id)));
+                const marked = [];
+                const broken = [];
+                let tries = 0;
+                for (const [index, entry] of hearing.contradictions.entries()) {
+                    assert.ok(play.state.kamige.testimony.shown.includes(entry.statement), 'the last proof made this statement available');
+                    while (tries < 8 && !play.state.kamige.testimony?.marked.includes(entry.statement) && byRoute(play, 'skill') && play.state.status === 'active') {
+                        press(play, byRoute(play, 'skill'));
+                        tries++;
+                    }
+                    if (!play.state.kamige.testimony?.marked.includes(entry.statement)) break;
+                    marked.push(entry.statement);
+                    assert.deepEqual(play.state.kamige.testimony.marked, marked);
+                    assert.deepEqual(play.state.kamige.testimony.broken, broken);
+                    assert.equal(play.state.kamige.solved[hearing.id], undefined);
+                    prove(play, entry, index);
+                    broken.push(index);
+                }
+                if (broken.length === hearing.contradictions.length) {
+                    proved(play);
+                    return;
+                }
             }
             assert.fail('no game showed every weak statement');
         });
 
         it(`gets through '${hearing.title}' by the costly way, with no roll and its written reply`, async () => {
-            const play = atHearing(story, hearing.id, 'costly');
+            const isNori = hearing.id === 'noris-account';
+            const play = atHearing(story, hearing.id, 'costly', isNori ? reader(['kettle-hour:with-nori']) : reader(0));
             const from = play.log.length;
             const cost = hearing.routes.costly.effects.find(effect => effect.type === 'meter.add');
             const balance = ({ kamige }) => (cost.npc ? kamige.bonds[cost.npc].values : kamige.story)[cost.meter] ?? 0;
             const before = balance(play.state);
+            const trust = isNori ? play.state.kamige.bonds.nori.values.trust : null;
+            if (isNori) {
+                assert.ok(before >= 1, 'the reader has a Heart point to lose');
+                assert.deepEqual(cost, { type: 'meter.add', meter: 'heart', npc: 'nori', amount: -1 });
+            }
             const { says } = hearing.routes.costly;
             assert.ok(says);
             const pressed = play.step(play.state, tm.choose(play.state, play.game, { seq: play.state.seq, choiceId: byRoute(play, 'costly').id }).events);
@@ -174,6 +206,10 @@ describe('Bundled hearings', () => {
             assert.ok(!play.log.slice(from).some(event => event.type === 'roll.resolved'));
             assert.equal(balance(play.state), before + cost.amount);
             over(play, 'forced');
+            if (isNori) {
+                assert.equal(play.state.kamige.bonds.nori.values.trust, trust, 'the shortcut earns no Trust for proof');
+                assert.ok(play.state.revealedFacts.includes('tucked-in'));
+            }
         });
     }
 });

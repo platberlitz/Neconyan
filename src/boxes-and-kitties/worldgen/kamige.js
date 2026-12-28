@@ -16,7 +16,7 @@ import { decisionsOf, earnedRoute, reaches, ROUTE_DECISION, ROUTE_WARNING, route
 import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
 import { HEARTS_PER_PERSON } from '../rules/hearts.js';
 import { scriptProblems } from '../rules/script.js';
-import { answersStand, badEnding, namesPerson } from '../rules/testimony.js';
+import { answersStand, badEnding, costlyHearingEffects, namesPerson } from '../rules/testimony.js';
 import { workroomStoryGenders } from '../rules/story-gender.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { BANDS, RISKS, SKILLS } from '../rules/tables/v1.js';
@@ -165,10 +165,10 @@ function checkProblems(check) {
 const hearingIn = (kamige, scene) => list(kamige.testimonies).find(entry => entry?.id !== undefined && entry.id === scene.testimony) ?? null;
 const questionIn = (kamige, scene) => list(kamige.deductions).find(entry => entry?.id !== undefined && entry.id === scene.deduction) ?? null;
 
-/** What a hearing gives when the evidence or a skill wins it, and when the costly way ends it. */
+/** What a hearing gives when the evidence wins it or the costly way ends it. */
 function hearingWays(hearing) {
     const won = [...list(hearing.contradictions).flatMap(entry => effectsOf(entry)), ...list(hearing.rewards)];
-    return [{ effects: won }, { effects: [...effectsOf(hearing.routes?.costly ?? {}), ...won] }];
+    return [{ effects: won }, { effects: costlyHearingEffects(hearing) }];
 }
 
 function offeredItems(kamige) {
@@ -244,6 +244,7 @@ function hearingProblems(hearing, sealed, scene, known) {
     else if (!list(costly.effects).length) found.push('costly-way:no-price');
     else found.push(...costly.effects.flatMap(effect => costProblems(effect, known)).map(error => `costly-way:${error}`));
     if (costly?.says !== undefined && !isText(costly.says, REVEAL_MAX)) found.push('costly-way:says');
+    if (costly?.proofRewards !== undefined && typeof costly.proofRewards !== 'boolean') found.push('costly-way:proof-rewards');
     return found.map(error => `testimony.${hearing.id}:${error}`);
 }
 

@@ -7,7 +7,7 @@ import path from 'node:path';
 
 import { buildStoryChapter } from '../scripts/boxes-and-kitties-story-packs.js';
 import { ART_MANIFEST, scenarioCoverId, uprightUrlFor } from '../src/boxes-and-kitties/art/manifest.js';
-import { matchBackdrop, matchCampaignArt } from '../src/boxes-and-kitties/art/match.js';
+import { matchBackdrop, matchCampaignArt, matchScenarioSprite } from '../src/boxes-and-kitties/art/match.js';
 import { artTesting, chapterDir, listArtPacks, PACK_RECEIPT_FILE, resolveArtAsset } from '../src/boxes-and-kitties/art/packs.js';
 import { saveCampaignAsset } from '../src/boxes-and-kitties/art/store.js';
 import { currentStoryCg, endingStoryCg, seenStoryCgs, storyBackground, storyChapterId, storyIds } from '../src/boxes-and-kitties/art/story-art.js';
@@ -453,15 +453,25 @@ describe('Story pictures', () => {
     });
 
     it('come with the story people, who keep standing in for themselves once the pack is there', async t => {
+        const startingCompanions = {
+            'the-pale-blue-envelope': ['ally-unit-44-b-clatter', "Unit 44-B 'Clatter'"],
+            'doors-at-six': ['ally-wilf-halloran', 'Wilf Halloran'],
+        };
         for (const [story, people] of Object.entries(PEOPLE)) {
             const { cast, allies } = worldOf(story).sealed;
             const names = cast
                 .filter(person => !person.houseFace && !(['doors-at-six', 'the-parcel-for-nobody'].includes(story) && ['Miso', 'Taro', 'Nori'].includes(person.name)))
                 .map(person => person.name);
-            if (story === 'the-pale-blue-envelope') {
-                const clatter = allies.find(ally => ally.id === 'ally-unit-44-b-clatter' && ally.joinsAct === 1);
-                assert.ok(clatter, 'Clatter belongs to the Envelope cast from Act 1');
-                names.push(clatter.name);
+            if (startingCompanions[story]) {
+                const [id, name] = startingCompanions[story];
+                const companion = allies.find(ally => ally.id === id && ally.joinsAct === 1);
+                assert.equal(companion?.name, name, `${name} joins ${story} in Act 1`);
+                names.push(name);
+                const drawing = people.find(person => person.name === name);
+                assert.ok(drawing, `${name} has a packed drawing`);
+                const installedChapters = new Set([storyChapterId(story)]);
+                const hit = matchScenarioSprite({ actor: companion, scenarioId: story, installedChapters });
+                assert.equal(hit?.assetId, `${drawing.id}${drawing.neutralSuffix ?? ''}`);
             }
             assert.deepEqual(people.map(person => person.name).sort(), names.sort(), `${story} has a drawing for everyone in it`);
         }
