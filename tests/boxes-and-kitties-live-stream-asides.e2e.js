@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, MutationObserver, requestAnimationFrame */
+/* global document, getComputedStyle, MutationObserver, requestAnimationFrame, window */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -215,6 +215,36 @@ for (const { device, stayOnRuling, typedMove, caseName } of [
         app.provider.mode.finishStream = null;
         streamHeld = false;
         const crossing = page.locator(`${ROOT} .bk-plaque:not(.bk-offer)`).filter({ hasText: /Cross the bog by the old peat-cutters['’] marker stones/ });
+        // The scene keeps its height and its people their size from the roll to the finished turn.
+        if (stayOnRuling) {
+            if (typedMove) await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
+            await settleCssTransitions(page);
+            await page.evaluate(root => {
+                const seen = new Map();
+                window.bkStageSizes = { seen, stop: false };
+                const look = () => {
+                    const table = document.querySelector(`${root} .bk-table-view`);
+                    const slide = table?.querySelector('.bk-page[data-bk-active="true"][data-bk-page-index]');
+                    const ruling = slide?.querySelector('[aria-label="Ruling"]');
+                    if (ruling) {
+                        const sample = {
+                            stage: Math.round(table.querySelector('.bk-stage').getBoundingClientRect().height),
+                            full: slide.classList.contains('bk-page--full-content'),
+                            ruling: Math.round(ruling.getBoundingClientRect().top),
+                            phase: table.dataset.bkPhase,
+                            figures: [...table.querySelectorAll('.bk-actor-slot[data-bk-fit="head"]:not([hidden])')].map(slot => {
+                                const { width, height } = slot.getBoundingClientRect();
+                                return [slot.dataset.bkSpeaker, Math.round(width), Math.round(height)];
+                            }),
+                        };
+                        const key = JSON.stringify(sample);
+                        seen.set(key, (seen.get(key) || 0) + 1);
+                    }
+                    if (!window.bkStageSizes.stop) requestAnimationFrame(look);
+                };
+                look();
+            }, ROOT);
+        }
         if (typedMove) {
             const compose = page.locator(`${ROOT} .bk-act-speak-pill`);
             await goToChoice(page, compose, phone);
@@ -291,6 +321,7 @@ for (const { device, stayOnRuling, typedMove, caseName } of [
                 await expect(allLive.locator('.bk-bubble-text').filter({ has: page.locator('.bk-live-caret') })).toContainText(lastWord);
                 await expect(activeRuling).toBeVisible();
                 await expect(activeRuling.locator('.bk-die')).toHaveText(originalRoll);
+                if (stayOnRuling) await expectPageFits();
             }
         }
         const firstLive = allLive.first();
@@ -395,6 +426,20 @@ for (const { device, stayOnRuling, typedMove, caseName } of [
                 if (typedMove) await expect(activeRuling.locator('.bk-free-action-text')).toHaveText(declaredMove);
                 await expectPageFits();
                 await screenshot(page, info, 'ruling-after-completed-turn-phone');
+                const looks = await page.evaluate(() => {
+                    window.bkStageSizes.stop = true;
+                    return [...window.bkStageSizes.seen].map(([sample, frames]) => ({ ...JSON.parse(sample), frames }));
+                });
+                await info.attach('stage-while-writing', { contentType: 'application/json', body: JSON.stringify(looks) });
+                expect(new Set(looks.map(look => look.phase)).size, 'seen while writing and when finished').toBeGreaterThan(1);
+                expect(looks.filter(look => look.full), 'the ruling never takes the fallback for a card that cannot fit').toEqual([]);
+                const spread = values => Math.max(...values) - Math.min(...values);
+                expect(spread(looks.map(look => look.stage)), 'one stage height').toBeLessThanOrEqual(1);
+                expect(spread(looks.map(look => look.ruling)), 'the ruling stays near its place').toBeLessThanOrEqual(72);
+                const figures = Map.groupBy(looks.flatMap(look => look.figures), ([speaker]) => speaker);
+                for (const [speaker, sizes] of figures) {
+                    expect(Math.max(spread(sizes.map(size => size[1])), spread(sizes.map(size => size[2]))), `${speaker} keeps one size`).toBeLessThanOrEqual(1);
+                }
             }
             const narratedLine = '.bk-bubble[data-bk-tag="narrate"]:not([data-bk-context]) .bk-bubble-text';
             const storyPages = slides.filter({ has: page.locator(narratedLine) });
