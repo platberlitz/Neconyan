@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
     testMatch: '*.e2e.js',
-    grep: /first Twelve for Supper narration|nobody hides another face|everyone stands on the stage/,
+    grep: /Character size (at its largest|in Table Studio)|the question on an? (kamige|ordinary) choices page/,
     retries: process.env.CI ? 1 : 0,
     use: {
         baseURL: process.env.NECONYAN_TEST_BASE_URL || 'http://127.0.0.1:4433',
