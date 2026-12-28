@@ -133,12 +133,19 @@ const open = page => page.evaluate(() => {
     const node = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
     const bubble = node.querySelector('.bk-aside-box .bk-bubble, .bk-page-inner > .bk-bubble');
     const box = node.querySelector('.bk-aside-box');
+    const buttonCentres = [...document.querySelectorAll('#bk-root .bk-story-pager .bk-pager-bar button')]
+        .filter(button => button.getClientRects().length)
+        .map(button => {
+            const { top, height } = button.getBoundingClientRect();
+            return top + height / 2;
+        });
     return {
         kind: node.dataset.bkPageKind,
         who: bubble?.querySelector('.bk-bubble-head')?.textContent ?? '',
         text: bubble?.querySelector('.bk-bubble-text')?.textContent ?? '',
         over: Math.max(node.scrollHeight - node.clientHeight, box ? box.scrollHeight - box.clientHeight : 0),
         cut: bubble ? Math.max(0, bubble.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom) : 0,
+        oneRow: Math.max(...buttonCentres) - Math.min(...buttonCentres) < 4,
     };
 });
 
@@ -196,7 +203,7 @@ async function readAll(page, id, phone, check = async () => {}) {
         const now = await open(page);
         await check(now);
         if (now.kind === 'choices') break;
-        if (phone) expect({ over: now.over <= 1, cut: now.cut <= 1 }, `${now.who}: ${now.text}`).toEqual({ over: true, cut: true });
+        if (phone) expect({ over: now.over <= 1, cut: now.cut <= 1, oneRow: now.oneRow }, `${now.who}: ${now.text}`).toEqual({ over: true, cut: true, oneRow: true });
         if (now.text.includes('He was asleep on it.')) {
             expect(now.text).toContain('Kit folds his arms. "He was asleep on it."');
             expect(now.text).not.toContain('‘Kit');
