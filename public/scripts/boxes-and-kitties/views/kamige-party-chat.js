@@ -37,7 +37,7 @@ export function openPartyChat({ root, view, api, update, kittyless, visit, onClo
     const pages = h('div', { class: 'bk-party-chat-pages' });
     const next = button('Next', {
         className: 'bk-pager-next', iconName: 'fa-chevron-right', onclick: () => {
-            if (reader.reveal()) return;
+            if (next.disabled || reader.reveal()) return;
             page = page === 0 ? 1 : -1;
             refresh();
         },
@@ -134,6 +134,7 @@ export function openPartyChat({ root, view, api, update, kittyless, visit, onClo
         text.disabled = Boolean(locked);
         prompts.forEach(node => { node.disabled = Boolean(locked); });
         retry.disabled = keep.disabled = sending;
+        next.disabled = sending || exchange?.status === 'pending';
     }
 
     function refresh() {
@@ -151,7 +152,6 @@ export function openPartyChat({ root, view, api, update, kittyless, visit, onClo
         lines.hidden = page !== -1 || Boolean(unsettled(exchange));
         reading.hidden = page < 0;
         next.hidden = page < 0 || failed && page === 1;
-        next.disabled = page === 0 && pending;
         if (!sending) {
             status.textContent = pending ? 'Thinking' : failed ? 'The written reply did not arrive.'
                 : page >= 0 && exchange?.reason === 'context_too_small' ? 'This reply is simple because the full prompt did not fit.'
@@ -187,9 +187,9 @@ export function openPartyChat({ root, view, api, update, kittyless, visit, onClo
         let errorCopy = '';
         try {
             const result = await api.call('POST', path, { seq: state.seq, visit, person: target, requestId: request.id, ...line });
-            if (!line.action && person === target) {
-                text.value = '';
-                if (!closed) page = 0;
+            if (person === target && line.action !== 'keep') {
+                if (!line.action) text.value = '';
+                page = 0;
             }
             request = null;
             if (view().id === telling) update({ ...view(), state: result.state });

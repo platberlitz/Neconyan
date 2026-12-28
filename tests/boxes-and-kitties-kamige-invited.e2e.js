@@ -114,11 +114,17 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         const response = 'The lights stayed on even in that sideways rain, though the green lantern always made the lane look farther away than it was. I remember the reflection under the bridge, steady in the water while everything else shook.';
         const story = script();
         let partyPrompt;
+        let partyAttempts = 0;
+        let finishRetry;
+        const retryAnswer = new Promise(resolve => { finishRetry = resolve; });
         app.provider.mode.reply = async body => {
             const prompt = body.messages.map(message => message.content).join('\n');
             if (prompt.includes('Write a short, casual reply spoken by exactly one party member')) {
                 partyPrompt = prompt;
-                return { choices: [{ message: { role: 'assistant', content: `@say Mira (neutral): ${response}` }, finish_reason: 'stop' }] };
+                partyAttempts += 1;
+                const content = partyAttempts === 1 ? '@say Somebody Else (neutral): That was my lantern.'
+                    : await retryAnswer;
+                return { choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }] };
             }
             const reply = await story.reply(body);
             const message = reply.choices[0].message;
@@ -201,15 +207,27 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         const line = 'I remember the rain on the way home.';
         await chat.getByRole('textbox', { name: 'Your words' }).fill(line);
         await tap(chat.getByRole('button', { name: 'Send' }));
+        await expect.poll(async () => (await state()).kamige.myParty.log.at(-1)?.status).toBe('failed');
+        const nextLine = chat.getByRole('button', { name: 'Next', exact: true });
+        const pages = chat.locator('.bk-party-chat-pages');
+        try {
+            await tap(chat.getByRole('button', { name: 'Retry reply' }));
+            await expect.poll(() => partyAttempts).toBe(2);
+            await expect(nextLine).toBeVisible();
+            await expect(nextLine).toBeDisabled();
+            await expect(pages).toContainText(line);
+        } finally {
+            finishRetry(`@say Mira (neutral): ${response} What do you do, Wren?`);
+        }
         await expect.poll(async () => (await state()).kamige.myParty.log.at(-1)?.status).toBe('written');
         expect(partyPrompt).toContain(description);
         expect(partyPrompt).toContain('Mira keeps the green lantern lit.');
-        const nextLine = chat.getByRole('button', { name: 'Next', exact: true });
-        const pages = chat.locator('.bk-party-chat-pages');
         await expect(pages).toContainText(line);
+        await expect(nextLine).toBeEnabled();
         await tap(nextLine);
         if (await pages.getByText(line).count()) await tap(nextLine);
         await expect(pages).toContainText(response);
+        await expect(pages).not.toContainText('What do you do, Wren?');
         const photo = pages.locator('.bk-bubble-portrait');
         await expect(photo).toBeVisible();
         await expect(photo).toHaveAttribute('src', portraitUrl);
