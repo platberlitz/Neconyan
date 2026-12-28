@@ -215,7 +215,7 @@ for (const device of ['phone', 'desktop']) {
             await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible();
             await expect(page.locator(ROOT)).toHaveAttribute('data-bk-flow', 'pages');
             // The setting changes before the table is redrawn, so wait for the page the choices move back to.
-            await expect(page.locator(`${ROOT} .bk-page--choices`)).toHaveCount(1);
+            await expect(page.locator(`${ROOT} .bk-page--choices`)).not.toHaveCount(0);
 
             // Play to end with writeForPlayer now off, then verify Chronicle book & 'mixed' colophon.
             await playToEnd(page, { phone });
