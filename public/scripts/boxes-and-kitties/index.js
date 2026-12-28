@@ -410,8 +410,9 @@ function show(state, name, element, current = {}) {
     }
 }
 
-async function load(state, task) {
+async function load(state, task, setupEntry) {
     const generation = ++state.generation;
+    if (setupEntry) syncSetupLink(state, setupEntry);
     if (state.current?.view !== 'table') {
         clear(state.root);
         state.root.append(skeleton());
@@ -421,10 +422,12 @@ async function load(state, task) {
     } catch (error) {
         if (error?.name === 'AbortError' || session !== state || generation !== state.generation) return;
         console.error('Boxes & Kitties:', error);
-        show(state, state.current?.view || 'hall', errorPanel(messageFor(error), {
-            retry: () => void load(state, task),
+        const panel = errorPanel(messageFor(error), {
+            retry: () => void load(state, task, setupEntry),
             close: () => leaveMode(),
-        }));
+        });
+        if (setupEntry) panel.dataset.bkSetupEntry = setupEntry;
+        show(state, setupEntry ? 'setup' : state.current?.view || 'hall', panel);
     }
 }
 

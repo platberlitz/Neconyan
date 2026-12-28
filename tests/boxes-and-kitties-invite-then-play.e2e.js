@@ -144,6 +144,45 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await terms('1 character');
     });
 
+    test(`retries failed Setup reads before Play or Begin on ${size}`, async ({ app }, info) => {
+        test.setTimeout(180000);
+        const { gallery, invite, page, play, reload, root, row, tap, terms } = await start(app, info);
+        const { body } = await createBuild(root, { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: false });
+        await gallery('mine');
+        await play(body.build.id);
+        await invite('hazel.png', 'Main character');
+        await page.locator('#bk-setup-name').fill('Pip of the Workroom');
+
+        let unavailable = 'cast-selections';
+        for (const endpoint of ['cast-selections', 'drafts']) {
+            await page.route(`**/api/boxes-and-kitties/${endpoint}/*`, route => unavailable === endpoint && route.request().method() === 'GET'
+                ? route.fulfill({ status: 503, json: { error: 'fixture_setup_read_failed', message: `Could not read ${endpoint}.` } })
+                : route.continue());
+        }
+        const retry = page.locator(`${ROOT} .bk-retry`);
+        const blocked = async endpoint => {
+            await expect(page.locator(`${ROOT} .bk-problem`)).toContainText(`Could not read ${endpoint}.`);
+            await expect(retry).toBeEnabled();
+            await expect(page.locator(`${ROOT} [data-bk-build-play], ${ROOT} .bk-begin`)).toHaveCount(0);
+            await expect(page).toHaveURL(/bkSetup=new/);
+        };
+        await reload();
+        await blocked('cast-selections');
+        await reload();
+        await blocked('cast-selections');
+        unavailable = 'drafts';
+        await tap(retry);
+        await blocked('drafts');
+        unavailable = '';
+        await tap(retry);
+        await expect(page.locator(`${ROOT} .bk-wizard-step[data-bk-setup-step="character"]`)).toHaveAttribute('aria-current', 'step');
+        await expect(page.locator('#bk-setup-name')).toHaveValue('Pip of the Workroom');
+        await expect(row('hazel.png').locator('input')).toBeChecked();
+        await expect(row('hazel.png').locator('.bk-cast-role-toggle')).toHaveText('Main character');
+        await terms('1 character (1 main from turn 1, 0 guests');
+        await expect(page.locator(`${ROOT} .bk-begin`)).toBeVisible();
+    });
+
     test(`takes a character invited before Play on a finished surprise into the game on ${size}`, async ({ app }, info) => {
         test.setTimeout(300000);
         const { begin, gallery, invite, journal, page, play, prompts, reload, root, row, show, tap, terms } = await start(app, info);

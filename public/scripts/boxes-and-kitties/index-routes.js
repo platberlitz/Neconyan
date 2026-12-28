@@ -133,11 +133,12 @@ export function warmSetup() {
 }
 
 export function renderSetupRoute(ctx, state, overview, make = false) {
-    const setupKey = `bk-setup:${state.root.dataset.bkKind || 'campaign'}:${make ? 'make' : 'new'}`;
+    const entry = make ? 'make' : 'new';
+    const setupKey = `bk-setup:${state.root.dataset.bkKind || 'campaign'}:${entry}`;
     let resume = null;
     try {
         if (!overview) resume = JSON.parse(sessionStorage.getItem(setupKey));
-        sessionStorage.removeItem(setupKey);
+        else sessionStorage.removeItem(setupKey);
     } catch { /* Setup can still open without browser storage. */ }
     const forgetSetup = () => {
         state.setupUseArtPacks = null;
@@ -170,8 +171,8 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
         ]);
         if (!isCurrent()) return;
         const [cast, previous] = await Promise.all([
-            resume?.castId ? state.api.castSelection(resume.castId).catch(() => null) : null,
-            resume?.draftId ? state.api.draft(resume.draftId).catch(() => null) : null,
+            resume?.castId ? state.api.castSelection(resume.castId) : null,
+            resume?.draftId ? state.api.draft(resume.draftId) : null,
         ]);
         if (!isCurrent()) return;
         const kamige = kamigeSetup?.createKamigeSetup(scenarios.bundled) ?? null;
@@ -207,7 +208,7 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
                 beginSurprise: beginWith(async (draftId, body, onProgress) => waitAndBegin(state, await state.api.draft(draftId), body, onProgress)),
             },
         });
-        setup.dataset.bkSetupEntry = make ? 'make' : 'new';
+        setup.dataset.bkSetupEntry = entry;
         ctx.show(state, 'setup', setup);
         kamigeSetup?.followSetup(state.root);
         window.addEventListener('pagehide', () => {
@@ -217,7 +218,10 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
             } catch { /* Nothing to restore if browser storage is unavailable. */ }
         }, { once: true, signal: state.signal });
         if (resume?.inBuilder || (make && !resume)) await setup.bkMake(resume?.builderId);
-    });
+        if (resume && isCurrent()) {
+            try { sessionStorage.removeItem(setupKey); } catch { /* Browser storage is optional. */ }
+        }
+    }, entry);
 }
 
 export function renderAlbumRoute(ctx, state, focus = '') {
