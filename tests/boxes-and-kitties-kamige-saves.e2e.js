@@ -116,6 +116,21 @@ for (const phone of [true, false]) {
         const moved = await meta(page).textContent();
         await expect(meta(page)).not.toHaveText(started);
 
+        await press(page, page.locator(`${ROOT} .bk-back`), phone);
+        const row = page.locator(`${ROOT} .bk-card-row`).filter({ has: page.locator('.bk-card-load-save') });
+        const card = row.locator('.bk-card');
+        const load = row.locator('.bk-card-load-save');
+        const remove = row.locator('.bk-card-delete');
+        await expect(remove).toBeVisible();
+        const [cardBox, loadBox, removeBox] = await Promise.all([card.boundingBox(), load.boundingBox(), remove.boundingBox()]);
+        expect(removeBox.x).toBeGreaterThanOrEqual(loadBox.x + loadBox.width);
+        expect(loadBox.x).toBeGreaterThanOrEqual(cardBox.x + cardBox.width);
+        expect(removeBox.width).toBe(44);
+        expect(removeBox.y).toBeLessThan(cardBox.y + cardBox.height);
+        await screenshot(page, info, `hall-save-actions-${size}`);
+        await press(page, card, phone);
+        await expect(meta(page)).toHaveText(moved);
+
         // Loading goes straight from table to table: the Hall never shows on the way.
         // This account has no downloaded art, so one place is given a picture to show how it stands.
         await page.route('**/saves', async route => {

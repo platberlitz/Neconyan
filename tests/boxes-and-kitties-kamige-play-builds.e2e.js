@@ -180,7 +180,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
 
     test(`plays the same kamige twice on ${size}`, async ({ app }, info) => {
         test.setTimeout(400000);
-        const { begin, bytes, card, faults, gallery, model, page, reload, root, stored, tap } = await start(app, info);
+        const { begin, bytes, card, faults, gallery, model, page, reload, root, show, stored, tap } = await start(app, info);
         const { body } = await createBuild(root, { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: false });
         const { id } = body.build;
         const { plays: none, ...whole } = JSON.parse(bytes(id));
@@ -195,6 +195,12 @@ for (const [size, viewport] of Object.entries(SIZES)) {
             expect(plays.length).toBe(times);
             await reload();
         }
+        await openKamige(page);
+        const tellings = page.locator(`${ROOT} .bk-card-meta`).filter({ hasText: /Telling [12]/ });
+        await expect(tellings).toHaveCount(2);
+        for (const index of [1, 2]) await expect(tellings.filter({ hasText: `Telling ${index}` })).toHaveCount(1);
+        await show('hall-tellings');
+
         expect(model.seen, 'a whole kamige needs nothing written').toEqual([]);
         expect(faults).toEqual([]);
     });
