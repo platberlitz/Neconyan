@@ -66,7 +66,9 @@ async function writePremise(server, id) {
 
 /** Scripts words for every part of a campaign build, laid out for that build's own seed. */
 function writeCampaign(server, id) {
-    const { parts } = completeBuild({ seed: stored(server, id).seed });
+    const { seed, brief } = stored(server, id);
+    const { parts } = completeBuild({ genre: brief.genres[0], seed });
+    Object.assign(parts.premise.value, { secondaryGenre: null, intensity: null });
     for (const part of Object.keys(PART_VALUES)) {
         const own = ['puzzles', 'bible', 'opening', 'keepsakes'].includes(part) ? null : parts[part];
         server.model.answers.set(`build-${part}`, JSON.stringify({ value: own?.value ?? PART_VALUES[part], coverage: `Wrote the ${part}.`, questions: [], characterChecks: [] }));
