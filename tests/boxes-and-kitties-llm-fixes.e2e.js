@@ -264,11 +264,24 @@ for (const device of ['phone', 'desktop']) {
             await shot(page, `action-check-${device}`);
             await press(page, notice.getByRole('button', { name: 'Dismiss' }), phone);
             await expect(notice).toHaveCount(0);
+            await expect(page.locator(`${ROOT} button:focus`).first()).toBeVisible();
             expect(await pager.boundingBox()).toEqual(withNotice);
             await goToChoicesPage(page, phone);
             await waitForChoices(page);
             await expect(notice).toHaveCount(0);
+            if (phone) {
+                app.provider.mode.httpError = { status: 503, body: { error: { message: 'Fixture connection unavailable' } } };
+                await press(page, page.locator(`${ROOT} .bk-act-speak-pill`).first(), phone);
+                await page.locator('#bk-free-action-input').fill('I study the hinges on the garden gate for scratches.');
+                await press(page, page.locator(`${ROOT} .bk-free-action-submit`), phone);
+                await expect(notice).toBeVisible({ timeout: 45000 });
+                await expect(notice.locator('.bk-storyteller-notice-step')).toHaveText('This action check');
+                await expect(notice.locator('.bk-storyteller-notice-text > span')).toContainText('The house rules judged your action.');
+                await press(page, notice.getByRole('button', { name: 'Dismiss' }), phone);
+                await expect(notice).toHaveCount(0);
+            }
         } finally {
+            app.provider.mode.httpError = null;
             app.provider.mode.reply = null;
         }
     });

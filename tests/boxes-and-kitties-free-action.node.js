@@ -1072,6 +1072,7 @@ describe('Free actions through the service and the selected Adjudicator', () => 
         const shown = await bk.getCampaign(accountRoot, id);
         assert.deepEqual(shown.storyteller.notice, {
             step: 'action',
+            seq: chosen.body.state.seq,
             reason: 'timeout',
             detail: chosen.body.judgement.detail,
             route: { attempts: [{ attempt: 1, label: 'Judge', profileId: 'judge', ok: false, reason: 'timeout' }] },
