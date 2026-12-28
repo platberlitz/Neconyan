@@ -1,0 +1,1 @@
+- In **Macro Enhanced**'s **Reference** tab, unnamed slash-command arguments such as the text passed to **/me-eval** now show **text** instead of **=** as their argument name.
