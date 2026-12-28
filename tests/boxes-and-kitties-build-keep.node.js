@@ -12,7 +12,7 @@ import path from 'node:path';
 
 import { canonicalJson } from '../src/boxes-and-kitties/rules/canonical.js';
 import { WORLD_UNKEPT_NOTICE } from '../src/boxes-and-kitties/builder/commands.js';
-import { compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
+import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { keptBuild, keptPremise } from '../src/boxes-and-kitties/builder/keep.js';
 import { PART_IDS, newBuild } from '../src/boxes-and-kitties/builder/model.js';
 import { bundledScenarios, bundledWorldInput } from '../src/boxes-and-kitties/scenarios.js';
@@ -369,6 +369,12 @@ test('every bundled world, built out, compiles to the very same world; one made 
         }
         assert.equal(compiled.ok, true, `${id}: ${JSON.stringify(compiled.errors)}`);
         assert.equal(playable(compiled.world), playable(world), id);
+        if (id === 'doors-at-six') {
+            const skeleton = buildSkeleton(build);
+            assert.deepEqual(skeleton.places.map(place => place.actions.length), [5, 5, 5, 4, 5, 4]);
+            assert.deepEqual(skeleton.encounters, []);
+            assert.deepEqual(skeleton.bestiary, []);
+        }
     }
     const server = await startServer(t);
     const lantern = await call(server, 'POST', '/builds', { scenarioId: 'the-lantern-below' });
