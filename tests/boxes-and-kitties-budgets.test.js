@@ -91,7 +91,8 @@ describe('Boxes & Kitties budgets', () => {
     test('keeps the lazy stylesheets within their individual budgets', () => {
         // Raised to 130.625 KiB (133,642 B measured) for the short desktop reader and phone pager.
         // Raised to 131.125 KiB (134,199 B measured) so narration still splits on a short sideways phone.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(131.125 * KIB);
+        // Raised to 131.25 KiB (134,362 B measured) so large text keeps the words of a reward whole.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(131.25 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.

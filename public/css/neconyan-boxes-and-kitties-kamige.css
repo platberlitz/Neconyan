@@ -213,7 +213,7 @@
   }
 }
 /* Large text on a phone */
-@container (width <= 18rem) {
+@container (width <= 18.95rem) {
   #bk-root[data-bk-kind='kamige'] .bk-topbar .bk-tier-badge { display: none; }
 }
 #bk-root .bk-tab[data-bk-tab='bonds']:not([data-bk-unread='true']) > .bk-room-dot, #bk-root .bk-bonds-switch-btn:not([data-bk-unread='true']) > .bk-room-dot { display: none; }

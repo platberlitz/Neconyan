@@ -487,6 +487,8 @@ body.bk-open #bk-delete-confirm .menu_button:focus-visible { outline: 2px solid 
 #bk-root .bk-act-clocks { justify-content: center; }
 #bk-root .bk-offers { margin: 0; }
 #bk-root .bk-offer .bk-seal { font-size: .875rem; }
+#bk-root .bk-offer { grid-template-columns: var(--bk-seal-size) minmax(min-content, 1fr) auto; }
+#bk-root .bk-offer .bk-plaque-text { overflow-wrap: break-word; }
 #bk-root .bk-rest { display: grid; gap: .5rem; }
 #bk-root .bk-rest-row { display: flex; align-items: center; gap: .75rem; }
 #bk-root .bk-rest-value { min-width: 2.5rem; font-size: 1.25rem; font-variant-numeric: tabular-nums; text-align: center; }
