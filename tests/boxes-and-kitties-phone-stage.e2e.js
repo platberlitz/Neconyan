@@ -182,21 +182,21 @@ test('keeps the first Twelve for Supper narration visible when a large-text phon
         await readOpening(`twelve-for-supper-opened-sideways-${parseInt(zoom)}`);
     }
 
-    // A card that cannot be split grows the page, and the player can scroll to its end.
+    // A card that cannot be split scrolls inside its page, and the page buttons stay on the screen.
     const tallCard = await page.addStyleTag({ content: '#bk-root .bk-story-pager .bk-bubble { min-height: 400px !important; }' });
     await page.evaluate(() => { document.documentElement.style.fontSize = '100%'; });
     await expect(active).toHaveClass(/bk-page--full-content/);
     await settle(page);
     const reach = await active.evaluate(slide => {
         const scroller = slide.closest('.bk-scroll');
-        scroller.scrollTop = scroller.scrollHeight;
+        slide.scrollTop = slide.scrollHeight;
         const [card, track, view, next] = [slide.querySelector('.bk-bubble'), slide.parentElement, scroller, slide.closest('.bk-story-pager').querySelector('.bk-pager-next')]
             .map(node => node.getBoundingClientRect());
-        const result = { tall: card.height >= 399, whole: track.height >= card.height - 1, end: card.bottom <= view.bottom + 1, next: next.bottom <= view.bottom + 1, scrolled: scroller.scrollTop > 0 };
-        scroller.scrollTop = 0;
+        const result = { tall: card.height >= 399, end: card.bottom <= track.bottom + 1, next: next.top >= track.bottom - 1 && next.bottom <= view.bottom + 1, scrolled: slide.scrollTop > 0, still: scroller.scrollTop === 0 };
+        slide.scrollTop = 0;
         return result;
     });
-    expect(reach).toEqual({ tall: true, whole: true, end: true, next: true, scrolled: true });
+    expect(reach).toEqual({ tall: true, end: true, next: true, scrolled: true, still: true });
     await tallCard.evaluate(style => style.remove());
     await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
     await expect(active).not.toHaveClass(/bk-page--full-content/);

@@ -285,7 +285,13 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     });
 
     function syncJumpButton(index = pager.index()) {
-        toChoicesBtn.hidden = index >= choicesPageIndex;
+        const arrived = index >= choicesPageIndex;
+        toChoicesBtn.hidden = false;
+        // In a second row its room stays on the choices pages, or Previous and Next would drop by a row.
+        const held = arrived && choicesPageIndex > 0 && Boolean(boxOf())
+            && toChoicesBtn.getBoundingClientRect().top >= pager.element.querySelector('.bk-pager-prev').getBoundingClientRect().bottom - 1;
+        toChoicesBtn.hidden = arrived && !held;
+        toChoicesBtn.style.visibility = held ? 'hidden' : '';
     }
 
     function topOfChoices() {

@@ -1035,8 +1035,10 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-aside-box { width: 100%; max-height: none; }
 #bk-root [data-bk-small-pages] .bk-page--bare :is(.bk-bubble-role, .bk-bubble-expr) { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble-body { grid-column: 1 / -1; }
-#bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble { padding-top: 0; row-gap: 0; }
-#bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble-head { padding-block: 0; line-height: 1.2; }
+#bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble { padding-block: 0 .125rem; row-gap: 0; }
+#bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble-head { flex-wrap: nowrap; padding: 0 .5rem; line-height: 1.2; }
+#bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble-name { min-width: 0; overflow: hidden; font-size: .75rem; letter-spacing: 0; text-overflow: ellipsis; white-space: nowrap; }
+#bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble-part { flex: none; }
 /* Narration has no name tab to leave room for, and its part number stands beside the words. */
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble[data-bk-tag='narrate'] { margin-top: 0; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble[data-bk-tag='narrate'] > .bk-bubble-body:has(> .bk-bubble-part) { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
