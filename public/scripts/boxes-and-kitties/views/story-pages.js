@@ -77,6 +77,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let measuredAhead = false;
     let deferredTalk = null;
     let choiceAnchor;
+    let facesEnd = '';
     let turned = null;
     let statusPage = -1;
     const WRITING = '.bk-act-speak-pill, .bk-free-action-pill, .bk-say-pill, .bk-say-edit, .bk-say-clear';
@@ -189,6 +190,19 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const limit = shortLandscape.matches && slide.dataset.bkPageKind !== 'choices' && !slide.classList.contains('bk-page--full-content')
             ? pager.track.clientHeight || undefined : undefined;
         render(lastRenderArgs, limit);
+    }
+
+    /** A notice over a face takes less room, and the pages follow when the room below the faces changes. */
+    function clearFaces(covers) {
+        const notice = lastRenderArgs?.notice;
+        if (!drawnFor || !notice?.textContent || editingChoices()) return;
+        const end = notice.closest('.bk-left')?.style.getPropertyValue('--bk-face-end') || '';
+        if (!('bkTight' in notice.dataset)) {
+            if (!covers(notice)) return;
+            notice.dataset.bkTight = '';
+        } else if (end === facesEnd) return;
+        facesEnd = end;
+        render(lastRenderArgs);
     }
 
     /** After a new text size the passages are measured one at a time, so the page answers in between; then they are laid out. */
@@ -597,6 +611,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         pager,
         render,
         refit,
+        clearFaces,
         restoreChoices,
         isOnChoicesPage,
         next: () => pager.next(),

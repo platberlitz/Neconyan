@@ -448,6 +448,25 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
    .bk-story-pager .bk-pager-bar.bk-pager-bar { flex-wrap: nowrap; gap: .25rem; > .bk-pager-status { flex: 1 1 auto; } > .bk-pager-extras { flex-direction: row-reverse; } > .bk-pager-next { order: 5; } }
    .bk-story-pager .bk-pager-bar.bk-pager-bar button { gap: 0; min-width: 44px; padding-inline: .25rem; }
    .bk-story-pager :is(.bk-pager-bar, .bk-reader) button > span:not(.bk-reader-speed) { font-size: 0; }
+   .bk-talk-actions { grid-template-columns: minmax(0, 1fr); }
+  }
+ }
+}
+/* A kamige's title and names stay short there too, so a face has room between them and the words. */
+@media (max-width: 768px) and (orientation: portrait) {
+ @container bk-reading (width <= 18rem) {
+  #bk-root[data-bk-kind='kamige']:not([data-bk-mode='battle'], [data-bk-layout='nvl-overlay']) .bk-table-view[data-bk-small-pages] {
+   .bk-stage-plate { gap: 0; padding-block: .125rem; }
+   .bk-scene-title { font-size: 1.25rem; }
+   .bk-stage-cast-space { display: none; }
+   .bk-stage-cast { gap: .125rem; font-size: .625rem; }
+   .bk-stage-cast > span { padding: .125rem .25rem; }
+   .bk-stage-cast-wrap > .bk-stage-cast { position: static; }
+   @media (max-height: 700px) {
+    .bk-stage-plate { margin-block: .125rem 0; }
+    .bk-scene-title { font-size: 1.125rem; }
+    .bk-scene-location { font-size: .625rem; }
+   }
   }
  }
 }
@@ -515,7 +534,7 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
   .bk-story-pager .bk-pager-bar.bk-pager-bar button { gap: 0; min-width: 44px; padding-inline: .25rem; }
   .bk-story-pager :is(.bk-pager-bar, .bk-reader) button > span:not(.bk-reader-speed) { font-size: 0; }
  }
- #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv']):not([data-bk-mode='battle']) [data-bk-small-pages] .bk-manuscript:has(> .bk-table-notice[data-bk-tight]:not(:empty)):not(:has(.bk-page--full-content[data-bk-active='true'], .bk-act-break)) { max-height: min(66%, 34rem); }
+ #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv']):not([data-bk-mode='battle']) [data-bk-small-pages] .bk-manuscript:has(> .bk-table-notice[data-bk-tight]:not(:empty)):not(:has(.bk-page--full-content[data-bk-active='true'], .bk-act-break)) { max-height: min(66%, 34rem, calc(100% - var(--bk-face-end, 0px) - .5rem)); }
  /* Under a kamige's status row a short screen has room for the words or for a face, not for both beside a notice: the title and the names keep a line each. */
  @media (max-height: 700px) {
   @container bk-reading (width <= 18rem) {
@@ -525,10 +544,7 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
   @container bk-reading (width <= 18rem) {
    #bk-root#bk-root[data-bk-kind='kamige']:not([data-bk-mode='battle']) [data-bk-small-pages] .bk-left:has(> .bk-manuscript > .bk-table-notice[data-bk-tight]:not(:empty)) {
     :is(.bk-stage-actors, .bk-party-pips, .bk-crest, .bk-caption) { visibility: hidden; }
-    .bk-stage-plate { margin-block: .125rem 0; padding-block: .125rem 0; gap: 0; }
-    .bk-scene-title { font-size: 1.125rem; }
-    :is(.bk-stage-cast, .bk-stage-cast-space) { flex-wrap: nowrap; gap: .125rem; font-size: .625rem; }
-    :is(.bk-stage-cast, .bk-stage-cast-space) > span { padding: .125rem .25rem; }
+    .bk-stage-cast { flex-wrap: nowrap; }
    }
   }
  }

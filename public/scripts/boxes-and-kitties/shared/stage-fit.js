@@ -90,6 +90,9 @@ export function estimateHeadBox(rows, naturalWidth = 1, naturalHeight = 1) {
     const box = { top: top / list.length, h: height / naturalHeight, cx: n ? sum / n : 0.5, guess: true };
     const widest = Math.max(...list.map((_, i) => widthAt(i)));
     if (bottom === list.length - 1 && shoulder <= bottom && (shoulder - top) * rowH > 0.27 * figH && figH >= widest && widthAt(bottom) >= 0.75 * widest) box.bust = true;
+    // The first rows are head alone, before any shoulder; a face is a little longer than it is wide.
+    const skull = Math.max(...list.slice(top, top + Math.max(1, Math.round((bottom - top + 1) * 0.08))).map((_, i) => widthAt(top + i)));
+    if (!box.bust) box.chin = clamp(1.15 * skull / height, 0.5, 1.25);
     return box;
 }
 

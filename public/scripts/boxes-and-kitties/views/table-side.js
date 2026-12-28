@@ -242,7 +242,22 @@ export function createTableSide({
     }
 
     let dismissedNotice = '';
+    let offFaces = false;
     let overStage = false;
+
+    /** A closed notice leaves faces clear: one laid over the scene goes to the story, where it can take less room. Touching a chin is fine. */
+    function clearFaces(faces) {
+        const covers = node => {
+            const box = node.getBoundingClientRect();
+            return box.height > 0 && faces.some(face => box.left < face.right && box.right > face.left
+                && box.bottom > face.top && box.top < face.chin - (face.chin - face.top) * 0.12);
+        };
+        if (noticeCard?.parentElement === noticeOverlay && covers(noticeCard)) {
+            offFaces = true;
+            placeNotice();
+        }
+        storyPages.clearFaces(covers);
+    }
 
     /** A notice that can be put away lies over the stage. Where it would also cover the story, it takes its own room. */
     function placeNotice() {
@@ -250,7 +265,7 @@ export function createTableSide({
         const left = noticeOverlay.parentElement;
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
         const narrow = shortLandscapeMedia().matches || (bkRoot?.dataset.bkDevice === 'phone' && left?.clientWidth <= 18 * rem);
-        const host = overStage && !(narrow && 'bkSmallPages' in tableElement.dataset) ? noticeOverlay : noticeHost;
+        const host = overStage && !((narrow || offFaces) && 'bkSmallPages' in tableElement.dataset) ? noticeOverlay : noticeHost;
         if (noticeCard.parentElement !== host) host.append(noticeCard);
     }
 
@@ -266,6 +281,7 @@ export function createTableSide({
         noticeKey = key;
         noticeCard?.remove();
         noticeCard = null;
+        offFaces = false;
         if (!notice || (dismissible && (dismissedNotice || putAway(view.id)) === identity)) return;
         if (!storytellerMod) {
             ensureStorytellerNotice();
@@ -685,7 +701,7 @@ export function createTableSide({
         }
         stageFitLoading ??= import('../components/stage-fit.js').then(({ createStageFit }) => {
             if (isDestroyed()) return;
-            stageFit = createStageFit({ stage, slots: [primaryActorSlot, secondaryActorSlot].filter(Boolean), getArt: () => getView()?.art });
+            stageFit = createStageFit({ stage, slots: [primaryActorSlot, secondaryActorSlot].filter(Boolean), getArt: () => getView()?.art, onFaces: clearFaces });
             stageFit.refit();
         }).catch(() => {
             stageFitLoading = null;

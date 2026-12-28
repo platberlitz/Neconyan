@@ -290,7 +290,8 @@ export function fitPages(pages, pager, { reading, limit, draft = false } = {}) {
         // A line still being written may show only its last part here; the beat holds all of it.
         const speech = !page.verbatim && (beat?.kind === 'spoken' || beat?.tag === 'say' || beat?.tag === 'player');
         const { text, wrap } = speech ? speechText(beat.text) : { text: page.live ? beat.text : line.textContent };
-        const badge = h('span', { class: 'bk-bubble-part bk-num', text: '1/2' });
+        const whole = page;
+        const badge = h('span', { class: 'bk-bubble-part bk-num', text: page.count || '1/2' });
         const put = (part, list) => {
             line.firstChild.nodeValue = wrap && part ? `‘${part}’` : part;
             if (placed !== list) node.replaceChildren(...list);
@@ -357,6 +358,17 @@ export function fitPages(pages, pager, { reading, limit, draft = false } = {}) {
         let parts = text ? split(lead) : [{ from: 0, text }];
         // What comes before the words leaves room for a whole sentence, or takes a page of its own.
         if (lead.length && !/[.!?…]['’”")]*$/.test(parts[0].text)) parts = split(lead = []);
+        // A longer count such as '10/10' can wrap the heading, so the words are laid out again beside it.
+        const count = `${parts.length}/${parts.length}`;
+        if (parts.length > 1 && count.length > badge.textContent.length) {
+            const headed = head?.offsetHeight;
+            badge.textContent = count;
+            if (!head || head.offsetHeight !== headed) {
+                put(text, kids);
+                placed = null;
+                return fit({ ...whole, count });
+            }
+        }
         const last = parts.at(-1);
         if (parts.length < 2) badge.remove();
         const tail = !after.some(kid => kid.childNodes.length) || fits(last.text, [...(parts.length > 1 ? [] : lead), ...story, ...after]) ? after : [];
