@@ -435,7 +435,10 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     globalThis.addEventListener('resize', () => refit(), listening);
     document.fonts?.addEventListener('loadingdone', () => refitLoaded('fonts'), listening);
     pager.track.addEventListener('load', event => {
-        if (event.target.matches('img') && event.target.closest('.bk-page[data-bk-page-index]')) refitLoaded('images');
+        const image = event.target;
+        const source = image.currentSrc || image.src;
+        // Refitting can recreate the element and fire load again for the same picture.
+        if (source && image.matches('img') && image.closest('.bk-page[data-bk-page-index]')) refitLoaded(`image:${source}`);
     }, { capture: true, signal: listening.signal });
     root?.addEventListener('focusout', () => {
         if (!heldFit) return;
