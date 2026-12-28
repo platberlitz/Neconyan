@@ -233,6 +233,9 @@
 - When a reply breaks off or forgets a closing tag, the **Quest Log** card now shows every line it has, and Quest Log, **Scene Tracker**, **Status Tracker** and 25 other trackers no longer replace your saved details with a bare title.
 - The **Quest Log** card has a new look: active, finished and failed quests each get their own ribbon or seal, and what's done and what's left are proper checklists.
 - **Quest Log** cards no longer spill out of their box when a quest has a lot of objectives, and they show their state and exact progress in the side panel and note cards too. **Regex Agent Themes** now reach agents you add later without a reload, and style side panel and note cards fully. Saved agents that missed their update at start-up get it now.
+- **Kamige™ Maker** is a new mode in the **Modes** list that plays like a visual novel: pick a bakery romance or a dark village mystery, get closer to its people on the **Bonds** page, question witnesses, and let your answers decide whose story you follow and how it ends, with twenty save slots for trying another way. You can invite characters from your library, write your own with **Make a kamige**, by hand or with a model, turn a campaign you built into one, or press **Surprise me** to have your model write one you know nothing about.
+- The bundled **Boxes & Kitties** campaigns and **Kamige™ Maker** stories can now show their own backgrounds and story pictures, as optional downloads under **Story pictures** in the **Workshop**.
+- In **Boxes & Kitties**, the characters in the ready-made campaigns now change their expression with the story and look the part in a fight, as long as you've downloaded that campaign's art pack.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -447,6 +450,7 @@
 - PR #1329 (2026-12-23) `fix(custom): drop None on Gemini 3+ and settings GPT-6 refuses`
 - PR #1330 (2026-12-23) `ci(tests): shard PR server tests across 4 parallel jobs`
 - PR #1331 (2026-12-23) `build(styles): calculate cache labels and help revision from files`
+- PR #1332 (2026-12-28) `feat(bk): add kamige maker, a visual novel mode`
 - PR #1333 (2026-12-23) `fix(presets): stop the list jumping when you turn things on or off`
 - PR #1334 (2026-12-23) `fix(conversation): stop regex rules from breaking weekly schedules`
 - PR #1335 (2026-12-23) `fix(agents): use persona names in bundled examples`
