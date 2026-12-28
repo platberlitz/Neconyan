@@ -623,7 +623,8 @@ function outcomeProblems(kamige, sealed) {
         ...rolled.filter(([, { results }, needed]) => (results === undefined ? ahead && needed : !sameKeys(results, RESULTS) || !RESULTS.every(key => isText(results[key], REVEAL_MAX))))
             .map(([where]) => `${where}:results`),
         ...(early === undefined ? (ahead ? ['early-endings:missing'] : []) : !sameKeys(early, EARLY_STOPS) ? ['early-endings:keys'] : EARLY_STOPS
-            .filter(how => !isText(early[how].title, 60) || !list(early[how].lines).length || !early[how].lines.every(line => isText(line, 200)))
+            .filter(how => !isText(early[how].title, 60) || !list(early[how].lines).length || !early[how].lines.every(line => isText(line, 200))
+                || (early[how].cause !== undefined && !isText(early[how].cause, 200)))
             .map(how => `early-endings.${how}:words`)),
     ];
 }

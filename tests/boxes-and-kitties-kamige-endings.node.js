@@ -92,6 +92,7 @@ describe('The endings of a written kamige', () => {
                         assert.ok(ending.cause, `${how} keeps its cause`);
                         const own = fileOf(id).kamige.earlyEndings[how];
                         assert.equal(ending.title, own.title);
+                        if (own.cause) assert.equal(ending.cause, own.cause);
                         const told = tm.templateEpilogue({ ...at, ending }, worldOf(id), 'romance');
                         assert.deepEqual([told.text.split('\n\n'), told.source], [own.lines, 'script']);
                     }
@@ -108,6 +109,55 @@ describe('The endings of a written kamige', () => {
         const { events } = tm.advance(play.state, play.game, { seq: play.state.seq, advanceId: chapterOfferId(play.state), rest: 2 });
         const ending = events.find(entry => entry.type === 'ending.triggered').data;
         assert.ok(!world.sealed.endings.some(entry => entry.title === ending.title), ending.title);
+    });
+
+    it('gives every early stop of The Parcel for Nobody its own gentle line, on the page and in the Chronicle', t => {
+        const id = 'the-parcel-for-nobody';
+        const world = worldOf(id);
+        const { state } = start(id);
+        const own = fileOf(id).kamige.earlyEndings;
+        const harsh = /Broken by|Killed by|doom clock/i;
+        const stops = {
+            health: at => { at.sheet.health.now = 0; },
+            resolve: at => { at.sheet.resolve.now = 0; },
+            doom: at => { at.clocks.doom.now = at.clocks.doom.max; },
+        };
+        const causes = Object.entries(stops).map(([how, empty]) => {
+            const at = structuredClone(state);
+            empty(at);
+            const ending = evaluateEnding(at, world);
+            assert.equal(ending.title, own[how].title);
+            assert.ok(own[how].cause, `${how} has a line of its own`);
+            assert.equal(ending.cause, own[how].cause);
+            assert.doesNotMatch(ending.cause, harsh);
+
+            const account = makeAccount(t);
+            const created = newCampaign(account.root, { world, lengthId: 'standard', shadowDir: account.shadowDir });
+            const enabled = [{ type: 'adventure.enabled', turn: 0, data: { ...adventureTerms(), source: 'begin' } }];
+            enabled.push(...kamigeBeginEvents(applyPreview(created.state, enabled, AT), { world, lengthId: 'standard', at: AT }));
+            const ended = { type: 'ending.triggered', turn: 0, data: { ...ending, turn: 0, at: AT } };
+            const shown = publicCampaign({ id: created.id, frozen: {} }, world, applyPreview(created.state, [...enabled, ended], AT));
+            assert.equal(shown.state.ending.cause, own[how].cause, 'the ending page');
+            commitEvents(account.root, created.id, created.state, [...enabled, ended], { at: AT, shadowDir: account.shadowDir });
+            recoverAccount(account.root, { at: AT, shadowDir: account.shadowDir });
+            assert.equal(readArchive(account.root, created.id).chronicle.ending.cause, own[how].cause, 'the Chronicle');
+            return ending.cause;
+        });
+        assert.equal(new Set(causes).size, 3);
+        assert.match(evaluateEnding(state, world, { forfeit: true }).cause, /^Walked away on turn \d+$/);
+
+        const play = playKamige(start(id), player(world), { until: at => at.phase === 'awaiting-advance' });
+        play.state.clocks.doom.now = play.state.clocks.doom.max;
+        const { events } = tm.advance(play.state, play.game, { seq: play.state.seq, advanceId: chapterOfferId(play.state), rest: 0 });
+        assert.equal(events.find(entry => entry.type === 'ending.triggered').data.cause, own.doom.cause, 'at the end of a chapter');
+    });
+
+    it('leaves the causes of the other stories as they were', () => {
+        for (const id of Object.keys(ENDINGS)) {
+            const { state } = start(id);
+            state.sheet.resolve.now = 0;
+            assert.match(evaluateEnding(state, worldOf(id)).cause, /^Broken by /);
+        }
     });
 
     it('keeps the words after an answer that ends the story', async () => {
@@ -258,6 +308,7 @@ describe('What is rolled in a written kamige', () => {
         assert.deepEqual(problems(sealed => { delete sealed.finale[0].results.partial; }), [`finale.${worldOf('twelve-for-supper').sealed.finale[0].id}:results`]);
         assert.deepEqual(problems(sealed => { delete sealed.kamige.earlyEndings; }), ['early-endings:missing']);
         assert.deepEqual(problems(sealed => { sealed.kamige.earlyEndings.doom.lines = ['x'.repeat(201)]; }), ['early-endings.doom:words']);
+        assert.deepEqual(problems(sealed => { sealed.kamige.earlyEndings.doom.cause = 'x'.repeat(201); }), ['early-endings.doom:words']);
         assert.deepEqual(problems(sealed => { sealed.kamige.script = 'live'; delete sealed.kamige.earlyEndings; }), []);
     });
 });

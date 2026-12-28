@@ -4414,6 +4414,7 @@
     "earlyEndings": {
       "health": {
         "title": "Sent Home with Soup",
+        "cause": "You had a temperature, and they sent you home with soup and two scarves",
         "lines": [
           "You have a temperature, and Miso can tell from across the room. You are sent home with soup, two scarves and a list from Taro.",
           "The parcel waits. It has been very patient so far. Nori promises to tell you everything, and some of it will be true."
@@ -4421,6 +4422,7 @@
       },
       "resolve": {
         "title": "An Early Night",
+        "cause": "You had asked enough questions, and all three of them told you to go home",
         "lines": [
           "You have asked enough questions for now. You say so, and all three of them say 'Go home' at the same moment, kindly.",
           "On Saturday somebody will tell you how it came out. There is a mug on your desk with a saucer over it, to keep the tea warm."
@@ -4428,6 +4430,7 @@
       },
       "doom": {
         "title": "The Lamps Without Us",
+        "cause": "Friday's lamps were lit before you had your answer",
         "lines": [
           "The week goes by faster than you do. When Friday's lamps are lit you are still on the stairs with the question in your hand.",
           "It is beautiful, as it happens. You watch it from the landing window, four in a row. The far window can wait for another year."

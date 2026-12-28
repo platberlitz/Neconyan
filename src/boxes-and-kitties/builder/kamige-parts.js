@@ -165,7 +165,7 @@ const script = (ctx, value, where) => {
     const clean = record({
         scenes: mapOf(COUNTS.scenes, scriptScene),
         hearts: mapOf(COUNTS.hearts, followUps),
-        earlyEndings: record(Object.fromEntries(EARLY_STOPS.map(how => [how, record({ title: words(), lines: listOf(8, words()) })]))),
+        earlyEndings: record(Object.fromEntries(EARLY_STOPS.map(how => [how, record({ title: words(), cause: words(), lines: listOf(8, words()) })]))),
     })(ctx, value, where);
     if (clean && scriptCharacters(clean) > SCRIPT_CHARACTERS) return refuse(ctx, 'script:too-long');
     return clean;

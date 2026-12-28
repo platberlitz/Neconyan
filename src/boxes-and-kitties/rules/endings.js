@@ -176,13 +176,14 @@ export function authoredEnding(state, world) {
 /**
  * How a game that stops before its finale is titled. A kamige's written endings belong
  * to its routes and are reached through the finale, so an early stop never takes one.
+ * A story can word the cause of an early stop itself.
  * @param {'health'|'resolve'|'doom'|'forfeit'} how
  */
 export function earlyEnding(world, endingClass, how, state) {
     if (world?.sealed?.noFights && how !== 'forfeit') return pickEnding(world, 'defeat', state);
     if (!state.kamige) return pickEnding(world, endingClass, state);
     const own = world?.sealed?.kamige?.earlyEndings?.[how];
-    return { class: endingClass, id: own ? `early-${how}` : endingClass, title: own?.title ?? GENERIC_ENDINGS[endingClass] };
+    return { class: endingClass, id: own ? `early-${how}` : endingClass, title: own?.title ?? GENERIC_ENDINGS[endingClass], ...(own?.cause && { cause: own.cause }) };
 }
 
 function keyAllyDead(state, world) {
@@ -294,7 +295,7 @@ export function evaluateEnding(state, world, { signatureId = 'none', killedBy = 
     const ownCause = world?.sealed?.noFights && picked.class === 'defeat' ? WORKROOM_CAUSE[how ?? 'finale'] : null;
     return {
         ...picked,
-        cause: ownCause || causeText(endingClass, { state, world, source, check: check ? { ...check, finale: Boolean(finale) } : null }),
+        cause: ownCause || picked.cause || causeText(endingClass, { state, world, source, check: check ? { ...check, finale: Boolean(finale) } : null }),
         turn: state.turn,
     };
 }

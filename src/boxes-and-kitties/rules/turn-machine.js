@@ -953,8 +953,8 @@ export function advance(state, game, body = {}) {
     if (isDoomFull(after)) {
         const cls = 'defeat';
         const picked = game.world?.sealed?.noFights ? evaluateEnding(after, game.world) : {
-            ...earlyEnding(game.world, cls, 'doom', after),
             cause: causeText(cls, { state: after, world: game.world }),
+            ...earlyEnding(game.world, cls, 'doom', after),
             turn: after.turn,
         };
         const tail = event('ending.triggered', state.turn, {
