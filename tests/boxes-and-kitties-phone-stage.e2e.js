@@ -35,6 +35,49 @@ Could somebody have come in that way? Yes; somebody could have left the same way
 const ACTIVE = `${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`;
 const LAYOUTS = ['classic-adv', 'storybook-folio', 'cinema-dock', 'casebook-column', 'phantom-stage', 'standing-stage', 'pantheon-plaque', 'nvl-overlay', 'tactical-minimal'];
 
+async function checkSidewaysHall(page, names) {
+    const hall = page.getByRole('region', { name: 'Hall', exact: true });
+    for (const zoom of ['125%', '100%']) {
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+        await expect.poll(() => hall.evaluate(region => {
+            const root = region.closest('#bk-root');
+            return root.scrollWidth <= root.clientWidth + 1 && root.scrollLeft === 0;
+        })).toBe(true);
+        if (zoom === '100%') {
+            const sameLayout = await hall.evaluate(region => {
+                const header = region.querySelector('.bk-hall-head');
+                const geometry = () => Array.from(header.querySelectorAll('.bk-hall-mark, .bk-hall-titles, .bk-hall-actions, button'), node => {
+                    const { x, y, width, height } = node.getBoundingClientRect();
+                    return [x, y, width, height];
+                });
+                const current = geometry();
+                // Turn off this Hall's container query to measure the existing three-column header.
+                region.style.containerType = 'normal';
+                const previous = geometry();
+                region.style.removeProperty('container-type');
+                return JSON.stringify(current) === JSON.stringify(previous);
+            });
+            expect(sameLayout).toBe(true);
+        }
+        for (const name of names) {
+            const control = hall.getByRole('button', { name, exact: true });
+            await control.scrollIntoViewIfNeeded();
+            await expect(control).toBeInViewport({ ratio: 0.99 });
+            await expect.poll(() => control.evaluate(button => {
+                const bounds = button.getBoundingClientRect();
+                const viewport = button.closest('#bk-root').getBoundingClientRect();
+                const label = document.createRange();
+                label.selectNodeContents(button);
+                const text = label.getBoundingClientRect();
+                return bounds.left >= viewport.left - 1 && bounds.right <= viewport.right + 1
+                    && text.left >= bounds.left - 1 && text.right <= bounds.right + 1;
+            })).toBe(true);
+            await control.tap({ trial: true });
+        }
+    }
+    await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
+}
+
 test('keeps the first Twelve for Supper narration visible when a large-text phone turns sideways', async ({ app }, info) => {
     test.setTimeout(180000);
     const { page } = await openAccount(app, { phone: true });
@@ -113,10 +156,12 @@ test('keeps the first Twelve for Supper narration visible when a large-text phon
         await textFits(active.locator('.bk-bubble-text'));
     }
     await back.tap();
-    await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible();
+    const hall = page.getByRole('region', { name: 'Hall', exact: true });
+    await expect(hall).toBeVisible();
     await expect(rail).toBeVisible();
     await screenshot(page, info, 'twelve-for-supper-sideways-large-hall');
-    await page.locator(`${ROOT} .bk-new-game`).tap();
+    await checkSidewaysHall(page, ['New kamige', 'Make a kamige', 'Album', 'Workshop', 'Table Studio', 'Close']);
+    await hall.getByRole('button', { name: 'New kamige', exact: true }).tap();
     await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
     await expect(rail).toBeVisible();
 });
@@ -139,6 +184,7 @@ test('a short sideways Boxes & Kitties table gives the sidebar back to the Hall 
     await back.tap();
     await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible();
     await expect(rail).toBeVisible();
+    await checkSidewaysHall(page, ['New game', 'Workshop', 'Table Studio', 'Close']);
     await page.locator(`${ROOT} .bk-new-game`).tap();
     await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
     await expect(rail).toBeVisible();

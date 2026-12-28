@@ -335,8 +335,9 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await invite('hazel.png', 'Main character');
         await setup.play(id);
         await terms('3 characters (3 main from turn 1, 0 guests');
-        const warning = page.locator(ROOT).getByText(/^Large cast \(3 invited characters\)/);
-        await expect(warning.filter({ visible: true })).toBeVisible();
+        const warning = page.locator(`${ROOT} .bk-setup-large-cast-warn`);
+        await expect(warning).toBeVisible();
+        await expect(warning).toContainText(/^Large cast \(3 invited characters\)/);
         await show('kamige-1-large-cast');
         await goToSetupStep(page, 'character', phone);
         for (const key of ['mira.png', 'jade.png', 'hazel.png']) {

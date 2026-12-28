@@ -336,7 +336,6 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             }).catch(() => {});
         }
         recovering = Boolean(drawnFor && pages.some(page => page.className?.includes('bk-page--full-content')));
-        // A combined ruling and first line may become two pages as the reply grows or seals.
         const rulingIndex = fitBox ? pages.findIndex(page => page.node.querySelector('.bk-ruling')) : -1;
         if (rulingIndex >= 0) pages[rulingIndex].at[1] = -1;
         choicesPageIndex = -1;
@@ -354,7 +353,6 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         onFaces?.(collectPortraitUrls(allBeats, view));
         const prevIndex = pager.index();
         const sameContent = contentKey === lastContentKey;
-        // A late piece redraws the same story: a page that comes out alike stays.
         const next = pages.map(({ kind, node }) => ({ node, html: (kind === 'talk' || (kind === 'beat' && !liveBuilt)) && node.outerHTML }));
         const kept = [choicesPage, ...(phoneTalk?.controls || []).map(page => page.node)];
         if (sameContent) {
@@ -386,7 +384,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         } else if (state.phase === 'rerolling' && wasOnChoices) {
             returnToChoices = true;
         }
-        // The place is kept in the words: another screen or text size pages them afresh.
+        // Keep the reading position on reflow.
         const placeOf = ([i, from]) => Math.max(0, pages.findLastIndex(({ at }) => at && (at[0] < i || (at[0] === i && at[1] <= from))));
         let jumpTo = !sameTurn ? 0 : reading ? placeOf(reading) : prevIndex;
         if (sameTurn && currentRuling && rulingIndex >= 0) jumpTo = rulingIndex;
@@ -430,7 +428,10 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     globalThis.addEventListener('resize', () => refit(), listening);
     document.fonts?.addEventListener('loadingdone', () => refitLoaded('fonts'), listening);
     pager.track.addEventListener('load', event => {
-        if (event.target.matches('img') && event.target.closest('.bk-page[data-bk-page-index]')) refitLoaded('images');
+        const image = event.target;
+        const source = image.currentSrc || image.src;
+        // Refitting can recreate the element and fire load again for the same picture.
+        if (source && image.matches('img') && image.closest('.bk-page[data-bk-page-index]')) refitLoaded(`image:${source}`);
     }, { capture: true, signal: listening.signal });
     root?.addEventListener('focusout', () => {
         if (!heldFit) return;

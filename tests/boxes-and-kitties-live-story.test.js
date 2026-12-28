@@ -199,6 +199,42 @@ describe('P1-32 the page being read owns the stage speaker', () => {
         return { ctrl, story, seen, render };
     }
 
+    test('each late picture can refit the phone pages once, even after another picture loads', async () => {
+        const { innerWidth, innerHeight, getComputedStyle } = globalThis;
+        Object.assign(globalThis, {
+            innerWidth: 393,
+            innerHeight: 852,
+            getComputedStyle: () => ({ fontSize: '16px', getPropertyValue: () => '' }),
+        });
+        document.getElementById('bk-root').dataset.bkDevice = 'phone';
+        const { ctrl, story, seen, render } = setup();
+        try {
+            ctrl.apply({ type: 'story-start' });
+            streamLine(ctrl, 0, { tag: 'narrate' }, 'The bell tolls.');
+            render();
+            await flush();
+            const track = story.pager.track;
+            const load = source => {
+                const image = ui.h('img', { src: source });
+                image.currentSrc = source;
+                track.children[0].append(image);
+                track.dispatch('load', { target: image });
+            };
+            const before = seen.length;
+            load('/first.webp');
+            expect(seen).toHaveLength(before + 1);
+            load('/second.webp');
+            expect(seen).toHaveLength(before + 2);
+            load('/first.webp');
+            load('/second.webp');
+            expect(seen).toHaveLength(before + 2);
+            expect(story.pager.index()).toBe(0);
+        } finally {
+            story.destroy();
+            Object.assign(globalThis, { innerWidth, innerHeight, getComputedStyle });
+        }
+    });
+
     test('swiping back to the first speaker holds while the second keeps talking, in both directions', () => {
         const { ctrl, story, seen, render } = setup();
         ctrl.apply({ type: 'story-start' });

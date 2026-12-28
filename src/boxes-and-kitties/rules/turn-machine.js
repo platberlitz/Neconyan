@@ -15,6 +15,7 @@ import {
     actFor,
     boundaryEffects,
     chapterOffers,
+    chapterRecovery,
     finaleDue,
     isDoomFull,
     nextActStart,
@@ -936,8 +937,10 @@ export function advance(state, game, body = {}) {
         maxHealth: offer.maxHealth ?? 0,
     }));
     let after = applyPreview(state, events, game.at);
-    if (offer.heal) {
-        const heal = resolveEffects(after, [{ type: 'health', value: offer.heal, source: 'advance' }], effectCtx);
+    const recovery = chapterRecovery(state);
+    const health = offer.heal || Math.min(recovery, after.sheet.health.max - after.sheet.health.now);
+    if (health > 0) {
+        const heal = resolveEffects(after, [{ type: 'health', value: health, source: offer.heal ? 'advance' : 'chapter' }], effectCtx);
         if (heal.effects.length) {
             const healEvent = event('effects.applied', state.turn, { effects: heal.effects, stage: 'advance' });
             events.push(healEvent);
