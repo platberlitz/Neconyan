@@ -124,7 +124,7 @@ export function attachJobs(ctx, { root, bar }) {
     });
     const { refused, finish } = ctx.target ?? {};
     let ticket = null, job = null, carry = null, busy = false, findings = null, findingsRev = null, findingsIncomplete = false, clean = null, plan = null, planKey = '', lost = null;
-    let playNext = Boolean(finish), stopping = false, lookupFailed = false;
+    let playNext = Boolean(finish), stopping = null, lookupFailed = false, followRun = 0;
     let cardRefusal = refused;
     let discovering = Boolean(state.id);
     const failures = {};
@@ -266,14 +266,18 @@ export function attachJobs(ctx, { root, bar }) {
     }
 
     async function follow(next, live) {
+        const run = ++followRun;
+        const following = () => run === followRun && !signal.aborted;
         ticket = next ?? ticket;
         job = live ?? { action: next?.run?.action };
         carry = null;
         state.recover = reread;
         changed();
-        for (let delay = 0, seen = ''; !signal.aborted; delay = 1500) {
+        for (let delay = 0, seen = ''; following(); delay = 1500) {
             await wait(delay);
-            const view = signal.aborted ? null : await own('GET', '/job').catch(() => undefined);
+            if (!following()) return;
+            const view = await own('GET', '/job').catch(() => undefined);
+            if (!following()) return;
             const list = view?.generations ?? [];
             const found = list.find(item => item.operationId === ticket?.operationId) ?? list.find(item => item.jobId === view?.job?.jobId) ?? list[0];
             if (view?.job) {
@@ -286,14 +290,19 @@ export function attachJobs(ctx, { root, bar }) {
                 break;
             }
         }
-        if (signal.aborted) return;
+        if (!following()) return;
         await reread();
+        if (!following()) return;
+        finishFollowing(ticket);
+    }
+
+    function finishFollowing(done) {
         state.recover = job = null;
-        settle(ticket, true);
+        settle(done, true);
     }
 
     function settle(done, fresh) {
-        stopping = false;
+        stopping = null;
         if (done?.status === 'cancelled') playNext = false;
         const { result = {}, run } = done ?? {};
         const cleared = [...(result.written ?? []), ...(result.polished ?? []), ...(result.suggested ?? []), result.proposal?.part, ...(result.proposals ?? []).map(p => p?.part)].filter(Boolean);
@@ -353,11 +362,20 @@ export function attachJobs(ctx, { root, bar }) {
         if (now === 'stop') {
             if (!ticket) return;
             playNext = false;
-            stopping = true;
+            const requested = stopping = ticket;
             draw();
-            return ticketCall(ticket, 'stop').catch(error => {
-                stopping = false;
-                shout(error, 'Stop did not reach the server. Try again.');
+            return ticketCall(requested, 'stop').then(answer => {
+                const generation = answer?.generation;
+                if (signal.aborted || stopping !== requested || !SETTLED.includes(generation?.status) || ticket?.operationId !== generation.operationId) return;
+                // Stop returns the final ticket itself; it need not wait for another status read.
+                followRun += 1;
+                finishFollowing(generation);
+                void reread();
+            }, error => {
+                if (stopping === requested) shout(error, 'Stop did not reach the server. Try again.');
+            }).finally(() => {
+                if (stopping !== requested) return;
+                stopping = null;
                 draw();
             });
         }

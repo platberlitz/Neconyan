@@ -4,6 +4,7 @@ import { createGmPicker } from './gm-picker.js';
 import { createPersonaPicker } from './persona-picker.js';
 import { createPowersPanel } from './powers-panel.js';
 import { createScenarioGallery } from './scenario-gallery.js';
+import { surpriseCardForDraft } from './surprise-panel.js';
 import { createLorebookPicker } from '../components/lore-picker.js';
 import { storytellerField } from '../components/storyteller.js';
 import { decisionPickerField } from '../components/decision-picker.js';
@@ -91,7 +92,7 @@ const WEB_SEARCH_MODES = Object.freeze([
 
 const WEB_SEARCH_LABELS = Object.freeze({ off: 'Off', auto: 'Auto', always: 'Always' });
 
-export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, kamige = null, activeProof = null, signal = null, initialUseArtPacks = null, onUseArtPacksChange = null, initialMatchGmOutfit = null, onMatchGmOutfitChange = null, resume = null, actions }) {
+export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, kamige = null, activeProof = null, signal = null, initialUseArtPacks = null, onUseArtPacksChange = null, initialMatchGmOutfit = null, onMatchGmOutfitChange = null, resume = null, recovery = [], actions }) {
     const listed = scenarios || { bundled: Array.isArray(overview?.scenarios) ? overview.scenarios : [], mine: [] };
     const genreById = new Map(genres.map(genre => [genre.id, genre]));
     const availableBooks = Array.isArray(lorebooks?.books) ? lorebooks.books : [];
@@ -1268,7 +1269,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const restoredBuild = previous?.build?.id === resume?.scenarioId && previous?.build;
     const selected = restoredBuild
         ? { ...previous.scenario, id: previous.build.id, source: 'build', draftId: previous.id, build: previous.build, art: previous.art, locks: {}, focus: resume.focus, bonds: resume.bonds }
-        : gallery.current();
+        : surpriseCardForDraft(previous) || gallery.current();
     pickScenario(selected);
     if (resume) {
         kamige?.show(card);
@@ -1300,6 +1301,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             heading(kamige?.title ?? 'New game', 2, 'bk-heading bk-page-title'),
             actions.assetStudio ? button('Prepare cast & sprites', { iconName: 'fa-wand-magic-sparkles', className: 'bk-asset-studio-open', onclick: () => actions.assetStudio() }) : null,
         ]),
+        ...recovery.map(text => h('p', { class: 'bk-setup-recovery', role: 'status', text })),
         setupBody,
         editorHost,
     ]);

@@ -25,6 +25,27 @@ function wait(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+export function surpriseCardForDraft(draft) {
+    if (!draft?.surprise?.ready || !draft.scenario?.title) return null;
+    const picks = draft.surprise.picks || {};
+    return {
+        id: `surprise-${draft.id}`,
+        source: 'surprise',
+        draftId: draft.id,
+        revision: draft.revision,
+        title: draft.scenario.title,
+        pitch: draft.scenario.pitch,
+        genre: draft.scenario.genre,
+        secondaryGenre: draft.scenario.secondaryGenre || '',
+        length: draft.scenario.length,
+        recommendedTier: picks.tier || draft.scenario.recommendedTier,
+        content: draft.scenario.content || null,
+        art: draft.art || null,
+        picks,
+        locks: { genre: true, tier: Boolean(picks.tier), length: false },
+    };
+}
+
 // Surprise Me draws a sealed scenario; the card shows only title, pitch, genre and length.
 // A brief asks the model for that world; it never falls back silently.
 // onBuild opens a campaign build from these inputs ('Build it with me'), onKeep keeps a draw
@@ -227,27 +248,7 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
         return { ...base, instructions, random: mode.value === 'random', stock: Boolean(stock), setup };
     }
 
-    function card() {
-        const draft = view?.draft;
-        if (!draft?.surprise?.ready || !draft.scenario?.title) return null;
-        const picks = draft.surprise.picks || {};
-        return {
-            id: `surprise-${draft.id}`,
-            source: 'surprise',
-            draftId: draft.id,
-            revision: draft.revision,
-            title: draft.scenario.title,
-            pitch: draft.scenario.pitch,
-            genre: draft.scenario.genre,
-            secondaryGenre: draft.scenario.secondaryGenre || '',
-            length: draft.scenario.length,
-            recommendedTier: picks.tier || draft.scenario.recommendedTier,
-            content: draft.scenario.content || null,
-            art: draft.art || null,
-            picks,
-            locks: { genre: true, tier: Boolean(picks.tier), length: false },
-        };
-    }
+    const card = () => surpriseCardForDraft(view?.draft);
 
     function render() {
         const ready = card();

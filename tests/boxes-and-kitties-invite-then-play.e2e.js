@@ -5,7 +5,7 @@ import { expect } from '@playwright/test';
 import { createBuild } from '../src/boxes-and-kitties/builder/commands.js';
 import { updateBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { createCastSelection } from '../src/boxes-and-kitties/store/cast.js';
-import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { castSelectionPath, draftDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { LIVE_SETTINGS, buildFile, importBuild } from './boxes-and-kitties-builder-e2e-fixture.js';
@@ -182,6 +182,53 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await terms('1 character (1 main from turn 1, 0 guests');
         await expect(page.locator(`${ROOT} .bk-begin`)).toBeVisible();
     });
+
+    for (const missing of ['cast', 'draft']) {
+        test(`reopens Setup when the saved ${missing} is gone on ${size}`, async ({ app }, info) => {
+            test.setTimeout(180000);
+            const { gallery, invite, page, play, reload, root, row } = await start(app, info);
+            const { body } = await createBuild(root, { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: false });
+            await gallery('mine');
+            await play(body.build.id);
+            await invite('hazel.png', 'Main character');
+            await page.locator('#bk-setup-name').fill('Pip of the Workroom');
+
+            const setup = page.locator(`${ROOT} .bk-setup`);
+            const read = () => setup.evaluate(node => node.bkReadSetup());
+            const before = await read();
+            expect(before.castId).toBeTruthy();
+            expect(before.draftId).toBeTruthy();
+            const castGone = missing === 'cast';
+            const endpoint = castGone ? `cast-selections/${before.castId}` : `drafts/${before.draftId}`;
+            fs.unlinkSync(castGone ? castSelectionPath(root, before.castId) : path.join(draftDir(root, before.draftId), 'draft.json'));
+            const missingRead = page.waitForResponse(response => response.status() === 404 && response.url().endsWith(`/api/boxes-and-kitties/${endpoint}`));
+            await reload();
+            expect(await (await missingRead).json()).toMatchObject({ error: castGone ? 'unknown_cast_selection' : 'unknown_draft' });
+
+            const notice = setup.locator('.bk-setup-recovery');
+            await expect(notice).toHaveCount(1);
+            await expect(notice).toHaveText(castGone
+                ? 'Your saved invitations are gone. You can invite those characters again.'
+                : 'Your saved story setup has expired. You can choose the story again.');
+            await expect(notice).toBeVisible();
+            await expect(page.locator(`${ROOT} .bk-retry`)).toHaveCount(0);
+            await expect(page.locator('#bk-setup-name')).toHaveValue('Pip of the Workroom');
+            const hazel = row('hazel.png');
+            await expect(hazel.locator('input')).toBeAttached();
+            if (castGone) await expect(hazel.locator('input')).not.toBeChecked();
+            else {
+                await expect(hazel.locator('input')).toBeChecked();
+                await expect(hazel.locator('.bk-cast-role-toggle')).toHaveText('Main character');
+            }
+            const after = await read();
+            expect(after.castId).toBe(castGone ? undefined : before.castId);
+            expect(after.draftId).toBe(castGone ? before.draftId : undefined);
+            expect(await page.evaluate(() => window.sessionStorage.getItem('bk-setup:kamige:new'))).toBeNull();
+            await reload();
+            await expect(page.locator('#bk-setup-name')).toHaveValue('Pip of the Workroom');
+            await expect(notice).toHaveCount(0);
+        });
+    }
 
     test(`takes a character invited before Play on a finished surprise into the game on ${size}`, async ({ app }, info) => {
         test.setTimeout(300000);

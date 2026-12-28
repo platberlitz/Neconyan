@@ -111,15 +111,18 @@ for (const size of ['phone', 'desktop']) {
         });
 
         let status = 'running';
+        let connectionLost = false;
         const earlier = { jobId: 'earlier-review', operationId: 'earlier-review', run: { action: 'review' } };
-        await page.route(`**/api/boxes-and-kitties/builds/${id}/job`, route => route.fulfill({ json: {
+        await page.route(`**/api/boxes-and-kitties/builds/${id}/job`, route => connectionLost ? route.abort() : route.fulfill({ json: {
             job: status === 'running' ? { jobId: earlier.jobId, action: 'review' } : null,
             generations: [{ ...earlier, status, retryable: true }],
         } }));
+        await page.route(`**/api/boxes-and-kitties/builds/${id}`, route => connectionLost ? route.abort() : route.continue());
         await page.route(`**/api/boxes-and-kitties/generations/${earlier.operationId}/stop`, route => {
-            // Also exercise completion winning the race with Stop.
+            // Lose subsequent reads on phone, and exercise completion winning the race on desktop.
             status = phone ? 'cancelled' : 'completed';
-            return route.fulfill({ json: { status } });
+            connectionLost = phone;
+            return route.fulfill({ json: { generation: { ...earlier, status, retryable: phone } } });
         });
         const writes = [];
         page.on('request', request => {
@@ -139,6 +142,7 @@ for (const size of ['phone', 'desktop']) {
         expect((await stopped).ok()).toBe(true);
         await expect(primary).not.toHaveText('Stop');
         await expect(primary).toBeEnabled();
+        if (phone) await expect(page.locator(BUILDER).getByText('Stopped. Everything already written stays.')).toBeVisible();
         expect(writes).toEqual([]);
         expect(model.seen).toEqual([]);
     });

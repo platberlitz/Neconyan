@@ -170,11 +170,19 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
             state.root.dataset.bkKind ? ctx.ensureLazyStyles('kamige') : null,
         ]);
         if (!isCurrent()) return;
+        const missingAsNull = error => {
+            if (error?.status === 404) return null;
+            throw error;
+        };
         const [cast, previous] = await Promise.all([
-            resume?.castId ? state.api.castSelection(resume.castId) : null,
-            resume?.draftId ? state.api.draft(resume.draftId) : null,
+            resume?.castId ? state.api.castSelection(resume.castId).catch(missingAsNull) : null,
+            resume?.draftId ? state.api.draft(resume.draftId).catch(missingAsNull) : null,
         ]);
         if (!isCurrent()) return;
+        const recovery = [
+            resume?.castId && !cast ? 'Your saved invitations are gone. You can invite those characters again.' : null,
+            resume?.draftId && !previous ? 'Your saved story setup has expired. You can choose the story again.' : null,
+        ].filter(Boolean);
         const kamige = kamigeSetup?.createKamigeSetup(scenarios.bundled) ?? null;
         const setup = renderSetup({
             overview: initialOverview,
@@ -196,6 +204,7 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
             initialMatchGmOutfit: state.setupMatchGmOutfit,
             onMatchGmOutfitChange: value => { state.setupMatchGmOutfit = Boolean(value); },
             resume: resume ? { ...resume, cast, previous: previous?.draft } : null,
+            recovery,
             actions: {
                 back: () => {
                     forgetSetup();
@@ -217,7 +226,7 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
                 sessionStorage.setItem(setupKey, JSON.stringify(setup.bkReadSetup()));
             } catch { /* Nothing to restore if browser storage is unavailable. */ }
         }, { once: true, signal: state.signal });
-        if (resume?.inBuilder || (make && !resume)) await setup.bkMake(resume?.builderId);
+        if (!recovery.length && (resume?.inBuilder || (make && !resume))) await setup.bkMake(resume?.builderId);
         if (resume && isCurrent()) {
             try { sessionStorage.removeItem(setupKey); } catch { /* Browser storage is optional. */ }
         }
