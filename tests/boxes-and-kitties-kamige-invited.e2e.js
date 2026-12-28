@@ -80,7 +80,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
 
         await goToChoicesPage(page, phone);
         const choices = page.locator(`${ROOT} .bk-page--choices`);
-        await follow(page, () => press(page, choices.getByRole('button', { name: /Talk to Auntie Berta/ }), phone));
+        await follow(page, () => press(page, choices.getByRole('button', { name: /^Talk to Auntie\b/ }), phone));
         await follow(page, () => press(page, choices.getByRole('button', { name: 'Ask Berta who she is watching the stairs for' }), phone));
         await follow(page, () => press(page, choices.locator('.bk-talk-leave'), phone));
         await follow(page, () => press(page, choices.getByRole('button', { name: /Tell Mecha-Kris exactly how stupid the hat looks/ }), phone));

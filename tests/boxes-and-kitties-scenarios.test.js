@@ -34,6 +34,7 @@ const TABLE = Object.freeze({
     'blackwater-manor': { genre: 'gothic-horror', length: 'standard' },
     'the-jade-stair': { genre: 'wuxia', length: 'standard' },
     'the-pale-blue-envelope': { genre: 'cyberpunk', length: 'standard' },
+    'doors-at-six': { genre: 'cosy-mystery', length: 'standard' },
 });
 
 function userScenario(extra = {}) {
@@ -56,13 +57,13 @@ function userScenario(extra = {}) {
     };
 }
 
-describe('the thirteen bundled scenarios', () => {
+describe('the fourteen bundled scenarios', () => {
     const loaded = loadBundledScenarios();
 
-    test('all thirteen load, in table order, with nothing rejected', () => {
+    test('all fourteen load, in table order, with nothing rejected', () => {
         expect(loaded.rejected).toEqual([]);
         expect(Object.keys(loaded.entries)).toEqual([...BUNDLED_SCENARIO_IDS]);
-        expect(BUNDLED_SCENARIO_IDS).toHaveLength(13);
+        expect(BUNDLED_SCENARIO_IDS).toHaveLength(14);
     });
 
     test.each(BUNDLED_SCENARIO_IDS)('%s matches the table and ships a valid prebuilt world', id => {
@@ -77,7 +78,12 @@ describe('the thirteen bundled scenarios', () => {
         expect(verdict.errors).toEqual([]);
         expect(verdict.dropped).toEqual([]);
         expect(world.sealed.locations).toHaveLength(6);
-        for (const location of world.sealed.locations) expect(location.affordances.length).toBeGreaterThanOrEqual(4);
+        if (world.sealed.noFights) {
+            expect(world.sealed.locations.map(location => location.affordances.length)).toEqual([5, 5, 5, 4, 5, 4]);
+            expect(world.sealed.encounters).toEqual([]);
+        } else {
+            for (const location of world.sealed.locations) expect(location.affordances.length).toBeGreaterThanOrEqual(4);
+        }
         expect(world.sealed.endings.length).toBeGreaterThanOrEqual(3);
         const text = JSON.stringify({ scenario, world });
         expect(text).not.toMatch(/\u2014/);

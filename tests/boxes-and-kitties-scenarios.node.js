@@ -66,7 +66,7 @@ function ownScenario(overrides = {}) {
     };
 }
 
-test('the gallery lists the thirteen bundled scenarios and none of the player\'s yet', async t => {
+test('the gallery lists the bundled scenarios and none of the player\'s yet', async t => {
     const { accountRoot } = setup(t);
     const listed = await listScenarios(accountRoot);
     assert.deepEqual(listed.bundled.map(card => card.id), BUNDLED_SCENARIO_IDS);

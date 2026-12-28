@@ -3,7 +3,7 @@ import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
-// The scenario gallery and editor: thirteen bundled scenarios, Customise makes an editable copy
+// The scenario gallery and editor: fourteen bundled scenarios, Customise makes an editable copy
 // that keeps its prebuilt world until the premise changes, files go out and come back in, and a
 // scenario without a world gets one written when the campaign begins.
 
@@ -34,9 +34,9 @@ for (const device of ['phone', 'desktop']) {
         await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
         await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
 
-        // Twelve bundled scenarios, the first one chosen.
+        // Fourteen bundled scenarios, the first one chosen.
         const bundled = page.locator(`${GALLERY} .bk-scn-card[data-bk-source='bundled']`);
-        await expect(bundled).toHaveCount(13);
+        await expect(bundled).toHaveCount(14);
         await expect(card(page, 'the-lantern-below').locator('.bk-scn-pick')).toHaveAttribute('aria-checked', 'true');
         await expect(page.locator(`${GALLERY} .bk-gm-tab[data-bk-scn-tab='mine']`)).toHaveText('Mine');
         await expect(page.locator(`${ROOT} .bk-terms`)).toContainText('Scenario: The Lantern Below');

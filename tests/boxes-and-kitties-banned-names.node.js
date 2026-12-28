@@ -21,11 +21,17 @@ const KAMIGE_DIR = path.join(ROOT, 'default/content/boxes-and-kitties/kamige');
 const GENRES_DIR = path.join(ROOT, 'default/content/boxes-and-kitties/genres');
 
 const ENTITY_KEY_PATTERN = /(?:^|\.)(?:cast\[\d+\]\.name|people\[\d+\]\.name|locations\[\d+\]\.name|npcs\[\d+\]\.name|party\[\d+\]\.name|allies\[\d+\]\.name|firstNames\[\d+\]|surnames\[\d+\]|places\[\d+\]|speakerName|speakerId)$/i;
+const KAMIGE_PERSON_REFERENCE = /^kamige\.(?:chart\.scenes\[\d+\]\.present\[\d+\]|.*\.(?:npc|speaker))$/;
 
 function scanJsonNode(value, pathPrefix, hits, file) {
     if (typeof value === 'string') {
         const mode = ENTITY_KEY_PATTERN.test(pathPrefix) ? 'entity' : 'prose';
-        const checked = withoutAuthoredNames(value, path.basename(file, '.json'), { entity: mode === 'entity' });
+        const storyId = path.basename(file, '.json');
+        const reference = KAMIGE_PERSON_REFERENCE.test(pathPrefix) && /^[a-z]+(?:-[a-z]+)+$/.test(value)
+            ? value.split('-').map(word => word[0].toUpperCase() + word.slice(1)).join(' ')
+            : null;
+        const isAuthoredReference = reference && withoutAuthoredNames(reference, storyId, { entity: true }) === '';
+        const checked = isAuthoredReference ? '' : withoutAuthoredNames(value, storyId, { entity: mode === 'entity' });
         for (const hit of findBannedNameHits(checked, { mode })) {
             hits.push({ file, path: pathPrefix, ...hit });
         }
@@ -124,6 +130,20 @@ describe('Boxes & Kitties banned-name lexicon and permanent CI guard', () => {
             const checked = withoutAuthoredNames(`${full} waved to ${first}.`, story);
             assert.deepEqual(findBannedNameHits(checked).map(hit => hit.name), [first]);
         }
+    });
+
+    it('accepts an approved person reference without allowing that identifier in prose or other stories', () => {
+        const hits = [];
+        const reference = 'kamige.chart.scenes[0].present[0]';
+        scanJsonNode('viktor-novak', reference, hits, 'noon-at-midnight.json');
+        scanJsonNode('viktor', reference, hits, 'noon-at-midnight.json');
+        scanJsonNode('viktor-novak', 'kamige.chart.scenes[0].goal', hits, 'noon-at-midnight.json');
+        scanJsonNode('viktor-novak', reference, hits, 'neon-wake.json');
+        assert.deepEqual(hits.map(hit => [hit.file, hit.path, hit.name]), [
+            ['noon-at-midnight.json', reference, 'Viktor'],
+            ['noon-at-midnight.json', 'kamige.chart.scenes[0].goal', 'Viktor'],
+            ['neon-wake.json', reference, 'Viktor'],
+        ]);
     });
 
     it('keeps every bundled genre JSON free of banned names', () => {
