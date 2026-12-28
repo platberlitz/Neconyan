@@ -2455,8 +2455,12 @@ export async function getOneCharacter(avatarUrl, { isCurrent = () => true, allow
         const indexOf = characters.findIndex(x => x.avatar === avatarUrl);
 
         if (indexOf !== -1) {
+            const isOpenCharacter = !selected_group && this_chid !== undefined && String(this_chid) === String(indexOf);
+            const previous = characters[indexOf];
+            // The answer names the last recorded chat, which can be older than the one now on screen.
+            if (isOpenCharacter && !previous.shallow && previous.chat) getData.chat = previous.chat;
             characters[indexOf] = getData;
-            if (!selected_group && this_chid !== undefined && String(this_chid) === String(indexOf)) {
+            if (isOpenCharacter) {
                 setCharacterName(getCharacterChatName(getData));
             }
             return true;
@@ -15905,7 +15909,7 @@ export async function unshallowCharacter(characterId) {
     await getOneCharacter(avatar);
 }
 
-export async function getChat({ allowMissingPersisted = false, switchMenu = true, exactChat = '', navigationGuard = () => true, expectedSourceId = '', verifyTarget = () => true } = {}) {
+export async function getChat({ allowMissingPersisted = false, switchMenu = true, listedChat = '', exactChat = '', navigationGuard = () => true, expectedSourceId = '', verifyTarget = () => true } = {}) {
     try {
         incrementChatGeneration();
         const generation = chatGeneration;
@@ -15913,6 +15917,11 @@ export async function getChat({ allowMissingPersisted = false, switchMenu = true
         const account = getCurrentUserHandle();
         await unshallowCharacter(characterId);
         if (!navigationGuard()) return false;
+        if (listedChat) {
+            // Loading the full card replaces the list's summary, and with it the chat that was tapped.
+            if (this_chid !== characterId || chatGeneration !== generation || selected_group) return false;
+            characters[characterId].chat = listedChat;
+        }
         const resolvedChat = exactChat ? { chatName: exactChat, created: false }
             : await resolveCharacterChatForLoad(characterId, { allowCreate: true, allowMissingPersisted });
         if (this_chid !== characterId || chatGeneration !== generation || selected_group) return false;
@@ -16178,7 +16187,7 @@ export async function openCharacterChat(file_name, { avatar = characters[this_ch
     chat_metadata = {};
     $('#selected_chat_pole').val(file_name);
     const generation = chatGeneration;
-    if (!await getChat()) {
+    if (!await getChat({ listedChat: file_name })) {
         // Neconyan: as in selectCharacterById, a further generation bump means later work owns this chat now.
         if (String(this_chid) === String(characterId) && chatGeneration !== generation + 1) {
             return;
@@ -16196,8 +16205,10 @@ export async function openCharacterChat(file_name, { avatar = characters[this_ch
         return;
     }
     // Neconyan: reopening the chat that is already recorded has nothing to persist.
-    if (file_name !== previousChatName) {
-        await updateRemoteChatName(this_chid, file_name);
+    // A listed chat that is gone opens the latest one instead, which must keep its own name.
+    const openedChatName = characters[this_chid]?.chat;
+    if (openedChatName !== previousChatName && openedChatName === normalizeCharacterChatName(file_name)) {
+        await updateRemoteChatName(this_chid, openedChatName);
     }
 }
 
