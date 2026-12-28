@@ -106,8 +106,8 @@ export function manualHeadBox(focus) {
 
 const FULL = { minX: 0, maxX: 1, minY: 0, maxY: 1 };
 
-/** The guarded fit; opaque art or no head box gives a standee. `own`: the stage is its own column. Busts keep a figure's head size; feet reach `floor`, heads clear `plate`. */
-export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop, stageW, stageH, dockRef, phone, duo, side = 0, crop = false, own = false, apart = false, floor = 0, plate = null }) {
+/** The guarded fit; opaque art or no head box gives a standee. `own`: the stage is its own column. Busts keep a figure's head size; feet reach `floor`, heads clear `plate`. `grow` is the player's own size on top of all that. */
+export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop, stageW, stageH, dockRef, phone, duo, side = 0, crop = false, own = false, apart = false, floor = 0, plate = null, grow = 1 }) {
     const maxW = own ? (duo ? 0.52 : 0.96) : phone ? (duo ? 0.52 : 0.86) : (duo ? 0.4 : 0.5);
     const room = Math.max(1, (Number.isFinite(dockRef) ? dockRef : stageH) - anchorTop);
     const [lo, hi] = duo ? (side ? [0.45, 0.98] : [0.02, 0.55]) : [0.02, 0.98];
@@ -127,6 +127,8 @@ export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop,
     // An estimated head may stop at the nose, so a round frame leaves it more room.
     let scale = !fine ? 0 : crop ? Math.min(target * (head.guess ? 0.8 : 1) / headPx, res) : Math.min(target / headPx, maxW * stageW / span, res, (room - 12) / headPx, room / (0.3 * figH));
     if (fine && head.bust && !crop) scale = Math.min(scale, 1.25 * Math.min(target, maxW * stageW / (own ? 2.8 : 3.32), room - 12, room / 2.08) / headPx);
+    // Most drawings already stand at a limit above, so the chosen size comes after them; only the room still holds it.
+    if (fine && grow !== 1) scale = grow < 1 ? scale * grow : Math.max(scale, Math.min(scale * grow, (room - 12) / headPx, room / (0.25 * figH)));
     if (scale > 0 && Number.isFinite(scale)) {
         const x = head.cx * nw * scale;
         const y = nh * scale;
@@ -139,7 +141,7 @@ export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop,
         }
         return { cutout: true, scale: Math.round(scale * 1000) / 1000, width: round(nw * scale), height: round(y), left: round(left), top: round(top), head: round(headPx * scale) };
     }
-    const w = ok ? Math.max(1, Math.min(target * 1.5, maxW * stageW, (room - 12) / 0.44)) : 0;
+    const w = ok ? Math.max(1, Math.min(Math.min(target * 1.5, maxW * stageW) * grow, (room - 12) / 0.44)) : 0;
     return w ? { cutout: false, scale: 0, width: round(w), height: round(w * 1.1), left: round(place(anchorX - w / 2, 0, w)), top: round(anchorTop - w * 0.11) } : null;
 }
 
@@ -169,7 +171,7 @@ export function fitPair(figures) {
         if (fit.head <= pair) return { ...fit, pair };
         const figure = figures[i];
         const { layout, phone, stageH, index, head } = figure;
-        const shrunk = fitFigure({ ...figure, size: pair / (stageSpot(layout, phone, true, index).head * stageH) });
+        const shrunk = fitFigure({ ...figure, size: pair / (figure.grow ?? 1) / (stageSpot(layout, phone, true, index).head * stageH) });
         // A smaller figure drops to the floor, or its face stops where the lone face sat.
         const face = dockReference(layout, phone, stageH) < stageH ? round(fit.top + fit.head - pair + head.top * (fit.height - shrunk.height)) : Infinity;
         return { ...shrunk, top: Math.min(shrunk.top, face), pair };

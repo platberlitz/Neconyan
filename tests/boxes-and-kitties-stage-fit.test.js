@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import { CORE_HEADS, STAGE_SPOTS, coreHeadFor, dockReference, estimateHeadBox, faceLift, fitFigure, fitPair, floorReference, manualHeadBox, outfitKey, safeStageFit, stageSpot } from '../public/scripts/boxes-and-kitties/shared/stage-fit.js';
-import { UI_PRESETS } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
+import { UI_PRESETS, presetValues, spriteSize } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
 import { stageFocusFor } from '../public/scripts/boxes-and-kitties/shared/beats.js';
 
 const ROWS = 72;
@@ -369,6 +369,37 @@ describe('Boxes & Kitties guarded stage fit', () => {
         const beau = CORE_HEADS.beau;
         const gm = fitFigure({ ...PHONE_STAGE, duo: true, index: 1, nw: 512, nh: 768, head: beau, bounds: beau.bounds });
         expect(gm.top + beau.top * 768 * gm.scale).toBeCloseTo(stageSpot('standing-stage', true, true, 1).ay * 714, 0);
+    });
+
+    test.each(UI_PRESETS.flatMap(layout => [[layout, true], [layout, false]]))('%s (phone: %s) follows the chosen character size and leaves the default alone', (layout, phone) => {
+        const [stageW, stageH] = phone ? (layout === 'nvl-overlay' ? [112, 112] : [393, 714]) : [636, 742];
+        const beau = CORE_HEADS.beau;
+        const stage = { layout, phone, stageW, stageH, nw: 512, nh: 768, head: beau, bounds: beau.bounds };
+        const usual = fitFigure(stage);
+        expect(fitFigure({ ...stage, grow: 1 })).toEqual(usual);
+        expect(fitFigure({ ...stage, grow: 0.8 }).height).toBeCloseTo(usual.height * 0.8, 0);
+        // The round frame of NVL Overlay on phones is already full.
+        const larger = fitFigure({ ...stage, grow: 1.15 }).height;
+        expect(larger).toBeGreaterThanOrEqual(usual.height - 0.01);
+        expect(larger > usual.height + 1).toBe(!(phone && layout === 'nvl-overlay'));
+    });
+
+    test('every layout starts at its own character size, so nobody is resized before the setting is moved', () => {
+        for (const layout of UI_PRESETS) {
+            const values = presetValues(layout);
+            const own = values.stage.spriteScale;
+            expect(spriteSize(values, layout)).toBe(1);
+            expect(spriteSize({ stage: { spriteScale: 80 } }, layout)).toBeCloseTo(80 / own, 5);
+        }
+    });
+
+    test('a larger Character size also shows in the small phone preview of Table Studio', () => {
+        const head = CORE_HEADS.beau;
+        for (const layout of ['phantom-stage', 'standing-stage', 'classic-adv']) {
+            const preview = { layout, phone: true, stageW: 300, stageH: 205, nw: 512, nh: 768, head, bounds: head.bounds };
+            const grow = spriteSize({ stage: { spriteScale: 120 } }, layout);
+            expect(fitFigure({ ...preview, grow }).height / fitFigure(preview).height).toBeCloseTo(grow, 1);
+        }
     });
 
     test('a head under the location plaque drops below it, other heads keep their spot', () => {
