@@ -479,8 +479,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         ].filter(Boolean);
     }
 
-    const linkedGm = () => card?.houseFaces?.find(person => person.id === picker.current()?.id
-        || (picker.current()?.kind === 'custom' && person.name.toLowerCase() === picker.current()?.displayName?.trim().toLowerCase()));
+    function linkedGm() {
+        const gm = picker.current();
+        const name = gm?.kind === 'custom' && gm.displayName?.normalize('NFKC').trim().toLowerCase();
+        return card?.houseFaces?.find(person => person.id === gm?.id || person.name.toLowerCase() === name);
+    }
     const extraCompanion = () => draft.gmInStory && !linkedGm();
 
     function refreshGmInStory() {
@@ -490,10 +493,12 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         inStoryNote.textContent = linked?.id === 'mecha-kris'
             ? 'Mecha-Kris is already in this story.'
             : linked ? `${linked.name} is already in this story.` : gmStoryHelp;
-        castPicker?.setAuthoredCompanion(extraCompanion());
+        castPicker?.setAuthoredCompanion(draft.gmInStory && !linked);
     }
 
     function refreshTerms() {
+        const companion = extraCompanion();
+        const mainCount = (draft.castSelection?.starters || 0) + Number(companion);
         terms.replaceChildren(...[
             h('li', { text: `Scenario: ${card?.title || 'None chosen'}` }),
             ...(Array.isArray(card?.startingAllies) && card.startingAllies.length > 0
@@ -507,7 +512,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             h('li', { text: card?.picks?.gm
                 ? 'Game Master: chosen by the surprise'
                 : `Game Master: ${picker.current()?.displayName || 'the house Game Master'}` }),
-            extraCompanion() ? h('li', { text: 'Your Game Master travels with you and can fall like anyone else.' }) : null,
+            companion ? h('li', { text: 'Your Game Master travels with you and can fall like anyone else.' }) : null,
             draft.personaMode === 'brief' ? h('li', { text: 'Write for me: Brief reactions. The Game Master can write short spoken lines and reactions for your character (choices and rules stay locked).' }) : null,
             draft.personaMode === 'full' ? h('li', { text: 'Write for me: Full character. The Game Master writes your dialogue, actions and thoughts until your next choice (choices and rules stay locked).' }) : null,
             draft.openingArt ? h('li', { text: 'Draw the first scene: queued in the background with Quick Image Gen.' }) : null,
@@ -522,9 +527,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                         ? 'Invited library cast: 1 guest (read-only snapshot; rotates in automatically).'
                         : `Invited library cast: ${draft.castSelection.count} guests (read-only snapshot; rotates in automatically, with one prioritised guest).`,
             }) : null,
-            ((draft.castSelection?.starters || 0) + (extraCompanion() ? 1 : 0)) > 3 ? h('li', {
+            mainCount > 3 ? h('li', {
                 class: 'bk-setup-large-cast-warn',
-                text: `Large main cast (${(draft.castSelection?.starters || 0) + (extraCompanion() ? 1 : 0)} main characters): best with a state-of-the-art model and significantly raises prompt token cost. Three fight in battle while the rest wait at camp (swappable at act breaks).`,
+                text: `Large main cast (${mainCount} main characters): best with a state-of-the-art model and significantly raises prompt token cost. Three fight in battle while the rest wait at camp (swappable at act breaks).`,
             }) : null,
             h('li', { text: kamige?.saves ?? 'You can save once. Load that save as often as you like, even after the adventure ends. A roll already made stays the same.' }),
             h('li', { text: kamige?.rolls ?? 'Every roll is final. Rerolls follow the difficulty you chose.' }),

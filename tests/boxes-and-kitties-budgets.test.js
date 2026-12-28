@@ -298,8 +298,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1770.5 -> 1771.5 KiB (1,813,559 B measured) so the maker names an invited character who can no longer be found.
         // Raised 1771.5 -> 1772.5 KiB (1,814,792 B measured) for translatable maker messages and the limit on invited characters.
         // Raised 1772.5 -> 1775 KiB (1,817,494 B measured) so lost or crowded cast can be put right under Bring along.
-        // Raised 1775 -> 1780 KiB (1,822,384 B measured) for playing, surprising and converting kamige builds (V12).
-        expect(total).toBeLessThanOrEqual(1780 * KIB);
+        // 1,825,152 B after adding written House cast, workroom setup and slice-of-life endings.
+        expect(total).toBeLessThanOrEqual(1783 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
