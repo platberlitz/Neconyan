@@ -137,7 +137,7 @@ async function makeBuild(page, phone) {
 const UNUSED = ['ally', 'bestiary', 'calamities', 'encounters', 'script'];
 
 /** Writes the whole build from the bar, checks it from Fine-tuning, and presses Play. */
-async function writeCheckPlay(page, info, phone, id, name, unused = []) {
+async function writeCheckPlay(page, info, phone, id, name, { invited, unused = [] }) {
     const primary = page.locator(`${BUILDER} .bk-bld-primary`);
     await expect(primary).toHaveAttribute('data-bk-mode', /^(?:questions|write)$/, { timeout: 30000 });
     if (await primary.getAttribute('data-bk-mode') === 'questions') {
@@ -163,7 +163,7 @@ async function writeCheckPlay(page, info, phone, id, name, unused = []) {
     await goToSetupStep(page, 'character', phone);
     await page.locator('#bk-setup-name').fill('Pip');
     await goToSetupStep(page, 'terms', phone);
-    await expect(page.locator(`${ROOT} .bk-terms`)).toContainText('Oriel');
+    await expect(page.locator(`${ROOT} .bk-terms`)).toContainText(`Invited library cast: ${invited} characters (${invited} main from turn 1, 0 guests`);
     await press(page, page.locator('#bk-setup-accept'), phone);
     await press(page, page.locator(`${ROOT} .bk-begin`), phone);
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 60000 });
@@ -297,7 +297,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         expect(model.prompts, 'choosing a card asks the model nothing').toEqual([]);
 
         model.lays(await readBuild(page, build.id));
-        await writeCheckPlay(page, info, phone, build.id, `campaign-${size}`);
+        await writeCheckPlay(page, info, phone, build.id, `campaign-${size}`, { invited: 2 });
         const premise = model.prompts.find(prompt => prompt.includes('Boxes & Kitties campaign build: premise.'));
         for (const words of ['three hours late', 'Everybody is on the platform already.', 'Wren sweeps the platform.']) expect(premise).toContain(words);
 
@@ -364,7 +364,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         expect(model.seen, 'choosing a card asks the model nothing').toEqual([]);
 
         // Written, checked and played to the end of the first chapter, one press after another.
-        await writeCheckPlay(page, info, phone, build.id, `kamige-${size}`, UNUSED);
+        await writeCheckPlay(page, info, phone, build.id, `kamige-${size}`, { invited: 3, unused: UNUSED });
         await settled(page);
         await settle(page);
         await screenshot(page, info, `card-story-kamige-table-${size}`);
