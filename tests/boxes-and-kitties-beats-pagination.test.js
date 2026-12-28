@@ -39,6 +39,15 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(splitToFit('We asked for Mr. Pell at the desk by the door.', upTo(20))[0].text).not.toMatch(/Mr\.$/);
     });
 
+    test('moves words onto a short final sentence without dropping punctuation', () => {
+        const text = 'The rain rattled on the tiles, but he kept counting. “Wait!”';
+        const parts = splitToFit(text, upTo(53));
+        expect(parts).toHaveLength(2);
+        expect(words(parts)).toBe(text);
+        expect(parts[1].text.length).toBeGreaterThan(15);
+        expect(parts.every(part => part.text.length <= 53)).toBe(true);
+    });
+
     test('uses one set of quotes for speech and keeps dialogue mixed with actions readable', () => {
         expect(bareSpeech('"Close the case."')).toBe('Close the case.');
         expect(bareSpeech('closes the case."')).toBe('closes the case.');

@@ -226,7 +226,10 @@ export function createPager({
                     bkHydrated: 'false',
                 },
             });
-            if (keep[i]) slide.dataset.bkPageIndex = String(i);
+            if (keep[i]) {
+                slide.dataset.bkPageIndex = String(i);
+                slide.className = ['bk-page', entry.className].filter(Boolean).join(' ');
+            }
             else if (!lazy) {
                 const node = typeof entry?.render === 'function' ? entry.render() : entry?.node;
                 if (node) slide.append(node);

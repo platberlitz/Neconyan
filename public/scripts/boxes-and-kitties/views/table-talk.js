@@ -56,7 +56,7 @@ export function createTalk(ctx) {
     ]);
     const head = (name, patience) => h('div', { class: 'bk-talk-head' }, [...talkTo(name), patience]);
 
-    function log(npc, { kind, label, spoken, typed, reply }) {
+    function log(npc, { kind, label, spoken, typed, reply, expression }) {
         const item = ITEM_KINDS.has(kind);
         const table = view().state.table;
         const writeOn = table?.writeForPlayer || (table?.personaMode && table.personaMode !== 'off');
@@ -66,7 +66,7 @@ export function createTalk(ctx) {
         const action = item || !words ? (label || typed || said) : '';
         return h('div', { class: 'bk-talk-log', 'data-i18n-ignore': 'true' }, [
             action ? h('p', { class: 'bk-talk-act' }, [icon(item ? 'fa-box-open' : 'fa-comment-dots'), h('span', { text: action })]) : null,
-            ...beatsForLines(reply ? [{ tag: 'say', speaker: npc, text: reply }] : [], '', view(), { spoken: words || '' })
+            ...beatsForLines(reply ? [{ tag: 'say', speaker: npc, text: reply, expression }] : [], '', view(), { spoken: words || '' })
                 .map(beat => {
                     const bubble = renderBubble(beat, { kittyless: ctx.kittyless, compact: true, verbatimSpeech: beat.kind !== 'spoken' });
                     bubbleBeats.set(bubble, beat);
@@ -172,7 +172,7 @@ export function createTalk(ctx) {
         }
         const node = h('div', { class: 'bk-talk', dataset: { bkPending: String(locked) } }, [
             head(name, pips(talk.patience, talk.max, lost?.exchange === talk.exchange && lost)),
-            last && log(talk.npc, { ...last, reply }),
+            last && log(talk.npc, { ...last, reply, expression: replyExpr }),
             wait && h('p', { class: 'bk-talk-wait', role: 'status' }, [
                 h('strong', { 'data-i18n-ignore': 'true', text: name }),
                 h('span', { text: 'Thinking' }),
@@ -239,28 +239,45 @@ export function createTalk(ctx) {
         const actions = node.querySelector('.bk-talk-actions');
         const own = node.querySelector('.bk-talk-own');
         const offers = [...(lines?.querySelectorAll(':scope > .bk-talk-line') || [])];
+        const header = node.querySelector('.bk-talk-head');
         const controls = [];
+        const pane = (...parts) => h('div', { class: 'bk-talk' }, [header.cloneNode(true), ...parts.filter(Boolean)]);
+        const offerRow = buttons => {
+            const row = lines.cloneNode(false);
+            row.append(...buttons);
+            return row;
+        };
         if (offers.length) {
             // A pair of choices leaves room for the face and the page controls.
-            const header = node.querySelector('.bk-talk-head');
             for (let i = 2; i < offers.length; i += 2) {
-                const next = lines.cloneNode(false);
-                next.append(...offers.slice(i, i + 2));
-                controls.push(h('div', { class: 'bk-talk' }, [header.cloneNode(true), next]));
+                controls.push(pane(offerRow(offers.slice(i, i + 2))));
             }
-            const tail = h('div', { class: 'bk-talk' }, [header.cloneNode(true), actions, own].filter(Boolean));
-            controls.push(tail);
+            controls.push(pane(actions, own));
         }
         if (wait) transcript.push({ kind: 'talk', label: 'Thinking', node: h('div', { class: 'bk-page-inner' }, [wait]) });
         const key = JSON.stringify(transcript.map(page => page.node.textContent));
+        const choicePage = control => ({
+            kind: 'choices',
+            label: 'Choices',
+            className: 'bk-page--choices',
+            node: h('div', { class: 'bk-page-inner bk-page-choices' }, [h('section', { class: 'bk-choices', 'aria-label': 'Choices' }, [control])]),
+        });
+        let split;
         return {
             transcript, key,
-            controls: controls.map(control => ({
-                kind: 'choices',
-                label: 'Choices',
-                className: 'bk-page--choices',
-                node: h('div', { class: 'bk-page-inner bk-page-choices' }, [h('section', { class: 'bk-choices', 'aria-label': 'Choices' }, [control])]),
-            })),
+            controls: controls.map(choicePage),
+            fit(fits, pages) {
+                if (split) return split;
+                split = pages.flatMap(page => {
+                    if (fits(page.node)) return [page];
+                    const pair = page.node.querySelector('.bk-talk-lines');
+                    if (pair?.children.length > 1) return [page, choicePage(pane(offerRow([...pair.children].slice(1))))];
+                    const paneActions = page.node.querySelector('.bk-talk-actions');
+                    const paneOwn = page.node.querySelector('.bk-talk-own');
+                    return paneActions && paneOwn?.childElementCount ? [page, choicePage(pane(paneOwn))] : [page];
+                });
+                return split;
+            },
         };
     }
 

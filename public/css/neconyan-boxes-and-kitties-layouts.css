@@ -207,8 +207,8 @@
  #bk-root .bk-table-view .bk-stage { position: relative; min-height: 0; margin: 0; }
  #bk-root .bk-table-view .bk-plate { height: 100%; min-height: 0; border-radius: 0; }
  #bk-root .bk-table-view .bk-manuscript { position: relative; z-index: 3; display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: .375rem .5rem; }
- #bk-root[data-bk-flow='scroll'] .bk-table-view .bk-manuscript { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
- #bk-root[data-bk-flow='scroll'] .bk-table-view .bk-manuscript > * { flex: 0 0 auto; }
+ #bk-root[data-bk-flow='scroll'] .bk-table-view:not([data-bk-paged-talk]) .bk-manuscript { overflow: hidden auto; overscroll-behavior: contain; }
+ #bk-root[data-bk-flow='scroll'] .bk-table-view:not([data-bk-paged-talk]) .bk-manuscript > * { flex: 0 0 auto; }
  #bk-root .bk-table-view .bk-table-notice { flex: 0 0 auto; margin: .25rem 0 0; }
  #bk-root .bk-table-view .bk-battle-holder:not([hidden], :empty) { position: relative; z-index: 4; height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: .5rem; }
  #bk-root .bk-table-view .bk-pager { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; gap: .3125rem; }

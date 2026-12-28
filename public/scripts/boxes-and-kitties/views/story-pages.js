@@ -283,8 +283,8 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         if (hasChoices) {
             choicesPageIndex = pages.length;
             if (choicesBox.parentNode !== choicesPage) choicesPage.append(choicesBox);
-            pages.push({ kind: 'choices', label: battle ? 'Your move' : 'Choices', className: 'bk-page--choices', node: choicesPage });
-            pages.push(...(phoneTalk?.controls || []));
+            const choices = [{ kind: 'choices', label: battle ? 'Your move' : 'Choices', className: 'bk-page--choices', node: choicesPage }, ...(phoneTalk?.controls || [])];
+            pages.push(...(drawnFor && pageFit && phoneTalk ? pageFit.fitTalkControls(choices, pager, phoneTalk.fit) : choices));
         }
 
         onFaces?.(collectPortraitUrls(allBeats, view));
