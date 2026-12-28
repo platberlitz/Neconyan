@@ -9,7 +9,7 @@ import express from 'express';
 import * as bk from '../boxes-and-kitties/service.js';
 import * as builds from '../boxes-and-kitties/builder/commands.js';
 import { cardSheet, readCardSource } from '../boxes-and-kitties/builder/card-source.js';
-import { BUILD_COUNTS, BUILD_KINDS, BUILD_LIMITS, partIdsOf } from '../boxes-and-kitties/builder/model.js';
+import { BUILD_KINDS, BUILD_LIMITS, partIdsOf } from '../boxes-and-kitties/builder/model.js';
 import { LENGTHS } from '../boxes-and-kitties/rules/tables/v1.js';
 import { BUILD_ACTIONS } from '../boxes-and-kitties/builder/run.js';
 import { INSTRUCTION_MAX, REVISE_CHIP_IDS } from '../boxes-and-kitties/modules/build-revise.js';
@@ -41,6 +41,7 @@ class RequestError extends Error {
 const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isText = max => value => typeof value === 'string' && value.length <= max;
 const isRevision = value => Number.isInteger(value) && value >= 1;
+const isOpeningHash = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 
 function closed(shape) {
     const validate = body => {
@@ -90,10 +91,11 @@ export const SCHEMAS = Object.freeze({
         card: { required: true, check: isText(200), code: 'bad_avatar' },
         kind: { required: true, check: value => BUILD_KINDS.includes(value), code: 'bad_kind' },
         opening: { check: isText(40), code: 'unknown_opening' },
+        openingHash: { check: value => value === null || isOpeningHash(value), code: 'unknown_opening' },
         role: { check: value => value === 'character' || value === 'world', code: 'bad_role' },
         embedded: { check: value => typeof value === 'boolean', code: 'bad_book' },
         books: { check: value => Array.isArray(value) && value.length <= 16 && value.every(isText(200)), code: 'bad_book' },
-        others: { check: value => Array.isArray(value) && value.length < BUILD_COUNTS.invited && value.every(isText(200)), code: 'bad_avatar' },
+        others: { check: value => Array.isArray(value) && value.every(isText(200)), code: 'bad_avatar' },
         text: { check: isText(BUILD_LIMITS.brief), code: 'bad_brief' },
         length: { check: value => Object.hasOwn(LENGTHS, value), code: 'bad_length' },
         bond: { check: value => typeof value === 'boolean', code: 'bad_bond' },
@@ -258,14 +260,14 @@ router.post('/import', route(async (request, response) => {
 // What a story could take from one character card. It reads the player's library and changes nothing.
 router.get('/card-source', route(async (request, response) => {
     await featureRoot(request);
-    const { card, opening, embedded } = request.query;
+    const { card, opening, hash, embedded } = request.query;
     if (typeof card !== 'string') throw new RequestError(400, 'bad_avatar', 'Choose a character from the list.');
-    if (opening !== undefined && !isText(40)(opening)) throw new RequestError(400, 'unknown_opening', 'Choose an opening from the list.');
+    if ((opening !== undefined && !isText(40)(opening)) || (hash !== undefined && !isOpeningHash(hash))) throw new RequestError(400, 'unknown_opening', 'Choose an opening from the list.');
     // One 'books' for each linked book in use, an empty one for none of them, and nothing for all.
     const books = request.query.books === undefined ? null : [request.query.books].flat().filter(Boolean);
     if (books?.some(name => typeof name !== 'string')) throw new RequestError(400, 'bad_books', 'Choose lorebooks from the list.');
-    response.json(cardSheet(await readCardSource(request.user.directories, card, { opening, embedded: embedded !== 'false', books })));
-}, ['card', 'opening', 'embedded', 'books']));
+    response.json(cardSheet(await readCardSource(request.user.directories, card, { opening, hash: hash ?? null, embedded: embedded !== 'false', books })));
+}, ['card', 'opening', 'hash', 'embedded', 'books']));
 
 router.post('/from-card', route(async (request, response) => {
     const body = SCHEMAS.fromCard(request.body);

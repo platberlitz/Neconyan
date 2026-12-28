@@ -75,6 +75,11 @@ export function useBodyParsers(app) {
     // Audio uploads arrive as raw bytes; the route checks size, type and magic bytes again.
     app.use('/api/boxes-and-kitties/audio/library', express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '21mb' }));
     app.use('/api/boxes-and-kitties', express.json({ limit: '256kb' }));
+    // A body over its limit never reaches a route, so the reason is given here.
+    app.use('/api/boxes-and-kitties', (error, _request, response, next) => {
+        if (error?.type !== 'entity.too.large' || response.headersSent) return next(error);
+        response.status(413).json({ error: 'too_large', message: 'That is more than the server takes in one request. Send less at once and try again.' });
+    });
 }
 
 const BUNDLED_ID = /^[a-z0-9-]{3,48}$/;

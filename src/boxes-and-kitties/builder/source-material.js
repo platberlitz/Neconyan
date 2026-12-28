@@ -86,6 +86,7 @@ export function strictCards(cards, directories) {
                 evidence: join([words.description, words.personality, words.voice, words.scenario, ...words.greetings, words.examples]),
                 scenario: words.scenario,
                 examples: words.examples,
+                greetings: words.greetings,
             };
         } catch {
             return card;
@@ -96,6 +97,7 @@ export function strictCards(cards, directories) {
 /** What the builder reads of that card beside the invited character, whose description it has already. */
 export function sourceMaterial(from, role, cards) {
     const chosen = [...from.openings, ...from.groupOpenings].find(item => item.id === from.opening);
+    const guests = cards.filter(card => card.key !== from.card);
     return {
         name: from.name,
         cardHash: from.fingerprint,
@@ -105,10 +107,14 @@ export function sourceMaterial(from, role, cards) {
         others: from.openings.filter(item => item !== chosen).map(item => item.text),
         // Nobody is there to talk like that in a story that only uses the card's world.
         examples: cards.some(card => card.key === from.card) ? from.examples : '',
-        along: cards.filter(card => card.key !== from.card).flatMap(({ name, scenario, examples }) => [
-            { name, part: 'scenario', text: scenario },
-            { name, part: 'examples', text: examples },
-        ]).filter(item => item.text),
+        // Greetings last, so that they are the first to go when there is little room.
+        along: [
+            ...guests.flatMap(({ name, scenario, examples }) => [
+                { name, part: 'scenario', text: scenario },
+                { name, part: 'examples', text: examples },
+            ]),
+            ...guests.flatMap(({ name, greetings = [] }) => greetings.map(text => ({ name, part: 'greeting', text }))),
+        ].filter(item => item.text),
     };
 }
 

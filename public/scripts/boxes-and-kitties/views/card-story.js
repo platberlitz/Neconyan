@@ -7,9 +7,15 @@ import { button, h, heading, icon, sectionTitle } from '../ui.js';
 
 const PAGE = 48;
 const NO_OPENING = 'none';
+const OPENING_LOST = 'That opening was changed on the card, or taken off it. Choose an opening again.';
 
 const note = text => h('p', { class: 'bk-quiet bk-bld-note', text });
 const named = text => h('span', { 'data-i18n-ignore': '', text });
+
+/** Whether anybody else really comes along: the world of a story brings nobody. */
+const several = ({ role, others }) => role !== 'world' && others.length > 0;
+/** An opening written for several characters, with only one of them there. */
+const strays = wanted => wanted.opening.startsWith('group-') && !several(wanted);
 
 /** One radio button or switch in a row as tall as a finger. */
 function choiceRow({ type = 'checkbox', name, value, checked, disabled, onchange }, words) {
@@ -32,7 +38,10 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     const kamige = kind === 'kamige';
     const routes = createBuilderApi(api);
     let sheet = null;
-    /** What the sheet on screen was read with, and what the player has asked for since. */
+    /**
+     * What the sheet on screen was read with, and what the player has asked for since. Who else comes along,
+     * as { avatar, name }, and the opening with its hash belong together, so both are put back when a read fails.
+     */
     let choice = null;
     let wanted = null;
     let asked = 0;
@@ -43,8 +52,7 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     let timer = 0;
     let making = false;
     let made = null;
-    /** Who else comes along, as { avatar, name }, and whether the list on screen is there to add somebody. */
-    let others = [];
+    /** Whether the list on screen is there to add somebody. */
     let adding = false;
 
     const title = heading('Make from a character', 2, 'bk-heading bk-bld-title');
@@ -86,7 +94,7 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     const failed = (error, fallback) => say(error?.message || fallback);
     /** The build is made from what is on screen, and nothing on the page moves until it is there. */
     const settle = () => {
-        makeButton.disabled = making || reading;
+        makeButton.disabled = making || reading || wanted?.opening === '';
         back.disabled = making;
     };
 
@@ -172,7 +180,7 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     function members(group) {
         const { characters } = library();
         return (group.members ?? [])
-            .filter(avatar => avatar !== sheet.card && !others.some(other => other.avatar === avatar))
+            .filter(avatar => avatar !== sheet.card && !wanted.others.some(other => other.avatar === avatar))
             .map(avatar => characters.find(item => item?.avatar === avatar)).filter(Boolean);
     }
 
@@ -183,36 +191,42 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     }
 
     function add(items) {
-        const next = items.filter(item => item.avatar !== sheet.card && !others.some(other => other.avatar === item.avatar));
+        const next = items.filter(item => item.avatar !== sheet.card && !wanted.others.some(other => other.avatar === item.avatar));
         if (!next.length) return void say('That character is coming along already.');
-        others = [...others, ...next.map(({ avatar, name }) => ({ avatar, name }))];
+        void set({ others: [...wanted.others, ...next.map(({ avatar, name }) => ({ avatar, name }))] });
         showSheet();
     }
 
-    async function leave(avatar) {
-        others = others.filter(other => other.avatar !== avatar);
-        const changed = others.length ? null : alone();
+    function leave(avatar) {
+        const changed = set({ others: wanted.others.filter(other => other.avatar !== avatar) });
         draw();
         along.querySelector('.bk-card-story-add')?.focus({ preventScroll: true });
-        await changed;
+        return changed;
     }
 
-    /** An opening written for several characters goes with the last of the others. */
-    function alone() {
-        return wanted.opening.startsWith('group-') ? change({ opening: sheet.openings[0]?.id ?? NO_OPENING }) : null;
+    /** Who comes along and as what needs no reading, unless an opening for several characters has to go with them. */
+    function set(patch) {
+        const next = { ...wanted, ...patch };
+        if (!strays(next) && !strays({ ...choice, ...patch })) {
+            choice = { ...choice, ...patch };
+            wanted = next;
+            return null;
+        }
+        const first = sheet.openings[0];
+        return change(strays(next) ? { ...patch, opening: first?.id ?? NO_OPENING, hash: first?.hash ?? null } : patch);
     }
 
-    const read = ({ opening, embedded, books }, avatar) => routes.cardSource(avatar, { opening, embedded, books });
+    const read = ({ opening, hash, embedded, books }, avatar) => routes.cardSource(avatar, { opening: opening === '' ? NO_OPENING : opening, hash, embedded, books });
 
     async function open(avatar) {
         const turn = ++asked;
-        const first = { avatar, role: 'character', bond: false, embedded: true, books: null };
+        const first = { avatar, role: 'character', bond: false, embedded: true, books: null, others: [] };
         say('Reading the card…');
         try {
             const answer = await read(first, avatar);
             if (turn !== asked || signal?.aborted) return;
             sheet = answer;
-            choice = wanted = { ...first, role: sheet.roles[0], opening: sheet.opening };
+            choice = wanted = { ...first, role: sheet.roles[0], opening: sheet.opening, hash: sheet.openingHash };
         } catch (error) {
             if (turn !== asked) return;
             // Refused from the library: the list comes up, with the reason above it.
@@ -220,28 +234,63 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
             if (turn === asked) failed(error, 'That character card could not be read.');
             return;
         }
-        others = [];
         barStatus.textContent = '';
         showSheet();
     }
 
-    /** A choice that changes which lore fits is read again; the switch goes back when that fails. */
-    async function change(patch) {
+    /** Draws the sheet again with the keyboard where it was. */
+    function redraw() {
+        const { name, value, type, classList } = choices.contains(document.activeElement) ? document.activeElement : {};
+        draw();
+        const inputs = [...choices.querySelectorAll('input')].filter(input => input.name === name);
+        const place = type === 'radio' ? inputs.find(input => input.checked) ?? inputs[0]
+            : type === 'checkbox' ? inputs.find(input => input.value === value)
+                : classList && choices.querySelector('.bk-card-story-add');
+        place?.focus({ preventScroll: true });
+    }
+
+    const laidOut = ({ openings, groupOpenings, roles, bondable, books, embedded }) => JSON.stringify([openings, groupOpenings, roles, bondable, books.map(book => [book.name, book.entries]), embedded?.entries]);
+
+    /** Takes a sheet that was just read. The card may have been edited since the last one. */
+    function take(answer) {
+        const same = laidOut(sheet) === laidOut(answer);
+        sheet = answer;
+        const role = sheet.roles.includes(wanted.role) ? wanted.role : sheet.roles[0];
+        wanted = { ...wanted, role, bond: wanted.bond && role === 'character' && sheet.bondable };
+        if (wanted.opening !== '') wanted = { ...wanted, opening: sheet.opening, hash: sheet.openingHash };
+        choice = wanted;
+        if (!same) return redraw();
+        for (const input of choices.querySelectorAll('[name="bk-card-opening"]')) input.checked = input.value === wanted.opening;
+        drawBrings();
+    }
+
+    /**
+     * A choice that changes which lore fits is read again; everything goes back when that fails. The opening
+     * is followed by its words when it moved on the card, and asked for again when they are not there any more.
+     */
+    async function change(patch, message = '') {
         const turn = ++asked;
         wanted = { ...wanted, ...patch };
         reading = true;
         settle();
         try {
-            const answer = await read(wanted, wanted.avatar);
+            let answer = await read(wanted, wanted.avatar).catch(error => {
+                if (error?.code !== 'unknown_opening') throw error;
+                return null;
+            });
             if (turn !== asked) return;
-            sheet = answer;
-            choice = wanted;
-            barStatus.textContent = '';
-            drawBrings();
+            if (!answer || strays({ ...wanted, opening: answer.opening })) {
+                wanted = { ...wanted, opening: '', hash: null };
+                message = OPENING_LOST;
+                answer = await read(wanted, wanted.avatar);
+                if (turn !== asked) return;
+            }
+            take(answer);
+            barStatus.textContent = message;
         } catch (error) {
             if (turn !== asked) return;
             wanted = choice;
-            draw();
+            redraw();
             barStatus.textContent = error?.message || 'That could not be changed.';
         }
         reading = false;
@@ -253,17 +302,14 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     }
 
     function draw() {
-        const opening = (value, words) => choiceRow({ type: 'radio', name: 'bk-card-opening', value, checked: wanted.opening === value, onchange: () => void change({ opening: value }) }, words);
+        const opening = (value, hash, words) => choiceRow({ type: 'radio', name: 'bk-card-opening', value, checked: wanted.opening === value, onchange: () => void change({ opening: value, hash }) }, words);
         const part = (value, label, role, bond = false) => choiceRow({
-            type: 'radio', name: 'bk-card-role', value, checked: choice.role === role && choice.bond === bond,
+            type: 'radio', name: 'bk-card-role', value, checked: wanted.role === role && wanted.bond === bond,
             onchange: () => {
-                choice = { ...choice, role, bond };
-                wanted = { ...wanted, role, bond };
-                if (!others.length || !sheet.groupOpenings.length) return drawBrings();
+                void set({ role, bond });
                 // The world of a story brings nobody along, so the openings for several go.
-                if (role === 'world') void alone();
-                draw();
-                choices.querySelector('[name="bk-card-role"]:checked')?.focus({ preventScroll: true });
+                if (wanted.others.length && sheet.groupOpenings.length) redraw();
+                else drawBrings();
             },
         }, [h('span', { text: label })]);
         const used = () => wanted.books ?? sheet.books.map(book => book.name);
@@ -285,8 +331,8 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
                 ].filter(Boolean)),
             ]),
             group('Opening', [
-                ...[...sheet.openings, ...(others.length && choice.role !== 'world' ? sheet.groupOpenings : [])].map(item => opening(item.id, [named(item.words)])),
-                opening(NO_OPENING, [h('span', { text: 'No fixed opening' })]),
+                ...[...sheet.openings, ...(several(wanted) ? sheet.groupOpenings : [])].map(item => opening(item.id, item.hash, [named(item.words)])),
+                opening(NO_OPENING, null, [h('span', { text: 'No fixed opening' })]),
             ], 'radiogroup'),
             group('Lorebooks', books.length ? books : [note('This card has no lorebook.')]),
             group('The character is', [
@@ -301,6 +347,7 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     }
 
     function drawAlong() {
+        const { others } = wanted;
         along.replaceChildren(group('Who else comes along', [
             ...others.map(({ avatar, name }) => h('div', { class: 'bk-card-story-other' }, [
                 picture(avatar),
@@ -317,14 +364,14 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     /** Where the lore goes once the story is being played, which depends on who is invited. */
     function loreInPlay() {
         if (!sheet.lore.entries && !sheet.embedded) return null;
-        if (choice.role === 'world') return sheet.embedded && choice.embedded ? 'The lorebook inside the card is only read while the story is written, because the character does not come along.' : null;
+        if (wanted.role === 'world') return sheet.embedded && choice.embedded ? 'The lorebook inside the card is only read while the story is written, because the character does not come along.' : null;
         if (sheet.embedded && !choice.embedded) return 'The lorebook inside the card is left out while writing. It still travels with the character in play.';
         return 'All of the lore still travels in play.';
     }
 
     function drawBrings() {
         // The world of a story brings nobody along.
-        along.hidden = choice.role === 'world';
+        along.hidden = wanted.role === 'world';
         const lines = [
             sheet.genre ? h('p', { class: 'bk-bld-note' }, [h('span', { text: 'First genre:' }), ' ', h('span', { text: sheet.genre.label })]) : null,
             sheet.cast.length > 1 ? note('Several people share this card. They come along together, as one character.') : null,
@@ -344,8 +391,9 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     }
 
     async function make() {
-        if (making || reading) return;
+        if (making || reading || wanted.opening === '') return;
         making = true;
+        let lost = false;
         settle();
         // Held still, so that the build is the one on screen.
         choices.inert = true;
@@ -355,15 +403,17 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
                 card: sheet.card,
                 kind,
                 opening: choice.opening,
+                openingHash: choice.hash,
                 role: choice.role,
                 embedded: choice.embedded,
                 ...(sheet.books.length ? { books: sheet.books.filter(book => book.used).map(book => book.name) } : {}),
                 ...(choice.bond ? { bond: true } : {}),
-                ...(others.length ? { others: others.map(other => other.avatar) } : {}),
+                ...(several(choice) ? { others: choice.others.map(other => other.avatar) } : {}),
             })).build.id;
             if (signal?.aborted) return;
             await onMade(made);
         } catch (error) {
+            lost = error?.code === 'unknown_opening';
             failed(error, 'The build could not be made.');
             // One that was made and did not open is opened by the next press, not made twice.
             choices.inert = Boolean(made);
@@ -371,6 +421,10 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
             making = false;
             settle();
         }
+        if (!lost) return;
+        // The card was edited while the sheet was open: its openings are listed again, with none of them chosen.
+        choice = { ...choice, opening: '', hash: null };
+        await change({ opening: '', hash: null }, OPENING_LOST);
     }
 
     if (card) void open(card);

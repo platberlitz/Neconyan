@@ -359,12 +359,17 @@ function genreOf(tags) {
     return null;
 }
 
-/** A card from the library, refused in plain words when it belongs to an assistant. */
-export async function readLibraryCard(directories, avatar) {
+/** A card from the library, refused in plain words when it belongs to an assistant, by name when it is one of several. */
+export async function readLibraryCard(directories, avatar, { guest = false } = {}) {
     try {
         return await readCard(directories, avatar);
     } catch (error) {
-        if (error?.code !== 'reserved_character') throw error;
+        const name = guest && error instanceof StoreError ? cleanField(error.cardName, 100) || avatar.replace(/\.png$/i, '') : '';
+        if (error?.code !== 'reserved_character') {
+            if (!name) throw error;
+            throw new StoreError(error.status, error.code, formatLocaleSlots(uiText('The card of ${0} could not be read. Take them out and try again.'), name));
+        }
+        if (name) throw new StoreError(400, 'assistant_card', formatLocaleSlots(uiText('${0} cannot come along in a story. Take them out and try again.'), name));
         throw new StoreError(400, 'assistant_card', uiText('A story cannot be made from this character. Choose another one from your library.'));
     }
 }
@@ -425,7 +430,7 @@ export async function readCardSource(directories, avatar, { opening, hash = null
     const chosen = opening ?? openings[0]?.id ?? NO_OPENING;
     const same = hash && chosen !== NO_OPENING ? spoken.filter(item => openingHash(item.text) === hash) : null;
     const start = (same ?? spoken).find(item => item.id === chosen) ?? same?.[0] ?? null;
-    if (!start && chosen !== NO_OPENING) throw new StoreError(400, 'unknown_opening', uiText('Choose an opening from the list.'));
+    if (!start && chosen !== NO_OPENING) throw new StoreError(400, 'unknown_opening', hash ? uiText('That opening was changed on the card, or taken off it. Choose an opening again.') : uiText('Choose an opening from the list.'));
 
     const book = isObject(raw('character_book')) ? raw('character_book') : null;
     const inside = listOf(book?.entries).map(entry => loreEntry(entry, who)).filter(Boolean);
@@ -447,13 +452,13 @@ export async function readCardSource(directories, avatar, { opening, hash = null
     // A card brought into the app often has the same book inside it and linked to it.
     ].filter(entry => !seen.has(entry.text) && seen.add(entry.text));
 
-    if (!material.description && !material.scenario && !openings.length && !wanted.length) {
+    if (!material.description && !material.scenario && !spoken.length && !wanted.length) {
         throw new StoreError(400, 'card_too_little', uiText('This card has too little written to build from.'));
     }
     const count = countTokens ?? (wanted.length ? (await (await import('../../mewmory/tokens.js')).getCounter('o200k_base')).count : null);
     const lore = packLore(orderLore(wanted, [material.scenario, start?.text, material.description].filter(Boolean).join('\n')), count);
 
-    const person = Object.values(material).some(Boolean) || openings.length > 0;
+    const person = Object.values(material).some(Boolean) || spoken.length > 0;
     const promptLike = written
         .some(value => promptLikeScore(plainWords(value, who)) >= PROMPT_LIKE) || wanted.some(entry => entry.promptLike);
     const tags = listOf(raw('tags')).slice(0, TAGS_READ).map(tag => cleanField(tag, 40)).filter(Boolean);

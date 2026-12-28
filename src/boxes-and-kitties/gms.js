@@ -239,7 +239,7 @@ export async function readCard(directories, avatar) {
     } catch {
         throw new StoreError(400, 'bad_card', 'That character card could not be read.');
     }
-    if (isReservedCard(card)) throw new StoreError(400, 'reserved_character', 'That character cannot run the table.');
+    if (isReservedCard(card)) throw Object.assign(new StoreError(400, 'reserved_character', 'That character cannot run the table.'), { cardName: extractCardFields(card).name });
     const fields = extractCardFields(card);
     if (!fields.name) throw new StoreError(400, 'bad_card', 'That character card has no name.');
     return { fields, card, spec: cardSpec(card), cardHash: sha256Hex(bytes), bytes };

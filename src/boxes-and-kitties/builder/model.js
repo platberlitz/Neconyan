@@ -96,7 +96,6 @@ export const BUILD_COUNTS = Object.freeze({
     chatroomExtraCards: 12,
     noteIds: 64,
     loreBooks: 16,
-    invited: 120,
 });
 
 // Characters a build file named that this library has not matched to a card yet.
@@ -684,7 +683,7 @@ const SOURCE_KEYS = ['card', 'name', 'fingerprint', 'opening', 'openingHash', 'r
  */
 export function invitedOf(raw, ctx = context(), kind = null) {
     const seen = new Set();
-    return list(ctx, raw, BUILD_COUNTS.invited, 'setup.invited').flatMap((item, i) => {
+    return list(ctx, raw, Infinity, 'setup.invited').flatMap((item, i) => {
         const where = `setup.invited.${i}`;
         if (!isObject(item)) {
             ctx.advisories.push(`${where}:dropped`);
@@ -786,7 +785,6 @@ function sanitiseSetup(ctx, raw, kind) {
     // Who a kamige's player invited, as the server last saw the selection and the cards: the build knows them by it once either is gone.
     const people = kind === 'kamige' && cast && Array.isArray(cast.people) ? cast.people
         .filter(person => isObject(person) && typeof person.id === 'string' && CAST_ID.test(person.id))
-        .slice(0, 100)
         .map(person => ({
             id: person.id,
             name: line(ctx, person.name, 100, 'setup.castSelection.people.name'),
@@ -804,7 +802,7 @@ function sanitiseSetup(ctx, raw, kind) {
         .filter(person => person.name) : [];
     const castFit = {};
     if (isObject(r.castFit)) {
-        for (const [key, note] of Object.entries(r.castFit).slice(0, BUILD_COUNTS.invited)) {
+        for (const [key, note] of Object.entries(r.castFit)) {
             if (CARD_KEY.test(key) && !key.startsWith('.') && typeof note === 'string') castFit[key] = text(ctx, note, CAPS.castFit, `setup.castFit.${key}`);
             else ctx.advisories.push(`setup.castFit.${key}:dropped`);
         }

@@ -106,6 +106,72 @@ describe('Making a build from a character card', () => {
 
         const world = stored(server, (await make(server, { role: 'world', others: ['wren.png'] })).id);
         assert.equal(world.setup.castSelection?.id ?? null, null, 'the world of a story brings nobody along');
+        const nobody = await call(server, 'POST', '/builds/from-card', { card: 'oriel.png', kind: 'campaign', role: 'world', opening: 'group-1', others: ['wren.png'] });
+        assert.deepEqual([nobody.status, nobody.data.error], [400, 'unknown_opening'], 'an opening for several is judged by who is really invited');
+    });
+
+    it('sets no number on the characters who come along, through saving, a file and back', async t => {
+        const server = await setUp(t);
+        const others = Array.from({ length: 130 }, (_, i) => `guest-${i}.png`);
+        for (const [i, card] of others.entries()) putCard(server, { name: `Guest ${i}`, description: `Guest ${i} waits on the platform.` }, card);
+        const { id } = await make(server, { kind: 'kamige', others });
+        assert.equal(stored(server, id).setup.castSelection.people.length, 131);
+        const { revision, setup } = stored(server, id);
+        const castFit = Object.fromEntries(['oriel.png', ...others].map(card => [card, `Fits: ${card}`]));
+        await ok(server, 'PUT', `/builds/${id}`, { revision, setup: { ...setup, castFit } });
+        assert.equal(Object.keys(stored(server, id).setup.castFit).length, 131);
+        assert.equal(stored(server, id).setup.castSelection.people.length, 131);
+        const exported = await ok(server, 'GET', `/builds/${id}/export`);
+        assert.equal(exported.cards.length, 131);
+        const back = await ok(server, 'POST', '/builds/import', exported);
+        assert.equal((await ok(server, 'GET', `/builds/${back.build.id}/export`)).cards.length, 131);
+        assert.ok(!back.advisories.some(item => /invited|castFit|people/.test(item)), back.advisories.join());
+    });
+
+    it('says a request is too large, instead of blaming a character', async t => {
+        const server = await setUp(t);
+        const refused = await call(server, 'POST', '/builds/from-card', { card: 'oriel.png', kind: 'campaign', others: Array.from({ length: 20_000 }, (_, i) => `${i}-${'x'.repeat(180)}.png`) });
+        assert.deepEqual([refused.status, refused.data.error], [413, 'too_large']);
+        assert.match(refused.data.message, /more than the server takes/);
+    });
+
+    it('names the character of a group who cannot come along', async t => {
+        const server = await setUp(t);
+        putCard(server, { name: 'Helper', description: 'Helps.', extensions: { neconyan_assistant: { id: 'x' } } }, 'helper.png');
+        const refused = await call(server, 'POST', '/builds/from-card', { card: 'oriel.png', kind: 'campaign', others: ['helper.png'] });
+        assert.deepEqual([refused.status, refused.data.error], [400, 'assistant_card']);
+        assert.match(refused.data.message, /^Helper cannot come along/);
+    });
+
+    it('follows the opening on the sheet when the card is edited before the build is made, and never swaps it', async t => {
+        const server = await setUp(t);
+        const [chosen] = (await ok(server, 'GET', '/builds/card-source?card=oriel.png')).openings.filter(item => item.id === 'alternate-1');
+        putCard(server, { ...ORIEL, alternate_greetings: ['A bell rings twice.', ...ORIEL.alternate_greetings] });
+        const sheet = await ok(server, 'GET', `/builds/card-source?card=oriel.png&opening=alternate-1&hash=${chosen.hash}`);
+        assert.deepEqual([sheet.opening, sheet.openingHash], ['alternate-2', chosen.hash]);
+        const { source } = stored(server, (await make(server, { opening: 'alternate-1', openingHash: chosen.hash })).id).setup;
+        assert.deepEqual([source.opening, source.openingHash], ['alternate-2', chosen.hash]);
+
+        putCard(server, { ...ORIEL, alternate_greetings: ['A bell rings twice.'] });
+        const refused = await call(server, 'POST', '/builds/from-card', { card: 'oriel.png', kind: 'campaign', opening: 'alternate-1', openingHash: chosen.hash });
+        assert.deepEqual([refused.status, refused.data.error], [400, 'unknown_opening']);
+        assert.match(refused.data.message, /changed on the card/);
+        const again = await call(server, 'GET', `/builds/card-source?card=oriel.png&opening=alternate-1&hash=${chosen.hash}`);
+        assert.deepEqual([again.status, again.data.error], [400, 'unknown_opening']);
+    });
+
+    it('gives the writer the openings of those who come along, as background', async t => {
+        const server = await setUp(t);
+        putCard(server, { name: 'Wren', description: 'Wren sweeps the platform.', first_mes: 'WREN-FIRST: the broom stops.', alternate_greetings: ['WREN-SECOND: the broom is gone.'] }, 'wren.png');
+        const { prompt } = await writePremise(server, (await make(server, { others: ['wren.png'] })).id);
+        for (const words of ['part="an opening of their own, background only"', 'WREN-FIRST', 'WREN-SECOND']) assert.ok(prompt.includes(words), words);
+    });
+
+    it('takes a card that has only a greeting for several characters', async t => {
+        const server = await setUp(t, { name: 'Oriel', group_only_greetings: ['Everybody is on the platform already.'] });
+        putCard(server, { name: 'Wren', description: 'Wren sweeps the platform.' }, 'wren.png');
+        assert.equal(stored(server, (await make(server)).id).setup.source.opening, 'none');
+        assert.equal(stored(server, (await make(server, { opening: 'group-1', others: ['wren.png'] })).id).setup.source.opening, 'group-1');
     });
 
     it('takes a whole group into a kamige, which is written and played with everybody', async t => {
@@ -363,6 +429,13 @@ describe('Packing the card into the room a step has', () => {
         const bare = sourceForBand(source, 120);
         assert.deepEqual([bare.source.scenario, bare.source.opening, bare.source.examples, bare.source.others, bare.dropped], [source.scenario, source.opening, '', [], 3]);
         assert.deepEqual(sourceForBand(null, 120), { source: null, dropped: 0 });
+    });
+
+    it('cuts the openings of those who come along before anything else about them', () => {
+        const along = ['scenario', 'greeting'].map(part => ({ name: 'Wren', part, text: 'w'.repeat(400) }));
+        const packed = sourceForBand({ ...source, examples: '', others: [], along }, 2100);
+        assert.deepEqual([packed.source.along.map(item => item.part), packed.dropped], [['scenario'], 1]);
+        assert.equal(sourceForBand({ ...source, examples: '', others: [], along }, 2200).dropped, 0);
     });
 
     it('counts Japanese text by the letter, and lore by its own count when it has one', () => {

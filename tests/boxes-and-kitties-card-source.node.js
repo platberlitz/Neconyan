@@ -228,6 +228,15 @@ test('the openings are listed by their first words and one is chosen', async t =
     assert.equal((await account.read('marlowe.png', { opening: 'group-1' })).opening, 'group-1');
 });
 
+test('a card with only a greeting for several characters is read, with no fixed opening', async t => {
+    const account = library(t);
+    account.card('marlowe.png', v3({ name: 'Marlowe', group_only_greetings: ['Everyone is already in the kitchen.'] }));
+    const sheet = cardSheet(await account.read('marlowe.png'));
+    assert.deepEqual([sheet.opening, sheet.openingHash, sheet.openings], [NO_OPENING, null, []]);
+    assert.deepEqual(sheet.groupOpenings.map(item => item.id), ['group-1']);
+    assert.ok(sheet.roles.includes('character'), 'somebody who speaks can come along');
+});
+
 test('an embedded lorebook is ordered: always true, then mentioned, then as written', async t => {
     const account = library(t);
     account.card('marlowe.png', v2({

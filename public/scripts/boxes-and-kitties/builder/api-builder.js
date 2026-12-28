@@ -38,8 +38,8 @@ export function createBuilderApi(api, kind = '') {
     return Object.freeze({
         list: () => api.call('GET', `/builds${kind && `?kind=${kind}`}`),
         create: body => api.call('POST', '/builds', body),
-        cardSource: (card, { opening, embedded = true, books = null } = {}) => {
-            const query = new URLSearchParams({ card, ...(opening ? { opening } : {}), ...(embedded ? {} : { embedded: 'false' }) });
+        cardSource: (card, { opening, hash, embedded = true, books = null } = {}) => {
+            const query = new URLSearchParams({ card, ...(opening && { opening }), ...(hash && { hash }), ...(!embedded && { embedded: 'false' }) });
             for (const name of books?.length === 0 ? [''] : books ?? []) query.append('books', name);
             return api.call('GET', `/builds/card-source?${query}`);
         },

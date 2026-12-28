@@ -454,19 +454,20 @@ const CARD_BRIEFS = Object.freeze({
  * 'Make from a character': an ordinary build from one card in the player's library. The card is only read.
  * The build keeps which card it was and what to take from it, invites the character as they are written,
  * and attaches the card's lorebooks. Nothing here asks a model.
- * @param {{card: string, kind: 'campaign'|'kamige', opening?: string, role?: 'character'|'world', embedded?: boolean, books?: string[], others?: string[], text?: string, length?: string, bond?: boolean}} body
+ * @param {{card: string, kind: 'campaign'|'kamige', opening?: string, openingHash?: string|null, role?: 'character'|'world', embedded?: boolean, books?: string[], others?: string[], text?: string, length?: string, bond?: boolean}} body
  */
 export async function createFromCard(root, body, { at = nowIso(), directories } = {}) {
-    const from = await readCardSource(directories, body.card, { opening: body.opening, embedded: body.embedded ?? true, books: body.books ?? null });
+    const from = await readCardSource(directories, body.card, { opening: body.opening, hash: body.openingHash ?? null, embedded: body.embedded ?? true, books: body.books ?? null });
     const role = body.role ?? from.roles[0];
     if (!from.roles.includes(role)) throw new StoreError(400, 'world_only', 'This card has nobody written on it. It can be the world of the story only.');
     const invited = role === 'character';
     const kamige = body.kind === 'kamige';
-    const others = [...new Set(body.others ?? [])].filter(card => card !== from.card);
+    // The world of a story brings nobody along, whoever was chosen before.
+    const others = invited ? [...new Set(body.others ?? [])].filter(card => card !== from.card) : [];
     if (from.opening.startsWith('group-') && !others.length) throw new StoreError(400, 'unknown_opening', 'Choose an opening from the list.');
     const along = [];
-    for (const card of invited ? others : []) {
-        const { fields } = await readLibraryCard(directories, card);
+    for (const card of others) {
+        const { fields } = await readLibraryCard(directories, card, { guest: true });
         along.push({ key: card, avatar: card, name: cleanField(fields.name, 100) || 'Invited Guest', role: 'starter', tags: fields.tags });
     }
     if (body.bond && !(kamige && invited && from.bondable)) throw new StoreError(400, 'cannot_bond', 'Nobody on this card can be someone to bond with here.');

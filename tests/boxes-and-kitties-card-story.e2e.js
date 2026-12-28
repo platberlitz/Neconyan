@@ -91,6 +91,12 @@ async function openWithCards(app, phone, model) {
     return page;
 }
 
+/** Saves Oriel's card again with other greetings, as an edit in a second tab does. */
+const editOriel = (app, greetings) => fs.writeFileSync(
+    path.join(app.dataRoot, 'default-user', 'characters', 'oriel.png'),
+    makeCharacterPng({ ...CARDS['oriel.png'], alternate_greetings: greetings }, portrait(PORTRAITS['oriel.png'])),
+);
+
 const row = (page, words) => page.locator(`${PAGE} label.bk-accept`).filter({ hasText: words });
 const pick = (page, name) => page.locator(`${PAGE} .bk-cast-picker-option`).filter({ hasText: name });
 
@@ -239,8 +245,41 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await expect(page.locator(`${PAGE} .bk-card-story-make`)).toBeEnabled();
         await press(page, page.locator(`${PAGE} .bk-card-story-other`).filter({ hasText: 'Moss' }).locator('button'), phone);
         await expect(page.locator(`${PAGE} .bk-card-story-other`)).toHaveCount(1);
+
+        // The card cannot be read while the last guest leaves, or while the character becomes the world only.
+        // The guest, the role and the greeting for several all come back together.
+        const make = page.locator(`${PAGE} .bk-card-story-make`);
+        await page.route('**/builds/card-source?*', route => route.fulfill({ status: 500, json: { error: 'internal', message: 'The card could not be read just now.' } }));
+        for (const target of [page.locator(`${PAGE} .bk-card-story-other button`), row(page, 'The world only')]) {
+            await press(page, target, phone);
+            await expect(page.locator(`${PAGE} .bk-bld-bar-note`)).toHaveText('The card could not be read just now.');
+            await expect(page.locator(`${PAGE} .bk-card-story-other`)).toHaveCount(1);
+            await expect(row(page, 'A main character beside you').locator('input')).toBeChecked();
+            await expect(row(page, 'Everybody is on the platform already.').locator('input')).toBeChecked();
+            await expect(make).toBeEnabled();
+            await press(page, row(page, 'Everybody is on the platform already.'), phone);
+        }
+        await page.unroute('**/builds/card-source?*');
+
+        // The card is edited in another tab while the sheet is open. A greeting that moved is followed.
+        const waves = 'Oriel waves a lamp from the far platform.';
+        await press(page, row(page, waves), phone);
+        await expect(make).toBeEnabled();
+        editOriel(app, ['A bell rings twice.', waves]);
         await press(page, row(page, 'Inside the card'), phone);
+        await expect(row(page, 'A bell rings twice.')).toBeVisible();
+        await expect(row(page, waves).locator('input')).toBeChecked();
         await expect(page.locator(`${PAGE} .bk-card-story-brings`)).toContainText('left out while writing');
+        // One whose words changed is asked for again, and nothing takes its place.
+        editOriel(app, ['A bell rings twice.', 'Oriel waves a lantern instead.']);
+        await press(page, make, phone);
+        await expect(page.locator(`${PAGE} .bk-bld-bar-note`)).toHaveText('That opening was changed on the card, or taken off it. Choose an opening again.');
+        await expect(row(page, 'Oriel waves a lantern instead.')).toBeVisible();
+        await expect(page.locator(`${PAGE} [name="bk-card-opening"]:checked`)).toHaveCount(0);
+        await expect(make).toBeDisabled();
+        await check(page, info, `card-story-changed-${size}`);
+        await press(page, row(page, 'Everybody is on the platform already.'), phone);
+        await expect(make).toBeEnabled();
         await check(page, info, `card-story-several-${size}`);
 
         const build = await makeBuild(page, phone);
