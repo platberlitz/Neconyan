@@ -411,13 +411,17 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const roomStyleName = () => currentRoomStyles().find(entry => entry.id === draft.chatroomStyle)?.label || 'In-World';
     let syncGlobalControls = () => {};
 
-    function takeGlobals() {
-        const values = savedSettings?.values;
-        if (pendingGlobalSaves !== 1 || !values) return;
+    function useGlobals(values) {
         draft.webSearch = values.webSearch === 'auto' || values.webSearch === 'always' ? values.webSearch : 'off';
         draft.chatroom = values.chatroomEnabled === true;
         draft.chatroomStyle = typeof values.chatroomStyle === 'string' && values.chatroomStyle ? values.chatroomStyle : 'in-world';
         syncGlobalControls();
+    }
+
+    function takeGlobals() {
+        const values = savedSettings?.values;
+        if (pendingGlobalSaves !== 1 || !values) return;
+        useGlobals(values);
         refreshTerms();
     }
 
@@ -1218,13 +1222,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             api.call('GET', `/builds/${id}`),
             api.settings ? api.settings().catch(() => null) : Promise.resolve(null),
         ]);
-        done?.();
         if (freshSettings?.values) {
             savedSettings = freshSettings;
-            draft.webSearch = freshSettings.values.webSearch === 'auto' || freshSettings.values.webSearch === 'always' ? freshSettings.values.webSearch : 'off';
-            draft.chatroom = freshSettings.values.chatroomEnabled === true;
-            draft.chatroomStyle = typeof freshSettings.values.chatroomStyle === 'string' && freshSettings.values.chatroomStyle ? freshSettings.values.chatroomStyle : 'in-world';
-            syncGlobalControls();
+            useGlobals(freshSettings.values);
         }
         const made = view.draft;
         const setup = read?.build?.setup || {};
@@ -1246,6 +1246,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         const { focus, bonds } = read?.build?.brief?.kamige ?? {};
         pickScenario({ ...scenario, id, source: 'build', draftId: made.id, build: made.build, art: made.art, locks: {}, focus, bonds: focus !== 'mystery' || bonds === true });
         kamige?.show(card);
+        done?.();
         wizardPager.go(1);
     }
 

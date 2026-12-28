@@ -143,14 +143,13 @@ export function attachJobs(ctx, { root, bar }) {
             clearFindings();
             box.hidden = true;
         }
-        alert.textContent = error?.message || text;
+        alert.textContent = !(error instanceof TypeError) && error?.message || text;
         lost = error?.code === 'cast_selection_missing' && state.answer;
     };
     /** Typing is saved first; `text` says what waits when that did not work. */
     const saved = async text => {
         await state.flush();
-        if (state.conflict) return false;
-        if (state.dirty) shout(null, text);
+        if (state.dirty) shout(null, state.conflict ? state.message : text);
         return !state.dirty;
     };
 
@@ -361,13 +360,16 @@ export function attachJobs(ctx, { root, bar }) {
         // The account may still hold the older words, and a story would start from those.
         const ready = await saved('Your last changes are not saved yet, so the story did not start. Try again in a moment.');
         if (shell) box.hidden = true;
-        if (ready) await Promise.resolve(state.id && ctx.onPlay(state.id)).catch(error => {
-            shout(error, 'This build could not be played. Try again.');
-            const { problems, unfinished } = error?.body ?? {};
-            (unfinished ? offerRest : showProblems)(problems);
-        });
+        if (ready) await Promise.resolve(state.id && ctx.onPlay(state.id)).catch(refuse);
         busy = false;
         draw();
+    }
+
+    /** Why the story did not start, and what to do next. */
+    function refuse(error) {
+        shout(error, 'This build could not be played. Try again.');
+        const { problems, unfinished } = error?.body ?? {};
+        (unfinished ? offerRest : showProblems)(problems);
     }
 
     /** A kamige with parts missing can have them written into it, and then it plays. */
@@ -442,21 +444,20 @@ export function attachJobs(ctx, { root, bar }) {
     };
     state.subscribe(() => { draw(); if (findings) drawFindings(); });
     draw();
-    // Play in Mine found something to put right.
-    const { problems, unfinished, finish } = ctx.target ?? {};
-    (unfinished ? offerRest : showProblems)(problems);
+    // Play on a card was refused, or a surprise was just drawn.
+    const { refused, finish } = ctx.target ?? {};
     // A job started earlier, on this screen or another, is found again.
     if (state.id) {
         void own('GET', '/job').then(view => {
             const list = view?.generations ?? [];
             if (signal.aborted) return;
-            if (view?.job && unfinished) box.hidden = true;
             if (view?.job) return follow(list.find(item => item.jobId === view.job.jobId) ?? list[0], view.job);
             // A surprise just drawn is written, then it begins.
             playNext ||= finish;
             if (finish) return run('write', { finish });
             if (SETTLED.includes(list[0]?.status)) settle(list[0], false);
-        }, () => {});
+            if (refused) refuse(refused);
+        }).catch(error => (refused || finish) && refuse(refused || error));
     }
     return ctx.jobs;
 }

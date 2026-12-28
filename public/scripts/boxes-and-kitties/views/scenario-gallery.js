@@ -120,6 +120,11 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         status.textContent = text || '';
     }
 
+    function announce(text) {
+        setStatus(text);
+        status.scrollIntoView?.({ block: 'center' });
+    }
+
     function genreText(card) {
         const genre = genreLabels.get(card.genre)?.label || card.genre;
         const secondary = card.secondaryGenre ? genreLabels.get(card.secondaryGenre)?.label || card.secondaryGenre : '';
@@ -250,7 +255,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         try {
             await work();
         } catch (error) {
-            setStatus(error?.message || failure);
+            announce(!(error instanceof TypeError) && error?.message || failure);
         } finally {
             busy = false;
             list.removeAttribute('aria-busy');
@@ -395,8 +400,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         void buildWork(async () => {
             setStatus('Making a kamige from it.');
             const made = await builder.duplicate(entry.id, { as: 'kamige' });
-            setStatus([`${made.build.title || WORDS.kamige.untitled} is in Kamige Maker, under Mine. This campaign build is unchanged.`, ...made.notices ?? []].join(' '));
-            status.scrollIntoView?.({ block: 'center' });
+            announce([`${made.build.title || WORDS.kamige.untitled} is in Kamige Maker, under Mine. This campaign build is unchanged.`, ...made.notices ?? []].join(' '));
         }, 'The kamige could not be made. Try again.');
     }
 
@@ -413,9 +417,8 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         try {
             await onPlay(entry.id);
         } catch (error) {
-            const { problems, unfinished } = error?.body ?? {};
-            if (!kamige || !problems?.length) throw error;
-            await onBuild({ id: entry.id, problems, unfinished });
+            if (!kamige || !error?.body?.problems?.length) throw error;
+            await onBuild({ id: entry.id, refused: error });
         }
     }
 
