@@ -16482,9 +16482,9 @@ function initDataMaid() {
         opening = true;
         try {
             const { openDataMaid } = await import('./scripts/data-maid.js');
-            void openDataMaid();
+            await openDataMaid();
         } catch (error) {
-            console.error('Could not load the clean-up dialog', error);
+            console.error('Could not open the clean-up dialog', error);
             toastr.error(t`Could not open Clean-Up. Try again.`);
         } finally {
             opening = false;
