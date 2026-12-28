@@ -1,5 +1,5 @@
 import { button, h, icon } from '../ui.js';
-import { createSpeech, speechField } from './speech.js';
+import { createSpeech, speechField, usesSheet } from './speech.js';
 
 export const FREE_ACTION_MAX_CHARS = 2000;
 
@@ -117,7 +117,7 @@ function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () =>
 
     const freeActionMode = () => root?.dataset.bkFreeAction === 'bar' ? 'bar' : 'pill';
     const speechHidden = () => root?.dataset.bkSpeech === 'hidden';
-    const phone = () => root?.dataset.bkDevice === 'phone';
+    const phone = () => usesSheet(root);
     const barAlways = () => freeActionMode() === 'bar' && !phone();
 
     function changed() {
@@ -359,7 +359,7 @@ function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () =>
         },
         pillControls({ disabled = false } = {}) {
             const locked = disabled || busy;
-            if (phone()) {
+            if (root?.dataset.bkDevice === 'phone') {
                 const showSpeech = !speechHidden() && !speech?.hasDraft?.();
                 return [actSpeakPill({
                     disabled: locked,
@@ -368,8 +368,8 @@ function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () =>
                 })];
             }
             const controls = [];
-            if (!barAlways() && !open) {
-                controls.push(freeActionPill({ disabled: locked, onclick: () => startDesktopBar() }));
+            if (phone() || (!barAlways() && !open)) {
+                controls.push(freeActionPill({ disabled: locked, onclick: () => (phone() ? openSheet('action', { disabled: locked }) : startDesktopBar()) }));
             }
             const sayControl = speech?.control?.({ disabled: locked });
             if (sayControl) controls.push(sayControl);
