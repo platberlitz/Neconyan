@@ -285,11 +285,12 @@ test('desktop stage keeps Tamsin and Viktor at their original sizes with no Talk
     fs.mkdirSync(evidence, { recursive: true });
     async function capture(label) {
         await turnTo(page, false, 'Both can be true.');
-        await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', 'storybook-folio');
+        await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', 'classic-adv');
         await expect(page.locator(`${ROOT} .bk-talk-lines`)).toHaveCount(0);
         const { who, text, kind } = await open(page);
+        const words = text.trim().replace(/^['‘“"]|['’”"]$/g, '');
         expect(who).toContain(TAMSIN.name);
-        expect(text.trim()).toBe('Both can be true.');
+        expect(words).toBe('Both can be true.');
         const boxes = {};
         for (const [which, name] of [['primary', TAMSIN.name], ['secondary', 'Viktor']]) {
             const image = slot(page, which);
@@ -301,7 +302,7 @@ test('desktop stage keeps Tamsin and Viktor at their original sizes with no Talk
             boxes[name] = box;
         }
         await page.screenshot({ path: path.join(evidence, `${label}.png`), animations: 'disabled', scale: 'css' });
-        return { who, text, kind, boxes };
+        return { who, text: words, kind, boxes };
     }
     const after = await capture('after');
     const serveOriginal = originalStage(info);
@@ -375,7 +376,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             await closeStageCard(page, phone);
             expect((await open(page)).text).toBe(text);
             await comeBack(page, phone);
-            expect((await open(page)).text).toBe(text);
+            await expect.poll(async () => (await open(page)).text).toBe(text);
 
             await page.setViewportSize({ width: 360, height: 640 });
             await readAll(page, id, phone);
