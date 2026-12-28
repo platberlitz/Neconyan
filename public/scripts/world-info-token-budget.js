@@ -1,18 +1,53 @@
 // Neconyan: a lorebook scan used to ask the server for the size of the whole
-// accepted text again after every entry. A token covers at least one byte of
-// text, so while the last exact count plus the bytes added since still fits
-// the budget, the entry fits too and no count is needed. Once that upper limit
+// accepted text again after every entry. While an upper limit on that size stays
+// under the budget the entry fits for certain and needs no count. Once the limit
 // reaches the budget the text is counted exactly, as before.
+//
+// Two limits are known to hold, depending on the tokeniser that does the count:
+// - 'bytes': a token covers at least one byte of the normalised text, so the text
+//   never has more tokens than bytes. Nothing is known about how added text
+//   changes earlier tokens, so an exact count is not used as a new start.
+// - 'pieces': the text is also cut into pieces (words, numbers, runs of symbols
+//   or spaces) before any token is made, and tokens never cross a piece. After a
+//   line break, added text can only change the piece at the very end, which lies
+//   inside the closing run without letters or digits. The new total is therefore
+//   at most the last exact count, plus the bytes of that run, plus the bytes
+//   added. Special tokens hold no spaces, so none can form across a line break.
+// Any other tokeniser is asked every time.
 // Kept dependency-free so the scan and its tests can import it on its own.
 
-// Covers the message wrapper of a first count and the few tokens at the join
-// that can split differently when text is added.
-const JOIN_ALLOWANCE = 64;
+// The fixed wrapper a count adds around the text: its role and message markers.
+const WRAPPER_ALLOWANCE = 64;
+const PIECE_TOKENISERS = new Set(['claude', 'llama3', 'gpt-6-astra', 'o1']);
+const PIECE_MODEL_PATTERN = /^(?:o1-(?:preview|mini)|o3|o4-mini|chatgpt-4o-latest|gpt-(?:3\.5-turbo|4|5))/;
+const BYTE_TOKENISERS = new Set(['llama', 'mistral', 'yi', 'gemma', 'jamba']);
 const encoder = new TextEncoder();
+
+/**
+ * Tells which limit holds for the tokeniser that counts a chat model's text.
+ * @param {string} model Tokeniser model name sent with a count
+ * @returns {'pieces'|'bytes'|''} An empty string when no limit is known
+ */
+export function getTokenBoundKind(model) {
+    const name = String(model ?? '').toLowerCase();
+    if (PIECE_TOKENISERS.has(name) || PIECE_MODEL_PATTERN.test(name)) return 'pieces';
+    return BYTE_TOKENISERS.has(name) ? 'bytes' : '';
+}
 
 // Some tokenisers normalise the text first, which can make it longer.
 function byteLimit(text) {
     return Math.max(...[text, text.normalize('NFC'), text.normalize('NFKC')].map(form => encoder.encode(form).length));
+}
+
+function getClosingRun(text) {
+    let start = text.length;
+    while (start > 0) {
+        const isPair = /[\uDC00-\uDFFF]/.test(text[start - 1]) && /[\uD800-\uDBFF]/.test(text[start - 2] ?? '');
+        const next = start - (isPair ? 2 : 1);
+        if (/[\p{L}\p{N}]/u.test(text.slice(next, start))) break;
+        start = next;
+    }
+    return text.slice(start);
 }
 
 /**
@@ -20,11 +55,11 @@ function byteLimit(text) {
  * @param {object} options
  * @param {(text: string) => Promise<number>} options.countTokens Exact token count of a text.
  * @param {number} options.budget The text must stay under this many tokens.
- * @param {boolean} options.canEstimate False counts every time, for tokenisers whose limits are unknown.
+ * @param {'pieces'|'bytes'|''} [options.boundKind] Limit known for the tokeniser; empty counts every time.
  */
-export function createWorldInfoTokenBudget({ countTokens, budget, canEstimate }) {
+export function createWorldInfoTokenBudget({ countTokens, budget, boundKind = '' }) {
     let content = '';
-    let limit = JOIN_ALLOWANCE;
+    let limit = boundKind ? WRAPPER_ALLOWANCE : Infinity;
 
     return {
         get content() {
@@ -38,14 +73,16 @@ export function createWorldInfoTokenBudget({ countTokens, budget, canEstimate })
          */
         async add(text, { ignoreBudget = false } = {}) {
             const nextContent = content + text;
-            let nextLimit = canEstimate ? limit + byteLimit(text) : Infinity;
+            // Pieces are only known to stay apart at a line break.
+            const joinsCleanly = boundKind !== 'pieces' || !content || content.endsWith('\n');
+            let nextLimit = joinsCleanly ? limit + byteLimit(text) : Infinity;
 
             if (!ignoreBudget && !(nextLimit < budget)) {
                 const tokens = await countTokens(nextContent);
                 if (tokens >= budget) return false;
-                // A long run of spaces or symbols at the end can join up with what follows.
-                const openEnd = nextContent.match(/[^\p{L}\p{N}]*$/u)[0];
-                nextLimit = tokens + byteLimit(openEnd) + JOIN_ALLOWANCE;
+                if (boundKind === 'pieces') {
+                    nextLimit = tokens + byteLimit(getClosingRun(nextContent)) + WRAPPER_ALLOWANCE;
+                }
             }
 
             content = nextContent;

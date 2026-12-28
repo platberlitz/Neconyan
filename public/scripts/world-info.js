@@ -6,14 +6,14 @@ import { extension_settings, getContext } from './extensions.js';
 import { NOTE_MODULE_NAME, getAuthorsNoteDepth, getAuthorsNotePosition, getAuthorsNoteRole, shouldWIAddPrompt } from './authors-note.js';
 import { isMobile } from './RossAscends-mods.js';
 import { FILTER_TYPES, FilterHelper } from './filters.js';
-import { getTokenCountAsync } from './tokenizers.js';
+import { getTokenCountAsync, getTokenizerModel } from './tokenizers.js';
 import { power_user } from './power-user.js';
 import { getTagKeyForEntity } from './tags.js';
 import { debounce_timeout } from './constants.js';
 import { newWorldInfoEntryDefinition, newWorldInfoEntryTemplate } from './world-info-entry.js';
 export { newWorldInfoEntryDefinition, newWorldInfoEntryTemplate } from './world-info-entry.js';
 import { composeKeywordActivationPolicies, isEntryRetrievedElsewhere, isKeywordActivationSuppressed } from './world-info-policy.js';
-import { createWorldInfoTokenBudget } from './world-info-token-budget.js';
+import { createWorldInfoTokenBudget, getTokenBoundKind } from './world-info-token-budget.js';
 import { createWorldInfoCardContext, getWorldInfoScanRejection, worldInfoEntryIdentityKey } from './world-info-eligibility.js';
 import { CARD_ENTRY_EXCLUSIONS_KEY, getCardExcludedEntryKeys, getEntryTitle, isEntryInExclusions, normalizeCardEntryExclusions, removeCardFromExclusions, removeEntryFromExclusions, renameCardInExclusions, updateEntryTitleInExclusions } from './world-info-card-exclusions.js';
 import { moveEntryInCardExclusions } from './world-info-natural-ui-core.js';
@@ -6468,8 +6468,8 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
         const acceptedText = createWorldInfoTokenBudget({
             countTokens: getTokenCountAsync,
             budget: budget - textToScanTokens,
-            // Chat completion counts always come from the bundled tokenisers.
-            canEstimate: main_api === 'openai',
+            // Only tokenisers with a proven upper limit may skip a count; every other one counts each entry.
+            boundKind: main_api === 'openai' ? getTokenBoundKind(getTokenizerModel()) : '',
         });
 
         filterByInclusionGroups(newEntries, allActivatedEntries, buffer, scanState, timedEffects);

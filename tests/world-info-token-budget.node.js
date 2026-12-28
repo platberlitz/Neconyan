@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { createWorldInfoTokenBudget } from '../public/scripts/world-info-token-budget.js';
+import { createWorldInfoTokenBudget, getTokenBoundKind } from '../public/scripts/world-info-token-budget.js';
 import { setConfigFilePath } from '../src/util.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
@@ -47,8 +47,8 @@ async function acceptCountingEveryEntry(entries, budget, countTokens) {
     return { accepted, content };
 }
 
-async function acceptWithBudget(entries, budget, countTokens, canEstimate) {
-    const text = createWorldInfoTokenBudget({ countTokens, budget, canEstimate });
+async function acceptWithBudget(entries, budget, countTokens, boundKind) {
+    const text = createWorldInfoTokenBudget({ countTokens, budget, boundKind });
     const accepted = [];
     for (const [index, entry] of entries.entries()) {
         if (await text.add(`${entry.content}\n`, { ignoreBudget: entry.ignoreBudget })) accepted.push(index);
@@ -65,7 +65,7 @@ for (const model of MODELS) {
             const entries = createEntries(random, 40, round % 4 === 3 ? [...PIECES, REFUSED_PIECE] : PIECES);
             const budget = [0, 5, 60, 150, 400, 900][round % 6] + Math.floor(random() * 40);
             assert.deepEqual(
-                await acceptWithBudget(entries, budget, countTokens, true),
+                await acceptWithBudget(entries, budget, countTokens, getTokenBoundKind(model)),
                 await acceptCountingEveryEntry(entries, budget, countTokens),
                 `round ${round}, budget ${budget}`,
             );
@@ -81,20 +81,59 @@ test('counts only when the budget could be reached', async () => {
         return countOpenAIChatTokens('gpt-4o', 'gpt-4o', [{ role: 'system', content: text }]);
     };
 
-    const roomy = await acceptWithBudget(entries, 100000, countTokens, true);
+    const roomy = await acceptWithBudget(entries, 100000, countTokens, 'pieces');
     assert.equal(roomy.accepted.length, 400);
     assert.equal(requests, 0);
 
-    await acceptWithBudget(entries, 5000, countTokens, true);
+    await acceptWithBudget(entries, 5000, countTokens, 'pieces');
     assert.ok(requests > 0 && requests < 40, `${requests} requests`);
 });
 
-test('counts every entry when the tokeniser is not a bundled one', async () => {
+test('counts every entry when the tokeniser has no proven limit', async () => {
     const entries = Array.from({ length: 10 }, () => ({ content: 'Short.' }));
     let requests = 0;
     await acceptWithBudget(entries, 100000, async text => {
         requests++;
         return text.length;
-    }, false);
+    }, getTokenBoundKind('command-r'));
     assert.equal(requests, 10);
+});
+
+test('only tokenisers with a proven limit may skip a count', () => {
+    for (const model of ['claude', 'llama3', 'gpt-4', 'gpt-4o', 'gpt-4.1-mini', 'gpt-5.1', 'gpt-3.5-turbo', 'o1', 'o3-mini', 'GPT-4o']) {
+        assert.equal(getTokenBoundKind(model), 'pieces', model);
+    }
+    for (const model of ['llama', 'mistral', 'yi', 'gemma', 'jamba']) assert.equal(getTokenBoundKind(model), 'bytes', model);
+    for (const model of ['', undefined, null, 'gpt2', 'qwen2', 'command-r', 'command-a', 'nemo', 'deepseek', 'my-own-model', 'text-davinci-003']) {
+        assert.equal(getTokenBoundKind(model), '', String(model));
+    }
+});
+
+for (const model of MODELS) {
+    test(`${model}: long runs of symbols and spaces are accepted as when counting every one`, async () => {
+        const random = createRandom(4242);
+        const countTokens = async text => countOpenAIChatTokens(model, model, [{ role: 'system', content: text }]);
+        const runs = ['=', '-', ' ', '\n', '\t', '*', '.', '─', '🐾', '\u0301', 'ﾞ', '」'];
+        for (let round = 0; round < 12; round++) {
+            const entries = Array.from({ length: 25 }, () => ({
+                content: `${random() < 0.5 ? 'cat' : ''}${runs[Math.floor(random() * runs.length)].repeat(Math.floor(random() * 90))}`,
+            }));
+            const budget = 40 + Math.floor(random() * 500);
+            assert.deepEqual(
+                await acceptWithBudget(entries, budget, countTokens, getTokenBoundKind(model)),
+                await acceptCountingEveryEntry(entries, budget, countTokens),
+                `round ${round}, budget ${budget}`,
+            );
+        }
+    });
+}
+
+test('a very long run of symbols is read once', async () => {
+    let requests = 0;
+    const text = createWorldInfoTokenBudget({ budget: 1000, boundKind: 'pieces', countTokens: async () => { requests++; return 10; } });
+    const started = performance.now();
+    assert.equal(await text.add(`${'word '.repeat(100000)}${'-'.repeat(400000)}\n`), true);
+    assert.equal(requests, 1);
+    // Reading the run once takes milliseconds; trying it from every start takes minutes.
+    assert.ok(performance.now() - started < 5000);
 });
