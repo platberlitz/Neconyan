@@ -3,6 +3,7 @@
 // sealed facts and cast the hero has not met stay out.
 
 import { turnHearing } from '../rules/testimony.js';
+import { authoredEnding } from '../rules/endings.js';
 import { GM_AVATAR_ALIAS, avatarKnows } from '../rules/gm-avatar.js';
 import { OUTCOMES } from '../rules/outcome.js';
 import { ARCHETYPES, SKILLS, STATUSES } from '../rules/tables/v1.js';
@@ -897,7 +898,7 @@ export function epilogueContext(loaded, template) {
     const ending = loaded.state?.ending ?? {};
     const death = ending.class === 'death';
     const quiet = loaded.world?.sealed?.noFights;
-    const written = quiet ? loaded.world.sealed.endings?.find(entry => entry.id === ending.id)?.epilogue : null;
+    const written = quiet ? authoredEnding(loaded.state, loaded.world) : null;
     return {
         ...base,
         kind: 'epilogue',

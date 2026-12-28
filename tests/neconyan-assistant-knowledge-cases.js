@@ -1242,7 +1242,7 @@ export const refreshedKnowledgeCases = [
     [ 'Can I use several models in the Boxes & Kitties Campaign Builder?', 'bk.builder-models', 'Several models lets you pick a connection for each job' ],
     [ 'Where do the Campaign Builder fallbacks come from?', 'bk.builder-models', 'Fallbacks are the ones set in Models & global settings' ],
     ['What is a kamige?', 'bk.kamige-maker', 'a visual novel you play'],
-    ['How do I start Kneading You in Kamige Maker?', 'bk.kamige-maker', 'Both play with no model connected'],
+    ['How do I start Kneading You in Kamige Maker?', 'bk.kamige-maker', 'All four play with no model connected'],
     ['How many characters can I invite into a kamige?', 'bk.kamige-maker', 'has room for two invited characters'],
     ['Are there any fights in Doors at Six?', 'bk.workroom', 'There are no fights or romance'],
     ['Does The Parcel for Nobody need a model?', 'bk.workroom', 'written ahead and plays without a model'],
