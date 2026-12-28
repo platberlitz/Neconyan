@@ -1,7 +1,6 @@
 import { beatsForLines } from './beats.js';
-import { translate } from './translate.js';
 
-export function partyChatBeats({ person, name, expression, reply, status, prompt, spoken, player }, view) {
+export function partyChatBeats({ person, name, expression, reply, status, prompt, spoken, player }, view, translate) {
     const text = reply && (status === 'written' ? reply : translate(reply));
     const lines = text ? [{ tag: 'say', speaker: person, text, expression }] : [];
     const beats = beatsForLines(lines, '', view, { spoken: spoken || (prompt ? translate(player) : player) });
