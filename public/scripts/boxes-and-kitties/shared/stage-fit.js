@@ -3,11 +3,11 @@
 const round = n => Math.round(n * 10) / 10;
 const clamp = (n, lo, hi) => Math.min(Math.max(n, lo), hi);
 
-/** Head boxes and opaque bounds of the bundled art, as shares of the image. */
+/** Head boxes and opaque bounds of the bundled art, as shares of the image; `chin` is where a face ends when that is below its box. */
 export const CORE_HEADS = Object.freeze({
     beau: { top: 0.021, h: 0.141, cx: 0.561, bounds: { minX: 0.184, maxX: 0.887, minY: 0.021, maxY: 1 } },
     bella: { top: 0.021, h: 0.143, cx: 0.467, bounds: { minX: 0.279, maxX: 0.719, minY: 0.021, maxY: 1 } },
-    'mecha-kris': { top: 0.021, h: 0.1875, cx: 0.519, bounds: { minX: 0.18, maxX: 0.818, minY: 0.021, maxY: 1 } },
+    'mecha-kris': { top: 0.021, h: 0.1875, chin: 1.08, cx: 0.519, bounds: { minX: 0.18, maxX: 0.818, minY: 0.021, maxY: 1 } },
 });
 
 /** Classic art only; a genre outfit never borrows it. */
@@ -174,4 +174,11 @@ export function fitPair(figures) {
         const face = dockReference(layout, phone, stageH) < stageH ? round(fit.top + fit.head - pair + head.top * (fit.height - shrunk.height)) : Infinity;
         return { ...shrunk, top: Math.min(shrunk.top, face), pair };
     });
+}
+
+/** How far a figure moves up so its face ends above a box laid over the stage: not at all when it is clear, never past the stage's top. */
+export function faceLift({ x, top, height }, box, stageH) {
+    if (!box || box.top >= stageH || box.top >= top + height || box.bottom <= top) return 0;
+    if (box.left >= x + height * 0.45 || box.right <= x - height * 0.45) return 0;
+    return Math.round(clamp(top + height + 6 - box.top, 0, Math.max(top, 0)));
 }
