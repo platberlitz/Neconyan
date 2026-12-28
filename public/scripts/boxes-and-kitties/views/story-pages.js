@@ -142,6 +142,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const state = view.state;
         const turns = Array.isArray(state.turns) ? state.turns : [];
         const battle = state?.mode === 'battle' && state.battle ? state.battle : null;
+        const pending = pendingRuling && !turns.some(turn => turn.n === pendingRuling.n) ? pendingRuling : null;
         let pages = [];
         const allBeats = [];
         let wasOnChoices = isOnChoicesPage();
@@ -171,6 +172,12 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 pages.push({ kind: 'beat', label: beat.speakerName, beat, node: h('div', props, parts) });
             });
         }
+        function addPending() {
+            const ruling = tray(pending, names, { kittyless });
+            if (ruling && rolledShown !== pending.n) ruling.dataset.bkFresh = 'true';
+            setRolledShown(pending.n);
+            if (ruling || pending.spoken || state.phase !== 'paused-error') pages.push(pendingPage(view, pending, ruling, kittyless, allBeats));
+        }
 
         const liveBuilt = liveStory?.buildPages?.({
             view, state, battle, battleView, isOpeningWaiting, pendingRuling,
@@ -192,16 +199,13 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             addWorking('Setting the scene');
             baseKey = 'opening';
             contentKey = 'opening:pending';
-        } else if (pendingRuling && !turns.some(turn => turn.n === pendingRuling.n)) {
-            const ruling = tray(pendingRuling, names, { kittyless });
-            if (ruling && rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';
-            setRolledShown(pendingRuling.n);
-            pages.push(pendingPage(view, pendingRuling, ruling, kittyless, allBeats));
+        } else if (pending && state.phase !== 'paused-error') {
+            addPending();
             if (state.phase === 'narrating') addWorking('Writing');
-            baseKey = `turn:${pendingRuling.n}`;
+            baseKey = `turn:${pending.n}`;
             contentKey = `${baseKey}:${state.phase}:pending`;
         } else {
-            clearPending?.();
+            if (!pending) clearPending?.();
             const isEnding = state.status === 'ending' || state.phase === 'ending';
             const newest = latestTurn(view);
             if (newest) {
@@ -222,6 +226,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 pushBeats('bk-opening', openingBeats, { suffix: [shortNote(state.opening?.shortfall), pageCitations(state.opening?.webSources), renderTropeCardSlot(state.opening?.tropeGuard, { showCard: showTropeCard })] });
                 baseKey = 'opening';
                 contentKey = `${baseKey}:${state.opening?.source || ''}:${state.phase}:sealed:${openingBeats.length}`;
+            }
+            // A failed telling keeps the last readable pages ahead of the interrupted turn.
+            if (pending) {
+                addPending();
+                contentKey += `:paused:${pending.n}:${pages.length}`;
             }
             if (state.phase === 'narrating' || state.phase === 'rerolling' || isEnding) {
                 addWorking(state.phase === 'rerolling' ? 'Dealing choices' : (isEnding ? 'Writing epilogue' : 'Writing'));

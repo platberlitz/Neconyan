@@ -231,17 +231,21 @@ for (const { engine, phone, label } of VARIANTS) {
             });
             expect(stopped).toMatchObject({ status: 'cancelled', reason: 'stopped', retryable: true });
             await expect(page.locator(`${ROOT} .bk-table-view`)).toHaveAttribute('data-bk-phase', 'paused-error', { timeout: 15000 });
-            await expect(page.locator(`${ROOT} .bk-resume`)).toBeVisible();
+            const story = page.locator(`${ROOT} .bk-story`);
+            await expect(story.locator('.bk-page[data-bk-active="true"] .bk-entry:not(.is-pending)')).toBeVisible();
+            await expect(story).toContainText(TURN_LINE);
+            await expect(story.locator('.bk-entry.is-pending')).toHaveCount(1);
+            await settleCssTransitions(page);
+            await screenshot(page, info, `${label}-turn-stopped`);
+            await press(page, story.locator('.bk-to-choices-btn'), phone);
+            await expect(story.locator('.bk-page[data-bk-active="true"] .bk-resume')).toBeVisible();
             await expect(page.locator(`${ROOT} .bk-choices`)).toContainText('You stopped the storyteller');
             await release();
             await quiet();
             await expect(page.locator(`${ROOT} .bk-table-view`)).toHaveAttribute('data-bk-phase', 'paused-error');
             expect(await toldTurns()).toBe(turnLinesBefore);
             expect(await layoutProblems(page)).toEqual([]);
-            await settleCssTransitions(page);
-            await screenshot(page, info, `${label}-turn-stopped`);
-
-            // The notice beside the roll offers Retry on every layout; the paged choices sheet may be closed.
+            // The notice also offers Retry directly from the reading pages.
             const noticeRetry = page.locator(`${ROOT} .bk-table-notice .bk-storyteller-retry`);
             await expect(noticeRetry).toBeVisible();
             await press(page, noticeRetry, phone);
