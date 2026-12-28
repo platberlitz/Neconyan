@@ -75,14 +75,16 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let passages = [];
     let resizing = null;
     let measuredAhead = false;
+    let finishing = null;
+    let slowest = 0;
     let deferredTalk = null;
     let choiceAnchor;
     let facesEnd = '';
     let turned = null;
     let statusPage = -1;
+    let toldRefusal = null;
     const WRITING = '.bk-act-speak-pill, .bk-free-action-pill, .bk-say-pill, .bk-say-edit, .bk-say-clear';
 
-    let toldRefusal = null;
     function rememberChoice() {
         const current = pager.current();
         if (choiceAnchor || !drawnFor || current?.kind !== 'choices') return;
@@ -220,6 +222,20 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         measuredAhead = false;
     }
 
+    /** On a slow phone the finished turn is measured the same way; what was being read stays until all of it is ready. */
+    function finishAhead([passage, ...rest]) {
+        if (listening.signal.aborted) return;
+        if (passage && boxOf() === drawnFor) {
+            pageFit.fitPages([passage], pager);
+            finishing = setTimeout(finishAhead, 0, rest);
+            return;
+        }
+        finishing = null;
+        measuredAhead = true;
+        render(lastRenderArgs);
+        measuredAhead = false;
+    }
+
     function refitLoaded(asset) {
         if (!drawnFor || correctedAssets.has(asset)) return;
         correctedAssets.add(asset);
@@ -284,6 +300,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     }
 
     function render(args, limit, squeezed = null) {
+        if (finishing) {
+            if (args.hasChoices && boxOf() === drawnFor) return void (lastRenderArgs = args);
+            clearTimeout(finishing);
+            finishing = null;
+        }
         const focus = squeezed ? squeezed.focus : pager.track.contains(document.activeElement) ? document.activeElement : null;
         const currentRuling = pager.current()?.node?.querySelector('.bk-ruling');
         restoreChoices();
@@ -441,8 +462,15 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const canGive = box => Boolean(box) && !('bkTight' in box.dataset);
         const draft = canGive(dockWorking && workingNode) || canGive(noticeText && notice);
         passages = pages.map(page => ({ ...page, node: page.node.cloneNode(true) }));
-        if (drawnFor && pageFit) ({ pages, measured } = pageFit.fitPages(pages, pager, { reading: talkReading, limit, draft }));
-        else if (drawnFor) {
+        if (drawnFor && pageFit && hasChoices && choicesPageIndex < 0 && slowest > 120 && passages.length > 1 && !measuredAhead) {
+            finishing = setTimeout(finishAhead, 0, passages);
+            return;
+        }
+        const began = performance.now();
+        if (drawnFor && pageFit) {
+            ({ pages, measured } = pageFit.fitPages(pages, pager, { reading: talkReading, limit, draft }));
+            slowest = hasChoices ? 0 : Math.max(slowest, performance.now() - began);
+        } else if (drawnFor) {
             drawnFor = '';
             import('../components/page-fit.js').then((m) => {
                 pageFit = m;
@@ -552,6 +580,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             const shown = statusPage >= 0 ? statusPage : holding(WRITING);
             if (shown >= 0) jumpTo = shown;
         }
+        // A refusal is read at once, wherever the press left the reader.
+        const refused = holding('.bk-press-refused');
+        const refusal = refused >= 0 ? pager.element.closest('.bk-table-view')?.dataset.bkRefused : null;
+        if (refusal && refusal !== toldRefusal && !turned) jumpTo = refused;
+        toldRefusal = refusal;
         if (sameTurn && turned?.from >= 0 && choicesPageIndex >= 0) {
             jumpTo = choicesPageIndex;
             while (jumpTo + 1 < pages.length && lengthOf(pages.slice(choicesPageIndex, jumpTo + 1).map(page => page.node)) <= turned.from) jumpTo += 1;
@@ -580,11 +613,6 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     document.fonts?.addEventListener('loadingdone', () => refitLoaded('fonts'), listening);
     pager.track.addEventListener('load', event => {
         const image = event.target;
-        // A refusal is read at once, wherever the press left the reader.
-        const refused = holding('.bk-press-refused');
-        const refusal = refused >= 0 ? pager.element.closest('.bk-table-view')?.dataset.bkRefused : null;
-        if (refusal && refusal !== toldRefusal && !turned) jumpTo = refused;
-        toldRefusal = refusal;
         const source = image.currentSrc || image.src;
         // Refitting can recreate the element and fire load again for the same picture.
         if (source && image.matches('img') && image.closest('.bk-page[data-bk-page-index]')) refitLoaded(`image:${source}`);
@@ -625,6 +653,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         destroy() {
             watch.disconnect();
             fontWatch?.disconnect();
+            clearTimeout(finishing);
             listening.abort();
             restoreChoices();
             pager.destroy();
