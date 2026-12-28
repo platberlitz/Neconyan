@@ -937,18 +937,28 @@ for (const layouts of [LAYOUTS.slice(0, 3), LAYOUTS.slice(3, 6), LAYOUTS.slice(6
         const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
         const jump = page.locator(`${ROOT} .bk-story-pager .bk-to-choices-btn`);
         const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
-        // Start with a wide page so the fixture extends the original button, not a continuation.
+        const plan = 'Ask the keeper what she saw after the last bell, compare her story with the marks on the window, and read the notebook without letting the others know which names you recognise. If the back steps are still wet, follow the marks down to the landing, get a good look at the boat that left them, and come back inside before anyone starts counting who has gone. Leave the book where she will find it and put the key back in the drawer so she can still lock up.';
+        await page.route(url => /\/campaigns\/[^/]+$/.test(url.pathname), async route => {
+            if (route.request().method() !== 'GET') return route.fallback();
+            const response = await route.fetch();
+            const json = await response.json();
+            const first = json.state?.choices?.offered?.[0];
+            if (first) first.text = `${first.text} ${plan}`;
+            await route.fulfill({ response, json });
+        });
+        await page.reload();
+        await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 90000 });
+        await openMode(page);
+        await press(page, page.getByRole('button', { name: /^Continue / }).first(), true);
+        await waitForChoices(page);
+        // A wide page shows every caption whole, before any of them is split.
         await page.setViewportSize({ width: 1280, height: 900 });
         await expect(page.locator(ROOT)).toHaveAttribute('data-bk-device', 'desktop');
         await expect(page.locator(`${ROOT} .bk-table-view`)).not.toHaveAttribute('data-bk-small-pages');
         await goToChoicesPage(page, true);
         const captions = page.locator(`${choices} .bk-plaque-text`);
-        const expected = await captions.evaluateAll(labels => {
-            const plan = 'Ask the keeper what she saw after the last bell, compare her story with the marks on the window, and read the notebook without letting the others know which names you recognise. If the back steps are still wet, follow the marks down to the landing, get a good look at the boat that left them, and come back inside before anyone starts counting who has gone. Leave the book where she will find it and put the key back in the drawer so she can still lock up.';
-            const first = labels.find(label => label.closest('button[data-choice-id]'));
-            first.textContent = `${first.textContent} ${plan}`;
-            return labels.map(label => label.textContent.trim()).join(' ');
-        });
+        const expected = (await captions.allTextContents()).map(text => text.trim()).join(' ');
+        expect(expected).toContain(plan);
         const firstChoices = async () => {
             while (await active.count()) {
                 await expect(previous).toBeEnabled();

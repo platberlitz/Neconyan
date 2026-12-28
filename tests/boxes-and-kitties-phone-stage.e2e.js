@@ -116,6 +116,8 @@ test('keeps the first Twelve for Supper narration visible when a large-text phon
 
     const fitOf = text => text.evaluate(line => {
         const slide = line.closest('.bk-page');
+        // The pages were laid out again since the line was found.
+        if (!slide?.parentElement) return null;
         const track = slide.parentElement.getBoundingClientRect();
         const range = document.createRange();
         range.selectNodeContents(line);
@@ -516,8 +518,10 @@ async function checkNarrationPlate(page, info) {
                 label.style.padding = '.25rem .5rem';
                 return label;
             }));
-            cast.parentElement.hidden = true;
-            cast.parentElement.after(old);
+            // The names may have moved onto the stage itself, so take their place in the plate.
+            const wrap = cast.closest('.bk-table-view').querySelector('.bk-stage-cast-wrap');
+            wrap.hidden = true;
+            wrap.after(old);
         });
         const before = await steady();
         await page.evaluate(() => {
@@ -1112,9 +1116,9 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
                     document.documentElement.style.fontSize = zoom;
                 }, [layout, zoom]);
                 await settle(page);
-                await expect.poll(() => sharedFace(page), { message: `${layout} at ${zoom} text`, timeout: 10000 }).toBeLessThanOrEqual(0.1);
                 // NVL Overlay has room for one person beside its page.
                 if (layout === 'nvl-overlay') await expect(page.locator(`${ROOT} .bk-stage-actors .bk-actor-slot:visible`)).toHaveCount(1);
+                else await expect.poll(() => sharedFace(page), { message: `${layout} at ${zoom} text`, timeout: 10000 }).toBeLessThanOrEqual(0.1);
                 await expect(page.locator(`${ROOT} .bk-stage-cast > span`)).toHaveText(['Alhaitham', 'Kris', 'Bryony Sallow', 'Kit Arkwright']);
                 await settleCssTransitions(page);
                 expect(await namesOnFaces(page), `${layout} at ${zoom} text: no name lies on a face`).toEqual([]);

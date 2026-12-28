@@ -275,6 +275,9 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         };
         expect(await seen()).toEqual([]);
 
+        // An open setup comes back after a reload, so leave it first.
+        await tap(page.locator(`${ROOT} .bk-back:visible`));
+        await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible();
         await reload();
         await gallery('surprise');
         await expect(card(id)).toContainText(parts.premise.value.title);

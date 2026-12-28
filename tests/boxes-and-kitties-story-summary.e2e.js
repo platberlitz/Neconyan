@@ -344,7 +344,9 @@ for (const device of ['phone', 'desktop']) {
             await fs.mkdir(path.resolve('..', 'screenshots', 'batch3', 'after'), { recursive: true });
             await page.screenshot({ path: path.resolve('..', 'screenshots', 'batch3', 'after', `talk-context-notice-${device}.png`) });
 
-            await press(page, page.locator(`${ROOT} .bk-talk-leave`), phone);
+            const leave = page.locator(`${ROOT} .bk-talk-leave`);
+            await goToChoice(page, leave, phone);
+            await press(page, leave, phone);
             await waitForChoices(page);
         } finally {
             app.provider.mode.reply = null;

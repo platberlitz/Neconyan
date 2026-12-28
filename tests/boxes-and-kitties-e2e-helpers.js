@@ -163,9 +163,13 @@ export async function showStudioPreview(page, phone) {
     await expect(page.locator(`${ROOT} .bk-studio-preview`)).toBeVisible();
 }
 
+const PAGED = `${ROOT}[data-bk-flow="pages"], ${ROOT} [data-bk-paged-talk="true"]`;
+
 export async function goToChoicesPage(page, phone) {
-    const isPages = await page.locator(`${ROOT}[data-bk-flow="pages"], ${ROOT} [data-bk-paged-talk="true"]`).count();
+    const isPages = await page.locator(PAGED).count();
     if (!isPages) return;
+    // A table just opened shows its choices for a moment before it lays out its pages.
+    await expect(page.locator(`${ROOT} .bk-story-pager .bk-page`).first()).toBeAttached({ timeout: 10000 });
     const hasChoicesPage = await page.locator(`${ROOT} .bk-page--choices`).count();
     if (!hasChoicesPage) return;
     const active = `${ROOT} .bk-page--choices[data-bk-active='true']`;
@@ -194,6 +198,7 @@ export async function goToChoicesPage(page, phone) {
 
 /** Turns to a particular choice before trying to tap it, even when more than one page offers choices. */
 export async function goToChoice(page, choice, phone) {
+    if (await page.locator(PAGED).count()) await expect.poll(() => choice.evaluate(button => Boolean(button.closest('.bk-page'))), { timeout: 10000 }).toBe(true);
     const pages = page.locator(`${ROOT} .bk-story-pager .bk-page`);
     const limit = await pages.count();
     for (let i = 0; i < limit; i++) {
