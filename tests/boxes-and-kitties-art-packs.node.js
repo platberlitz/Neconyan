@@ -272,7 +272,7 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
         assert.equal(ART_MANIFEST.releaseTag, 'art-v1.0.0');
         assert.equal(ART_MANIFEST.catalogue?.revision, 5);
         assert.equal(ART_MANIFEST_ACTUAL_SHA256, ART_MANIFEST_SHA256);
-        assert.equal(ART_MANIFEST_SHA256, '068c0477c3d8aa084526e27dc568707c7b084706bd722c412b562f1587dc2d26');
+        assert.equal(ART_MANIFEST_SHA256, 'c74a660a86a0a5c0acd01af441c5e9afd5b9519672b8e3e2009986300f146c80');
         assert.equal(ART_MANIFEST.chapters.length, 39);
         assert.equal(ART_MANIFEST.counts.chapterFiles, 3528);
         assert.equal(ART_MANIFEST.counts.phonePortraitRenditions, 399);
