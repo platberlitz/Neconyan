@@ -236,6 +236,7 @@
 - **Kamige™ Maker** is a new mode in the **Modes** list that plays like a visual novel: pick a bakery romance or a dark village mystery, get closer to its people on the **Bonds** page, question witnesses, and let your answers decide whose story you follow and how it ends, with twenty save slots for trying another way. You can invite characters from your library, write your own with **Make a kamige**, by hand or with a model, turn a campaign you built into one, or press **Surprise me** to have your model write one you know nothing about.
 - The bundled **Boxes & Kitties** campaigns and **Kamige™ Maker** stories can now show their own backgrounds and story pictures, as optional downloads under **Story pictures** in the **Workshop**.
 - In **Boxes & Kitties**, the characters in the ready-made campaigns now change their expression with the story and look the part in a fight, as long as you've downloaded that campaign's art pack.
+- Opening a chat from **Chat History** no longer shows another chat's messages under its name, which could replace the saved chat on your next edit or message; tapping two chats quickly or using the same character on two devices no longer mixes them up either, and a chat whose file is gone opens your latest chat under its own name.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -503,6 +504,7 @@
 - PR #1386 (2026-12-28) `fix(agents): keep Quest Log cards inside their box and themed everywhere`
 - PR #1387 (2026-12-28) `docs: require visible work to be played before review`
 - PR #1388 (2026-12-28) `chore: set staging version to 2.0.0`
+- PR #1391 (2026-12-28) `fix(chat): stop one chat being saved over another`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
