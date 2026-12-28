@@ -133,6 +133,12 @@ export function warmSetup() {
 }
 
 export function renderSetupRoute(ctx, state, overview, make = false) {
+    const setupKey = `bk-setup:${state.root.dataset.bkKind || 'campaign'}:${make ? 'make' : 'new'}`;
+    let resume = null;
+    try {
+        if (!overview) resume = JSON.parse(sessionStorage.getItem(setupKey));
+        sessionStorage.removeItem(setupKey);
+    } catch { /* Setup can still open without browser storage. */ }
     const forgetSetup = () => {
         state.setupUseArtPacks = null;
         state.setupMatchGmOutfit = null;
@@ -163,6 +169,11 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
             state.root.dataset.bkKind ? ctx.ensureLazyStyles('kamige') : null,
         ]);
         if (!isCurrent()) return;
+        const [cast, previous] = await Promise.all([
+            resume?.castId ? state.api.castSelection(resume.castId).catch(() => null) : null,
+            resume?.draftId ? state.api.draft(resume.draftId).catch(() => null) : null,
+        ]);
+        if (!isCurrent()) return;
         const kamige = kamigeSetup?.createKamigeSetup(scenarios.bundled) ?? null;
         const setup = renderSetup({
             overview: initialOverview,
@@ -183,6 +194,7 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
             onUseArtPacksChange: value => { state.setupUseArtPacks = Boolean(value); },
             initialMatchGmOutfit: state.setupMatchGmOutfit,
             onMatchGmOutfitChange: value => { state.setupMatchGmOutfit = Boolean(value); },
+            resume: resume ? { ...resume, cast, previous: previous?.draft } : null,
             actions: {
                 back: () => {
                     forgetSetup();
@@ -198,7 +210,13 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
         setup.dataset.bkSetupEntry = make ? 'make' : 'new';
         ctx.show(state, 'setup', setup);
         kamigeSetup?.followSetup(state.root);
-        if (make) await setup.bkMake();
+        window.addEventListener('pagehide', () => {
+            if (!setup.isConnected || state.root.dataset.bkView !== 'setup') return;
+            try {
+                sessionStorage.setItem(setupKey, JSON.stringify(setup.bkReadSetup()));
+            } catch { /* Nothing to restore if browser storage is unavailable. */ }
+        }, { once: true, signal: state.signal });
+        if (resume?.inBuilder || (make && !resume)) await setup.bkMake(resume?.builderId);
     });
 }
 

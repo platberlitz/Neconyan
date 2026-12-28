@@ -451,7 +451,12 @@ export function attachJobs(ctx, { root, bar }) {
         void own('GET', '/job').then(view => {
             const list = view?.generations ?? [];
             if (signal.aborted) return;
-            if (view?.job) return follow(list.find(item => item.jobId === view.job.jobId) ?? list[0], view.job);
+            if (view?.job) {
+                const running = list.find(item => item.jobId === view.job.jobId) ?? list[0];
+                if (refused) shout(refused, 'This build could not be played. Try again.');
+                if (finish && running?.run?.finish) playNext = true;
+                return follow(running, view.job);
+            }
             // A surprise just drawn is written, then it begins.
             playNext ||= finish;
             if (finish) return run('write', { finish });

@@ -1,4 +1,4 @@
-/* global getComputedStyle, window */
+/* global document, getComputedStyle, window */
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect } from '@playwright/test';
@@ -10,7 +10,7 @@ import { test } from './neconyan-conversation-durable-fixture.js';
 import { LIVE_SETTINGS, buildFile, importBuild } from './boxes-and-kitties-builder-e2e-fixture.js';
 import { ROOT, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
 import { openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
-import { script } from './boxes-and-kitties-kamige-maker-model.js';
+import { ROUTE_TYPE, script } from './boxes-and-kitties-kamige-maker-model.js';
 
 // Playing, drawing and converting kamige builds (milestone V12). Play writes what is missing into
 // the build itself, after asking; Surprise Me draws a sealed kamige; a kept one opens as a copy; a
@@ -150,6 +150,10 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         await tap(card(id).locator('[data-bk-build-play]'));
         await expect(question).toBeVisible();
 
+        const writes = [];
+        page.on('request', request => {
+            if (request.method() === 'POST' && request.url().endsWith(`/builds/${id}/run`)) writes.push(request.url());
+        });
         const gate = model.hold('finale');
         await tap(question.locator('.bk-bld-rest'));
         await gate.reached();
@@ -158,14 +162,28 @@ for (const [size, viewport] of Object.entries(SIZES)) {
 
         // The page may be left. The same kamige goes on being written, and Play finds it again.
         await reload();
+        await expect(page.locator(BUILDER)).toBeVisible();
+        await tap(page.locator(`${BUILDER} .bk-bld-back`));
         await gallery('mine', null);
         await tap(card(id).locator('[data-bk-build-play]'));
         await expect(page.locator(`${BUILDER} .bk-bld-progress`)).toBeVisible();
         await expect(question, 'nothing is asked while it is being written').toBeHidden();
+        await expect(page.locator(`${BUILDER} .bk-bld-job-alert`)).not.toBeEmpty();
+        expect(writes).toHaveLength(1);
+
+        // Replay the existing build response to exercise rediscovery from Surprise Me, too.
+        await tap(page.locator(`${BUILDER} .bk-bld-back`));
+        await gallery('surprise', null);
+        await page.route('**/api/boxes-and-kitties/builds', route => route.request().method() === 'POST'
+            ? route.fulfill({ status: 201, json: { build: stored(id) } })
+            : route.continue());
+        await tap(page.locator(`${GALLERY} .bk-srp-draw`));
+        await expect(page.locator(BUILDER)).toHaveAttribute('data-bk-build-id', id);
+        await expect(page.locator(`${BUILDER} .bk-bld-progress`)).toBeVisible();
+        expect(writes).toHaveLength(1);
         gate.release();
-        await expect(page.locator(`${BUILDER} .bk-bld-primary`)).toHaveText('Play', { timeout: 60000 });
-        await tap(page.locator(`${BUILDER} .bk-bld-primary`));
         await setupOpen(page);
+        expect(writes).toHaveLength(1);
 
         const after = stored(id);
         expect(after.parts.finale.value.length).toBeGreaterThan(0);
@@ -207,7 +225,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
 
     test(`draws a sealed kamige, keeps it and opens a copy on ${size}`, async ({ app }, info) => {
         test.setTimeout(400000);
-        const { card, faults, gallery, model, page, reload, root, show, stored, tap } = await start(app, info);
+        const { begin, card, faults, gallery, model, page, reload, root, show, stored, tap } = await start(app, info);
         await gallery('surprise');
         await page.locator('#bk-srk-focus').selectOption('both');
         await expect(page.locator('#bk-srk-length')).toHaveValue('short');
@@ -229,7 +247,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         const { parts } = stored(id);
         const routes = Object.entries(parts.bonds.value.people).filter(([npc]) => npc !== 'npc-gm-avatar');
         expect(routes.length).toBeGreaterThan(0);
-        for (const [, person] of routes) expect(person.routeType).toBe('Slow Burn');
+        for (const [, person] of routes) expect(person.routeType).toBe(ROUTE_TYPE);
         const hidden = [parts.scenes.value.scenes.at(-1).title, parts.endings.value[0].title, parts.facts.value[0].text, parts.finale.value[0].text];
         const seen = async () => {
             const text = await page.locator(ROOT).innerText();
@@ -237,8 +255,22 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         };
         expect(await seen()).toEqual([]);
 
+        await begin();
+        await tap(page.locator(phone ? `${ROOT} .bk-tab[data-bk-tab='bonds']` : `${ROOT} .bk-bonds-switch-btn[data-bk-opens='bonds']`));
+        const bond = page.locator(`${ROOT} .bk-bond-card .bk-bond-who .bk-quiet`).filter({ hasText: ROUTE_TYPE });
+        await expect(bond).toHaveText(ROUTE_TYPE);
+        expect(await bond.evaluate(node => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const box = node.closest('.bk-bond-card').getBoundingClientRect();
+            return [...range.getClientRects()].every(rect => rect.left >= box.left - 1 && rect.right <= box.right + 1
+                && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1);
+        })).toBe(true);
+        await bond.scrollIntoViewIfNeeded();
+        await show('long-bond-label');
+
         await reload();
-        await gallery('surprise', null);
+        await gallery('surprise');
         await expect(card(id)).toContainText(parts.premise.value.title);
         expect(await seen()).toEqual([]);
         await card(id).scrollIntoViewIfNeeded();

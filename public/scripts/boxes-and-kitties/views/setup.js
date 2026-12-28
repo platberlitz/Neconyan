@@ -91,7 +91,7 @@ const WEB_SEARCH_MODES = Object.freeze([
 
 const WEB_SEARCH_LABELS = Object.freeze({ off: 'Off', auto: 'Auto', always: 'Always' });
 
-export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, kamige = null, activeProof = null, signal = null, initialUseArtPacks = null, onUseArtPacksChange = null, initialMatchGmOutfit = null, onMatchGmOutfitChange = null, actions }) {
+export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, kamige = null, activeProof = null, signal = null, initialUseArtPacks = null, onUseArtPacksChange = null, initialMatchGmOutfit = null, onMatchGmOutfitChange = null, resume = null, actions }) {
     const listed = scenarios || { bundled: Array.isArray(overview?.scenarios) ? overview.scenarios : [], mine: [] };
     const genreById = new Map(genres.map(genre => [genre.id, genre]));
     const availableBooks = Array.isArray(lorebooks?.books) ? lorebooks.books : [];
@@ -201,6 +201,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     let onStory = true;
     const gallery = createScenarioGallery({
         scenarios: listed,
+        initialScenario: resume?.scenarioId,
         genres,
         api,
         kamige: Boolean(kamige),
@@ -758,7 +759,6 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ...(draft.autoArt ? { autoArt: { backgrounds: true, sprites: true, limit: 4 } } : {}),
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId(), powersRevision: powersPanel.revision() } : {}),
             ...(sheetEditor ? await sheetEditor.forBegin() : {}),
-            castSelection: await invitedCast(),
             ...(draft.loreBooks.length ? { lore: { books: [...draft.loreBooks], pathfinder: draft.lorePathfinder } } : {}),
             webSearch: draft.webSearch,
             customPrompt: draft.customPrompt,
@@ -768,6 +768,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             views: { ...draft.views },
         };
         try {
+            body.castSelection = await invitedCast();
             await globalSave;
             if (api?.putSettings && savedSettings) {
                 // Only the notes edited here; a failed save keeps Setup open with them.
@@ -968,7 +969,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     ]);
     /** Who is invited, once a choice still saving has landed. */
     async function invitedCast() {
-        await castPicker?.saved();
+        if (await castPicker?.saved() === false) throw new Error('Your character selection was not saved. Check it, then try again.');
         const { id, revision, manifestHash, count } = draft.castSelection ?? {};
         return count ? { id, revision, manifestHash } : undefined;
     }
@@ -1137,6 +1138,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         wizardPager.element,
     ]);
     const editorHost = h('div', { class: 'bk-setup-body', hidden: true });
+    let builder = null;
 
     function closeEditor() {
         editorHost.hidden = true;
@@ -1191,6 +1193,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             },
             signal,
             onClose: id => {
+                builder = null;
                 editorHost.hidden = true;
                 editorHost.replaceChildren();
                 setupBody.hidden = false;
@@ -1202,6 +1205,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 return playBuild(id, () => view.bkBuilder.close()).finally(() => { playing = false; });
             },
         });
+        builder = view.bkBuilder;
         editorHost.replaceChildren(view);
         setupBody.hidden = true;
         editorHost.hidden = false;
@@ -1250,7 +1254,35 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         wizardPager.go(1);
     }
 
-    pickScenario(gallery.current());
+    const previous = resume?.previous;
+    const restoredBuild = previous?.build?.id === resume?.scenarioId && previous?.build;
+    const selected = restoredBuild
+        ? { ...previous.scenario, id: previous.build.id, source: 'build', draftId: previous.id, build: previous.build, art: previous.art, locks: {}, focus: resume.focus, bonds: resume.bonds }
+        : gallery.current();
+    pickScenario(selected);
+    if (resume) {
+        kamige?.show(card);
+        if (resume.gm) picker.select(resume.gm);
+        if (resume.persona?.id) personaPicker.select(resume.persona.id, resume.persona.noteIds);
+        nameInput.value = draft.name = String(resume.name ?? '').slice(0, 200);
+        inStory.checked = draft.gmInStory = resume.gmInStory === true;
+        if (archetypes.some(item => item.id === resume.archetype)) archetypeControl.select?.(resume.archetype);
+        if (!card?.locks?.tier && tiers.some(item => item.id === resume.tier)) draft.tier = resume.tier;
+        if (!card?.locks?.length && lengths.some(item => item.id === resume.length)) draft.length = resume.length;
+        if (allowedIntensities().includes(resume.intensity)) draft.intensity = resume.intensity;
+        if (restoredBuild) draft.startLevel = resume.startLevel;
+        if (resume.cast?.id && Array.isArray(resume.cast.items)) {
+            const { id, revision, manifestHash, items } = resume.cast;
+            const starters = items.filter(item => item.role === 'starter').length;
+            useCast({ id, revision, manifestHash, count: items.length, starters, guests: items.length - starters });
+        }
+        castPickerDrawer.open = resume.castOpen === true;
+        renderRules();
+        refreshTerms();
+        refreshBegin();
+        const step = stepDefs.findIndex(entry => entry.id === resume.step);
+        if (step > 0) wizardPager.go(step, { instant: true });
+    }
 
     const section = h('section', { class: 'bk-setup', 'aria-label': kamige?.title ?? 'New game' }, [
         h('header', { class: 'bk-page-head' }, [
@@ -1261,7 +1293,24 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         setupBody,
         editorHost,
     ]);
-    section.bkMake = () => openBuilder({ kind: 'kamige' });
+    section.bkMake = id => openBuilder(id ? { id } : { kind: 'kamige' });
+    section.bkReadSetup = () => {
+        const { scenarioId, name, gmInStory, archetype, tier, length, intensity, startLevel } = draft;
+        const persona = personaPicker.current();
+        return {
+            scenarioId, name, gmInStory, archetype, tier, length, intensity, startLevel,
+            gm: picker.current()?.id,
+            persona: persona ? { id: persona.id, noteIds: persona.noteIds } : null,
+            draftId: card?.draftId,
+            focus: card?.focus,
+            bonds: card?.bonds,
+            castId: draft.castSelection?.id,
+            castOpen: castPickerDrawer.open,
+            step: wizardPager.current()?.key,
+            inBuilder: Boolean(builder),
+            builderId: builder?.state.build.id,
+        };
+    };
     section.bkRefreshArt = () => Promise.all([api?.overview(), gallery.refresh(undefined, true)]).then(([fresh]) => {
         picker.setGms(fresh?.gms);
         card = gallery.current() || card;

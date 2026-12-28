@@ -15,6 +15,7 @@ const EXTRA = {
     bible: [{ title: 'The Supper Pact', kind: 'rule', keys: ['supper', 'pact', 'twelve'], text: 'Twelve guests sit at nine; nobody leaves before the clock strikes midnight.' }],
 };
 const TAGS = ['honest', 'teasing', 'protective', 'blunt', 'playful', 'gentle', 'patient', 'bold'];
+export const ROUTE_TYPE = 'Friends, one cup of late tea at a time';
 const SCENE_TITLES = [
     'The Locked Dining Hall',
     'Footsteps on the Back Stair',
@@ -97,7 +98,7 @@ function filled(prompt, polished = false) {
         } else if (key.endsWith('.want') || key.endsWith('.fear') || key.endsWith('.tell')) {
             value[key] = cap(polished ? 'Keeps one hand near the tablecloth whenever the lock is named.' : 'Watches the dining hall door whenever anyone mentions the cellar key.');
         } else if (key.endsWith('.route-type')) {
-            value[key] = 'Slow Burn';
+            value[key] = ROUTE_TYPE;
         } else if (key.endsWith('.epilogue') || key.includes('ending')) {
             value[key] = cap(polished ? 'Morning breaks over the wet gravel as the hall door unbolts at last.' : 'At first light the hall door swings open and the guests step into the cold rain.');
         } else {

@@ -433,15 +433,18 @@ export function createCastPicker({
         pendingMutations += 1;
         busy = true;
         setFeedback('');
+        list.querySelectorAll('input, button').forEach(control => { control.disabled = true; });
         renderHeader();
         const run = async () => {
             try {
                 const id = await ensureSelection();
                 const updated = await api.updateCastSelection(id, body);
                 applyServerSelection(updated);
+                return true;
             } catch (error) {
                 if (error?.code === 'unknown_cast_selection') selectionId = null;
                 setFeedback(error?.message || 'Could not update your character selection.');
+                return false;
             } finally {
                 pendingMutations = Math.max(0, pendingMutations - 1);
                 busy = pendingMutations > 0;
@@ -563,7 +566,7 @@ export function createCastPicker({
         follow(ref) {
             if (ref?.id === selectionId && ref.revision > selectionRevision) load(ref.id).catch(() => {});
         },
-        saved: () => mutationTail,
+        saved: () => pendingMutations ? mutationTail : Promise.resolve(true),
         getSelection() {
             if (!selectionId || selectedMap.size === 0) return null;
             return {

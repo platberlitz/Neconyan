@@ -116,7 +116,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
 
         // Reloading returns directly to setup. Leaving it clears that return link.
         await reload();
-        await expect(page.locator(`${ROOT}[data-bk-view="setup"] .bk-wizard-step[data-bk-setup-step="story"]`)).toHaveAttribute('aria-current', 'step', { timeout: 30000 });
+        await expect(page.locator(`${ROOT}[data-bk-view="setup"] .bk-wizard-step[data-bk-setup-step="gm"]`)).toHaveAttribute('aria-current', 'step', { timeout: 30000 });
         await show('setup-after-reload');
         await tap(page.locator(`${ROOT} .bk-back:visible`));
         await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible();
@@ -126,6 +126,12 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await tap(page.locator(`${ROOT} .bk-new-game`));
         await tap(page.locator(`${GALLERY} button`).filter({ hasText: 'Kneading You' }).first());
         await invite('hazel.png', 'Main character');
+        await page.locator('#bk-setup-name').fill('Pip of the Workroom');
+        await reload();
+        await expect(page.locator(`${ROOT} .bk-wizard-step[data-bk-setup-step="character"]`)).toHaveAttribute('aria-current', 'step', { timeout: 30000 });
+        await expect(page.locator('#bk-setup-name')).toHaveValue('Pip of the Workroom');
+        await expect(row('hazel.png').locator('input')).toBeChecked();
+        await expect(row('hazel.png').locator('.bk-cast-role-toggle')).toHaveText('Main character');
         await show('surprise-1-invited');
         await terms('1 character (1 main from turn 1, 0 guests');
         await goToSetupStep(page, 'story', phone);
@@ -246,5 +252,69 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await begin();
         await journal('Hazel Thorne', 'Mira Vale');
         await show('campaign-2-journal');
+    });
+
+    test(`keeps the same guest edits across two stories on ${size}`, async ({ app }, info) => {
+        test.setTimeout(300000);
+        const { gallery, page, play, pressPlay, root, row, show, tap } = await start(app, info);
+        const ids = [];
+        for (const scenarioId of ['twelve-for-supper', 'kneading-you']) {
+            const { body } = await createBuild(root, { kind: 'kamige', scenarioId, sealed: false });
+            const selection = createCastSelection(root, { items: [{ key: 'hazel.png', name: NAMES['hazel.png'], role: 'starter' }] });
+            const { id, revision, manifestHash } = selection;
+            await updateBuild(root, body.build.id, {}, build => ({ ...build, setup: { ...build.setup, castSelection: { id, revision, manifestHash } } }));
+            ids.push(body.build.id);
+        }
+        const [first, second] = ids;
+        await gallery('mine');
+        await play(first);
+        async function hazel() {
+            await goToSetupStep(page, 'character', phone);
+            await openSetupExtra(page, 'cast', phone);
+            return row('hazel.png');
+        }
+        const guest = (await hazel()).locator('.bk-cast-role-toggle');
+        await expect(guest).toHaveText('Main character');
+        let rejectCastWrite;
+        const writeHeld = new Promise(resolve => { rejectCastWrite = resolve; });
+        await page.route('**/api/boxes-and-kitties/cast-selections/*', async route => {
+            if (route.request().method() !== 'PUT') return route.fallback();
+            await writeHeld;
+            await route.fulfill({ status: 503, json: { message: 'The test character write failed.' } });
+        });
+        const writing = page.waitForRequest(request => request.method() === 'PUT' && request.url().includes('/cast-selections/'));
+        try {
+            await tap(guest);
+            await writing;
+            await pressPlay(second);
+        } finally {
+            rejectCastWrite();
+        }
+        await expect(page.locator(`${GALLERY} .bk-scn-status`)).toContainText('Your character selection was not saved.');
+        await page.unroute('**/api/boxes-and-kitties/cast-selections/*');
+        await hazel();
+        await expect(guest).toHaveText('Main character');
+        await tap(guest);
+        await expect(guest).toHaveText('Guest');
+        for (const id of [second, first]) {
+            await play(id);
+            await hazel();
+            await expect(guest).toHaveText('Guest');
+        }
+        const selected = (await hazel()).locator('input');
+        await tap(row('hazel.png').locator('.bk-cast-picker-option'));
+        await expect(selected).not.toBeChecked();
+        for (const id of [second, first]) {
+            await play(id);
+            await hazel();
+            await expect(selected).not.toBeChecked();
+        }
+        await goToSetupStep(page, 'story', phone);
+        await tap(page.locator(`${GALLERY} [data-bk-scn-tab="surprise"]`));
+        await tap(page.locator(`${GALLERY} .bk-srp-draw`));
+        await expect(page.locator(`${ROOT} .bk-wizard-step[data-bk-setup-step="gm"]`)).toHaveAttribute('aria-current', 'step', { timeout: 90000 });
+        await hazel();
+        await expect(selected).not.toBeChecked();
+        await show('removed-shared-guest');
     });
 }

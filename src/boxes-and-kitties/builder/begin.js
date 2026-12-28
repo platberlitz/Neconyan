@@ -178,19 +178,22 @@ export function playCast(root, { ref, people = null, invitedId = null, drafts = 
     const own = new Map([...invited].filter(([key]) => !lent.has(key)));
     // Only a selection that came from a Play carries on from the earlier one.
     const last = source ? plays(kept).find(holds) ?? kept?.build : null;
-    const earlier = listed(last);
-    const before = new Map(earlier ? (last.castFrom ?? []).map(person => [person.key, person]) : []);
+    const edits = (play, list) => (list ? (play?.castFrom ?? []).flatMap(person => {
+        const role = list.get(person.key)?.role ?? null;
+        return person.edited || role !== person.role ? [[person.key, role]] : [];
+    }) : []);
+    // The currently open Setup wins for a shared card, even on a build's first Play.
+    const changes = new Map([...edits(last, listed(last)), ...edits(source, invited)]);
     const checked = new Map((people ?? []).map(person => [person.key, person]));
 
     const items = new Map();
     const castFrom = [];
     for (const item of (ref ? selectionByKey(root, ref.id) : null)?.values() ?? []) {
         const { name, role } = checked.get(item.key) ?? item;
-        const was = before.get(item.key);
-        castFrom.push({ key: item.key, role, ...(own.has(item.key) ? { own: true } : {}) });
-        if (was && !own.has(item.key) && !earlier.has(item.key)) continue;
-        const changed = was && earlier.get(item.key)?.role !== was.role ? earlier.get(item.key)?.role : null;
-        items.set(item.key, { ...item, name, role: own.get(item.key)?.role ?? changed ?? role });
+        const edited = changes.has(item.key);
+        const keptRole = own.get(item.key)?.role ?? (edited ? changes.get(item.key) : role);
+        castFrom.push({ key: item.key, role, ...(own.has(item.key) ? { own: true } : {}), ...(edited ? { edited: true } : {}) });
+        if (keptRole) items.set(item.key, { ...item, name, role: keptRole });
     }
     for (const [key, item] of own) if (!items.has(key)) items.set(key, item);
     // The builder's sheet editor makes this setup again without naming a list, while Setup still holds the one before.
