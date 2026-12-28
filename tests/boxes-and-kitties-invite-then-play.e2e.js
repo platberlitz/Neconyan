@@ -66,6 +66,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             async invite(key, role) {
                 await goToSetupStep(page, 'character', phone);
                 await openSetupExtra(page, 'cast', phone);
+                await expect(row(key).locator('.bk-cast-picker-name')).not.toContainText(key);
                 await tap(row(key).locator('.bk-cast-picker-option'));
                 await expect(row(key).locator('input')).toBeChecked();
                 const toggle = row(key).locator('.bk-cast-role-toggle');

@@ -301,7 +301,7 @@ export function createCastPicker({
         clear(backingSelect);
         for (const item of rows) {
             const opt = el('option', {
-                text: `${item.name} (${item.avatar})`,
+                text: item.name,
                 attrs: { value: item.key },
             });
             opt.selected = selectedMap.has(item.key);
@@ -380,7 +380,7 @@ export function createCastPicker({
             const copy = el('span', { className: 'bk-cast-picker-copy' });
             copy.append(el('span', {
                 className: 'bk-cast-picker-name',
-                text: `${item.name} (${item.avatar})`,
+                text: item.name,
                 attrs: { 'data-i18n-ignore': 'true' },
             }));
             const rowTags = normaliseTagList(item.tags);
