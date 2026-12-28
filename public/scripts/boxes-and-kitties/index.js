@@ -390,6 +390,7 @@ function show(state, name, element, current = {}) {
     }
     state.current = { view: name, ...current };
     state.root.dataset.bkView = name;
+    document.body.classList.toggle('bk-at-table', name === 'table' && element.classList.contains('bk-table-view'));
     syncSetupLink(state, name === 'setup' ? element.dataset.bkSetupEntry : null);
     if (name !== 'table') {
         delete state.root.dataset.bkTier;
@@ -717,7 +718,7 @@ export async function close() {
     document.getElementById('bk-look-custom')?.remove();
     document.getElementById('bk-dialogue-colours')?.remove();
     if (state.sheld) state.sheld.inert = false;
-    document.body.classList.remove('bk-open');
+    document.body.classList.remove('bk-open', 'bk-at-table');
     delete globalThis.NeconyanBoxesAndKitties;
     return true;
 }
