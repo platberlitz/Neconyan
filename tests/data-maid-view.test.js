@@ -38,3 +38,20 @@ test('a readable file still opens in the box', async () => {
     expect(toastr.error).not.toHaveBeenCalled();
     expect(popup.mock.calls[0][0].textContent).toBe('hello');
 });
+
+const openSource = source.match(/\n {4}async open\([\s\S]*?\n {4}}/)[0];
+
+test.each([['cannot be set up', 'setup'], ['cannot be shown', 'popup']])('a dialog that %s reports it and lets go of its work', async (_name, failing) => {
+    const fail = step => async () => { if (step === failing) throw new Error(step); };
+    const Dialog = runInNewContext(`(class { ${openSource} })`, { callGenericPopup: fail('popup'), POPUP_TYPE: {} });
+    const finalize = jest.fn(async () => {});
+    const dialog = Object.assign(new Dialog(), { setupDialogUI: fail('setup'), finalize });
+    await expect(dialog.open()).rejects.toThrow(failing);
+    expect(finalize).toHaveBeenCalledTimes(1);
+});
+
+test('startup does not load the clean-up dialog', () => {
+    const script = readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
+    expect(script).not.toMatch(/^import .*data-maid\.js/m);
+    expect(script).toContain('await import(\'./scripts/data-maid.js\')');
+});

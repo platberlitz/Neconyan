@@ -103,7 +103,13 @@ function assertCapabilities(context) {
 function scheduleHistoryPreparation() {
     // Preset snapshots are a background safety net, not something the first
     // screen needs. Waiting for idle keeps their reads and hashes out of start-up.
+    const latest = Date.now() + 30_000;
     const run = () => {
+        // Home can still be loading when the browser first has a spare moment.
+        if (active && Date.now() < latest && document.body.classList.contains('neconyan-home-booting')) {
+            setTimeout(run, 500);
+            return;
+        }
         if (active) prepareHistory();
     };
     if (typeof requestIdleCallback === 'function') {

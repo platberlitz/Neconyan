@@ -89,7 +89,7 @@ function characterOpenContext() {
         CustomEvent: class CustomEvent {},
         $: jest.fn(() => ({ val: value => poles.push(value) })),
     });
-    loadFunctions(context, script, ['selectCharacterById', 'openSavedCharacterChat', 'openCharacterChat']);
+    loadFunctions(context, script, ['selectCharacterById', 'openSavedCharacterChat', 'openCharacterChat', 'recordOpenedChat']);
     return { context, loads, poles };
 }
 
@@ -279,7 +279,7 @@ describe('Neconyan save behaviour', () => {
             updateRemoteChatName: jest.fn(),
             $: jest.fn(() => ({ val: jest.fn() })),
         });
-        loadFunctions(context, script, ['openSavedCharacterChat', 'openCharacterChat']);
+        loadFunctions(context, script, ['openSavedCharacterChat', 'openCharacterChat', 'recordOpenedChat']);
 
         await expect(context.openSavedCharacterChat('alice.png', 'chat-other')).resolves.toBe(false);
         expect(context.this_chid).toBeUndefined();
@@ -580,6 +580,7 @@ describe('Neconyan save behaviour', () => {
                 return { ok: response.ok, data: { roleplay: { source: {} } } };
             },
         });
+        context.openingGroupChats = new Map();
         loadFunctions(context, groups, ['setGroupSaveStatus', 'markGroupSaveDirty', 'snapshotGroupMetadata', 'saveGroupDebounced', '_save', 'editGroup']);
         return { context, status, timers };
     }

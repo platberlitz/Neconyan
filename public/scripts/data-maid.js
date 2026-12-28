@@ -404,19 +404,15 @@ class DataMaidDialog {
      * Opens the Data Maid dialog and handles the interaction.
      */
     async open() {
-        await this.setupDialogUI();
-        await callGenericPopup(this.container, POPUP_TYPE.TEXT, '', { wide: true, large: true });
-
-        await this.finalize();
+        try {
+            await this.setupDialogUI();
+            await callGenericPopup(this.container, POPUP_TYPE.TEXT, '', { wide: true, large: true });
+        } finally {
+            await this.finalize();
+        }
     }
 }
 
-export function initDataMaid() {
-    const dataMaidButton = document.getElementById('data_maid_button');
-    if (!dataMaidButton) {
-        console.warn('Data Maid button not found');
-        return;
-    }
-
-    dataMaidButton.addEventListener('click', () => new DataMaidDialog().open());
+export function openDataMaid() {
+    return new DataMaidDialog().open();
 }

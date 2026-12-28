@@ -2027,18 +2027,22 @@ function assertPreparedChatRecords(records) {
     if (!hasOnlyJsonValues(records)) throw new InvalidChatDataError('Prepared chat records must contain only JSON values.');
 }
 
-function parsePreparedChatSource(beforeBytes) {
-    const before = beforeBytes === null ? null : parseChatJsonl(beforeBytes);
-    if (before && before.status !== 'ok') throw new InvalidChatDataError('Invalid prepared chat source.');
+// `takeBeforeRecords` hands over what the coordinator already parsed from these same bytes, once.
+function parsePreparedChatSource(beforeBytes, takeBeforeRecords) {
+    if (beforeBytes === null) return null;
+    const records = takeBeforeRecords?.();
+    if (records) return { status: 'ok', data: beforeBytes, records };
+    const before = parseChatJsonl(beforeBytes);
+    if (before.status !== 'ok') throw new InvalidChatDataError('Invalid prepared chat source.');
     return before;
 }
 
 // Reads the source and compares it with `records`. Returns the finished no-op, or the adjusted input for
 // a changed write. This frame ends before the new chat is serialised, so the parsed source is collectable by then.
 // The messages of `records` are shared with the output and never changed here; only the header is copied.
-function planChatWrite(records, beforeBytes, { displayEquivalentIsNoOp, describe = false }) {
+function planChatWrite(records, beforeBytes, { takeBeforeRecords, displayEquivalentIsNoOp, describe = false }) {
     assertPreparedChatRecords(records);
-    const before = parsePreparedChatSource(beforeBytes);
+    const before = parsePreparedChatSource(beforeBytes, takeBeforeRecords);
     if (displayEquivalentIsNoOp && before && isSameChatSaveContent(records, before.records, { ignoreRoleplayMarker: true })) {
         return { prepared: { changed: false, inputRecords: detachChatHeader(before.records), records: before.records,
             serialized: beforeBytes.toString('utf8'), integrity: before.records[0].chat_metadata.integrity ?? '' } };
@@ -2083,15 +2087,15 @@ function finishChatWrite({ inputRecords, existingLines }, { marker, force, allow
 }
 
 /** Prepare once; the private lifecycle coordinator durably stages these exact bytes before publication. */
-export function prepareNativeChatWrite(records, { beforeBytes = null, marker, force = false, allowShrink = false } = {}) {
+export function prepareNativeChatWrite(records, { beforeBytes = null, takeBeforeRecords, marker, force = false, allowShrink = false } = {}) {
     // A forced write replaces the chat with another copy of it, so no open page may carry it.
-    const plan = planChatWrite(records, beforeBytes, { displayEquivalentIsNoOp: false, describe: !force });
+    const plan = planChatWrite(records, beforeBytes, { takeBeforeRecords, displayEquivalentIsNoOp: false, describe: !force });
     return plan.prepared ?? { ...finishChatWrite(plan, { marker, force, allowShrink }), serverWrite: plan.serverWrite };
 }
 
 /** Preserve the browser's existing display-equivalent no-op and reject policy errors before admission. */
-export function prepareBrowserChatWrite(records, { beforeBytes = null, marker, force = false, allowShrink = false } = {}) {
-    const plan = planChatWrite(records, beforeBytes, { displayEquivalentIsNoOp: true });
+export function prepareBrowserChatWrite(records, { beforeBytes = null, takeBeforeRecords, marker, force = false, allowShrink = false } = {}) {
+    const plan = planChatWrite(records, beforeBytes, { takeBeforeRecords, displayEquivalentIsNoOp: true });
     return plan.prepared ?? finishChatWrite(plan, { marker, force, allowShrink });
 }
 

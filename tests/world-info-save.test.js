@@ -170,7 +170,7 @@ function createHost(initialBook = book()) {
     });
     vm.runInContext(source.slice(source.indexOf('const pendingWorldInfoSaves'), source.indexOf('const saveSettingsDebounced')), context);
     const functions = [
-        'reloadEditor', 'showWorldEditor', 'hideWorldEditor', 'loadWorldInfo',
+        'reloadEditor', 'showWorldEditor', 'hideWorldEditor', 'loadWorldInfo', 'loadWorldInfoCopy',
         'cloneWorldInfoData', 'getWorldInfoCachedData', 'mergeWorldInfoData', 'mergeWorldInfoChanges', 'trackWorldInfoEntryRender', 'invalidateWorldInfoCache', '_save', 'cancelPendingWorldInfoSave',
         'getWorldInfoLoadedRevision', 'worldInfoRevisionError', 'getWorldInfoTargetRevision', 'advanceWorldInfoLocalRevision', 'recordWorldInfoLocalRevision',
         'settleWorldInfoSave', 'blockWorldInfoSaves', 'getCanonicalWorldInfoName', 'saveWorldInfo',
@@ -1544,5 +1544,60 @@ describe('global lorebook selection', () => {
 
         expect(host.context.getWorldInfoSettings().world_info.globalSelect).toEqual(expected);
         expect(host.context.saveSettingsLater).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('lorebooks read for a prompt scan', () => {
+    function createScanHost() {
+        const host = createHost();
+        const { context } = host;
+        const copies = jest.fn(structuredClone);
+        Object.assign(context, {
+            METADATA_KEY: 'world_info', selected_world_info: ['Lore'], structuredClone: copies,
+            world_info_character_strategy: 0, world_info_insertion_strategy: {},
+            getCharacterLore: async () => [], getChatLore: async () => [], getPersonaLore: async () => [],
+            prepareWorldInfoEntries: ({ globalLore }) => globalLore,
+        });
+        vm.runInContext(['getWorldEntries', 'getGlobalLore', 'getSortedEntries'].map(name => functionSource(name)).join('\n'), context);
+        return { ...host, copies };
+    }
+
+    test('a book already in memory is copied once, and once more for the entries handed out', async () => {
+        const { context, copies } = createScanHost();
+        await context.getSortedEntries();
+        copies.mockClear();
+        await context.getSortedEntries();
+        expect(copies).toHaveBeenCalledTimes(2);
+    });
+
+    test('an extension changing scanned entries never reaches the shared book', async () => {
+        const { context, books } = createScanHost();
+        const before = structuredClone(books.get('Lore'));
+        context.eventSource.emit = jest.fn(async (_type, { globalLore }) => {
+            for (const entry of globalLore) {
+                entry.content = 'Changed by an extension';
+                entry.key?.push('extra');
+            }
+        });
+        const [entry] = await context.getSortedEntries();
+        entry.content = 'Changed after the scan';
+        expect(context.eventSource.emit).toHaveBeenCalled();
+        expect(await context.loadWorldInfo('Lore')).toEqual(before);
+    });
+
+    test('a book first read by a scan can still be edited, and still refuses a newer copy on the server', async () => {
+        const { context, books } = createScanHost();
+        await context.getSortedEntries();
+        const draft = await context.loadWorldInfo('Lore');
+        draft.entries[0].content = 'My edit';
+        await context.saveWorldInfo('Lore', draft, true);
+        expect(books.get('Lore').entries[0].content).toBe('My edit');
+
+        await context.getSortedEntries();
+        const stale = await context.loadWorldInfo('Lore');
+        stale.entries[0].content = 'My second edit';
+        books.get('Lore').entries[0].content = 'Written elsewhere';
+        await expect(context.saveWorldInfo('Lore', stale, true)).rejects.toMatchObject({ status: 409 });
+        expect(books.get('Lore').entries[0].content).toBe('Written elsewhere');
     });
 });

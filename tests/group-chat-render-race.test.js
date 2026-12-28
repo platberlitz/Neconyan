@@ -179,7 +179,8 @@ for (const switchDuringSave of [false, true]) {
 function createHistoryRuntime(lifecycle, direction = 'newer', group = true) {
     const no = () => {};
     const effects = { prune: jest.fn(), controls: jest.fn(), tags: jest.fn(), swipes: jest.fn(), style: jest.fn(), edit: jest.fn(),
-        anchor: jest.fn(), settle: jest.fn(async () => {}), events: [] };
+        anchor: jest.fn(), capture: jest.fn(() => ({})), insert: jest.fn(), observe: jest.fn(), unobserve: jest.fn(), rows: jest.fn(),
+        footers: jest.fn(), settle: jest.fn(async () => {}), events: [] };
     const gates = new Map();
     class Element {
         constructor(id = null, text = '') { this.id = id; this.text = text; this.classList = { add: no }; }
@@ -188,12 +189,14 @@ function createHistoryRuntime(lifecycle, direction = 'newer', group = true) {
         remove() {}
     }
     const button = new Element();
-    const documentRef = { createDocumentFragment: () => ({ children: [], appendChild(node) { this.children.push(node); } }) };
+    const documentRef = { createDocumentFragment: () => ({ children: [], appendChild(node) { this.children.push(node); } }),
+        dispatchEvent: event => effects.rows(event.type) };
     let rows = direction === 'older' ? Array.from({ length: 8 }, (_, offset) => new Element(offset + 9, `A${offset + 9}`))
         : [new Element(0, 'A0')];
     const chatNode = new Element();
     chatNode.appendChild = fragment => rows.push(...fragment.children);
-    chatNode.insertBefore = (fragment, reference) => { const index = rows.indexOf(reference); rows.splice(index < 0 ? 0 : index, 0, ...fragment.children); };
+    chatNode.insertBefore = (fragment, reference) => { effects.insert(fragment.children.length); const index = rows.indexOf(reference); rows.splice(index < 0 ? 0 : index, 0, ...fragment.children); };
+    chatNode.contains = node => rows.includes(node);
     chatNode.firstChild = rows[0];
     const runtime = vm.createContext({
         console: { info: no, debug: no }, performance, generation: 1, owner: 'owner', chatId: 'Shared', accountStamp: {},
@@ -204,12 +207,14 @@ function createHistoryRuntime(lifecycle, direction = 'newer', group = true) {
         roleplayAccountStamp: () => runtime.accountStamp,
         getCurrentChatId: () => group ? runtime.groups.find(item => item.id === runtime.selected_group)?.chat_id : runtime.chatId,
         chatElement: { 0: chatNode,
-            children: () => ({ first: () => ({ attr: () => String(rows[0]?.id) }) }), find: () => ({}) },
+            children: () => ({ 0: rows[0], first: () => ({ attr: () => String(rows[0]?.id) }) }), find: () => ({}) },
         power_user: { chat_truncation: 50 }, getPagedChatRenderWindowSize: () => 50,
         getChatHistoryPageSize: () => direction === 'older' ? 9 : 16, getLastMessageId: () => runtime.chat.length - 1,
         getRenderedChatMessageElements: () => rows, getRenderedChatMessageWindow: () => ({ renderedMessageCount: rows.length,
             firstMessageId: rows[0]?.id, lastMessageId: rows.at(-1)?.id }),
-        captureVisibleChatMessageAnchor: () => ({}), restoreVisibleChatMessageAnchor: effects.anchor,
+        captureVisibleChatMessageAnchor: effects.capture, restoreVisibleChatMessageAnchor: effects.anchor,
+        observeChatMessageResize: effects.observe, unobserveChatMessageResize: effects.unobserve,
+        CustomEvent: class { constructor(type) { this.type = type; } }, refreshDesktopResponseControls: effects.footers,
         settleVisibleChatMessageAnchor: (...args) => effects.settle(...args),
         pruneRenderedChatMessagesToWindow: effects.prune, syncChatHistoryWindowControls: effects.controls,
         syncRenderedChatLastMessageClass: no, refreshSwipeButtons: effects.swipes, applyStylePins: effects.style,
@@ -526,7 +531,45 @@ for (const lifecycle of [false, true]) {
 
         const older = createHistoryRuntime(lifecycle, 'older');
         await older.runtime.renderShowMoreMessages({ messages: [{ mes: 'A8' }], firstId: 8,
-            insertionReference: older.rows()[0], anchor: null, shouldPreserveScroll: false });
+            insertionReference: older.rows()[0], shouldPreserveScroll: false });
         expect(older.rows()[0].text).toBe('A8');
+    });
+
+    test(`${lifecycle ? 'lifecycle' : 'legacy'} older history goes above the reader once, holding the line they are on by then`, async () => {
+        const h = createHistoryRuntime(lifecycle, 'older');
+        const position = { mesid: 9 };
+        h.effects.capture.mockReturnValue(position);
+        const gate = h.pause();
+        const loading = h.run();
+        await gate.paused;
+        expect(h.rows()).toHaveLength(8);
+        expect(h.effects.capture).not.toHaveBeenCalled();
+        gate.release();
+        await loading;
+        expect(h.effects.insert.mock.calls).toEqual([[9]]);
+        expect(h.effects.capture).toHaveBeenCalledTimes(1);
+        expect(h.effects.anchor.mock.calls).toEqual([[position]]);
+        expect(h.effects.settle.mock.calls[0][0]).toBe(position);
+        const order = [h.effects.rows, h.effects.capture, h.effects.insert, h.effects.rows, h.effects.footers, h.effects.anchor, h.effects.settle, h.effects.observe]
+            .map((step, index) => step.mock.invocationCallOrder[index === 3 ? 1 : 0]);
+        expect(order).toEqual([...order].sort((a, b) => a - b));
+        expect(h.effects.rows.mock.calls).toEqual([['neconyan:chat-rows-prepared'], ['neconyan:chat-rows-committed']]);
+        expect(h.effects.unobserve).toHaveBeenCalledTimes(9);
+        expect(h.effects.observe).toHaveBeenCalledTimes(9);
+    });
+
+    test(`${lifecycle ? 'lifecycle' : 'legacy'} older history is dropped when the chat was redrawn from another message`, async () => {
+        const h = createHistoryRuntime(lifecycle, 'older');
+        const gate = h.pause();
+        const loading = h.run();
+        await gate.paused;
+        h.rows().shift();
+        gate.release();
+        await loading;
+        expect(h.effects.insert).not.toHaveBeenCalled();
+        expect(h.effects.prune).not.toHaveBeenCalled();
+        expect(h.runtime.loadingMoreMessagesOwner).toBeNull();
+        await h.run();
+        expect(h.rows().map(row => row.text)).toEqual(Array.from({ length: 16 }, (_, id) => `A${id + 1}`));
     });
 }
