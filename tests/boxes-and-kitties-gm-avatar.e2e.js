@@ -1,7 +1,7 @@
 /* global document */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, goToChoicesPage, goToSetupStep, installStoryScreenshotArt, layoutProblems, openAccount, openMode, press, screenshot, settle, storyScreenshot, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, goToChoice, goToChoicesPage, goToSetupStep, installStoryScreenshotArt, layoutProblems, openAccount, openMode, press, screenshot, settle, storyScreenshot, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 // The Game Master in the story: an opt-in companion with visible health and a
 // small, never-refilled number of helps. Spending one is an ordinary choice.
@@ -71,7 +71,7 @@ for (const device of ['phone', 'desktop']) {
         await expect(assist).toHaveCount(1);
         await expect(assist.locator('.bk-assist-tag')).toHaveText('Uses one help from your Game Master');
         await expect(assist).toContainText('Bella');
-        await assist.scrollIntoViewIfNeeded();
+        await goToChoice(page, assist, phone);
         await screenshot(page, info, `${device}-gm-story-assist`);
 
         await press(page, assist, phone);

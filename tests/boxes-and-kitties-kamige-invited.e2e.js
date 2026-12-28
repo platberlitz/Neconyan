@@ -7,7 +7,7 @@ import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { LIVE_SETTINGS } from './boxes-and-kitties-builder-e2e-fixture.js';
-import { ROOT, STORY_SCREENSHOTS, goToChoicesPage, goToSetupStep, installStoryScreenshotArt, layoutProblems, openAccount, press, screenshot, settle, storyScreenshot } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, STORY_SCREENSHOTS, goToChoice, goToChoicesPage, goToSetupStep, installStoryScreenshotArt, layoutProblems, openAccount, press, screenshot, settle, storyScreenshot } from './boxes-and-kitties-e2e-helpers.js';
 import { checkTravellingInvite, closeStageCard, follow, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { script } from './boxes-and-kitties-kamige-maker-model.js';
 import { next } from './boxes-and-kitties-kamige-server.js';
@@ -358,13 +358,20 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
 
         await goToChoicesPage(page, phone);
         const choices = page.locator(`${ROOT} .bk-page--choices`);
-        await storyScreenshot(page, info, scenario, phone, 'choice');
-        await checkTravellingInvite(page, phone, 'Rowan Kite');
-        await follow(page, () => press(page, choices.getByRole('button', { name: /^Talk to Auntie\b/ }), phone));
-        await follow(page, () => press(page, choices.getByRole('button', { name: 'Ask Berta who she is watching the stairs for' }), phone));
+        const choose = async name => {
+            const button = choices.getByRole('button', { name, includeHidden: true });
+            await goToChoice(page, button, phone);
+            await follow(page, () => press(page, button, phone));
+        };
+        await expect(choices.locator('.bk-my-party')).toHaveCount(0);
+        await choose(/^Talk to Auntie\b/);
+        await choose('Ask Berta who she is watching the stairs for');
         await expect(page.locator(`${ROOT} .bk-story-pager`)).toContainText('Somebody has walked off with a canister of bearings');
-        await goToChoicesPage(page, phone);
-        await follow(page, () => press(page, choices.getByRole('button', { name: /Tell Mecha-Kris exactly how stupid the hat looks/ }), phone));
+        await checkTravellingInvite(page, phone, 'Rowan Kite');
+        const answer = choices.getByRole('button', { name: /Tell Mecha-Kris exactly how stupid the hat looks/, includeHidden: true });
+        await goToChoice(page, answer, phone);
+        await storyScreenshot(page, info, scenario, phone, 'choice');
+        await follow(page, () => press(page, answer, phone));
         await settled(page);
         await expect(choices.getByRole('button', { name: /Pull your stool in against Mecha-Kris/ })).toBeVisible();
         expect(await layoutProblems(page)).toEqual([]);

@@ -52,7 +52,9 @@ export async function closeStageCard(page, phone) {
 export async function checkTravellingInvite(page, phone, name) {
     await goToChoicesPage(page, phone);
     const choices = page.locator(`${ROOT} .bk-page--choices`);
-    await press(page, choices.getByRole('button', { name: 'My party', exact: true }), phone);
+    const party = choices.getByRole('button', { name: 'My party', exact: true, includeHidden: true });
+    await goToChoice(page, party, phone);
+    await press(page, party, phone);
     const chat = page.getByRole('dialog', { name: 'My party' });
     await expect(chat.getByRole('button').filter({ hasText: name }).getByText('Travelling', { exact: true })).toBeVisible();
     await press(page, chat.getByRole('button', { name: 'Leave', exact: true }), phone);

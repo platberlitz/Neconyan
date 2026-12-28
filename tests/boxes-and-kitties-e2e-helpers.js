@@ -53,7 +53,7 @@ export async function storyScreenshot(page, info, scenario, phone, view, { momen
         await stage.scrollIntoViewIfNeeded();
     }
     if (view === 'choice') {
-        const choices = page.locator(`${ROOT} .bk-page--choices`);
+        const choices = page.locator(`${ROOT} .bk-page--choices:not([inert])`);
         await choices.locator('button:is(.bk-plaque, .bk-talk-chip, .bk-plaque-plain):visible:not([disabled])').first().scrollIntoViewIfNeeded();
     }
     await settle(page);
