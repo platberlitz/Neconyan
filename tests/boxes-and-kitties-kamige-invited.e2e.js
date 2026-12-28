@@ -232,7 +232,8 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         const { token } = await (await page.request.get('/csrf-token')).json();
         const mira = (await state()).kamige.myParty.roster.find(member => member.name === 'Mira');
         expect(mira).toBeDefined();
-        const slot = `party:${mira.member}:neutral`;
+        // The neutral picture is the character's base slot, with no expression after it.
+        const slot = `party:${mira.member}`;
         const artwork = await page.request.post(`${route}/assets/upload`, {
             headers: { 'X-CSRF-Token': token },
             data: { kind: 'sprite', slot, label: 'Mira (neutral)', data: `data:image/png;base64,${sprite.toString('base64')}` },
