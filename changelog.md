@@ -524,6 +524,7 @@
 - PR #1401 (2026-12-28) `fix(meower): keep draft examples out of generated posts and profiles`
 - PR #1402 (2026-12-28) `fix(macro-enhanced): label unnamed slash command arguments as text`
 - PR #1403 (2026-12-28) `test(generation): run active connection checks independently`
+- PR #1404 (2026-12-28) `feat(i18n): make the Quest Log card and share link notice translatable`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
