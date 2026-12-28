@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { createBuild } from '../src/boxes-and-kitties/builder/commands.js';
+import { emptyPartValue } from '../src/boxes-and-kitties/builder/model.js';
+import { updateBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { LIVE_SETTINGS, buildFile, importBuild } from './boxes-and-kitties-builder-e2e-fixture.js';
@@ -92,6 +94,53 @@ for (const size of ['phone', 'desktop']) {
         expect(stored().parts.scenes.value).toEqual(before.scenes.value);
         expect(finishRequests).toHaveLength(1);
         expect(faults).toEqual([]);
+    });
+
+    test(`Stop drops a queued Write the rest and play on ${size}`, async ({ app }) => {
+        test.setTimeout(180000);
+        const phone = size === 'phone';
+        const model = script();
+        app.provider.mode.reply = model.reply;
+        const { page } = await openAccount(app, { phone, activeConnection: true, configureSettings: LIVE_SETTINGS });
+        const tap = target => press(page, target, phone);
+        const root = featureRoot(path.join(app.dataRoot, 'default-user'));
+        const { id } = (await createBuild(root, { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: false })).body.build;
+        await updateBuild(root, id, {}, build => {
+            build.parts.finale = { ...build.parts.finale, value: emptyPartValue('finale', 'kamige'), status: 'empty' };
+            return build;
+        });
+
+        let status = 'running';
+        const earlier = { jobId: 'earlier-review', operationId: 'earlier-review', run: { action: 'review' } };
+        await page.route(`**/api/boxes-and-kitties/builds/${id}/job`, route => route.fulfill({ json: {
+            job: status === 'running' ? { jobId: earlier.jobId, action: 'review' } : null,
+            generations: [{ ...earlier, status, retryable: true }],
+        } }));
+        await page.route(`**/api/boxes-and-kitties/generations/${earlier.operationId}/stop`, route => {
+            // Also exercise completion winning the race with Stop.
+            status = phone ? 'cancelled' : 'completed';
+            return route.fulfill({ json: { status } });
+        });
+        const writes = [];
+        page.on('request', request => {
+            if (request.method() === 'POST' && request.url().endsWith(`/builds/${id}/run`)) writes.push(request.postDataJSON());
+        });
+
+        await openKamige(page);
+        await tap(page.locator(`${ROOT} .bk-new-game`));
+        await tap(page.locator(`${GALLERY} [data-bk-scn-tab="mine"]`));
+        await tap(page.locator(`${GALLERY} .bk-scn-card[data-build-id="${id}"]:visible [data-bk-build-play]`));
+        const primary = page.locator(`${BUILDER} .bk-bld-primary`);
+        await expect(primary).toHaveText('Stop');
+        await tap(page.locator(`${BUILDER} .bk-bld-rest`));
+        expect(writes).toEqual([]);
+        const stopped = page.waitForResponse(response => response.url().endsWith(`/generations/${earlier.operationId}/stop`));
+        await tap(primary);
+        expect((await stopped).ok()).toBe(true);
+        await expect(primary).not.toHaveText('Stop');
+        await expect(primary).toBeEnabled();
+        expect(writes).toEqual([]);
+        expect(model.seen).toEqual([]);
     });
 
     for (const kind of ['kamige', 'campaign']) {

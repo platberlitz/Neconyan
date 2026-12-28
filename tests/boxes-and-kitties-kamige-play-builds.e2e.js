@@ -223,7 +223,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         expect(faults).toEqual([]);
     });
 
-    test(`draws a sealed kamige, keeps it and opens a copy on ${size}`, async ({ app }, info) => {
+    test(`retries the first Maker lookup, then draws a sealed kamige, keeps it and opens a copy on ${size}`, async ({ app }, info) => {
         test.setTimeout(400000);
         const { begin, card, faults, gallery, model, page, reload, root, show, stored, tap } = await start(app, info);
         await gallery('surprise');
@@ -233,11 +233,31 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         await expect(page.locator(GALLERY)).toContainText('Writing can take several minutes. You can leave this page and come back.');
         await show('surprise');
 
+        const jobs = '**/api/boxes-and-kitties/builds/*/job';
+        let rejectLookup = true;
+        await page.route(jobs, route => rejectLookup
+            ? route.fulfill({ status: 503, json: { error: 'fixture_lookup_failed', message: 'Could not look up writing.' } })
+            : route.continue());
+        const writes = [];
+        page.on('request', request => {
+            if (request.method() === 'POST' && request.url().endsWith('/run')) writes.push(request.postDataJSON());
+        });
         const gate = model.hold('scenes');
         await tap(page.locator(`${GALLERY} .bk-srp-draw`));
         await expect(page.locator(BUILDER)).toHaveAttribute('data-bk-sealed', 'true');
         await expect(page.locator(BUILDER)).toContainText('Kamige Maker');
+        const retry = page.locator(`${BUILDER} .bk-bld-primary`);
+        await expect(retry).toHaveText('Retry');
+        await expect(page.locator(`${BUILDER} .bk-bld-job-alert`)).toHaveText('Could not look up writing.');
+        expect(writes).toEqual([]);
+        await tap(retry);
+        await expect(retry).toHaveText('Retry');
+        await expect(retry).toBeEnabled();
+        expect(writes).toEqual([]);
+        rejectLookup = false;
+        await tap(retry);
         await gate.reached();
+        expect(writes).toEqual([expect.objectContaining({ action: 'write', finish: true })]);
         await show('surprise-writing');
         gate.release();
         await setupOpen(page);
