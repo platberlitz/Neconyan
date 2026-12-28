@@ -379,6 +379,15 @@ describe('Boxes & Kitties guarded stage fit', () => {
         }
     });
 
+    test('a larger Character size also shows in the small phone preview of Table Studio', () => {
+        const head = CORE_HEADS.beau;
+        for (const layout of ['phantom-stage', 'standing-stage', 'classic-adv']) {
+            const preview = { layout, phone: true, stageW: 300, stageH: 205, nw: 512, nh: 768, head, bounds: head.bounds };
+            const grow = spriteSize({ stage: { spriteScale: 120 } }, layout);
+            expect(fitFigure({ ...preview, grow }).height / fitFigure(preview).height).toBeCloseTo(grow, 1);
+        }
+    });
+
     test('a head under the location plaque drops below it, other heads keep their spot', () => {
         const head = STOCKY_HEAD;
         const stage = { layout: 'storybook-folio', phone: false, stageW: 584, stageH: 361, duo: true, nw: STOCKY.nw, nh: STOCKY.nh, head, bounds: STOCKY.bounds };

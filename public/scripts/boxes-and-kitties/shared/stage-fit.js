@@ -125,7 +125,7 @@ export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop,
     let scale = !fine ? 0 : crop ? Math.min(target * (head.guess ? 0.8 : 1) / headPx, res) : Math.min(target / headPx, maxW * stageW / span, res, (room - 12) / headPx, room / (0.3 * figH));
     if (fine && head.bust && !crop) scale = Math.min(scale, 1.25 * Math.min(target, maxW * stageW / (own ? 2.8 : 3.32), room - 12, room / 2.08) / headPx);
     // Most drawings already stand at a limit above, so the chosen size comes after them; only the room still holds it.
-    if (fine && grow !== 1) scale = grow < 1 ? scale * grow : Math.max(scale, Math.min(scale * grow, (room - 12) / headPx, room / (0.3 * figH)));
+    if (fine && grow !== 1) scale = grow < 1 ? scale * grow : Math.max(scale, Math.min(scale * grow, (room - 12) / headPx, room / (0.25 * figH)));
     if (scale > 0 && Number.isFinite(scale)) {
         const x = head.cx * nw * scale;
         const y = nh * scale;
