@@ -20526,7 +20526,12 @@ export function refreshSwipeButtons(updateCounters = false, fade = true) {
         scheduleSwipeChromeRestore(updateCounters);
         return false;
     }
-    return changeChatChromeForReader(() => refreshSwipeButtonsInPlace(updateCounters, fade));
+    const changes = collectSwipeButtonChanges(updateCounters, fade);
+    // Holding the reader's place measures every row, so skip it when the controls are already right.
+    if (!changes.length) return;
+    return changeChatChromeForReader(() => {
+        for (const change of changes) change();
+    });
 }
 
 /**
@@ -20610,38 +20615,43 @@ function changeChatChromeForReader(mutate) {
 }
 
 /**
- * Shows or hides a reply's swipe list button. Writes only a changed value: jQuery's
- * toggle() reads computed styles between writes, which lays out the chat once per row.
- * @param {Element} messageElement
- * @param {boolean} shown
+ * Lists the writes that would bring the swipe controls up to date, without making any.
+ * @param {boolean} updateCounters
+ * @param {boolean} fade
+ * @returns {(() => void)[]}
  */
-function setSwipePickerShown(messageElement, shown) {
-    const display = shown ? '' : 'none';
-    for (const button of messageElement.querySelectorAll('.mes_swipe_picker')) {
-        if (button.style.display !== display) button.style.display = display;
-    }
-}
-
-function refreshSwipeButtonsInPlace(updateCounters, fade) {
+function collectSwipeButtonChanges(updateCounters, fade) {
+    /** @type {(() => void)[]} */
+    const changes = [];
+    const setClass = (element, name, enabled) => {
+        if (element.classList.contains(name) !== enabled) changes.push(() => element.classList.toggle(name, enabled));
+    };
+    // jQuery's toggle() reads computed styles between writes, which lays out the chat once per row.
+    const setSwipePickerShown = (messageElement, shown) => {
+        const display = shown ? '' : 'none';
+        for (const button of messageElement.querySelectorAll('.mes_swipe_picker')) {
+            if (button.style.display !== display) changes.push(() => { button.style.display = display; });
+        }
+    };
     const swipingAllowed = isSwipingAllowed();
     chatElement.children('.mes[mesid]').each((_, div) => {
         const messageId = Number(div.getAttribute('mesid'));
         // jQuery's toggle() can leave an inline display: block here in WebKit, which breaks the label's alignment.
-        $(div).find('.mes_delete_add_swipe')
-            .toggleClass('displayNone', !isDeleteAddSwipeApplicable(messageId))
-            .attr('aria-disabled', String(!swipingAllowed))
-            .prop('inert', !swipingAllowed);
+        const hidden = !isDeleteAddSwipeApplicable(messageId);
+        for (const button of div.querySelectorAll('.mes_delete_add_swipe')) {
+            setClass(button, 'displayNone', hidden);
+            if (button.getAttribute('aria-disabled') !== String(!swipingAllowed) || button.inert !== !swipingAllowed) {
+                changes.push(() => {
+                    button.setAttribute('aria-disabled', String(!swipingAllowed));
+                    button.inert = !swipingAllowed;
+                });
+            }
+        }
     });
 
     //If swipes are disabled or hidden, hide all swipe buttons.
-    if (!swipingAllowed) {
-        $('body').addClass('hideAllSwipeButtons');
-        return;
-        //Don't hide all swipe buttons.
-    } else {
-        //CSS will hide all messages.
-        $('body').removeClass('hideAllSwipeButtons');
-    }
+    setClass(document.body, 'hideAllSwipeButtons', !swipingAllowed);
+    if (!swipingAllowed) return changes;
     //Non-messages can appear in chat. '.mes' is required.
     const messageElements = chatElement.children('.mes[mesid]');
 
@@ -20656,7 +20666,7 @@ function refreshSwipeButtonsInPlace(updateCounters, fade) {
         const message = chat[messageId];
 
         //Chevrons should not fade-in during printMessages. //https://github.com/SillyTavern/SillyTavern/pull/4712#issuecomment-3539315919
-        div.classList.toggle('fade', fade);
+        setClass(div, 'fade', Boolean(fade));
 
         if (isMessageSwipeable(messageId, message)) {
             //If a right swipe would trigger a generation or loop to the first swipe.
@@ -20672,20 +20682,22 @@ function refreshSwipeButtonsInPlace(updateCounters, fade) {
                 overswipe == OVERSWIPE_BEHAVIOR.REGENERATE ||
                 overswipe == OVERSWIPE_BEHAVIOR.EDIT_GENERATE;
 
-            div.classList.toggle('last_swipe', isOverswipeable);
+            setClass(div, 'last_swipe', isOverswipeable);
 
             //If there's only one swipe, the left arrow should not be shown.
-            div.classList.toggle('swipes_visible', hasSwipes || pristineGreeting);
+            setClass(div, 'swipes_visible', hasSwipes || pristineGreeting);
             setSwipePickerShown(div, canOpenSwipePickerForMessage(messageId));
 
             //updateSwipeCounter does not need to be awaited, It can run a bit later.
-            if (updateCounters) updateSwipeCounter(messageId, { message, messageElement: $(div) });
+            if (updateCounters) changes.push(() => { updateSwipeCounter(messageId, { message, messageElement: $(div) }); });
         } else {
             //Hide all messages that are not swipeable.
-            div.classList.remove('swipes_visible', 'last_swipe');
+            setClass(div, 'swipes_visible', false);
+            setClass(div, 'last_swipe', false);
             setSwipePickerShown(div, canOpenSwipePickerForMessage(messageId));
         }
     });
+    return changes;
 }
 /**
  * This function is misleadingly named. It allows generation then refreshes the swipe buttons and counters.
