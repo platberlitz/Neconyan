@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
-    BUNDLED_KAMIGE_IDS, BUNDLED_SCENARIO_IDS, KAMIGE_DIR, bundledKamige, bundledScenarios, loadBundledKamige, loadKamigeFile,
+    BUNDLED_KAMIGE_IDS, BUNDLED_SCENARIO_IDS, KAMIGE_DIR, bundledKamige, bundledScenarios, loadBundledKamige, loadKamigeFile, readKamigeFile,
 } from '../src/boxes-and-kitties/scenarios.js';
 import { BUNDLED_GENRE_IDS, GENRES, KAMIGE_GENRE_IDS, genreFor, genreSummaries, hasGenre, validateGenre } from '../src/boxes-and-kitties/genres.js';
 import { ALL_BANNED_NAMES } from '../src/boxes-and-kitties/prompts/banned-names.js';
@@ -98,6 +98,28 @@ const ACTION_SKILLS = {
 };
 
 describe('Bundled kamige', () => {
+    it('checks just the chosen story when building out before the gallery has loaded', t => {
+        const storyDir = path.resolve(KAMIGE_DIR);
+        const chosen = path.join(KAMIGE_DIR, 'kneading-you.json');
+        const readFileSync = fs.readFileSync;
+        const reads = [];
+        const read = t.mock.method(fs, 'readFileSync', (file, ...args) => {
+            if (typeof file === 'string' && path.dirname(file) === storyDir) reads.push(file);
+            return readFileSync(file, ...args);
+        });
+        try {
+            assert.equal(readKamigeFile('not-a-bundled-story'), null);
+            assert.equal(readKamigeFile('kneading-you').scenario.id, 'kneading-you');
+            assert.ok(reads.includes(chosen));
+            assert.ok(reads.every(file => file === chosen));
+            reads.length = 0;
+            assert.deepEqual(bundledKamige().rejected, []);
+            assert.deepEqual(reads.sort(), BUNDLED_KAMIGE_IDS.filter(id => id !== 'kneading-you').map(id => path.join(KAMIGE_DIR, `${id}.json`)).sort());
+        } finally {
+            read.mock.restore();
+        }
+    });
+
     it('all pass every check and every route reaches its endings', () => {
         assert.deepEqual([...BUNDLED_KAMIGE_IDS], ['kneading-you', 'twelve-for-supper', 'noon-at-midnight', 'the-parcel-for-nobody']);
         assert.deepEqual(loadBundledKamige(KAMIGE_DIR).rejected, []);

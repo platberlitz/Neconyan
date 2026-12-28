@@ -62,10 +62,14 @@ async function pick(server, { build: { cast } }, ...changes) {
     return { ...next, count: getCastSelection(server.root, cast.id).items.length };
 }
 
-async function membersAfterBegin(server, draft) {
-    const { campaignId } = await ok(server, 'POST', `/drafts/${draft.id}/begin`, beginBody(draft, draft.build.cast));
+function membersOf(server, campaignId) {
     const { members } = JSON.parse(fs.readFileSync(path.join(campaignDir(server.root, campaignId), 'cast.json'), 'utf8'));
     return Object.fromEntries(members.map(member => [member.id, member.role]));
+}
+
+async function membersAfterBegin(server, draft) {
+    const { campaignId } = await ok(server, 'POST', `/drafts/${draft.id}/begin`, beginBody(draft, draft.build.cast));
+    return membersOf(server, campaignId);
 }
 
 describe('Play keeps the characters invited in Setup', () => {
@@ -118,9 +122,10 @@ describe('Play keeps the characters invited in Setup', () => {
         const { campaignId } = await ok(server, 'POST', `/drafts/${draft.id}/begin`, beginBody(draft, draft.build.cast));
         const world = JSON.parse(fs.readFileSync(path.join(campaignDir(server.root, campaignId), 'world.json'), 'utf8'));
         assert.ok(world.sealed.kamige.people[GM_AVATAR_ID], 'the Game Master keeps their bond');
-        for (const [file, role] of Object.entries(roles)) {
-            assert.equal(world.sealed.cast.find(person => person.id === castGuestIdForAvatar(file))?.role, role);
-        }
+        assert.deepEqual(membersOf(server, campaignId), {
+            [castGuestIdForAvatar('hazel.png')]: 'starter',
+            [castGuestIdForAvatar('mira.png')]: 'guest',
+        });
     });
 
     it('keeps them, a changed role and somebody taken out on every later Play', async (t) => {

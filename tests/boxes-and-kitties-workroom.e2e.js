@@ -100,7 +100,7 @@ for (const phone of [true, false]) {
         });
         fs.writeFileSync(path.join(app.dataRoot, 'default-user', 'characters', 'joss-finch.png'), makeCharacterPng({
             name: 'Joss Finch',
-            description: 'A bookbinder who repairs the spines of the ledgers at the tram depot.',
+            description: 'A bookbinder who repairs the spines of the account books at the tram depot.',
             personality: 'Patient with tangled string, impatient with unfinished tea.',
         }));
         await openKamige(page);

@@ -1,4 +1,5 @@
 import { button, h, sectionTitle } from '../ui.js';
+import { translate } from '../translate.js';
 import { renderBubble, speechText } from '../components/bubble.js';
 import { createReader } from '../components/kamige-reader.js';
 import { splitToFit } from '../components/page-fit.js';
@@ -208,7 +209,7 @@ export function openPartyChat({ root, view, api, update, kittyless, visit, onClo
         const key = `${person}:${exchange?.number}:${exchange?.status}:${page}:${part}`;
         if (drawn !== key || refit) {
             drawn = key;
-            const beat = page >= 0 && exchange && partyChatBeats(exchange, view())[page];
+            const beat = page >= 0 && exchange && partyChatBeats(exchange, view(), translate)[page];
             drawPage(beat, failed, refit ? parts[part]?.from : undefined);
         }
         next.hidden = page < 0 || failed && page === 1 && part >= parts.length - 1;

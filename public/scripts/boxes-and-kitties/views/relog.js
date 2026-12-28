@@ -1,4 +1,5 @@
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
+import { translate } from '../translate.js';
 import { tray } from '../components/tray.js';
 import { beatsForOpening, beatsForTurn } from '../shared/beats.js';
 import { partyChatBeats } from '../shared/party-chat-beats.js';
@@ -310,7 +311,7 @@ export function openRelog({
     const party = currentView?.state?.kamige?.myParty?.log?.filter(entry => entry.status !== 'pending');
     if (party?.length) body.append(h('section', { class: 'bk-relog-section', 'aria-label': 'My party' }, [
         sectionTitle('My party'),
-        ...party.flatMap(entry => partyChatBeats(entry, currentView).map(beat)),
+        ...party.flatMap(entry => partyChatBeats(entry, currentView, translate).map(beat)),
     ]));
 
     let dialog;

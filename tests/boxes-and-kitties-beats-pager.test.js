@@ -8,6 +8,7 @@ import {
     safePortraitUrl,
     speakerOf,
 } from '../public/scripts/boxes-and-kitties/shared/beats.js';
+import { partyChatBeats } from '../public/scripts/boxes-and-kitties/shared/party-chat-beats.js';
 
 function kebab(name) {
     return name.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
@@ -209,6 +210,18 @@ beforeAll(async () => {
 });
 
 describe('shared/beats', () => {
+    it('translates preset party dialogue and leaves player and model writing verbatim', () => {
+        const view = makeView();
+        const translate = text => `Localised: ${text}`;
+        const exchange = {
+            person: 'ally-pip', name: 'Pip', prompt: 'wellbeing', player: 'How are you?', reply: 'I hear you.', status: 'quick',
+        };
+        expect(partyChatBeats(exchange, view, translate).map(beat => beat.text))
+            .toEqual(['Localised: How are you?', 'Localised: I hear you.']);
+        expect(partyChatBeats({ ...exchange, spoken: 'Did you see the rain?', status: 'written' }, view, translate).map(beat => beat.text))
+            .toEqual(['Did you see the rain?', 'I hear you.']);
+    });
+
     it('allows only local asset and campaign portrait paths', () => {
         expect(safePortraitUrl('/img/boxes-and-kitties/gms/miso/neutral.webp')).toBe('/img/boxes-and-kitties/gms/miso/neutral.webp');
         expect(safePortraitUrl('/api/boxes-and-kitties/campaigns/abcdefghijklmnopqrst/portrait?v=abc123')).toBe('/api/boxes-and-kitties/campaigns/abcdefghijklmnopqrst/portrait?v=abc123');

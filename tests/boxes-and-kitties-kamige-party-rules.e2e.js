@@ -140,17 +140,21 @@ function chat(play) {
     play.state = play.step(play.state, [partyChatEvent(play.state, entry)]);
 }
 
-function storyState(state) {
+function storyState(state, partyRecords = 0) {
     const copy = { ...state, kamige: { ...state.kamige } };
     delete copy.seq;
     delete copy.headHash;
     delete copy.kamige.partyChat;
+    copy.eventCount -= partyRecords;
     return copy;
 }
 
 function sameStory(control, play) {
-    assert.deepEqual(storyState(play.state), storyState(control.state));
-    assert.deepEqual(play.log.filter(entry => !entry.type.startsWith('party-chat.')), control.log);
+    const storyEvents = play.log.filter(entry => !entry.type.startsWith('party-chat.'));
+    // Each chat is persisted as one event and its batch-end record.
+    const partyRecords = 2 * (play.log.length - storyEvents.length);
+    assert.deepEqual(storyState(play.state, partyRecords), storyState(control.state));
+    assert.deepEqual(storyEvents, control.log);
     const storyView = run => {
         const result = { ...view(run) };
         delete result.myParty;

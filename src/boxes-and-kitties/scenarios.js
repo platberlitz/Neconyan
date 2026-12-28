@@ -366,27 +366,37 @@ export function loadKamigeFile(file, expectedId) {
 
 /** Loads the bundled kamige. One that fails its checks is not offered. */
 export function loadBundledKamige(dir = KAMIGE_DIR) {
+    return collectBundledKamige(id => loadKamigeFile(path.join(dir, `${id}.json`), id));
+}
+
+function collectBundledKamige(load) {
     const entries = {};
     const rejected = [];
     for (const id of BUNDLED_KAMIGE_IDS) {
-        const { ok, errors, ...entry } = loadKamigeFile(`${dir}${dir.endsWith('/') ? '' : '/'}${id}.json`, id);
+        const { ok, errors, ...entry } = load(id);
         if (ok) entries[id] = Object.freeze(entry);
         else rejected.push({ id, errors });
     }
     return { entries: Object.freeze(entries), rejected: Object.freeze(rejected) };
 }
 
+const checkedKamige = new Map();
 let kamige = null;
+
+function checkedKamigeStory(id) {
+    if (!checkedKamige.has(id)) checkedKamige.set(id, loadKamigeFile(path.join(KAMIGE_DIR, `${id}.json`), id));
+    return checkedKamige.get(id);
+}
 
 /** Bundled kamige, built and checked once on first use. */
 export function bundledKamige() {
-    kamige ??= loadBundledKamige();
+    kamige ??= collectBundledKamige(checkedKamigeStory);
     return kamige;
 }
 
 /** The story file of a bundled kamige as written, or null: what 'Build out' starts from. */
 export function readKamigeFile(id) {
-    if (!Object.hasOwn(bundledKamige().entries, id)) return null;
+    if (!BUNDLED_KAMIGE_IDS.includes(id) || !checkedKamigeStory(id).ok) return null;
     return JSON.parse(fs.readFileSync(path.join(KAMIGE_DIR, `${id}.json`), 'utf8'));
 }
 
