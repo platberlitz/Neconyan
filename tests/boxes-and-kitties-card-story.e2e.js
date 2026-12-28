@@ -66,7 +66,7 @@ function campaignModel() {
             prompts.push(step.prompt);
             if (step.id) return model.reply(body);
             // A turn of play: long and untidy, as a real one is.
-            const content = `${openingScene(step.prompt)}\n\n@narrate:   The lamps along the platform flicker, one after another... and somebody - you are nearly sure of it - calls your name from the dark beyond the last bench.  \n@narrate: ${'Rain comes in sideways over the rails and the timetable rattles in its frame. '.repeat(4)}\n`;
+            const content = `${openingScene(step.prompt)}\n\n@narrate:   The lamps along the platform flicker, one after another... and somebody - you are nearly sure of it - calls your name from the dark beyond the last bench.  \n@narrate: ${'Rain comes in sideways over the rails and the timetable rattles in its frame. '.repeat(4)}\n@say Oriel (pleased): You came back. I kept the last lamp burning for you.\n`;
             return { id: 'bk-turn', object: 'chat.completion', model: 'mewmory-writer', choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }] };
         },
     };
@@ -99,6 +99,22 @@ const editOriel = (app, greetings) => fs.writeFileSync(
 
 const row = (page, words) => page.locator(`${PAGE} label.bk-accept`).filter({ hasText: words });
 const pick = (page, name) => page.locator(`${PAGE} .bk-cast-picker-option`).filter({ hasText: name });
+
+/** Waits until somebody stands on the stage and every picture there has loaded. */
+const stageFilled = page => expect.poll(() => page.locator(`${ROOT} .bk-actor-slot img`).evaluateAll(images => {
+    const shown = images.filter(image => image.getClientRects().length);
+    return shown.length > 0 && shown.every(image => image.complete && image.naturalWidth > 0);
+}), 'somebody stands on the stage, with a picture that has loaded').toBe(true);
+
+/** Turns the story's pages until these words are on the open one. */
+async function turnToWords(page, words, phone) {
+    const open = page.locator(`${ROOT} .bk-story-pager [data-bk-active='true']`).filter({ hasText: words });
+    for (let turned = 0; turned < 12 && !await open.count(); turned++) {
+        await press(page, page.locator(`${ROOT} .bk-story-pager .bk-pager-next`), phone);
+        await settle(page);
+    }
+    await expect(open.first()).toBeVisible();
+}
 
 async function check(page, info, name) {
     await settle(page);
@@ -306,6 +322,11 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await expect(page.locator(`${ROOT} .bk-table-view`)).toContainText('Oriel');
         await settle(page);
         await screenshot(page, info, `card-story-campaign-table-${size}`);
+        // Her own line brings her onto the stage, with her own picture.
+        await turnToWords(page, 'You came back', phone);
+        await expect(page.locator(`${ROOT} .bk-actor-slot[data-bk-speaking='true']`)).toHaveAttribute('data-bk-role', /party|npc/);
+        await stageFilled(page);
+        await screenshot(page, info, `card-story-campaign-oriel-${size}`);
         const turn = await currentTurnNumber(page);
         await chooseBest(page, phone);
         await expect.poll(() => currentTurnNumber(page), { timeout: 60000 }).toBeGreaterThan(turn);
@@ -367,6 +388,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await writeCheckPlay(page, info, phone, build.id, `kamige-${size}`, { invited: 3, unused: UNUSED });
         await settled(page);
         await settle(page);
+        await stageFilled(page);
         await screenshot(page, info, `card-story-kamige-table-${size}`);
         for (let turn = 0; turn < 40 && await phase(page) !== 'awaiting-advance'; turn++) {
             await follow(page, () => playOne(page, phone, turn));
@@ -374,6 +396,8 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             if (turn === 0) await screenshot(page, info, `card-story-kamige-next-${size}`);
         }
         expect(await phase(page), 'the first chapter is played through').toBe('awaiting-advance');
+        await settle(page);
+        await screenshot(page, info, `card-story-kamige-chapter-${size}`);
         expect(await layoutProblems(page)).toEqual([]);
     });
 }

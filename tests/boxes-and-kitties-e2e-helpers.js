@@ -326,10 +326,31 @@ export function bestPlaque(page) {
     });
 }
 
+// Long lists of choices take more than one phone page: turns to the page that holds this one, with the buttons a player has.
+async function turnToChoice(page, choice, phone) {
+    const place = () => choice.evaluate(element => {
+        const slide = element.closest('.bk-story-pager .bk-pages > *');
+        if (!slide || element.closest('#bk-root').dataset.bkFlow !== 'pages') return 'open';
+        const open = slide.parentElement.querySelector(':scope > [data-bk-active="true"]');
+        if (open === slide) {
+            return Math.abs(slide.getBoundingClientRect().left - slide.parentElement.getBoundingClientRect().left) <= 4 ? 'open' : 'turning';
+        }
+        const pages = [...slide.parentElement.children];
+        return open && pages.indexOf(slide) < pages.indexOf(open) ? 'before' : 'after';
+    });
+    for (let turns = 0; turns < 16; turns += 1) {
+        const where = await place();
+        if (where !== 'before' && where !== 'after') break;
+        await press(page, page.locator(`${ROOT} .bk-story-pager .bk-pager-${where === 'before' ? 'prev' : 'next'}`), phone);
+    }
+    await expect.poll(place, { timeout: 10000, message: 'the page with the choice is open' }).toBe('open');
+}
+
 export async function chooseBest(page, phone) {
     await goToChoicesPage(page, phone);
     const { index } = await bestPlaque(page);
     const plaques = page.locator(`${ROOT} .bk-plaques .bk-plaque:not(.bk-offer)`);
+    await turnToChoice(page, plaques.nth(Math.max(index, 0)), phone);
     const confirmMove = page.locator(`${ROOT} [data-bk-confirm-move='true']`);
     if (index >= 0) {
         await press(page, plaques.nth(index), phone);
