@@ -7,7 +7,8 @@ import { ASSET_MAP, uprightUrlFor, versionedAssetUrl } from './manifest.js';
  * (CGs). The save alone decides what may be shown. Nothing here reads what a
  * model wrote, and nothing needs a field of its own in the save.
  */
-const STORIES = JSON.parse(fs.readFileSync(new URL('./story-pictures.json', import.meta.url), 'utf8')).stories;
+const storiesFrom = name => JSON.parse(fs.readFileSync(new URL(name, import.meta.url), 'utf8')).stories;
+const STORIES = { ...storiesFrom('./story-pictures.json'), ...storiesFrom('./workroom-pictures.json') };
 
 const storyOf = storyId => (typeof storyId === 'string' && Object.hasOwn(STORIES, storyId) ? STORIES[storyId] : null);
 const list = value => (Array.isArray(value) ? value : []);
@@ -18,15 +19,18 @@ export const storyChapterId = storyId => `story-${storyId}`;
 export const storyIdOf = campaign => campaign?.frozen?.scenario?.id ?? null;
 
 /** True once the save proves that this moment has happened. */
-export function proofSeen(state, proof) {
+export function proofSeen(state, proof, storyId) {
     const [kind, id] = String(proof).split(/:(.*)/s);
     const kamige = state?.kamige;
     switch (kind) {
         case 'battle': return state?.battle?.encounterId === id || list(state?.battles).some(battle => battle?.encounterId === id);
         case 'flag': return state?.flags?.[id] === true;
         case 'finale': return state?.choices?.finale === true;
-        // A full doom clock ends a campaign early, but saves the same ending as a lost finale.
-        case 'ending': return state?.ending?.id === id && (Boolean(kamige) || !isDoomFull(state));
+        // Most defeat pictures show a lost finale, not an early end from Doom.
+        // Eleven Carriers shows the same evacuation on either path.
+        case 'ending': return state?.ending?.id === id
+            && (Boolean(kamige) || !isDoomFull(state)
+                || (id === 'end-defeat' && (state.noFights || storyId === 'the-pale-blue-envelope')));
         case 'scene': return kamige?.scene?.id === id || list(kamige?.past).includes(id);
         case 'heart': return Object.values(kamige?.bonds ?? {}).some(bond => list(bond?.events).some(event => event?.id === id));
         case 'deduction':
@@ -62,26 +66,43 @@ function currentProofs(state) {
     return proofs.filter(proof => proofSeen(state, proof));
 }
 
-const cgFor = (storyId, proof) => storyOf(storyId)?.cgs.find(cg => cg.proof.includes(proof) && ASSET_MAP.has(cg.id)) ?? null;
+/** A moment keeps its own id; only the drawing comes from the telling's frozen cast. */
+function drawingOf(cg, genders) {
+    const assetId = cg.variants?.[genders?.[cg.person]] ?? cg.id;
+    if (!ASSET_MAP.has(assetId)) return null;
+    return assetId === cg.id ? cg : { ...cg, assetId };
+}
 
-export function currentStoryCg(state, storyId) {
+function cgFor(storyId, proof, genders) {
+    for (const cg of storyOf(storyId)?.cgs ?? []) {
+        if (!cg.proof.includes(proof)) continue;
+        const drawing = drawingOf(cg, genders);
+        if (drawing) return drawing;
+    }
+    return null;
+}
+
+export function currentStoryCg(state, storyId, genders) {
     for (const proof of storyOf(storyId) ? currentProofs(state) : []) {
-        const cg = cgFor(storyId, proof);
+        const cg = cgFor(storyId, proof, genders);
         if (cg) return cg;
     }
     return null;
 }
 
-export function endingStoryCg(state, storyId) {
+export function endingStoryCg(state, storyId, genders) {
     const proof = `ending:${state?.ending?.id}`;
-    return proofSeen(state, proof) ? cgFor(storyId, proof) : null;
+    return proofSeen(state, proof, storyId) ? cgFor(storyId, proof, genders) : null;
 }
 
-export const storyCgAlt = (storyId, id) => storyOf(storyId)?.cgs.find(cg => cg.id === id)?.alt ?? null;
+export const storyCgAlt = (storyId, id) => storyOf(storyId)?.cgs
+    .find(cg => cg.id === id || Object.values(cg.variants ?? {}).includes(id))?.alt ?? null;
 
 /** Every story picture this save has reached, in story order. */
-export function seenStoryCgs(state, storyId) {
-    return (storyOf(storyId)?.cgs ?? []).filter(cg => ASSET_MAP.has(cg.id) && cg.proof.some(proof => proofSeen(state, proof)));
+export function seenStoryCgs(state, storyId, genders) {
+    return (storyOf(storyId)?.cgs ?? [])
+        .filter(cg => cg.proof.some(proof => proofSeen(state, proof, storyId)))
+        .map(cg => drawingOf(cg, genders)).filter(Boolean);
 }
 
 /** The place as this story draws it, in the state the save proves. */

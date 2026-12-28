@@ -85,6 +85,10 @@ function requiredLines(state, world, scene) {
 
 const unheardLines = (state, world, scene) => requiredLines(state, world, scene).filter(line => !isHeard(state, line));
 
+export function sceneNeedsEvidence(state, world, scene) {
+    return unheardLines(state, world, scene).length > 0 || Boolean(unsettledIn(state, world, scene));
+}
+
 /** What Skip may pass over in a scene written as you play: the lines it needs, in order, up to the first that is rolled for. */
 export function skippableLines(state, world) {
     const scene = currentScene(state, world);
@@ -275,6 +279,7 @@ export function kamigeBeginEvents(state, game) {
         })),
         systems: { ...kamige.systems },
         ...(game.carried ? { carried: clone(game.carried) } : {}),
+        ...(kamige.scripts?.guest && game.guest ? { guest: game.guest } : {}),
     });
     return [enabled, ...openChapter(applyPreview(state, [enabled], game.at), game)];
 }

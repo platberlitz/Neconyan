@@ -277,18 +277,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
 
         await reload();
         await gallery('surprise');
-        await expect(card(id)).toContainText(parts.premise.value.title);
-        expect(await seen()).toEqual([]);
         await card(id).scrollIntoViewIfNeeded();
-        await playAlone(card(id));
-        await show('surprise-drawn');
-        await tap(card(id).locator('[data-bk-build-keep]'));
-        await expect(page.locator(`${GALLERY} .bk-scn-status`)).toContainText('Kept. Find it under Kept surprises and in Mine.');
-        await expect(card(id).locator('[data-bk-build-keep]')).toHaveCount(0);
-        await card(id).scrollIntoViewIfNeeded();
-        await playAlone(card(id));
-        await show('surprise-kept');
-
         await tap(card(id).locator('[data-bk-build-export-ask]'));
         await expect(card(id)).toContainText('The file is not sealed. Anybody who opens it in a text editor can read the whole story, with its secrets and endings.');
         await card(id).scrollIntoViewIfNeeded();

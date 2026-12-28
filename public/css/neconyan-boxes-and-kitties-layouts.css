@@ -299,7 +299,6 @@
  #bk-root[data-bk-layout='tactical-minimal'] .bk-table-view .bk-manuscript { border-top: 1px solid var(--bk-rule); padding: .375rem .5rem; }
  #bk-root[data-bk-flow='pages']:is([data-bk-layout='cinema-dock'],[data-bk-layout='casebook-column'],[data-bk-layout='storybook-folio'],[data-bk-layout='tactical-minimal']) .bk-table-view .bk-manuscript > .bk-story { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
  #bk-root[data-bk-flow='pages']:is([data-bk-layout='cinema-dock'],[data-bk-layout='casebook-column'],[data-bk-layout='storybook-folio'],[data-bk-layout='tactical-minimal']) .bk-table-view .bk-pages { align-items: start; }
- /* The active page reaches the pager instead of stopping at the fixed phone cap */
  #bk-root[data-bk-flow='pages']:is([data-bk-layout='cinema-dock'],[data-bk-layout='casebook-column'],[data-bk-layout='storybook-folio'],[data-bk-layout='tactical-minimal']) .bk-table-view .bk-story-pager .bk-page[data-bk-active='true'] { align-self: stretch; min-height: 0; max-height: none; }
 }
 

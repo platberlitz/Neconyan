@@ -495,7 +495,7 @@ describe('Neconyan workspace rail behavior', () => {
         expect(context.home.map(mode => mode.id)).toEqual(['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties', 'kamige-maker']);
         expect(getWelcomeFunctionSource('createNeconyanRailModeButton')).toContain('NECONYAN_WORKSPACE_MODES');
         expect(welcomeSource).toContain('for (const { id } of NECONYAN_WORKSPACE_MODES)');
-        expect(welcomeSource).toMatch(/^const NECONYAN_HOME_NEW_MODE = 'kamige-maker';$/m);
+        expect(welcomeSource).toMatch(/^const NECONYAN_HOME_NEW_MODES = Object\.freeze\(\['boxes-and-kitties', 'kamige-maker'\]\);$/m);
     });
 
     test('tutorial keeps its step on failed save, rejects duplicate clicks and allows retry', async () => {

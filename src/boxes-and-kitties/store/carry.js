@@ -93,7 +93,7 @@ function noteStoryPictures(carry, family, cgs, at) {
     for (const cg of cgs) {
         const name = `${family}-${cg.id}`;
         if (carry.pictures[name] || carry.forgotten.pictures.includes(name)) continue;
-        carry.pictures[name] = { label: cg.caption, at, cg: cg.id };
+        carry.pictures[name] = { label: cg.caption, at, cg: cg.assetId ?? cg.id, ...(cg.assetId ? { moment: cg.id } : {}) };
         kept = true;
     }
     return kept;

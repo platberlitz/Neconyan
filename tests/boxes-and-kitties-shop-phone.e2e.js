@@ -5,7 +5,7 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, goToChoicesPage, openMode, openWebKitAccount, press, screenshot, waitForChoices,
+    ROOT, beginCampaign, goToChoice, openMode, openWebKitAccount, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 import { applyIOSOnlyCss, installIPhoneApp, installIPhoneSafari, IPHONE_APP_CONTEXT, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
 import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
@@ -85,14 +85,19 @@ async function reopenTable(page) {
     await press(page, page.locator(`${ROOT} .bk-hall .bk-card`).first(), true);
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
     await waitForChoices(page);
-    await goToChoicesPage(page, true);
 }
 
+// The app itself draws the long name, so it keeps the shelf's place with the title already at its full height.
+// The live stream sends the whole game again with the real name, so it stays cut.
 async function longTitle(page) {
-    await page.evaluate(title => {
-        const heading = document.querySelector('#bk-root dialog.bk-shop-sheet[open] .bk-shop-title .bk-heading');
-        if (heading) heading.textContent = title;
-    }, LONG_TITLE);
+    await page.route(/\/campaigns\/[^/]+\/stream/, route => route.abort());
+    await page.route(url => /\/boxes-and-kitties\/campaigns\/[^/]+(?:\/trade)?$/.test(url.pathname), async route => {
+        const response = await route.fetch();
+        if (!(response.headers()['content-type'] || '').includes('json')) return route.fulfill({ response });
+        const json = await response.json();
+        for (const shop of json.state?.trade?.shops || []) shop.name = LONG_TITLE;
+        return route.fulfill({ response, json });
+    });
 }
 
 // Geometry of the open sheet against the band the system bars leave free.
@@ -185,16 +190,18 @@ for (const variant of VARIANTS) {
             const loaded = await loadCampaign(root, id);
             await commitEvents(root, id, loaded.state, [{ type: 'effects.applied', data: { effects: LONG_ITEMS.map(item => ({ type: 'item.add', item })) } }], { campaign: loaded.campaign });
             await page.setViewportSize(variant.viewport);
+            await longTitle(page);
             await reopenTable(page);
 
             const chip = page.locator(`${ROOT} .bk-shop-row .bk-shop-chip`).first();
+            await goToChoice(page, chip, true);
             await chip.scrollIntoViewIfNeeded();
             await press(page, chip, true);
             const sheet = page.locator(`${ROOT} dialog.bk-shop-sheet[open]`);
             await expect(sheet).toBeVisible();
+            await expect(sheet.locator('.bk-shop-title .bk-heading')).toHaveText(LONG_TITLE);
             await applyIOSOnlyCss(page);
             await insetShopCss(page, variant);
-            await longTitle(page);
             await settleCssTransitions(page);
             await shot('buy');
             expectFits(await measure(page, variant), variant, 'buy');
@@ -206,9 +213,9 @@ for (const variant of VARIANTS) {
             // Buying keeps the list where it was, so the next card is still under the thumb.
             const before = last.scrolled;
             const buy = sheet.locator('.bk-shop-act.menu_button_primary').last();
+            const bought = sheet.locator(`.bk-shop-act[data-bk-deal="${await buy.getAttribute('data-bk-deal')}"]`);
             await press(page, buy, true);
             await expect(sheet.locator('.bk-shop-notice')).toContainText('Bought');
-            await longTitle(page);
             await settleCssTransitions(page);
             // The notice line above the list can shorten it a little, so the list may scroll on by a few pixels to keep the focused card in view, never back to the top.
             const kept = await page.evaluate(() => {
@@ -223,13 +230,13 @@ for (const variant of VARIANTS) {
             });
             expect(kept.top, `${variant.name}: the list keeps its place after buying`).toBeGreaterThanOrEqual(before - 4);
             expect(kept.focusShown, `${variant.name}: the next card stays in view after buying`).toBe(true);
+            if (await bought.isEnabled()) await expect(bought).toBeFocused();
             expectFits(await measure(page, variant), variant, 'after buying');
             await shot('bought');
 
             await press(page, sheet.locator('.bk-shop-tab').nth(1), true);
             await expect(sheet.locator('.bk-shop-tab').nth(1)).toHaveAttribute('aria-selected', 'true');
             await expect(sheet.locator('.bk-shop-name', { hasText: LONG_ITEMS[0].name })).toBeVisible();
-            await longTitle(page);
             await settleCssTransitions(page);
             await shot('sell');
             expectFits(await measure(page, variant), variant, 'sell');
@@ -237,7 +244,6 @@ for (const variant of VARIANTS) {
             expect(lastSell.ok, `${variant.name}: the last Sell button can be scrolled to and tapped ${JSON.stringify(lastSell)}`).toBe(true);
             await press(page, sheet.locator(`.bk-shop-act[data-bk-deal="${LONG_ITEMS[0].key}"]`), true);
             await expect(sheet.locator('.bk-shop-notice')).toContainText('Sold');
-            await longTitle(page);
             await settleCssTransitions(page);
             expectFits(await measure(page, variant), variant, 'after selling');
             await shot('sold');

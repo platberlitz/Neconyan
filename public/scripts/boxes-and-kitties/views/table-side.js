@@ -599,7 +599,7 @@ export function createTableSide({
         if (chatOnItem) chatOnItem.hidden = !canChat || view.chatroom?.enabled === true;
         if (chatOffItem) chatOffItem.hidden = !canChat || !view.chatroom?.enabled;
         if (chatStyleItem) chatStyleItem.hidden = chatOffItem.hidden || document.documentElement.classList.contains('neconyan-simple-mode');
-        if (tradeItem) tradeItem.hidden = !view.state?.adventure || Boolean(view.state?.trade) || view.state?.status !== 'active' || !actions.confirm;
+        if (tradeItem) tradeItem.hidden = !view.state?.adventure || Boolean(view.state?.trade) || view.state?.kamige?.trading === false || view.state?.status !== 'active' || !actions.confirm;
         if (saveOnceItem) {
             if (!actions.saveCampaign || !save) {
                 saveOnceItem.hidden = true;

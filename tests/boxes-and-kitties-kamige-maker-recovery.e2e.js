@@ -5,11 +5,11 @@ import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { PART_VALUES, openBuild, openTab } from './boxes-and-kitties-builder-e2e-fixture.js';
-import { ROOT, layoutProblems, openAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, goToSetupStep, layoutProblems, openAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
 import { openKamige } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
-// Invited characters whose card is missing, swapped or one too many (milestone V11): what 'Bring along'
-// says, and that following it on that screen, without leaving it, ends in Play.
+// Invited characters whose card is missing or swapped (milestone V11): what 'Bring along' says, and that
+// following it on that screen, without leaving it, ends in Play. A large cast is only warned about.
 
 const BUILDER = `${ROOT} .bk-bld`;
 const STORY = buildFromKamige(JSON.parse(fs.readFileSync(new URL('../default/content/boxes-and-kitties/kamige/twelve-for-supper.json', import.meta.url), 'utf8')));
@@ -96,13 +96,6 @@ const STATES = [
             await pick('mira-harbour.png', true);
         },
     },
-    {
-        name: 'too-many',
-        cards: ['mira.png', 'jade.png', 'orla.png'],
-        spoil: () => {},
-        refused: /A kamige has room for two invited characters/,
-        fix: pick => pick('orla.png', false),
-    },
 ];
 
 for (const [size, phone] of [['phone', true], ['desktop', false]]) {
@@ -121,7 +114,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             const play = page.locator(`${BUILDER} .bk-bld-primary`);
             await expect(play).toHaveText('Play');
             await press(page, play, phone);
-            await expect(page.locator(`${BUILDER} .bk-bld-job-alert`)).toHaveText(state.says ?? state.refused, { timeout: 15000 });
+            await expect(page.locator(`${BUILDER} .bk-bld-job-alert`)).toHaveText(state.says, { timeout: 15000 });
 
             const saves = [];
             page.on('request', request => { if (request.method() === 'PUT' && request.url().includes('/builds/')) saves.push(request.url()); });
@@ -130,7 +123,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             if (!await drawer.evaluate(node => node.open)) await press(page, drawer.locator('summary'), phone);
             const row = key => drawer.locator(`[data-cast-key="${key}"]`);
             const note = drawer.locator('.bk-error[role="alert"]');
-            if (state.says) await expect(note).toHaveText(state.says);
+            await expect(note).toHaveText(state.says);
 
             // Everybody the build invites is listed and ticked, with or without a card in the library.
             for (const key of state.cards) {
@@ -139,7 +132,6 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             }
             await expect(drawer).not.toContainText('None selected');
             await expect(drawer.getByRole('button', { name: 'Clear', exact: true })).toBeEnabled();
-            await expect(drawer).not.toContainText('Invite as many library characters as you like');
             for (const portrait of await drawer.locator('.bk-cast-picker-row.is-selected .bk-cast-picker-avatar-wrap').all()) {
                 await portrait.scrollIntoViewIfNeeded();
                 await expect.poll(() => portrait.evaluate(node => {
@@ -165,7 +157,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             // Looking at the list puts nothing right yet, and saves nothing: a save waits up to two seconds.
             await page.waitForTimeout(2500);
             expect(saves, 'opening the list saves nothing').toEqual([]);
-            await expect(page.locator(`${BUILDER} .bk-bld-job-alert`)).toHaveText(state.says ?? state.refused);
+            await expect(page.locator(`${BUILDER} .bk-bld-job-alert`)).toHaveText(state.says);
 
             state.mend?.(folder);
             await state.fix(async (key, on) => {
@@ -193,4 +185,50 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
         });
     }
+
+    test(`A third invited character brings a warning, and Play still goes ahead, on ${size}`, async ({ app }, info) => {
+        test.setTimeout(120000);
+        const { page } = await openAccount(app, { phone });
+        const folder = path.join(app.dataRoot, 'default-user', 'characters');
+        const title = 'Supper with company';
+        await invited(page, folder, title, ['mira.png', 'jade.png']);
+        fs.writeFileSync(path.join(folder, 'orla.png'), makeCharacterPng(CARDS['orla.png']));
+
+        await openKamige(page);
+        await openBuild(page, title, phone);
+        await openTab(page, 'brief', phone);
+        const drawer = page.locator(`${BUILDER} [data-bk-bld-bring="cast"]`);
+        await press(page, drawer.locator('summary'), phone);
+        const row = drawer.locator('[data-cast-key="orla.png"]');
+        await expect(row.locator('input')).toBeEnabled();
+        const warning = drawer.locator('.bk-cast-large-warn');
+        await expect(drawer.locator('.is-selected')).toHaveCount(2);
+        await expect(warning).toBeHidden();
+
+        const words = 'Large cast (3 invited characters): best with a state-of-the-art model and significantly raises prompt token cost, which grows with everybody you invite.';
+        await press(page, row.locator('.bk-cast-picker-option'), phone);
+        await expect(warning).toHaveText(words);
+        await expect(warning).toHaveAttribute('role', 'status');
+        // She comes in as a guest, and counts the same as a main character.
+        const role = row.locator('.bk-cast-role-toggle');
+        await expect(role).toHaveText('Guest');
+        await press(page, role, phone);
+        await expect(role).toHaveText('Main character');
+        await expect(warning).toHaveText(words);
+        await expect(page.locator(`${BUILDER} .bk-bld-save`)).toHaveText('Saved', { timeout: 15000 });
+        await warning.evaluate(node => node.scrollIntoView({ block: 'center' }));
+        await settle(page);
+        await screenshot(page, info, `invite-warning-${size}`);
+        expect(await layoutProblems(page)).toEqual([]);
+
+        const play = page.locator(`${BUILDER} .bk-bld-primary`);
+        await press(page, play, phone);
+        await expect(page.locator(BUILDER)).toHaveCount(0, { timeout: 15000 });
+        await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
+        await goToSetupStep(page, 'terms', phone);
+        const terms = page.locator(`${ROOT} .bk-setup-large-cast-warn`);
+        await expect(terms).toBeVisible();
+        await expect(terms).toHaveText(words);
+        await screenshot(page, info, `invite-warning-setup-${size}`);
+    });
 }

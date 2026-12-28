@@ -1,4 +1,5 @@
 import { h, icon, sectionTitle } from '../ui.js';
+import { translate } from '../translate.js';
 
 export const DISPOSITIONS = Object.freeze(['hostile', 'wary', 'neutral', 'friendly', 'devoted']);
 const DISPOSITION_LABELS = Object.freeze({ hostile: 'Hostile', wary: 'Wary', neutral: 'Neutral', friendly: 'Friendly', devoted: 'Devoted' });
@@ -17,17 +18,6 @@ export function trackerViews(view) {
 
 export function dispositionLabel(value) {
     return DISPOSITION_LABELS[value] || DISPOSITION_LABELS.neutral;
-}
-
-let liveTranslate = null;
-if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-    import('../../i18n.js').then((mod) => {
-        if (typeof mod?.translate === 'function') liveTranslate = mod.translate;
-    }).catch(() => {});
-}
-
-export function translate(text, key) {
-    return liveTranslate ? liveTranslate(text, key) : text;
 }
 
 export function logPages(view) {

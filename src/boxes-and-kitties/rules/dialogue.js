@@ -6,7 +6,7 @@
 
 import { clone } from './canonical.js';
 import { activeEdge } from './adventure.js';
-import { actCompletes, advanceOffers } from './arc.js';
+import { actCompletes, actCompletionEvents } from './arc.js';
 import { buildCheckRecord, publicCheck } from './check-record.js';
 import { skillRating } from './character.js';
 import { rollFor } from './dice.js';
@@ -321,20 +321,26 @@ export function offerTopics(state, world, npc) {
 }
 
 /** Patience is 3 plus the person's disposition, kept to 2..5. */
-export function startPatience(state, npc, partner = null) {
+export function startPatience(state, npc, partner = null, travellingDisposition = null) {
     const activePartner = partner ?? (state?.adventure?.talk?.npc === npc ? state.adventure.talk.partner : null);
     const disposition = state?.npcs?.[npc]
         ? (Number(state.npcs[npc].disposition) || 0)
-        : partnerDisposition(state, npc, activePartner);
+        : travellingDisposition ?? partnerDisposition(state, npc, activePartner);
     return clamp(PATIENCE.base + disposition, PATIENCE.min, PATIENCE.max);
 }
 
 /** Whether the hero can open a conversation with this person now. */
 export function canTalkTo(state, world, npc) {
-    if (!state?.adventure || !castMember(world, npc)) return false;
-    const record = state.npcs?.[npc];
-    if (!record || record.alive === false || !(state.scene?.npcsPresent ?? []).includes(npc)) return false;
-    return (Number(record.disposition) || 0) > DISPOSITION_MIN;
+    const person = castMember(world, npc);
+    if (!state?.adventure || !person || !localWillTalk(state.npcs?.[npc])) return false;
+    const travelling = person.houseFace && state.party?.members?.[npc]?.health?.now > 0
+        && [...(state.party.active ?? []), ...(state.party.reserve ?? [])].includes(npc);
+    return Boolean(travelling || state.scene?.npcsPresent?.includes(npc));
+}
+
+/** The local's own refusal and living status, independently of scene presence. */
+export function localWillTalk(record) {
+    return Boolean(record && record.alive !== false && (Number(record.disposition) || 0) > DISPOSITION_MIN);
 }
 
 // --------------------------------------------------------------- the cards
@@ -374,18 +380,23 @@ function sealCtx(state, game, index) {
 export function talkCards(state, game, set = 0) {
     if (!state?.adventure || state.status !== 'active' || (state.mode && state.mode !== 'exploration')) return [];
     const cards = [];
-    for (const npc of state.scene?.npcsPresent ?? []) {
+    const local = state.scene?.npcsPresent ?? [];
+    const linked = list(game.world?.sealed?.cast).filter(person => person.houseFace).map(person => person.id);
+    for (const npc of new Set([...linked, ...local])) {
         if (cards.length >= TALK_ROW_MAX) break;
         // The Game Master's chip comes from offeredTalks, bonded or not.
         if (npc === GM_AVATAR_ID || !canTalkTo(state, game.world, npc)) continue;
         const topics = availableTopics(state, game.world, npc).filter(topic => topic.kind !== 'banter' || topic.scene);
-        if (!topics.length) continue;
-        cards.push(talkCard(`t${state.turn}s${set}k${cards.length}`, npc, state.kamige ? calledBy(npcName(game.world, npc)) : shortName(npcName(game.world, npc)), topics.some(topic => topic.kind === 'tell' || Boolean(topic.scene)), state));
+        const person = linked.includes(npc) ? castMember(game.world, npc) : null;
+        if (!topics.length && (!person || state.kamige)) continue;
+        const name = person?.name ?? (state.kamige ? calledBy(npcName(game.world, npc)) : shortName(npcName(game.world, npc)));
+        const label = person && person.houseFace === game.gm?.id ? `${name} (GM)` : name;
+        cards.push(talkCard(`t${state.turn}s${set}k${cards.length}`, npc, label, topics.some(topic => topic.kind === 'tell' || Boolean(topic.scene)), state));
     }
     return cards;
 }
 
-function talkCard(id, npc, name, fresh, state) {
+function talkCard(id, npc, name, fresh, state, role) {
     return {
         id,
         text: state.kamige ? `Talk to ${name}` : `Talk: ${name}`,
@@ -399,7 +410,7 @@ function talkCard(id, npc, name, fresh, state) {
         target: null,
         chance: null,
         modifiers: [],
-        talk: { npc, new: fresh },
+        talk: { npc, new: fresh, ...(role ? { role } : {}) },
     };
 }
 
@@ -417,7 +428,7 @@ export function offeredTalks(state, game) {
         if (state.kamige && castMember(game.world, person.id) && !scene.length) continue;
         const label = state.kamige ? calledBy(person.name) : shortName(person.name);
         const name = person.role === 'companion' ? label : `${label} (GM)`;
-        cards.push(talkCard(`t${state.turn}s${state.choices?.set ?? 0}p${person.id}`, person.id, name, scene.some(topic => Boolean(topic.scene)), state));
+        cards.push(talkCard(`t${state.turn}s${state.choices?.set ?? 0}p${person.id}`, person.id, name, scene.some(topic => Boolean(topic.scene)), state, person.role));
     }
     return cards;
 }
@@ -636,8 +647,8 @@ function closeOrOffer(events, after, game, { solved = false } = {}) {
     else if (talk.patience <= 0) reason = 'patience';
     else if (solved) reason = 'solved';
     else if (!availableTopics(state, game.world, talk.npc).length) reason = 'left';
-    if (ending) push([event('dialogue.ended', state.turn, { reason }), event('ending.triggered', state.turn, { ...ending, at: game.at ?? null })]);
-    else if (reason) push(endEvents(state, game, { reason }));
+    if (ending) push([event('dialogue.ended', state.turn, { reason, ...(state.kamige ? { answered: true } : {}) }), event('ending.triggered', state.turn, { ...ending, at: game.at ?? null })]);
+    else if (reason) push(endEvents(state, game, { reason, ...(state.kamige ? { answered: true } : {}) }));
     else push([dialogueOffer(state, game)]);
     return { after: state, ended: reason };
 }
@@ -650,7 +661,7 @@ function endEvents(state, game, data) {
     if (state.kamige) return endSceneTalk(state, game, data);
     const ended = event('dialogue.ended', state.turn, data);
     const after = applyPreview(state, [ended], game.at);
-    return actCompletes(after) ? [ended, event('act.completed', state.turn, { act: after.act, offers: advanceOffers(after) })] : [ended];
+    return actCompletes(after) ? [ended, ...actCompletionEvents(after, game.world)] : [ended];
 }
 
 // In a kamige a talk that ran out of patience still hands over what the scene
@@ -659,7 +670,7 @@ function endSceneTalk(state, game, data) {
     const cut = data.reason === 'patience' ? cutShort(state, game.world, state.adventure.talk.npc) : { ids: [], gists: [], effects: [] };
     const ended = event('dialogue.ended', state.turn, { ...data, ...(cut.ids.length ? { cut: cut.ids, summary: cut.gists } : {}) });
     const { events, after } = afterTalk(applyPreview(state, [ended], game.at), game, cut, (at, effects) => resolveEffects(at, effects, effectCtx(at, game)).effects);
-    const done = actCompletes(after) ? [event('act.completed', state.turn, { act: after.act, offers: advanceOffers(after) })] : [];
+    const done = actCompletes(after) ? actCompletionEvents(after, game.world) : [];
     return [ended, ...events, ...done];
 }
 
@@ -676,13 +687,19 @@ function replyContext(state, game, topic, { outcome = null, won = true } = {}) {
     const talk = state.adventure.talk;
     const member = castMember(game.world, talk.npc);
     const name = talk.partner?.name ?? npcName(game.world, talk.npc);
-    const companion = talk.partner?.role === 'companion' && game.cast?.members?.find(card => card.id === talk.npc);
     const gm = speakingGm(talk, game);
+    const travelling = talk.partner?.role === 'companion';
+    const local = state.kamige && member && state.npcs?.[talk.npc];
+    const card = !gm && (travelling || local)
+        ? game.cast?.members?.find(entry => entry.id === talk.npc && (entry.role === 'starter' || entry.role === 'guest'))
+        : null;
+    const profile = card && [card.description, card.personality, card.voiceSample].filter(Boolean).join('\n');
     return {
         npc: talk.npc,
         name,
         role: talk.partner?.role ?? String(member?.role ?? ''),
-        ...(companion ? { companion: [companion.description, companion.personality, companion.voiceSample].filter(Boolean).join('\n') } : {}),
+        ...(profile ? travelling ? { companion: profile } : { invited: profile } : {}),
+        ...(member?.storyVoice ? { storyVoice: member.storyVoice } : {}),
         ...(gm ? { gm } : {}),
         disposition: state.npcs?.[talk.npc]
             ? (Number(state.npcs[talk.npc].disposition) || 0)

@@ -40,7 +40,7 @@ export function createInitialState({ sheet, world, tierId, lengthId, customPromp
     }
     const sealed = world?.sealed ?? {};
     const locations = sealed.locations ?? [];
-    const start = locations[0] ?? { id: 'start', name: 'Start' };
+    const start = locations.find(place => place.id === sealed.start) ?? locations[0] ?? { id: 'start', name: 'Start' };
     const cast = sealed.cast ?? [];
     const firstAct = (sealed.acts ?? []).find(act => act.n === 1);
     const npcs = {};
@@ -115,6 +115,7 @@ export function createInitialState({ sheet, world, tierId, lengthId, customPromp
         turns: [],
         turnSets: [],
         mode: 'exploration',
+        ...(sealed.noFights ? { noFights: true } : {}),
         battle: null,
         battles: [],
         party: emptyParty(),

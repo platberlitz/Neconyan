@@ -7,7 +7,8 @@
 //       art manifest and its checksum. Pictures that are not drawn yet are counted and left out.
 //       Names, roles and head positions of the kamige characters and the words for the Romance
 //       backgrounds come from boxes-and-kitties-pack-details.json.
-//   node scripts/boxes-and-kitties-story-packs.js --check <folder>
+//       Add --chapters <id,id> to append only the named, complete new packs.
+//   node scripts/boxes-and-kitties-story-packs.js --check <folder> [--chapters <id,id>]
 //       Compares every story pack in the folder with the manifest, file by file.
 //
 // Nothing here touches the network, and the packs of the published release keep their rows.
@@ -27,9 +28,10 @@ const ART_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/
 const MANIFEST_FILE = path.join(ART_DIR, 'manifest-v1.json');
 const MANIFEST_MODULE = path.join(ART_DIR, 'manifest.js');
 const STORY_FILE = path.join(ART_DIR, 'story-pictures.json');
+const WORKROOM_FILE = path.join(ART_DIR, 'workroom-pictures.json');
 const DETAILS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'boxes-and-kitties-pack-details.json');
 
-export const STORY_CHAPTER = /^(?:story-[a-z0-9-]+|covers-stories|genre-romance)$/;
+export const STORY_CHAPTER = /^(?:story-[a-z0-9-]+|people-workroom|covers-stories|genre-romance)$/;
 const NEUTRAL_ALT = 'Story picture';
 const FILE_NAME = /^[a-z0-9][a-z0-9-]*\.webp$/;
 const KIB = 1024;
@@ -87,23 +89,24 @@ function readPicture(file, shape) {
 }
 
 /** One character: the neutral drawing and a drawing for each mood, or null while one is missing. */
-function characterRows({ id, name, role, focus, head }, { chapter, scenario, genre, expressions, findFile }) {
-    const drawings = ['', ...expressions].map(mood => ({ mood, file: findFile(`${id}${mood && `-${mood}`}.webp`) }));
+function characterRows({ id, name, role, focus, head, neutralSuffix = '' }, { chapter, scenario, genre, expressions, findFile }) {
+    const neutral = `${id}${neutralSuffix}`;
+    const drawings = ['', ...expressions].map(mood => ({ mood, file: findFile(`${mood ? `${id}-${mood}` : neutral}.webp`) }));
     if (drawings.some(({ file }) => !file)) return null;
     const alt = `${name}, ${role}`;
     const tags = ['scenario-sprite', genre, 'ally', 'kittyless-safe'];
-    const shared = { scenario, names: [name], role: 'cast' };
+    const shared = { ...(scenario && { scenario }), names: [name], role: 'cast' };
     return drawings.map(({ mood, file }) => {
         const picture = readPicture(file, SPRITE_SHAPE);
         const { w, h, bytes, sha256: digest } = picture.row;
         const asset = mood
             ? {
-                id: `${id}-${mood}`, baseAssetId: id, expression: mood, kind: 'scenario-sprite-expression', chapter, file: picture.name,
+                id: `${id}-${mood}`, baseAssetId: neutral, expression: mood, kind: 'scenario-sprite-expression', chapter, file: picture.name,
                 width: w, height: h, fit: 'contain', bytes, sha256: digest, ...shared, tags: [...tags, 'expression', mood],
                 alt: `${alt} (${mood})`, focus, head, safeBox: SPRITE_BOX,
             }
             : {
-                id, kind: 'scenario-sprite', subkind: null, genre, chapter, file: picture.name, renditions: [],
+                id: neutral, kind: 'scenario-sprite', subkind: null, genre, chapter, file: picture.name, renditions: [],
                 w, h, alpha: true, fit: 'contain', focus, head, safeBox: SPRITE_BOX, bytes, sha256: digest, alt, tags, ...shared,
             };
         return { picture, asset };
@@ -121,18 +124,21 @@ export function buildStoryChapter({ id, title, genre = null, scenario = null, pi
         const shapes = PICTURE_SHAPES[picture.kind];
         const size = `${shapes.upright.w}x${shapes.upright.h}`;
         const wideFile = findFile(`${picture.id}.webp`);
-        const uprightFile = findFile(`${picture.id}-${size}.webp`);
-        if (!wideFile || !uprightFile) {
+        const uprightFile = picture.wideOnly ? null : findFile(`${picture.id}-${size}.webp`);
+        if (!wideFile || (!picture.wideOnly && !uprightFile)) {
             missing.push(picture.id);
             continue;
         }
         const wide = readPicture(wideFile, shapes.wide);
-        const upright = readPicture(uprightFile, shapes.upright);
-        entries.push(wide, upright);
-        files.push(
-            { file: wide.name, id: picture.id, variant: 'full', ...wide.row },
-            { file: upright.name, id: picture.id, variant: 'phone-portrait', ...upright.row },
-        );
+        const upright = uprightFile ? readPicture(uprightFile, shapes.upright) : null;
+        entries.push(wide);
+        files.push({ file: wide.name, id: picture.id, variant: 'full', ...wide.row });
+        const renditions = [];
+        if (upright) {
+            entries.push(upright);
+            files.push({ file: upright.name, id: picture.id, variant: 'phone-portrait', ...upright.row });
+            renditions.push({ variant: 'phone-portrait', size, chapter: id, file: upright.name, ...upright.row, focus: { x: 0.5, y: 0.4 } });
+        }
         assets.push({
             id: picture.id,
             kind: picture.kind,
@@ -140,7 +146,7 @@ export function buildStoryChapter({ id, title, genre = null, scenario = null, pi
             genre,
             chapter: id,
             file: wide.name,
-            renditions: [{ variant: 'phone-portrait', size, chapter: id, file: upright.name, ...upright.row, focus: { x: 0.5, y: 0.4 } }],
+            renditions,
             ...wide.row,
             alpha: false,
             fit: 'cover',
@@ -150,7 +156,7 @@ export function buildStoryChapter({ id, title, genre = null, scenario = null, pi
         });
     }
     for (const person of people) {
-        const rows = characterRows(person, { chapter: id, scenario: scenario.id, genre: scenario.genre, expressions, findFile });
+        const rows = characterRows(person, { chapter: id, scenario: scenario?.id, genre: scenario?.genre ?? genre, expressions, findFile });
         if (!rows) {
             missing.push(person.id);
             continue;
@@ -191,16 +197,24 @@ export function storyChapterPlans(storyPictures, details = {}) {
         title: story.title,
         pictures: [
             ...story.backgrounds.map(({ id }) => ({ id, kind: 'story-background' })),
-            ...story.cgs.map(({ id }) => ({ id, kind: 'story-cg' })),
+            ...story.cgs.flatMap(({ id, variants, wideOnly }) => [...new Set([id, ...Object.values(variants ?? {})])]
+                .map(assetId => ({ id: assetId, kind: 'story-cg', wideOnly }))),
+            ...(story.cover?.inStoryPack ? [{ id: story.cover.id, kind: 'cover' }] : []),
         ],
         people: details.people?.[storyId],
-        expressions: details.expressions,
+        expressions: details.storyExpressions?.[storyId] ?? details.expressions,
         scenario: { id: storyId, genre: details.genres?.[storyId] },
     }));
     plans.push({
         id: 'covers-stories',
         title: 'Story covers',
-        pictures: Object.values(storyPictures.stories).filter(story => story.cover).map(story => ({ id: story.cover.id, kind: 'cover' })),
+        pictures: Object.values(storyPictures.stories)
+            .filter(story => story.cover && !story.cover.inStoryPack)
+            .map(story => ({ id: story.cover.id, kind: 'cover' })),
+    });
+    if (details.workroom) plans.push({
+        id: 'people-workroom', title: 'Workroom people', genre: 'cosy-mystery',
+        pictures: [], people: details.workroom, expressions: details.expressions,
     });
     for (const [genre, { title, pictures }] of Object.entries(details.backgrounds ?? {})) {
         plans.push({ id: `genre-${genre}`, title, genre, pictures: pictures.map(picture => ({ ...picture, kind: 'background' })) });
@@ -208,12 +222,18 @@ export function storyChapterPlans(storyPictures, details = {}) {
     return plans;
 }
 
-/** A manifest with its story rows replaced; every other row and the release details stay as they are. */
-export function manifestWithStories(manifest, built) {
-    const chapters = manifest.chapters.filter(chapter => !STORY_CHAPTER.test(chapter.id));
-    const assets = manifest.assets.filter(asset => !STORY_CHAPTER.test(asset.chapter));
+/** Refresh the story rows, or append new chapters while preserving every published row. */
+export function manifestWithStories(manifest, built, { append = false } = {}) {
+    const chapters = append ? [...manifest.chapters] : manifest.chapters.filter(chapter => !STORY_CHAPTER.test(chapter.id));
+    const assets = append ? [...manifest.assets] : manifest.assets.filter(asset => !STORY_CHAPTER.test(asset.chapter));
+    const knownAssets = new Set(assets.map(asset => asset.id));
     for (const { chapter, assets: rows } of built) {
         if (!chapter) continue;
+        if (chapters.some(item => item.id === chapter.id)) throw new Error(`Art pack already exists: ${chapter.id}.`);
+        for (const asset of rows) {
+            if (knownAssets.has(asset.id)) throw new Error(`Art already exists: ${asset.id}.`);
+            knownAssets.add(asset.id);
+        }
         chapters.push(chapter);
         assets.push(...rows);
     }
@@ -251,35 +271,50 @@ function fileFinder(root) {
 
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 
-function build(picturesDir, outDir) {
+function selectChapters(rows, ids) {
+    if (!ids) return rows;
+    return ids.map(id => {
+        const row = rows.find(item => item.id === id);
+        if (!row) throw new Error(`Unknown art pack: ${id}.`);
+        return row;
+    });
+}
+
+function build(picturesDir, outDir, ids) {
     const manifest = readJson(MANIFEST_FILE);
     const findFile = fileFinder(picturesDir);
-    const built = storyChapterPlans(readJson(STORY_FILE), readJson(DETAILS_FILE)).map(plan => buildStoryChapter({
+    const storyPictures = { stories: { ...readJson(STORY_FILE).stories, ...readJson(WORKROOM_FILE).stories } };
+    const plans = selectChapters(storyChapterPlans(storyPictures, readJson(DETAILS_FILE)), ids);
+    const built = plans.map(plan => buildStoryChapter({
         ...plan,
         findFile,
         baseUrl: manifest.baseUrl,
         version: manifest.artVersion,
     }));
+    if (ids) {
+        const incomplete = built.flatMap(({ chapter, missing }, index) => !chapter || missing.length ? [`${plans[index].id}: ${missing.join(', ') || 'empty'}`] : []);
+        if (incomplete.length) throw new Error(`Incomplete art packs:\n${incomplete.join('\n')}`);
+    }
+    const text = JSON.stringify(manifestWithStories(manifest, built, { append: Boolean(ids) }), null, 2) + '\n';
+    const digest = sha256(text);
+    const source = fs.readFileSync(MANIFEST_MODULE, 'utf8');
+    const pinned = source.replace(/(ART_MANIFEST_SHA256 = ')[0-9a-f]{64}'/, `$1${digest}'`);
+    if (!pinned.includes(digest)) throw new Error('The manifest checksum in manifest.js was not found.');
     fs.mkdirSync(outDir, { recursive: true });
     for (const { chapter, zip, missing } of built) {
         if (!chapter) continue;
         fs.writeFileSync(path.join(outDir, chapter.archive), zip);
         console.log(`${chapter.archive}: ${chapter.fileCount} files, ${chapter.bytes} bytes${missing.length ? `, ${missing.length} pictures or characters not drawn yet: do not publish` : ''}`);
     }
-    const text = JSON.stringify(manifestWithStories(manifest, built), null, 2) + '\n';
-    const digest = sha256(text);
-    const source = fs.readFileSync(MANIFEST_MODULE, 'utf8');
-    const pinned = source.replace(/(ART_MANIFEST_SHA256 = ')[0-9a-f]{64}'/, `$1${digest}'`);
-    if (!pinned.includes(digest)) throw new Error('The manifest checksum in manifest.js was not found.');
     fs.writeFileSync(MANIFEST_FILE, text);
     fs.writeFileSync(MANIFEST_MODULE, pinned);
     console.log(`Manifest ${digest}`);
 }
 
-async function check(packDir) {
+async function check(packDir, ids) {
     const manifest = readJson(MANIFEST_FILE);
     let failed = 0;
-    for (const chapter of manifest.chapters.filter(item => STORY_CHAPTER.test(item.id))) {
+    for (const chapter of selectChapters(manifest.chapters.filter(item => STORY_CHAPTER.test(item.id)), ids)) {
         const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-story-pack-'));
         try {
             const zip = fs.readFileSync(path.join(packDir, chapter.archive));
@@ -298,10 +333,12 @@ async function check(packDir) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     const option = name => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null);
-    if (option('--check')) await check(option('--check'));
-    else if (option('--pictures') && option('--out')) build(option('--pictures'), option('--out'));
+    const ids = option('--chapters')?.split(',');
+    if (ids && (ids.some(id => !STORY_CHAPTER.test(id)) || ids.length !== new Set(ids).size)) throw new Error('Supply unique story chapter IDs.');
+    if (option('--check')) await check(option('--check'), ids);
+    else if (option('--pictures') && option('--out')) build(option('--pictures'), option('--out'), ids);
     else {
-        console.error('Usage: --pictures <folder> --out <folder>, or --check <folder>');
+        console.error('Usage: --pictures <folder> --out <folder>, or --check <folder>; optionally use --chapters <id,id> to limit either operation.');
         process.exitCode = 1;
     }
 }

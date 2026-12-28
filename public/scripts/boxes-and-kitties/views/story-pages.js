@@ -50,7 +50,6 @@ export function latestTurn(view) {
     return turns.reduce((last, turn) => (Number(turn.n) > Number(last?.n || 0) ? turn : last), null);
 }
 
-/** Table page-turn flow: one speaker beat per page, then the Choices page. */
 export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, onFaces, onOpenLog } = {}) {
     let lastContentKey = '';
     let lastBaseKey = '';
@@ -386,7 +385,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 contentKey = `${baseKey}:${state.opening?.source || ''}:${state.phase}:sealed:${openingBeats.length}`;
             }
             if (chapterOpening) contentKey += `:chapter:${state.act}`;
-            // A failed telling keeps the last readable pages ahead of the interrupted turn.
+            // Keep the last readable pages when a reply fails.
             if (pending) {
                 addPending();
                 contentKey += `:paused:${pending.n}:${pages.length}`;
@@ -500,7 +499,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         } else if (state.phase === 'rerolling' && wasOnChoices) {
             returnToChoices = true;
         }
-        // The place is kept in the words: another screen or text size pages them afresh.
+        // Keep the reading position on reflow.
         const placeOf = ([i, from]) => Math.max(0, pages.findLastIndex(({ at }) => at && (at[0] < i || (at[0] === i && at[1] <= from))));
         let jumpTo = !sameTurn ? 0 : reading ? placeOf(reading) : prevIndex;
         if (!sameTurn) wordsSeen = false;
@@ -537,7 +536,6 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
 
         pager.setPages(pages, { jumpTo, instant: true, silent: true });
         if (focus?.isConnected && !focus.closest('[inert]')) focus.focus({ preventScroll: true });
-        // Redraws keep the scroll place.
         if (sameContent && place) pager.track.children[pager.index()].scrollTop = place;
         syncJumpButton();
         const current = pager.current();

@@ -11,8 +11,8 @@ import { freeActionChoiceId, sealFreeAction } from './stakes.js';
 import { buildFreeBattleChoice } from './battle-deck.js';
 import {
     actCompletes,
+    actCompletionEvents,
     actFor,
-    advanceOffers,
     boundaryEffects,
     chapterOffers,
     chapterRecovery,
@@ -26,7 +26,7 @@ import { authoredEnding, causeText, earlyEnding, evaluateEnding, writtenEnding }
 import { buildFallbackChoices, buildFinaleChoices, burnedIntents } from './fallback-choices.js';
 import { avatarEvents } from './gm-avatar.js';
 import { actJoinEvents, recruitEvents } from './recruits.js';
-import { answerLines, closingLines, openingLines, plainWords, rolledWords, scripted } from './script.js';
+import { answerLines, closingLines, openingLines, partingLines, plainWords, rolledWords, scripted } from './script.js';
 import { signatureFor } from './signature.js';
 import { CONSUMABLES, SKILLS, TIERS } from './tables/v1.js';
 import { EDGE_KEEP } from './tables/adventure-v1.js';
@@ -253,6 +253,9 @@ function choiceWords(state, game) {
     const chosen = state.kamige ? lockedChoice(state) : null;
     const written = Boolean(chosen) && scripted(state, game.world);
     const given = written ? yielded(state, game.world) : [];
+    // The talk closes with its last reply, so the turn has to show those words.
+    const parting = written && chosen.kind === 'talk' ? partingLines(state, game.world) : [];
+    if (parting.length) given.push(...parting, { tag: 'narrate', text: templateNarration(state, game.world) });
     return {
         written,
         said: given.length ? given : answerLines(state, game.world, chosen?.decision),
@@ -260,11 +263,12 @@ function choiceWords(state, game) {
     };
 }
 
-/** The words a written-ahead chapter opens with, as a story entry of their own. */
-function chapterWords(state, game) {
+/** The written words a new act or chapter opens with, as a story entry of their own. */
+function chapterWords(state, lines) {
+    if (!lines.length) return [];
     const told = event('turn.narrated', state.turn, { turn: state.turn, narration: '', nextTurn: state.turn + 1, nextPhase: 'awaiting-choice' });
-    asWritten(told, openingLines(state, game.world));
-    return told.data.source ? [told] : [];
+    asWritten(told, lines);
+    return [told];
 }
 
 export function openingEvents(state, game) {
@@ -498,15 +502,15 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
         events.push(...closing);
         after = applyPreview(after, closing, game.at);
     }
-    let tail;
+    let tail = [];
     if (ending) {
-        tail = event('ending.triggered', state.turn, { ...ending, at: game.at ?? null });
+        tail = [event('ending.triggered', state.turn, { ...ending, at: game.at ?? null })];
     } else if (actCompletes(after)) {
-        tail = event('act.completed', state.turn, { act: after.act, offers: advanceOffers(after) });
+        tail = actCompletionEvents(after, game.world);
     }
-    if (tail) {
-        events.push(tail);
-        after = applyPreview(after, [tail], game.at);
+    if (tail.length) {
+        events.push(...tail);
+        after = applyPreview(after, tail, game.at);
     }
     return {
         duplicate: false,
@@ -949,11 +953,13 @@ export function advance(state, game, body = {}) {
     }
     if (isDoomFull(after)) {
         const cls = 'defeat';
-        const picked = earlyEnding(game.world, cls, 'doom', after);
+        const picked = game.world?.sealed?.noFights ? evaluateEnding(after, game.world) : {
+            cause: causeText(cls, { state: after, world: game.world }),
+            ...earlyEnding(game.world, cls, 'doom', after),
+            turn: after.turn,
+        };
         const tail = event('ending.triggered', state.turn, {
             ...picked,
-            cause: causeText(cls, { state: after, world: game.world }),
-            turn: after.turn,
             at: game.at ?? null,
         });
         events.push(tail);
@@ -985,7 +991,10 @@ export function advance(state, game, body = {}) {
         events.push(...authored);
         after = applyPreview(after, authored, game.at);
     }
-    const words = chapter.length ? chapterWords(after, game) : [];
+    const arrival = chapter.length
+        ? openingLines(after, game.world)
+        : (actFor(game.world, nextAct)?.arrival ?? []).map(text => ({ tag: 'narrate', text }));
+    const words = chapterWords(after, arrival);
     if (words.length) {
         events.push(...words);
         after = applyPreview(after, words, game.at);

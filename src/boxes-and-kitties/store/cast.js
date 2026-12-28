@@ -286,7 +286,7 @@ export function correctCastItems(root, id, people) {
  * portrait buffers in memory so `createCampaign` can stage and commit them
  * atomically without touching the RP character library.
  */
-export async function buildFrozenCast(selection, directories, { at = new Date().toISOString() } = {}) {
+export async function buildFrozenCast(selection, directories, { at = new Date().toISOString(), checkIdentity } = {}) {
     const items = Array.isArray(selection?.items) ? selection.items : [];
     if (!items.length) return { manifest: null, assets: [] };
 
@@ -299,7 +299,7 @@ export async function buildFrozenCast(selection, directories, { at = new Date().
         if (!clean) continue;
         let card;
         try {
-            card = await readSafeCastCard(directories, clean.avatar);
+            card = await readSafeCastCard(directories, clean.avatar, { checkIdentity });
         } catch (error) {
             if (error instanceof StoreError && error.code === 'no_character') {
                 continue;

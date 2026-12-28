@@ -206,6 +206,7 @@ export function houseVoiceMood(ctx = {}) {
         death: Boolean(ctx.death || ctx.dead || ctx.ruling?.dead),
         bad: Boolean(ctx.bad),
         critical: Boolean(ctx.critical),
+        ...(ctx.quietSpeakers?.length ? { quietSpeakers: ctx.quietSpeakers } : {}),
     };
 }
 
@@ -217,7 +218,13 @@ export function houseVoiceMood(ctx = {}) {
  *   spoken line).
  */
 export function enforceHouseVoiceOnLines(lines, gm, meta = {}) {
-    const list = Array.isArray(lines) ? lines.map(line => ({ ...line })) : [];
+    let list = Array.isArray(lines) ? lines.map(line => ({ ...line })) : [];
+    if (meta.quietSpeakers?.length) {
+        const quiet = new Set(meta.quietSpeakers);
+        list = list.map(line => quiet.has(line.speaker)
+            ? { ...line, text: stripKaomoji(line.text, { strict: true }) }
+            : line).filter(line => Boolean(line.text));
+    }
     const policy = houseVoicePolicy(gm);
     if (!policy) return list;
 
@@ -228,7 +235,7 @@ export function enforceHouseVoiceOnLines(lines, gm, meta = {}) {
     }
 
     if (policy.requireKaomoji && list.length > 0) {
-        const hostIds = new Set(policy.hostSpeakerIds);
+        const hostIds = new Set(policy.hostSpeakerIds.filter(id => !meta.quietSpeakers?.includes(id)));
         const alreadyHas = list.some(line => {
             if ((line.tag === 'aside' && !line.speaker) || line.tag === 'narrate') return hasKaomoji(line.text);
             if (line.tag === 'say' && hostIds.has(line.speaker)) return hasKaomoji(line.text);

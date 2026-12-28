@@ -46,12 +46,6 @@ export function resolveProsePlan({ limits = null, prose: proseInput = PROSE_DEFA
     return { prose, inputBudget, tierBand, styleTier, groundedOn, groundedInline: prose.groundedInline === true };
 }
 
-// Turn endings follow the bundled Director preset's main prompt (Turn End):
-// the scene stops where it lands, and the choice cards ask.
-export const TURN_END_LINE = 'End where the moment naturally lands: a remark, an action, a reaction, a consequence, a discovery, a silence, or unresolved tension. A question or new complication is optional; a character asks one only when they genuinely want the answer.';
-export const TURN_STOP_LINE = 'Stop before any decision or reaction reserved for the player and leave it open inside the fiction. The choice cards carry the next decision, so the story never recaps, lists options, prompts the player to act, or has everyone pause and turn to them.';
-export const NATURAL_STOP = 'Stop where the scene naturally lands, before the player\'s next decision. The choice cards ask for that decision, so the story itself never does.';
-
 function personLine(voice) {
     return voice?.narrationPerson === 'third'
         ? 'Narrate in the third person, grounded in what is present and observable.'
@@ -85,8 +79,6 @@ export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer
             '- Run NPCs independently with their own motives, limits, knowledge, and distinct speech rhythms. Answer what just happened through natural spoken exchanges (about 1 to 3 speakers in an ordinary turn): unequal lengths, contractions, fragments, indirect answers, interruptions, brief silence, or action where it fits each speaker, keeping formal voices intact. Use persona and card tics, catchphrases and puns contextually and sparingly, matched to the scene tone, never in every line (excluding the Game Master\'s own house voice).',
             '- Respond to the meaning and social effect of each line. Characters live inside their world and speak to each other and to the situation, never to an audience or a game. Avoid sitcom-style dialogue and dialogue beats.',
             '- Write concrete cause and effect with literal body movement, active setting details, and clear sensory cues. No editorial moralising; brief in-character banter and sharp exchanges are welcome when they fit the voices and moment.',
-            `- ${TURN_END_LINE}`,
-            `- ${TURN_STOP_LINE}`,
         ].join('\n');
     }
 
@@ -112,12 +104,10 @@ export function proseCraftBlock({ tier = 'compact', voice = null, writeForPlayer
         '- Characters live inside their world: they speak to each other and to the situation, never to an audience, a reader, or a game. Avoid sitcom-style dialogue and dialogue beats.',
         '- A turn may develop a single beat; quiet exchanges, straightforward cooperation, hesitation, and unresolved tension can all carry the scene. Give side characters their own interests and voices without making every bystander react.',
         '',
-        '## Causality, narration and turn end',
+        '## Causality and narration',
         '- Resolve events through concrete cause and effect: event, uptake, appraisal, action, result. Track obstacles, light, weather, resources, access, and evidence.',
         '- Use concrete nouns, direct verbs, precise sensory details, and spatially clear paragraphs. Describe bodies and movement literally and consistently.',
         '- Treat the setting as active physical reality that constrains movement, privacy, safety, and timing. Default to grounded narration without editorial moral judgment.',
-        `- ${TURN_END_LINE}`,
-        `- ${TURN_STOP_LINE}`,
     ].join('\n');
 }
 

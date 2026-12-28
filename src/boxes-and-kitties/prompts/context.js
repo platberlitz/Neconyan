@@ -3,6 +3,7 @@
 // sealed facts and cast the hero has not met stay out.
 
 import { turnHearing } from '../rules/testimony.js';
+import { authoredEnding } from '../rules/endings.js';
 import { GM_AVATAR_ALIAS, avatarKnows } from '../rules/gm-avatar.js';
 import { OUTCOMES } from '../rules/outcome.js';
 import { ARCHETYPES, SKILLS, STATUSES } from '../rules/tables/v1.js';
@@ -11,7 +12,8 @@ import { bondContext, bondLines } from './kamige-bonds.js';
 import { normaliseStorySettings } from './story-controls.js';
 import { normaliseTropeGuardSettings, tropeGuardAvoidanceBlock } from './trope-guard.js';
 import { plainNarration } from './narration-format.js';
-import { houseCompanionVoice } from './house-voice.js';
+import { houseCompanionVoice, houseVoicePolicy } from './house-voice.js';
+import { houseFaces } from '../rules/house-face.js';
 import { selectPromptGuests } from '../store/cast.js';
 import { storyNames, storyTurnText } from '../store/story-so-far.js';
 import { isCustomWorld } from '../genres.js';
@@ -288,11 +290,17 @@ export function travellingAlliesFor(state, world, cast = null) {
             fromLibraryCast: Boolean(resolvedCastId && castMemberIds.has(resolvedCastId)),
             name: member.name,
             role: allyDef?.role || npcDef?.role || member.role || 'ally',
-            about: allyDef?.about || npcDef?.disposition || houseCompanionVoice(member.gm) || '',
+            about: allyDef?.about || linkedVoice(npcDef) || npcDef?.disposition || houseCompanionVoice(member.gm) || '',
             slot: activeSet.has(id) ? 'active' : 'camp',
         });
     }
     return out;
+}
+
+function linkedVoice(person) {
+    const face = person?.houseFace;
+    const voice = houseCompanionVoice(face);
+    return voice && houseVoicePolicy({ id: face })?.forbidKaomoji ? `${voice}; uses no kaomojis` : voice;
 }
 
 function sceneText(state, world, pcName = '', mains = [], cast = null, bonds = null) {
@@ -318,10 +326,11 @@ function sceneText(state, world, pcName = '', mains = [], cast = null, bonds = n
                 id,
                 name: person?.name ?? humanise(id),
                 role: person?.role ?? '',
+                voice: linkedVoice(person),
             };
         })
         .filter(person => !travellingNameSet.has(person.name.trim().toLowerCase()) && !mainNameSet.has(person.name.trim().toLowerCase()))
-        .map(person => `${person.name} (speaker id ${person.id}${person.role ? `, ${person.role}` : ''})`);
+        .map(person => `${person.name} (speaker id ${person.id}${person.role ? `, ${person.role}` : ''}${person.voice ? `; ${person.voice}` : ''})`);
     if (present.length) {
         lines.push(`Present: ${present.join('; ')}`);
     } else if (!travelling.length && !mains.length) {
@@ -331,6 +340,12 @@ function sceneText(state, world, pcName = '', mains = [], cast = null, bonds = n
         lines.push(`Travelling with you: ${travelling.map(a => `${a.name} (speaker id ${a.id}, ${a.role}${a.slot === 'camp' ? ', at camp' : ''}${a.about ? `; ${a.about}` : ''})`).join('; ')}`);
     }
     if (mains.length) lines.push(`Main characters with you: ${mains.map(main => `${main.name} (speaker id ${main.id})`).join('; ')}`);
+    for (const person of [...(state?.scene?.npcsPresent ?? []), ...mains.map(main => main.id)].map(id => worldCast.get(id))) {
+        if (person?.storyVoice && state?.npcs?.[person.id]?.alive !== false) lines.push(`${person.name}'s voice: ${person.storyVoice}`);
+    }
+    if (world?.sealed?.storyGenders && !state?.kamige) {
+        lines.push('Miso, Taro and Nori are adults with small ears and ordinary human hands. Setbacks are everyday mishaps and nobody gets hurt. End each page on a remark, action or consequence of its own; leave questions that pass the turn to the buttons.');
+    }
     if (pcName) lines.push(`Player character: ${pcName} (speaker id pc)`);
     const facts = (state?.revealedFacts ?? []).map(id => factText(world, id)).filter(Boolean);
     if (facts.length) lines.push(`Known so far: ${facts.join(' ')}`);
@@ -605,6 +620,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
     if (!names.pc) {
         names.pc = pcName || 'You';
     }
+    const quietSpeakers = houseFaces(world).filter(person => houseVoicePolicy({ id: person.houseFace })?.forbidKaomoji).map(person => person.id);
     return {
         campaign,
         world: worldDigest(world),
@@ -623,6 +639,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
         newSpeakers: isCustomWorld(campaign?.frozen),
         speakers,
         names,
+        ...(quietSpeakers.length ? { quietSpeakers } : {}),
         deadNames: deadNamesFor(state, world),
         ...avatarInfo,
         speakerAliases: { ...mainAliases, ...personaAliases, ...(avatarInfo.speakerAliases ?? {}) },
@@ -876,25 +893,51 @@ export function openingContext(loaded, template) {
     };
 }
 
+function workroomFinale(state) {
+    const { ending, flags = {} } = state;
+    if (!['end-triumph', 'end-victory', 'end-pyrrhic'].includes(ending.id)) return [];
+    const card = (state.adventure?.pockets ?? []).some(item => item.name === 'Osgood\'s First-day Card');
+    return [
+        flags.miso_first_line
+            ? `Miso stands on a crate and ${card ? 'starts with \'Good evening, all.\'' : 'uses the first line practised on the stairs.'}`
+            : 'Miso stands on a crate, says \'Meowlcome\', stops, and reads out the names of the people who came.',
+        flags.taro_page_two
+            ? 'Taro reads page two, which says whose desk the lamp was moved for.'
+            : 'Taro stops part-way through page one and says \'to be continued\'. People laugh kindly.',
+        flags.nori_surprise_ready
+            ? 'Nori lifts the sheet: the paper street lights up, with the player character holding a mug in the top window.'
+            : 'Nori lifts the sheet: one window of the paper street stays dark. Nori calls it an elephant.',
+        'The band plays its one tune. They play upstairs only if the tuba was brought round the stair turn earlier; otherwise they play from the pavement.',
+        ending.id === 'end-triumph'
+            ? 'Osgood opens the hatbox on his knees and takes out the tram bell.'
+            : 'Osgood pats the unopened hatbox on his knees and says that it will keep.',
+    ];
+}
+
 export function epilogueContext(loaded, template) {
     const base = baseContext(loaded);
     const ending = loaded.state?.ending ?? {};
     const death = ending.class === 'death';
+    const quiet = loaded.world?.sealed?.noFights;
+    const written = quiet ? authoredEnding(loaded.state, loaded.world) : null;
     return {
         ...base,
         kind: 'epilogue',
         endingClass: ending.class ?? null,
         outcome: null,
-        bad: ['defeat', 'broken', 'death', 'forfeit'].includes(ending.class),
+        bad: !quiet && ['defeat', 'broken', 'death', 'forfeit'].includes(ending.class),
         critical: false,
         death,
         ruling: {
             action: '',
             line: `The campaign has ended: ${ending.title ?? 'The End'}.`,
-            outcome: ending.class ? `ENDING: ${String(ending.class).toUpperCase()}` : null,
+            outcome: !quiet && ending.class ? `ENDING: ${String(ending.class).toUpperCase()}` : null,
             mustShow: [
                 ending.cause ? `${ending.cause}.` : '',
                 death ? 'The player character is dead and stays dead.' : '',
+                quiet ? 'End on ordinary kindness in the workroom. Nobody is injured or in danger.' : '',
+                written ?? '',
+                ...(quiet && loaded.state?.ending ? workroomFinale(loaded.state) : []),
             ].filter(Boolean),
             sheet: sheetSummary(loaded.state),
         },

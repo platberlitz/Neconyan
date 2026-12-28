@@ -267,6 +267,12 @@ describe('Boxes & Kitties conversation', () => {
         t.release({ seq: 21, dialogue: { npc: 'ada', reply: null, ended: 'left' }, state: viewOf({ seq: 21, mode: 'exploration', phase: 'narrating', lastTalk: { npc: 'ada', name: 'Ada Marsh', exchanges: 0, reason: 'left', lines: [] } }).state });
         await settle();
         expect(t.said).toEqual(['You say goodbye to Ada Marsh.']);
+        // The turn may already be told, with no last talk left to name her.
+        const told = harness(viewOf());
+        told.draw().querySelector('.bk-talk-leave').click();
+        told.release({ seq: 22, dialogue: { npc: 'ada', reply: null, ended: 'left' }, state: viewOf({ seq: 22, mode: 'exploration' }).state });
+        await settle();
+        expect(told.said).toEqual(['You say goodbye to Ada Marsh.']);
         const typed = harness(viewOf());
         typed.draw();
         const done = typed.talk.typed('I ask about the lamp');

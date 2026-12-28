@@ -2,7 +2,11 @@
   "schema": "bk.pack-details/1",
   "genres": {
     "twelve-for-supper": "gothic-horror",
-    "kneading-you": "romance"
+    "kneading-you": "romance",
+    "the-pale-blue-envelope": "cyberpunk",
+    "noon-at-midnight": "cyberpunk",
+    "doors-at-six": "cosy-mystery",
+    "the-parcel-for-nobody": "cosy-mystery"
   },
   "expressions": [
     "pleased",
@@ -177,6 +181,281 @@
           "h": 0.1562
         }
       }
+    ],
+    "the-pale-blue-envelope": [
+      {
+        "id": "sc-the-pale-blue-envelope-tamsin-duarte",
+        "name": "Tamsin Duarte",
+        "role": "superintendent of four blocks",
+        "focus": {
+          "x": 0.4701,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        }
+      },
+      {
+        "id": "sc-the-pale-blue-envelope-gideon-marlowe",
+        "name": "Gideon Marlowe",
+        "role": "licensed Ward-Broker",
+        "focus": {
+          "x": 0.5267,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        }
+      },
+      {
+        "id": "sc-the-pale-blue-envelope-mireille-dantes",
+        "name": "Mireille Dantès",
+        "role": "Senior Auditor-Factor",
+        "focus": {
+          "x": 0.5091,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        }
+      },
+      {
+        "id": "sc-the-pale-blue-envelope-auntie-berta-solis",
+        "name": "Auntie Berta Solis",
+        "role": "seafood stall-keeper",
+        "focus": {
+          "x": 0.4388,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        }
+      },
+      {
+        "id": "sc-the-pale-blue-envelope-kip-sparks-kowalski",
+        "name": "Kip 'Sparks' Kowalski",
+        "role": "Solder-Jacks courier, seventeen",
+        "focus": {
+          "x": 0.5632,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        }
+      },
+      {
+        "id": "sc-the-pale-blue-envelope-dr-oren-kovacs",
+        "name": "Dr. Oren Kovacs",
+        "role": "Bone-and-Solder surgeon",
+        "focus": {
+          "x": 0.4727,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        }
+      },
+      {
+        "id": "sc-the-pale-blue-envelope-ally-unit-44-b-clatter",
+        "name": "Unit 44-B 'Clatter'",
+        "role": "Delivery robot",
+        "focus": {
+          "x": 0.4401,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        }
+      }
+    ],
+    "noon-at-midnight": [
+      {
+        "id": "sc-noon-at-midnight-soraia-bento",
+        "name": "Soraia Bento",
+        "role": "Archive night worker",
+        "focus": {
+          "x": 0.513,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        }
+      },
+      {
+        "id": "sc-noon-at-midnight-dr-oren-kovacs",
+        "name": "Dr. Oren Kovacs",
+        "role": "Surgeon at the solder clinic",
+        "focus": {
+          "x": 0.4727,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        }
+      },
+      {
+        "id": "sc-noon-at-midnight-auntie-berta-solis",
+        "name": "Auntie Berta Solis",
+        "role": "Seafood stallholder",
+        "focus": {
+          "x": 0.4388,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        }
+      },
+      {
+        "id": "sc-noon-at-midnight-unit-44-b-clatter",
+        "name": "Unit 44-B 'Clatter'",
+        "role": "Lost delivery robot",
+        "focus": {
+          "x": 0.4401,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        }
+      },
+      {
+        "id": "sc-noon-at-midnight-viktor-novak",
+        "name": "Viktor Novak",
+        "role": "Brine-Hook lieutenant",
+        "focus": {
+          "x": 0.4753,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        }
+      },
+      {
+        "id": "sc-noon-at-midnight-kip-sparks-kowalski",
+        "name": "Kip 'Sparks' Kowalski",
+        "role": "Solder-Jacks courier, 17",
+        "focus": {
+          "x": 0.5632,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        }
+      }
+    ],
+    "doors-at-six": [
+      {
+        "id": "sc-doors-at-six-osgood-pym",
+        "name": "Osgood Pym",
+        "role": "Paper-shop keeper",
+        "focus": {
+          "x": 0.502,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        },
+        "neutralSuffix": "-neutral"
+      },
+      {
+        "id": "sc-doors-at-six-ottoline-brannigan",
+        "name": "Ottoline Brannigan",
+        "role": "Neighbour",
+        "focus": {
+          "x": 0.5026,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        },
+        "neutralSuffix": "-neutral"
+      },
+      {
+        "id": "sc-doors-at-six-priyanka-dossou",
+        "name": "Priyanka Dossou",
+        "role": "Neighbour",
+        "focus": {
+          "x": 0.5332,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        },
+        "neutralSuffix": "-neutral"
+      },
+      {
+        "id": "sc-doors-at-six-wilf-halloran",
+        "name": "Wilf Halloran",
+        "role": "Neighbour",
+        "focus": {
+          "x": 0.4792,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        },
+        "neutralSuffix": "-neutral"
+      }
+    ],
+    "the-parcel-for-nobody": [
+      {
+        "id": "sc-the-parcel-for-nobody-osgood-pym",
+        "name": "Osgood Pym",
+        "role": "Paper-shop keeper",
+        "focus": {
+          "x": 0.502,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        },
+        "neutralSuffix": "-neutral"
+      },
+      {
+        "id": "sc-the-parcel-for-nobody-ottoline-brannigan",
+        "name": "Ottoline Brannigan",
+        "role": "Neighbour",
+        "focus": {
+          "x": 0.5026,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        },
+        "neutralSuffix": "-neutral"
+      },
+      {
+        "id": "sc-the-parcel-for-nobody-priyanka-dossou",
+        "name": "Priyanka Dossou",
+        "role": "Neighbour",
+        "focus": {
+          "x": 0.5332,
+          "y": 0.1269
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.16
+        },
+        "neutralSuffix": "-neutral"
+      }
     ]
   },
   "backgrounds": {
@@ -251,5 +530,150 @@
         }
       ]
     }
-  }
+  },
+  "storyExpressions": {
+    "the-pale-blue-envelope": [
+      "pleased",
+      "smug",
+      "flustered",
+      "worried",
+      "shocked",
+      "wince",
+      "grim",
+      "thinking",
+      "laughing",
+      "proud",
+      "mourning",
+      "combat-ready",
+      "combat-struck"
+    ]
+  },
+  "workroom": [
+    {
+      "id": "sc-workroom-miso-female",
+      "name": "Miso",
+      "role": "Workroom neighbour",
+      "focus": {
+        "x": 0.474,
+        "y": 0.1269
+      },
+      "head": {
+        "top": 0.0469,
+        "h": 0.16
+      },
+      "neutralSuffix": "-neutral"
+    },
+    {
+      "id": "sc-workroom-miso-male",
+      "name": "Miso",
+      "role": "Workroom neighbour",
+      "focus": {
+        "x": 0.4824,
+        "y": 0.1269
+      },
+      "head": {
+        "top": 0.0469,
+        "h": 0.16
+      },
+      "neutralSuffix": "-neutral"
+    },
+    {
+      "id": "sc-workroom-miso-neutral-gender",
+      "name": "Miso",
+      "role": "Workroom neighbour",
+      "focus": {
+        "x": 0.4831,
+        "y": 0.1269
+      },
+      "head": {
+        "top": 0.0469,
+        "h": 0.16
+      },
+      "neutralSuffix": "-neutral"
+    },
+    {
+      "id": "sc-workroom-nori-female",
+      "name": "Nori",
+      "role": "Workroom neighbour",
+      "focus": {
+        "x": 0.5104,
+        "y": 0.1269
+      },
+      "head": {
+        "top": 0.0469,
+        "h": 0.16
+      },
+      "neutralSuffix": "-neutral"
+    },
+    {
+      "id": "sc-workroom-nori-male",
+      "name": "Nori",
+      "role": "Workroom neighbour",
+      "focus": {
+        "x": 0.4941,
+        "y": 0.1279
+      },
+      "head": {
+        "top": 0.0479,
+        "h": 0.16
+      },
+      "neutralSuffix": "-neutral"
+    },
+    {
+      "id": "sc-workroom-nori-neutral-gender",
+      "name": "Nori",
+      "role": "Workroom neighbour",
+      "focus": {
+        "x": 0.4928,
+        "y": 0.1269
+      },
+      "head": {
+        "top": 0.0469,
+        "h": 0.16
+      },
+      "neutralSuffix": "-neutral"
+    },
+    {
+      "id": "sc-workroom-taro-female",
+      "name": "Taro",
+      "role": "Workroom neighbour",
+      "focus": {
+        "x": 0.4876,
+        "y": 0.1259
+      },
+      "head": {
+        "top": 0.0459,
+        "h": 0.16
+      },
+      "neutralSuffix": "-neutral"
+    },
+    {
+      "id": "sc-workroom-taro-male",
+      "name": "Taro",
+      "role": "Workroom neighbour",
+      "focus": {
+        "x": 0.5091,
+        "y": 0.1269
+      },
+      "head": {
+        "top": 0.0469,
+        "h": 0.16
+      },
+      "neutralSuffix": "-neutral"
+    },
+    {
+      "id": "sc-workroom-taro-neutral-gender",
+      "name": "Taro",
+      "role": "Workroom neighbour",
+      "focus": {
+        "x": 0.5072,
+        "y": 0.1269
+      },
+      "head": {
+        "top": 0.0469,
+        "h": 0.16
+      },
+      "neutralSuffix": "-neutral"
+    }
+  ]
 }

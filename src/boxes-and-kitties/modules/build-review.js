@@ -63,6 +63,7 @@ export const buildReviewModule = Object.freeze({
     buildMessages(ctx) {
         return compilePrompt({
             moduleId: 'build',
+            storyText: false,
             campaign: { frozen: rulesPromptTerms() },
             persona: ctx.material?.persona ?? null,
             guests: cardsText(ctx.material),

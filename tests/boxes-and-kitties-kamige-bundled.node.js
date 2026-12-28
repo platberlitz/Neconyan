@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
-    BUNDLED_KAMIGE_IDS, BUNDLED_SCENARIO_IDS, KAMIGE_DIR, bundledKamige, bundledScenarios, loadBundledKamige, loadKamigeFile,
+    BUNDLED_KAMIGE_IDS, BUNDLED_SCENARIO_IDS, KAMIGE_DIR, bundledKamige, bundledScenarios, loadBundledKamige, loadKamigeFile, readKamigeFile,
 } from '../src/boxes-and-kitties/scenarios.js';
 import { BUNDLED_GENRE_IDS, GENRES, KAMIGE_GENRE_IDS, genreFor, genreSummaries, hasGenre, validateGenre } from '../src/boxes-and-kitties/genres.js';
 import { ALL_BANNED_NAMES } from '../src/boxes-and-kitties/prompts/banned-names.js';
@@ -98,11 +98,38 @@ const ACTION_SKILLS = {
 };
 
 describe('Bundled kamige', () => {
-    it('both pass every check and every route reaches its endings', () => {
-        assert.deepEqual([...BUNDLED_KAMIGE_IDS], ['kneading-you', 'twelve-for-supper']);
+    it('checks just the chosen story when building out before the gallery has loaded', t => {
+        const storyDir = path.resolve(KAMIGE_DIR);
+        const chosen = path.join(KAMIGE_DIR, 'kneading-you.json');
+        const readFileSync = fs.readFileSync;
+        const reads = [];
+        const read = t.mock.method(fs, 'readFileSync', (file, ...args) => {
+            if (typeof file === 'string' && path.dirname(file) === storyDir) reads.push(file);
+            return readFileSync(file, ...args);
+        });
+        try {
+            assert.equal(readKamigeFile('not-a-bundled-story'), null);
+            assert.equal(readKamigeFile('kneading-you').scenario.id, 'kneading-you');
+            assert.ok(reads.includes(chosen));
+            assert.ok(reads.every(file => file === chosen));
+            reads.length = 0;
+            assert.deepEqual(bundledKamige().rejected, []);
+            assert.deepEqual(reads.sort(), BUNDLED_KAMIGE_IDS.filter(id => id !== 'kneading-you').map(id => path.join(KAMIGE_DIR, `${id}.json`)).sort());
+        } finally {
+            read.mock.restore();
+        }
+    });
+
+    it('all pass every check and every route reaches its endings', () => {
+        assert.deepEqual([...BUNDLED_KAMIGE_IDS], ['kneading-you', 'twelve-for-supper', 'noon-at-midnight', 'the-parcel-for-nobody']);
         assert.deepEqual(loadBundledKamige(KAMIGE_DIR).rejected, []);
-        const scenes = { 'kneading-you': 30, 'twelve-for-supper': 20 };
-        const routes = { 'kneading-you': ['billie', 'noor', 'own', 'toby'], 'twelve-for-supper': ['bryony', 'kit', 'own'] };
+        const scenes = { 'kneading-you': 30, 'twelve-for-supper': 20, 'noon-at-midnight': 30, 'the-parcel-for-nobody': 30 };
+        const routes = {
+            'kneading-you': ['billie', 'noor', 'own', 'toby'],
+            'twelve-for-supper': ['bryony', 'kit', 'own'],
+            'noon-at-midnight': ['kovacs', 'own', 'route-mecha-kris', 'soraia'],
+            'the-parcel-for-nobody': ['four-mugs', 'miso', 'nori', 'taro'],
+        };
         for (const id of BUNDLED_KAMIGE_IDS) {
             const { world, routes: reached } = entry(id);
             assert.equal(world.sealed.kamige.chart.scenes.length, scenes[id]);
@@ -269,8 +296,11 @@ describe('Bundled kamige', () => {
             const { kamige } = entry(id).world.sealed;
             for (const npc of kamige.bonded) {
                 const { words, clues } = kamige.people[npc];
-                assert.ok(words.want && words.guard, npc);
-                assert.deepEqual(Object.keys(clues), ['noticed', 'acquaintance', 'familiar', 'friendly', 'close'], npc);
+                const stages = ['noticed', 'acquaintance', 'familiar', 'friendly', 'close'];
+                if (id === 'noon-at-midnight' && npc === 'mecha-kris') stages.push('confidant', 'intimate', 'devoted');
+                assert.ok(words.want && words.guard, `${id}: ${npc}`);
+                assert.deepEqual(Object.keys(clues), stages, `${id}: ${npc}`);
+                for (const stage of stages) assert.ok(clues[stage].trim(), `${id}: ${npc} at ${stage}`);
             }
         }
     });

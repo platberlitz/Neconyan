@@ -14,7 +14,7 @@ import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile
 import { namesOf } from '../src/boxes-and-kitties/builder/kamige-names.js';
 import { kamigeSettings } from '../src/boxes-and-kitties/builder/kamige-parts.js';
 import { valueHash } from '../src/boxes-and-kitties/builder/model.js';
-import { crowdedError, kamigeCast, verifyInvitedCast } from '../src/boxes-and-kitties/builder/kamige-cast.js';
+import { kamigeCast, verifyInvitedCast } from '../src/boxes-and-kitties/builder/kamige-cast.js';
 import { KAMIGE_WORD_PARTS, kamigeSteps, mergeKamigeStep, slotsFor } from '../src/boxes-and-kitties/modules/build-kamige.js';
 import { exactFindings } from '../src/boxes-and-kitties/modules/build-kamige-check.js';
 import { kamigePolishModule } from '../src/boxes-and-kitties/modules/build-polish.js';
@@ -90,11 +90,30 @@ describe('Writing a kamige', () => {
     for (const [name, kamige] of Object.entries({ romance: { focus: 'romance' }, 'a mystery without bonds': { focus: 'mystery' }, 'a mystery and romance': { focus: 'both' } })) {
         for (const script of ['live', 'ahead']) {
             it(`drafts ${name}, ${script}, from an idea to a game that can begin`, async t => {
-                const { server, id } = await begun(t, { ...kamige, script });
+                const { server, id, answer } = await begun(t, { ...kamige, script });
+                if (name === 'romance' && script === 'ahead') {
+                    server.model.answers.set('build-script', async request => {
+                        const reply = await answer(request);
+                        const body = JSON.parse(reply.text);
+                        for (const [key, lines] of Object.entries(body.value)) {
+                            if (key.endsWith('.lines')) lines.push({ tag: 'narrate', text: 'What do you do, Mara?' });
+                        }
+                        return { ...reply, text: JSON.stringify(body) };
+                    });
+                }
                 const done = await write(server, id);
                 assert.equal(done.status, 'completed', JSON.stringify(done).slice(0, 1500));
                 const names = server.model.requests.map(request => request.stepNamespace);
                 assert.deepEqual(names.filter((entry, at) => names.indexOf(entry) !== at), [], 'every step has a name of its own');
+                if (name === 'romance' && script === 'ahead') {
+                    const { scenes } = (await readBuild(server, id)).parts.script.value;
+                    assert.ok(Object.keys(scenes).length);
+                    for (const scene of Object.values(scenes)) {
+                        assert.equal(scene.lines[0].text, 'The rain has not stopped.');
+                        assert.ok(scene.lines.every(line => !line.text.includes('What do you do')));
+                    }
+                    assert.ok(names.every(entry => !entry.includes('repair')));
+                }
                 t.diagnostic(`${names.length} steps`);
                 const begins = await call(server, 'POST', '/drafts', { buildId: id });
                 assert.equal(begins.status, 201, JSON.stringify(begins.data).slice(0, 1500));
@@ -4825,27 +4844,20 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
         assert.doesNotMatch(message, /Mira|Jade|Eve|\.png|c-[0-9a-f]{20}/);
     });
 
-    it('has room for two invited characters, or one beside a bonded Game Master, and says so', async (t) => {
+    it('has room for everybody invited, beside a bonded Game Master too', async (t) => {
         const { server, id } = await written(t, TWO);
-        assert.deepEqual(await game(server, id), AT_HOME);
         put(server, 'eve.png', EVE);
         const selection = (await readBuild(server, id)).setup.castSelection.id;
         await invite(server, id, await pick(server, selection, 'add', ['eve.png']));
-        refusal(await play(server, id), /^A kamige has room for two invited characters, main characters and guests together\. Take the others out/);
-        await updateBuild(server.root, id, {}, build => ({ ...build, sealed: true }));
-        refusal(await play(server, id), /^A kamige has room for two invited characters/);
-        await updateBuild(server.root, id, {}, build => ({ ...build, sealed: false }));
-
+        for (const sealed of [false, true]) {
+            await updateBuild(server.root, id, {}, build => ({ ...build, sealed }));
+            ok(await play(server, id), 201);
+        }
         const { build } = requireBuild(server.root, id);
         build.brief.kamige.bonded.push(GM_AVATAR_ID);
-        const people = [{ id: miraId, name: 'Mira', role: 'starter' }, { id: jadeId, name: 'Jade', role: 'starter' }];
-        const full = invited => compileBuild(build, { gm: { id: 'beau', name: 'Beau' }, invited }).errors.some(error => error.code === 'cast:count');
-        assert.deepEqual([full(people.slice(0, 1)), full(people)], [false, true], 'the Game Master takes one of the two places');
-        assert.equal(crowdedError(build, people.slice(0, 1)), null);
-        assert.match(crowdedError(build, people).message, /^A kamige has room for one invited character when your Game Master is somebody to bond with\./);
-
-        await invite(server, id, await pick(server, selection, 'remove', ['eve.png']));
-        assert.deepEqual(await game(server, id), AT_HOME);
+        const people = [{ id: miraId, name: 'Mira', role: 'starter' }, { id: jadeId, name: 'Jade', role: 'starter' }, ...Array.from({ length: 10 }, (_, n) => ({ id: castGuestIdForAvatar(`guest-${n}.png`), name: `Guest ${n}`, role: 'guest' }))];
+        const { errors } = compileBuild(build, { gm: { id: 'beau', name: 'Beau' }, invited: people });
+        assert.deepEqual(errors.filter(error => error.code === 'cast:count'), []);
     });
 
     /** Somebody else who happens to be called Mira. */
@@ -5261,12 +5273,6 @@ describe('Invited characters whose card is missing, replaced, renamed or shared 
         const obey = async message => {
             const whom = [...message.matchAll(/\b(Mira|Jade)\b(?:'s card)?(?: \(([^)]+\.png)\))?/g)].map(([, name, key]) => ({ who: name.toLowerCase(), key }));
             const here = await invited();
-            // The one refusal that is about the number of people, and names nobody.
-            if (/^A kamige has room for/.test(message)) {
-                const people = (await selectionOf())?.people ?? [];
-                const extra = here.filter(key => !base.some(name => people.find(person => person.key === key)?.id === ids[name]));
-                return change('remove', [oneOf(extra)]);
-            }
             assert.ok(whom.length, `nobody is named in: ${message} | ${show()}`);
             const [{ who }] = whom;
             const file = whom.find(item => item.who === who && item.key)?.key;

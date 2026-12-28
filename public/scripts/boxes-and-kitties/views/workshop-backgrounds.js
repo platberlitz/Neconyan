@@ -84,7 +84,7 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
                 if (watch && !['queued', 'running', 'saving'].includes(mine?.status)) {
                     watch = '';
                     if (mine?.status === 'done' || !mine) await refresh();
-                    say(mine?.status === 'done' || !mine ? 'Artwork generation finished.' : mine.status === 'failed' ? `That background was not drawn: ${mine.error || 'the image provider failed.'} Try again.` : `That background was ${mine.status === 'superseded' ? 'replaced by newer art first' : 'cancelled'}.`);
+                    say(mine?.status === 'done' || !mine ? ['Artwork generation finished.', mine?.note].filter(Boolean).join(' ') : mine.status === 'failed' ? `That background was not drawn: ${mine.error || 'the image provider failed.'} Try again.` : `That background was ${mine.status === 'superseded' ? 'replaced by newer art first' : 'cancelled'}.`);
                     draw();
                 } else if (jobs().map(job => job.jobId).join() !== before) draw();
             } catch { /* keep polling quietly */ }

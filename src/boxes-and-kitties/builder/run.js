@@ -25,6 +25,7 @@ import { resolveProsePlan } from '../prompts/prose-craft.js';
 import { sanitiseText } from '../prompts/sanitise.js';
 import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
 import { runParallelSteps } from '../concurrency.js';
+import { bundledStoryBook } from '../story-lore.js';
 import { kamigeSurprise } from '../surprise.js';
 import { fallbackReason, runBkModelStep } from '../run-step.js';
 import * as store from '../store/builds.js';
@@ -246,8 +247,9 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
             material.notes.push('persona_unavailable');
         }
     }
-    if (build.setup.lore?.books?.length && directories) {
-        const { entries } = await loadLorebookEntries(directories, build.setup.lore.books);
+    const storyBook = bundledStoryBook(null, build.origin?.layout?.seed);
+    if (storyBook || (build.setup.lore?.books?.length && directories)) {
+        const { entries } = await loadLorebookEntries(directories, build.setup.lore?.books, storyBook);
         const lore = entries.map(entry => sanitiseText(entry.content ?? '', { max: Infinity, stripInstructions: true })).filter(Boolean);
         material.lore = lore.map((text, index) => ({ text, score: lore.length - index }));
     }

@@ -119,6 +119,7 @@ const SPECIALIST_ROLES = Object.freeze([
     ['preparation', 'prep', 'Scenario and character prep', 'Scenario prep', '', 'Scenario and character prep model'],
     ['tropeGuardRoute', 'trope', 'Trope Guard', 'Trope Guard'],
     ['summary', 'summary', 'Story so far (memory)', 'Story so far (memory)'],
+    ['picturePrompts', 'picture-prompts', 'Picture prompts', 'Picture prompts'],
     ['chatroom', 'chatroom', 'Chatroom', 'Chatroom'],
 ].map(([key, slug, label, fb, suf = '', primaryLabel = `${label} model`]) => ({
     key, slug, label, primaryLabel,
@@ -256,10 +257,10 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
     ]);
 
     const rolesDetails = extraBox('roles', split ? 'Specialist roles' : 'Model roles and fallbacks', split ? [
-        h('p', { class: 'bk-quiet', text: 'Optional connections for Roll and action checks, Scene planning, Proofreader, Dialogue humaniser, Prep, Trope Guard, Story so far (memory), and Chatroom.' }),
+        h('p', { class: 'bk-quiet', text: 'Optional connections for Roll and action checks, Scene planning, Proofreader, Dialogue humaniser, Prep, Trope Guard, Story so far (memory), Picture prompts, and Chatroom.' }),
         ...roleGroups.map(({ spec, primary }) => fieldRow(spec.primaryLabel, primary)),
     ] : [
-        h('p', { class: 'bk-quiet', text: 'Assign separate connections for Roll and action checks, Scene planning, Proofreader, Dialogue humaniser, Prep, Trope Guard, Story so far (memory), and Chatroom, or set up to two backup connections per role.' }),
+        h('p', { class: 'bk-quiet', text: 'Assign separate connections for Roll and action checks, Scene planning, Proofreader, Dialogue humaniser, Prep, Trope Guard, Story so far (memory), Picture prompts, and Chatroom, or set up to two backup connections per role.' }),
         fieldRow('Storyteller fallback profile', storyFb1),
         fieldRow('Storyteller second fallback', storyFb2),
         ...roleGroups.flatMap(({ spec, primary, fb1, fb2 }) => [

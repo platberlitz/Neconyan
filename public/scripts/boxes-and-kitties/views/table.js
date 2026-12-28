@@ -381,7 +381,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         onOpenLog: trigger => openStoryLog(trigger),
     });
     // Mounted before the first page is drawn, so a line is never seen whole and then hidden.
-    const tools = { api, view: () => view, intent, update, cue, say };
+    const tools = { api, view: () => view, intent, update, cue, say, kittyless };
     reader = scene?.mountReader(storyPages.element, document.getElementById('bk-root'), tools);
     const hearing = scene?.createHearing(tools);
     const battleHolder = h('div', { class: 'bk-battle-holder' });
@@ -1084,7 +1084,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         choicesBox.append(...(battle
             ? [h('div', { class: 'bk-deck-head' }, [sectionTitle('Your move'), rerollControl(freeBar)]), speechChip, liveStatus, ...deck]
             : state.kamige && scene
-                ? [bagAlert, ...scene.sceneChoices({ state, primary, nodes: plaques, talkRow, hearing }), rerollControl(freeBar), speechChip, liveStatus, shopRow, leads, encounter]
+                ? [bagAlert, ...scene.sceneChoices({ state, primary, nodes: plaques, talkRow, hearing, reader }), rerollControl(freeBar), speechChip, liveStatus, shopRow, leads, encounter]
                 : [sectionTitle('What do you do?'), bagAlert, rerollControl(freeBar), speechChip, liveStatus, talkRow, shopRow, ...deck, leads, encounter]
         ).filter(Boolean));
         pillWanted = true;
@@ -1461,6 +1461,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         renderNotice();
         syncMoment();
         hearing?.refresh();
+        reader?.refreshParty();
         if (sameState) return void bonds?.sync();
         cue('view', view);
         if (!isStoryWaiting(view)) {

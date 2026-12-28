@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,9 +23,14 @@ import {
     testing,
 } from '../src/boxes-and-kitties/service.js';
 import { BK_OUTPUT_FLOOR, trimCounts } from '../src/boxes-and-kitties/run-step.js';
+import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { campaignDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { campaignSeed } from '../src/boxes-and-kitties/store/secret.js';
 
 const SECRET = 'sk-test-never-shown-0123456789';
 const THINKING = 'First I will consider the act goal, then the beats. '.repeat(300);
+const BATTLE_SEED = '52'.repeat(32);
+const BATTLE_ENCOUNTER = 'quay-wreckers';
 
 function stepOf(request) {
     return String(request.stepNamespace).replace(/:repair$/, '').split(':').at(-1);
@@ -134,48 +140,97 @@ function lastBattleBlock(request) {
     return blocks.at(-1) ?? '';
 }
 
+function battleStepOf(request) {
+    // The writer's module ID comes after the round or closing step.
+    return /^bk:[^:]+:battle-\d+-(r\d+|end):battle-(?:narration|impact|aftermath)(?::|$)/.exec(request.stepNamespace)?.[1];
+}
+
 function battleConnection() {
     const connection = activeConnection();
     const plain = connection.modules.service.runChatProfile;
     connection.modules.service.runChatProfile = async request => {
-        if (!stepOf(request).startsWith('battle-')) return plain(request);
+        const step = battleStepOf(request);
+        if (!step) return plain(request);
         connection.calls.push(request);
-        const mustShow = /^MUST SHOW: (.*)$/m.exec(lastBattleBlock(request))?.[1] ?? '';
-        const text = ` The hedge-maze shudders under every blow and lantern light jumps across the wet thorns. ${mustShow} Nobody on either side gives an inch.`;
+        const block = lastBattleBlock(request);
+        const mustShow = /^MUST SHOW: (.*)$/m.exec(block)?.[1] ?? '';
+        const text = step === 'end' && /\bYield\b/.test(block)
+            ? ` The wreckers close a ring around you. You lower your weapon and yield. ${mustShow} Salt water washes over the stones as they lead you from the quay.`
+            : ` The hedge-maze shudders under every blow and lantern light jumps across the wet thorns. ${mustShow} Nobody on either side gives an inch.`;
         return { text: `<think>${THINKING}</think>${text}`, reasoning_content: THINKING, model: 'mock-reasoner' };
     };
     return connection;
 }
 
+async function beginBattleStory(t, accountRoot) {
+    t.diagnostic(`Battle fixture seed: ${BATTLE_SEED}`);
+    const randomBytes = crypto.randomBytes;
+    let seedUsed = false;
+    // The campaign ID and seed both affect the rolls. Leave the seal key random.
+    const random = t.mock.method(crypto, 'randomBytes', (size, callback) => {
+        if (callback) return randomBytes(size, callback);
+        if (size === 13) return Buffer.alloc(size);
+        if (size === 32 && !seedUsed) {
+            seedUsed = true;
+            return Buffer.from(BATTLE_SEED, 'hex');
+        }
+        return randomBytes(size);
+    });
+    let id;
+    try {
+        id = await begin(accountRoot, 'the-lantern-below', 'standard');
+    } finally {
+        random.mock.restore();
+    }
+    assert.equal(id, 'a'.repeat(20), `campaign ID for seed ${BATTLE_SEED}`);
+    assert.equal(campaignSeed(campaignDir(featureRoot(accountRoot), id)), BATTLE_SEED);
+    await testing.idle();
+    return id;
+}
+
+async function fightOnTheQuay(accountRoot, id) {
+    const { state } = await getCampaign(accountRoot, id);
+    const encounter = state.choices.encounter;
+    assert.equal(encounter?.encounterId, BATTLE_ENCOUNTER, `opening encounter for seed ${BATTLE_SEED}`);
+    await choose(accountRoot, id, { seq: state.seq, choiceId: encounter.id });
+}
+
 async function playFirstBattle(accountRoot, id) {
     const rounds = [];
-    let ended = false;
+    let completed = null;
+    let sealed = false;
     const stop = subscribe(accountRoot, id, event => {
+        if (event.type === 'sealed') sealed = true;
         const battle = event.view?.state?.battle;
         if (battle?.narration && !rounds.some(entry => entry.round === battle.round && entry.narration === battle.narration)) {
             rounds.push({ round: battle.round, narration: battle.narration, source: battle.narrationSource });
         }
-        if ((event.view?.state?.battles ?? []).length) ended = true;
+        completed ??= event.view?.state?.battles?.[0];
     });
     try {
-        for (let step = 0; step < 200 && !ended; step += 1) {
+        await fightOnTheQuay(accountRoot, id);
+        for (let step = 0; step < 200; step += 1) {
             await testing.idle();
+            if (completed || sealed) break;
             const { state } = await getCampaign(accountRoot, id);
-            if (state.status !== 'active' || state.battles.length) break;
-            if (state.phase === 'awaiting-choice') {
-                const pick = state.choices.encounter ?? state.choices.offered[0];
-                await choose(accountRoot, id, { seq: state.seq, choiceId: pick.id });
-            } else if (state.phase === 'awaiting-advance') {
-                await advance(accountRoot, id, { seq: state.seq, advanceId: state.advance.offers[0].id, rest: 0 });
-            } else if (state.phase === 'paused-error') {
-                await resume(accountRoot, id, { seq: state.seq });
-            }
+            assert.equal(state.battle?.encounterId, BATTLE_ENCOUNTER, `active battle for seed ${BATTLE_SEED}`);
+            assert.equal(state.phase, 'awaiting-choice', `battle phase for seed ${BATTLE_SEED}`);
+            const pick = state.choices.offered[0];
+            await choose(accountRoot, id, { seq: state.seq, choiceId: pick.id });
         }
         await testing.idle();
     } finally {
         stop();
     }
-    return { rounds, view: await getCampaign(accountRoot, id) };
+    return { rounds, completed };
+}
+
+function assertBattleCalls(calls) {
+    const battleCalls = calls.filter(call => /:battle-\d+-/.test(call.stepNamespace));
+    assert.ok(battleCalls.length >= 1, `battle model calls for seed ${BATTLE_SEED}`);
+    for (const call of battleCalls) {
+        assert.ok(call.maxTokens >= BK_OUTPUT_FLOOR, `${call.stepNamespace} asked for ${call.maxTokens}; seed ${BATTLE_SEED}`);
+    }
 }
 
 function assertNoThinking(value) {
@@ -245,14 +300,56 @@ test('battle rounds narrate through the current connection', async t => {
     const accountRoot = account(t);
     const { calls, modules } = battleConnection();
     testing.setGenerationModules(modules);
-    const id = await begin(accountRoot, 'the-lantern-below', 'standard');
-    const { rounds, view } = await playFirstBattle(accountRoot, id);
-    assert.ok(view.state.battles.length >= 1, 'a fight was fought');
-    const battleCalls = calls.filter(call => /:battle-\d+-/.test(call.stepNamespace));
-    assert.ok(battleCalls.length >= 1);
-    for (const call of battleCalls) assert.ok(call.maxTokens >= BK_OUTPUT_FLOOR);
-    assert.ok(rounds.some(entry => entry.source === 'model'), JSON.stringify(rounds.map(entry => entry.source)));
+    const id = await beginBattleStory(t, accountRoot);
+    const { rounds, completed } = await playFirstBattle(accountRoot, id);
+    assert.equal(completed?.encounterId, BATTLE_ENCOUNTER, `a fight was fought with seed ${BATTLE_SEED}`);
+    assertBattleCalls(calls);
+    assert.ok(rounds.some(entry => entry.source === 'model'), `round sources for seed ${BATTLE_SEED}: ${JSON.stringify(rounds.map(entry => entry.source))}`);
     assertNoThinking(rounds);
+});
+
+test('the Chronicle keeps the model narration when a battle ends the campaign', async t => {
+    const accountRoot = account(t);
+    const { calls, modules } = battleConnection();
+    testing.setGenerationModules(modules);
+    const id = await beginBattleStory(t, accountRoot);
+    const root = featureRoot(accountRoot);
+    const { state, campaign } = loadCampaign(root, id);
+    const doom = state.clocks.doom;
+    // One Health makes Yield available. Taking it fills the last Doom slot.
+    commitEvents(root, id, state, [{
+        type: 'effects.applied',
+        turn: state.turn,
+        data: {
+            stage: 'outcome',
+            effects: [
+                { type: 'health', value: 1 - state.sheet.health.now },
+                { type: 'doom', value: doom.max - doom.now - 1 },
+            ],
+        },
+    }], { campaign });
+    await fightOnTheQuay(accountRoot, id);
+    await testing.idle();
+    const live = (await getCampaign(accountRoot, id)).state;
+    const yieldChoice = live.choices.offered.find(choice => choice.card?.type === 'yield');
+    assert.ok(yieldChoice, `Yield was offered for seed ${BATTLE_SEED}`);
+    await choose(accountRoot, id, { seq: live.seq, choiceId: yieldChoice.id });
+    await testing.idle();
+
+    // Live reads deliberately stop once the final turn has moved to the Chronicle.
+    await assert.rejects(getCampaign(accountRoot, id), { code: 'campaign_sealed' });
+    const { chronicle, problems, verified } = await getArchive(accountRoot, id);
+    assert.equal(verified, true, `archive for seed ${BATTLE_SEED}: ${JSON.stringify(problems)}`);
+    assert.equal(chronicle.ending.class, 'defeat');
+    assert.deepEqual(chronicle.battles.map(({ encounterId, result, rounds }) => ({ encounterId, result, rounds })), [
+        { encounterId: BATTLE_ENCOUNTER, result: 'captured', rounds: 1 },
+    ]);
+    assertBattleCalls(calls);
+    assert.ok(calls.some(call => battleStepOf(call) === 'end'), `closing writer for seed ${BATTLE_SEED}: ${calls.map(call => call.stepNamespace).join(', ')}`);
+    const finalTurn = chronicle.turns.at(-1);
+    assert.equal(finalTurn.narrationSource, 'model');
+    assert.match(finalTurn.narration, /Salt water washes over the stones/);
+    assertNoThinking(chronicle);
 });
 
 test('the epilogue narrates through the current connection and no thinking leaks', async t => {
