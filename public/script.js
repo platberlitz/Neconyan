@@ -4074,8 +4074,10 @@ function queueMobileMessageBlockUpdate(messageId, message, { rerenderMessage }) 
 }
 
 function insertShowMoreFragment(referenceNode, fragment) {
-    if (chatElement[0] instanceof HTMLElement) {
-        chatElement[0].insertBefore(fragment, referenceNode);
+    const chatNode = chatElement[0];
+    if (chatNode instanceof HTMLElement) {
+        const reference = referenceNode && !chatNode.contains(referenceNode) ? chatElement.children('.mes')[0] ?? null : referenceNode;
+        chatNode.insertBefore(fragment, reference);
     }
 }
 
@@ -4304,13 +4306,9 @@ async function renderShowMoreMessagesLegacy({
     messages,
     firstId,
     batchSize,
-    insertionReference,
-    anchor,
-    shouldPreserveScroll,
+    insertFragment,
     isCurrent,
 }) {
-    const shouldYieldBetweenBatches = batchSize < messages.length;
-
     for (let offset = 0; offset < messages.length; offset += batchSize) {
         if (!isCurrent()) break;
         const fragment = document.createDocumentFragment();
@@ -4323,20 +4321,10 @@ async function renderShowMoreMessagesLegacy({
             }
         });
 
-        // Fallback to chatElement if the button isn't where it's expected to be.
-        if (!isCurrent()) break;
-        insertShowMoreFragment(insertionReference, fragment);
+        insertFragment(fragment);
 
-        if (shouldPreserveScroll) {
-            restoreVisibleChatMessageAnchor(anchor);
-        }
-
-        if (shouldYieldBetweenBatches && offset + batchSize < messages.length) {
+        if (offset + batchSize < messages.length) {
             await waitForNextFrame();
-            if (!isCurrent()) break;
-            if (shouldPreserveScroll) {
-                restoreVisibleChatMessageAnchor(anchor);
-            }
         }
     }
 }
@@ -4345,57 +4333,67 @@ async function renderShowMoreMessagesThroughLifecycle({
     messages,
     firstId,
     batchSize,
-    insertionReference,
-    anchor,
-    shouldPreserveScroll,
+    insertFragment,
     isCurrent,
 }) {
-    const restoreAnchorIfNeeded = () => {
-        if (isCurrent() && shouldPreserveScroll) {
-            restoreVisibleChatMessageAnchor(anchor);
-        }
-    };
-
     await renderMessagesInBatches({
         messages,
         firstMessageId: firstId,
         batchSize,
         renderMessageElement: (message, messageId) => updateMessageElement(message, { messageId }),
-        insertFragment: fragment => insertShowMoreFragment(insertionReference, fragment),
-        waitForNextFrame: async () => {
-            await waitForNextFrame();
-            if (isCurrent()) restoreAnchorIfNeeded();
-        },
-        afterBatch: restoreAnchorIfNeeded,
+        insertFragment,
+        waitForNextFrame,
         shouldContinue: isCurrent,
     });
 }
 
+/**
+ * Builds older messages off-screen across several frames, then puts them above the reader together.
+ * Adding each batch on its own made the browser lay out the whole chat again every time.
+ * @returns {Promise<{ inserted: boolean, anchor: object|null, rows: Element[] }>} The reading position held through the insertion
+ */
 async function renderShowMoreMessages({
     messages,
     firstId,
     insertionReference,
-    anchor,
     shouldPreserveScroll,
     isCurrent = captureChatRenderValidity(),
 }) {
+    const rows = [];
     const batchSize = getMobileChatRenderBatchSize(messages.length);
     const renderOptions = {
         messages,
         firstId,
         batchSize,
-        insertionReference,
-        anchor,
-        shouldPreserveScroll,
+        insertFragment: fragment => rows.push(...fragment.children),
         isCurrent,
     };
 
     if (isChatRenderLifecycleRolloutEnabled(CHAT_RENDER_LIFECYCLE_ROUTE.SHOW_MORE_BATCH)) {
         await renderShowMoreMessagesThroughLifecycle(renderOptions);
-        return;
+    } else {
+        await renderShowMoreMessagesLegacy(renderOptions);
     }
 
-    await renderShowMoreMessagesLegacy(renderOptions);
+    // The chat may have been redrawn from another message while the rows were built.
+    const firstDisplayedMesId = chatElement.children('.mes').first().attr('mesid');
+    const isStillNext = firstDisplayedMesId === undefined || Number(firstDisplayedMesId) === firstId + messages.length;
+    if (!isCurrent() || !isStillNext) return { inserted: false, anchor: null, rows: [] };
+
+    // Companion cards render into the rows here, so they arrive at their final height.
+    document.dispatchEvent(new CustomEvent('neconyan:chat-rows-prepared', { detail: { elements: rows } }));
+    // The reader may have scrolled since the tap, so hold the line they are on now.
+    const anchor = shouldPreserveScroll ? captureVisibleChatMessageAnchor() : null;
+    const fragment = document.createDocumentFragment();
+    for (const row of rows) fragment.appendChild(row);
+    insertShowMoreFragment(insertionReference, fragment);
+    // showMoreMessages starts watching the rows once their images and cards have stopped growing.
+    for (const row of rows) unobserveChatMessageResize(row);
+    // Finish the extension arrows and footers now, so no row above the reader grows after the restore below.
+    document.dispatchEvent(new CustomEvent('neconyan:chat-rows-committed'));
+    refreshDesktopResponseControls();
+    if (anchor) restoreVisibleChatMessageAnchor(anchor);
+    return { inserted: true, anchor, rows };
 }
 
 export async function showMoreMessages(messagesToLoad = null, { canRender = () => true } = {}) {
@@ -4433,22 +4431,19 @@ export async function showMoreMessages(messagesToLoad = null, { canRender = () =
         const insertionReference = showMoreButtonElement instanceof HTMLElement
             ? showMoreButtonElement.nextSibling
             : chatElement[0]?.firstChild ?? null;
-        const anchor = captureVisibleChatMessageAnchor();
-        const shouldPreserveScroll = Boolean(anchor);
 
         if (showMoreButtonElement instanceof HTMLElement) {
             showMoreButtonElement.setAttribute('aria-busy', 'true');
         }
 
-        await renderShowMoreMessages({
+        const { inserted, anchor, rows } = await renderShowMoreMessages({
             messages,
             firstId,
             insertionReference,
-            anchor,
-            shouldPreserveScroll,
+            shouldPreserveScroll: true,
             isCurrent,
         });
-        if (!isCurrent()) return;
+        if (!inserted || !isCurrent()) return;
 
         pruneRenderedChatMessagesToWindow({ windowSize, pruneFrom: 'end' });
         syncChatHistoryWindowControls();
@@ -4463,9 +4458,12 @@ export async function showMoreMessages(messagesToLoad = null, { canRender = () =
         applyStylePins();
         updateEditArrowClasses();
 
-        if (shouldPreserveScroll) {
+        if (anchor) {
             await settleVisibleChatMessageAnchor(anchor, 8, isCurrent);
         }
+        // A watcher set up while images and cards are still growing remembers a place
+        // the settling above has not corrected yet, and pulls the chat back to it.
+        for (const row of rows) observeChatMessageResize(row);
         if (!isCurrent()) return;
 
         await eventSource.emit(event_types.MORE_MESSAGES_LOADED);
