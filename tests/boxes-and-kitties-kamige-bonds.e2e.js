@@ -80,9 +80,9 @@ for (const phone of [true, false]) {
         if (phone) {
             const [sheet, words] = await Promise.all([card.boundingBox(), activePage.boundingBox()]);
             expect(sheet.y + sheet.height, 'the card leaves the words readable').toBeLessThanOrEqual(words.y);
-            await goToChoice(page, page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-page-index] .bk-bubble-head`).first(), phone);
-            await expect(card).toBeVisible();
         }
+        await goToChoice(page, page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-page-index] .bk-bubble-head`).first(), phone);
+        await expect(card).toBeVisible();
         const [low, tag] = await Promise.all([card.boundingBox(), activePage.locator('.bk-bubble-head').first().boundingBox()]);
         expect(low.y + low.height, 'the card leaves the speaker\'s name whole').toBeLessThanOrEqual(tag.y);
         if (!phone) {

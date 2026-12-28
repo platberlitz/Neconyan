@@ -170,6 +170,21 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
             if (layout === LAYOUTS[0]) await screenshot(page, info, `large-${kind}-phone`);
             problems.push(...(await outOfPlace(page)).map(problem => `${layout}: ${problem}`));
         }
+        if (kind === 'battle') {
+            await page.setViewportSize({ width: 393, height: 852 });
+            for (const zoom of ['100%', '125%']) {
+                await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+                await settleCssTransitions(page);
+                await settle(page);
+                const apart = await page.locator(`${ROOT} .bk-topbar`).evaluate(bar => {
+                    const box = selector => bar.querySelector(selector).getBoundingClientRect();
+                    const [title, meta, badge] = ['.bk-topbar-title', '.bk-topbar-meta', '.bk-tier-badge'].map(box);
+                    return { title: title.width > 24, clear: Math.max(title.right, meta.right) <= badge.left + 1, badge: badge.width > 0 };
+                });
+                await screenshot(page, info, `battle-top-bar-${zoom.slice(0, -1)}`);
+                expect(apart, `the title and the difficulty at ${zoom}`).toEqual({ title: true, clear: true, badge: true });
+            }
+        }
         expect(problems).toEqual([]);
     });
 }

@@ -182,14 +182,16 @@ for (const { device, stayOnRuling, typedMove, caseName } of [
         await openingPoll;
 
         // Inspect the active campaign's real NPC id and upload a stage sprite so stage actor updates visibly.
-        const campaignMeta = await page.evaluate(async spriteData => {
+        const campaignMeta = await page.evaluate(async ({ spriteData, asideSpeaker }) => {
             const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
             const api = createApi();
             const overview = await api.overview();
             const campaign = overview.active?.[0];
             if (!campaign?.id) throw new Error('Expected active campaign');
             const view = await api.campaign(campaign.id);
-            const npc = (view.state?.npcs || []).find(entry => entry?.id) || { id: 'wil-harrow', name: 'Wil Harrow' };
+            const cast = view.state?.npcs || [];
+            const npc = asideSpeaker ? cast.find(entry => entry.name === asideSpeaker) : cast.find(entry => entry.id);
+            if (!npc?.id) throw new Error(`Expected NPC ${asideSpeaker || 'in active campaign'}`);
             await api.uploadCampaignAsset(campaign.id, {
                 kind: 'sprite',
                 slot: `cast:${npc.id}`,
@@ -197,8 +199,8 @@ for (const { device, stayOnRuling, typedMove, caseName } of [
                 mime: 'image/webp',
                 label: `${npc.name || npc.id} sprite`,
             });
-            return { campaignId: campaign.id, npcId: npc.id, npcName: npc.name || 'Wil Harrow' };
-        }, NPC_SPRITE_DATA_URL);
+            return { campaignId: campaign.id, npcId: npc.id, npcName: npc.name };
+        }, { spriteData: NPC_SPRITE_DATA_URL, asideSpeaker: stayOnRuling ? 'Seren Ashbough' : null });
         activeNpc = { id: campaignMeta.npcId, name: campaignMeta.npcName };
 
         // Return to Hall and re-enter the campaign so the uploaded cast sprite is present in view.art.actorSprites before streaming starts.
@@ -394,12 +396,13 @@ for (const { device, stayOnRuling, typedMove, caseName } of [
                 await expectPageFits();
                 await screenshot(page, info, 'ruling-after-completed-turn-phone');
             }
-            const storyPages = slides.filter({ has: page.locator('.bk-bubble[data-bk-tag="narrate"] .bk-bubble-text') });
+            const narratedLine = '.bk-bubble[data-bk-tag="narrate"]:not([data-bk-context]) .bk-bubble-text';
+            const storyPages = slides.filter({ has: page.locator(narratedLine) });
             const words = [];
             for (const slide of await storyPages.all()) {
                 await turnTo(slide);
                 await expectPageFits();
-                words.push(await slide.locator('.bk-bubble[data-bk-tag="narrate"] .bk-bubble-text').innerText());
+                words.push(await slide.locator(narratedLine).innerText());
             }
             expect(words.join(' ').replace(/\s+/g, ' ')).toBe(narration);
         }
@@ -426,6 +429,37 @@ for (const { device, stayOnRuling, typedMove, caseName } of [
                 await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
                 await settleCssTransitions(page);
                 await turnTo(ruling);
+                if (!typedMove && width === 393) {
+                    await expect.poll(() => page.locator(`${ROOT} .bk-left`).evaluate(left => {
+                        const title = left.querySelector('.bk-scene-title');
+                        const topbar = left.closest('.bk-table-view').querySelector('.bk-topbar');
+                        const words = document.createRange();
+                        words.selectNodeContents(title);
+                        const before = left.scrollTop;
+                        left.scrollTop = 24;
+                        return {
+                            before, after: left.scrollTop,
+                            titleBelowBar: words.getBoundingClientRect().top >= topbar.getBoundingClientRect().bottom - 1,
+                        };
+                    })).toEqual({ before: 0, after: 0, titleBelowBar: true });
+                }
+                const aside = slides.locator(`.bk-aside-box .bk-bubble[data-bk-speaker='${activeNpc.id}']`);
+                await turnTo(aside);
+                await expectPageFits();
+                await expect(aside.locator('.bk-bubble-text')).toHaveText('They know we can hear them now.');
+                const asideHead = aside.locator('.bk-bubble-head');
+                const labels = asideHead.locator(':is(.bk-bubble-name, .bk-bubble-role, .bk-bubble-expr)');
+                await expect(labels).toHaveText(['Seren Ashbough', 'Elf ranger of Greyheather Moor', 'Thinking']);
+                await expect.poll(() => labels.evaluateAll(nodes => nodes.every(label => {
+                    const box = label.closest('.bk-aside-box').getBoundingClientRect();
+                    const bounds = label.getBoundingClientRect();
+                    const text = document.createRange();
+                    text.selectNodeContents(label);
+                    const fragments = [...text.getClientRects()];
+                    return label.scrollWidth <= label.clientWidth + 1 && fragments.length > 0
+                        && fragments.every(rect => rect.left >= Math.max(bounds.left, box.left) - 1
+                            && rect.right <= Math.min(bounds.right, box.right) + 1 && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1);
+                }))).toBe(true);
                 const choices = slides.locator('button.bk-plaque:enabled');
                 await expect(choices).toHaveCount(expectedChoices);
                 for (const choice of await choices.all()) {

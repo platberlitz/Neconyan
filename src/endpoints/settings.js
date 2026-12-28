@@ -553,8 +553,10 @@ router.post('/get', (request, response) => {
         return response.sendStatus(500);
     }
     // The Agents extension loads its library itself. Reading it here as well
-    // made every start-up parse the same files twice.
-    Object.assign(full, readSettingsSections(request, new Set(['presets', 'worlds', 'quickReplies'])));
+    // made every start-up parse the same files twice. The page's own start-up also leaves out Quick Replies.
+    const sections = new Set(['presets', 'worlds', 'quickReplies']);
+    if (request.body?.skipQuickReplies === true) sections.delete('quickReplies');
+    Object.assign(full, readSettingsSections(request, sections));
 
     let roleplayAccount = null;
     try {

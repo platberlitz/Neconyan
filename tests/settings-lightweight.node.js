@@ -138,3 +138,16 @@ test('catalogue reads reuse unchanged files and observe edits, additions, deleti
     assert.deepEqual(final.openai_setting_names, ['Added']);
     assert.deepEqual(final.quickReplyPresets, []);
 });
+
+test('startup can leave the Quick Reply sets to their own request', t => {
+    const request = catalogueRequest(t, {});
+    const full = call(request).result;
+    assert.equal(full.quickReplyPresets[0].name, 'Set');
+    const rest = { ...full };
+    delete rest.quickReplyPresets;
+    const wire = body => JSON.parse(JSON.stringify(call({ ...request, body }).result));
+    assert.deepEqual(wire({ skipQuickReplies: true }), JSON.parse(JSON.stringify(rest)));
+    for (const skipQuickReplies of [false, 'true', 1, null]) {
+        assert.deepEqual(wire({ skipQuickReplies }), JSON.parse(JSON.stringify(full)));
+    }
+});

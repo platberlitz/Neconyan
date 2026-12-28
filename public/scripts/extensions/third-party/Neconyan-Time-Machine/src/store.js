@@ -135,9 +135,15 @@ export function unpinSnapshots(ids) {
     ids.filter(Boolean).forEach(id => protectedSnapshotIds.delete(id));
 }
 
-/** The hash of the newest snapshot of a target, or null if there is none. */
-export function lastHashOf(kind, target) {
-    return newestRow(kind, target)?.hash ?? null;
+/** The hash of each target's newest snapshot, read in one pass over the index. */
+export function newestHashes(kind) {
+    const newest = new Map();
+    for (const row of listSnapshots()) {
+        if (row.kind === kind && !(newest.get(row.target)?.ts >= row.ts)) {
+            newest.set(row.target, row);
+        }
+    }
+    return new Map([...newest].map(([target, row]) => [target, row.hash]));
 }
 
 function newestRow(kind, target) {

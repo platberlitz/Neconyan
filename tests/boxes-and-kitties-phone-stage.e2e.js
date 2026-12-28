@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { PNG } from 'pngjs';
+import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { invitedPerson } from '../src/boxes-and-kitties/builder/kamige-cast.js';
 import { write as writeCard } from '../src/character-card-parser.js';
@@ -31,7 +32,9 @@ const SAID = '"You ask where I was when the lamp went out, and I will tell you, 
 const QUESTION = 'Did anyone check the back door before the lamp went out?';
 const ANSWER = `*Beau swivels an ear.* "I checked it just before nine, when the cook was still humming, and it latched. The second time I tried it, the bolt turned under my paw without catching, without even making a sound.
 
-Could somebody have come in that way? Yes; somebody could have left the same way, too. If you look beneath the third stair, not the fourth, you'll find a strip of blue cloth where a nail sticks out. That's why I didn't go after the footsteps. I wanted to see who'd come back to look for it." (・_・;)`;
+Could somebody have come in that way? Yes; somebody could have left the same way, too. If you look beneath the third stair, not the fourth, you'll find a strip of blue cloth where a nail sticks out. That's why I didn't go after the footsteps. I wanted to see who'd come back to look for it.
+
+Nobody came while the lamp was out. When it was lit again there was a second set of prints on the boards, smaller than the first, and they stopped at the pantry as if whoever made them had been lifted off the floor. I put a saucer over the clearest one. It's still there, unless the cook has tidied it away, and I would rather you looked at it before anybody else does." (・_・;)`;
 const ACTIVE = `${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`;
 const LAYOUTS = ['classic-adv', 'storybook-folio', 'cinema-dock', 'casebook-column', 'phantom-stage', 'standing-stage', 'pantheon-plaque', 'nvl-overlay', 'tactical-minimal'];
 
@@ -106,16 +109,20 @@ test('keeps the first Twelve for Supper narration visible when a large-text phon
         };
     })).toEqual({ fullWidth: true, portraitsBelow: true });
 
-    const textFits = text => expect.poll(() => text.evaluate(line => {
+    const fitOf = text => text.evaluate(line => {
         const slide = line.closest('.bk-page');
         const track = slide.parentElement.getBoundingClientRect();
         const range = document.createRange();
         range.selectNodeContents(line);
         const words = range.getBoundingClientRect();
-        return words.height > 0 && words.top >= track.top - 1 && words.bottom <= track.bottom + 1
-            && words.left >= track.left - 1 && words.right <= track.right + 1
-            && slide.scrollHeight <= slide.clientHeight + 1 && !slide.classList.contains('bk-page--full-content');
-    })).toBe(true);
+        return {
+            wordsInTrack: words.height > 0 && words.top >= track.top - 1 && words.bottom <= track.bottom + 1
+                && words.left >= track.left - 1 && words.right <= track.right + 1,
+            scrolls: slide.scrollHeight > slide.clientHeight + 1,
+            fullContent: slide.classList.contains('bk-page--full-content'),
+        };
+    });
+    const textFits = text => expect.poll(() => fitOf(text)).toEqual({ wordsInTrack: true, scrolls: false, fullContent: false });
 
     for (const zoom of ['100%', '125%']) {
         await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
@@ -129,7 +136,7 @@ test('keeps the first Twelve for Supper narration visible when a large-text phon
             words.selectNodeContents(line);
             return { boxes: boxes.map(node => node.getBoundingClientRect().toJSON()), words: words.getBoundingClientRect().toJSON() };
         });
-        await info.attach(`sideways-geometry-${zoom}`, { contentType: 'application/json', body: JSON.stringify(geometry) });
+        await info.attach(`sideways-geometry-${zoom}`, { contentType: 'application/json', body: JSON.stringify({ ...geometry, fit: await fitOf(active.locator('.bk-bubble-text')) }) });
         await textFits(active.locator('.bk-bubble-text'));
         await expect(persona).toBeInViewport({ ratio: 0.5 });
         await expect(pager(page, 'prev')).toBeInViewport({ ratio: 0.99 });
@@ -339,10 +346,7 @@ async function rightPeople(page, { who, kind, tag }, sprites, phone) {
     const note = `${kind} page of ${who || 'the narrator'}`;
     const own = who => new RegExp(sprites[who].join('|'));
     if (tag === 'narrate') {
-        const cast = page.locator(`${ROOT} .bk-stage-cast`);
-        await expect(cast.getByText('Bryony Sallow', { exact: true })).toBeVisible();
-        await expect(cast.getByText('Kit Arkwright', { exact: true })).toBeVisible();
-        await expect(cast).not.toContainText('Dr Orrin Peake');
+        await expect(page.locator(`${ROOT} .bk-stage-cast > span`)).toHaveText(['Alhaitham', 'Kris', 'Bryony Sallow', 'Kit Arkwright']);
         await expect(slot(page, 'primary')).toHaveAttribute('src', own('Alhaitham'));
         await expect(page.locator(`${ROOT} .bk-actor-primary`)).toHaveAttribute('data-bk-speaking', 'false');
         await expect(page.locator(ROOT)).toHaveAttribute('data-bk-persona', 'auto');
@@ -364,6 +368,120 @@ async function rightPeople(page, { who, kind, tag }, sprites, phone) {
         await expect(slot(page, 'secondary'), note).toHaveAttribute('src', own('Kris'));
         await expect.poll(() => painted(page, slot(page, 'secondary')), { message: `${note}: Kris is seen` }).toBeGreaterThan(0.15);
     }
+}
+
+/** The names beside the title: whole, readable, off every face, and no figure stands or measures differently for them. */
+async function checkNarrationPlate(page, info) {
+    const row = page.locator(`${ROOT} .bk-stage-cast`);
+    const sprites = () => page.locator(`${ROOT} .bk-stage-actors .bk-actor-slot:not([hidden]) img`).evaluateAll(images => images.map(image => {
+        const { x, y, width, height } = image.getBoundingClientRect();
+        return { x, y, width, height };
+    }));
+    const steady = async () => {
+        await settleCssTransitions(page);
+        await settle(page);
+        return sprites();
+    };
+    for (const [width, height, zoom] of [[393, 852, '100%'], [393, 852, '125%'], [852, 393, '100%'], [852, 393, '125%']]) {
+        const where = `${width}x${height} at ${zoom}`;
+        await page.setViewportSize({ width, height });
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+        const now = await steady();
+        expect(now, where).toHaveLength(2);
+        await expect(row.locator('span')).toHaveText(['Alhaitham', 'Kris', 'Bryony Sallow', 'Kit Arkwright']);
+        const measured = await row.evaluate(cast => {
+            const box = node => node.getBoundingClientRect().toJSON();
+            const ink = node => {
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                return range.getBoundingClientRect().toJSON();
+            };
+            const table = cast.closest('.bk-table-view');
+            const track = () => {
+                const { top, height } = table.querySelector('.bk-story-pager .bk-pages').getBoundingClientRect();
+                return { top, height };
+            };
+            const wrap = cast.parentElement;
+            const withNames = track();
+            wrap.hidden = true;
+            const withoutNames = track();
+            wrap.hidden = false;
+            return {
+                title: ink(table.querySelector('.bk-scene-title')), names: [...cast.children].map(ink), plate: box(wrap.parentElement),
+                stage: box(cast.closest('.bk-stage')), bar: box(table.querySelector('.bk-topbar')), withNames, withoutNames,
+                faces: [...table.querySelectorAll('.bk-actor-slot[data-bk-fit="head"]:not([hidden])')].map(actor => {
+                    const at = actor.getBoundingClientRect();
+                    const head = name => parseFloat(actor.style.getPropertyValue(`--bk-head-${name}`));
+                    return { x: at.left + head('x'), top: at.top + head('y'), size: head('s') };
+                }),
+            };
+        });
+        await info.attach(`cast-plate-${width}x${height}-${zoom}`, { contentType: 'application/json', body: JSON.stringify({ ...measured, sprites: now }) });
+        const { title, names, plate, stage, bar, faces } = measured;
+        const inside = (words, top, bottom) => words.height > 0 && words.top >= top - 1 && words.bottom <= bottom + 1 && words.left >= stage.left - 1 && words.right <= stage.right + 1;
+        expect(inside(title, Math.max(bar.bottom, stage.top), plate.bottom), `${where}: the title is whole`).toBe(true);
+        for (const [i, name] of names.entries()) {
+            expect(inside(name, title.bottom - 1, stage.bottom), `${where}: name ${i + 1} is whole`).toBe(true);
+            for (const face of faces) {
+                const apart = name.right <= face.x - face.size * 0.45 || name.left >= face.x + face.size * 0.45 || name.bottom <= face.top + 1 || name.top >= face.top + face.size;
+                expect(apart, `${where}: name ${i + 1} leaves the face free`).toBe(true);
+            }
+        }
+        expect(faces, where).toHaveLength(2);
+        expect(measured.withNames, `${where}: the story keeps its room`).toEqual(measured.withoutNames);
+
+        // The figures are drawn over the plate, so taking them away must not uncover any of the names.
+        const left = Math.max(0, Math.min(...names.map(name => name.left)));
+        const top = Math.min(...names.map(name => name.top));
+        const clip = { x: left, y: top, width: Math.max(...names.map(name => name.right)) - left, height: Math.max(...names.map(name => name.bottom)) - top };
+        const shot = async () => PNG.sync.read(await page.screenshot({ clip, scale: 'css', animations: 'disabled' }));
+        const figures = page.locator(`${ROOT} .bk-stage-actors`);
+        const shown = await shot();
+        await figures.evaluate(node => { node.style.visibility = 'hidden'; });
+        const bare = await shot();
+        await figures.evaluate(node => { node.style.visibility = ''; });
+        for (const [i, name] of names.entries()) {
+            let covered = 0;
+            for (let y = Math.max(0, Math.floor(name.top - top)); y < Math.min(shown.height, name.bottom - top); y++) {
+                for (let x = Math.max(0, Math.floor(name.left - left)); x < Math.min(shown.width, name.right - left); x++) {
+                    const at = (y * shown.width + x) * 4;
+                    if (Math.abs(shown.data[at] - bare.data[at]) + Math.abs(shown.data[at + 1] - bare.data[at + 1]) + Math.abs(shown.data[at + 2] - bare.data[at + 2]) > 24) covered++;
+                }
+            }
+            expect(covered / (name.width * name.height), `${where}: name ${i + 1} can be read`).toBeLessThan(0.02);
+        }
+
+        // The row as it was: only the names without a picture, in the plate itself.
+        await row.evaluate(cast => {
+            const old = document.createElement('div');
+            old.className = 'bk-test-old-cast';
+            old.style.cssText = 'display:flex;flex-wrap:wrap;gap:.375rem';
+            old.append(...['Bryony Sallow', 'Kit Arkwright'].map(name => {
+                const label = document.createElement('span');
+                label.textContent = name;
+                label.style.padding = '.25rem .5rem';
+                return label;
+            }));
+            cast.parentElement.hidden = true;
+            cast.parentElement.after(old);
+        });
+        const before = await steady();
+        await page.evaluate(() => {
+            const old = document.querySelector('.bk-test-old-cast');
+            old.previousElementSibling.hidden = false;
+            old.remove();
+        });
+        await steady();
+        for (const [i, sprite] of now.entries()) {
+            for (const [edge, value] of Object.entries(sprite)) expect(Math.abs(value - before[i][edge]), `${where}: figure ${i + 1} keeps its ${edge}`).toBeLessThanOrEqual(0.5);
+        }
+        const text = await open(page);
+        expect(Math.max(text.over, text.cut), where).toBeLessThanOrEqual(1);
+        if (zoom === '125%') await screenshot(page, info, `phone-stage-cast-names-${width}`);
+    }
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+    await settle(page);
 }
 
 async function toFirst(page, phone) {
@@ -550,6 +668,17 @@ async function readTalk(page, phone, sprites, info) {
         words.push(current.text);
         if (words.length === 1) await screenshot(page, info, 'talk-large-phone-beau');
         if (words.length === 2) {
+            // Another size of page lays the reply out again, and the reader still starts at the same word.
+            const original = page.viewportSize();
+            for (const height of [original.height - 96, original.height + 48]) {
+                await page.setViewportSize({ ...original, height });
+                await settle(page);
+                const start = (await open(page)).text;
+                expect(start.length).toBeGreaterThan(0);
+                expect(start.slice(0, 24), `the place at ${height} px`).toBe(current.text.slice(0, 24));
+            }
+            await page.setViewportSize(original);
+            await expect.poll(async () => (await open(page)).text).toBe(current.text);
             await comeBack(page, phone);
             await expect.poll(async () => (await open(page)).text).toBe(current.text);
             await expect(focused).toHaveAttribute('src', new RegExp(sprites.Beau[0]));
@@ -781,6 +910,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await readAll(page, id, phone, now => rightPeople(page, now, sprites, phone));
         await turnTo(page, phone, 'The rain came down');
+        if (phone) await checkNarrationPlate(page, info);
         await personaAcrossLayouts(page);
         await screenshot(page, info, `phone-stage-narration-cast-${size}`);
         await turnTo(page, phone, 'You ask where I was');
@@ -862,6 +992,20 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             });
             await readAll(page, id, phone);
             await screenshot(page, info, 'phone-stage-small-large-text');
+
+            // A scene with only the pictured invitee and the Persona does not need the row.
+            await page.route(url => url.pathname.endsWith(`/campaigns/${id}`), async route => {
+                if (route.request().method() !== 'GET') return route.fallback();
+                const response = await route.fetch();
+                const json = await response.json();
+                json.state.kamige.scene.present = [invitedPerson(ALHAITHAM).id];
+                await route.fulfill({ response, json });
+            });
+            await comeBack(page, phone);
+            await turnTo(page, phone, 'The rain came down');
+            await expect(slot(page, 'primary')).toHaveAttribute('src', new RegExp(sprites.Alhaitham[0]));
+            await expect(slot(page, 'secondary')).toHaveAttribute('src', new RegExp(sprites.Kris[0]));
+            await expect(page.locator(`${ROOT} .bk-stage-cast`)).toBeHidden();
         }
     });
 
