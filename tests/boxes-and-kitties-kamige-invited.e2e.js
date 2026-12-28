@@ -206,6 +206,11 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         const cast = page.locator(`${ROOT} details[data-bk-setup-extra="cast"]`);
         await tap(cast.locator('summary'));
         await tap(cast.locator('[data-cast-key="mira.png"] .bk-cast-picker-option'));
+        // In a story of your own an invitation starts as a guest; only main characters travel.
+        const role = cast.locator('[data-cast-key="mira.png"] .bk-cast-role-toggle');
+        await expect(role).toHaveText('Guest');
+        await tap(role);
+        await expect(role).toHaveText('Main character');
         await goToSetupStep(page, 'terms', phone);
         await tap(page.locator('#bk-setup-accept'));
         const [begun] = await Promise.all([

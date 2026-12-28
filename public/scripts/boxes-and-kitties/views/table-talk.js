@@ -92,6 +92,7 @@ export function createTalk(ctx) {
     async function send(body, words) {
         const state = view().state;
         if (pending || state.phase !== 'awaiting-choice') return null;
+        const name = live()?.name || '';
         const prevSaid = said;
         said = words.label || '';
         pending = words;
@@ -114,7 +115,6 @@ export function createTalk(ctx) {
         const landed = late && !writing() && last?.lines?.at(-1)?.reply;
         if (late && !landed) waited = closeKey(last);
         ctx.refresh();
-        const name = (live() || last)?.name || '';
         if (told) ctx.say([told.reply?.text || landed, told.ended && endedLine(told.ended, name)].filter(Boolean).join(' '));
         return result;
     }
