@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -18,6 +19,32 @@ const { createShareReader, router } = await import('../src/endpoints/shares.js')
 const DAY = 86_400_000;
 const page = '<!doctype html><title>Harbour</title><p>Hello from the harbour</p>';
 const details = { title: 'Harbour', html: page, days: 7, messages: 3, card: false };
+
+const NOTICE = ['Not found', 'This page isn\'t here', 'The link may have expired, been cancelled or been copied wrongly. Ask the person who sent it for a new one.', 'Too many requests. Wait a minute, then try again.'];
+const GERMAN = ['Nicht gefunden', 'Hier ist <nichts>', 'Der Link ist abgelaufen & weg.', 'Zu viele Anfragen.'];
+const JAPANESE = ['見つかりません', 'このページはありません', 'リンクの期限が切れています。', 'しばらくお待ちください。'];
+const dictionary = values => Object.fromEntries(NOTICE.map((text, index) => [text, values[index]]));
+const noticePage = (language, [title, heading, advice]) => `<!doctype html><html lang="${language}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title><body style="font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:20vh auto;padding:0 16px"><h1 style="font-size:1.4rem">${heading}</h1><p>${advice}</p>`;
+const unescape = html => html.replaceAll('&#x27;', '\'').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+const wanting = language => ({ headers: { 'Accept-Language': language } });
+const noLimit = { consume: async () => {} };
+const alwaysLimited = { consume: async () => { throw new Error('limit'); } };
+
+/** A folder of dictionaries of its own for each test, because the server keeps what it has read. */
+function locales(t, { german = dictionary(GERMAN), japanese = dictionary(JAPANESE) } = {}) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-share-locales-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const write = (name, value) => fs.writeFileSync(path.join(root, name), typeof value === 'string' ? value : JSON.stringify(value));
+    fs.mkdirSync(path.join(root, 'neconyan'));
+    write('lang.json', [{ lang: 'de-de', display: 'Deutsch' }, { lang: 'ja-jp', display: '日本語' }]);
+    // One text in each file, to prove that both are read.
+    const { [NOTICE[0]]: title, ...others } = german;
+    write('de-de.json', title ? { [NOTICE[0]]: title } : {});
+    write('neconyan/de-de.json', typeof german === 'string' ? german : others);
+    write('ja-jp.json', {});
+    write('neconyan/ja-jp.json', japanese);
+    return root;
+}
 
 function dataRoot(t) {
     const previous = globalThis.DATA_ROOT;
@@ -44,6 +71,7 @@ async function serve(t, { user = 'alice', ...options } = {}) {
     t.after(() => new Promise(resolve => server.close(resolve)));
     const base = `http://127.0.0.1:${server.address().port}`;
     return {
+        base,
         open: (token, init) => fetch(`${base}/share/${token}`, init),
         post: (route, body) => fetch(`${base}/api/shares/${route}`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}),
@@ -106,6 +134,99 @@ test('opening links is rate limited and only reads', async t => {
     assert.equal((await open(share.token, { method: 'POST' })).status, 401);
     assert.equal((await open(share.token, { method: 'DELETE' })).status, 401);
     assert.equal((await open(share.token)).status, 200);
+});
+
+test('the notice speaks the language of the browser', async t => {
+    dataRoot(t);
+    const { base, open } = await serve(t, { limiter: noLimit, localesRoot: locales(t) });
+    for (const [wanted, language, texts] of [
+        ['de-AT,de;q=0.9,en;q=0.5', 'de-de', GERMAN], ['ja', 'ja-jp', JAPANESE],
+        ['*', 'en', NOTICE], ['sv-SE', 'en', NOTICE], ['../../de-de', 'en', NOTICE], ['en-GB,de;q=0.9', 'en', NOTICE],
+    ]) {
+        const response = await open('A'.repeat(43), wanting(wanted));
+        const html = await response.text();
+        assert.equal(response.status, 404, wanted);
+        assert.equal(unescape(html), noticePage(language, texts), wanted);
+        assert.doesNotMatch(html, /<nichts>/, 'a translation cannot add markup');
+        assert.equal(response.headers.get('content-language'), language, wanted);
+        assert.equal(response.headers.get('vary'), 'Accept-Language', wanted);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        assert.match(response.headers.get('content-security-policy'), /default-src 'none'.*sandbox/);
+        assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+        assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+        assert.match(response.headers.get('x-robots-tag'), /noindex/);
+        assert.match(response.headers.get('content-type'), /^text\/html/);
+    }
+
+    // fetch always sends Accept-Language, so this one goes without it.
+    const [silent] = await once(http.get(`${base}/share/short`), 'response');
+    silent.resume();
+    assert.equal(silent.statusCode, 404);
+    assert.equal(silent.headers['content-language'], 'en');
+});
+
+test('the notice is all in one language or all in English', async t => {
+    dataRoot(t);
+    t.mock.method(console, 'warn', () => {});
+    const without = index => Object.fromEntries(Object.entries(dictionary(GERMAN)).filter((_, position) => position !== index));
+    for (const [name, german] of [...NOTICE.map((text, index) => [`without "${text}"`, without(index)]), ['damaged', '{ "Not found": "Nicht']]) {
+        const localesRoot = locales(t, { german });
+        const response = await (await serve(t, { limiter: noLimit, localesRoot })).open('short', wanting('de'));
+        assert.equal(response.status, 404, name);
+        assert.equal(unescape(await response.text()), noticePage('en', NOTICE), name);
+        assert.equal(response.headers.get('content-language'), 'en', name);
+        const limited = await (await serve(t, { limiter: alwaysLimited, localesRoot })).open('short', wanting('de'));
+        assert.equal(await limited.text(), NOTICE[3], name);
+        assert.equal(limited.headers.get('content-language'), 'en', name);
+    }
+});
+
+test('every kind of bad link gets the same bytes and headers, in German and in English', async t => {
+    const folder = dataRoot(t);
+    const { open } = await serve(t, { userEnabled: async owner => owner !== 'gone', limiter: noLimit, localesRoot: locales(t) });
+    const expired = store.createShare('alice', { ...details, days: 1 }, Date.now() - 2 * DAY);
+    const cancelled = store.createShare('alice', details);
+    assert.equal(store.cancelShare('alice', cancelled.id), true);
+    const disabled = store.createShare('gone', details);
+    const damaged = store.createShare('alice', details);
+    fs.rmSync(path.join(folder, fs.readdirSync(folder).find(name => name.startsWith(damaged.id) && name.endsWith('.html'))));
+
+    for (const [wanted, language] of [['de', 'de-de'], ['en', 'en']]) {
+        const answers = [];
+        for (const token of ['A'.repeat(43), 'short', '..%2f..%2fconfig.yaml', damaged.id, expired.token, cancelled.token, disabled.token, damaged.token]) {
+            const response = await open(token, wanting(wanted));
+            const headers = [...response.headers].filter(([name]) => name !== 'date');
+            answers.push({ status: response.status, headers, body: Buffer.from(await response.arrayBuffer()).toString('hex') });
+        }
+        for (const answer of answers) assert.deepEqual(answer, answers[0]);
+        assert.equal(answers[0].status, 404);
+        assert.equal(new Map(answers[0].headers).get('content-language'), language);
+    }
+});
+
+test('too many requests are answered in the language of the browser', async t => {
+    dataRoot(t);
+    const { open } = await serve(t, { limiter: alwaysLimited, localesRoot: locales(t) });
+    for (const [wanted, language, text] of [['de', 'de-de', GERMAN[3]], ['en', 'en', NOTICE[3]]]) {
+        const response = await open('short', wanting(wanted));
+        assert.equal(response.status, 429);
+        assert.equal(await response.text(), text);
+        assert.match(response.headers.get('content-type'), /^text\/plain/);
+        assert.equal(response.headers.get('content-language'), language);
+        assert.equal(response.headers.get('vary'), 'Accept-Language');
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+    }
+});
+
+test('the shared page itself is the same for every browser', async t => {
+    dataRoot(t);
+    const { open } = await serve(t, { localesRoot: locales(t) });
+    const share = store.createShare('alice', details);
+    const response = await open(share.token, wanting('de'));
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), page);
+    assert.equal(response.headers.get('content-language'), null);
+    assert.equal(response.headers.get('vary'), null);
 });
 
 test('people only see and cancel their own links', async t => {

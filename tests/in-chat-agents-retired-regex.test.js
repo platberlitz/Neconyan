@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { describe, expect, jest, test } from '@jest/globals';
 
@@ -148,6 +149,28 @@ describe('Quest Log card', () => {
         const updated = updateRetiredReplacements(found, findBundledScript);
 
         expect(updated).toEqual([{ ...saved[0], findRegex: quest.findRegex, replaceString: quest.replaceString }]);
+    });
+
+    test.each([
+        'first', 'wrapping', 'ribbon',
+    ])('a renewed copy of the %s card shows its captions in the reader\'s language', name => {
+        const { findRegex, replaceString } = earlier[name];
+        const saved = [{ ...quest, findRegex, replaceString }];
+        const [renewed] = updateRetiredReplacements(updateRetiredFindPatterns(saved, findBundledScript), findBundledScript);
+        const text = '[QUEST|📜 ACTIVE|Feed the cat|Kris]\ngoal: Bring a fish.\ndone: Found a net\nleft: Find a fish\noutcome: Kris rows.\n[/QUEST]';
+        const draw = script => applyRegexScriptList(text, [script], AGENT_REGEX_PLACEMENT.AI_OUTPUT, {
+            isMarkdown: true, localizeDisplay: (_english, key) => key.replace('scoped.regex_display.quest_', 'translated '),
+        });
+        const previous = global.SillyTavern;
+        global.SillyTavern = { libs: { sha256: value => createHash('sha256').update(value).digest('hex') } };
+        try {
+            for (const word of ['done', 'left', 'outcome', 'from', 'active']) {
+                expect(draw(renewed)).toContain(`translated ${word}`);
+                expect(draw(saved[0])).not.toContain(`translated ${word}`);
+            }
+        } finally {
+            global.SillyTavern = previous;
+        }
     });
 
     test('a copy with its own pattern keeps the card that pattern can fill', () => {
