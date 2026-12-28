@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
-import { ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, goToChoicesPage, goToSetupStep, installStoryScreenshotArt, layoutProblems, openAccount, press, screenshot, settle, storyScreenshot } from './boxes-and-kitties-e2e-helpers.js';
 import { closeStageCard, follow, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // A library character invited into a story written ahead: they come along and can be talked to, with no model connected.
@@ -48,6 +48,8 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
 
     test(`a guest has a written part in Noon at Midnight on ${size}`, async ({ app }, info) => {
         test.setTimeout(180000);
+        const scenario = 'noon-at-midnight';
+        await installStoryScreenshotArt(app, scenario);
         const { page } = await openAccount(app, { phone });
         fs.writeFileSync(path.join(app.dataRoot, 'default-user', 'characters', 'rowan-kite.png'), makeCharacterPng({
             name: 'Rowan Kite',
@@ -59,6 +61,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
         await goToSetupStep(page, 'story', phone);
         await press(page, page.locator(`${ROOT} .bk-scn-pick[data-bk-scenario='noon-at-midnight']`), phone);
+        await storyScreenshot(page, info, scenario, phone, 'gallery');
         await goToSetupStep(page, 'gm', phone);
         await press(page, page.locator(`${ROOT} .bk-gm-card[data-bk-gm='mecha-kris']`), phone);
         await expect(page.locator('#bk-setup-gm-story')).toBeChecked();
@@ -76,10 +79,12 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await settled(page);
         await closeStageCard(page, phone);
         await expect(page.locator(`${ROOT} .bk-story-pager`)).toContainText('Rowan Kite has the next stool along and is already on a second boat of shrimp.');
+        await storyScreenshot(page, info, scenario, phone, 'opening');
         await screenshot(page, info, `noon-first-scene-${size}`);
 
         await goToChoicesPage(page, phone);
         const choices = page.locator(`${ROOT} .bk-page--choices`);
+        await storyScreenshot(page, info, scenario, phone, 'choice');
         await follow(page, () => press(page, choices.getByRole('button', { name: /^Talk to Auntie\b/ }), phone));
         await follow(page, () => press(page, choices.getByRole('button', { name: 'Ask Berta who she is watching the stairs for' }), phone));
         await follow(page, () => press(page, choices.locator('.bk-talk-leave'), phone));

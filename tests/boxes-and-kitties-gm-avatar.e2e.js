@@ -1,7 +1,7 @@
 /* global document */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, goToChoicesPage, goToSetupStep, installStoryScreenshotArt, layoutProblems, openAccount, openMode, press, screenshot, storyScreenshot, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 // The Game Master in the story: an opt-in companion with visible health and a
 // small, never-refilled number of helps. Spending one is an ordinary choice.
@@ -84,6 +84,8 @@ for (const device of ['phone', 'desktop']) {
     test(`the Envelope already has Mecha-Kris on ${device}`, async ({ app }, info) => {
         test.setTimeout(150000);
         const phone = device === 'phone';
+        const scenario = 'the-pale-blue-envelope';
+        await installStoryScreenshotArt(app, scenario);
         const { page } = await openAccount(app, { phone });
         await openMode(page);
         await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
@@ -92,6 +94,7 @@ for (const device of ['phone', 'desktop']) {
         await story.scrollIntoViewIfNeeded();
         await press(page, story, phone);
         await expect(story).toHaveAttribute('aria-checked', 'true');
+        await storyScreenshot(page, info, scenario, phone, 'gallery');
 
         await goToSetupStep(page, 'gm', phone);
         const host = id => page.locator(`${ROOT} .bk-gm-card[data-bk-gm='${id}']`);
@@ -116,11 +119,13 @@ for (const device of ['phone', 'desktop']) {
         await press(page, page.locator(`${ROOT} .bk-begin`), phone);
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible();
         await waitForChoices(page);
+        await storyScreenshot(page, info, scenario, phone, 'opening');
         await showSheet(page, phone);
         expect(await avatarPanel(page)).toBeNull();
         await showStory(page, phone);
         await goToChoicesPage(page, phone);
         const choice = page.locator(`${ROOT} .bk-plaque:not([disabled]):not(.bk-offer)`).first();
+        await storyScreenshot(page, info, scenario, phone, 'choice');
         await press(page, choice, phone);
         if (await choice.getAttribute('data-bk-confirm') === 'true') await press(page, choice, phone);
         await waitForChoices(page);

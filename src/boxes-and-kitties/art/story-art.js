@@ -19,16 +19,18 @@ export const storyChapterId = storyId => `story-${storyId}`;
 export const storyIdOf = campaign => campaign?.frozen?.scenario?.id ?? null;
 
 /** True once the save proves that this moment has happened. */
-export function proofSeen(state, proof) {
+export function proofSeen(state, proof, storyId) {
     const [kind, id] = String(proof).split(/:(.*)/s);
     const kamige = state?.kamige;
     switch (kind) {
         case 'battle': return state?.battle?.encounterId === id || list(state?.battles).some(battle => battle?.encounterId === id);
         case 'flag': return state?.flags?.[id] === true;
         case 'finale': return state?.choices?.finale === true;
-        // A full doom clock ends a campaign early, but saves the same ending as a lost finale.
+        // Most defeat pictures show a lost finale, not an early end from Doom.
+        // Eleven Carriers shows the same evacuation on either path.
         case 'ending': return state?.ending?.id === id
-            && (Boolean(kamige) || (state.noFights && id === 'end-defeat') || !isDoomFull(state));
+            && (Boolean(kamige) || !isDoomFull(state)
+                || (id === 'end-defeat' && (state.noFights || storyId === 'the-pale-blue-envelope')));
         case 'scene': return kamige?.scene?.id === id || list(kamige?.past).includes(id);
         case 'heart': return Object.values(kamige?.bonds ?? {}).some(bond => list(bond?.events).some(event => event?.id === id));
         case 'deduction':
@@ -90,7 +92,7 @@ export function currentStoryCg(state, storyId, genders) {
 
 export function endingStoryCg(state, storyId, genders) {
     const proof = `ending:${state?.ending?.id}`;
-    return proofSeen(state, proof) ? cgFor(storyId, proof, genders) : null;
+    return proofSeen(state, proof, storyId) ? cgFor(storyId, proof, genders) : null;
 }
 
 export const storyCgAlt = (storyId, id) => storyOf(storyId)?.cgs
@@ -99,7 +101,7 @@ export const storyCgAlt = (storyId, id) => storyOf(storyId)?.cgs
 /** Every story picture this save has reached, in story order. */
 export function seenStoryCgs(state, storyId, genders) {
     return (storyOf(storyId)?.cgs ?? [])
-        .filter(cg => cg.proof.some(proof => proofSeen(state, proof)))
+        .filter(cg => cg.proof.some(proof => proofSeen(state, proof, storyId)))
         .map(cg => drawingOf(cg, genders)).filter(Boolean);
 }
 

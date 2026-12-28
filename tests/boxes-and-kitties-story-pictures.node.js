@@ -10,7 +10,7 @@ import { ART_MANIFEST, scenarioCoverId, uprightUrlFor } from '../src/boxes-and-k
 import { matchBackdrop, matchCampaignArt } from '../src/boxes-and-kitties/art/match.js';
 import { artTesting, chapterDir, listArtPacks, PACK_RECEIPT_FILE, resolveArtAsset } from '../src/boxes-and-kitties/art/packs.js';
 import { saveCampaignAsset } from '../src/boxes-and-kitties/art/store.js';
-import { currentStoryCg, seenStoryCgs, storyBackground, storyChapterId, storyIds } from '../src/boxes-and-kitties/art/story-art.js';
+import { currentStoryCg, endingStoryCg, seenStoryCgs, storyBackground, storyChapterId, storyIds } from '../src/boxes-and-kitties/art/story-art.js';
 import { openStoryPicture, storyPictureList } from '../src/boxes-and-kitties/art/story-view.js';
 import { advanceOffers } from '../src/boxes-and-kitties/rules/arc.js';
 import { evaluateEnding } from '../src/boxes-and-kitties/rules/endings.js';
@@ -169,16 +169,20 @@ describe('Story pictures', () => {
             const { world } = bundledEntry(story);
             const lose = (changes, options = {}) => {
                 const state = { status: 'active', mode: 'story', turn: 9, noFights: world.sealed.noFights, flags: {}, scars: [], battles: [], turns: [], choices: { finale: Boolean(options.finale) }, sheet: { health: { now: 5, max: 5 }, resolve: { now: 5, max: 5 } }, clocks: { doom: { now: 2, max: 6 } }, ...changes };
-                const seen = seenStoryCgs({ ...state, status: 'archived', ending: evaluateEnding(state, world, options) }, story);
-                return seen.filter(cg => cg.proof.some(proof => proof.startsWith('ending:'))).map(cg => cg.id);
+                const finished = { ...state, status: 'archived', ending: evaluateEnding(state, world, options) };
+                const pictures = seenStoryCgs(finished, story)
+                    .filter(cg => cg.proof.some(proof => proof.startsWith('ending:'))).map(cg => cg.id);
+                assert.equal(endingStoryCg(finished, story)?.id, pictures[0], `${story}: ending page and Album agree`);
+                return pictures;
             };
             const full = { clocks: { doom: { now: 6, max: 6 } } };
             const finale = { finale: { outcome: 'failure' } };
             const lost = lose({}, finale);
             assert.equal(lost.length, 1, `${story} keeps the picture of its lost finale`);
             const exhaustion = story === 'doors-at-six' ? ['cg-9439fbc9b9'] : [];
-            assert.deepEqual(lose(full), exhaustion, `${story}: doom in an ordinary turn`);
-            assert.deepEqual(lose(full, finale), exhaustion, `${story}: doom on the finale turn`);
+            const doom = story === 'the-pale-blue-envelope' ? ['cg-d74046cb99'] : exhaustion;
+            assert.deepEqual(lose(full), doom, `${story}: doom in an ordinary turn`);
+            assert.deepEqual(lose(full, finale), doom, `${story}: doom on the finale turn`);
             assert.deepEqual(lose({}, { forfeit: true }), [], `${story}: walking away`);
             assert.deepEqual(lose({ sheet: { health: { now: 0, max: 5 }, resolve: { now: 5, max: 5 } } }), exhaustion, `${story}: health`);
             assert.deepEqual(lose({ sheet: { health: { now: 5, max: 5 }, resolve: { now: 0, max: 5 } } }), exhaustion, `${story}: resolve`);

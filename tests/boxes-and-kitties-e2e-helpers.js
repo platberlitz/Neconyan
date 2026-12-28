@@ -7,10 +7,45 @@ import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './i
 
 export const ROOT = '#bk-root';
 export const SCREENS = process.env.NECONYAN_BK_SCREENS_DIR || '';
+export const STORY_SCREENSHOTS = process.env.NECONYAN_BK_STORY_SCREENSHOTS === '1';
 
 export async function screenshot(page, info, name) {
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: SCREENS ? `${SCREENS}/${name}.png` : info.outputPath(`${name}.png`) });
+}
+
+export async function installStoryScreenshotArt(app, scenario, { workroom = false } = {}) {
+    if (!STORY_SCREENSHOTS) return;
+    const { downloadChapter } = await import('../src/boxes-and-kitties/art/packs.js');
+    const options = { dataRoot: app.dataRoot };
+    await downloadChapter(`story-${scenario}`, options);
+    if (workroom) await downloadChapter('people-workroom', options);
+}
+
+export async function storyScreenshot(page, info, scenario, phone, view) {
+    if (!STORY_SCREENSHOTS) return;
+    if (view === 'gallery') {
+        const card = page.locator(`${ROOT} .bk-scn-card[data-scenario-id="${scenario}"]`);
+        await card.scrollIntoViewIfNeeded();
+        const cover = card.locator('.bk-scn-art-img');
+        await expect(cover).toHaveAttribute('src', new RegExp(`/cover-${scenario}(?:[?]|$)`));
+        await expect.poll(() => cover.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    }
+    if (view === 'opening') {
+        const stage = page.locator(`${ROOT} .bk-stage`);
+        const background = stage.locator('.bk-stage-bg:not(.bk-stage-bg-prev)');
+        await expect(background).toBeVisible();
+        await expect.poll(() => background.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+        const faces = stage.locator('.bk-stage-actors img:visible');
+        await expect.poll(() => faces.evaluateAll(images => images.some(img => img.naturalWidth > 0))).toBe(true);
+        await stage.scrollIntoViewIfNeeded();
+    }
+    if (view === 'choice') {
+        const choices = page.locator(`${ROOT} .bk-page--choices`);
+        await choices.locator('button:is(.bk-plaque, .bk-talk-chip, .bk-plaque-plain):visible:not([disabled])').first().scrollIntoViewIfNeeded();
+    }
+    await settle(page);
+    await screenshot(page, info, `bk-pr-${scenario}-${phone ? 'phone' : 'desktop'}-${view}`);
 }
 
 export async function openAccount(app, { phone = false, activeConnection = false, configureSettings, contextOptions } = {}) {

@@ -2,10 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { createBuild } from '../src/boxes-and-kitties/builder/commands.js';
-import { loadCampaign, listLiveCampaignIds } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { commitEvents, loadCampaign, listLiveCampaignIds } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, chooseBest, goToSetupStep, openAccount, openMode, press, screenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, STORY_SCREENSHOTS, chooseBest, goToChoicesPage, goToSetupStep, installStoryScreenshotArt, openAccount, openMode, press, screenshot, storyScreenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 import { closeStageCard, follow, openKamige, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -21,6 +21,36 @@ async function tableMenu(page, phone, item) {
 function answerDialog(page, phone, name) {
     const dialog = page.locator('dialog.popup[open]').last();
     return press(page, dialog.getByRole('button', { name, exact: true }), phone);
+}
+
+async function captureQuietEnding(page, info, root, { scenario, phone, kamige = false, title }) {
+    if (!STORY_SCREENSHOTS) return;
+    const loaded = listLiveCampaignIds(root).map(id => loadCampaign(root, id, { repair: false }))
+        .find(entry => entry?.state.status === 'active' && !entry.state.parked);
+    const { campaign, state } = loaded;
+    // Resume just before a choice with Resolve already spent, then let the normal turn seal the ending.
+    commitEvents(root, campaign.id, state, [{
+        type: 'effects.applied', turn: state.turn,
+        data: { stage: 'outcome', effects: [{ type: 'resolve', value: -99, source: 'nerve' }] },
+    }], { at: new Date().toISOString(), campaign });
+    const mode = kamige ? 'kamige-maker' : 'boxes-and-kitties';
+    await page.goto(new URL(`/?neconyanView=${mode}&campaign=${campaign.id}`, page.url()));
+    await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+    if (kamige) {
+        await settled(page);
+        await closeStageCard(page, phone);
+        await goToChoicesPage(page, phone);
+        const choice = page.locator(`${ROOT} .bk-page--choices :is(.bk-talk-chip, .bk-plaque-plain):not([disabled])`).first();
+        await press(page, choice, phone);
+    } else {
+        await waitForChoices(page);
+        await chooseBest(page, phone);
+    }
+    const ending = page.locator(`${ROOT} .bk-ending[data-bk-ending="quiet"]`);
+    await expect(ending.locator('.bk-ending-title')).toHaveText(title, { timeout: 30000 });
+    await expect(ending.locator('.bk-ending-class, .bk-wax-class')).toHaveCount(0);
+    await ending.locator('.bk-ending-plate').scrollIntoViewIfNeeded();
+    await storyScreenshot(page, info, scenario, phone, 'ending');
 }
 
 test('playing an unedited Parcel build offers the Workroom choices', async ({ app }, info) => {
@@ -58,6 +88,8 @@ for (const phone of [true, false]) {
     const device = phone ? 'phone' : 'desktop';
     test(`Parcel starts with Home choices, keeps edits for this telling and plays through the opening on ${device}`, async ({ app }, info) => {
         test.setTimeout(120000);
+        const scenario = 'the-parcel-for-nobody';
+        await installStoryScreenshotArt(app, scenario, { workroom: true });
         const home = { miso: 'male', taro: 'female', nori: 'neutral' };
         const keys = Object.fromEntries(Object.entries(home).map(([person, value]) => [`neconyanAssistantGender:${person}`, value]));
         const { page } = await openAccount(app, {
@@ -67,6 +99,7 @@ for (const phone of [true, false]) {
         await openKamige(page);
         await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
         await press(page, page.locator(`${ROOT} .bk-scn-gallery button`).filter({ hasText: 'The Parcel for Nobody' }).first(), phone);
+        await storyScreenshot(page, info, scenario, phone, 'gallery');
         for (const [person, initial] of Object.entries(home)) {
             const name = person[0].toUpperCase() + person.slice(1);
             await expect(page.getByRole('combobox', { name, exact: true })).toHaveValue(initial);
@@ -90,7 +123,13 @@ for (const phone of [true, false]) {
         expect(read().campaign.frozen.storyGenders).toEqual(chosen);
         const on = () => read().state.kamige.scene.id;
         expect(on()).toBe('a-parcel-for-nobody');
+        if (STORY_SCREENSHOTS) await closeStageCard(page, phone);
+        await storyScreenshot(page, info, scenario, phone, 'opening');
         await screenshot(page, info, `parcel-opening-${device}`);
+        if (STORY_SCREENSHOTS) {
+            await goToChoicesPage(page, phone);
+            await storyScreenshot(page, info, scenario, phone, 'choice');
+        }
         if (phone) {
             await closeStageCard(page, phone);
             await tableMenu(page, phone, '.bk-menu-save-once');
@@ -130,10 +169,13 @@ for (const phone of [true, false]) {
             expect(active().campaign.frozen.storyGenders).toEqual(chosen);
             expect(active().state.kamige.scene.id).toBe('a-parcel-for-nobody');
         }
+        await captureQuietEnding(page, info, root, { scenario, phone, kamige: true, title: 'An Early Night' });
     });
 
     test(`Doors plays an opening and a checked turn with a live storyteller on ${device}`, async ({ app }, info) => {
         test.setTimeout(120000);
+        const scenario = 'doors-at-six';
+        await installStoryScreenshotArt(app, scenario, { workroom: true });
         const opening = 'Miso leans across the workroom table. A strip of masking tape hangs from an ear, and there are five more stuck to the window. Nell Rowan puts the odds and ends from her repair bag on a piece of newspaper: three hinges, a nail as crooked as a finger and several screws that have long since lost their threads.\n\nThe tram bell cuts through the talk. ‘The bottom hinge first,’ Nell says, still sorting the screws. There is a brush mark on her sleeve in a colour that the wall no longer is.';
         const next = 'The folding chairs scrape on the floorboards. Nori puts a much-too-small piece of paper on the back of the largest one and smooths both corners. Nell Rowan holds up the crooked nail, considers it, then puts it back in her pocket.\n\nThere is a draught under the door. Somewhere on the stairs a cup meets a saucer with a clink, and someone laughs before the sound has finished.';
         const prompts = [];
@@ -180,6 +222,7 @@ for (const phone of [true, false]) {
             await openMode(page);
             await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
             await press(page, page.locator(`${ROOT} .bk-scn-gallery button`).filter({ hasText: 'Doors at Six' }).first(), phone);
+            await storyScreenshot(page, info, scenario, phone, 'gallery');
             await expect(page.getByRole('combobox', { name: 'Taro', exact: true })).toBeVisible();
             await goToSetupStep(page, 'character', phone);
             await press(page, page.locator(`${ROOT} .bk-persona-option[data-bk-persona='${personaAvatar}']`), phone);
@@ -200,14 +243,20 @@ for (const phone of [true, false]) {
             expect(askedToOpen).toContain('Wren Ashdown');
             expect(askedToOpen).toContain('Nell Rowan');
             expect(read().state.noFights).toBe(true);
+            await storyScreenshot(page, info, scenario, phone, 'opening');
             await screenshot(page, info, `doors-opening-${device}`);
             const turn = read().state.turn;
+            if (STORY_SCREENSHOTS) {
+                await goToChoicesPage(page, phone);
+                await storyScreenshot(page, info, scenario, phone, 'choice');
+            }
             await chooseBest(page, phone);
             await expect.poll(() => read().state.turn, { timeout: 30000 }).toBeGreaterThan(turn);
             await waitForChoices(page);
             await expect.poll(() => prompts.some(prompt => /Narrate this turn:/.test(prompt))).toBe(true);
             expect(read().state.mode).not.toBe('battle');
             await screenshot(page, info, `doors-next-turn-${device}`);
+            await captureQuietEnding(page, info, root, { scenario, phone, title: 'Tea for Four' });
         } finally {
             app.provider.mode.reply = null;
         }
