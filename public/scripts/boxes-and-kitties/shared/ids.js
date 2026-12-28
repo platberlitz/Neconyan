@@ -7,5 +7,6 @@ export function isCampaignId(value) {
 export function cleanRoute(route) {
     const campaign = isCampaignId(route?.campaign) ? route.campaign : null;
     const chronicle = isCampaignId(route?.chronicle) ? route.chronicle : null;
-    return { campaign, chronicle };
+    const setup = ['new', 'make'].includes(route?.setup) ? route.setup : null;
+    return { campaign, chronicle, setup };
 }

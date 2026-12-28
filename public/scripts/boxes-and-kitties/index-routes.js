@@ -149,7 +149,7 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
         }
     };
     return ctx.load(state, async isCurrent => {
-        const [{ renderSetup }, rules, settings, scenarios, genres, personas, notes, lorebooks, kamigeSetup] = await Promise.all([
+        const [{ renderSetup }, rules, settings, scenarios, genres, personas, notes, lorebooks, kamigeSetup, initialOverview] = await Promise.all([
             import('./views/setup.js'),
             state.api.rules(),
             state.api.settings().catch(() => null),
@@ -159,12 +159,13 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
             state.api.notes().catch(() => null),
             state.api.lorebooks().catch(() => null),
             state.root.dataset.bkKind ? import('./views/kamige-setup.js') : null,
+            overview ?? state.api.overview(),
             state.root.dataset.bkKind ? ctx.ensureLazyStyles('kamige') : null,
         ]);
         if (!isCurrent()) return;
         const kamige = kamigeSetup?.createKamigeSetup(scenarios.bundled) ?? null;
         const setup = renderSetup({
-            overview,
+            overview: initialOverview,
             rules,
             scenarios,
             genres: [...(kamige?.genres ?? []), ...(genres?.genres || [])],
@@ -194,6 +195,7 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
                 beginSurprise: beginWith(async (draftId, body, onProgress) => waitAndBegin(state, await state.api.draft(draftId), body, onProgress)),
             },
         });
+        setup.dataset.bkSetupEntry = make ? 'make' : 'new';
         ctx.show(state, 'setup', setup);
         kamigeSetup?.followSetup(state.root);
         if (make) await setup.bkMake();

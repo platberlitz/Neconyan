@@ -114,9 +114,15 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await expect(page.locator(`${ROOT} .bk-wizard-step[data-bk-setup-step="gm"]`)).toHaveAttribute('aria-current', 'step', { timeout: 90000 });
         const [id] = fs.readdirSync(path.join(root, 'builds')).filter(name => fs.existsSync(path.join(root, 'builds', name, 'build.json')));
 
-        // Another day: a ready story is picked, she is invited, and then the finished surprise is played.
+        // Reloading returns directly to setup. Leaving it clears that return link.
         await reload();
-        await openKamige(page);
+        await expect(page.locator(`${ROOT}[data-bk-view="setup"] .bk-wizard-step[data-bk-setup-step="story"]`)).toHaveAttribute('aria-current', 'step', { timeout: 30000 });
+        await show('setup-after-reload');
+        await tap(page.locator(`${ROOT} .bk-back:visible`));
+        await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible();
+        await expect(page).not.toHaveURL(/bkSetup=/);
+
+        // A ready story is picked, she is invited, and then the finished surprise is played.
         await tap(page.locator(`${ROOT} .bk-new-game`));
         await tap(page.locator(`${GALLERY} button`).filter({ hasText: 'Kneading You' }).first());
         await invite('hazel.png', 'Main character');

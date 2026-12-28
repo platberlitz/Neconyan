@@ -64,8 +64,10 @@ for (const [size, viewport] of Object.entries(SIZES)) {
             },
             /** Opens New game on one tab. */
             async gallery(tab, open = openKamige) {
-                await open(page);
-                await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
+                if (open) {
+                    await open(page);
+                    await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
+                }
                 await press(page, page.locator(`${GALLERY} [data-bk-scn-tab="${tab}"]`), phone);
             },
             async begin() {
@@ -107,6 +109,8 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         expect(bytes(id)).toBe(before);
         await expect(page.locator(`${GALLERY} .bk-scn-card[data-build-id]`)).toHaveCount(1);
 
+        await tap(page.locator(`${ROOT} .bk-back:visible`));
+        await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible();
         await reload();
         await gallery('mine');
         const made = page.locator(`${GALLERY} .bk-scn-card[data-build-id]`);
@@ -154,7 +158,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
 
         // The page may be left. The same kamige goes on being written, and Play finds it again.
         await reload();
-        await gallery('mine');
+        await gallery('mine', null);
         await tap(card(id).locator('[data-bk-build-play]'));
         await expect(page.locator(`${BUILDER} .bk-bld-progress`)).toBeVisible();
         await expect(question, 'nothing is asked while it is being written').toBeHidden();
@@ -228,7 +232,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         expect(await seen()).toEqual([]);
 
         await reload();
-        await gallery('surprise');
+        await gallery('surprise', null);
         await expect(card(id)).toContainText(parts.premise.value.title);
         expect(await seen()).toEqual([]);
         await card(id).scrollIntoViewIfNeeded();

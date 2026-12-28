@@ -365,6 +365,23 @@ function setBusy(state, value) {
     state.busy = Math.max(0, state.busy + (value ? 1 : -1));
 }
 
+function syncSetupLink(state, entry) {
+    if (!entry && !state.setupLink) return;
+    const url = new URL(window.location.href);
+    if (entry) {
+        state.setupLink = state.root.dataset.bkKind === 'kamige' ? 'kamige-maker' : 'boxes-and-kitties';
+        url.searchParams.set('neconyanView', state.setupLink);
+        url.searchParams.set('bkSetup', entry);
+    } else {
+        if (url.searchParams.get('neconyanView') === state.setupLink && url.searchParams.has('bkSetup')) {
+            url.searchParams.delete('neconyanView');
+            url.searchParams.delete('bkSetup');
+        }
+        state.setupLink = null;
+    }
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+}
+
 function show(state, name, element, current = {}) {
     if (session !== state) return;
     if (state.table) {
@@ -373,6 +390,7 @@ function show(state, name, element, current = {}) {
     }
     state.current = { view: name, ...current };
     state.root.dataset.bkView = name;
+    syncSetupLink(state, name === 'setup' ? element.dataset.bkSetupEntry : null);
     if (name !== 'table') {
         delete state.root.dataset.bkTier;
         delete state.root.dataset.bkGenre;
@@ -644,9 +662,10 @@ function showAssetStudio(state, from = {}) {
 }
 
 function route(state, value) {
-    const { campaign, chronicle } = cleanRoute(value);
+    const { campaign, chronicle, setup } = cleanRoute(value);
     if (campaign && isCampaignId(campaign)) return openCampaign(state, campaign);
     if (chronicle) return openChronicle(state, chronicle);
+    if (setup === 'new' || (setup === 'make' && state.root.dataset.bkKind === 'kamige')) return showSetup(state, null, setup === 'make');
     return showHall(state);
 }
 
@@ -678,6 +697,7 @@ export async function open(options = {}) {
 export async function close() {
     const state = session;
     if (!state) return true;
+    syncSetupLink(state, null);
     session = null;
     state.generation += 1;
     state.controller.abort();
