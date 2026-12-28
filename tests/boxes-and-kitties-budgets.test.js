@@ -319,7 +319,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 1830.625 KiB (1,874,531 B measured) with Kamige Maker parity, image prompts and
         // the lazy My party conversation, which uses the same sentence fitting as phone Talk.
         // Raised to 1833.25 KiB for written cast and the Workroom story setup and endings.
-        expect(total).toBeLessThanOrEqual(1833.25 * KIB);
+        // Raised to 1833.375 KiB (1,877,353 B measured) to preserve the shop position through a trade.
+        expect(total).toBeLessThanOrEqual(1833.375 * KIB);
     });
 
     test('loads My party only when it opens from a kamige', () => {

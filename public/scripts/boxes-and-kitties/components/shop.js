@@ -19,7 +19,6 @@ export function openShop({ host, api, getView, shopId, onRefetch, cue = () => {}
     let busy = false;
     let notice = '';
     let tone = '';
-    let focusId = '';
     let closed = false;
 
     const titleId = `bk-shop-title-${++sheets}`;
@@ -44,8 +43,8 @@ export function openShop({ host, api, getView, shopId, onRefetch, cue = () => {}
 
     async function send(action, label) {
         if (busy || closed || !settled()) return;
+        const shelf = { tab, top: body.querySelector('.bk-shop-panel')?.scrollTop, id: action.stockId || action.itemKey };
         busy = true;
-        focusId = action.stockId || action.itemKey || '';
         render();
         try {
             const out = await postTrade(api, view.id, { seq: view.state.seq, requestId: requestId(), ...action });
@@ -65,7 +64,7 @@ export function openShop({ host, api, getView, shopId, onRefetch, cue = () => {}
             busy = false;
         }
         say(notice);
-        render();
+        render(shelf.tab === tab ? shelf : undefined);
         await onRefetch?.();
     }
 
@@ -139,14 +138,15 @@ export function openShop({ host, api, getView, shopId, onRefetch, cue = () => {}
         }, [h('span', { text: label })]);
     }
 
-    function render() {
+    function render(shelf) {
         if (closed) return;
         const active = document.activeElement;
         const hadFocus = active instanceof Node && dialog.contains(active);
         const focusTab = active?.getAttribute?.('role') === 'tab';
-        // A trade redraws the shelf: keep its scroll and focus near the card just used.
         const was = body.querySelector('.bk-shop-panel');
-        const keep = was?.dataset.bkTab === tab ? was.scrollTop : 0;
+        // The busy redraw can clamp the scroll and move focus off the deal.
+        const keep = shelf?.top ?? (was?.dataset.bkTab === tab ? was.scrollTop : 0);
+        const focusId = shelf?.id ?? active?.dataset?.bkDeal;
         const acts = () => [...body.querySelectorAll('.bk-shop-act')];
         const used = acts().findIndex(node => node.dataset.bkDeal === focusId);
         clear(body);
@@ -201,14 +201,13 @@ export function openShop({ host, api, getView, shopId, onRefetch, cue = () => {}
                 body.querySelector(`#${titleId}-${tab}`)?.focus();
             });
         }
-        if (focusTab) body.querySelector(`#${titleId}-${tab}`)?.focus();
+        if (focusTab && !shelf) body.querySelector(`#${titleId}-${tab}`)?.focus();
         else if (hadFocus || focusId) {
-            const near = acts().map((node, i) => [Math.abs(i - used), node]).filter(([, node]) => !node.disabled).sort((a, b) => a[0] - b[0])[0]?.[1];
+            const near = focusId && acts().map((node, i) => [Math.abs(i - used), node]).filter(([, node]) => !node.disabled).sort((a, b) => a[0] - b[0])[0]?.[1];
             const target = near || body.querySelector('.bk-shop-close');
             target?.focus({ preventScroll: true });
-            target?.scrollIntoView?.({ block: 'nearest' });
+            near?.scrollIntoView({ block: 'nearest' });
         }
-        focusId = '';
     }
 
     render();

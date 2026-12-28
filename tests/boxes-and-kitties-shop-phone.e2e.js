@@ -206,6 +206,7 @@ for (const variant of VARIANTS) {
             // Buying keeps the list where it was, so the next card is still under the thumb.
             const before = last.scrolled;
             const buy = sheet.locator('.bk-shop-act.menu_button_primary').last();
+            const bought = sheet.locator(`.bk-shop-act[data-bk-deal="${await buy.getAttribute('data-bk-deal')}"]`);
             await press(page, buy, true);
             await expect(sheet.locator('.bk-shop-notice')).toContainText('Bought');
             await longTitle(page);
@@ -223,6 +224,7 @@ for (const variant of VARIANTS) {
             });
             expect(kept.top, `${variant.name}: the list keeps its place after buying`).toBeGreaterThanOrEqual(before - 4);
             expect(kept.focusShown, `${variant.name}: the next card stays in view after buying`).toBe(true);
+            if (await bought.isEnabled()) await expect(bought).toBeFocused();
             expectFits(await measure(page, variant), variant, 'after buying');
             await shot('bought');
 
