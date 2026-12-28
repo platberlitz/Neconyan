@@ -13,23 +13,17 @@ function lazySlot(key, load, make) {
         lazyMods[key] = m;
         const node = make(m);
         if (node) slot.replaceChildren(node);
+        if (slot.isConnected) dispatchEvent(new Event('resize'));
     }).catch(() => {});
     return slot;
 }
 const renderTropeCardSlot = (report, { showCard = true } = {}) => (report && showCard !== false ? lazySlot('tg', () => import('../components/trope-guard-card.js'), m => m.renderTropeGuardCard(report, { showCard })) : null);
 const shortNote = s => s && h('p', { class: 'bk-quiet bk-shortfall', text: `Shorter than asked: ${s.words} of ${s.targetWords} words, ${s.exchanges} of ${s.minExchanges} exchanges.` });
 const pageCitations = sources => (Array.isArray(sources) && sources.length ? lazySlot('cite', () => import('./story-scroll.js'), m => m.webCitations(sources)) : null);
-import {
-    beatsForLines,
-    beatsForOpening,
-    beatsForTurn,
-    collectPortraitUrls,
-    hasPersonaSpriteArt,
-    paginateBeats,
-    personaNameOf,
-    personaSpriteOf,
-    phoneCharLimitForPreset,
-} from '../shared/beats.js';
+import { beatsForLines, beatsForOpening, beatsForTurn, collectPortraitUrls, hasPersonaSpriteArt, personaNameOf, personaSpriteOf } from '../shared/beats.js';
+
+// Only a phone needs it; until it is here, or without it, a long page scrolls.
+let pageFit = null;
 
 export function pendingPage(view, pending, ruling, kittyless, allBeats) {
     const beat = pending.spoken ? {
@@ -53,33 +47,47 @@ export function latestTurn(view) {
 }
 
 /** Table page-turn flow: one speaker beat per page, then the Choices page. */
-export function createStoryPages({
-    choicesBox,
-    kittyless = false,
-    onBeatChange,
-    onFaces,
-    onOpenLog,
-} = {}) {
+export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, onFaces, onOpenLog } = {}) {
     let lastContentKey = '';
     let lastBaseKey = '';
     let drawn = [];
     let returnToChoices = false;
     let choicesPageIndex = -1;
-    let activeLayout = '';
-    let activeDevice = '';
     let lastRenderArgs = null;
+    let reading = null;
+    let drawnFor = '';
+    let room = Infinity;
+    let measured = 0;
+    let tried = '';
 
-    function currentPaginationLimit() {
-        const root = document.getElementById('bk-root');
-        const device = activeDevice || root?.dataset?.bkDevice || 'desktop';
-        const layout = activeLayout || root?.dataset?.bkLayout || 'storybook-folio';
-        if (device !== 'phone') return 0;
-        return phoneCharLimitForPreset(layout);
+    /** The page last read in each story, kept in this browser: [turn, place], no place on the Choices page. */
+    function lastRead(place) {
+        const id = lastRenderArgs?.view?.id;
+        try {
+            const all = JSON.parse(localStorage.getItem('bk-page-read')) ?? {};
+            if (!place) return all[id];
+            delete all[id];
+            localStorage.setItem('bk-page-read', JSON.stringify(Object.fromEntries([...Object.entries(all), [id, place]].slice(-40))));
+        } catch { /* Without storage a story opens on the first page of its turn. */ }
     }
 
-    function paginateIfNeeded(beats) {
-        const limit = currentPaginationLimit();
-        return limit > 0 ? paginateBeats(beats, { maxChars: limit }) : beats;
+    // Phones, upright or sideways: a page never scrolls, a longer one goes on over further pages.
+    const boxOf = () => (pager.track.clientWidth && (document.getElementById('bk-root')?.dataset.bkDevice === 'phone' || matchMedia('(max-height: 500px)').matches)
+        ? `${pager.track.clientWidth}:${innerHeight}` : '');
+
+    function refit(grown) {
+        const slide = pager.track.children[pager.index()];
+        // The keyboard changes the height too: the Choices page is left alone until the page is turned.
+        if (!lastRenderArgs || !slide || isOnChoicesPage()) return;
+        if (boxOf() === drawnFor) {
+            if (!drawnFor || !pager.current().beat || !pageFit.tooTall(slide)) return;
+            // Again only with less height than measured, or more to show.
+            const height = Math.max(pageFit.heightOf(slide), 96);
+            if (grown ? slide.innerHTML === tried : height >= measured) return;
+            tried = slide.innerHTML;
+            room = Math.min(room, height);
+        } else room = Infinity;
+        render(lastRenderArgs);
     }
 
     const logBtn = button('Log', {
@@ -95,7 +103,7 @@ export function createStoryPages({
         iconName: 'fa-forward-step',
         className: 'bk-to-choices-btn',
         hidden: true,
-        onclick: () => goToChoices(),
+        onclick: () => choicesPageIndex >= 0 && pager.go(choicesPageIndex),
     });
 
     const choicesPage = h('div', { class: 'bk-page-inner bk-page-choices' });
@@ -106,63 +114,38 @@ export function createStoryPages({
         extraControls: [logBtn, toChoicesBtn],
         onChange: (index, item) => {
             syncJumpButton(index);
-            if (item?.kind === 'choices') {
-                const slide = choicesBox?.closest('.bk-page--choices');
-                if (slide) slide.scrollTop = 0;
-            }
+            if (item?.kind === 'choices') topOfChoices();
             onBeatChange?.(item?.beat ?? null, item?.kind ?? 'beat', index - lastPage);
             lastPage = index;
+            reading = item?.at || null;
+            lastRead([lastBaseKey, reading]);
+            refit();
         },
     });
 
     function syncJumpButton(index = pager.index()) {
-        const hasChoicesAhead = choicesPageIndex > 0 && index < choicesPageIndex;
-        toChoicesBtn.hidden = !hasChoicesAhead;
+        toChoicesBtn.hidden = index >= choicesPageIndex;
     }
 
-    function goToChoices({ instant = false } = {}) {
-        if (choicesPageIndex >= 0) {
-            pager.go(choicesPageIndex, { instant });
-            return true;
-        }
-        return false;
+    function topOfChoices() {
+        const slide = choicesBox?.closest('.bk-page--choices');
+        if (slide) slide.scrollTop = 0;
     }
 
     function isOnChoicesPage() {
         return pager.current()?.kind === 'choices';
     }
 
-    function setDockWorking(node, compact) {
-        if (!node) { pager.setDock(null); return; }
-        node.classList.toggle('bk-working-compact', Boolean(compact));
-        if (compact) node.dataset.bkCompact = 'true';
-        else delete node.dataset.bkCompact;
-        pager.setDock(compact ? node : null);
-    }
-
     function render(args) {
         lastRenderArgs = args;
-        const {
-            view,
-            names,
-            pendingRuling,
-            rolledShown,
-            setRolledShown,
-            clearPending,
-            isOpeningWaiting,
-            hasChoices,
-            battleView = null,
-            workingNode = null,
-            liveStory = null,
-        } = args;
+        const { view, names, pendingRuling, rolledShown, setRolledShown, clearPending, isOpeningWaiting, hasChoices, battleView = null, workingNode = null, liveStory = null } = args;
         const state = view.state;
         const turns = Array.isArray(state.turns) ? state.turns : [];
         const battle = state?.mode === 'battle' && state.battle ? state.battle : null;
-        const pages = [];
+        let pages = [];
         const allBeats = [];
-        const wasOnChoices = isOnChoicesPage();
+        let wasOnChoices = isOnChoicesPage();
         const place = pager.track.children[pager.index()]?.scrollTop;
-        const pageLimit = currentPaginationLimit();
         let contentKey = '';
         let baseKey = '';
         let dockWorking = false;
@@ -184,18 +167,14 @@ export function createStoryPages({
                 if (dataset || aside) props.dataset = aside ? { ...dataset, bkAsideSide: beat.role === 'player' ? 'end' : 'start' } : dataset;
                 const body = aside ? renderAside(beat, main, { kittyless }) : [renderBubble(beat, { kittyless })];
                 if (!aside) main = beat;
-                pages.push({
-                    kind: 'beat',
-                    label: beat.speakerName,
-                    beat,
-                    node: h('div', props, [i === 0 ? prefix : null, ...body, ...(i === list.length - 1 ? suffix : [])].filter(Boolean)),
-                });
+                const parts = [i === 0 && prefix, ...body, ...(i === list.length - 1 ? suffix : [])].filter(Boolean);
+                pages.push({ kind: 'beat', label: beat.speakerName, beat, node: h('div', props, parts) });
             });
         }
 
         const liveBuilt = liveStory?.buildPages?.({
             view, state, battle, battleView, isOpeningWaiting, pendingRuling,
-            shortReport, tray, names, rolledShown, setRolledShown, allBeats, pageLimit,
+            shortReport, tray, names, rolledShown, setRolledShown, allBeats,
         }) || null;
 
         if (liveBuilt) {
@@ -204,14 +183,14 @@ export function createStoryPages({
             contentKey = liveBuilt.contentKey;
             dockWorking = Boolean(liveBuilt.dockWorking && workingNode);
         } else if (battle) {
-            const combined = [...(battleView?.reportBeats?.(view, { short: shortReport }) || []), ...paginateIfNeeded(beatsForLines(battle.lines, battle.narration, view))];
+            const combined = [...(battleView?.reportBeats?.(view, { short: shortReport }) || []), ...beatsForLines(battle.lines, battle.narration, view)];
             pushBeats('bk-entry is-battle', combined, { suffix: [renderTropeCardSlot(battle.tropeGuard, { showCard: showTropeCard })] });
             if (state.phase === 'narrating') addWorking('Game Master working');
-            baseKey = `battle:${battle.encounterId}:${battle.round}:${battle.report?.round || 0}:${pageLimit}`;
+            baseKey = `battle:${battle.encounterId}:${battle.round}:${battle.report?.round || 0}`;
             contentKey = `${baseKey}:${state.phase}:sealed:${pages.length}`;
         } else if (isOpeningWaiting) {
             addWorking('Setting the scene');
-            baseKey = `opening:${pageLimit}`;
+            baseKey = 'opening';
             contentKey = 'opening:pending';
         } else if (pendingRuling && !turns.some(turn => turn.n === pendingRuling.n)) {
             const ruling = tray(pendingRuling, names, { kittyless });
@@ -219,14 +198,14 @@ export function createStoryPages({
             setRolledShown(pendingRuling.n);
             pages.push(pendingPage(view, pendingRuling, ruling, kittyless, allBeats));
             if (state.phase === 'narrating') addWorking('Writing');
-            baseKey = `turn:${pendingRuling.n}:${pageLimit}`;
+            baseKey = `turn:${pendingRuling.n}`;
             contentKey = `${baseKey}:${state.phase}:pending`;
         } else {
             clearPending?.();
             const isEnding = state.status === 'ending' || state.phase === 'ending';
             const newest = latestTurn(view);
             if (newest) {
-                const beats = paginateIfNeeded(beatsForTurn(newest, view));
+                const beats = beatsForTurn(newest, view);
                 const suffix = [shortNote(newest.shortfall), pageCitations(newest.webSources), renderTropeCardSlot(newest.tropeGuard, { showCard: showTropeCard })];
                 const ds = { turn: String(newest.n) };
                 if (!beats.length) {
@@ -234,14 +213,14 @@ export function createStoryPages({
                 } else {
                     pushBeats('bk-entry', beats, { prefix: tray(newest, names, { kittyless }), suffix, dataset: ds });
                 }
-                baseKey = `turn:${newest.n}:${pageLimit}`;
+                baseKey = `turn:${newest.n}`;
                 contentKey = `${baseKey}:${state.phase}:sealed:${beats.length}`;
             } else {
                 const unanswered = view.frozen?.worldMode === 'custom' && state.opening?.source === 'template' && view.storyteller?.notice?.step === 'opening';
-                const openingBeats = unanswered ? [] : paginateIfNeeded(beatsForOpening(view));
+                const openingBeats = unanswered ? [] : beatsForOpening(view);
                 if (unanswered) pages.push({ kind: 'beat', label: 'Opening', node: h('div', { class: 'bk-page-inner bk-opening bk-unanswered' }, [h('p', {}, [h('b', { text: view.world?.title || view.title || '' })]), h('p', { text: view.world?.pitch || '' }), h('p', { class: 'bk-quiet', text: 'The storyteller did not answer.' })]) });
                 pushBeats('bk-opening', openingBeats, { suffix: [shortNote(state.opening?.shortfall), pageCitations(state.opening?.webSources), renderTropeCardSlot(state.opening?.tropeGuard, { showCard: showTropeCard })] });
-                baseKey = `opening:${pageLimit}`;
+                baseKey = 'opening';
                 contentKey = `${baseKey}:${state.opening?.source || ''}:${state.phase}:sealed:${openingBeats.length}`;
             }
             if (state.phase === 'narrating' || state.phase === 'rerolling' || isEnding) {
@@ -249,16 +228,27 @@ export function createStoryPages({
             }
         }
 
+        if (dockWorking) {
+            workingNode.classList.add('bk-working-compact');
+            workingNode.dataset.bkCompact = 'true';
+        }
+        pager.setDock(dockWorking ? workingNode : null);
+        if (baseKey !== lastBaseKey) room = Infinity;
+        pages.forEach((page, i) => { page.at = [i, 0]; });
+        drawnFor = boxOf();
+        if (drawnFor && pageFit) ({ pages, measured } = pageFit.fitPages(pages, pager, room));
+        else if (drawnFor) {
+            drawnFor = '';
+            import('../components/page-fit.js').then((m) => {
+                pageFit = m;
+                if (boxOf()) render(lastRenderArgs);
+            }).catch(() => {});
+        }
         choicesPageIndex = -1;
         if (hasChoices) {
             choicesPageIndex = pages.length;
             if (choicesBox.parentNode !== choicesPage) choicesPage.append(choicesBox);
-            pages.push({
-                kind: 'choices',
-                label: battle ? 'Your move' : 'Choices',
-                className: 'bk-page--choices',
-                node: choicesPage,
-            });
+            pages.push({ kind: 'choices', label: battle ? 'Your move' : 'Choices', className: 'bk-page--choices', node: choicesPage });
         }
 
         onFaces?.(collectPortraitUrls(allBeats, view));
@@ -276,19 +266,23 @@ export function createStoryPages({
         }
         drawn = next;
         keepLoadedImages([...pager.track.childNodes].filter(slide => !kept.includes(slide.firstChild)), pages.map(page => page.node).filter(node => !kept.includes(node)));
-        setDockWorking(dockWorking ? workingNode : null, dockWorking);
 
-        const sameBase = Boolean(baseKey) && baseKey === lastBaseKey;
-        // Turning the device pages the same turn afresh.
-        const turnOf = key => key.replace(/:\d+$/, '');
-        const sameTurn = baseKey && turnOf(baseKey) === turnOf(lastBaseKey);
+        const stored = lastBaseKey ? null : lastRead();
+        const resumed = Boolean(baseKey) && stored?.[0] === baseKey;
+        if (resumed) {
+            reading = stored[1];
+            wasOnChoices = !reading;
+        }
+        const sameTurn = resumed || (Boolean(baseKey) && baseKey === lastBaseKey);
         if (!sameTurn) {
             returnToChoices = false;
         } else if (state.phase === 'rerolling' && wasOnChoices) {
             returnToChoices = true;
         }
-        let jumpTo = sameContent || sameBase ? prevIndex : 0;
-        if (!sameContent && sameTurn && choicesPageIndex >= 0 && (returnToChoices || wasOnChoices)) {
+        // The place is kept in the words: another screen or text size pages them afresh.
+        const placeOf = ([i, from]) => Math.max(0, pages.findLastIndex(({ at }) => at && (at[0] < i || (at[0] === i && at[1] <= from))));
+        let jumpTo = !sameTurn ? 0 : reading ? placeOf(reading) : prevIndex;
+        if (sameTurn && choicesPageIndex >= 0 && (returnToChoices || wasOnChoices)) {
             jumpTo = choicesPageIndex;
             returnToChoices = false;
         }
@@ -299,37 +293,29 @@ export function createStoryPages({
         pager.setPages(pages, { jumpTo, instant: true, silent: true });
         // Redraws keep the scroll place.
         if (sameContent && place) pager.track.children[pager.index()].scrollTop = place;
-        syncJumpButton(pager.index());
+        syncJumpButton();
         const current = pager.current();
-        if (!sameContent && current?.kind === 'choices') {
-            const slide = choicesBox?.closest('.bk-page--choices');
-            if (slide) slide.scrollTop = 0;
-        }
+        if (!sameTurn || !reading) reading = current?.at || null;
+        if (!sameContent && current?.kind === 'choices') topOfChoices();
         onBeatChange?.(current?.beat ?? null, current?.kind ?? 'beat');
     }
 
-    function setLayout({ layout, device } = {}) {
-        const nextLayout = layout || activeLayout;
-        const nextDevice = device || activeDevice;
-        const prevLimit = currentPaginationLimit();
-        activeLayout = nextLayout;
-        activeDevice = nextDevice;
-        const nextLimit = currentPaginationLimit();
-        if (lastRenderArgs && prevLimit !== nextLimit) {
-            render(lastRenderArgs);
-        }
-    }
+    const watch = new ResizeObserver(() => refit());
+    watch.observe(pager.track);
+    const listening = new AbortController();
+    for (const [target, type] of [[globalThis, 'resize'], [document.fonts, 'loadingdone']]) target?.addEventListener(type, refit, listening);
 
     return {
         element: pager.element,
         pager,
         render,
-        setLayout,
+        refit,
         isOnChoicesPage,
-        goToChoices,
         next: () => pager.next(),
         prev: () => pager.prev(),
         destroy() {
+            watch.disconnect();
+            listening.abort();
             pager.destroy();
         },
     };

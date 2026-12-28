@@ -1,3 +1,4 @@
+import { setImageSource } from '../../loaded-images.js';
 import { personaPortraitOf, personaSpriteArtOf, safePortraitUrl, spriteFor } from './gm-face.js';
 
 const CAT_RE = /(?:^|\/)(?:gm|ally|enemy|villain|cast|npcs?|pc|custom)-[a-z0-9-]+\.(?:png|webp|jpe?g)(?:$|[?#])/i;
@@ -193,4 +194,52 @@ export function resolveActorArt(view, actor, opts = {}) {
         if (hit) return hit;
     }
     return mono(m);
+}
+
+/** An actor's picture, else another of their own when it did not load. `broken` maps an address to when it may be tried again. */
+export function pictureOf(actor, view, broken) {
+    const works = url => url && !(broken.get(url) > Date.now());
+    if (!actor?.portraitUrl || works(actor.portraitUrl)) return actor?.portraitUrl;
+    const { actorId: id, role } = actor;
+    return [resolveActorArt(view, { id, kind: role }).url, role === 'player' ? personaPortraitOf(view) : partyLookup(view, id)?.portraitUrl].find(works);
+}
+
+export function paintActor(slot, img, actor, focus = 'rest', { view, broken, sprites, load, failed }) {
+    const d = slot.dataset, url = pictureOf(actor, view, broken);
+    d.bkFocus = url ? focus : 'rest';
+    d.bkDimmed = String(actor?.state === 'dimmed');
+    delete d.bkPersonaActor;
+    delete img.dataset.bkWantUrl;
+    slot.hidden = !url;
+    if (!url) {
+        img.removeAttribute('src');
+        d.bkActorState = 'empty';
+        for (const key of ['bkRole', 'bkKind', 'bkSpeaker', 'bkActorId', 'bkSpeaking']) delete d[key];
+        return;
+    }
+    const id = actor.actorId, now = d.bkActorId === id && img.complete && img.naturalWidth > 0 ? img.getAttribute('src') : '';
+    // Another speaker waits in their own plain picture, never in the former speaker's.
+    const plain = now || url.replace(/-\w+$/, '');
+    if (d.bkActorId !== id) img.removeAttribute('src');
+    if (now !== url && !sprites?.ready(url) && (now || sprites?.ready(plain)) && typeof Image === 'function') {
+        setImageSource(img, plain);
+        img.dataset.bkWantUrl = url;
+        load(url).then((ok) => {
+            if (img.dataset.bkWantUrl !== url) return;
+            delete img.dataset.bkWantUrl;
+            if (ok !== false) setImageSource(img, url);
+            else failed(url);
+        });
+    } else {
+        setImageSource(img, url);
+    }
+    Object.assign(d, {
+        bkActorState: actor.state || 'active',
+        bkRole: actor.role || 'gm',
+        bkKind: actor.isCatArt || actor.isSpriteArt ? 'sprite' : 'portrait',
+        bkSpeaker: id,
+        bkActorId: id,
+        bkSpeaking: String(focus === 'speaking'),
+    });
+    if (actor.role === 'player') d.bkPersonaActor = 'true';
 }

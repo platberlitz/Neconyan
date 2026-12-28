@@ -1,3 +1,4 @@
+import { unmark } from './narration-format.js';
 import {
     expressionFor,
     gmName,
@@ -161,7 +162,7 @@ export function speakerBeat({ kind = 'line', tag, text, callout = false }, speak
         portraitUrl: speaker.portraitUrl,
         isSpriteArt: Boolean(speaker.isSpriteArt),
         isCatArt: speaker.isCatArt,
-        text,
+        text: unmark(text),
         tone: detail.tone,
         toneMixed: detail.mixed,
         badge: tag === 'player' ? 'Written by the Game Master' : (aside ? 'Aside' : ''),
@@ -211,73 +212,6 @@ export function collectPortraitUrls(beats, view) {
         if (beat?.portraitUrl) urls.add(beat.portraitUrl);
     }
     return [...urls];
-}
-
-const PHONE_CHAR_LIMITS = Object.freeze({
-    'phantom-stage': 220, 'cinema-dock': 220, 'standing-stage': 220,
-    'casebook-column': 0, 'pantheon-plaque': 240, 'classic-adv': 220,
-    'nvl-overlay': 520, 'storybook-folio': 260, 'tactical-minimal': 260,
-});
-
-export function phoneCharLimitForPreset(layout) {
-    return layout && Object.hasOwn(PHONE_CHAR_LIMITS, layout) ? PHONE_CHAR_LIMITS[layout] : 240;
-}
-
-function splitLongUnit(unit, limit) {
-    const out = [];
-    let cur = '';
-    for (const w of unit.split(/\s+/).filter(Boolean)) {
-        if (!cur) cur = w;
-        else if (cur.length + 1 + w.length <= limit) cur += ` ${w}`;
-        else { out.push(cur); cur = w; }
-    }
-    if (cur) out.push(cur);
-    return out;
-}
-
-export function paginateBeatText(text, { maxChars = 220, maxLines = 4 } = {}) {
-    const raw = clean(text);
-    const limit = Number.isFinite(maxChars) && maxChars > 0 ? Math.floor(maxChars) : 0;
-    if (!raw) return [];
-    if (!limit) return [raw];
-    const paras = raw.split(/\n+/).map(p => p.trim()).filter(Boolean);
-    if (paras.length <= 1 && raw.length <= limit) return [raw];
-    const pages = [];
-    let cur = '';
-    let lines = 0;
-    const flush = () => { if (cur) { pages.push(cur); cur = ''; lines = 0; } };
-    for (const para of paras) {
-        const parts = para.split(/(?<=[.!?…]['’”"]?)\s+/).map(s => s.trim()).filter(Boolean);
-        const units = (parts.length ? parts : [para]).flatMap(s => (s.length <= limit ? [s] : splitLongUnit(s, limit)));
-        for (let i = 0; i < units.length; i += 1) {
-            const u = units[i];
-            const sep = !cur ? '' : (i === 0 ? '\n' : ' ');
-            const nl = lines + (i === 0 && cur ? 1 : 0);
-            if (!cur) {
-                cur = u; lines = 1;
-            } else if (cur.length + sep.length + u.length <= limit && nl <= maxLines) {
-                cur += sep + u; lines = nl;
-            } else {
-                flush(); cur = u; lines = 1;
-            }
-        }
-    }
-    flush();
-    return pages.length ? pages : [raw];
-}
-
-export function paginateBeats(beats, { maxChars = 0, maxLines = 4 } = {}) {
-    const list = Array.isArray(beats) ? beats : [];
-    const limit = Number.isFinite(maxChars) && maxChars > 0 ? Math.floor(maxChars) : 0;
-    if (!limit) return list;
-    const out = [];
-    for (const beat of list) {
-        if (!beat || beat.kind === 'report') { if (beat) out.push(beat); continue; }
-        const chunks = paginateBeatText(beat.text, { maxChars: limit, maxLines });
-        if (chunks.length <= 1) { out.push(beat); continue; }
-        chunks.forEach((chunk, i) => out.push({ ...beat, text: chunk, pagePart: i + 1, pageTotal: chunks.length }));
-    }
-    return out;
 }
 
 const beatSpeakerId = beat => beat.speakerId || (beat.role === 'player' ? 'pc' : !beat.role || beat.role === 'gm' ? 'gm' : beat.role);

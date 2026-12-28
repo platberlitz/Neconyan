@@ -1,0 +1,1 @@
+Invited characters and your Persona show on the phone stage in **Boxes & Kitties** and **Kamige Maker**, and long dialogue continues onto the next page so you can read it without scrolling inside the text box.

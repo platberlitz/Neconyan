@@ -246,6 +246,9 @@ export function installFakeDom() {
         addEventListener() {},
         removeEventListener() {},
     };
+    globalThis.addEventListener = globalThis.removeEventListener = () => {};
+    globalThis.matchMedia = () => ({ matches: false });
+    globalThis.ResizeObserver = class { observe() {} disconnect() {} };
     globalThis.requestAnimationFrame = fn => setTimeout(fn, 0);
     globalThis.cancelAnimationFrame = id => clearTimeout(id);
     return document;

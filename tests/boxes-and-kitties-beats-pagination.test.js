@@ -1,61 +1,54 @@
-import {
-    paginateBeats,
-    paginateBeatText,
-    phoneCharLimitForPreset,
-    stageActorsForBeat,
-} from '../public/scripts/boxes-and-kitties/shared/beats.js';
+import { splitToFit } from '../public/scripts/boxes-and-kitties/components/page-fit.js';
+import { stageActorsForBeat } from '../public/scripts/boxes-and-kitties/shared/beats.js';
+import { bareSpeech } from '../public/scripts/boxes-and-kitties/components/bubble.js';
+import { unmark } from '../public/scripts/boxes-and-kitties/shared/narration-format.js';
 
 describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () => {
-    test('returns expected phone char limits across all 9 presets (0 for scrollable Casebook Column)', () => {
-        expect(phoneCharLimitForPreset('phantom-stage')).toBe(220);
-        expect(phoneCharLimitForPreset('cinema-dock')).toBe(220);
-        expect(phoneCharLimitForPreset('standing-stage')).toBe(220);
-        expect(phoneCharLimitForPreset('casebook-column')).toBe(0);
-        expect(phoneCharLimitForPreset('pantheon-plaque')).toBe(240);
-        expect(phoneCharLimitForPreset('classic-adv')).toBe(220);
-        expect(phoneCharLimitForPreset('nvl-overlay')).toBe(520);
-        expect(phoneCharLimitForPreset('storybook-folio')).toBe(260);
-        expect(phoneCharLimitForPreset('tactical-minimal')).toBe(260);
-    });
+    const upTo = limit => part => part.length <= limit;
+    const words = parts => parts.map(part => part.text).join(' ');
 
-    test('paginates long paragraphs cleanly at sentence and word boundaries without cutting words', () => {
-        const longText = [
+    test('splits a long text at sentence ends, and every word appears once and in order', () => {
+        const text = [
             'The lantern swings low over the wet flagstones while rain taps against the copper awning.',
             'Three alleys branch away into the fog, each smelling of wet timber, salt water, and toasted chestnuts.',
             'A brass bell chimes once from the watchtower above the wharf, warning latecomers that the harbour chain is rising.',
         ].join(' ');
-        const chunks = paginateBeatText(longText, { maxChars: 140 });
-        expect(chunks.length).toBeGreaterThanOrEqual(2);
-        for (const chunk of chunks) {
-            expect(chunk.length).toBeLessThanOrEqual(140);
+        const parts = splitToFit(text, upTo(140));
+        expect(parts).toHaveLength(3);
+        for (const part of parts) {
+            expect(part.text.length).toBeLessThanOrEqual(140);
+            expect(part.text.endsWith('.')).toBe(true);
+            expect(text.slice(part.from).trim().startsWith(part.text)).toBe(true);
         }
-        expect(chunks.join(' ')).toBe(longText);
+        expect(words(parts)).toBe(text);
+        expect(splitToFit(text, () => true)).toEqual([{ from: 0, text }]);
     });
 
-    test('paginateBeats stamps pagePart and pageTotal on split beats and leaves short or report beats intact', () => {
-        const longBeat = {
-            kind: 'line',
-            tag: 'narrate',
-            role: 'gm',
-            speakerName: 'Beau',
-            text: 'First sentence of a very long narration block that easily crosses the single-card budget. Second sentence continues with vivid details about the rain-slick cobbles. Third sentence finishes the opening movement with a distant bell.',
-        };
-        const reportBeat = {
-            kind: 'report',
-            tag: 'narrate',
-            role: 'gm',
-            speakerName: 'Battle',
-            text: 'A'.repeat(400),
-        };
-        const out = paginateBeats([longBeat, reportBeat], { maxChars: 110 });
-        const split = out.filter((b) => b.kind === 'line');
-        expect(split.length).toBeGreaterThanOrEqual(2);
-        expect(split[0].pagePart).toBe(1);
-        expect(split[0].pageTotal).toBe(split.length);
-        expect(split[split.length - 1].pagePart).toBe(split.length);
-        const keptReport = out.find((b) => b.kind === 'report');
-        expect(keptReport.text.length).toBe(400);
-        expect(keptReport.pagePart).toBeUndefined();
+    test('splits a very long sentence at a comma, then at a space, and only then inside a word', () => {
+        const commas = 'She counted the lamps along the quay, the ropes coiled beneath them, the gulls asleep on the rail and the boats beyond.';
+        expect(splitToFit(commas, upTo(70))[0].text).toBe('She counted the lamps along the quay, the ropes coiled beneath them,');
+        const spaces = 'one two three four five six seven eight nine ten';
+        const parts = splitToFit(spaces, upTo(14));
+        expect(parts[0].text).toBe('one two three');
+        expect(words(parts)).toBe(spaces);
+        expect(splitToFit('a'.repeat(25), upTo(10)).map(part => part.text).join('')).toBe('a'.repeat(25));
+        expect(splitToFit('no room at all', () => false).map(part => part.text).join('')).toBe('noroomatall');
+    });
+
+    test('does not end a page after a title such as Mr.', () => {
+        expect(splitToFit('We asked for Mr. Pell at the desk by the door.', upTo(20))[0].text).not.toMatch(/Mr\.$/);
+    });
+
+    test('takes off one pair of outer quotation marks, also when only one end is there', () => {
+        expect(bareSpeech('"Close the case."')).toBe('Close the case.');
+        expect(bareSpeech('closes the case."')).toBe('closes the case.');
+        expect(bareSpeech('"Yes," she said, "now."')).toBe('"Yes," she said, "now."');
+    });
+
+    test('takes the marks off emphasis and leaves other asterisks alone', () => {
+        expect(unmark('She *really. Truly* meant **it**.')).toBe('She really. Truly meant it.');
+        expect(unmark('5*3 and 2 * 4 * 6')).toBe('5*3 and 2 * 4 * 6');
+        expect(unmark('Footnote*')).toBe('Footnote*');
     });
 
     test('keeps GM sprite visible and softly dimmed during narration, brightening on GM speech and aside beats', () => {

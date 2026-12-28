@@ -1,0 +1,130 @@
+import { h } from '../ui.js';
+import { bareSpeech } from './bubble.js';
+
+const BREAKS = [/(?<!\b(?:Mrs?|Ms|Dr|St))[.!?…]['’”")]*\s+(?![a-z])|\n+/g, /[,;:]['’”"]?\s+|\s*[—–]\s*|\s-\s/g, /(?<!\b(?:Mrs?|Ms|Dr|St)\.)\s+/g, /./gsu];
+
+/** The fewest parts `fits(part, index)` takes: cut at a sentence end, else a pause or a space, whichever fills the page. */
+export function splitToFit(text, fits, live = false) {
+    const parts = [];
+    const endsOf = (words, mark) => [...words.matchAll(mark)].map(m => m.index + m[0].length).filter(at => at < words.length && words.slice(0, at).trim());
+    for (let from = 0; from < text.length;) {
+        const rest = text.slice(from);
+        const furthest = (mark) => {
+            const ends = endsOf(rest, mark);
+            let low = 0;
+            let high = ends.length;
+            while (low < high) {
+                const mid = (low + high) >> 1;
+                if (fits(rest.slice(0, ends[mid]).trim(), parts.length)) low = mid + 1;
+                else high = mid;
+            }
+            return ends[low - 1] || 0;
+        };
+        let end = rest.length;
+        if (!fits(rest.trim(), parts.length)) {
+            const full = furthest(BREAKS[2]) || furthest(BREAKS[3]) || 1;
+            end = [furthest(BREAKS[0]), furthest(BREAKS[1])].find(at => at > full / 2) || full;
+        }
+        parts.push({ from, text: rest.slice(0, end).trim() });
+        from += end;
+    }
+    // A last page of a few words takes more over from the page before it; a short whole sentence only takes whole sentences.
+    const [before, last] = parts.slice(-2);
+    if (!live && last && last.text.length < before.text.length / 3) {
+        const words = text.slice(before.from);
+        const middle = at => Math.abs(at - words.length / 2);
+        const n = parts.length - 2;
+        const whole = /[.!?…]['’”")]*$/.test(before.text);
+        for (const mark of BREAKS.slice(0, whole ? 1 : 3)) {
+            const at = endsOf(words, mark).sort((a, b) => middle(a) - middle(b))
+                .find(end => middle(end) < words.length / 4 && fits(words.slice(0, end).trim(), n) && fits(words.slice(end).trim(), n + 1));
+            if (!at) continue;
+            parts.splice(n, 2, { from: before.from, text: words.slice(0, at).trim() }, { from: before.from + at, text: words.slice(at).trim() });
+            break;
+        }
+    }
+    return parts;
+}
+
+export const tooTall = slide => [slide, ...slide.querySelectorAll('.bk-aside-box')].some(box => box.scrollHeight - box.clientHeight > 1);
+
+/** The height of a page without the 'More below' button, which goes once the words fit. */
+export function heightOf(slide) {
+    const more = slide.closest('.bk-story-pager').querySelector('.bk-more-below');
+    if (more) more.style.position = 'absolute';
+    const height = slide.clientHeight;
+    if (more) more.style.position = '';
+    return height;
+}
+
+/** Lays out pages that never scroll: a longer one goes on over further pages. */
+export function fitPages(pages, pager, room) {
+    const slide = h('div', { class: 'bk-page', style: 'visibility:hidden', dataset: { bkActive: 'true', bkPageKind: 'beat' } });
+    // The Choices page may stand taller; it must not lend its height to the words.
+    const open = pager.track.children[pager.index()];
+    const place = open?.scrollTop;
+    const table = pager.element.closest('.bk-table-view');
+    const kind = table?.dataset.bkPageKind;
+    if (table) table.dataset.bkPageKind = 'beat';
+    if (open) open.dataset.bkActive = 'false';
+    pager.track.append(slide);
+    // A battle page has no height of its own to keep to; any other is as tall as it gets when overfull.
+    let height = getComputedStyle(slide).maxHeight === 'none' && Math.max(slide.clientHeight, innerHeight * 0.35);
+    slide.append(h('div', { style: 'height:200vh' }));
+    height ||= Math.min(heightOf(slide), room);
+    // Cut off from the page around it, a try costs a fraction of a millisecond instead of a new layout of the whole table.
+    slide.style.cssText = `visibility:hidden;position:absolute;inset:0 auto auto 0;box-sizing:border-box;width:${slide.offsetWidth}px;height:${height}px;min-height:0;max-height:none;contain:strict`;
+    let placed = null;
+    const fitted = pages.flatMap((page) => {
+        const { node, beat, at: [i] } = page;
+        const kids = [...node.children];
+        const story = kids.filter(kid => kid.matches('.bk-bubble, .bk-aside-box'));
+        const main = story.at(-1);
+        const line = beat && beat.kind !== 'report' && (main?.querySelector('.bk-spoken-line') || main?.querySelector('.bk-bubble-text'));
+        if (!line?.firstChild) return [page];
+        const speech = beat.kind === 'spoken' || beat.tag === 'say' || beat.tag === 'player';
+        const text = speech ? bareSpeech(beat.text) : beat.text;
+        const badge = h('span', { class: 'bk-bubble-part bk-num', text: '1/2' });
+        const fits = (part, list) => {
+            line.firstChild.nodeValue = speech ? `‘${part}’` : part;
+            if (placed !== list) node.replaceChildren(...list);
+            if (slide.firstChild !== node) slide.replaceChildren(node);
+            placed = list;
+            // A few words always count as fitting, or a box without room would make a page of every letter.
+            return (list === story && part.length < 16) || !tooTall(slide);
+        };
+        main.querySelector('.bk-bubble-part')?.remove();
+        beat.from = 0;
+        if (fits(text, kids)) return [page];
+        const before = kids.slice(0, kids.indexOf(story[0]));
+        const after = kids.slice(kids.indexOf(main) + 1);
+        main.querySelector('.bk-bubble-head').append(badge);
+        const split = lead => { const first = [...lead, ...story]; return splitToFit(text, (part, n) => fits(part, n || !lead.length ? story : first), page.live); };
+        let lead = before;
+        let parts = split(lead);
+        // What comes before the words leaves room for a whole sentence, or takes a page of its own.
+        if (lead.length && !/[.!?…]['’”")]*$/.test(parts[0].text)) parts = split(lead = []);
+        const last = parts.at(-1);
+        if (parts.length < 2) badge.remove();
+        const tail = !after.some(kid => kid.childNodes.length) || fits(last.text, [...(parts.length > 1 ? [] : lead), ...story, ...after]) ? after : [];
+        const extra = (list, from) => (list.length ? [{ ...page, at: [i, from], node: node.cloneNode(false) }].map((own) => { own.node.append(...list); return own; }) : []);
+        const made = parts.map((part, n) => {
+            badge.textContent = `${n + 1}/${parts.length}`;
+            fits(part.text, story);
+            placed = null;
+            const own = part === last ? node : node.cloneNode(true);
+            if (own !== node) own.querySelector('.bk-live-caret')?.remove();
+            if (!n) own.prepend(...lead);
+            if (part === last) own.append(...tail);
+            return { ...page, at: [i, part.from], node: own, beat: page.live && own === node ? Object.assign(beat, { from: part.from }) : { ...beat, text: part.text } };
+        });
+        return [...(lead === before ? [] : extra(before, -1)), ...made, ...(tail === after ? [] : extra(after, text.length))];
+    });
+    slide.remove();
+    if (table) table.dataset.bkPageKind = kind;
+    if (open) {
+        open.dataset.bkActive = 'true';
+        open.scrollTop = place;
+    }
+    return { pages: fitted, measured: height };
+}

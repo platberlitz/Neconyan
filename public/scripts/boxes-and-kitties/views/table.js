@@ -2,6 +2,7 @@ import { append, button, clear, h, icon, sectionTitle } from '../ui.js';
 import { followCampaign, isWaiting } from '../session.js';
 import { plaque } from '../components/plaque.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
+import { paintActor } from '../shared/actor-art.js';
 import { personaNameOf, personaPortraitOf, personaSpriteArtOf, stageActorsForBeat, stageFocusFor } from '../shared/beats.js';
 import { setImageSource } from '../../loaded-images.js';
 import { createStoryPages, latestTurn } from './story-pages.js';
@@ -281,6 +282,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const primaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-primary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [primaryActorImg]);
     const stageCrest = h('div', { class: 'bk-stage-crest', hidden: true });
     const stageActors = h('div', { class: 'bk-stage-actors', 'aria-hidden': 'true' }, [secondaryActorSlot, primaryActorSlot, stageCrest]);
+    for (const img of [primaryActorImg, secondaryActorImg]) img.addEventListener('error', () => pictureFailed(img.getAttribute('src')));
     const stagePropDock = h('div', { class: 'bk-prop-dock', hidden: true });
     let lastResolvedActors = { primary: null, secondary: null };
     const partyPips = h('div', { class: 'bk-party-pips' });
@@ -796,7 +798,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                         onChange: ({ structural }) => {
                             if (destroyed || !isStoryWaiting()) return;
                             if (structural) renderStory();
-                            else if (activeBeat?.live && inBattle(view.state)) battleView?.setSpeaker(activeBeat);
+                            else {
+                                if (activeBeat?.live && inBattle(view.state)) battleView?.setSpeaker(activeBeat);
+                                storyPages.refit(true);
+                            }
                         },
                         onProp: nextProp => { if (!destroyed) { liveProp = nextProp || null; renderStageProp(); } },
                     });
@@ -1187,71 +1192,36 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         battleView.update(view, { stances, choosing: state.phase === 'awaiting-choice' });
     }
 
-    function applyActorSlot(slot, img, actor, focus = 'rest') {
-        const d = slot.dataset, url = actor?.portraitUrl;
-        d.bkFocus = url ? focus : 'rest';
-        d.bkDimmed = String(actor?.state === 'dimmed');
-        delete d.bkPersonaActor;
-        if (url && img.dataset.bkErr === url && Number(img.dataset.bkTry || 0) < 2) {
-            img.dataset.bkTry = Number(img.dataset.bkTry || 0) + 1;
-            delete img.dataset.bkErr;
-            img.removeAttribute('src');
-        }
-        if (!url || img.dataset.bkErr === url) {
-            slot.hidden = true;
-            d.bkActorState = 'empty';
-            for (const key of ['bkRole', 'bkKind', 'bkSpeaker', 'bkActorId', 'bkSpeaking']) delete d[key];
-            return;
-        }
-        const currentUrl = img.getAttribute('src') || '';
-        const painted = currentUrl && !slot.hidden && img.complete && img.naturalWidth > 0;
-        // Another speaker waits in their own plain picture.
-        const plain = painted && d.bkActorId === actor.actorId ? currentUrl : url.replace(/-\w+$/, '');
-        if (currentUrl !== url && !sprites?.ready(url) && (plain === currentUrl || sprites?.ready(plain)) && typeof Image === 'function') {
-            setImageSource(img, plain);
-            img.dataset.bkWantUrl = url;
-            spritesLoading.then(() => sprites?.load(url)).then((ok) => {
-                if (destroyed || img.dataset.bkWantUrl !== url) return;
-                delete img.dataset.bkWantUrl;
-                if (ok !== false) setImageSource(img, url);
-                else img.dataset.bkErr = url;
-            });
-        } else {
-            delete img.dataset.bkWantUrl;
-            setImageSource(img, url);
-        }
-        slot.hidden = false;
-        Object.assign(d, {
-            bkActorState: actor.state || 'active',
-            bkRole: actor.role || 'gm',
-            bkKind: actor.isCatArt || actor.isSpriteArt ? 'sprite' : 'portrait',
-            bkSpeaker: actor.actorId,
-            bkActorId: actor.actorId,
-            bkSpeaking: String(focus === 'speaking'),
-        });
-        if (actor.role === 'player') d.bkPersonaActor = 'true';
+    const broken = new Map();
+    function pictureFailed(url) {
+        if (!url || destroyed) return;
+        broken.set(url, Date.now() + 2e4);
+        renderGm();
     }
 
     function renderStageActors(gmUrl, expression) {
-        const beat = talkBeat || activeBeat, kind = talkBeat ? 'beat' : activePageKind;
+        const talk = (activePageKind === 'choices' || currentFlow === 'scroll') && talkBeat;
+        const beat = talk || activeBeat, kind = talk ? 'beat' : activePageKind;
         const personaMode = bkRoot?.dataset.bkPersona || 'auto';
         const pictureless = bkRoot?.dataset.bkPictureless === 'true';
         const pcExpr = beat?.role === 'player' ? (beat.expression || 'neutral') : 'neutral';
         const pcSprite = personaSpriteArtOf(view, pcExpr);
         const pcUrl = pcSprite || personaPortraitOf(view);
-        const resolved = stageActorsForBeat(beat, {
+        const { primary: a, secondary: b } = stageActorsForBeat(beat, {
             gm: { name: gmName(gm), portraitUrl: gmUrl || '', isCatArt: gm.frame !== 'portrait', expression },
             persona: pcUrl ? { name: personaNameOf(view), portraitUrl: pcUrl, isSpriteArt: Boolean(pcSprite), expression: pcExpr } : null,
             pageKind: kind, kittyless, personaMode, pictureless,
         });
-        const a = resolved.primary, b = resolved.secondary;
         const focus = stageFocusFor(beat, kind, [a, b]);
         lastResolvedActors = { primary: a, secondary: b };
-        applyActorSlot(primaryActorSlot, primaryActorImg, a, focus[0]);
-        applyActorSlot(secondaryActorSlot, secondaryActorImg, b, focus[1]);
-        const crest = a?.monogram && !a.portraitUrl && !['gm', 'player'].includes(a.role) ? a : null;
+        const art = { view, broken, sprites, failed: pictureFailed, load: (url) => spritesLoading.then(() => !destroyed && sprites?.load(url)) };
+        paintActor(primaryActorSlot, primaryActorImg, a, focus[0], art);
+        paintActor(secondaryActorSlot, secondaryActorImg, b, focus[1], art);
+        const crest = a?.monogram && primaryActorSlot.hidden && (a.portraitUrl || !['gm', 'player'].includes(a.role)) ? a : null;
         stageCrest.hidden = !crest;
-        if (crest) secondaryActorSlot.hidden = true;
+        const beside = Boolean(crest && b?.role === 'player' && bkRoot?.dataset.bkDevice === 'phone');
+        stageActors.dataset.bkCrest = String(beside);
+        if (crest && !beside) secondaryActorSlot.hidden = true;
         if (crest && stageCrest.dataset.bkActorId !== crest.actorId) {
             stageCrest.dataset.bkActorId = crest.actorId;
             stageCrest.replaceChildren(h('b', { text: crest.monogram }), h('span', { text: crest.name }));
@@ -1259,12 +1229,14 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const keepB = Boolean(b && (!a || (focus[1] === 'speaking' && !(kind === 'choices' && b.role === 'player'))));
         primaryActorSlot.dataset.bkSolo = keepB ? 'drop' : 'keep';
         secondaryActorSlot.dataset.bkSolo = keepB ? 'keep' : 'drop';
-        stage.dataset.bkHasPrimaryActor = a ? 'true' : 'false';
-        stage.dataset.bkHasSecondaryActor = b ? 'true' : 'false';
-        stageActors.dataset.bkDuo = (a && b) ? 'true' : 'false';
-        stage.dataset.bkAside = beat?.tag === 'aside' ? 'true' : 'false';
-        stage.dataset.bkActorRole = resolved.primary?.role || '';
-        stage.dataset.bkPersonaVisible = (resolved.primary?.role === 'player' || resolved.secondary?.role === 'player') ? 'true' : 'false';
+        stageActors.dataset.bkDuo = String(Boolean(a && b));
+        Object.assign(stage.dataset, {
+            bkHasPrimaryActor: String(Boolean(a)),
+            bkHasSecondaryActor: String(Boolean(b)),
+            bkAside: String(beat?.tag === 'aside'),
+            bkActorRole: a?.role || '',
+            bkPersonaVisible: String([a, b].some(actor => actor?.role === 'player')),
+        });
         syncStageMotion();
     }
 
@@ -1444,7 +1416,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     function setLayout({ layout, device } = {}) {
         if (layout) element.dataset.bkLayout = layout;
         if (device) element.dataset.bkDevice = device;
-        storyPages.setLayout({ layout, device });
         syncSafeLookControl();
         renderStory();
         renderGm();

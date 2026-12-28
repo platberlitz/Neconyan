@@ -84,19 +84,17 @@ function expressionLabel(expr) {
     return clean.charAt(0).toUpperCase() + clean.slice(1);
 }
 
-export function quoteSpeech(text) {
-    let clean = String(text ?? '').trim();
-    if (clean.length >= 2) {
-        const first = clean[0];
-        const last = clean[clean.length - 1];
-        const paired = (first === '"' && last === '"')
-            || (first === '\'' && last === '\'')
-            || (first === '\u201c' && last === '\u201d')
-            || (first === '\u2018' && last === '\u2019');
-        if (paired) clean = clean.slice(1, -1).trim();
+/** Speech without the quote marks the model put around it. */
+export function bareSpeech(text) {
+    const clean = String(text ?? '').trim();
+    if (/^(".+"|'.+'|“.+”|‘.+’)$/s.test(clean)) {
+        const inner = clean.slice(1, -1).trim();
+        return /^[^"“”]*[^\s"“”]["”]/.test(inner) ? clean : inner;
     }
-    return `\u2018${clean}\u2019`;
+    return clean.match(/["“”]/g)?.length === 1 ? clean.replace(/^["“]|["”]$/g, '').trim() : clean;
 }
+
+export const quoteSpeech = text => `‘${bareSpeech(text)}’`;
 
 function fallbackSpeakerKey(beat, role, speakerId) {
     if (beat?.speakerKey) return beat.speakerKey;
@@ -152,12 +150,6 @@ export function renderBubble(beat, options = {}) {
             class: 'bk-bubble-badge',
             dataset: { bkBadge: beat.badgeTone || 'info' },
             text: beat.badge,
-        }));
-    }
-    if (beat?.pageTotal > 1) {
-        headChildren.push(h('span', {
-            class: 'bk-bubble-part bk-num',
-            text: `${beat.pagePart}/${beat.pageTotal}`,
         }));
     }
 

@@ -239,7 +239,7 @@ export const PRESET_CAST = Object.freeze({
     'standing-stage': { desktop: 'duo', phone: 'duo' },
     'casebook-column': { desktop: 'rail', phone: 'rail' },
     'pantheon-plaque': { desktop: 'solo', phone: 'solo' },
-    'classic-adv': { desktop: 'duo', phone: 'solo' },
+    'classic-adv': { desktop: 'duo', phone: 'duo' },
     'nvl-overlay': { desktop: 'solo', phone: 'solo' },
     'storybook-folio': { desktop: 'duo', phone: 'duo' },
     'tactical-minimal': { desktop: 'solo', phone: 'solo' },
