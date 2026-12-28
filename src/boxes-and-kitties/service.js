@@ -5641,6 +5641,14 @@ function draftWorld(root, draft) {
     return readDraftWorld(root, draft.id);
 }
 
+function draftWorkroomVoices(root, draft) {
+    if (draft.prebuilt) return scenarioEntry(root, draft.scenarioId)?.workroomVoices;
+    // The kept layout identifies the original story, even in a draft saved before
+    // Play offered its Workroom choices. It does not make the copy a bundled game.
+    const id = /^bundled\|([a-z0-9-]+)$/.exec(draft.build?.input?.seed ?? '')?.[1];
+    return id ? storyEntry(id)?.workroomVoices : undefined;
+}
+
 function draftView(root, draft) {
     const job = draft.worldJobId ? runner.get(draft.worldJobId) : null;
     const dataRoot = resolveArtDataRoot(root);
@@ -5655,7 +5663,9 @@ function draftView(root, draft) {
             pitch: draft.scenario?.pitch,
         };
     const art = scenarioArt(publicScenario, { dataRoot, useArtPacks });
-    return publicDraftView(draft, draftWorld(root, draft), job, art, draft.build?.chatroom ? chatroomTerms(root, draft.build.chatroom) : null);
+    const view = publicDraftView(draft, draftWorld(root, draft), job, art, draft.build?.chatroom ? chatroomTerms(root, draft.build.chatroom) : null);
+    if (draftWorkroomVoices(root, draft)) view.draft.storyGenders = homeStoryGenders(root);
+    return view;
 }
 
 function checkRevision(draft, revision) {
@@ -6210,7 +6220,8 @@ export async function beginDraft(accountRoot, id, body) {
         const picks = draft.surprise?.draws ?? {};
         // A build's levelling choices stand when Setup sends none (Simple Mode hides the row).
         const settled = { ...(draft.buildLevels ? { levels: draft.buildLevels } : {}), ...body, ...(picks.tier ? { tier: picks.tier } : {}), ...(picks.gm ? { gm: picks.gm } : {}) };
-        const result = await beginWith(root, settled, withMemberPowers(root, powersDraftId, { scenario: draft.scenario, world }), {
+        const entry = { scenario: draft.scenario, world, workroomVoices: draftWorkroomVoices(root, draft) };
+        const result = await beginWith(root, settled, withMemberPowers(root, powersDraftId, entry), {
             powersDraftId,
             build: draft.build ?? null,
             worldInput: draft.prebuilt ? prebuiltInput(root, draft.scenarioId) : draftWorldInput(draft),

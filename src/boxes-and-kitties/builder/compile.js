@@ -238,7 +238,8 @@ function compileKamige(build, scenario, base, options = {}) {
     const input = compileInput(build, scenario);
     const words = kamigeWords(compileWords(build));
     const { written, errors } = kamigeWritten(build, { gm: options.gm ?? null, invited: options.invited ?? [] });
-    const guest = bundledOrigin(build)?.world.sealed.kamige?.scripts?.guest;
+    const origin = bundledOrigin(build);
+    const guest = origin?.world.sealed.kamige?.scripts?.guest;
     if (guest && written.scripts) {
         const endingIds = new Set([
             ...written.endings.map(ending => ending.id),
@@ -254,7 +255,7 @@ function compileKamige(build, scenario, base, options = {}) {
     if (refused.length) return failed(refused, more);
     let built;
     try {
-        built = authoredKamige(input, words, written, { lengthId: scenario.length, source: 'build' });
+        built = authoredKamige(input, words, written, { lengthId: scenario.length, source: 'build', workroom: Boolean(origin?.workroomVoices) });
     } catch (error) {
         // Imported rules can be wrong in ways the checks never met. That is a refusal, not a crash.
         return failed(['kamige:unreadable'], { ...more, dropped: [String(error?.message ?? error).slice(0, 160)] });
@@ -281,7 +282,8 @@ export function lastingFaults(build, unfinished, { gm = null, invited = [] } = {
     const chart = whole ? kamigeWritten(build, { gm, invited }) : { written: null, errors: [] };
     if (chart.errors.length) return faults(chart.errors);
     try {
-        return faults(authoredKamige(compileInput(build, scenario), words, chart.written, { lengthId: scenario.length, source: 'build' }).errors ?? []);
+        const workroom = Boolean(bundledOrigin(build)?.workroomVoices);
+        return faults(authoredKamige(compileInput(build, scenario), words, chart.written, { lengthId: scenario.length, source: 'build', workroom }).errors ?? []);
     } catch {
         return [];
     }

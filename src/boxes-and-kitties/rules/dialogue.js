@@ -6,7 +6,7 @@
 
 import { clone } from './canonical.js';
 import { activeEdge } from './adventure.js';
-import { actCompletes, advanceOffers } from './arc.js';
+import { actCompletes, actCompletionEvents } from './arc.js';
 import { buildCheckRecord, publicCheck } from './check-record.js';
 import { skillRating } from './character.js';
 import { rollFor } from './dice.js';
@@ -658,7 +658,7 @@ function endEvents(state, game, data) {
     if (state.kamige) return endSceneTalk(state, game, data);
     const ended = event('dialogue.ended', state.turn, data);
     const after = applyPreview(state, [ended], game.at);
-    return actCompletes(after) ? [ended, event('act.completed', state.turn, { act: after.act, offers: advanceOffers(after) })] : [ended];
+    return actCompletes(after) ? [ended, ...actCompletionEvents(after, game.world)] : [ended];
 }
 
 // In a kamige a talk that ran out of patience still hands over what the scene
@@ -667,7 +667,7 @@ function endSceneTalk(state, game, data) {
     const cut = data.reason === 'patience' ? cutShort(state, game.world, state.adventure.talk.npc) : { ids: [], gists: [], effects: [] };
     const ended = event('dialogue.ended', state.turn, { ...data, ...(cut.ids.length ? { cut: cut.ids, summary: cut.gists } : {}) });
     const { events, after } = afterTalk(applyPreview(state, [ended], game.at), game, cut, (at, effects) => resolveEffects(at, effects, effectCtx(at, game)).effects);
-    const done = actCompletes(after) ? [event('act.completed', state.turn, { act: after.act, offers: advanceOffers(after) })] : [];
+    const done = actCompletes(after) ? actCompletionEvents(after, game.world) : [];
     return [ended, ...events, ...done];
 }
 
