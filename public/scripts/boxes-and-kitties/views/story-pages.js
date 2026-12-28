@@ -82,6 +82,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let statusPage = -1;
     const WRITING = '.bk-act-speak-pill, .bk-free-action-pill, .bk-say-pill, .bk-say-edit, .bk-say-clear';
 
+    let toldRefusal = null;
     function rememberChoice() {
         const current = pager.current();
         if (choiceAnchor || !drawnFor || current?.kind !== 'choices') return;
@@ -546,7 +547,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         // A move just sent shows that it is being judged, and gives the writing controls back if it is refused.
         const drawnStatus = statusPage;
         const holding = selector => pages.findIndex(page => page.kind === 'choices' && page.node.querySelector(selector));
-        statusPage = holding('.bk-free-action-status');
+        statusPage = holding('.bk-free-action-status:not(.bk-press-refused)');
         if (sameTurn && wasOnChoices && !turned && (statusPage >= 0 ? drawnStatus < 0 || prevIndex === drawnStatus : prevIndex === drawnStatus)) {
             const shown = statusPage >= 0 ? statusPage : holding(WRITING);
             if (shown >= 0) jumpTo = shown;
@@ -579,6 +580,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     document.fonts?.addEventListener('loadingdone', () => refitLoaded('fonts'), listening);
     pager.track.addEventListener('load', event => {
         const image = event.target;
+        // A refusal is read at once, wherever the press left the reader.
+        const refused = holding('.bk-press-refused');
+        const refusal = refused >= 0 ? pager.element.closest('.bk-table-view')?.dataset.bkRefused : null;
+        if (refusal && refusal !== toldRefusal && !turned) jumpTo = refused;
+        toldRefusal = refusal;
         const source = image.currentSrc || image.src;
         // Refitting can recreate the element and fire load again for the same picture.
         if (source && image.matches('img') && image.closest('.bk-page[data-bk-page-index]')) refitLoaded(`image:${source}`);

@@ -347,6 +347,26 @@ for (const kind of ['kamige', 'campaign']) test(`on a small phone at large text 
     }
 });
 
+const REFUSED = 'The server could not take this move just now. Wait a moment, then send it again.';
+
+/** Waits for a refusal and reports whether every line of it is in view on the open page, with nothing over it. */
+async function refusalShown(page) {
+    const line = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"] .bk-press-refused`);
+    await expect(line).toHaveText(REFUSED);
+    await settle(page);
+    return line.evaluate(node => {
+        const words = document.createRange();
+        words.selectNodeContents(node);
+        const lane = node.closest('.bk-pages').getBoundingClientRect();
+        const lines = [...words.getClientRects()];
+        return {
+            whole: lines.length > 0 && lines.every(box => box.top >= lane.top - 1 && box.bottom <= lane.bottom + 1 && box.left >= 0 && box.right <= innerWidth),
+            clear: lines.every(box => node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))),
+            single: document.querySelectorAll('#bk-root .bk-press-failed').length === 0,
+        };
+    });
+}
+
 test('sideways the writing buttons stay the same, and the choices are fitted again after each use', async ({ app }, info) => {
     test.setTimeout(240000);
     const page = await openTable(app, 'campaign', true);
@@ -400,7 +420,7 @@ test('sideways the writing buttons stay the same, and the choices are fitted aga
         const move = url => /\/campaigns\/[^/]+\/choose$/.test(url.pathname);
         await page.route(move, async route => {
             await held.promise;
-            await route.fulfill({ status: 500, json: { error: 'The move was not taken.' } });
+            await route.fulfill({ status: 500, json: { error: 'busy', message: REFUSED } });
         });
         await goToChoice(page, pill, true);
         await pill.tap();
@@ -412,10 +432,60 @@ test('sideways the writing buttons stay the same, and the choices are fitted aga
         await whole('while the move is judged');
         await screenshot(page, info, `move-judged-sideways-${parseInt(zoom)}`);
         held.resolve();
-        await expect(judging).toHaveCount(0);
-        await expect(pill).toBeInViewport({ ratio: 0.99 });
+        expect(await refusalShown(page)).toEqual({ whole: true, clear: true, single: true });
+        await whole('after the refusal');
+        await screenshot(page, info, `move-refused-sideways-${parseInt(zoom)}`);
+        // The next move takes the message away as soon as it is sent.
+        const again = Promise.withResolvers();
+        await page.unroute(move);
+        await page.route(move, async route => {
+            await again.promise;
+            await route.fulfill({ status: 500, json: { error: 'busy', message: REFUSED } });
+        });
+        await goToChoice(page, pill, true);
+        await pill.tap();
+        await page.locator('.bk-free-action-submit').tap();
+        await expect(judging).toHaveText('Weighing your move...');
+        await expect(page.locator(`${ROOT} :is(.bk-press-refused, .bk-press-failed)`)).toHaveCount(0);
+        again.resolve();
+        await refusalShown(page);
         await page.unroute(move);
     }
+});
+
+test('a refused move is read whole beside a notice on a small upright phone at large text', async ({ app }, info) => {
+    test.setTimeout(240000);
+    const page = await openTable(app, 'campaign', true);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+    await settle(page);
+    const pill = page.locator(`${ROOT} .bk-story-pager .bk-act-speak-pill:not([hidden])`).first();
+    await goToChoice(page, pill, true);
+    const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+    const place = await next.boundingBox();
+    const move = url => /\/campaigns\/[^/]+\/choose$/.test(url.pathname);
+    await page.route(move, route => route.fulfill({ status: 500, json: { error: 'busy', message: REFUSED } }));
+    await pill.tap();
+    await page.locator('#bk-free-action-input').fill('I listen at the gate.');
+    await page.locator('.bk-free-action-submit').tap();
+    await expect(page.locator('.bk-free-action-reason, .bk-press-refused').first()).toBeVisible();
+    const cancel = page.locator('dialog.bk-action-sheet[open]').getByRole('button', { name: 'Cancel', exact: true });
+    if (await cancel.count()) await cancel.tap();
+    expect(await refusalShown(page)).toEqual({ whole: true, clear: true, single: true });
+    expect(await next.boundingBox()).toEqual(place);
+    await screenshot(page, info, 'move-refused-small-phone');
+
+    // The message is shown once: the reader can turn away from it, and stays there.
+    const counter = page.locator(`${ROOT} .bk-story-pager .bk-pager-counter`);
+    const told = await counter.textContent();
+    const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+    await previous.tap();
+    await previous.tap();
+    await settle(page);
+    await expect(counter).not.toHaveText(told);
+    await page.setViewportSize({ width: 360, height: 639 });
+    await settle(page);
+    expect(parseInt(await counter.textContent()), 'a new layout does not pull the reader back').toBeLessThan(parseInt(told));
 });
 
 test('a Persona\'s initials and everyone\'s name keep clear of each other', async ({ app }, info) => {

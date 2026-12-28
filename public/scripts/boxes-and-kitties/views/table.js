@@ -469,12 +469,40 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (open) menu.querySelector('[role="menuitem"]:not([disabled]):not([hidden])')?.focus();
     }
 
+    let refusal = null;
+    let refusals = 0;
+
+    /** A refused move is told among the choices where a card beside the story has no room of its own. */
+    function toldInChoices() {
+        if (!('bkSmallPages' in element.dataset) || view.state.phase !== 'awaiting-choice' || inBattle(view.state)) return false;
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+        return shortLandscape.matches || left.clientWidth <= 20 * rem || Boolean(noticeHost.firstChild);
+    }
+
+    function forgetRefusal() {
+        sideController?.refused();
+        refusal = null;
+        delete element.dataset.bkRefused;
+        for (const line of element.querySelectorAll('.bk-press-refused')) line.remove();
+    }
+
+    function showRefusal(side, error, said, state) {
+        if (destroyed) return;
+        const inline = Boolean(side) && toldInChoices();
+        const text = side?.refused(error, said, state, inline) || said;
+        if (inline) {
+            refusal = h('p', { class: 'bk-free-action-status bk-press-refused', text });
+            element.dataset.bkRefused = String(refusals += 1);
+            renderChoices();
+        }
+        say(text);
+    }
+
     async function intent(run) {
         setBusy(true);
+        forgetRefusal();
         try {
-            const result = await run();
-            sideController?.refused();
-            return result;
+            return await run();
         } catch (error) {
             if (error?.status === 409 && error.code === 'campaign_sealed') {
                 handleSealed();
@@ -483,7 +511,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             if (error?.name !== 'AbortError') {
                 const { state } = view;
                 const said = (error?.status && error.message) || 'That did not go through. Try again.';
-                ensureSide().catch(() => null).then(side => say(side?.refused(error, said, state) || said));
+                ensureSide().catch(() => null).then(side => showRefusal(side, error, said, state));
                 if (error?.body?.state) refetch();
             }
             return null;
@@ -997,6 +1025,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (state.mode === 'dialogue' || (!any && state.adventure?.lastTalk)) {
             if (!talk) return void ensureTalk();
             const conversation = talk.render(freeFocused);
+            if (refusal) conversation?.querySelector('.bk-talk-own')?.prepend(refusal);
             append(choicesBox, conversation);
             if (bkRoot?.dataset.bkDevice === 'phone' || shortLandscape.matches) {
                 phoneTalk = talk.pages(conversation);
@@ -1080,7 +1109,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const speechChip = composer?.speechChip() || null;
         const liveStatus = submittingFreeAction
             ? h('p', { class: 'bk-free-action-status', role: 'status', 'aria-live': 'polite', text: liveProgress?.label || 'Weighing your move...' })
-            : battle && !battleView ? h('p', { class: 'bk-quiet', role: 'status' }, battleLoading ? 'Setting up the battle...' : ['The battle did not load. ', button('Try again', { onclick: () => { loadBattleView(); renderChoices(); } })]) : null;
+            : !battle && refusal ? refusal : battle && !battleView ? h('p', { class: 'bk-quiet', role: 'status' }, battleLoading ? 'Setting up the battle...' : ['The battle did not load. ', button('Try again', { onclick: () => { loadBattleView(); renderChoices(); } })]) : null;
         choicesBox.append(...(battle
             ? [h('div', { class: 'bk-deck-head' }, [sectionTitle('Your move'), rerollControl(freeBar)]), speechChip, liveStatus, ...deck]
             : state.kamige && scene

@@ -309,13 +309,15 @@ export function createTableSide({
     // The announcer reads this out, so it is no live region.
     let refusal = null;
     const who = state => String(state.party?.active?.map(member => member.id));
-    function refused(error, said, was) {
+    /** `told`: the table shows the words among the choices, so no card is added here. */
+    function refused(error, said, was, told = false) {
         refusal?.remove();
         if (!error) return;
         const now = error.code === 'stale_seq' && error.body?.state;
         const text = !now ? said : now.advance && now.advance.act === was.advance?.act && who(now) !== who(was)
             ? 'Your party was changed on another device. Check it, then choose again.'
             : 'The story moved on before that press arrived. Choose again.';
+        if (told) return text;
         refusal = h('div', { class: 'bk-storyteller-notice bk-press-failed' }, [
             icon('fa-triangle-exclamation', 'bk-storyteller-notice-mark'),
             h('p', { class: 'bk-storyteller-notice-text', text }),

@@ -138,7 +138,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(61 * KIB);
     });
 
-    test('keeps the table view and its components under 198.5 KiB', () => {
+    test('keeps the table view and its components under 201.25 KiB', () => {
         // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, 165 -> 166 KiB (169,660 B) for Battle Retry narration + speaker contrast helper, and 166 -> 166.5 KiB (170,120 B) for Talk direct Send wiring, and 166.5 -> 168 KiB (171,884 B) for the full-bag alert and shop chip on the choices, and 168 -> 168.5 KiB (172,193 B) for the Models & profiles view guard and drawn shop icons, and 168.5 -> 169 KiB (172,917 B) for loading special-moment pictures lazily, and 169 -> 169.5 KiB (173,542 B) for reusing prepared cast expressions and preferring non-auto slots in actor-art.js.
         // Raised 169.5 -> 170 KiB (173,753 B measured) for level-ups (P5): the table's hook that loads the level-up card
         // lazily and plays its cue, and the level passed to the sheet (the act break's level line came first).
@@ -165,7 +165,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 193.25 KiB (197,643 B measured) so an opened ruling can be read page by page.
             // Raised to 197.75 KiB (202,405 B measured) so pages remember their measurements instead of freezing the app.
             // Raised to 198.5 KiB (203,005 B measured) so a longer page count never takes the words' room.
-            .toBeLessThanOrEqual(198.5 * KIB);
+            // Raised to 201.25 KiB (205,865 B measured) so a refused move is read whole and a finished turn never freezes the page.
+            .toBeLessThanOrEqual(201.25 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
@@ -183,7 +184,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,860 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,863.25 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -353,7 +354,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 1841.5 KiB (1,885,611 B measured) to keep names off faces beside the party pictures.
         // Raised to 1856 KiB (1,900,350 B measured) for remembered measurements and clear names.
         // Raised to 1860 KiB (1,904,313 B measured) for closed notices that keep off faces.
-        expect(total).toBeLessThanOrEqual(1860 * KIB);
+        // Raised to 1863.25 KiB (1,907,816 B measured) for the same two, and for saying who is thinking in Talk.
+        expect(total).toBeLessThanOrEqual(1863.25 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {

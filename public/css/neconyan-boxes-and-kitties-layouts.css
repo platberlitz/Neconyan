@@ -449,6 +449,9 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
    .bk-story-pager .bk-pager-bar.bk-pager-bar button { gap: 0; min-width: 44px; padding-inline: .25rem; }
    .bk-story-pager :is(.bk-pager-bar, .bk-reader) button > span:not(.bk-reader-speed) { font-size: 0; }
    .bk-talk-actions { grid-template-columns: minmax(0, 1fr); }
+   .bk-press-refused { padding: .25rem .5rem; font-size: .8125rem; line-height: 1.25; }
+   /* The newest message takes the older notice's room until the next move. */
+   &[data-bk-refused] .bk-manuscript > .bk-table-notice { display: none; }
   }
  }
 }
