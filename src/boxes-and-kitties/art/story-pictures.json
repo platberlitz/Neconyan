@@ -1,6 +1,421 @@
 {
   "schema": "bk.story-pictures/1",
   "stories": {
+    "the-pale-blue-envelope": {
+      "title": "The Pale-Blue Envelope",
+      "backgrounds": [
+        {
+          "id": "cb-58a0cf22e8",
+          "place": "south-overpass-market"
+        },
+        {
+          "id": "cb-86f028d35a",
+          "place": "the-fourth-floor-landing"
+        },
+        {
+          "id": "cb-20b8b42646",
+          "place": "the-suspended-moss-bridges"
+        },
+        {
+          "id": "cb-ea37bde2dd",
+          "place": "the-automated-media-archive"
+        },
+        {
+          "id": "cb-aec241d94d",
+          "place": "the-quiet-transit-concourse"
+        },
+        {
+          "id": "cb-7cc3a67701",
+          "place": "the-stampworks"
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-b2a33bade9",
+          "proof": [
+            "battle:enc-first-blood"
+          ],
+          "caption": "Brine-Hook collectors",
+          "alt": "The Brine-Hook crew closes in between the market stalls."
+        },
+        {
+          "id": "cg-e12a541f95",
+          "proof": [
+            "flag:tamsin_duarte_trusts_you"
+          ],
+          "caption": "Tamsin's trust",
+          "alt": "Tamsin Duarte pauses on the landing, where the paperwork could cost her four blocks."
+        },
+        {
+          "id": "cg-5d269b3646",
+          "proof": [
+            "battle:enc-showdown"
+          ],
+          "caption": "The Archive stairs",
+          "alt": "Mecha-Kris faces the repo crew on the stairs of the Automated Media Archive."
+        },
+        {
+          "id": "cg-428808b09b",
+          "proof": [
+            "finale"
+          ],
+          "caption": "Outside 4B",
+          "alt": "Mecha-Kris stands in the narrow corridor outside his flat."
+        },
+        {
+          "id": "cg-270acd91a8",
+          "proof": [
+            "ending:end-triumph"
+          ],
+          "caption": "Filed in Triplicate",
+          "alt": "Mireille Dantès stamps the file closed."
+        },
+        {
+          "id": "cg-745715c269",
+          "proof": [
+            "ending:end-victory"
+          ],
+          "caption": "A Favour Owed",
+          "alt": "Gideon Marlowe puts the warrant away at his noodle booth."
+        },
+        {
+          "id": "cg-c57d589ba0",
+          "proof": [
+            "ending:end-pyrrhic"
+          ],
+          "caption": "It Holds for Now",
+          "alt": "Kip arrives with a forged strip of stamps just before six."
+        },
+        {
+          "id": "cg-d74046cb99",
+          "proof": [
+            "ending:end-defeat"
+          ],
+          "caption": "Eleven Carriers",
+          "alt": "The neighbours carry cats out of flat 4B."
+        }
+      ],
+      "cover": {
+        "id": "cover-the-pale-blue-envelope",
+        "inStoryPack": true
+      }
+    },
+    "noon-at-midnight": {
+      "title": "Noon at Midnight",
+      "backgrounds": [
+        {
+          "id": "cb-8d0f32af4a",
+          "place": "south-overpass-market"
+        },
+        {
+          "id": "cb-70fbd010e3",
+          "place": "south-overpass-market",
+          "scenes": [
+            "ten-minutes-of-noon"
+          ]
+        },
+        {
+          "id": "cb-19de0724a7",
+          "place": "south-overpass-market",
+          "scenes": [
+            "everybody-still-up",
+            "who-walks-with-you",
+            "feet-up",
+            "last-batch"
+          ]
+        },
+        {
+          "id": "cb-c49d8d33ad",
+          "place": "south-overpass-market",
+          "scenes": [
+            "puddles-dark-kris",
+            "puddles-dark-soraia",
+            "puddles-dark-kovacs",
+            "puddles-dark-own"
+          ]
+        },
+        {
+          "id": "cb-7530a20f9e",
+          "place": "south-overpass-market",
+          "scenes": [
+            "under-the-pillar"
+          ]
+        },
+        {
+          "id": "cb-b6f0693442",
+          "place": "the-moss-bridges",
+          "scenes": [
+            "what-the-rain-is-playing"
+          ]
+        },
+        {
+          "id": "cb-26571ad3a3",
+          "place": "the-moss-bridges"
+        },
+        {
+          "id": "cb-85a386b84c",
+          "place": "the-moss-bridges",
+          "scenes": [
+            "from-the-catwalk"
+          ]
+        },
+        {
+          "id": "cb-b957e42630",
+          "place": "the-moss-bridges",
+          "scenes": [
+            "tune-out-of-the-drain"
+          ]
+        },
+        {
+          "id": "cb-651cd479ec",
+          "place": "media-archive"
+        },
+        {
+          "id": "cb-1de4df9021",
+          "place": "media-archive",
+          "scenes": [
+            "frost-on-aisle-four"
+          ]
+        },
+        {
+          "id": "cb-0378fb5ba5",
+          "place": "fisheries-back-dock"
+        },
+        {
+          "id": "cb-7c53ba0326",
+          "place": "flat-4b"
+        },
+        {
+          "id": "cb-04d3464719",
+          "place": "flat-4b",
+          "scenes": [
+            "wake-for-a-console"
+          ]
+        },
+        {
+          "id": "cb-24ebd37c55",
+          "place": "solder-clinic"
+        },
+        {
+          "id": "cb-f52114338b",
+          "place": "solder-clinic",
+          "scenes": [
+            "after-hours",
+            "the-spare-shelf",
+            "twelve-chits",
+            "the-pact"
+          ]
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-9eaf8b6cea",
+          "proof": [
+            "scene:noon-under-the-grates"
+          ],
+          "caption": "Noon under the grates",
+          "alt": "Impossible midday light comes up from the puddles under the night market."
+        },
+        {
+          "id": "cg-68f9466aa0",
+          "wideOnly": true,
+          "proof": [
+            "scene:under-the-fryer"
+          ],
+          "caption": "Under the fryer",
+          "alt": "Beside the fryer, a small delivery robot shelters with a canister."
+        },
+        {
+          "id": "cg-9d214088b4",
+          "proof": [
+            "testimony:kip-on-the-catwalk"
+          ],
+          "caption": "Kip on the catwalk",
+          "alt": "A courier looks down from the catwalk over the fisheries dock."
+        },
+        {
+          "id": "cg-ed8b78b212",
+          "proof": [
+            "scene:puddles-dark-kris",
+            "scene:puddles-dark-soraia",
+            "scene:puddles-dark-kovacs",
+            "scene:puddles-dark-own"
+          ],
+          "caption": "The hearing at the market",
+          "alt": "The market crowd gathers as the light goes out in the puddles."
+        },
+        {
+          "id": "cg-bf5bde41cc",
+          "proof": [
+            "testimony:novak-kris",
+            "testimony:novak-soraia",
+            "testimony:novak-kovacs",
+            "testimony:novak-own"
+          ],
+          "caption": "The broken seal",
+          "alt": "The seal on the canister is shown in front of the gathered market."
+        },
+        {
+          "id": "cg-daf2854473",
+          "proof": [
+            "heart:mk-cats"
+          ],
+          "caption": "Eleven cats, one couch",
+          "alt": "The cats take up the couch in flat 4B."
+        },
+        {
+          "id": "cg-be975f423c",
+          "proof": [
+            "scene:eighteen-minutes"
+          ],
+          "caption": "Eighteen minutes",
+          "alt": "Light shines up through the Moss-Bridges at night."
+        },
+        {
+          "id": "cg-3e4db85e92",
+          "proof": [
+            "scene:tune-out-of-the-drain"
+          ],
+          "caption": "A tune out of the drain",
+          "alt": "The arcade strip glows in the rain."
+        },
+        {
+          "id": "cg-567c6f1df4",
+          "proof": [
+            "ending:twelve-mouths"
+          ],
+          "caption": "Twelve Mouths",
+          "alt": "Mecha-Kris waits on the fourth-floor landing."
+        },
+        {
+          "id": "cg-b4010d4352",
+          "proof": [
+            "ending:one-weather-penny"
+          ],
+          "caption": "One Weather-Penny",
+          "alt": "An old coin is left behind by Clatter."
+        },
+        {
+          "id": "cg-51f4a89575",
+          "proof": [
+            "heart:sb-two-cups"
+          ],
+          "caption": "Two cups",
+          "alt": "Soraia Bento shares a thermos in the Archive back booth."
+        },
+        {
+          "id": "cg-3f46fe836c",
+          "proof": [
+            "scene:twelve-seconds-behind"
+          ],
+          "caption": "Twelve seconds behind",
+          "alt": "The Archive back booth hides a row of old recordings."
+        },
+        {
+          "id": "cg-7768d60d67",
+          "proof": [
+            "scene:frost-on-aisle-four"
+          ],
+          "caption": "Frost on aisle four",
+          "alt": "Frost gathers in a long aisle of the Archive."
+        },
+        {
+          "id": "cg-5dc8b8d5b0",
+          "proof": [
+            "ending:uncatalogued"
+          ],
+          "caption": "Uncatalogued",
+          "alt": "Soraia offers a reel tin whose label is still blank."
+        },
+        {
+          "id": "cg-71e784d558",
+          "proof": [
+            "ending:frost-on-the-shelf"
+          ],
+          "caption": "Frost on the Shelf",
+          "alt": "A thermos and a single cup wait without a note."
+        },
+        {
+          "id": "cg-76a515c018",
+          "proof": [
+            "heart:ok-steel-table"
+          ],
+          "caption": "Steel table",
+          "alt": "Dr. Kovacs works by lamplight at the steel table."
+        },
+        {
+          "id": "cg-8e2af13c09",
+          "proof": [
+            "scene:after-hours"
+          ],
+          "caption": "After hours",
+          "alt": "The solder clinic stays lit after closing."
+        },
+        {
+          "id": "cg-96c1b20ad4",
+          "proof": [
+            "scene:the-spare-shelf"
+          ],
+          "caption": "The spare shelf",
+          "alt": "The solder clinic shelters its unexpected visitor."
+        },
+        {
+          "id": "cg-f62a901e35",
+          "proof": [
+            "ending:paid-in-full"
+          ],
+          "caption": "Paid in Full",
+          "alt": "Dr. Kovacs's clinic has its door open in the morning."
+        },
+        {
+          "id": "cg-6ca20797bd",
+          "proof": [
+            "ending:interest-tab"
+          ],
+          "caption": "Interest Tab",
+          "alt": "The quiet clinic is left with a bill for an overnight stay."
+        },
+        {
+          "id": "cg-312bcd7f68",
+          "proof": [
+            "deduction:where-they-went"
+          ],
+          "caption": "The back dock",
+          "alt": "The fisheries dock holds the trail left by the canister."
+        },
+        {
+          "id": "cg-2d1fb68ac5",
+          "proof": [
+            "ending:noon-at-midnight"
+          ],
+          "caption": "Noon at Midnight",
+          "alt": "The market gathers around Auntie Berta's counter again."
+        },
+        {
+          "id": "cg-f3a25f94c8",
+          "proof": [
+            "ending:crate-fee"
+          ],
+          "caption": "Crate-Fee",
+          "alt": "Auntie Berta starts writing down what the stall owes."
+        },
+        {
+          "id": "cg-10ca6f4d67",
+          "proof": [
+            "ending:the-stall-goes-dark",
+            "ending:the-stall-goes-dark-mecha-kris",
+            "ending:the-stall-goes-dark-soraia",
+            "ending:the-stall-goes-dark-kovacs"
+          ],
+          "caption": "The Stall Goes Dark",
+          "alt": "Auntie Berta's seafood counter has been shuttered."
+        }
+      ],
+      "cover": {
+        "id": "cover-noon-at-midnight",
+        "inStoryPack": true
+      }
+    },
     "crown-of-thistles": {
       "title": "Crown of Thistles",
       "backgrounds": [

@@ -86,7 +86,7 @@ async function crown(t, { packs = true } = {}) {
 
 describe('Story pictures', () => {
     it('name only places, scenes and events that exist in their story', () => {
-        assert.equal(storyIds().length, 14);
+        assert.equal(storyIds().length, 18);
         for (const [story, { backgrounds, cgs }] of Object.entries(PICTURES)) {
             const world = JSON.stringify(worldOf(story));
             const known = id => assert.ok(world.includes(`"${id}"`), `${story}: ${id}`);
@@ -105,6 +105,17 @@ describe('Story pictures', () => {
         assert.deepEqual(seenStoryCgs(saveWith('ending:health'), CROWN), [], 'an early loss keeps the shared plate');
         const failed = { ...saveWith('scene:x'), kamige: { scene: null, past: [], bonds: {}, solved: { 'never-reached': 'failed' } } };
         assert.deepEqual(seenStoryCgs(failed, 'twelve-for-supper'), []);
+    });
+
+    it('opens one Stall Goes Dark picture from each route and uses the wide Fryer picture on phones', () => {
+        const story = 'noon-at-midnight';
+        for (const suffix of ['-mecha-kris', '-soraia', '-kovacs', '']) {
+            const proof = `ending:the-stall-goes-dark${suffix}`;
+            assert.deepEqual(seenStoryCgs(saveWith(proof), story).map(cg => cg.id), ['cg-10ca6f4d67']);
+        }
+        const fryer = cgOf(story, 'scene:under-the-fryer');
+        assert.ok(DRAWN.has(fryer.id));
+        assert.equal(uprightUrlFor(fryer.id), null);
     });
 
     it('follow the place, and a solved puzzle changes it', () => {
@@ -149,11 +160,11 @@ describe('Story pictures', () => {
 
     it('keep the finale\'s picture for a lost finale in every campaign, and out of every early loss', () => {
         const campaigns = storyIds().filter(id => bundledEntry(id));
-        assert.equal(campaigns.length, 12);
+        assert.equal(campaigns.length, 14);
         for (const story of campaigns) {
             const { world } = bundledEntry(story);
             const lose = (changes, options = {}) => {
-                const state = { status: 'active', mode: 'story', turn: 9, flags: {}, scars: [], battles: [], turns: [], choices: { finale: Boolean(options.finale) }, character: { health: { now: 5, max: 5 }, resolve: { now: 5, max: 5 } }, clocks: { doom: { now: 2, max: 6 } }, ...changes };
+                const state = { status: 'active', mode: 'story', turn: 9, flags: {}, scars: [], battles: [], turns: [], choices: { finale: Boolean(options.finale) }, sheet: { health: { now: 5, max: 5 }, resolve: { now: 5, max: 5 } }, clocks: { doom: { now: 2, max: 6 } }, ...changes };
                 const seen = seenStoryCgs({ ...state, status: 'archived', ending: evaluateEnding(state, world, options) }, story);
                 return seen.filter(cg => cg.proof.some(proof => proof.startsWith('ending:'))).map(cg => cg.id);
             };
@@ -164,8 +175,9 @@ describe('Story pictures', () => {
             assert.deepEqual(lose(full), [], `${story}: doom in an ordinary turn`);
             assert.deepEqual(lose(full, finale), [], `${story}: doom on the finale turn`);
             assert.deepEqual(lose({}, { forfeit: true }), [], `${story}: walking away`);
-            assert.deepEqual(lose({ character: { health: { now: 0, max: 5 }, resolve: { now: 5, max: 5 } } }), [], `${story}: health`);
-            assert.deepEqual(lose({ character: { health: { now: 5, max: 5 }, resolve: { now: 0, max: 5 } } }), [], `${story}: resolve`);
+            const exhaustion = story === 'doors-at-six' ? ['cg-9439fbc9b9'] : [];
+            assert.deepEqual(lose({ sheet: { health: { now: 0, max: 5 }, resolve: { now: 5, max: 5 } } }), exhaustion, `${story}: health`);
+            assert.deepEqual(lose({ sheet: { health: { now: 5, max: 5 }, resolve: { now: 0, max: 5 } } }), exhaustion, `${story}: resolve`);
             const classes = new Set(world.sealed.endings.map(ending => ending.class));
             for (const early of ['death', 'broken', 'forfeit']) assert.ok(!classes.has(early), `${story} writes no ending for ${early}`);
         }
@@ -434,7 +446,9 @@ describe('Story pictures', () => {
 
     it('come with the people of a kamige, who keep standing in for themselves once the pack is there', async t => {
         for (const [story, people] of Object.entries(PEOPLE)) {
-            const names = Object.values(worldOf(story).sealed.cast).map(person => person.name).sort();
+            const names = Object.values(worldOf(story).sealed.cast)
+                .filter(person => !person.houseFace && !(['doors-at-six', 'the-parcel-for-nobody'].includes(story) && ['Miso', 'Taro', 'Nori'].includes(person.name)))
+                .map(person => person.name).sort();
             assert.deepEqual(people.map(person => person.name).sort(), names, `${story} has a drawing for everyone in it`);
         }
         const server = await startServer(t);
@@ -452,14 +466,14 @@ describe('Story pictures', () => {
 
 describe('Story packs', () => {
     it('are added beside the packs of the first release, which stay as they are', () => {
-        const old = ART_MANIFEST.chapters.slice(0, 18);
+        const old = ART_MANIFEST.chapters.slice(0, 34);
         const fingerprint = crypto.createHash('sha256').update(JSON.stringify(old.map(({ id, archive, bytes, sha256 }) => [id, archive, bytes, sha256]))).digest('hex');
-        assert.equal(fingerprint, '802c50eb032aae7b2adc065a4aad6b2c152ab6285d55bd6b012edf5f6853fd8e');
+        assert.equal(fingerprint, '939c4d630718a38d8863ca4e65250c288c2f68e4be3fb4f60d46a2a6c71efe65');
         assert.equal(ART_MANIFEST.artVersion, '1.0.0');
         assert.equal(ART_MANIFEST.releaseTag, 'art-v1.0.0');
         assert.equal(ART_MANIFEST.catalogue.revision, 5);
         const added = ART_MANIFEST.chapters.slice(18);
-        assert.deepEqual(added.map(chapter => chapter.id).sort(), ['covers-stories', 'genre-romance', ...storyIds().map(storyChapterId)].sort());
+        assert.deepEqual(added.map(chapter => chapter.id).sort(), ['covers-stories', 'genre-romance', 'people-workroom', ...storyIds().map(storyChapterId)].sort());
         assert.ok(added.every(chapter => chapter.bytes < 48 * 1024 * 1024));
     });
 

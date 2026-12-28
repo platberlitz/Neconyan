@@ -43,6 +43,10 @@ export const SCENARIO_COVER_IDS = Object.freeze({
     'the-jade-stair': 'cover-jade-stair',
     'kneading-you': 'cover-kneading-you',
     'twelve-for-supper': 'cover-twelve-for-supper',
+    'the-pale-blue-envelope': 'cover-the-pale-blue-envelope',
+    'noon-at-midnight': 'cover-noon-at-midnight',
+    'doors-at-six': 'cover-doors-at-six',
+    'the-parcel-for-nobody': 'cover-the-parcel-for-nobody',
 });
 
 export const ENDING_PLATE_IDS = Object.freeze({
