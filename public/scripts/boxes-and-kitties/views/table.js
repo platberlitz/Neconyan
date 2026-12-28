@@ -1257,12 +1257,14 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         paintActor(secondaryActorSlot, secondaryActorImg, b, focus[1], art);
         const pictured = [!primaryActorSlot.hidden && a, !secondaryActorSlot.hidden && b].filter(Boolean);
         const unpictured = narrationCast?.filter(person => !pictured.some(actor => actor.id === person.id));
-        const names = unpictured?.length && !pictureless ? [...pictured, ...unpictured].map(person => person.name) : [];
+        // NVL Overlay has room for one person, so the row names everybody.
+        const oneFrame = narrationCast && pictured.length > 1 && bkRoot?.dataset.bkLayout === 'nvl-overlay';
+        const names = (unpictured?.length || oneFrame) && !pictureless ? [...pictured, ...unpictured].map(person => person.name) : [];
         const castKey = names.join('\n');
         stageCast.hidden = !names.length;
         if (castKey !== castNames.dataset.bkPeople) {
             castNames.dataset.bkPeople = castKey;
-            castSpace.replaceChildren(...(names.length ? unpictured.map(person => h('span', { text: person.name })) : []));
+            castSpace.replaceChildren(...(unpictured?.length ? unpictured.map(person => person.name) : names).map(name => h('span', { text: name })));
             castNames.replaceChildren(...names.map(name => h('span', { text: name })));
         }
         const crest = !narrationCast && a?.monogram && primaryActorSlot.hidden && (a.portraitUrl || !['gm', 'player'].includes(a.role)) ? a : null;

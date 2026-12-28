@@ -87,7 +87,7 @@ export function estimateHeadBox(rows, naturalWidth = 1, naturalHeight = 1) {
     let sum = 0;
     let n = 0;
     for (let i = top; i < top + Math.max(1, Math.round(height / rowH)); i += 1) if (list[i]) { sum += list[i][0] + list[i][1]; n += 2; }
-    const box = { top: top / list.length, h: height / naturalHeight, cx: n ? sum / n : 0.5 };
+    const box = { top: top / list.length, h: height / naturalHeight, cx: n ? sum / n : 0.5, guess: true };
     const widest = Math.max(...list.map((_, i) => widthAt(i)));
     if (bottom === list.length - 1 && shoulder <= bottom && (shoulder - top) * rowH > 0.27 * figH && figH >= widest && widthAt(bottom) >= 0.75 * widest) box.bust = true;
     return box;
@@ -121,7 +121,8 @@ export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop,
     const headPx = fine ? clamp(head.h * nh, figH / 8.5, figH * 0.7) : 0;
     const span = own ? Math.min(figW, 2.8 * headPx) : figW;
     const res = Math.max(phone ? 1 : 1.5, 0.3 * stageH / figH);
-    let scale = !fine ? 0 : crop ? Math.min(target / headPx, res) : Math.min(target / headPx, maxW * stageW / span, res, (room - 12) / headPx, room / (0.3 * figH));
+    // An estimated head may stop at the nose, so a round frame leaves it more room.
+    let scale = !fine ? 0 : crop ? Math.min(target * (head.guess ? 0.8 : 1) / headPx, res) : Math.min(target / headPx, maxW * stageW / span, res, (room - 12) / headPx, room / (0.3 * figH));
     if (fine && head.bust && !crop) scale = Math.min(scale, 1.25 * Math.min(target, maxW * stageW / (own ? 2.8 : 3.32), room - 12, room / 2.08) / headPx);
     if (scale > 0 && Number.isFinite(scale)) {
         const x = head.cx * nw * scale;
@@ -144,7 +145,10 @@ export function fitFigure({ layout, phone, duo, index = 0, bias = 'left', size =
     const spot = stageSpot(layout, phone, two, index, bias);
     const apart = standsApart(layout, phone, duo);
     if (apart) spot.ax = bias === 'right' ? 1 - apartAt(layout, phone, index) : apartAt(layout, phone, index);
-    return safeStageFit({ ...art, target: spot.head * stageH * size, anchorX: spot.ax * stageW, anchorTop: spot.ay * stageH, stageW, stageH, dockRef: dockReference(layout, phone, stageH), floor: floorReference(layout, phone, stageH), phone, duo: two, side: spot.ax > 0.5 ? 1 : 0, crop: phone && layout === 'nvl-overlay', apart, own: !phone && (layout === 'casebook-column' || layout === 'tactical-minimal') });
+    // The page of NVL Overlay covers the left of a wide stage, so a face stands beside it.
+    const besidePage = !phone && layout === 'nvl-overlay';
+    if (besidePage) spot.ax = 0.8;
+    return safeStageFit({ ...art, target: spot.head * stageH * size, anchorX: spot.ax * stageW, anchorTop: spot.ay * stageH, stageW, stageH, dockRef: dockReference(layout, phone, stageH), floor: floorReference(layout, phone, stageH), phone, duo: two, side: spot.ax > 0.5 ? 1 : 0, crop: phone && layout === 'nvl-overlay', apart: apart || besidePage, own: !phone && (layout === 'casebook-column' || layout === 'tactical-minimal') });
 }
 
 /** Two figures on a pair layout share one head size: the smaller one either can reach, so the other only shrinks. */

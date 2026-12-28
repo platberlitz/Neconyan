@@ -191,6 +191,7 @@
  #bk-root:is([data-bk-layout='storybook-folio'],[data-bk-layout='tactical-minimal']) .bk-crest-disc { width: 48px; height: 48px; border-width: 2px; font-size: 1rem; }
 }
 
+#bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle']) .bk-actor-secondary:has(+ .bk-actor-primary[data-bk-solo='keep']:not([hidden])) { display: none; }
 #bk-root[data-bk-flow='pages'] .bk-story-pager .bk-pages { align-items: end; }
 
 #bk-root .bk-table-view .bk-menu { max-height: calc(var(--sb-ios-shell-height, calc(100dvh - var(--sb-topbar-layout-offset, 0px))) - 3.75rem - var(--bk-menu-below, 0px)); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
@@ -313,6 +314,14 @@
  #bk-root:is([data-bk-layout='cinema-dock'],[data-bk-layout='casebook-column'],[data-bk-layout='storybook-folio'],[data-bk-layout='tactical-minimal']) .bk-table-view .bk-left { grid-template-rows: 22dvh minmax(0, 1fr); }
 }
 
+/* The writing sheet of a phone held sideways, with and without its keyboard. */
+@media (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
+  #bk-root dialog.bk-action-sheet { max-height: calc(100dvh - .5rem); margin-block: auto .25rem; overflow-y: auto; }
+  #bk-root dialog.bk-action-sheet .bk-action-sheet-body { gap: .375rem; padding: .5rem; }
+  #bk-root dialog.bk-action-sheet textarea { field-sizing: content; min-height: 44px; max-height: 22dvh; }
+  #bk-root dialog.bk-action-sheet[data-sb-keyboard-adjusted] :is(.bk-action-sheet-head, .bk-action-tabs) { display: none; }
+}
+
 /* A short landscape touch screen fits the scene beside the page, with room for both control rows. */
 @media (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
  @media (width > 768px) {
@@ -358,7 +367,7 @@
   }
   /* Set by the page fit: a notice that leaves no room for a line or a choice lies on the scene. */
   .bk-manuscript.bk-manuscript:has(> .bk-table-notice[data-bk-tight]:not(:empty)) { overflow: visible; }
-  .bk-manuscript.bk-manuscript > .bk-table-notice.bk-table-notice[data-bk-tight] { position: absolute; inset: auto 100% .375rem -44.93%; z-index: 6; margin: 0 .375rem; .bk-storyteller-notice[data-bk-open] { inset: auto 0 0; } }
+  .bk-manuscript.bk-manuscript > .bk-table-notice.bk-table-notice[data-bk-tight] { position: absolute; inset: auto 100% .375rem -44.93%; z-index: 6; margin: 0 .375rem; }
   &:has(.bk-page--full-content[data-bk-active='true']) {
    > .bk-scroll, .bk-left { grid-template-rows: auto; }
    .bk-left { contain: none; }
@@ -421,6 +430,35 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
   #bk-root .bk-story-pager .bk-bubble-role { display: none; }
   #bk-root .bk-table-view .bk-story-pager .bk-pager-bar { padding-block: 0; }
 }
+/* NVL Overlay, upright: the names, the portrait and the story each keep their own room. */
+@media (max-width: 768px) and (orientation: portrait) {
+ #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle']) .bk-left[style*='--bk-names-end'] {
+  .bk-actor-slot[data-bk-fit] { top: max(2.75rem, calc(var(--bk-names-end) + .375rem)); }
+  > .bk-manuscript { top: max(10.5rem, calc(var(--bk-names-end) + 7.75rem)); }
+ }
+ #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle']) [data-bk-small-pages] .bk-manuscript {
+  > .bk-story, .bk-story-pager { display: flex; flex-direction: column; min-height: 0; }
+  .bk-pages { flex: 0 1 auto; min-height: 0; }
+  :is(.bk-pager-bar, .bk-reader) { flex: 0 0 auto; }
+ }
+ /* Its frame holds one person. */
+ /* A short screen with large text has no room for the portrait. */
+ @media (max-height: 700px) {
+  @container bk-reading (width <= 18rem) {
+   #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle']) [data-bk-small-pages] {
+    :is(.bk-stage-actors, .bk-stage-cast-space) { display: none; }
+    .bk-stage-cast { position: static; }
+    .bk-stage-plate { gap: 0; padding-block: .125rem; }
+    .bk-scene-title { font-size: 1.25rem; }
+    .bk-left > .bk-manuscript { top: calc(max(var(--bk-plate-end, 2.5rem), var(--bk-names-end, 0px)) + .25rem); padding-block: .25rem; }
+    .bk-story-pager { gap: .25rem; }
+    .bk-story-pager .bk-pager-bar.bk-pager-bar { flex-wrap: nowrap; gap: .25rem; > .bk-pager-status { flex: 1 1 auto; } > .bk-pager-extras { flex-direction: row-reverse; } > .bk-pager-next { order: 5; } }
+    .bk-story-pager .bk-pager-bar.bk-pager-bar button { gap: 0; min-width: 44px; padding-inline: .25rem; }
+    .bk-story-pager :is(.bk-pager-bar, .bk-reader) button > span { font-size: 0; }
+   }
+  }
+ }
+}
 /* The story's title and turn come before the difficulty, which screen readers still hear. */
 @media (max-width: 768px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
   #bk-root .bk-topbar[data-bk-short] { gap: .5rem; }
@@ -435,6 +473,12 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
  .bk-storyteller-notice-more { display: block; grid-area: 1 / 1; place-self: stretch; margin: 0; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
  .bk-storyteller-notice[data-bk-open] { position: absolute; inset: 0 0 auto; z-index: 1; height: auto; min-height: 100%; max-height: 48dvh; overflow-y: auto; }
  .bk-storyteller-notice[data-bk-open] .bk-storyteller-notice-text { display: block; }
+ .bk-storyteller-notice[data-bk-open] > .bk-storyteller-notice-actions { position: sticky; top: 0; align-self: start; }
+ /* Sideways the opened notice grows up from above the tabs, over the scene and the story. */
+ @media (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
+  &.bk-table-notice:has(> [data-bk-open]) { left: calc(.375rem - 44.93%); right: .375rem; margin: 0; }
+  .bk-storyteller-notice[data-bk-open] { inset: auto 0 0; }
+ }
  .bk-storyteller-notice-actions { display: grid; grid: 44px / auto-flow 44px; grid-area: 1 / 2; gap: .25rem; }
  .bk-storyteller-notice-actions > .menu_button { min-width: 44px; padding: 0; }
  .bk-storyteller-notice-actions > * > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -443,6 +487,9 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
  #bk-root#bk-root:not([data-bk-mode='battle']) [data-bk-small-pages] .bk-left:not(:has(.bk-act-break)) > .bk-manuscript:has(> .bk-table-notice[data-bk-tight]:not(:empty)) {
   overflow: visible;
   > .bk-table-notice { position: relative; order: -1; flex: 0 0 auto; inset: auto; margin: 0 0 .25rem; }
+  .bk-story-pager .bk-pager-bar.bk-pager-bar { flex-wrap: nowrap; gap: .25rem; > .bk-pager-status { flex: 1 1 auto; } > .bk-pager-extras { flex-direction: row-reverse; } > .bk-pager-next { order: 5; } }
+  .bk-story-pager .bk-pager-bar.bk-pager-bar button { gap: 0; min-width: 44px; padding-inline: .25rem; }
+  .bk-story-pager :is(.bk-pager-bar, .bk-reader) button > span { font-size: 0; }
  }
  #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv']):not([data-bk-mode='battle']) [data-bk-small-pages] .bk-manuscript:has(> .bk-table-notice[data-bk-tight]:not(:empty)):not(:has(.bk-page--full-content[data-bk-active='true'], .bk-act-break)) { max-height: min(66%, 34rem); }
 }

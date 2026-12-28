@@ -61,12 +61,14 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let lastRenderArgs = null;
     let reading = null;
     let wordsSeen = false;
+    let rulingOpen = false;
     let drawnFor = '';
     let measured = 0;
     let correctedTrack = null;
     const correctedPages = new Set();
     const correctedAssets = new Set();
     let recovering = false;
+    let retried = '';
     let fittedNotice = '';
     let restoreControls;
     let heldFit = false;
@@ -128,8 +130,12 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             if (!drawnFor) return;
             if (live) {
                 const tail = pager.track.querySelector('.bk-live-caret')?.closest('.bk-page');
-                const overflow = tail && (tail.scrollHeight > measured + 1 || (tail === slide && pageFit.tooTall(slide)));
-                if (overflow) render(lastRenderArgs);
+                const overflow = tail && (pageFit.atRest(tail, () => tail.scrollHeight) > measured + 1 || (tail === slide && pageFit.tooTall(slide)));
+                // The short stage ends as soon as the words fit again: look once for each new text or card height.
+                const now = recovering && `${pager.dock.offsetHeight}:${pager.track.textContent.length}`;
+                const again = now && now !== retried;
+                if (again) retried = now;
+                if (overflow || again) render(lastRenderArgs);
                 else noteWords();
                 return;
             }
@@ -206,6 +212,8 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const slide = choicesBox?.closest('.bk-page--choices');
         if (slide) slide.scrollTop = 0;
     }
+
+    const isRulingOpen = () => Boolean(pager.track.querySelector('.bk-roll-strip')?.open);
 
     function isOnChoicesPage() {
         return pager.current()?.kind === 'choices';
@@ -404,6 +412,8 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const prevIndex = pager.index();
         const sameContent = contentKey === lastContentKey;
         // A late piece redraws the same story: a page that comes out alike stays.
+        // How this ruling was laid out: a page kept below may already have been opened or closed by hand.
+        rulingOpen = Boolean(pages[rulingIndex]?.node.querySelector('.bk-roll-strip')?.open);
         const next = pages.map(({ kind, node }) => ({ node, html: (kind === 'talk' || (kind === 'beat' && !liveBuilt)) && node.outerHTML }));
         const kept = [choicesPage, ...(phoneTalk?.controls || []).map(page => page.node)];
         if (sameContent) {
@@ -490,6 +500,17 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const source = image.currentSrc || image.src;
         // Refitting can recreate the element and fire load again for the same picture.
         if (source && image.matches('img') && image.closest('.bk-page[data-bk-page-index]')) refitLoaded(`image:${source}`);
+    }, { capture: true, signal: listening.signal });
+    // An opened ruling needs more room, so the pages are laid out again. The strip notes its own state first.
+    pager.track.addEventListener('toggle', event => {
+        if (!event.target.matches('.bk-roll-strip')) return;
+        requestAnimationFrame(() => {
+            if (listening.signal.aborted || !drawnFor || isRulingOpen() === rulingOpen) return;
+            const focused = document.activeElement?.matches('.bk-roll-sum');
+            wordsSeen = false;
+            render(lastRenderArgs);
+            if (focused) pager.track.querySelector('.bk-roll-sum')?.focus({ preventScroll: true });
+        });
     }, { capture: true, signal: listening.signal });
     root?.addEventListener('focusout', () => {
         if (!heldFit) return;

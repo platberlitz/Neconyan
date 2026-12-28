@@ -43,6 +43,59 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
     const phoneQuery = globalThis.matchMedia?.('(max-width: 768px)');
     const imgs = slots.map(slot => slot.querySelector('img')).filter(Boolean);
     const plateEl = stage.querySelector('.bk-stage-plate');
+    const namesEl = stage.querySelector('.bk-stage-cast');
+    const namesHome = namesEl?.parentElement;
+    let namesFor = '';
+
+    /** Where the title and the names end, for the layout that puts the portrait and the story below them. */
+    const markPlate = active => {
+        const style = stage.parentElement?.style;
+        if (!style || !plateEl) return;
+        const set = (name, value) => {
+            if (style.getPropertyValue(name) !== value) style.setProperty(name, value);
+        };
+        // The room for the names stays while somebody speaks, so nothing moves from page to page.
+        const key = active ? [stage.clientWidth, getComputedStyle(document.documentElement).fontSize, plateEl.querySelector('.bk-scene-title')?.textContent].join('|') : '';
+        if (key !== namesFor) style.removeProperty('--bk-names-end');
+        namesFor = key;
+        if (!active) return void style.removeProperty('--bk-plate-end');
+        const top = stage.getBoundingClientRect().top;
+        const plateEnd = plateEl.getBoundingClientRect().bottom - top;
+        set('--bk-plate-end', `${Math.ceil(plateEnd)}px`);
+        if (shown(namesEl)) set('--bk-names-end', `${Math.ceil(Math.max(plateEnd, namesEl.getBoundingClientRect().bottom - top))}px`);
+    };
+
+    /** Names a figure would cover on a phone move below the faces; the figures stay where they are. */
+    const clearNames = jobs => {
+        if (!namesEl || !namesHome) return;
+        if (namesEl.parentElement !== namesHome) namesHome.append(namesEl);
+        namesEl.style.removeProperty('top');
+        if (!jobs[0]?.phone || jobs[0].layout === 'nvl-overlay' || !shown(namesEl)) return;
+        const top = stage.getBoundingClientRect().top;
+        const names = [...namesEl.children].map(name => name.getBoundingClientRect());
+        let covered = false;
+        let below = 0;
+        for (const { slot, rows } of jobs) {
+            const box = slot.getBoundingClientRect();
+            const px = name => Number.parseFloat(slot.style.getPropertyValue(name)) || 0;
+            const [x, y, w, h] = VARS.map(px);
+            below = Math.max(below, box.top - top + px(HEAD_VARS[1]) + px(HEAD_VARS[2]));
+            if (!w || !h) continue;
+            const left = box.left + x;
+            const cutout = slot.dataset.bkCutout === 'true' && rows?.length ? rows : [[0, 1]];
+            covered ||= names.some(name => {
+                const row = edge => Math.floor((edge - box.top - y) / h * cutout.length);
+                return cutout.slice(Math.max(0, row(name.top)), Math.max(0, row(name.bottom) + 1))
+                    .some(part => part && left + part[0] * w < name.right && left + part[1] * w > name.left);
+            });
+        }
+        if (!covered) return;
+        stage.append(namesEl);
+        const page = stage.parentElement?.querySelector('.bk-manuscript')?.getBoundingClientRect();
+        const party = stage.querySelector('.bk-party-pips')?.getBoundingClientRect();
+        const floor = Math.min(stage.clientHeight, ...[page, party].map(box => box?.height ? box.top - top : Infinity)) - namesEl.offsetHeight - 4;
+        namesEl.style.top = `${Math.round(Math.min(below + 8, floor))}px`;
+    };
 
     const measure = () => {
         if (frame) cancelAnimationFrame(frame);
@@ -53,6 +106,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
         });
         const phone = Boolean(phoneQuery?.matches);
         const layout = root?.dataset.bkLayout || '';
+        markPlate(phone && layout === 'nvl-overlay');
         const bias = root?.dataset.bkSpriteBias || 'left';
         const size = Number.parseFloat(root?.style.getPropertyValue('--bk-actor-scale')) || 1;
         // A crest beside the Persona takes a figure's place.
@@ -82,7 +136,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             const p = plateEl?.isConnected && !plateEl.hidden ? plateEl.getBoundingClientRect() : null;
             const plate = p?.width && p.bottom - r.top < r.height / 2 ? { left: p.left - r.left, right: p.right - r.left, bottom: p.bottom - r.top } : null;
             const { info, head, bounds } = figureOf(slot, img, url, getArt());
-            jobs.push({ slot, url, speaker, layout, phone, duo, index, bias, size, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds, plate });
+            jobs.push({ slot, url, speaker, layout, phone, duo, index, bias, size, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds, plate, rows: info.rows });
         }
         fitPair(jobs).forEach((fit, i) => {
             if (!fit) return;
@@ -101,13 +155,14 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             d.bkFitSig = sig;
             d.bkFit = 'head';
         });
+        clearNames(jobs);
     };
     const schedule = () => {
         if (!frame) frame = requestAnimationFrame(measure);
     };
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : null;
     observer?.observe(stage);
-    if (plateEl) observer?.observe(plateEl);
+    for (const part of [plateEl, namesEl]) if (part) observer?.observe(part);
     const looks = root && typeof MutationObserver === 'function' ? new MutationObserver(() => measure()) : null;
     looks?.observe(root, { attributes: true, attributeFilter: ['data-bk-layout', 'data-bk-sprite-bias', 'style'] });
     const swaps = typeof MutationObserver === 'function' ? new MutationObserver(() => measure()) : null;
