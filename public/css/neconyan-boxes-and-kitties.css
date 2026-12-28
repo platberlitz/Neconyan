@@ -445,8 +445,8 @@ body.bk-open #bk-delete-confirm .menu_button:focus-visible { outline: 2px solid 
 #bk-root :is(.bk-skills, .bk-people-here-list, .bk-inventory) li { display: flex; justify-content: space-between; gap: .5rem; min-width: 0; padding-block: .1875rem; border-bottom: 1px solid var(--bk-rule); }
 #bk-root .bk-skills span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #bk-root :is(.bk-people-here-list, .bk-inventory) { display: grid; gap: .125rem; font-size: .9375rem; }
-#bk-root :is(.bk-people-here-list, .bk-inventory) span { min-width: 0; overflow-wrap: anywhere; }
-#bk-root :is(.bk-people-here-list, .bk-inventory) .bk-quiet { flex: none; white-space: nowrap; }
+#bk-root :is(.bk-people-here-list, .bk-inventory, .bk-vt-inv) span { min-width: 0; overflow-wrap: anywhere; }
+#bk-root .bk-people-here-list .bk-quiet { flex: none; white-space: nowrap; }
 #bk-root .bk-log-tabs { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: .25rem; }
 #bk-root .bk-log-tab { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; min-width: 0; padding-inline: .25rem; font-size: .875rem; white-space: nowrap; }
 #bk-root .bk-log-body { display: grid; min-width: 0; padding-top: .5rem; }

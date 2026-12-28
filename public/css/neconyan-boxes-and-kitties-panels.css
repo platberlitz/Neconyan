@@ -403,6 +403,7 @@
     font-size: 0.78rem;
     font-weight: 600;
     color: var(--bk-accent-ink);
+    white-space: nowrap;
 }
 
 #bk-root .bk-vt-pills {
