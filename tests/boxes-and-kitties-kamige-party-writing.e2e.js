@@ -41,7 +41,7 @@ test('Written uses one frozen voice, leaves typed words intact and retries a rej
     await fixture(async ({ server, state, route, current, send, member, requests }) => {
         const exact = '  I used to count the lanterns on the way home.  ';
         const input = { text: exact, requestId: 'first-party-line' };
-        server.model.answers.set('party-reply', '@say Mira (pleased): The lights always made the walks feel shorter.');
+        server.model.answers.set('party-reply', '@say Mira (pleased): The lights always made the walks feel shorter. Your move.');
         await send(state, input);
         await testing.replies();
         let after = await current();

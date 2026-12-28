@@ -2,7 +2,7 @@ import { checkReply } from './dialogue-reply.js';
 import { StepParseError } from './narrative.js';
 import { personaBlocks } from '../prompts/compiler.js';
 import { storyLanguageDirective } from '../prompts/banned-names.js';
-import { EXPRESSIONS, EXPRESSION_LIST_TEXT } from '../prompts/narration-format.js';
+import { EXPRESSIONS, EXPRESSION_LIST_TEXT, stripHandoverText } from '../prompts/narration-format.js';
 import { NO_HANDOVER } from '../prompts/no-handover.js';
 import { BK_OUTPUT_FLOOR, contextFitsBudget, outputBudget, visibleReply } from '../run-step.js';
 
@@ -57,7 +57,10 @@ export const partyReplyModule = Object.freeze({
         const reply = lines[0]?.match(/^@say (.+?) \(([a-z-]+)\):\s+(.+)$/);
         if ((ctx.writeForPlayer && !player) || lines.length !== 1 || !reply || reply[1] !== ctx.card.name
             || !EXPRESSIONS.includes(reply[2]) || /[@\[\]<>]/.test(reply[3])) throw new StepParseError(['reply_format']);
-        return { expression: reply[2], text: reply[3], ...(player ? { playerLine: player[1] } : {}) };
+        const text = stripHandoverText(reply[3]);
+        const playerLine = player ? stripHandoverText(player[1]) : '';
+        if (!text || (player && !playerLine)) throw new StepParseError(['empty']);
+        return { expression: reply[2], text, ...(player ? { playerLine } : {}) };
     },
     validate(value, ctx) {
         const errors = checkReply(value, ctx);

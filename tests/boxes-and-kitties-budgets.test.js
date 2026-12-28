@@ -299,7 +299,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1771.5 -> 1772.5 KiB (1,814,792 B measured) for translatable maker messages and the limit on invited characters.
         // Raised 1772.5 -> 1775 KiB (1,817,494 B measured) so lost or crowded cast can be put right under Bring along.
         // Raised 1775 -> 1780 KiB (1,822,384 B measured) for playing, surprising and converting kamige builds (V12).
-        // My party loads its picker, conversation and reading pages on demand.
+        // Raised 1780 -> 1791.5 KiB (1,834,135 B measured) for My party's picker, conversation and reading pages,
+        // loaded on demand, and the Kamige Maker and story prompt changes.
         expect(total).toBeLessThanOrEqual(1791.5 * KIB);
     });
 

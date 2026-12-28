@@ -24,6 +24,7 @@ const { publicStoryCatalog } = await load('prompts/story-controls.js');
 const { bondLines } = await load('prompts/kamige-bonds.js');
 const pieces = await load('modules/story-pieces.js');
 const { dialogueReplyModule, shouldWritePlayerLine } = await load('modules/dialogue-reply.js');
+const { partyReplyModule } = await load('modules/party-reply.js');
 const { dialogueHumaniserModule, proofreaderModule } = await load('modules/prose-polish.js');
 const { tropeRewriteModule } = await load('modules/trope-guard.js');
 const { puzzleDraftModule } = await load('modules/puzzle-draft.js');
@@ -215,6 +216,15 @@ test('Talk replies carry the rule for every speaker and with or without lines fo
     }
 });
 
+test('My party carries the rule when writing both voices and cleans their closing cues', () => {
+    const context = { card: { name: 'Mina' }, history: [], player: 'Ask about the lantern', writeForPlayer: true };
+    assertCarries('My party', partyReplyModule.buildMessages(context));
+    const output = '@player: I remember the green lantern. Your move.\n@say Mina (pleased): It shone all night. So, what now?';
+    assert.deepEqual(partyReplyModule.parse(output, context), {
+        expression: 'pleased', text: 'It shone all night.', playerLine: 'I remember the green lantern.',
+    });
+});
+
 test('the passes that rewrite a page carry the rule', () => {
     assertCarries('Proofreader', proofreaderModule.buildMessages(ctx()));
     assertCarries('Dialogue Humaniser', dialogueHumaniserModule.buildMessages(ctx()));
@@ -364,7 +374,7 @@ test('calls that write no story text go without the rule, and no other call does
 test('a new file that builds a prompt has to be sorted here first', () => {
     const WRITERS = [
         'modules/build-part.js', 'modules/build-revise.js', 'modules/dialogue-reply.js', 'modules/gm-voice.js', 'modules/narrative.js',
-        'modules/prose-polish.js', 'modules/puzzle-draft.js', 'modules/scene-plan.js', 'modules/story-summary.js', 'modules/surprise.js',
+        'modules/party-reply.js', 'modules/prose-polish.js', 'modules/puzzle-draft.js', 'modules/scene-plan.js', 'modules/story-summary.js', 'modules/surprise.js',
         'modules/trope-guard.js', 'modules/worldgen.js',
     ];
     const NO_STORY_TEXT = {
