@@ -12,7 +12,7 @@ const { world } = bundledKamige().entries['noon-at-midnight'];
 const { kamige } = world.sealed;
 const sceneOf = id => kamige.chart.scenes.find(scene => scene.id === id);
 
-/** Hears every line and favours both a particular companion and raising Heat. */
+/** Hears every line and favours a particular companion and level of Heat. */
 function reader(weights) {
     const worth = ({ decision: { scene, decision, option } }) => {
         const current = sceneOf(scene);
@@ -34,17 +34,19 @@ function reader(weights) {
     return (_cards, state) => nextCard(state, world, answers => answers.reduce((best, card) => (worth(card) > worth(best) ? card : best)));
 }
 
-function finish(weights, { lose = false } = {}) {
+function finish(weights, { lose = false, wearDown = false } = {}) {
     const play = newKamige({ world, lengthId: 'standard', tierId: 'housecat', seedText: 'worked' });
     const pick = reader(weights);
-    if (!lose) return playKamige(play, pick, { solve: true });
+    if (!lose && !wearDown) return playKamige(play, pick, { solve: true });
     const inFinale = state => sceneOf(state.kamige.scene?.id)?.kind === 'finale' && state.phase === 'awaiting-choice';
-    playKamige(play, pick, { solve: true, tell: false, until: inFinale });
+    const atKip = state => state.kamige.testimony?.id === 'kip-on-the-catwalk';
+    playKamige(play, pick, { solve: true, tell: false, until: wearDown ? atKip : inFinale });
     for (let n = 0; play.state.status === 'active'; n++) {
-        assert.ok(n < 40, 'the last hearing reaches a verdict');
+        assert.ok(n < (wearDown ? 600 : 40), 'the reader reaches an ending');
         const live = play.state.kamige.testimony;
         if (!live || play.state.choices.offered.some(card => card.kind === 'press')) {
-            press(play, pick([], play.state));
+            if (play.state.phase === 'awaiting-choice') press(play, pick([], play.state));
+            else playKamige(play, pick, { tell: false, until: state => state.phase === 'awaiting-choice' });
             continue;
         }
         const record = kamige.testimonies.find(entry => entry.id === live.id);
@@ -59,12 +61,12 @@ function finish(weights, { lose = false } = {}) {
 
 describe('Noon at Midnight', () => {
     const routes = [
-        ['route-mecha-kris', { [KRIS]: 1, heat: 1.4 }, 'the-stall-goes-dark-mecha-kris', 'one-weather-penny'],
-        ['soraia', { [SORAIA]: 1, heat: 1.4 }, 'the-stall-goes-dark-soraia', 'frost-on-the-shelf'],
-        ['kovacs', { [KOVACS]: 1, heat: 1.4 }, 'the-stall-goes-dark-kovacs', 'interest-tab'],
-        ['own', { [KRIS]: -1, [SORAIA]: -1, [KOVACS]: -1, heat: 3 }, 'the-stall-goes-dark', 'crate-fee'],
+        ['route-mecha-kris', { [KRIS]: 1, heat: 1.4 }, 'the-stall-goes-dark-mecha-kris', 'one-weather-penny', 'twelve-mouths'],
+        ['soraia', { [SORAIA]: 1, heat: 1.4 }, 'the-stall-goes-dark-soraia', 'frost-on-the-shelf', 'uncatalogued'],
+        ['kovacs', { [KOVACS]: 1, heat: 1.4 }, 'the-stall-goes-dark-kovacs', 'interest-tab', 'paid-in-full'],
+        ['own', { [KRIS]: -1, [SORAIA]: -1, [KOVACS]: -1, heat: 3 }, 'the-stall-goes-dark', 'crate-fee', 'noon-at-midnight'],
     ];
-    for (const [route, weights, hot, lost] of routes) {
+    for (const [route, weights, hot, lost, clean] of routes) {
         it(`plays the two high Heat outcomes on ${route}`, () => {
             const wonGame = finish(weights);
             const lostGame = finish(weights, { lose: true });
@@ -79,7 +81,22 @@ describe('Noon at Midnight', () => {
             assert.equal(wonGame.log.filter(event => event.type === 'testimony.ended').at(-1).data.reason, 'solved');
             assert.equal(lostGame.log.filter(event => event.type === 'testimony.ended').at(-1).data.reason, 'failed');
         });
+
+        it(`reaches the quieter ending on ${route}`, () => {
+            const play = finish({ ...weights, heat: -0.4 });
+            assert.equal(play.state.kamige.route, route);
+            assert.ok(play.state.kamige.story.heat < 7);
+            assert.equal(play.log.find(event => event.type === 'ending.triggered')?.data.id, clean);
+        });
     }
+
+    it('can use up all its Resolve before any route ends', () => {
+        const play = finish({ [KRIS]: 1, heat: -0.4 }, { wearDown: true });
+        const ending = play.log.find(event => event.type === 'ending.triggered')?.data;
+        assert.equal(ending?.id, 'early-resolve');
+        assert.equal(ending.title, 'Nothing Left to Give');
+        assert.equal(play.state.sheet.resolve.now, 0);
+    });
 
     it('writes one guest into the opening and remembers four records of the same ending', () => {
         const solo = newKamige({ world, lengthId: 'standard' });
