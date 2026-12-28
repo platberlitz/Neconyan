@@ -237,6 +237,7 @@
 - The bundled **Boxes & Kitties** campaigns and **Kamige™ Maker** stories can now show their own backgrounds and story pictures, as optional downloads under **Story pictures** in the **Workshop**.
 - In **Boxes & Kitties**, the characters in the ready-made campaigns now change their expression with the story and look the part in a fight, as long as you've downloaded that campaign's art pack.
 - Opening a chat from **Chat History** no longer shows another chat's messages under its name, which could replace the saved chat on your next edit or message; tapping two chats quickly or using the same character on two devices no longer mixes them up either, and a chat whose file is gone opens your latest chat under its own name.
+- Tapping a recent, sidebar or **Chats archive** chat now loads it once instead of twice, **Show more messages** keeps your place on phones and finishes much sooner, big lorebooks no longer send hundreds of token-count requests before a reply starts, and moving the open chat to the **Litterbox** no longer leaves its messages showing under another chat's name.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -505,6 +506,7 @@
 - PR #1387 (2026-12-28) `docs: require visible work to be played before review`
 - PR #1388 (2026-12-28) `chore: set staging version to 2.0.0`
 - PR #1391 (2026-12-28) `fix(chat): stop one chat being saved over another`
+- PR #1394 (2026-12-28) `perf: open chats, load history and start replies faster`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
