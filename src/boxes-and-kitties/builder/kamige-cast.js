@@ -20,7 +20,6 @@ import { NAMED_OWNER } from './notes.js';
 /** What a sealed kamige says about an invited person it can no longer name. */
 const UNNAMED = { id: null, name: null, role: null };
 const GUEST_ID = /c-[0-9a-f]{20}/g;
-const PEOPLE_KEPT = 100;
 const EARLIER_KEPT = 20;
 const CARDS_KEPT = 1000;
 const CARD_SETTLED_MS = 20;
@@ -592,10 +591,8 @@ export async function withInvitedCast(root, build, earlier, directories = null, 
             // What was allowed on somebody's card comes back with that very card.
             return { ...person, ...(was.length ? { was } : {}), away: lost.has(person.id) ? 'gone' : person.away ?? 'left' };
         });
-    const all = [...people, ...kept];
-    if (all.length > PEOPLE_KEPT) all.sort((a, b) => Number(named.has(b.id)) - Number(named.has(a.id)));
     const next = withEarlierAnswers(withMovedCards(build, moved), live);
-    return { ...next, setup: { ...next.setup, castSelection: { id: ref.id, revision: settled.revision, manifestHash: settled.manifestHash, people: all.slice(0, PEOPLE_KEPT) } } };
+    return { ...next, setup: { ...next.setup, castSelection: { id: ref.id, revision: settled.revision, manifestHash: settled.manifestHash, people: [...people, ...kept] } } };
 }
 
 /**
