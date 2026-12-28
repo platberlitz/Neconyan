@@ -1,6 +1,8 @@
 /* global document, getComputedStyle, window */
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
@@ -23,15 +25,24 @@ const REST = {
     ally: { ...PART_VALUES.ally, name: 'Ada Vane', role: 'Housekeeper', about: 'Knows every latch, cellar door and back stair in the hall.' },
     bible: [{ title: 'The Supper Pact', kind: 'rule', keys: ['supper', 'pact'], text: 'Nobody leaves the table before the clock strikes midnight.' }],
 };
-const GUEST = invitedPerson({ key: 'alhaitham.png', name: 'Alhaitham', role: 'starter' }).id;
+const ALHAITHAM = { key: 'alhaitham.png', name: 'Alhaitham', role: 'starter' };
+const TAMSIN = { key: 'tamsin.png', name: 'Tamsin Duarte', role: 'starter' };
+const OREN = { key: 'oren.png', name: 'Oren Kovacs', role: 'starter' };
 const TOLD = 'The rain came down the hill in long grey ropes, and the lamp over the shop door swung until its chain sang. Nobody spoke. *The clock had stopped at ten past nine. Nobody had wound it since Rumia left, and nobody would say so.* Behind the counter the kettle ticked as it cooled; somewhere above, a board gave under a careful foot, waited, and gave again.';
 const SAID = '"You ask where I was when the lamp went out, and I will tell you, though the answer is of no use to you. I was reading. I had reached the forty-first page of a ledger that nobody else in this village has opened in a decade. When a man stands in a doorway with wet boots and says he has been indoors all night, I do not need a second witness. It closes the case."';
-STORY.parts.scenes.value.scenes[0].present.push(GUEST);
-STORY.parts.script.value.scenes['the-bus-does-not-wait'].lines.splice(3, 0,
-    { tag: 'narrate', text: TOLD },
-    { tag: 'say', speaker: GUEST, expression: 'thinking', text: SAID },
-    { tag: 'say', speaker: 'kit-arkwright', expression: 'neutral', text: '*Kit folds his arms.* "He was asleep on it."' },
-    { tag: 'say', speaker: GUEST, expression: 'neutral', text: 'Both can be true.' });
+
+function storyParts([lead, other]) {
+    const parts = structuredClone(Object.fromEntries(Object.entries(STORY.parts).map(([part, { value }]) => [part, value])));
+    const speaker = invitedPerson(lead).id;
+    parts.scenes.scenes[0].present.push(speaker);
+    parts.script.scenes['the-bus-does-not-wait'].lines.splice(3, 0,
+        { tag: 'narrate', text: TOLD },
+        { tag: 'say', speaker, expression: 'thinking', text: SAID },
+        { tag: 'say', speaker: 'kit-arkwright', expression: 'neutral', text: '*Kit folds his arms.* "He was asleep on it."' },
+        { tag: 'say', speaker, expression: 'neutral', text: 'Both can be true.' });
+    if (other) parts.scenes.scenes[1].present.push(invitedPerson(other).id);
+    return { ...parts, ...REST };
+}
 
 const send = (page, method, url, body) => page.evaluate(async args => (await import('/scripts/boxes-and-kitties/api.js')).createApi().call(...args), [method, url, body]);
 
@@ -55,21 +66,21 @@ const figure = (page, colour) => page.evaluate(colour => {
 }, colour);
 
 /** Plays 'Wrong Turn', a finished story with Alhaitham brought along, as Kris. Everyone but the villagers has a sprite. */
-async function begin(app, phone, { openPage = openAccount, afterReload } = {}) {
+async function begin(app, phone, { openPage = openAccount, afterReload, cast = [ALHAITHAM], persona = 'Kris', artwork = {} } = {}) {
     const folder = path.join(app.dataRoot, 'default-user');
     fs.mkdirSync(path.join(folder, 'User Avatars'), { recursive: true });
-    fs.writeFileSync(path.join(folder, 'User Avatars', PERSONA), makeCharacterPng({ name: 'Kris' }));
+    fs.writeFileSync(path.join(folder, 'User Avatars', PERSONA), makeCharacterPng({ name: persona }));
     const { page } = await openPage(app, { phone, configureSettings: ({ power_user: saved }) => {
-        saved.personas = { ...saved.personas, [PERSONA]: 'Kris' };
-        saved.persona_descriptions = { ...saved.persona_descriptions, [PERSONA]: { description: 'Kris is a detective.', title: '', position: 0 } };
+        saved.personas = { ...saved.personas, [PERSONA]: persona };
+        saved.persona_descriptions = { ...saved.persona_descriptions, [PERSONA]: { description: `${persona} is a detective.`, title: '', position: 0 } };
     } });
-    fs.writeFileSync(path.join(folder, 'characters', 'alhaitham.png'), card('Alhaitham', [150, 60, 190]));
+    for (const { key, name } of cast) fs.writeFileSync(path.join(folder, 'characters', key), card(name, [150, 60, 190]));
     const { build } = await send(page, 'POST', '/builds', { kind: 'kamige', title: 'Wrong Turn' });
-    const cast = await send(page, 'POST', '/cast-selections', {});
-    const picked = await send(page, 'PUT', `/cast-selections/${cast.id}`, { op: 'add', items: [{ key: 'alhaitham.png', role: 'starter' }] });
+    const selection = await send(page, 'POST', '/cast-selections', {});
+    const picked = await send(page, 'PUT', `/cast-selections/${selection.id}`, { op: 'add', items: cast.map(({ key, role }) => ({ key, role })) });
     const kamige = { ...build.brief.kamige, ...STORY.brief.kamige };
     const set = await send(page, 'PUT', `/builds/${build.id}`, { revision: build.revision, brief: { ...build.brief, kamige }, setup: { ...build.setup, castSelection: { id: picked.id, revision: picked.revision, manifestHash: picked.manifestHash } } });
-    const parts = { ...Object.fromEntries(Object.entries(STORY.parts).map(([part, { value }]) => [part, value])), ...REST };
+    const parts = storyParts(cast);
     await send(page, 'PUT', `/builds/${build.id}`, { revision: set.build.revision, parts: Object.fromEntries(Object.entries(parts).map(([part, value]) => [part, { value }])) });
 
     await openKamige(page);
@@ -87,10 +98,13 @@ async function begin(app, phone, { openPage = openAccount, afterReload } = {}) {
     await settled(page);
 
     const { state } = await send(page, 'GET', `/campaigns/${id}`);
-    const member = [...state.party.active, ...state.party.reserve].find(person => person.name === 'Alhaitham').id;
+    const speaker = cast[0].name;
+    const member = [...state.party.active, ...state.party.reserve].find(person => person.name === speaker).id;
     const sprites = {};
-    for (const [who, slot, colour] of [['Kris', 'pc:neutral', '#207040'], ['Beau', 'gm:neutral', '#d08020'], ['Alhaitham', `party:${member}`, '#106080'], ['Alhaitham', `party:${member}:thinking`, '#1070a0']]) {
-        const made = await send(page, 'POST', `/campaigns/${id}/assets/upload`, { kind: 'sprite', slot, label: slot, mime: 'image/png', data: await figure(page, colour), cutout: false });
+    for (const [who, slot, colour, portrait] of [[persona, 'pc:neutral', '#207040', artwork.persona], ['Beau', 'gm:neutral', '#d08020'], [speaker, `party:${member}`, '#106080', artwork.speaker], [speaker, `party:${member}:thinking`, '#1070a0']]) {
+        const mime = portrait ? 'image/webp' : 'image/png';
+        const data = portrait ? `data:${mime};base64,${fs.readFileSync(new URL(portrait, import.meta.url)).toString('base64')}` : await figure(page, colour);
+        const made = await send(page, 'POST', `/campaigns/${id}/assets/upload`, { kind: 'sprite', slot, label: slot, mime, data, cutout: false });
         (sprites[who] ??= []).push(JSON.stringify(made).match(/upl-[a-z0-9-]+/)[0]);
     }
     await comeBack(page, phone, afterReload);
@@ -211,6 +225,84 @@ async function turnTo(page, phone, words) {
         await settle(page);
     }
 }
+
+// The last commit without the phone stage change. Keep the campaign and the rest of
+// the app identical, and serve these original stage assets for the baseline shot.
+const STAGE_BASELINE = '8a21613a8c3cfbd3d7fb355aeb1058f6c05d9718';
+const stageAsset = /^\/(?:scripts\/boxes-and-kitties\/[^/].*\.js|css\/neconyan-boxes-and-kitties[^/]*\.css)$/;
+
+function originalStage(info) {
+    const cwd = fileURLToPath(new URL('..', import.meta.url));
+    const git = (args, opts = {}) => execFileSync('git', args, { cwd, ...opts });
+    try {
+        git(['cat-file', '-e', `${STAGE_BASELINE}^{commit}`], { stdio: 'ignore' });
+    } catch {
+        git(['fetch', '--no-tags', '--depth=1', 'origin', STAGE_BASELINE]);
+    }
+    const styles = git(['ls-tree', '-r', '--name-only', STAGE_BASELINE, 'public/css'], { encoding: 'utf8' })
+        .split('\n').filter(file => stageAsset.test(file.slice('public'.length)));
+    const directory = info.outputPath('original-stage');
+    fs.mkdirSync(directory, { recursive: true });
+    const archive = git(['archive', STAGE_BASELINE, 'public/scripts/boxes-and-kitties', ...styles], { maxBuffer: 8 * 1024 * 1024 });
+    execFileSync('tar', ['-xf', '-', '-C', directory], { input: archive });
+    return route => {
+        const pathname = new URL(route.request().url()).pathname;
+        const file = path.join(directory, 'public', pathname);
+        if (!fs.existsSync(file)) return route.abort();
+        return route.fulfill({ path: file });
+    };
+}
+
+test('desktop stage keeps Tamsin and Viktor at their original sizes with no Talk open', async ({ app }, info) => {
+    test.setTimeout(300000);
+    const { page, sprites } = await begin(app, false, {
+        cast: [TAMSIN, OREN],
+        persona: 'Viktor',
+        artwork: { speaker: './fixtures/bk-stage/tamsin-duarte-neutral.webp', persona: './fixtures/bk-stage/viktor-novak-neutral.webp' },
+    });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    expect(page.viewportSize()).toEqual({ width: 1280, height: 900 });
+    const evidence = info.outputPath('desktop-stage-proof');
+    fs.mkdirSync(evidence, { recursive: true });
+    async function capture(label) {
+        await turnTo(page, false, 'Both can be true.');
+        await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', 'storybook-folio');
+        await expect(page.locator(`${ROOT} .bk-talk-lines`)).toHaveCount(0);
+        const { who, text, kind } = await open(page);
+        expect(who).toContain(TAMSIN.name);
+        expect(text.trim()).toBe('Both can be true.');
+        const boxes = {};
+        for (const [which, name] of [['primary', TAMSIN.name], ['secondary', 'Viktor']]) {
+            const image = slot(page, which);
+            await expect(image).toHaveAttribute('src', new RegExp(sprites[name][0]));
+            await expect(image.locator('..')).toHaveAttribute('data-bk-fit', 'head');
+            await expect.poll(() => image.evaluate(node => node.complete && node.naturalWidth > 0)).toBe(true);
+            const box = await image.boundingBox();
+            expect(box, name).not.toBeNull();
+            boxes[name] = box;
+        }
+        await page.screenshot({ path: path.join(evidence, `${label}.png`), animations: 'disabled', scale: 'css' });
+        return { who, text, kind, boxes };
+    }
+    const after = await capture('after');
+    const serveOriginal = originalStage(info);
+    const originalUrl = url => stageAsset.test(url.pathname);
+    await page.route(originalUrl, serveOriginal);
+    let before;
+    try {
+        await comeBack(page, false);
+        before = await capture('before');
+    } finally {
+        await page.unroute(originalUrl, serveOriginal);
+    }
+    fs.writeFileSync(path.join(evidence, 'measurements.json'), JSON.stringify({ baseline: STAGE_BASELINE, viewport: page.viewportSize(), before, after }, null, 2));
+    expect({ who: after.who, text: after.text, kind: after.kind }).toEqual({ who: before.who, text: before.text, kind: before.kind });
+    for (const [name, baseline] of Object.entries(before.boxes)) {
+        for (const [edge, value] of Object.entries(baseline)) {
+            expect(Math.abs(after.boxes[name][edge] - value), `${name} ${edge}: ${value}px before, ${after.boxes[name][edge]}px after`).toBeLessThanOrEqual(1);
+        }
+    }
+});
 
 for (const [size, phone] of [['phone', true], ['desktop', false]]) {
     test(`everyone stands on the stage under his own name, and the whole scene can be read, on ${size}`, async ({ app }, info) => {
