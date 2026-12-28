@@ -164,7 +164,9 @@ describe('Boxes & Kitties M4.4 Quick Image Gen integration', () => {
             subject: 'Cobblestone alleyway with glowing amber lanterns',
         });
         assert.match(bg.prompt, /16:9/i);
-        assert.match(bg.prompt, /Lantern Alley/);
+        assert.match(bg.prompt, /Cobblestone alleyway with glowing amber lanterns, set in an alley/);
+        assert.doesNotMatch(bg.prompt, /Lantern Alley|Rain at Dusk/);
+        assert.match(bg.prompt, /Paint no lettering/);
         assert.match(bg.negative, /watermark/i);
 
         const sp = buildSpritePrompt({

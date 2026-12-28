@@ -1,1 +1,1 @@
-Lifted the invitation limit in **Kamige Maker**. Three or more invites get a warning about token cost and which models handle a large cast best.
+Lifted the invitation limit in **Kamige Maker**, with a token cost warning from three invites. In both story modes, **Picture prompts** in **Models & profiles** lets you choose the text model that writes prompts for Quick Image Gen, with your Storyteller model as the default.

@@ -36,6 +36,7 @@ import { loadCampaign, readPersona, readWorld } from '../store/campaign-store.js
 import { readCampaignCast } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { failureDetail } from '../llm-dispatch.js';
+import { applyWrittenPrompt, forgetFailedAnswer } from './prompt-writer.js';
 import { revisionTick, slotKey, writtenSince } from './revisions.js';
 
 export const BK_AUTO_SPRITE_PER_TURN_MAX = 3;
@@ -134,6 +135,7 @@ function safePublicJob(entry) {
         assigned: Boolean(entry.assigned),
         deferred: Boolean(entry.deferred),
         error: entry.error ?? null,
+        note: entry.note ?? null,
         createdAt: entry.createdAt,
         startedAt: entry.startedAt ?? null,
         finishedAt: entry.finishedAt ?? null,
@@ -516,6 +518,7 @@ export function createCampaignArtQueue({
     getQigSettingsOverride,
     getArtInstructions,
     getGlobalArtCues,
+    askPrompt = null,
 } = {}) {
     const queues = new Map();
     const recent = new Map();
@@ -698,6 +701,7 @@ export function createCampaignArtQueue({
                 base: baseEntry ?? null,
                 reprepare: typeof reprepare === 'function' ? reprepare : null,
                 library: library ?? null,
+                writer: payload.writer ?? {},
                 applyOutfit: Boolean(applyOutfit) && prepared.purpose === 'gm-outfit',
                 qigRunner: qigRunner ?? getQigRunner?.() ?? null,
                 controller: new AbortController(),
@@ -754,6 +758,7 @@ export function createCampaignArtQueue({
                 ...payload,
                 slot: packFaceSlot(base, expr),
                 expression: expr,
+                writerFaces: faces,
                 auto: false,
                 settingsOverride: settingsOverride ?? getQigSettingsOverride?.() ?? null,
                 getArtInstructions: () => getArtInstructions?.(root) ?? '',
@@ -797,12 +802,15 @@ export function createCampaignArtQueue({
             ...extra,
             slot: packFaceSlot(base, expr),
             expression: expr,
+            writerFaces: faces,
             auto: false,
             settingsOverride: settingsOverride ?? getQigSettingsOverride?.() ?? null,
             getArtInstructions: () => getArtInstructions?.(root) ?? '',
             getGlobalArtCues: () => getGlobalArtCues?.(root) ?? '',
             promptOverride: payload.prompts?.[expr] ?? null,
         });
+        // One request writes the words for the whole set, and a retry uses them again.
+        payload.writer ??= {};
         const planned = await withCampaignLock(root, campaignId, () => {
             if (isFenced?.(root, campaignId)) {
                 throw new StoreError(409, 'campaign_fenced', 'This campaign is closing or being removed.');
@@ -841,6 +849,7 @@ export function createCampaignArtQueue({
                     tick: revisionTick(),
                     paused: paused.has(groupId),
                     prepared,
+                    writer: payload.writer,
                     // An anchored face waits for the base drawn in this batch and never falls back to an unanchored prompt.
                     base: expr !== 'neutral' && payload.chainReference ? baseEntry : null,
                     // Faces after the base are re-prepared at run time so they can use the fresh base as reference.
@@ -978,6 +987,13 @@ export function createCampaignArtQueue({
                 prepared = fresh;
                 entry.prepared = fresh;
             }
+            entry.note = await applyWrittenPrompt({
+                root,
+                prepared,
+                ask: askPrompt ? (brief, options) => askPrompt(root, campaignId, brief, options) : null,
+                holder: entry.writer,
+                signal: controller.signal,
+            }) || null;
             encoded = await runCampaignQigProvider({
                 prepared,
                 directories,
@@ -1450,6 +1466,8 @@ export function createCampaignArtQueue({
             }
 
             let baseEntry = findPending(neutralSlot);
+            // The base and the face drawn from it share one written prompt.
+            const shared = { writer: {}, writerFaces: ['neutral', expression] };
             if (!baseEntry && remainingThisTurn >= 2) {
                 const neutralRef = descriptor.portraitRef
                     ? { useReference: true, referenceSource: descriptor.portraitRef }
@@ -1465,7 +1483,7 @@ export function createCampaignArtQueue({
                     library: descriptor.library,
                     qigRunner,
                     settingsOverride: effectiveSettings,
-                    payload: spritePayload(descriptor, 'neutral', neutralRef),
+                    payload: { ...spritePayload(descriptor, 'neutral', neutralRef), ...shared },
                 });
                 if (baseRes.queued) {
                     bumpTurnSprites(key, turnKey);
@@ -1499,6 +1517,7 @@ export function createCampaignArtQueue({
                                 referenceSource: 'asset',
                                 referenceAssetId: assetId,
                             }),
+                            writerFaces: shared.writerFaces,
                             auto: true,
                             settingsOverride: effectiveSettings,
                             getArtInstructions: () => getArtInstructions?.(root) ?? '',
@@ -1507,9 +1526,12 @@ export function createCampaignArtQueue({
                     },
                     qigRunner,
                     settingsOverride: effectiveSettings,
-                    payload: spritePayload(descriptor, expression, descriptor.portraitRef
-                        ? { useReference: true, referenceSource: descriptor.portraitRef }
-                        : { useReference: false }),
+                    payload: {
+                        ...spritePayload(descriptor, expression, descriptor.portraitRef
+                            ? { useReference: true, referenceSource: descriptor.portraitRef }
+                            : { useReference: false }),
+                        ...shared,
+                    },
                 });
                 if (res.queued) {
                     bumpTurnSprites(key, turnKey);
@@ -1626,6 +1648,7 @@ export function createCampaignArtQueue({
                 pruneGroups(key);
                 return { groupId, queued: false, total: saved.length, jobs: [] };
             }
+            forgetFailedAnswer(group.payload?.writer);
             return enqueueExpressionPack({ ...group, expressions: faces, groupId });
         }
         throw new StoreError(400, 'bad_action', 'Choose pause, resume, cancel or retry.');

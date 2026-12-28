@@ -67,7 +67,8 @@ import {
 import { createCampaignArtQueue, hasMatchedBackdrop } from './art/queue.js';
 import { MOMENT_ART_MAX, detectMoment, drawnSince, hearingMoment, momentLimit, momentPeople, momentsSince } from './art/moments.js';
 import { cleanSpriteChoice, createWorkshop } from './workshop.js';
-import { draftArtDirection, draftProfileOf } from './art/draft.js';
+import { createPromptAsker } from './art/prompt-asker.js';
+import { applyWrittenPrompt } from './art/prompt-writer.js';
 import { libraryKey, personaNoteOutfit, readLibrary } from './art/library.js';
 import { formatStagePropText } from './stage-prop-html.js';
 import {
@@ -440,7 +441,18 @@ let spriteListerOverride = null;
 
 const runner = createJobRunner({ execute: executeJob, onFailure: handleJobFailure, observe: observeRunnerJob });
 
+const promptAsker = createPromptAsker({
+    resolveNarrator: (...args) => resolveNarrator(...args),
+    directStepContext: (...args) => directStepContext(...args),
+    stepFailure: step => stepFailure(step),
+    runner,
+    isSingleSlot: root => isSingleSlot(root),
+    isFenced: (root, id) => isCampaignFenced(root, id),
+    campaignJobKey: (root, id) => campaignJobKey(root, id),
+});
+
 const artQueue = createCampaignArtQueue({
+    askPrompt: promptAsker.ask,
     withCampaignLock: (root, id, fn) => withLock(campaignLockKey(root, id), fn),
     isFenced: (root, id) => isCampaignFenced(root, id),
     onProgress: (root, id, progress) => {
@@ -453,8 +465,8 @@ const artQueue = createCampaignArtQueue({
         publishFresh(root, id);
     },
     // Failures here reach the queue, which reports the job as not finished instead of done.
-    onCommitted: async (root, id, { committed, applyOutfit, library, expression, encoded, since }) => {
-        await workshop.autoSave(root, { library, expression, encoded, since });
+    onCommitted: async (root, id, { prepared, committed, applyOutfit, library, expression, encoded, since }) => {
+        await workshop.autoSave(root, { library, expression, encoded, since, looks: prepared?.looks });
         const groupId = committed?.asset?.outfitGroup?.groupId;
         if (!applyOutfit || !groupId) return;
         await withLock(campaignLockKey(root, id), () => {
@@ -481,24 +493,7 @@ const workshop = createWorkshop({
     qigOverride: () => qigOverride,
     artInstructions: root => readSettings(root).values?.artInstructions ?? '',
     globalArtCues: root => readSettings(root).values?.workshopGlobalArtCues ?? '',
-    draftArt: async (directories, settings, input) => {
-        const modules = await generationModules();
-        const labelOf = binding => {
-            try {
-                return connectionLabel(modules.profiles.resolveGenerationProfile(directories, binding));
-            } catch {
-                return '';
-            }
-        };
-        return draftArtDirection({ modules, directories, settings, input, labelOf });
-    },
-    draftLabel: (directories, settings) => {
-        const choice = draftProfileOf(settings);
-        if (!choice) return null;
-        const profile = directories ? savedProfiles(accountSettings(directories)).find(item => item.id === choice.profileId) : null;
-        if (directories && !profile) return null;
-        return connectionLabel({ profile: profile ?? {} }) || sanitiseText(String(profile?.name || choice.profileId)).slice(0, 80);
-    },
+    askPrompt: promptAsker.ask,
 });
 
 function scheduleAutoArtCheck(root, id) {
@@ -1095,6 +1090,7 @@ function ensureJob(root, id, state) {
     });
     if (!job) return null;
     chatroom.beforeTurn(root, id);
+    promptAsker.beforeTurn(root);
     if (state.pending) {
         state.pending.jobId = job.id;
         saveVolatileState(root, id, state);
@@ -1636,6 +1632,11 @@ async function decisionFor(root, { onRouteNotice = null } = {}) {
         ? await resolveDecisionChain(accountDirectories.get(root), setting, fallbacks, { onRouteNotice })
         : await resolveDecision(accountDirectories.get(root), setting, { onRouteNotice });
     return decision;
+}
+
+/** Whether the player's connection takes one request at a time. */
+function isSingleSlot(root) {
+    return (narratorOverride?.concurrency ?? narratorSetting(root).concurrency) === 'single-slot';
 }
 
 async function stepContext(root, narrator, { signal = null, onStep = null, onRouteNotice = null, onArtifact = null, attemptTimeoutMs = null, deadlineAt = null, checkFence = null, durableJob = null } = {}) {
@@ -4257,7 +4258,7 @@ const chatroom = createChatroom({
     resolveNarrator,
     stepContext,
     isFenced: isCampaignFenced,
-    isSingleSlot: root => (narratorOverride?.concurrency ?? narratorSetting(root).concurrency) === 'single-slot',
+    isSingleSlot,
     globalSettings: globalChatroomSettings,
     updateGlobalSettings: updateGlobalChatroomSettings,
     listActiveIds: activeCampaignIds,
@@ -6801,6 +6802,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     preparation: DEFAULT_EDITOR_ROLE,
     tropeGuardRoute: DEFAULT_EDITOR_ROLE,
     summary: DEFAULT_EDITOR_ROLE,
+    picturePrompts: DEFAULT_EDITOR_ROLE,
     chatroom: DEFAULT_EDITOR_ROLE,
     orchestration: 'auto',
     concurrency: DEFAULT_CONCURRENCY_PROFILE,
@@ -6814,7 +6816,6 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     artInstructions: '',
     workshopGlobalArtCues: '',
     workshopPromptMode: 'direct',
-    workshopShareAppearance: false,
     storyLanguage: DEFAULT_STORY_LANGUAGE,
     globalAllowNames: Object.freeze([]),
     writeForPlayer: false,
@@ -6839,6 +6840,7 @@ function readSettings(root) {
 
 function settingsView(settings, root = null) {
     const values = { ...SETTINGS_DEFAULTS, ...settings.values };
+    delete values.workshopShareAppearance;
     const library = root ? readStyles(root) : null;
     const rawRoomStyle = typeof values.chatroomStyle === 'string' && values.chatroomStyle.trim()
         ? values.chatroomStyle.trim()
@@ -6863,7 +6865,6 @@ function settingsView(settings, root = null) {
             artInstructions: normaliseCustomPrompt(values.artInstructions, ART_INSTRUCTIONS_MAX_CHARS),
             workshopGlobalArtCues: normaliseCustomPrompt(values.workshopGlobalArtCues, WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS),
             workshopPromptMode: WORKSHOP_PROMPT_MODES.includes(values.workshopPromptMode) ? values.workshopPromptMode : 'direct',
-            workshopShareAppearance: values.workshopShareAppearance === true,
             writeForPlayer: personaModeOf(values) !== 'off',
             personaMode: personaModeOf(values),
             prose: normaliseProseSettings(values.prose),
@@ -7024,9 +7025,6 @@ export async function putSettings(accountRoot, body) {
             throw new StoreError(400, 'bad_workshop_prompt_mode', 'That sprite prompt mode is not valid.');
         }
     }
-    if (patch.workshopShareAppearance !== undefined) {
-        patch.workshopShareAppearance = patch.workshopShareAppearance === true;
-    }
     if (patch.storyLanguage !== undefined) {
         const rawLang = patch.storyLanguage;
         if (!rawLang || typeof rawLang !== 'object' || !STORY_LANGUAGE_MODES.includes(rawLang.mode)) {
@@ -7084,6 +7082,8 @@ export async function putSettings(accountRoot, body) {
         }
         const prevValues = { ...SETTINGS_DEFAULTS, ...settings.values };
         const nextValues = { ...SETTINGS_DEFAULTS, ...settings.values, ...patch };
+        // The old 'Share appearance notes' choice: accepted from an open older page, ignored, and dropped here.
+        delete nextValues.workshopShareAppearance;
         if (patch.prose !== undefined) {
             if (typeof patch.prose?.groundedInlineText === 'string' && patch.prose.groundedInlineText.length > GROUNDED_INLINE_TEXT_MAX) {
                 throw new StoreError(400, 'bad_prose', `Grounded Prose instructions must be ${GROUNDED_INLINE_TEXT_MAX} characters or fewer.`);
@@ -8003,8 +8003,6 @@ export async function generateCampaignArtAsset(accountRoot, id, body, options = 
         chainReference: Boolean(options.chainReference),
         library: options.library ?? null,
         prompts: options.prompts ?? null,
-        draft: options.draft ?? null,
-        ...(options.maxDetails ? { maxDetails: options.maxDetails } : {}),
     };
 
     if (options.preview && body?.expressions !== undefined) {
@@ -8076,6 +8074,12 @@ export async function generateCampaignArtAsset(accountRoot, id, body, options = 
         });
     });
 
+    await applyWrittenPrompt({
+        root,
+        prepared,
+        ask: (brief, askOptions) => promptAsker.ask(root, id, brief, askOptions),
+        signal: options.signal ?? null,
+    });
     const encoded = await runCampaignQigProvider({
         prepared,
         directories,

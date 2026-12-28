@@ -191,6 +191,7 @@ const settingsPatch = closed({
     preparation: { check: value => validateEditorRole(value).ok, code: 'bad_preparation' },
     tropeGuardRoute: { check: value => validateEditorRole(value).ok, code: 'bad_trope_guard_route' },
     summary: { check: value => validateEditorRole(value).ok, code: 'bad_summary_route' },
+    picturePrompts: { check: value => validateEditorRole(value).ok, code: 'bad_picture_prompts_route' },
     chatroom: { check: value => validateEditorRole(value).ok, code: 'bad_chatroom_route' },
     storyLanguage: {
         check: value => isPlainObject(value)
@@ -212,7 +213,8 @@ const settingsPatch = closed({
     artInstructions: { check: isString(ART_INSTRUCTIONS_MAX_CHARS), code: 'bad_art_instructions' },
     workshopGlobalArtCues: { check: isString(WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS), code: 'bad_workshop_global_art_cues' },
     workshopPromptMode: { check: value => bk.WORKSHOP_PROMPT_MODES.includes(value), code: 'bad_workshop_prompt_mode' },
-    workshopShareAppearance: { check: value => typeof value === 'boolean', code: 'bad_workshop_share_appearance' },
+    // No longer a setting: an older open page may still send it, and it is ignored.
+    workshopShareAppearance: { check: () => true, code: 'bad_workshop_share_appearance' },
     writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
     personaMode: { check: value => PERSONA_MODES.includes(value), code: 'bad_persona_mode' },
     prose: { check: (value, key) => { proseShape(value, key); return true; }, code: 'bad_prose' },
