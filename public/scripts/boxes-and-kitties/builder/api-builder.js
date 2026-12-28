@@ -38,6 +38,12 @@ export function createBuilderApi(api, kind = '') {
     return Object.freeze({
         list: () => api.call('GET', `/builds${kind && `?kind=${kind}`}`),
         create: body => api.call('POST', '/builds', body),
+        cardSource: (card, { opening, embedded = true, books = null } = {}) => {
+            const query = new URLSearchParams({ card, ...(opening ? { opening } : {}), ...(embedded ? {} : { embedded: 'false' }) });
+            for (const name of books?.length === 0 ? [''] : books ?? []) query.append('books', name);
+            return api.call('GET', `/builds/card-source?${query}`);
+        },
+        fromCard: body => api.call('POST', '/builds/from-card', body),
         read: id => api.call('GET', buildPath(id)),
         save: (id, body) => api.call('PUT', buildPath(id), body),
         remove: (id, album) => api.call('DELETE', buildPath(id), album ? { album } : undefined),

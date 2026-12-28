@@ -477,13 +477,12 @@ function firstWords(text) {
 /** What the player is shown before a story is made: the choices and what is left out, not the card's text. */
 export function cardSheet(source) {
     const total = source.lore.length;
-    const lore = Object.fromEntries(LORE_BANDS.map(band => {
-        const fits = source.lore.filter(entry => entry.fits.includes(band)).length;
-        return [band, {
-            fits,
-            notice: fits < total ? formatLocaleSlots(uiText('This lorebook is large: ${0} of ${1} entries fit while writing. All of it still travels in play.'), fits, total) : null,
-        }];
-    }));
+    const fits = LORE_BANDS.map(band => source.lore.filter(entry => entry.fits.includes(band)).length);
+    const [least, most] = [Math.min(...fits), Math.max(...fits)];
+    // Which of the sizes applies is only known once a model writes, so the player is told the range.
+    const notice = least === total ? null
+        : least === most ? formatLocaleSlots(uiText('This lorebook is large: ${0} of ${1} entries fit while writing.'), least, total)
+            : formatLocaleSlots(uiText('This lorebook is large: ${0} to ${1} of ${2} entries fit while writing, depending on your model.'), least, most, total);
     const listed = item => ({ id: item.id, kind: item.kind, words: firstWords(item.text) });
     const notices = [
         ...(source.promptLike ? [PROMPT_LIKE_NOTICE] : []),
@@ -506,7 +505,7 @@ export function cardSheet(source) {
         embedded: source.embedded,
         books: source.books,
         missingBooks: source.missingBooks,
-        lore: { entries: total, bands: lore },
+        lore: { entries: total, bands: Object.fromEntries(LORE_BANDS.map((band, index) => [band, { fits: fits[index] }])), notice },
         notUsed: source.notUsed.map(id => ({ id, label: NOT_USED[id] })),
         notices,
     };

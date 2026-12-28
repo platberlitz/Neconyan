@@ -374,8 +374,10 @@ test('a book of 2,000 entries is packed for each size of model and the sheet say
         const fitting = source.lore.filter(entry => entry.fits.includes(band));
         const used = fitting.reduce((sum, entry) => sum + countTokens(entry.text), 0);
         assert.ok(used <= room && used > room * 0.9, `${band}: ${used} of ${room}`);
-        assert.equal(cardSheet(source).lore.bands[band].notice, `This lorebook is large: ${fitting.length} of 2000 entries fit while writing. All of it still travels in play.`);
+        assert.equal(cardSheet(source).lore.bands[band].fits, fitting.length);
     }
+    const { bands, notice } = cardSheet(source).lore;
+    assert.equal(notice, `This lorebook is large: ${bands.small.fits} to ${bands.large.fits} of 2000 entries fit while writing, depending on your model.`);
 });
 
 test('the counter used without one passed in weighs Japanese text properly', async t => {

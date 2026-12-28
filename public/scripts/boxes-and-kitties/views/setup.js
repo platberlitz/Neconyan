@@ -211,6 +211,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         },
         onEdit: scenario => void openEditor(scenario),
         onBuild: api ? target => openBuilder(kamige && !target.id ? { ...target, kind: 'kamige' } : target) : null,
+        onFromCard: api ? () => openCardStory() : null,
         onPlay: api ? id => playBuild(id) : null,
         srp: {
             slot: srpSlot,
@@ -1192,6 +1193,31 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         editorHost.hidden = false;
         editorHost.scrollIntoView?.({ block: 'start' });
         view.querySelector('.bk-bld-tab[aria-selected="true"]')?.focus({ preventScroll: true });
+    }
+
+    // 'Make from a character': the card's choices take the wizard's place, then its build opens in the builder.
+    async function openCardStory(card = null) {
+        const [{ createCardStory }, { loadBuilderStyles }] = await Promise.all([import('./card-story.js'), import('../builder/index.js')]);
+        await loadBuilderStyles();
+        const { mode, custom } = savedSettings?.values?.storyLanguage ?? {};
+        editorHost.replaceChildren(createCardStory({
+            api,
+            card,
+            kind: kamige ? 'kamige' : 'campaign',
+            language: mode === 'custom' ? custom : mode === 'en-us' ? 'American English' : 'British English',
+            signal,
+            onMade: id => openBuilder({ id }),
+            onClose: () => {
+                editorHost.hidden = true;
+                editorHost.replaceChildren();
+                setupBody.hidden = false;
+                section.querySelector('.bk-scn-from-card')?.focus({ preventScroll: true });
+            },
+        }));
+        setupBody.hidden = true;
+        editorHost.hidden = false;
+        editorHost.scrollIntoView?.({ block: 'start' });
+        editorHost.querySelector('.bk-bld-title')?.focus({ preventScroll: true });
     }
 
     // 'Play' on a campaign build (plan 1.9): the build becomes the scenario and

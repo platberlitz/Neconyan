@@ -173,7 +173,10 @@ export function renderBrief(ctx) {
     if (ctx.shell) fill(own, import('./kamige-brief.js'), ({ kamigeBrief }) => kamigeBrief(ctx, live));
 
     const element = h('div', { class: 'bk-bld-brief' }, [
-        h('div', { class: 'bk-bld-section' }, [brief.element, limit]),
+        h('div', { class: 'bk-bld-section' }, [
+            setup.source?.name ? h('p', { class: 'bk-quiet bk-bld-note bk-bld-source' }, [h('span', { text: 'Made from' }), ' ', h('span', { 'data-i18n-ignore': '', text: setup.source.name })]) : null,
+            brief.element, limit,
+        ]),
         ctx.shell ? own : null,
         h('div', { class: 'bk-bld-section' }, [
             sectionTitle('Who runs the table?'),

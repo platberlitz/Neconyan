@@ -257,11 +257,14 @@ router.post('/import', route(async (request, response) => {
 // What a story could take from one character card. It reads the player's library and changes nothing.
 router.get('/card-source', route(async (request, response) => {
     await featureRoot(request);
-    const { card, opening } = request.query;
+    const { card, opening, embedded } = request.query;
     if (typeof card !== 'string') throw new RequestError(400, 'bad_avatar', 'Choose a character from the list.');
     if (opening !== undefined && !isText(40)(opening)) throw new RequestError(400, 'unknown_opening', 'Choose an opening from the list.');
-    response.json(cardSheet(await readCardSource(request.user.directories, card, { opening })));
-}, ['card', 'opening']));
+    // One 'books' for each linked book in use, an empty one for none of them, and nothing for all.
+    const books = request.query.books === undefined ? null : [request.query.books].flat().filter(Boolean);
+    if (books?.some(name => typeof name !== 'string')) throw new RequestError(400, 'bad_books', 'Choose lorebooks from the list.');
+    response.json(cardSheet(await readCardSource(request.user.directories, card, { opening, embedded: embedded !== 'false', books })));
+}, ['card', 'opening', 'embedded', 'books']));
 
 router.post('/from-card', route(async (request, response) => {
     const body = SCHEMAS.fromCard(request.body);
