@@ -584,6 +584,8 @@ async function largeText(page, phone) {
 async function openTalk(page, phone) {
     await goToChoicesPage(page, phone);
     await press(page, page.locator(ACTIVE).getByRole('button', { name: 'Talk to Beau' }), phone);
+    // The ordinary choices stay on screen until the conversation has its own pages.
+    await expect(page.locator(`${ROOT} .bk-story-pager .bk-talk-line`).first()).toBeAttached();
     await settled(page);
     await goToChoicesPage(page, phone);
 }
