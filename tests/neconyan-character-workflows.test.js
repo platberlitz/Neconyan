@@ -514,7 +514,7 @@ describe('Neconyan save behaviour', () => {
     test('a library refresh inside a character save does not wait on itself or reset the form', async () => {
         const { context } = saveContext();
         Object.assign(context, {
-            characters: [{ avatar: 'a.png' }], this_chid: 0,
+            characters: [{ avatar: 'a.png' }], this_chid: 0, selected_group: null,
             getRequestHeaders: () => ({}), DOMPurify: { sanitize: value => value },
             fetch: async () => ({ ok: true, json: async () => [{ avatar: 'a.png', name: 'Mira' }] }),
             setCharacterId: id => { context.this_chid = id; },
