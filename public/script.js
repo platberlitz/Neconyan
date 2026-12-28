@@ -913,6 +913,7 @@ let mobileStreamingBottomPinSmooth = false;
 let lastMobileStreamingBottomPinAt = 0;
 let chatLoadBottomLockUntil = 0;
 let chatLoadBottomPinFrame = 0;
+let chatLoadBottomLockExpiryTimer = 0;
 let chatLastBottomPinScrollTop = 0;
 let chatScrollVersion = 0;
 let lastChatPointerUpAt = 0;
@@ -2795,7 +2796,14 @@ function isChatLoadBottomLockActive() {
     return Date.now() < chatLoadBottomLockUntil;
 }
 
+// While a load keeps the chat at its end, the reader's place is the end: no need to measure for it.
+function isChatHeldAtBottomByLoad() {
+    return isChatLoadBottomLockActive() && power_user.auto_scroll_chat_to_bottom && !isChatScrollInMotion();
+}
+
 function clearChatLoadBottomLock() {
+    const wasActive = isChatLoadBottomLockActive();
+    clearTimeout(chatLoadBottomLockExpiryTimer);
     chatScrollVersion++;
     chatLoadBottomLockUntil = 0;
     // Neconyan: leaving the load lock means user intent took over; do not let the scroll handler immediately re-arm autoscroll.
@@ -2805,6 +2813,8 @@ function clearChatLoadBottomLock() {
         cancelAnimationFrame(chatLoadBottomPinFrame);
         chatLoadBottomPinFrame = 0;
     }
+
+    if (wasActive) refreshObservedChatMessageResizeViewportStates();
 }
 
 function pinChatLoadToBottom({ waitForFrame = false, isCurrent = () => true } = {}) {
@@ -2841,6 +2851,9 @@ function beginChatLoadBottomLock({ durationMs = Math.max(...CHAT_LOAD_SCROLL_SET
     chatLoadBottomLockUntil = Math.max(chatLoadBottomLockUntil, Date.now() + durationMs);
     scrollLock = false;
     scrollLockImmunityUntil = Math.max(scrollLockImmunityUntil, chatLoadBottomLockUntil);
+    clearTimeout(chatLoadBottomLockExpiryTimer);
+    // Rows watched during the load remember only 'at the end'; give them the real place once it is over.
+    chatLoadBottomLockExpiryTimer = setTimeout(refreshObservedChatMessageResizeViewportStates, chatLoadBottomLockUntil - Date.now());
     pinChatLoadToBottom();
 }
 
@@ -3612,6 +3625,7 @@ function getObservedElementHeight(element, entry = null) {
 }
 
 function captureChatMessageResizeViewportState() {
+    if (isChatHeldAtBottomByLoad()) return { anchor: null, isNearBottom: true };
     return {
         anchor: captureVisibleChatMessageAnchor(),
         isNearBottom: isChatScrolledNearBottom(),
@@ -20555,6 +20569,15 @@ function scheduleSwipeChromeRestore(updateCounters = false) {
 function changeChatChromeForReader(mutate) {
     const element = chatElement?.[0];
     if (!element || chatChromeChangeDepth > 0) return mutate();
+    if (isChatHeldAtBottomByLoad()) {
+        chatChromeChangeDepth += 1;
+        try {
+            return mutate();
+        } finally {
+            chatChromeChangeDepth -= 1;
+            pinChatLoadToBottom();
+        }
+    }
     const atBottom = isChatScrolledNearBottom() && !isChatScrollInMotion();
     const anchor = atBottom ? null : captureVisibleChatMessageAnchor();
     const distanceFromBottom = atBottom ? element.scrollHeight - element.clientHeight - element.scrollTop : null;
