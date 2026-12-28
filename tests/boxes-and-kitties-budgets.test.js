@@ -107,7 +107,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 49.5 KiB (50,661 B measured) so a Storyteller notice leaves a small phone's pages their height.
         // Raised to 52.25 KiB (53,404 B measured) for one row of page buttons and whole titles at large text.
         // Raised to 55.5 KiB (56,752 B measured) for NVL Overlay on phones, the opened notice and the writing field held sideways.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(55.5 * KIB);
+        // Raised to 55.75 KiB (56,980 B measured) for the initials of a Persona without a picture.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(55.75 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
@@ -177,7 +178,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,839 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,840.75 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -344,7 +345,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 1827.5 KiB (1,871,332 B measured) for the same title rule and the notice that opens.
         // Raised to 1828.125 KiB (1,871,879 B measured) so two people on stage never hide each other's face.
         // Raised to 1839 KiB (1,882,981 B measured) for paging an opened ruling, long cards and names clear of the figures.
-        expect(total).toBeLessThanOrEqual(1839 * KIB);
+        // Raised to 1840.75 KiB (1,884,733 B measured) to place the initials of a Persona without a picture.
+        expect(total).toBeLessThanOrEqual(1840.75 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {

@@ -1,4 +1,4 @@
-import { CORE_HEADS, coreHeadFor, estimateHeadBox, fitPair, manualHeadBox, outfitKey } from '../shared/stage-fit.js';
+import { CORE_HEADS, coreHeadFor, estimateHeadBox, faceSpot, fitPair, manualHeadBox, outfitKey } from '../shared/stage-fit.js';
 import { readImageBounds } from './bust-fit.js';
 
 const VARS = ['--bk-x', '--bk-y', '--bk-w', '--bk-h'];
@@ -97,6 +97,23 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
         namesEl.style.top = `${Math.round(Math.min(below + 8, floor))}px`;
     };
 
+    /** Initials stand where the face would: beside a partner, level with it and clear of the title. */
+    const placeInitials = (slot, look) => {
+        const index = slot.classList.contains('bk-actor-secondary') ? 1 : 0;
+        slot.dataset.bkFit = 'initials';
+        const box = slot.getBoundingClientRect();
+        const { spot } = faceSpot({ ...look, index });
+        const size = 5.5 * (Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+        const x = spot.ax * box.width;
+        const partner = slots.find(other => other !== slot && other.dataset.bkFit === 'head' && shown(other));
+        let y = Number.parseFloat(partner?.style.getPropertyValue(HEAD_VARS[1])) || spot.ay * box.height;
+        // On a wide stage these two lay the story over that side, so initials go to the top.
+        if (!look.phone && ['phantom-stage', 'pantheon-plaque'].includes(look.layout)) y = 0.06 * box.height;
+        const title = plateEl?.getBoundingClientRect();
+        if (title?.height && box.left + x + size / 2 > title.left && box.left + x - size / 2 < title.right && title.bottom - box.top < box.height / 2) y = Math.max(y, title.bottom - box.top + 6);
+        [x, y, size].forEach((v, n) => slot.style.setProperty(HEAD_VARS[n], `${Math.round(v)}px`));
+    };
+
     const measure = () => {
         if (frame) cancelAnimationFrame(frame);
         frame = 0;
@@ -118,7 +135,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             const img = slot.querySelector('img');
             const d = slot.dataset;
             if (!img || !present.includes(slot)) {
-                if (d.bkFit) d.bkFit = 'pending';
+                if (d.bkFit && !(d.bkInitials && shown(slot))) d.bkFit = 'pending';
                 continue;
             }
             const url = img.src;
@@ -155,6 +172,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             d.bkFitSig = sig;
             d.bkFit = 'head';
         });
+        for (const slot of slots) if (slot.dataset.bkInitials && shown(slot)) placeInitials(slot, { layout, phone, duo, bias });
         clearNames(jobs);
     };
     const schedule = () => {

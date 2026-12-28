@@ -853,6 +853,22 @@ async function personaAcrossLayouts(page, initials) {
             });
             expect(badge.text).toBe(`"${initials}"`);
             expect(badge.size).toBeGreaterThan(0);
+            await expect.poll(() => actor.evaluate(slot => {
+                const style = getComputedStyle(slot, '::after');
+                const { left, top } = slot.getBoundingClientRect();
+                const x = left + slot.clientLeft + parseFloat(style.left);
+                const y = top + slot.clientTop + parseFloat(style.top);
+                const size = parseFloat(style.width);
+                const stage = slot.closest('.bk-stage').getBoundingClientRect();
+                const other = [...slot.parentElement.querySelectorAll('.bk-actor-slot[data-bk-fit="head"]')].find(node => node.getClientRects().length);
+                const at = name => parseFloat(other.style.getPropertyValue(`--bk-head-${name}`));
+                const face = other && { x: other.getBoundingClientRect().left + at('x'), y: other.getBoundingClientRect().top + at('y'), size: at('s') };
+                return {
+                    opacity: getComputedStyle(slot).opacity,
+                    onStage: x >= stage.left - 1 && x + size <= stage.right + 1 && y >= stage.top - 1 && y + size <= stage.bottom + 1,
+                    clearOfFace: !face || x >= face.x + 0.4 * face.size || x + size <= face.x - 0.4 * face.size || y >= face.y + face.size || y + size <= face.y,
+                };
+            }), { message: `${layout}: the initials are seen beside the other face` }).toEqual({ opacity: '1', onStage: true, clearOfFace: true });
         } else {
             await expect(actor.locator('img')).toBeVisible();
             await expect.poll(() => actor.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);

@@ -191,6 +191,7 @@
  #bk-root:is([data-bk-layout='storybook-folio'],[data-bk-layout='tactical-minimal']) .bk-crest-disc { width: 48px; height: 48px; border-width: 2px; font-size: 1rem; }
 }
 
+/* NVL Overlay shows one person at a time. */
 #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle']) .bk-actor-secondary:has(+ .bk-actor-primary[data-bk-solo='keep']:not([hidden])) { display: none; }
 #bk-root[data-bk-flow='pages'] .bk-story-pager .bk-pages { align-items: end; }
 
@@ -412,6 +413,8 @@
  width: min(5.5rem, 60%); aspect-ratio: 1; margin-inline: auto; border: 3px solid var(--neco-ginger);
  border-radius: 50%; background: var(--bk-stage-dark); color: var(--bk-stage-dark-ink); font-size: 2rem; font-weight: 700;
 }
+#bk-root .bk-actor-slot[data-bk-fit='initials'] { z-index: 3; }
+#bk-root .bk-actor-slot[data-bk-fit='initials']::after { inset: var(--bk-head-y) auto auto calc(var(--bk-head-x) - 2.75rem); width: 5.5rem; margin: 0; }
 
 /* Shell style, Kittyless, lite perf and reduced motion guards */
 :root[data-sb-theme='windows-98'] #bk-root .bk-bubble, :root[data-sb-theme='windows-98'] #bk-root .bk-bubble-head, :root[data-sb-theme='windows-98'] #bk-root .bk-stage-plate, :root[data-sb-theme='windows-98'] #bk-root .bk-plaque, :root[data-sb-theme='windows-98'] #bk-root .bk-aside-box { border-radius: 0; transform: none; box-shadow: inset 1px 1px 0 var(--neco-raised), inset -1px -1px 0 var(--neco-border); }
@@ -441,7 +444,6 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
   .bk-pages { flex: 0 1 auto; min-height: 0; }
   :is(.bk-pager-bar, .bk-reader) { flex: 0 0 auto; }
  }
- /* Its frame holds one person. */
  /* A short screen with large text has no room for the portrait. */
  @media (max-height: 700px) {
   @container bk-reading (width <= 18rem) {

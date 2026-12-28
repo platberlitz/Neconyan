@@ -140,7 +140,8 @@ export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop,
     return w ? { cutout: false, scale: 0, width: round(w), height: round(w * 1.1), left: round(place(anchorX - w / 2, 0, w)), top: round(anchorTop - w * 0.11) } : null;
 }
 
-export function fitFigure({ layout, phone, duo, index = 0, bias = 'left', size = 1, stageW, stageH, ...art }) {
+/** Where a face belongs, for a picture or for the initials of somebody without one. */
+export function faceSpot({ layout, phone, duo, index = 0, bias = 'left' }) {
     const two = Boolean(duo) && spotsOf(layout, phone).length > 2;
     const spot = stageSpot(layout, phone, two, index, bias);
     const apart = standsApart(layout, phone, duo);
@@ -148,7 +149,12 @@ export function fitFigure({ layout, phone, duo, index = 0, bias = 'left', size =
     // The page of NVL Overlay covers the left of a wide stage, so a face stands beside it.
     const besidePage = !phone && layout === 'nvl-overlay';
     if (besidePage) spot.ax = 0.8;
-    return safeStageFit({ ...art, target: spot.head * stageH * size, anchorX: spot.ax * stageW, anchorTop: spot.ay * stageH, stageW, stageH, dockRef: dockReference(layout, phone, stageH), floor: floorReference(layout, phone, stageH), phone, duo: two, side: spot.ax > 0.5 ? 1 : 0, crop: phone && layout === 'nvl-overlay', apart: apart || besidePage, own: !phone && (layout === 'casebook-column' || layout === 'tactical-minimal') });
+    return { spot, two, apart: apart || besidePage };
+}
+
+export function fitFigure({ layout, phone, duo, index = 0, bias = 'left', size = 1, stageW, stageH, ...art }) {
+    const { spot, two, apart } = faceSpot({ layout, phone, duo, index, bias });
+    return safeStageFit({ ...art, target: spot.head * stageH * size, anchorX: spot.ax * stageW, anchorTop: spot.ay * stageH, stageW, stageH, dockRef: dockReference(layout, phone, stageH), floor: floorReference(layout, phone, stageH), phone, duo: two, side: spot.ax > 0.5 ? 1 : 0, crop: phone && layout === 'nvl-overlay', apart, own: !phone && (layout === 'casebook-column' || layout === 'tactical-minimal') });
 }
 
 /** Two figures on a pair layout share one head size: the smaller one either can reach, so the other only shrinks. */
