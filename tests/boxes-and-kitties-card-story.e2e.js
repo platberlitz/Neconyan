@@ -72,11 +72,17 @@ function campaignModel() {
     };
 }
 
+const PORTRAITS = { 'oriel.png': 'miso-female', 'wren.png': 'taro-neutral', 'moss.png': 'nori-male', 'archive.png': 'miso-male' };
+const portrait = name => fs.readFileSync(new URL(`../default/content/assistants/${name}/portrait.png`, import.meta.url));
+
 async function openWithCards(app, phone, model) {
     app.provider.mode.reply = model.reply;
     const account = path.join(app.dataRoot, 'default-user');
     for (const folder of ['characters', 'groups']) fs.mkdirSync(path.join(account, folder), { recursive: true });
-    for (const [file, card] of Object.entries(CARDS)) fs.writeFileSync(path.join(account, 'characters', file), makeCharacterPng(card));
+    for (const [file, card] of Object.entries(CARDS)) fs.writeFileSync(path.join(account, 'characters', file), makeCharacterPng(card, PORTRAITS[file] && portrait(PORTRAITS[file])));
+    // Oriel has pictures of her own for the scenes, as many library characters do.
+    fs.mkdirSync(path.join(account, 'characters', 'Oriel'), { recursive: true });
+    for (const mood of ['neutral', 'joy']) fs.writeFileSync(path.join(account, 'characters', 'Oriel', `${mood}.png`), portrait(PORTRAITS['oriel.png']));
     fs.writeFileSync(path.join(account, 'groups', '1700000000000.json'), JSON.stringify({
         id: '1700000000000', name: 'The night shift', members: ['oriel.png', 'wren.png', 'moss.png'], disabled_members: [], chat_id: 'night-shift', chats: ['night-shift'],
     }));
@@ -273,6 +279,10 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             await context.selectCharacterById(context.characters.findIndex(item => item.avatar === 'oriel.png'));
             window.NeconyanShell.openTab('characters', 'characters');
         });
+        // The app asks about the lorebook inside the card first, as it does for every character that has one.
+        const lorebook = page.locator('dialog.popup[open]').filter({ hasText: 'embedded World/Lorebook' });
+        await lorebook.getByText('No', { exact: true }).click();
+        await expect(lorebook).toHaveCount(0);
         await page.getByRole('button', { name: 'Edit Oriel', exact: true }).click();
         const menu = page.locator('#char-management-dropdown');
         await menu.scrollIntoViewIfNeeded();

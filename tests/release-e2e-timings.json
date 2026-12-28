@@ -44,6 +44,10 @@
             "seconds": 77,
             "tests": 4
         },
+        "boxes-and-kitties-card-story.e2e.js": {
+            "seconds": 240,
+            "tests": 4
+        },
         "boxes-and-kitties-kamige-album.e2e.js": {
             "seconds": 315,
             "tests": 2

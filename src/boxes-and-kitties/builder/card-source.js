@@ -492,7 +492,7 @@ function firstWords(text) {
     if (letters.length <= FIRST_WORDS) return line;
     const cut = letters.slice(0, FIRST_WORDS).join('');
     const space = cut.lastIndexOf(' ');
-    return `${(space > FIRST_WORDS / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+    return `${(space > FIRST_WORDS / 2 ? cut.slice(0, space) : cut).replace(/[\s.,;:…]+$/, '')}…`;
 }
 
 /** What the player is shown before a story is made: the choices and what is left out, not the card's text. */

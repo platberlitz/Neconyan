@@ -66,10 +66,10 @@ function pngChunk(type, data) {
 
 const BASE_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
-/** A 1x1 PNG character card (chara_card_v2 in a tEXt chunk). */
-export function makeCharacterPng(card) {
+/** A PNG character card (chara_card_v2 in a tEXt chunk): 1x1 unless it is given a picture. */
+export function makeCharacterPng(card, picture = BASE_PNG) {
     const payload = Buffer.from(JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: card }), 'utf8').toString('base64');
     const textChunk = pngChunk('tEXt', Buffer.concat([Buffer.from('chara', 'latin1'), Buffer.from([0]), Buffer.from(payload, 'latin1')]));
-    const iendOffset = BASE_PNG.length - 12;
-    return Buffer.concat([BASE_PNG.subarray(0, iendOffset), textChunk, BASE_PNG.subarray(iendOffset)]);
+    const iendOffset = picture.length - 12;
+    return Buffer.concat([picture.subarray(0, iendOffset), textChunk, picture.subarray(iendOffset)]);
 }
