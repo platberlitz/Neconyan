@@ -7,7 +7,7 @@ import { compilePrompt } from '../prompts/compiler.js';
 import { rulesPromptTerms } from '../prompts/rules-core.js';
 import { dataBlock, neutralise, sanitiseText } from '../prompts/sanitise.js';
 import { writtenMaxChars } from '../art/picture-brief.js';
-import { withoutLettering, withoutTitles } from '../art/picture-words.js';
+import { visiblePictureWords } from '../art/picture-words.js';
 import { DRAFT_EXPRESSION_MAX_CHARS, DRAFT_NEGATIVE_MAX_CHARS, LOOK_MAX_CHARS, withoutNudity } from '../art/prompt-fit.js';
 import { firstObject } from './json-reply.js';
 
@@ -109,7 +109,7 @@ export default Object.freeze({
     validate(parsed, ctx) {
         const { brief } = ctx;
         const visible = (value, max) => (typeof value === 'string'
-            ? withoutLettering(withoutTitles(value, brief.names)).slice(0, max).trim()
+            ? visiblePictureWords(value, brief.names).slice(0, max).trim()
             : '');
         const prompt = visible(parsed?.prompt, writtenMaxChars(brief.limit));
         if (prompt.length < 12) return { ok: false, errors: ['prompt:missing'] };
@@ -123,7 +123,7 @@ export default Object.freeze({
             const look = visible(parsed.looks?.[clean(person.name, 80)], LOOK_MAX_CHARS);
             if (look) looks[person.name] = look;
         }
-        const negative = typeof parsed.negative === 'string' ? clean(parsed.negative, DRAFT_NEGATIVE_MAX_CHARS) : '';
+        const negative = clean(visible(parsed.negative, DRAFT_NEGATIVE_MAX_CHARS), DRAFT_NEGATIVE_MAX_CHARS);
         return { ok: true, value: { prompt, negative, expressions, looks }, errors: [] };
     },
     repairHint(errors) {

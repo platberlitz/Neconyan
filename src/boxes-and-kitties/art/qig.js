@@ -15,7 +15,7 @@ import { notePortrait, personaDetail } from '../personas.js';
 import { readSafeCastCard } from '../cast-library.js';
 import { sanitiseText } from '../prompts/sanitise.js';
 import { ART_CUE_MAX_CHARS, DRAFT_NEGATIVE_MAX_CHARS, LOOK_MAX_CHARS, SAFE_CLOTHING_LINE, SAFE_CLOTHING_NEGATIVE, SPRITE_COMBINED_CUE_MAX_CHARS, applyPromptOverride, assemblePrompt, combineArtCues, combineSpriteArtCues, composeDraftPrompt, cueLine, mergeNegatives, promptLimitsFor, wantsSafeClothing, withoutNudity, wrapWritten } from './prompt-fit.js';
-import { LETTERING_LINE, LETTERING_NEGATIVE, visiblePlace, withoutSpeech, withoutTitles } from './picture-words.js';
+import { LETTERING_LINE, LETTERING_NEGATIVE, visiblePictureWords, visiblePlace, withoutSpeech } from './picture-words.js';
 import { lookKey, promptStyle, savedLook } from './picture-brief.js';
 import { cleanAndEncodeSpriteWebp, encodeBackgroundWebp } from './sprite-cleanup.js';
 import { HOME_CHAR_IMG_DIR, installedChaptersSet, isSlotCoveredByArtPacks, resolveArtAsset, resolveArtDataRoot } from './packs.js';
@@ -251,7 +251,7 @@ export function pictureNames({ campaign = null, world = null, state = null, loca
 // Its title is left out: an image model paints the titles it is given.
 function worldLine(campaign, world, genre, names) {
     if (!genre && isCustomWorld(campaign?.frozen)) {
-        return cleanSnippet(withoutTitles(world?.public?.setting || '', names), 240);
+        return cleanSnippet(visiblePictureWords(world?.public?.setting, names), 240);
     }
     return `Genre and mood: ${cleanSnippet(genre || campaign?.frozen?.genre || 'cozy tabletop fantasy', 60)}.`;
 }
@@ -349,10 +349,10 @@ export function buildMomentPrompt({
             people: (draft.looks ?? []).filter(person => person.text).map(person => line(person, cleanSnippet(person.text, LOOK_MAX_CHARS))),
         });
     }
-    const who = (moment?.who ?? []).map(person => line(person, cleanSnippet(withoutTitles(person.look, names), 220)));
+    const who = (moment?.who ?? []).map(person => line(person, cleanSnippet(visiblePictureWords(person.look, names), 220)));
     const { prompt, fit } = assemblePrompt({
         before: [
-            `Wide 16:9 visual novel event illustration set in ${visiblePlace(loc?.name, loc?.tags)}: ${withoutTitles(withoutSpeech(cleanSnippet(moment?.sentence, 240)), names)}`,
+            `Wide 16:9 visual novel event illustration set in ${visiblePlace(loc?.name, loc?.tags)}: ${visiblePictureWords(withoutSpeech(cleanSnippet(moment?.sentence, 240)), names)}`,
             who.length ? `In the picture: ${who.join(' ')}` : '',
             cueLine(cues),
             worldLine(campaign, world, genre, names),
@@ -480,6 +480,7 @@ const SPRITE_NEGATIVE = `scenery, detailed background, floor, drop shadow, glow 
 export function buildSpritePrompt({
     campaign = null,
     world = null,
+    state = null,
     subject = '',
     actorName = '',
     actorRole = '',
@@ -498,7 +499,8 @@ export function buildSpritePrompt({
     const roleLabel = cleanSnippet(actorRole, 60);
     const cues = cleanSnippet(styleNote, SPRITE_COMBINED_CUE_MAX_CHARS);
     const safe = wantsSafeClothing(cues);
-    const described = cleanDescriptionData(actorDetails, draft ? Math.max(MAX_APPEARANCE_DATA_CHARS, appearanceLimit) : appearanceLimit);
+    const names = pictureNames({ campaign, world, state, people: [actorName, subject] });
+    const described = visiblePictureWords(cleanDescriptionData(actorDetails, draft ? Math.max(MAX_APPEARANCE_DATA_CHARS, appearanceLimit) : appearanceLimit), names);
     const details = safe ? withoutNudity(described).text : described;
     const mood = cleanSnippet(expression || 'neutral', 40);
     const keyName = (chromaKey || backdropColor || 'magenta') === 'green' ? 'green' : 'magenta';
@@ -537,7 +539,7 @@ export function buildSpritePrompt({
         safe ? SAFE_CLOTHING_LINE : '',
         'Show the whole standing figure from head to toe with both feet in frame, centred, filling most of the picture height, small even margin above the head.',
     ], [
-        worldLine(campaign, world, '', pictureNames({ campaign, world, people: [actorName, subject] })),
+        worldLine(campaign, world, '', names),
         `Isolated on a single ${keySpec}, completely uniform flat backdrop colour with crisp clean silhouette edges, no cast shadows, no floor, no scenery, no glow halo and no borders.`,
         'Expressive face, painterly storybook linework and colour.',
         LETTERING_LINE,
@@ -771,15 +773,9 @@ function selectedPersonaNotes(persona, explicitNoteId = '', max = MAX_APPEARANCE
         || (persona?.spriteChoice?.mode === 'note' ? persona?.spriteChoice?.noteId : '')
         || '',
     ).trim();
-    const matched = wantedNoteId ? notes.filter(note => note?.id === wantedNoteId) : notes;
-    return matched
-        .map(note => {
-            const body = cleanDescriptionData(note?.description || '', max);
-            if (!body) return '';
-            const title = cleanSnippet(note?.name || '', 80);
-            return title ? `Scenario note (${title}): ${body}` : `Scenario note: ${body}`;
-        })
-        .filter(Boolean);
+    const selected = wantedNoteId ? notes.find(note => note?.id === wantedNoteId) : null;
+    const body = cleanDescriptionData(selected?.description || '', max);
+    return body ? [body] : [];
 }
 
 function resolveCampaignCastCard(castData, { castId = '', npcId = '', id = '', avatar = '' } = {}) {
@@ -958,7 +954,6 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
                     persona?.description,
                     persona?.appearance,
                     sheet?.appearance,
-                    Array.isArray(sheet?.traits) ? sheet.traits.join(', ') : sheet?.traits,
                 ], maxDetails, { priorityParts: noteParts, meta: actorTraitsMeta });
                 writerNotes = notesForWriter([
                     persona?.description,
@@ -1003,7 +998,6 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
                 actorTraits = joinDescriptionParts([
                     isHouseGmIdentity(member?.gm) ? houseGmPromptLook(member.gm, outfitGenreOf(campaign?.frozen)) : '',
                     castCard?.description,
-                    castCard?.personality,
                     lookOf(member, maxDetails),
                     lookOf(worldNpc, maxDetails),
                     lookOf(regPerson, maxDetails),
@@ -1027,7 +1021,6 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
                 actorTraitsMeta = {};
                 actorTraits = joinDescriptionParts([
                     castCard?.description,
-                    castCard?.personality,
                     lookOf(worldNpc, maxDetails),
                     lookOf(stateNpc, maxDetails),
                     lookOf(regPerson, maxDetails),
@@ -1416,6 +1409,7 @@ export function prepareCampaignQigRequest({
             ? buildSpritePrompt({
                 campaign: loaded.campaign,
                 world,
+                state: loaded.state,
                 subject: spriteSubject,
                 actorName: slotContext.actorName,
                 actorRole: slotContext.actorRole,

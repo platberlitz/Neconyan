@@ -40,24 +40,22 @@ export function visiblePlace(name, tags = []) {
 }
 
 /**
- * Replaces the names of places and stories with plain words. A single word is
- * only treated as a story title where it is written as a name.
+ * Replaces the names of places and stories with plain words.
  * @param {string} text
  * @param {{places?: Array<{name: string, tags?: string[]}>, titles?: string[]}} names
  */
 export function withoutTitles(text, { places = [], titles = [] } = {}) {
     const rules = [];
-    for (const place of places) rules.push({ core: bareName(place?.name), to: placeNoun(place?.name, place?.tags), place: true });
     for (const title of titles) rules.push({ core: bareName(title), to: 'this scene', place: false });
+    for (const place of places) rules.push({ core: bareName(place?.name), to: placeNoun(place?.name, place?.tags), place: true });
     let result = String(text ?? '');
     for (const rule of rules.filter(entry => entry.core.length > 1).sort((a, b) => b.core.length - a.core.length)) {
         const single = !/[\s_-]/.test(rule.core);
-        const generic = single && PLACE_NOUNS.has(rule.core.toLowerCase());
+        const generic = rule.place && single && PLACE_NOUNS.has(rule.core.toLowerCase());
         const pattern = new RegExp(`(?<![\\p{L}\\p{N}])((?:the|an?)\\s+)?(${escaped(rule.core)})(?![\\p{L}\\p{N}])`, 'giu');
         result = result.replace(pattern, (match, lead, word) => {
             const asName = word === rule.core || word === word.toUpperCase();
             if (generic) return asName ? `${lead ?? ''}${word.toLowerCase()}` : match;
-            if (single && !rule.place && !asName) return match;
             return rule.place ? `the ${rule.to}` : rule.to;
         });
     }
@@ -66,11 +64,14 @@ export function withoutTitles(text, { places = [], titles = [] } = {}) {
 
 const QUOTED = '["“”]([^"“”]{1,200})["“”]';
 const LETTERED = new RegExp(`[,;]?\\s*\\b(?:(?:that|which)\\s+)?(?:reads?|reading|says?|saying|label(?:l)?ed|titled|captioned|entitled|inscribed|lettered|marked|spelling(?:\\s+out)?|with\\s+the\\s+(?:words?|text|title|caption|name|letters))\\s*:?\\s*(?:${QUOTED}|(?<!\\p{L})['‘]([^'‘’]{1,120})['’](?!\\p{L}))`, 'giu');
+const UNQUOTED_LETTERING = /(\b(?:sign(?:board)?|banner|plaque|poster|billboard|label|caption|notice|inscription|lettering|text|words))\s+(?:(?:that|which)\s+)?(?:reads?|reading|says?|saying|labeled|labelled|titled|inscribed|spelling)\s*:?\s+[^,;.!?\n]+/giu;
 
 /** Takes 'a sign reading "Open"' back to 'a sign', and drops quote marks that invite painted words. */
 export function withoutLettering(text) {
-    return flat(String(text ?? '').replace(LETTERED, '').replace(/["“”]/g, ''));
+    return flat(String(text ?? '').replace(LETTERED, '').replace(UNQUOTED_LETTERING, '$1').replace(/["“”]/g, ''));
 }
+
+export const visiblePictureWords = (text, names) => withoutTitles(withoutLettering(text), names);
 
 /** A story sentence without the words spoken in it, which a picture cannot show. */
 export function withoutSpeech(text) {

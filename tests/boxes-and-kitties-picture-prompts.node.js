@@ -14,7 +14,7 @@ import { draftFrom, lookKey, promptStyle } from '../src/boxes-and-kitties/art/pi
 import { applyWrittenPrompt, forgetFailedAnswer } from '../src/boxes-and-kitties/art/prompt-writer.js';
 import { buildMomentPrompt, buildSceneBackgroundPrompt } from '../src/boxes-and-kitties/art/qig.js';
 import { SPECIALIST_ROLE_IDS, expandRoleChoices, roleForModuleId } from '../src/boxes-and-kitties/model-routing.js';
-import { loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { loadCampaign, readPersona, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
 import { setConfigFilePath } from '../src/util.js';
 import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
@@ -79,8 +79,8 @@ async function patchSettings(server, patch) {
     return put.data;
 }
 
-async function begin(server) {
-    const made = await call(server, 'POST', '/begin', BEGIN);
+async function begin(server, extra = {}) {
+    const made = await call(server, 'POST', '/begin', { ...BEGIN, ...extra });
     assert.equal(made.status, 201, JSON.stringify(made.data));
     await testing.idle();
     return made.data.campaignId;
@@ -133,11 +133,13 @@ function assertNoTitles(prompt, names) {
 }
 
 test('the wording helpers take names, painted words and speech out and leave plain words alone', () => {
-    const names = { places: [{ name: 'The Lamplit Tally Hall', tags: ['indoors'] }, { name: 'Harbour', tags: [] }], titles: ['Wrong Turn to Sumeru City', 'Dusk'] };
+    const names = { places: [{ name: 'The Lamplit Tally Hall', tags: ['indoors'] }, { name: 'Harbour', tags: [] }], titles: ['Wrong Turn to Sumeru City', 'Emberfall'] };
     assert.equal(visiblePlace('The Lamplit Tally Hall', ['indoors']), 'a hall, indoors');
     assert.equal(withoutTitles('Rain on the lamplit tally hall in Wrong Turn to Sumeru City.', names), 'Rain on the hall in this scene.');
     assert.equal(withoutTitles('soft light at dusk over the harbour', names), 'soft light at dusk over the harbour');
+    assert.equal(withoutTitles('soft light over emberfall', names), 'soft light over this scene');
     assert.equal(withoutLettering('a wooden sign reading "Open late", warm light'), 'a wooden sign, warm light');
+    assert.equal(withoutLettering('a wooden sign reading OPEN, warm light'), 'a wooden sign, warm light');
     assert.ok(!withoutSpeech('She hugs him close by the fire and says "Welcome home."').includes('Welcome'));
 });
 
@@ -162,8 +164,15 @@ test('scene background: neither path sends a place, scene or story name, and bot
     const { server, images, writers, state } = await setup(t);
     const id = await begin(server);
     const names = titlesOf(server, id);
-    // A model that ignores the rule and repeats every name, one of them as a sign.
-    state.answer = request => written(request, { prompt: `${WRITTEN}, ${names.join(', ')}, a sign reading "${names[0]}"` });
+    const { dir } = loadCampaign(server.root, id);
+    const world = readWorld(dir);
+    world.public.title = 'Emberfall';
+    fs.writeFileSync(path.join(dir, 'world.json'), JSON.stringify(world));
+    names.push('Emberfall');
+    state.answer = request => written(request, {
+        prompt: `${WRITTEN}, ${names.join(', ').toLowerCase()}, a sign reading OPEN`,
+        negative: 'blur, emberfall, a label reading CLOSED',
+    });
     const cue = 'paint the words "Lantern Night" on a banner';
     await drawScene(server, id, { styleNote: cue });
     assert.equal(writers().length, 1, 'one text request for one picture');
@@ -176,11 +185,48 @@ test('scene background: neither path sends a place, scene or story name, and bot
     assert.ok(!images[1].prompt.includes('WRITTEN-WORDS'), 'the standard prompt is used');
     for (const { prompt, negative } of images) {
         assertNoTitles(prompt, names);
+        assertNoTitles(negative, names);
+        assert.doesNotMatch(prompt, /\bOPEN\b/);
+        assert.doesNotMatch(negative, /\bCLOSED\b/);
         assert.ok(prompt.includes(LETTERING_LINE));
         assert.ok(prompt.includes(cue), 'the player\'s own cue stays word for word, even when it asks for text');
         assert.match(negative, /lettering/);
         assert.match(negative, /QIG-NEGATIVE-SENTINEL/);
     }
+});
+
+test('campaign sprites share the frozen look with both models without sharing unselected Scenario Notes', async t => {
+    const { server, images, writers, state } = await setup(t);
+    const avatar = 'picture-privacy.png';
+    const file = path.join(server.accountRoot, 'settings.json');
+    const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+    settings.power_user ??= {};
+    settings.power_user.personas = { [avatar]: 'Pip' };
+    settings.power_user.persona_descriptions = { [avatar]: {
+        description: 'Pip wears a blue raincoat.',
+        appendices: [{ id: 'secret-note', name: 'Sealed Instructions', description: 'Pip hid the key under the counter.' }],
+    } };
+    fs.writeFileSync(file, JSON.stringify(settings));
+    server.directories.avatars = path.join(server.accountRoot, 'User Avatars');
+    fs.mkdirSync(server.directories.avatars, { recursive: true });
+    fs.writeFileSync(path.join(server.directories.avatars, avatar), PNG);
+    const campaignId = await begin(server, { persona: { id: avatar, noteIds: ['secret-note'] } });
+    const frozen = readPersona(loadCampaign(server.root, campaignId).dir);
+    assert.match(frozen.card.text, /hid the key under the counter/, 'the selected Note is still part of the story');
+    const body = { campaignId, target: { base: 'pc' } };
+    await generate(server, body);
+    await settle(server, campaignId);
+    state.answer = () => 'not JSON';
+    await generate(server, { ...body, expressions: ['grim'] });
+    await settle(server, campaignId);
+    assert.equal(images.length, 2);
+    assert.match(images[0].prompt, /WRITTEN-WORDS/);
+    assert.match(images[1].prompt, /blue raincoat/);
+    assert.equal(writers().length, 2);
+    for (const prompt of [...writers().map(textOf), ...images.map(image => image.prompt)]) {
+        assert.doesNotMatch(prompt, /Sealed Instructions|hid the key under the counter/);
+    }
+    assert.match(textOf(writers()[0]), /blue raincoat/);
 });
 
 test('story picture: the finished words of both paths carry no title, no speech and the lettering rule', () => {
