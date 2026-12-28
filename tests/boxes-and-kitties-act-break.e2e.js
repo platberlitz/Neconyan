@@ -49,7 +49,8 @@ for (const phone of [true, false]) {
         await press(page, page.locator(`${ROOT} .bk-advance-go`), phone);
         expect((await sent).postDataJSON().advanceId).toBe(chosen);
         await expect(page.locator(`${ROOT} .bk-act-break`)).toHaveCount(0, { timeout: 30000 });
-        expect(answers).toEqual([['advance', 409], ['advance', 200]]);
+        // The live events can turn the page before the answer itself is in.
+        await expect.poll(() => answers).toEqual([['advance', 409], ['advance', 200]]);
         expect(open(root, id).state).toMatchObject({ act: 2, phase: 'awaiting-choice' });
 
         // An answer in the story comes through in the same way.
