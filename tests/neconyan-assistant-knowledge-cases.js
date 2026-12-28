@@ -1239,6 +1239,8 @@ export const refreshedKnowledgeCases = [
     [ 'What is the Campaign Builder in Boxes & Kitties?', 'bk.campaign-builder', 'plans a whole campaign before you play it' ],
     [ 'How is the Campaign Builder different from Make your own scenario and Surprise Me?', 'bk.campaign-builder', 'the builder lets you read and change each part first' ],
     [ 'Does Write the campaign overwrite parts I edited?', 'bk.campaign-builder', 'leaves anything you edited or locked alone' ],
+    [ 'How do I turn a character card into a campaign or a kamige?', 'bk.card-story', 'press Make from a character' ],
+    [ 'What does Make a kamige from this character do?', 'bk.card-story', 'asks no model: it opens the builder' ],
     [ 'Can I use several models in the Boxes & Kitties Campaign Builder?', 'bk.builder-models', 'Several models lets you pick a connection for each job' ],
     [ 'Where do the Campaign Builder fallbacks come from?', 'bk.builder-models', 'Fallbacks are the ones set in Models & global settings' ],
     ['What is a kamige?', 'bk.kamige-maker', 'a visual novel you play'],

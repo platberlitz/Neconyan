@@ -575,6 +575,18 @@ export default [
         content: 'The Campaign Builder plans a whole campaign before you play it. In Setup, open Mine and press Build a campaign or Build out on a scenario. Make your own scenario sets the premise. Surprise Me keeps the story hidden; the builder lets you read and change each part first. Fill in Brief, answer any questions you like and press Write the campaign. It fills gaps and leaves anything you edited or locked alone. For a visual novel, use Make a kamige in the Kamige™ Maker mode instead.',
     },
     {
+        id: 'bk.card-story',
+        title: 'Boxes & Kitties and Kamige™ Maker: make a story from a character card',
+        keys: ['Make from a character', 'story from a character card', 'character card into a campaign', 'character card into a kamige', 'Make a campaign from this character', 'Make a kamige from this character', 'Make the build', 'No fixed opening', 'The world only', 'Who else comes along'],
+        sources: [
+            bk + 'views/card-story.js',
+            bk + 'views/scenario-gallery.js',
+            'public/scripts/neconyan-tabs.js',
+        ],
+        anchors: ['Make from a character', 'Make the build', 'No fixed opening', 'The world only', 'Who else comes along', 'Make a campaign from this character', 'Make a kamige from this character'],
+        content: 'Any character in your library can become a campaign or a kamige. In Setup, open Mine and press Make from a character, or open the character and choose Make a campaign from this character or Make a kamige from this character in its More menu. Choose the opening, or No fixed opening, and which lorebooks to use. The character can be a main character beside you, someone to bond with in a kamige, or The world only. Who else comes along adds more characters or a whole group; a kamige has room for two. Make the build asks no model: it opens the builder, where you can change everything. The card itself is never changed. Its system prompt, post-history instructions, depth note and creator notes are not used.',
+    },
+    {
         id: 'bk.builder-models',
         title: 'Boxes & Kitties: one model or several in the Campaign Builder',
         keys: ['One model or several', 'One model', 'Several models', 'builder model', 'campaign builder model', 'which model writes the campaign', 'builder fallbacks'],
