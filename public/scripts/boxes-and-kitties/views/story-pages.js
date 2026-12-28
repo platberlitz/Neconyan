@@ -60,10 +60,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let lastRenderArgs = null;
     let reading = null;
     let drawnFor = '';
-    let room = Infinity;
     let measured = 0;
     let tried = '';
     let triedChoices = '';
+    let triedRecovery = '';
+    let recovering = false;
     let restoreControls;
     let heldFit = false;
     let deferredTalk = null;
@@ -84,7 +85,6 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         } catch { /* Without storage a story opens on the first page of its turn. */ }
     }
 
-    // Phones split long text instead of scrolling.
     const shortLandscape = shortLandscapeMedia();
     const root = document.getElementById('bk-root');
     const boxOf = () => (pager.track.clientWidth && (root?.dataset.bkDevice === 'phone' || shortLandscape.matches)
@@ -110,20 +110,28 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 if (drawnFor && overflow) render(lastRenderArgs);
                 return;
             }
+            if (recovering && drawnFor) {
+                // Remeasure after the controls settle.
+                const signature = `${box}:${pager.track.clientHeight}`;
+                if (signature !== triedRecovery) {
+                    triedRecovery = signature;
+                    render(lastRenderArgs);
+                    return;
+                }
+            }
             if (!drawnFor || (!grown && !pageFit.tooTall(slide))) return;
             if (isOnChoicesPage()) {
                 const signature = `${slide.scrollHeight}:${slide.clientHeight}:${pager.track.clientHeight}:${slide.textContent}`;
                 if (signature === triedChoices) return;
                 triedChoices = signature;
             } else {
-                const height = Math.max(pageFit.heightOf(slide), 96);
+                const height = pager.track.clientHeight;
                 if (grown ? slide.innerHTML === tried : height >= measured) return;
                 tried = slide.innerHTML;
-                room = height < measured && pageFit.tooTall(slide) ? Math.min(room, height) : Infinity;
             }
         } else {
-            room = Infinity;
             triedChoices = '';
+            triedRecovery = '';
         }
         render(lastRenderArgs);
     }
@@ -176,6 +184,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
 
     function render(args) {
         const focus = pager.track.contains(document.activeElement) ? document.activeElement : null;
+        const currentRuling = pager.current()?.node?.querySelector('.bk-ruling');
         restoreChoices();
         lastRenderArgs = args;
         const { view, names, pendingRuling, rolledShown, setRolledShown, clearPending, isOpeningWaiting, hasChoices, battleView = null, workingNode = null, liveStory = null, phoneTalk = null } = args;
@@ -302,7 +311,6 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             workingNode.dataset.bkCompact = 'true';
         }
         pager.setDock(dockWorking ? workingNode : null);
-        if (baseKey !== lastBaseKey) room = Infinity;
         const talkStart = pages.length;
         if (phoneTalk) {
             pages.push(...phoneTalk.transcript.map(page => ({ ...page, node: page.node.cloneNode(true) })));
@@ -311,7 +319,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         pages.forEach((page, i) => { page.at = [i, 0]; });
         const fitBox = boxOf();
         drawnFor = fitBox;
-        if (drawnFor && pageFit) ({ pages, measured } = pageFit.fitPages(pages, pager, room));
+        if (drawnFor && pageFit) ({ pages, measured } = pageFit.fitPages(pages, pager));
         else if (drawnFor) {
             drawnFor = '';
             import('../components/page-fit.js').then((m) => {
@@ -319,11 +327,10 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 if (boxOf()) render(lastRenderArgs);
             }).catch(() => {});
         }
-        // Keep a pending ruling in view when the live words start on a separate page.
-        if (pending && fitBox) {
-            const ruling = pages.find(page => page.node.querySelector('.bk-ruling'));
-            if (ruling) ruling.at[1] = -1;
-        }
+        recovering = Boolean(drawnFor && pages.some(page => page.className?.includes('bk-page--full-content')));
+        // A combined ruling and first line may become two pages as the reply grows or seals.
+        const rulingIndex = fitBox ? pages.findIndex(page => page.node.querySelector('.bk-ruling')) : -1;
+        if (rulingIndex >= 0) pages[rulingIndex].at[1] = -1;
         choicesPageIndex = -1;
         if (hasChoices) {
             choicesPageIndex = pages.length;
@@ -374,6 +381,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         // The place is kept in the words: another screen or text size pages them afresh.
         const placeOf = ([i, from]) => Math.max(0, pages.findLastIndex(({ at }) => at && (at[0] < i || (at[0] === i && at[1] <= from))));
         let jumpTo = !sameTurn ? 0 : reading ? placeOf(reading) : prevIndex;
+        if (sameTurn && currentRuling && rulingIndex >= 0) jumpTo = rulingIndex;
         if (sameTurn && choicesPageIndex >= 0 && (returnToChoices || wasOnChoices)) {
             const oldGroup = resumed ? Math.max(0, Number(stored[2]) || 0) : Math.max(0, prevIndex - drawnChoiceIndex);
             jumpTo = resumed || (drawnChoiceIndex >= 0 && phoneTalk?.key === lastTalkKey)
@@ -398,7 +406,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         if (sameContent && place) pager.track.children[pager.index()].scrollTop = place;
         syncJumpButton();
         const current = pager.current();
-        if (!sameTurn || !reading) reading = current?.at || null;
+        if (!sameTurn || !reading || pager.index() === rulingIndex) reading = current?.at || null;
         if (newExchange && current?.at) lastRead([baseKey, current.at, 0, current.kind === 'talk']);
         if (!sameContent && current?.kind === 'choices') topOfChoices();
         onBeatChange?.(current?.beat ?? null, current?.kind ?? 'beat');

@@ -1271,7 +1271,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         setupBody.hidden = true;
         editorHost.hidden = false;
         editorHost.scrollIntoView?.({ block: 'start' });
-        view.querySelector('.bk-bld-tab[aria-selected="true"]')?.focus({ preventScroll: true });
+        const focus = view.querySelector('.bk-bld-findings:not([hidden]) .bk-bld-rest') ?? view.querySelector('.bk-bld-tab[aria-selected="true"]');
+        focus?.focus({ preventScroll: true });
     }
 
     // 'Play' on a campaign build (plan 1.9): the build becomes the scenario and
@@ -1342,8 +1343,6 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         renderRules();
         refreshTerms();
         refreshBegin();
-        const step = stepDefs.findIndex(entry => entry.id === resume.step);
-        if (step > 0) wizardPager.go(step, { instant: true });
     }
 
     const section = h('section', { class: 'bk-setup', 'aria-label': kamige?.title ?? 'New game' }, [
@@ -1357,6 +1356,10 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         editorHost,
     ]);
     section.bkMake = id => openBuilder(id ? { id } : { kind: 'kamige' });
+    section.bkRestoreStep = () => {
+        const step = stepDefs.findIndex(entry => entry.id === resume?.step);
+        if (step > 0) wizardPager.go(step, { instant: true });
+    };
     section.bkReadSetup = () => {
         const { scenarioId, name, gmInStory, archetype, tier, length, intensity, startLevel } = draft;
         const persona = personaPicker.current();
