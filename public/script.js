@@ -401,7 +401,6 @@ import { StreamingThinkingIndicator } from './scripts/streaming-thinking.js';
 import { accountStorage } from './scripts/util/AccountStorage.js';
 import { getAssistantIconSrc } from './scripts/neconyan-assistant-art.js';
 import { initWelcomeScreen, openPermanentAssistantChat, openPermanentAssistantCard, getPermanentAssistantAvatar } from './scripts/welcome-screen.js';
-import { initDataMaid } from './scripts/data-maid.js';
 import { initMewmory, prepareMewmoryGeneration, validateMewmoryGeneration, updatePreparedMewmoryPresentation, syncMewmoryMacroUse } from './scripts/mewmory/index.js';
 import { cleanMewmoryCountView, finaliseMewmoryContext } from './scripts/mewmory/prompt-proof.js';
 import { ensureMewmoryMessageIds } from './scripts/mewmory/message-identity.js';
@@ -913,6 +912,7 @@ let mobileStreamingBottomPinSmooth = false;
 let lastMobileStreamingBottomPinAt = 0;
 let chatLoadBottomLockUntil = 0;
 let chatLoadBottomPinFrame = 0;
+let chatLoadBottomLockExpiryTimer = 0;
 let chatLastBottomPinScrollTop = 0;
 let chatScrollVersion = 0;
 let lastChatPointerUpAt = 0;
@@ -1932,10 +1932,11 @@ export function resultCheckStatus() {
  * @param {number} id The ID of the character to switch to.
  * @param {object} [options] Options for the switch.
  * @param {boolean} [options.switchMenu=true] Whether to switch the right menu to the character edit menu.
+ * @param {string} [options.chatName] Chat to open when the switch changes character; defaults to the one opened last.
  * @returns {Promise<boolean|null>} A promise that resolves to true when the character was selected; null when a
  * newer chat open or close took over before it finished; false when it was refused or failed.
  */
-export async function selectCharacterById(id, { switchMenu = true } = {}) {
+export async function selectCharacterById(id, { switchMenu = true, chatName = '' } = {}) {
     if (characters[id] === undefined) {
         return false;
     }
@@ -1986,7 +1987,7 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
         setCharacterId(id);
         chat_metadata = {};
         const generation = chatGeneration;
-        const loaded = await getChat({ switchMenu });
+        const loaded = await getChat({ switchMenu, openRecorded: !chatName, listedChat: chatName });
         if (loaded === false) {
             // Neconyan: getChat claims one generation. A further bump while this character is still selected means
             // later work owns the chat (another open, a new chat or a reload, or a swipe once it shows), so leave it be.
@@ -2008,6 +2009,12 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
             detail: { avatar: characters[this_chid]?.avatar || '' },
         }));
         syncCharacterMenuActiveEntity();
+        if (chatName) {
+            await recordOpenedChat(chatName, previousCharacterChat);
+            if (!request.isLatest()) {
+                return null;
+            }
+        }
         return true;
     } else {
         //if clicked on character that was already selected
@@ -2435,7 +2442,7 @@ function readCharacterName(card) {
     return display;
 }
 
-export async function getOneCharacter(avatarUrl, { isCurrent = () => true, allowInsert = false } = {}) {
+export async function getOneCharacter(avatarUrl, { isCurrent = () => true, allowInsert = false, useRecordedChat = () => false } = {}) {
     if (!isCurrent()) return false;
     const response = await fetch('/api/characters/get', {
         method: 'POST',
@@ -2455,8 +2462,12 @@ export async function getOneCharacter(avatarUrl, { isCurrent = () => true, allow
         const indexOf = characters.findIndex(x => x.avatar === avatarUrl);
 
         if (indexOf !== -1) {
+            const isOpenCharacter = !selected_group && this_chid !== undefined && String(this_chid) === String(indexOf);
+            const previous = characters[indexOf];
+            // The answer names the last recorded chat, which can be older than the one now on screen.
+            if (isOpenCharacter && previous.chat && !useRecordedChat()) getData.chat = previous.chat;
             characters[indexOf] = getData;
-            if (!selected_group && this_chid !== undefined && String(this_chid) === String(indexOf)) {
+            if (isOpenCharacter) {
                 setCharacterName(getCharacterChatName(getData));
             }
             return true;
@@ -2546,6 +2557,7 @@ export async function getCharacters() {
     if (response.ok) {
         const getData = await response.json();
         const previousAvatar = this_chid !== undefined ? characters[this_chid]?.avatar : null;
+        const openChatName = previousAvatar && !selected_group ? characters[this_chid].chat : '';
         characters.splice(0, characters.length);
         for (let i = 0; i < getData.length; i++) {
             characters[i] = getData[i];
@@ -2556,6 +2568,8 @@ export async function getCharacters() {
         if (previousAvatar) {
             const newCharacterId = characters.findIndex(x => x.avatar === previousAvatar);
             if (newCharacterId >= 0) {
+                // The list names the last recorded chat; the one on screen keeps its own name.
+                if (openChatName) characters[newCharacterId].chat = openChatName;
                 setCharacterId(newCharacterId);
                 // A list refresh inside a save must neither await that save nor replace newer form input.
                 if (pendingCharacterSaveTimer === null && queuedCharacterSaveRevision === null) {
@@ -2636,6 +2650,11 @@ async function resolveCharacterChatForLoad(characterId, { allowCreate = false, a
     }
 
     const existingChats = await getExistingCharacterChats(characterId, persistedChat);
+    const current = characters[characterId];
+    if (current?.avatar !== character.avatar || normalizeCharacterChatName(current.chat) !== persistedChat) {
+        // Another chat was opened during the lookup; its name stays, and this load gives up on its own.
+        return { chatName: persistedChat, created: false };
+    }
     // Neconyan: avoid recreating stale character.chat filenames as new files.
     const resolvedChat = resolveCharacterChatNameForLoad({
         persistedChat,
@@ -2648,7 +2667,7 @@ async function resolveCharacterChatForLoad(characterId, { allowCreate = false, a
     if (nextChatName && nextChatName !== persistedChat) {
         await updateRemoteChatName(characterId, nextChatName);
     } else {
-        character.chat = nextChatName;
+        current.chat = nextChatName;
     }
 
     return {
@@ -2685,7 +2704,20 @@ export async function deleteOpenChat(move = null) {
 }
 
 /**
- * Deletes a character chat by its name.
+ * Readies the chat on screen for being deleted by name. The latest edits go into the kept copy, and a save that fails does not stop the delete.
+ * @returns {Promise<boolean>} False while a reply is being written, which would otherwise land in another chat.
+ */
+export async function prepareOpenChatForDeletion() {
+    if (is_send_press || is_group_generating) {
+        toastr.info(t`Please stop the message generation first.`);
+        return false;
+    }
+    await flushPendingChatSavesForNavigation();
+    return true;
+}
+
+/**
+ * Deletes a character chat by its name. A chat that is on screen is closed, so its messages never stay under another chat's name.
  * @param {string} characterId Character ID to delete chat for
  * @param {string} fileName Name of the chat file to delete (without .jsonl extension)
  * @param {object} [options] Options
@@ -2703,6 +2735,11 @@ export async function deleteCharacterChatByName(characterId, fileName, { move = 
         return false;
     }
 
+    const isOnScreen = () => !selected_group && characters[this_chid]?.avatar === character.avatar && characters[this_chid].chat === fileName;
+    if (isOnScreen() && !await prepareOpenChatForDeletion()) {
+        return false;
+    }
+
     const response = await sendDelete(move, extra => sendRoleplayLifecycle('/api/chats/delete', { chatfile: `${fileName}.jsonl`, avatar_url: character.avatar, ...extra },
         uuidv4(), (body, signal) => fetch('/api/chats/delete', { method: 'POST', headers: getRequestHeaders(), body, signal })));
 
@@ -2711,16 +2748,25 @@ export async function deleteCharacterChatByName(characterId, fileName, { move = 
         return false;
     }
 
-    if (fileName === character.chat) {
+    if (isOnScreen()) {
+        await leaveCurrentChat();
+    }
+
+    const findCharacter = () => characters.findIndex(row => row.avatar === character.avatar);
+    if (characters[findCharacter()]?.chat === fileName) {
         const chatsResponse = await fetch('/api/characters/chats', {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify({ avatar_url: character.avatar }),
         });
-        const chats = Object.values(await chatsResponse.json());
-        chats.sort((a, b) => sortMoments(timestampToMoment(a.last_mes), timestampToMoment(b.last_mes)));
-        const newChatName = chats.length && typeof chats[0] === 'object' ? chats[0].file_name.replace('.jsonl', '') : newCharacterChatName(character.name, chats);
-        await updateRemoteChatName(characterId, newChatName);
+        const chats = chatsResponse.ok ? Object.values(await chatsResponse.json()) : null;
+        // Another chat of this character may have been opened during the lookup; that one stays its latest.
+        const index = findCharacter();
+        if (chats && characters[index]?.chat === fileName) {
+            chats.sort((a, b) => sortMoments(timestampToMoment(a.last_mes), timestampToMoment(b.last_mes)));
+            const newChatName = chats.length && typeof chats[0] === 'object' ? chats[0].file_name.replace('.jsonl', '') : newCharacterChatName(character.name, chats);
+            await updateRemoteChatName(index, newChatName);
+        }
     }
 
     await eventSource.emit(event_types.CHAT_DELETED, fileName, character.avatar);
@@ -2784,7 +2830,14 @@ function isChatLoadBottomLockActive() {
     return Date.now() < chatLoadBottomLockUntil;
 }
 
+// While a load keeps the chat at its end, the reader's place is the end: no need to measure for it.
+function isChatHeldAtBottomByLoad() {
+    return isChatLoadBottomLockActive() && power_user.auto_scroll_chat_to_bottom && !isChatScrollInMotion();
+}
+
 function clearChatLoadBottomLock() {
+    const wasActive = isChatLoadBottomLockActive();
+    clearTimeout(chatLoadBottomLockExpiryTimer);
     chatScrollVersion++;
     chatLoadBottomLockUntil = 0;
     // Neconyan: leaving the load lock means user intent took over; do not let the scroll handler immediately re-arm autoscroll.
@@ -2794,6 +2847,8 @@ function clearChatLoadBottomLock() {
         cancelAnimationFrame(chatLoadBottomPinFrame);
         chatLoadBottomPinFrame = 0;
     }
+
+    if (wasActive) refreshObservedChatMessageResizeViewportStates();
 }
 
 function pinChatLoadToBottom({ waitForFrame = false, isCurrent = () => true } = {}) {
@@ -2830,6 +2885,9 @@ function beginChatLoadBottomLock({ durationMs = Math.max(...CHAT_LOAD_SCROLL_SET
     chatLoadBottomLockUntil = Math.max(chatLoadBottomLockUntil, Date.now() + durationMs);
     scrollLock = false;
     scrollLockImmunityUntil = Math.max(scrollLockImmunityUntil, chatLoadBottomLockUntil);
+    clearTimeout(chatLoadBottomLockExpiryTimer);
+    // Rows watched during the load remember only 'at the end'; give them the real place once it is over.
+    chatLoadBottomLockExpiryTimer = setTimeout(refreshObservedChatMessageResizeViewportStates, chatLoadBottomLockUntil - Date.now());
     pinChatLoadToBottom();
 }
 
@@ -3601,6 +3659,7 @@ function getObservedElementHeight(element, entry = null) {
 }
 
 function captureChatMessageResizeViewportState() {
+    if (isChatHeldAtBottomByLoad()) return { anchor: null, isNearBottom: true };
     return {
         anchor: captureVisibleChatMessageAnchor(),
         isNearBottom: isChatScrolledNearBottom(),
@@ -4063,8 +4122,10 @@ function queueMobileMessageBlockUpdate(messageId, message, { rerenderMessage }) 
 }
 
 function insertShowMoreFragment(referenceNode, fragment) {
-    if (chatElement[0] instanceof HTMLElement) {
-        chatElement[0].insertBefore(fragment, referenceNode);
+    const chatNode = chatElement[0];
+    if (chatNode instanceof HTMLElement) {
+        const reference = referenceNode && !chatNode.contains(referenceNode) ? chatElement.children('.mes')[0] ?? null : referenceNode;
+        chatNode.insertBefore(fragment, reference);
     }
 }
 
@@ -4293,13 +4354,9 @@ async function renderShowMoreMessagesLegacy({
     messages,
     firstId,
     batchSize,
-    insertionReference,
-    anchor,
-    shouldPreserveScroll,
+    insertFragment,
     isCurrent,
 }) {
-    const shouldYieldBetweenBatches = batchSize < messages.length;
-
     for (let offset = 0; offset < messages.length; offset += batchSize) {
         if (!isCurrent()) break;
         const fragment = document.createDocumentFragment();
@@ -4312,20 +4369,10 @@ async function renderShowMoreMessagesLegacy({
             }
         });
 
-        // Fallback to chatElement if the button isn't where it's expected to be.
-        if (!isCurrent()) break;
-        insertShowMoreFragment(insertionReference, fragment);
+        insertFragment(fragment);
 
-        if (shouldPreserveScroll) {
-            restoreVisibleChatMessageAnchor(anchor);
-        }
-
-        if (shouldYieldBetweenBatches && offset + batchSize < messages.length) {
+        if (offset + batchSize < messages.length) {
             await waitForNextFrame();
-            if (!isCurrent()) break;
-            if (shouldPreserveScroll) {
-                restoreVisibleChatMessageAnchor(anchor);
-            }
         }
     }
 }
@@ -4334,57 +4381,67 @@ async function renderShowMoreMessagesThroughLifecycle({
     messages,
     firstId,
     batchSize,
-    insertionReference,
-    anchor,
-    shouldPreserveScroll,
+    insertFragment,
     isCurrent,
 }) {
-    const restoreAnchorIfNeeded = () => {
-        if (isCurrent() && shouldPreserveScroll) {
-            restoreVisibleChatMessageAnchor(anchor);
-        }
-    };
-
     await renderMessagesInBatches({
         messages,
         firstMessageId: firstId,
         batchSize,
         renderMessageElement: (message, messageId) => updateMessageElement(message, { messageId }),
-        insertFragment: fragment => insertShowMoreFragment(insertionReference, fragment),
-        waitForNextFrame: async () => {
-            await waitForNextFrame();
-            if (isCurrent()) restoreAnchorIfNeeded();
-        },
-        afterBatch: restoreAnchorIfNeeded,
+        insertFragment,
+        waitForNextFrame,
         shouldContinue: isCurrent,
     });
 }
 
+/**
+ * Builds older messages off-screen across several frames, then puts them above the reader together.
+ * Adding each batch on its own made the browser lay out the whole chat again every time.
+ * @returns {Promise<{ inserted: boolean, anchor: object|null, rows: Element[] }>} The reading position held through the insertion
+ */
 async function renderShowMoreMessages({
     messages,
     firstId,
     insertionReference,
-    anchor,
     shouldPreserveScroll,
     isCurrent = captureChatRenderValidity(),
 }) {
+    const rows = [];
     const batchSize = getMobileChatRenderBatchSize(messages.length);
     const renderOptions = {
         messages,
         firstId,
         batchSize,
-        insertionReference,
-        anchor,
-        shouldPreserveScroll,
+        insertFragment: fragment => rows.push(...fragment.children),
         isCurrent,
     };
 
     if (isChatRenderLifecycleRolloutEnabled(CHAT_RENDER_LIFECYCLE_ROUTE.SHOW_MORE_BATCH)) {
         await renderShowMoreMessagesThroughLifecycle(renderOptions);
-        return;
+    } else {
+        await renderShowMoreMessagesLegacy(renderOptions);
     }
 
-    await renderShowMoreMessagesLegacy(renderOptions);
+    // The chat may have been redrawn from another message while the rows were built.
+    const firstDisplayedMesId = chatElement.children('.mes').first().attr('mesid');
+    const isStillNext = firstDisplayedMesId === undefined || Number(firstDisplayedMesId) === firstId + messages.length;
+    if (!isCurrent() || !isStillNext) return { inserted: false, anchor: null, rows: [] };
+
+    // Companion cards render into the rows here, so they arrive at their final height.
+    document.dispatchEvent(new CustomEvent('neconyan:chat-rows-prepared', { detail: { elements: rows } }));
+    // The reader may have scrolled since the tap, so hold the line they are on now.
+    const anchor = shouldPreserveScroll ? captureVisibleChatMessageAnchor() : null;
+    const fragment = document.createDocumentFragment();
+    for (const row of rows) fragment.appendChild(row);
+    insertShowMoreFragment(insertionReference, fragment);
+    // showMoreMessages starts watching the rows once their images and cards have stopped growing.
+    for (const row of rows) unobserveChatMessageResize(row);
+    // Finish the extension arrows and footers now, so no row above the reader grows after the restore below.
+    document.dispatchEvent(new CustomEvent('neconyan:chat-rows-committed'));
+    refreshDesktopResponseControls();
+    if (anchor) restoreVisibleChatMessageAnchor(anchor);
+    return { inserted: true, anchor, rows };
 }
 
 export async function showMoreMessages(messagesToLoad = null, { canRender = () => true } = {}) {
@@ -4422,22 +4479,19 @@ export async function showMoreMessages(messagesToLoad = null, { canRender = () =
         const insertionReference = showMoreButtonElement instanceof HTMLElement
             ? showMoreButtonElement.nextSibling
             : chatElement[0]?.firstChild ?? null;
-        const anchor = captureVisibleChatMessageAnchor();
-        const shouldPreserveScroll = Boolean(anchor);
 
         if (showMoreButtonElement instanceof HTMLElement) {
             showMoreButtonElement.setAttribute('aria-busy', 'true');
         }
 
-        await renderShowMoreMessages({
+        const { inserted, anchor, rows } = await renderShowMoreMessages({
             messages,
             firstId,
             insertionReference,
-            anchor,
-            shouldPreserveScroll,
+            shouldPreserveScroll: true,
             isCurrent,
         });
-        if (!isCurrent()) return;
+        if (!inserted || !isCurrent()) return;
 
         pruneRenderedChatMessagesToWindow({ windowSize, pruneFrom: 'end' });
         syncChatHistoryWindowControls();
@@ -4452,9 +4506,12 @@ export async function showMoreMessages(messagesToLoad = null, { canRender = () =
         applyStylePins();
         updateEditArrowClasses();
 
-        if (shouldPreserveScroll) {
+        if (anchor) {
             await settleVisibleChatMessageAnchor(anchor, 8, isCurrent);
         }
+        // A watcher set up while images and cards are still growing remembers a place
+        // the settling above has not corrected yet, and pulls the chat back to it.
+        for (const row of rows) observeChatMessageResize(row);
         if (!isCurrent()) return;
 
         await eventSource.emit(event_types.MORE_MESSAGES_LOADED);
@@ -4687,7 +4744,15 @@ async function renderRedisplayChatMessages({ messages, startIndex, pinBottomDuri
 const CHAT_ROW_KEPT_IMAGES = '.avatar img, img.neconyan-message-sleeper, img.neconyan-expression-portrait';
 const CHAT_ROW_MEDIA_IMAGES = '.mes_media_wrapper img.mes_img';
 // Attached pictures from rows a redraw removed. New rows add their media a moment later.
-let removedChatRowMedia = { pool: null, at: 0 };
+const REMOVED_CHAT_ROW_MEDIA_MS = 5000;
+let removedChatRowMedia = { pool: null, at: 0, timer: 0 };
+
+function setRemovedChatRowMedia(pool) {
+    clearTimeout(removedChatRowMedia.timer);
+    removedChatRowMedia = { pool, at: performance.now(), timer: 0 };
+    // Without this the pictures stay in memory until another message asks for one.
+    if (pool?.size) removedChatRowMedia.timer = setTimeout(() => setRemovedChatRowMedia(null), REMOVED_CHAT_ROW_MEDIA_MS);
+}
 
 /**
  * Takes the loaded pictures out of chat rows that a redraw is about to remove.
@@ -4698,7 +4763,7 @@ let removedChatRowMedia = { pool: null, at: 0 };
 function keepChatRowImages(rows) {
     const images = collectLoadedImages(rows, { selector: CHAT_ROW_KEPT_IMAGES, detach: true });
     const media = collectLoadedImages(rows, { selector: CHAT_ROW_MEDIA_IMAGES, detach: true });
-    removedChatRowMedia = { pool: media, at: performance.now() };
+    setRemovedChatRowMedia(media);
     return root => {
         adoptLoadedImages(root, images, { selector: CHAT_ROW_KEPT_IMAGES });
         adoptLoadedImages(root, media, { selector: CHAT_ROW_MEDIA_IMAGES });
@@ -4710,7 +4775,8 @@ function keepChatRowImages(rows) {
  * @returns {Map<string, Element[]>|null} Attached pictures removed by the latest redraw
  */
 function getRemovedChatRowMedia() {
-    if (performance.now() - removedChatRowMedia.at > 5000) removedChatRowMedia = { pool: null, at: 0 };
+    // A sleeping tab can come back before its timer runs.
+    if (performance.now() - removedChatRowMedia.at > REMOVED_CHAT_ROW_MEDIA_MS) setRemovedChatRowMedia(null);
     return removedChatRowMedia.pool;
 }
 
@@ -15876,9 +15942,11 @@ export function buildAvatarList(block, entities, { templateId = 'inline_avatar_t
 /**
  * Loads all the data of a shallow character.
  * @param {string|undefined} characterId Array index
+ * @param {object} [options]
+ * @param {() => boolean} [options.useRecordedChat] Whether the open character takes the chat recorded on the server
  * @returns {Promise<void>} Promise that resolves when the character is unshallowed
  */
-export async function unshallowCharacter(characterId) {
+export async function unshallowCharacter(characterId, { useRecordedChat = () => false } = {}) {
     if (characterId === undefined) {
         console.debug('Undefined character cannot be unshallowed');
         return;
@@ -15902,17 +15970,22 @@ export async function unshallowCharacter(characterId) {
         return;
     }
 
-    await getOneCharacter(avatar);
+    await getOneCharacter(avatar, { useRecordedChat });
 }
 
-export async function getChat({ allowMissingPersisted = false, switchMenu = true, exactChat = '', navigationGuard = () => true, expectedSourceId = '', verifyTarget = () => true } = {}) {
+export async function getChat({ allowMissingPersisted = false, switchMenu = true, openRecorded = false, listedChat = '', exactChat = '', navigationGuard = () => true, expectedSourceId = '', verifyTarget = () => true } = {}) {
     try {
         incrementChatGeneration();
         const generation = chatGeneration;
         const characterId = this_chid;
         const account = getCurrentUserHandle();
-        await unshallowCharacter(characterId);
+        await unshallowCharacter(characterId, { useRecordedChat: () => openRecorded && chatGeneration === generation });
         if (!navigationGuard()) return false;
+        if (listedChat) {
+            // Loading the full card replaces the list's summary, and with it the chat that was tapped.
+            if (this_chid !== characterId || chatGeneration !== generation || selected_group) return false;
+            characters[characterId].chat = listedChat;
+        }
         const resolvedChat = exactChat ? { chatName: exactChat, created: false }
             : await resolveCharacterChatForLoad(characterId, { allowCreate: true, allowMissingPersisted });
         if (this_chid !== characterId || chatGeneration !== generation || selected_group) return false;
@@ -16178,7 +16251,7 @@ export async function openCharacterChat(file_name, { avatar = characters[this_ch
     chat_metadata = {};
     $('#selected_chat_pole').val(file_name);
     const generation = chatGeneration;
-    if (!await getChat()) {
+    if (!await getChat({ listedChat: file_name })) {
         // Neconyan: as in selectCharacterById, a further generation bump means later work owns this chat now.
         if (String(this_chid) === String(characterId) && chatGeneration !== generation + 1) {
             return;
@@ -16195,9 +16268,26 @@ export async function openCharacterChat(file_name, { avatar = characters[this_ch
         syncCharacterMenuActiveEntity();
         return;
     }
+    await recordOpenedChat(file_name, previousChatName);
+}
+
+/**
+ * Remembers the chat just opened from a list as the character's last one.
+ * @param {string} chatName Chat that was asked for
+ * @param {string} previousChatName Chat recorded before it opened
+ */
+async function recordOpenedChat(chatName, previousChatName) {
     // Neconyan: reopening the chat that is already recorded has nothing to persist.
-    if (file_name !== previousChatName) {
-        await updateRemoteChatName(this_chid, file_name);
+    // A listed chat that is gone opens the latest one instead, which must keep its own name.
+    const openedChatName = characters[this_chid]?.chat;
+    if (openedChatName !== previousChatName && openedChatName === normalizeCharacterChatName(chatName)) {
+        try {
+            await updateRemoteChatName(this_chid, openedChatName);
+        } catch (error) {
+            // The chat is on screen by now, so this is not a chat that failed to open.
+            console.error('Could not save the opened chat as the last one of this character.', error);
+            toastr.warning(t`This chat is open, but it could not be saved as the last one you opened here.`);
+        }
     }
 }
 
@@ -16384,13 +16474,32 @@ async function promptSettingsConflictReload() {
     }
 }
 
+/** The clean-up dialog is rarely opened, so its code loads on the first press rather than at startup. */
+function initDataMaid() {
+    let opening = false;
+    document.getElementById('data_maid_button')?.addEventListener('click', async () => {
+        if (opening) return;
+        opening = true;
+        try {
+            const { openDataMaid } = await import('./scripts/data-maid.js');
+            await openDataMaid();
+        } catch (error) {
+            console.error('Could not open the clean-up dialog', error);
+            toastr.error(t`Could not open Clean-Up. Try again.`);
+        } finally {
+            opening = false;
+        }
+    });
+}
+
 //MARK: getSettings()
 ///////////////////////////////////////////
 async function requestSettingsData() {
     const response = await fetch('/api/settings/get', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({}),
+        // The Quick Reply extension loads its own sets.
+        body: JSON.stringify({ skipQuickReplies: true }),
         cache: 'no-cache',
     });
 
@@ -20530,6 +20639,19 @@ function scheduleSwipeChromeRestore(updateCounters = false) {
 function changeChatChromeForReader(mutate) {
     const element = chatElement?.[0];
     if (!element || chatChromeChangeDepth > 0) return mutate();
+    // The scroll event of a key press or a dragged scrollbar can still be on its way: the reader has already left the end.
+    if (isChatHeldAtBottomByLoad() && element.scrollTop < chatLastBottomPinScrollTop && !isChatScrolledNearBottom()) {
+        clearChatLoadBottomLock();
+    }
+    if (isChatHeldAtBottomByLoad()) {
+        chatChromeChangeDepth += 1;
+        try {
+            return mutate();
+        } finally {
+            chatChromeChangeDepth -= 1;
+            pinChatLoadToBottom();
+        }
+    }
     const atBottom = isChatScrolledNearBottom() && !isChatScrollInMotion();
     const anchor = atBottom ? null : captureVisibleChatMessageAnchor();
     const distanceFromBottom = atBottom ? element.scrollHeight - element.clientHeight - element.scrollTop : null;
@@ -22360,10 +22482,14 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
         characters[this_chid].chat = newChatName;
         $('#selected_chat_pole').val(newChatName);
         if (!await getChat({ allowMissingPersisted: true })) {
-            characters[this_chid].chat = previousChatName;
-            $('#selected_chat_pole').val(previousChatName);
+            // A chat opened meanwhile keeps its own name.
+            if (characters[this_chid]?.chat === newChatName) {
+                characters[this_chid].chat = previousChatName;
+                $('#selected_chat_pole').val(previousChatName);
+            }
             return;
         }
+        if (characters[this_chid]?.chat !== newChatName) return;
         await updateRemoteChatName(this_chid, newChatName);
         if (deleteCurrentChat) await delChat(chat_file_for_del + '.jsonl');
     }
@@ -22580,6 +22706,22 @@ export async function renameChat(oldFileName, newName) {
     });
 }
 
+/** Takes the current chat off the screen without saving it. Saves still waiting for it are dropped. */
+export async function leaveCurrentChat() {
+    await clearChat({ clearData: true });
+    resetSelectedGroup();
+    setCharacterId(undefined);
+    setCharacterName('');
+    setActiveCharacter(null);
+    setActiveGroup(null);
+    this_edit_mes_id = undefined;
+    chat_metadata = {};
+    selected_button = 'characters';
+    $('#rm_button_selected_ch').children('h2').text('');
+    select_rm_characters();
+    await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
+}
+
 /**
  * Closes the current chat, clearing all associated data and resetting the UI.
  * If a message generation is in progress, it prompts the user to stop it first.
@@ -22593,18 +22735,7 @@ export async function closeCurrentChat() {
             return false;
         }
 
-        await clearChat({ clearData: true });
-        resetSelectedGroup();
-        setCharacterId(undefined);
-        setCharacterName('');
-        setActiveCharacter(null);
-        setActiveGroup(null);
-        this_edit_mes_id = undefined;
-        chat_metadata = {};
-        selected_button = 'characters';
-        $('#rm_button_selected_ch').children('h2').text('');
-        select_rm_characters();
-        await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
+        await leaveCurrentChat();
         return true;
     } else {
         toastr.info(t`Please stop the message generation first.`);
@@ -22623,20 +22754,23 @@ export async function updateRemoteChatName(characterId, newName) {
     if (!character) {
         throw new Error(`Character not found for ID: ${characterId}`);
     }
+    const { avatar, chat: previousName } = character;
     // Neconyan: the last opened chat lives in a sidecar, not the card, so
     // switching chats no longer rewrites the character file.
     const response = await fetch('/api/characters/last-chat', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({
-            avatar: character.avatar,
+            avatar,
             chat: newName,
         }),
     });
     if (!response.ok) {
         throw new Error(`Failed to save character chat name: ${response.statusText}`);
     }
-    character.chat = newName;
+    // The list may have been reloaded meanwhile, and a chat opened meanwhile keeps its own name.
+    const current = characters.includes(character) ? character : characters.find(row => row.avatar === avatar);
+    if (current?.chat === previousName) current.chat = newName;
 }
 
 

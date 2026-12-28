@@ -44,7 +44,7 @@ async function groupHttpRuntime(t, owner) {
     const sends = [];
     const runtime = vm.createContext({
         groups: [], characters: [{ name: 'Nova', avatar: 'Nova.png' }], groupReadEvidence: new WeakMap(),
-        selected_group: 'group',
+        openingGroupChats: new Map(), selected_group: 'group',
         groupBackgroundState: new WeakMap(), queuedGroupMetadataById: new Map(), groupListReadGeneration: 0,
         groupSaveStates: new Map(), groupMetadataSaveQueue: Promise.resolve(), pendingGroupMetadataSaves: new Map(),
         startupGroupListPromise: null,

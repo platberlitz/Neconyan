@@ -549,12 +549,21 @@ export function captureRoleplaySource(scope, input) {
     });
 }
 
-/** Ordinary storage edits bind the chat itself; they do not authorise generation. */
-export function captureRoleplayStorageSourceLocked(lease, locator, { keepFile = false } = {}) {
-    const saved = readRoleplayChatLocked(lease, locator, { keepFile });
+function captureRoleplayStorageSourceFromCurrentChat(saved) {
     const { accountId, dataEpoch, instanceId, revision, rawHash } = saved;
     return { source: { kind: 'storage', accountId, dataEpoch, instanceId, revision, rawHash,
         locator: saved.locator, dependencies: [] }, saved, changed: saved.changed };
+}
+
+/** Ordinary storage edits bind the chat itself; they do not authorise generation. */
+export function captureRoleplayStorageSourceLocked(lease, locator, { keepFile = false } = {}) {
+    return captureRoleplayStorageSourceFromCurrentChat(readRoleplayChatLocked(lease, locator, { keepFile }));
+}
+
+/** The storage source of a chat already read in this same lock, under the rules of {@link captureRoleplaySourceFromSavedChatLocked}. */
+export function captureRoleplayStorageSourceFromSavedChatLocked(lease, saved, locator) {
+    assertCurrentChatSnapshot(lease, saved, locator);
+    return captureRoleplayStorageSourceFromCurrentChat(saved);
 }
 
 export function captureRoleplayStorageSource(scope, locator) {

@@ -3316,7 +3316,7 @@ async function openRecentCharacterChat(avatarId, fileName) {
     }
 
     try {
-        const selected = await selectCharacterById(characterId);
+        const selected = await selectCharacterById(characterId, { chatName: fileName });
         if (!selected) {
             // null: a newer open took over, so nothing failed. A character deleted while it opened has already said
             // 'Character not found.', and trying again would not help.
@@ -3506,7 +3506,7 @@ async function openRecentGroupChat(groupId, fileName) {
     }
 
     try {
-        const selected = await openGroupById(groupId);
+        const selected = await openGroupById(groupId, { chatId: fileName });
         if (!selected) {
             // null: the open started but a newer one won, or its failure is already on screen.
             if (selected === false) toastr.warning(t`Could not open that recent group chat. Try again.`);

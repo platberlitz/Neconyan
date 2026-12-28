@@ -13,7 +13,7 @@
  * extension-owned block back without replacing the whole settings file.
  */
 import { cardFromCharacter, hashOf, isPlainObject, restorePayload } from './core.js';
-import { commitSettings, getSettings, lastHashOf, MODULE_NAME, save, withMutationLock } from './store.js';
+import { commitSettings, getSettings, MODULE_NAME, newestHashes, save, withMutationLock } from './store.js';
 
 const RESERVED_EXTENSION_KEYS = new Set([
     MODULE_NAME,
@@ -30,6 +30,9 @@ const liveLorebookRevisions = new WeakMap();
 const liveCharacterRevisions = new WeakMap();
 const PRESET_CHANGE_APIS = new Set(['kobold', 'novel', 'openai', 'textgenerationwebui']);
 const NAMED_PRESET_APIS = new Set(['instruct', 'context', 'sysprompt', 'reasoning']);
+// A first sweep can upload hundreds of presets. Closing the page part-way loses
+// at most this many from the history, instead of all of them.
+const PRESETS_PER_COMMIT = 20;
 
 function ctx() {
     return globalThis.SillyTavern.getContext();
@@ -240,7 +243,9 @@ export async function capturePresets({ force = false } = {}) {
     }
     const suppressedAtStart = new Set(captureSuppressions.keys());
     const pending = [];
-    for (const { apiId, name, preset } of await readAllPresets()) {
+    const presets = await readAllPresets();
+    const savedHashes = force ? null : newestHashes('preset');
+    for (const { apiId, name, preset } of presets) {
         const key = captureKey('preset', `${apiId}/${name}`);
         if (suppressedAtStart.has(key) || captureSuppressions.has(key)) {
             result.skipped++;
@@ -249,7 +254,7 @@ export async function capturePresets({ force = false } = {}) {
         try {
             if (!force) {
                 const hash = await hashOf({ data: preset });
-                if (hash && hash === lastHashOf('preset', `${apiId}/${name}`)) {
+                if (hash && hash === savedHashes.get(`${apiId}/${name}`)) {
                     result.skipped++;
                     continue;
                 }
@@ -262,7 +267,8 @@ export async function capturePresets({ force = false } = {}) {
     }
 
     const batchCommit = pending.length > 1;
-    for (const { apiId, name, preset } of pending) {
+    let commitAlong = true;
+    for (const [index, { apiId, name, preset }] of pending.entries()) {
         try {
             const request = {
                 kind: 'preset',
@@ -274,9 +280,20 @@ export async function capturePresets({ force = false } = {}) {
                 ? await save(request, { deferCommit: true, skipPrune: true })
                 : await save(request);
             result[row ? 'taken' : 'skipped']++;
+            if (!row || !commitAlong || result.taken % PRESETS_PER_COMMIT !== 0 || index === pending.length - 1) {
+                continue;
+            }
         } catch (error) {
             result.failed++;
             console.error(`[Time Machine] could not snapshot preset ${apiId}/${name}`, error);
+            continue;
+        }
+        try {
+            await commitSettings();
+        } catch (error) {
+            // The commit after the last preset covers these rows and reports the outcome.
+            commitAlong = false;
+            console.warn('[Time Machine] could not commit preset snapshots part-way', error);
         }
     }
 

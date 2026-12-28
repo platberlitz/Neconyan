@@ -7,21 +7,23 @@ import { bindRoleplayAccount, roleplayAccountStamp, rememberRoleplayRead } from 
 import { fingerprintMessages, rememberChatPatchBase } from '../public/scripts/chat-patch-save.js';
 import { sendDelete } from '../public/scripts/litterbox-policy.js';
 import * as chatOpenRequests from '../public/scripts/chat-open-requests.js';
+import { normalizeCharacterChatName } from '../public/scripts/character-chat-resolver.js';
 import { formatLocaleSlots } from '../public/scripts/localization-format.js';
 import { uiText } from '../public/scripts/ui-text.js';
 
 const groupSource = fs.readFileSync(new URL('../public/scripts/group-chats.js', import.meta.url), 'utf8');
 const scriptSource = fs.readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
 const extract = (source, names) => parse(source, { ecmaVersion: 'latest', sourceType: 'module' }).body
-    .map(row => row.declaration ?? row).filter(row => names.includes(row.id?.name))
+    .map(row => row.declaration ?? row).filter(row => names.includes(row.id?.name ?? row.declarations?.[0]?.id?.name))
     .map(row => source.slice(row.start, row.end)).join('\n');
 const groupOpens = extract(groupSource, ['validateGroup', 'reportVanishedGroupOpen', 'getGroupChat',
     'captureGroupGreetingValidity', 'emitGroupGreetingMessageEvents', 'openGroupById', 'openGroupChat',
-    'openSavedGroupChat', 'deleteGroup']);
-const characterOpens = extract(scriptSource, ['selectCharacterById', 'openCharacterChat', 'openSavedCharacterChat',
-    'closeCurrentChat', 'renameCharacter', 'getCharacters', 'deleteCharacter']);
+    'openSavedGroupChat', 'deleteGroup', 'openingGroupChats', 'beginGroupChatOpening', 'followGroupChatOpening', 'endGroupChatOpening',
+    'recordOpenedGroupChat', 'snapshotGroupMetadata', 'deleteGroupChatByName']);
+const characterOpens = extract(scriptSource, ['selectCharacterById', 'openCharacterChat', 'recordOpenedChat', 'openSavedCharacterChat',
+    'closeCurrentChat', 'leaveCurrentChat', 'prepareOpenChatForDeletion', 'deleteCharacterChatByName', 'renameCharacter', 'getCharacters', 'deleteCharacter']);
 const welcomeSource = fs.readFileSync(new URL('../public/scripts/welcome-screen.js', import.meta.url), 'utf8');
-const recentOpens = extract(welcomeSource, ['openRecentCharacterChat', 'openPermanentAssistantChat']);
+const recentOpens = extract(welcomeSource, ['openRecentCharacterChat', 'openRecentGroupChat', 'openPermanentAssistantChat']);
 const powerUserSource = fs.readFileSync(new URL('../public/scripts/power-user.js', import.meta.url), 'utf8');
 const slashSource = fs.readFileSync(new URL('../public/scripts/slash-commands.js', import.meta.url), 'utf8');
 const commandOpens = `${extract(powerUserSource, ['doRandomChat'])}\n${extract(slashSource, ['goToCharacterCallback'])}`;
@@ -61,6 +63,7 @@ function setup() {
         await hold.released;
     };
     const events = [];
+    const loads = [];
     const loadedIds = new WeakMap();
     let visibleMessages = [];
     const runtime = vm.createContext({
@@ -70,16 +73,18 @@ function setup() {
         this_chid: undefined, selected_button: 'characters', this_edit_mes_id: undefined,
         selected_group: null, chat: [], chat_metadata: {}, groupChatQueueOrder: new Map(),
         is_send_press: false, is_group_generating: false, Date,
-        formatLocaleSlots, uiText,
+        formatLocaleSlots, uiText, normalizeCharacterChatName,
         roleplayAccountStamp, rememberRoleplayRead, rememberChatPatchBase, fingerprintMessages,
         clearSaveFailureNotice: () => {}, groupChatSaveNoticeKey: id => `group:${id}`,
         getCurrentUserHandle: () => owner,
         getChatGeneration: () => generation, incrementChatGeneration: () => { generation++; },
         onlyUnique: (value, index, array) => array.indexOf(value) === index,
-        groupChatExists: async id => { await pause('info', id); return 'present'; },
+        groupChatExists: async id => { await pause('info', id); return runtime.missingChats.has(id) ? 'missing' : 'present'; },
+        missingChats: new Set(),
         editGroup: jest.fn(async id => { await pause('save', id); return true; }),
         unshallowGroupMembers: async () => {}, loadItemizedPrompts: async () => {},
         loadGroupChat: async id => {
+            loads.push(id);
             await pause('get', id);
             const records = [{ chat_metadata: { tainted: true } }, { name: 'Cat', mes: `Hello from ${id}` }];
             loadedIds.set(records, id);
@@ -113,12 +118,14 @@ function setup() {
             generation++;
         },
         // Character chats load like the real getChat: claim a generation, then give up if anything else moved.
-        getChat: async ({ exactChat } = {}) => {
+        getChat: async ({ exactChat, listedChat } = {}) => {
             try {
                 const opened = ++generation;
                 const characterId = runtime.this_chid;
                 const character = runtime.characters[characterId];
+                if (listedChat) character.chat = listedChat;
                 const chatName = exactChat || character.chat;
+                loads.push(chatName);
                 await pause('char', chatName);
                 if (runtime.this_chid !== characterId || generation !== opened || runtime.selected_group) return false;
                 if (exactChat) character.chat = exactChat;
@@ -132,7 +139,8 @@ function setup() {
             }
         },
         ...chatOpenRequests, window: { dispatchEvent() {} }, CustomEvent: class { constructor(type) { this.type = type; } },
-        $: () => ({ val() {}, children: () => ({ text() {} }) }), updateRemoteChatName: async () => {},
+        $: () => ({ val() {}, children: () => ({ text() {} }) }),
+        updateRemoteChatName: jest.fn(async (id, name) => { runtime.characters[id].chat = name; }),
         setActiveCharacter: jest.fn(), setActiveGroup: jest.fn(), select_rm_characters() {},
         event_types: { CHAT_CHANGED: 'chat_changed', GROUP_CHAT_CREATED: 'group_chat_created',
             MESSAGE_RECEIVED: 'message_received', CHARACTER_MESSAGE_RENDERED: 'character_message_rendered',
@@ -159,9 +167,15 @@ function setup() {
                 await pause('chardelete', 'all');
                 return { ok: true };
             }
+            if (url === '/api/characters/chats') {
+                await pause('chats', 'all');
+                return { ok: true, json: async () => runtime.savedChats.map(name => ({ file_name: `${name}.jsonl`, last_mes: '' })) };
+            }
             await pause('rename', 'all');
             return { ok: true, json: async () => ({ avatar: 'kit.png' }) };
         },
+        savedChats: ['cat-2'], sortMoments: () => 0, timestampToMoment: value => value, newCharacterChatName: name => `${name}-new`,
+        saveFailureKind: () => '', deletionSaveFailureMessage: () => 'not deleted',
         serverCharacters: null, structuredClone, startupCharacterListPromise: null, pendingCharacterSaveTimer: null,
         queuedCharacterSaveRevision: null, readCharacterName: character => character.name, getGroups: async () => {},
         printCharacters: async () => {}, neutralCharacterName: 'Assistant', getPastCharacterChats: async () => [],
@@ -200,7 +214,7 @@ function setup() {
     const messages = () => runtime.chat.map(message => message.mes);
     const visible = () => visibleMessages;
     const changed = () => events.filter(([event]) => event === 'chat_changed').map(([, id]) => id);
-    return { runtime, hold, messages, visible, changed };
+    return { runtime, hold, messages, visible, changed, loads };
 }
 
 const loadStages = [['its chat loads', 'get'], ['its Regex display proof is pending', 'proof']];
@@ -1283,14 +1297,14 @@ function archiveJumper(runtime) {
         archiveGroupChats: async () => ({
             get selected_group() { return runtime.selected_group; },
             get groups() { return runtime.groups; },
-            openGroupById: id => runtime.openGroupById(id),
+            openGroupById: (id, options) => runtime.openGroupById(id, options),
         }),
     });
     vm.runInContext(archiveJumps, runtime);
     const ctx = {
         get characters() { return runtime.characters; },
         getCurrentChatId: () => runtime.getCurrentChatId(),
-        selectCharacterById: id => runtime.selectCharacterById(id),
+        selectCharacterById: (id, options) => runtime.selectCharacterById(id, options),
         openCharacterChat: fileName => runtime.openCharacterChat(fileName),
         openGroupChat: (groupId, chatId) => runtime.openGroupChat(groupId, chatId),
         closeCurrentChat: () => runtime.closeCurrentChat(),
@@ -1787,10 +1801,13 @@ test.each([
     ['another group', { kind: 'group', groupId: 'A', file_id: 'A2' }, ['group', 'A'],
         { group: 'A', character: undefined, messages: ['Hello from A2'] }],
 ])('an archive jump to a chat of %s opens it', async (_name, row, active, expected) => {
-    const { runtime, messages } = setup();
+    const { runtime, messages, loads } = setup();
     await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
     const jump = archiveJumper(runtime);
+    loads.length = 0;
     await jump(row);
+
+    expect(loads).toEqual([row.file_id]);
 
     expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages() }).toEqual(expected);
     expect(runtime.archiveActive).toEqual(active);
@@ -1886,4 +1903,285 @@ test.each([
     expect(runtime.archiveActive).toEqual(active);
     expect(runtime.toastr.error.mock.calls.map(([text]) => text)).toEqual(['Error: chat read failed', archiveError]);
     expect(archiveLogs(runtime)).toEqual(['Failed to select character']);
+});
+
+// A recent chat of someone else used to load that owner's last chat first and then the tapped one.
+const recentTaps = {
+    'dog-2': runtime => runtime.openRecentCharacterChat('dog.png', 'dog-2'),
+    A2: runtime => runtime.openRecentGroupChat('A', 'A2'),
+};
+
+test.each(Object.keys(recentTaps))('a recent chat of another owner loads once (%s)', async chatName => {
+    const { runtime, messages, loads } = setup();
+    runtime.updateRemoteChatName = jest.fn(async () => {});
+    await expect(recentTaps[chatName](runtime)).resolves.toBe(true);
+
+    expect(loads).toEqual([chatName]);
+    expect(messages()).toEqual([`Hello from ${chatName}`]);
+    expect(runtime.getCurrentChatId()).toBe(chatName);
+    // The tapped chat is still remembered as the owner's last one.
+    const saved = chatName === 'A2' ? runtime.editGroup.mock.calls : runtime.updateRemoteChatName.mock.calls;
+    expect(saved).toEqual([chatName === 'A2' ? ['A', true, false] : [1, 'dog-2']]);
+});
+
+test.each([['dog-2', 'A2'], ['A2', 'dog-2']])('tapping %s and then %s while the first loads shows the second', async (first, second) => {
+    const { runtime, hold, messages } = setup();
+    runtime.updateRemoteChatName = jest.fn(async () => {});
+    const reading = hold(first === 'A2' ? 'get' : 'char', first);
+    const older = recentTaps[first](runtime);
+    await reading.reached;
+    await expect(recentTaps[second](runtime)).resolves.toBe(true);
+    reading.release();
+    await older;
+
+    expect(messages()).toEqual([`Hello from ${second}`]);
+    expect(runtime.getCurrentChatId()).toBe(second);
+    expect(runtime.toastr.warning).not.toHaveBeenCalled();
+});
+
+test.each([['dog-2', 'char', runtime => runtime.characters[1].chat, 'dog-1'], ['A2', 'get', runtime => runtime.groups[0].chat_id, 'A1']])(
+    'a recent chat that cannot be read leaves the owner its last chat (%s)', async (chatName, stage, remembered, previous) => {
+        const { runtime, hold } = setup();
+        const reading = hold(stage, chatName);
+        const opening = recentTaps[chatName](runtime);
+        await reading.reached;
+        reading.fail(new Error('chat read failed'));
+        await opening;
+
+        expect(remembered(runtime)).toBe(previous);
+        expect({ group: runtime.selected_group, character: runtime.this_chid }).toEqual({ group: null, character: undefined });
+    });
+
+test.each(Object.keys(recentTaps))('a recent chat is refused while a reply is being written (%s)', async chatName => {
+    const { runtime, loads } = setup();
+    runtime.is_send_press = true;
+    await expect(recentTaps[chatName](runtime)).resolves.toBe(false);
+    expect(loads).toEqual([]);
+});
+
+// The chat asked for is named on the group while it loads. Leaving before it opened must not keep, or save, that name.
+const groupTaps = {
+    'from another owner': [async runtime => { await runtime.selectCharacterById(0); }, runtime => runtime.openRecentGroupChat('A', 'A2')],
+    'inside the open group': [async runtime => { await runtime.openGroupById('A'); }, runtime => runtime.openGroupChat('A', 'A2')],
+};
+
+test.each(Object.keys(groupTaps))('a group chat left while it loads is never the group\'s last chat (%s)', async name => {
+    const [before, tap] = groupTaps[name];
+    const { runtime, hold, messages } = setup();
+    await before(runtime);
+    runtime.groups[0].date_last_chat = lastChatted;
+    const reading = hold('get', 'A2');
+    const older = tap(runtime);
+    await reading.reached;
+    expect(runtime.snapshotGroupMetadata(runtime.groups[0]).chat_id).toBe('A1');
+
+    await expect(runtime.selectCharacterById(1)).resolves.toBeTruthy();
+    reading.release();
+    await older;
+
+    expect(runtime.groups[0]).toMatchObject({ chat_id: 'A1', date_last_chat: lastChatted });
+    expect(messages()).toEqual(['Hello from dog-1']);
+    expect(runtime.editGroup).not.toHaveBeenCalled();
+});
+
+test.each([[true, 'A3'], [false, 'A1']])('a second chat of the same group takes over from one still loading (opens: %s)', async (opens, last) => {
+    const { runtime, hold } = setup();
+    runtime.groups[0].chats.push('A3');
+    const first = hold('get', 'A2');
+    const older = runtime.openGroupById('A', { chatId: 'A2' });
+    await first.reached;
+    const second = hold('get', 'A3');
+    const newer = runtime.openGroupChat('A', 'A3');
+    await second.reached;
+    first.release();
+    await older;
+    expect(runtime.groups[0].chat_id).toBe('A3');
+    expect(runtime.snapshotGroupMetadata(runtime.groups[0]).chat_id).toBe('A1');
+    if (opens) second.release();
+    else second.fail(new Error('chat read failed'));
+    await newer;
+
+    expect(runtime.groups[0].chat_id).toBe(last);
+    expect(runtime.snapshotGroupMetadata(runtime.groups[0]).chat_id).toBe(last);
+});
+
+test('opening the group itself after leaving a loading chat opens its real last chat', async () => {
+    const { runtime, hold, messages } = setup();
+    const reading = hold('get', 'A2');
+    const older = runtime.openGroupById('A', { chatId: 'A2' });
+    await reading.reached;
+    await runtime.selectCharacterById(0);
+    await expect(runtime.openGroupById('A')).resolves.toBe(true);
+    reading.release();
+    await older;
+    expect(messages()).toEqual(['Hello from A1']);
+    expect(runtime.groups[0].chat_id).toBe('A1');
+});
+
+test('a listed group chat that is gone leaves the last chat open under its own name', async () => {
+    const { runtime, messages } = setup();
+    await expect(runtime.openRecentGroupChat('A', 'gone')).resolves.toBe(false);
+    expect(runtime.groups[0].chat_id).toBe('A1');
+    expect(messages()).toEqual(['Hello from A1']);
+    expect(runtime.editGroup).not.toHaveBeenCalled();
+});
+
+test.each(Object.keys(recentTaps))('a chat that opened stays open when it cannot be saved as the last one (%s)', async chatName => {
+    const { runtime, messages } = setup();
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    runtime.toastr.warning = jest.fn();
+    runtime.updateRemoteChatName = jest.fn(async () => { throw new Error('save failed'); });
+    runtime.editGroup = jest.fn(async () => { throw new Error('save failed'); });
+    await expect(recentTaps[chatName](runtime)).resolves.toBe(true);
+
+    expect(messages()).toEqual([`Hello from ${chatName}`]);
+    expect(runtime.getCurrentChatId()).toBe(chatName);
+    expect(runtime.toastr.error).not.toHaveBeenCalled();
+    expect(runtime.toastr.warning.mock.calls).toEqual([['This chat is open, but it could not be saved as the last one you opened here.']]);
+});
+
+const groupChatTaps = {
+    openGroupById: runtime => runtime.openGroupById('A', { chatId: 'A2' }),
+    openGroupChat: runtime => {
+        runtime.selected_group = 'A';
+        return runtime.openGroupChat('A', 'A2');
+    },
+};
+const savedLastChat = (runtime) => {
+    const saved = [];
+    runtime.editGroup = jest.fn(async id => {
+        saved.push(runtime.snapshotGroupMetadata(runtime.groups.find(group => group.id === id)).chat_id);
+        return true;
+    });
+    return saved;
+};
+
+test.each(Object.keys(groupChatTaps).flatMap(route => ['info', 'get', 'opened'].map(moment => [route, moment])))(
+    '%s records the chat it opened when the group list reloads (%s)', async (route, moment) => {
+        const { runtime, hold, messages } = setup();
+        const saved = savedLastChat(runtime);
+        let open;
+        if (moment === 'opened') {
+            // The reload lands after the chat is on screen and before its name is saved.
+            const load = runtime.getGroupChat;
+            runtime.getGroupChat = async (...args) => {
+                const opened = await load(...args);
+                runtime.groups = freshGroups();
+                return opened;
+            };
+            open = groupChatTaps[route](runtime);
+        } else {
+            const held = hold(moment, 'A2');
+            open = groupChatTaps[route](runtime);
+            await held.reached;
+            runtime.groups = freshGroups();
+            held.release();
+        }
+        await open;
+
+        expect(messages()).toEqual(['Hello from A2']);
+        expect(runtime.getCurrentChatId()).toBe('A2');
+        expect(saved.at(-1)).toBe('A2');
+    },
+);
+
+test.each(Object.keys(groupChatTaps))('%s records the chat that opened in place of one without a file', async route => {
+    const { runtime, messages } = setup();
+    const saved = savedLastChat(runtime);
+    runtime.missingChats.add('A2');
+    await groupChatTaps[route](runtime);
+
+    expect(messages()).toEqual(['Hello from A1']);
+    expect(runtime.getCurrentChatId()).toBe('A1');
+    expect(saved.at(-1)).toBe('A1');
+});
+
+const openDeletes = {
+    character: {
+        open: runtime => runtime.selectCharacterById(0),
+        remove: runtime => runtime.deleteCharacterChatByName(0, 'cat-1'),
+        tap: runtime => runtime.openRecentCharacterChat('cat.png', 'cat-2'),
+        last: runtime => { runtime.savedChats = []; },
+        deleted: 'cat-1', survivor: 'cat-2', fresh: 'Cat-new', latest: runtime => runtime.characters[0].chat,
+    },
+    group: {
+        open: runtime => runtime.openGroupById('A'),
+        remove: runtime => runtime.deleteGroupChatByName('A', 'A1'),
+        tap: runtime => runtime.openRecentGroupChat('A', 'A2'),
+        last: runtime => { runtime.groups[0].chats = ['A1']; },
+        deleted: 'A1', survivor: 'A2', fresh: 'fresh-chat', latest: runtime => runtime.groups[0].chat_id,
+    },
+};
+
+describe.each(Object.keys(openDeletes))('deleting the open %s chat by its name', (kind) => {
+    const owner = openDeletes[kind];
+
+    test('closes it, and a tap on the chat that is left loads its own messages', async () => {
+        const { runtime, messages, visible } = setup();
+        await owner.open(runtime);
+        expect(messages()).toEqual([`Hello from ${owner.deleted}`]);
+        await expect(owner.remove(runtime)).resolves.toBe(true);
+
+        expect(messages()).toEqual([]);
+        expect(runtime.getCurrentChatId()).toBeUndefined();
+        expect(owner.latest(runtime)).toBe(owner.survivor);
+
+        await owner.tap(runtime);
+        expect(runtime.getCurrentChatId()).toBe(owner.survivor);
+        expect(messages()).toEqual([`Hello from ${owner.survivor}`]);
+        expect(visible()).toEqual([`Hello from ${owner.survivor}`]);
+    });
+
+    test('leaves nothing loaded when it was the last one', async () => {
+        const { runtime, messages } = setup();
+        owner.last(runtime);
+        await owner.open(runtime);
+        await expect(owner.remove(runtime)).resolves.toBe(true);
+        expect(messages()).toEqual([]);
+        expect(runtime.getCurrentChatId()).toBeUndefined();
+        expect(owner.latest(runtime)).toBe(owner.fresh);
+    });
+
+    test('saves waiting edits first, so the kept copy has them', async () => {
+        const { runtime } = setup();
+        await owner.open(runtime);
+        const order = [];
+        runtime.flushPendingChatSavesForNavigation = async () => { order.push(`save ${runtime.getCurrentChatId()}`); return true; };
+        runtime.sendDelete = async () => { order.push('delete'); return { ok: true }; };
+        await owner.remove(runtime);
+        expect(order).toEqual([`save ${owner.deleted}`, 'delete']);
+    });
+
+    test('keeps it open when the server refuses', async () => {
+        const { runtime, messages } = setup();
+        await owner.open(runtime);
+        runtime.sendDelete = async () => ({ ok: false, status: 500 });
+        await expect(owner.remove(runtime)).resolves.toBe(false);
+        expect(messages()).toEqual([`Hello from ${owner.deleted}`]);
+        expect(runtime.getCurrentChatId()).toBe(owner.deleted);
+    });
+
+    test('is refused while a reply is being written', async () => {
+        const { runtime, messages } = setup();
+        await owner.open(runtime);
+        runtime.is_send_press = true;
+        runtime.sendDelete = jest.fn();
+        await expect(owner.remove(runtime)).resolves.toBe(false);
+        expect(runtime.sendDelete).not.toHaveBeenCalled();
+        expect(messages()).toEqual([`Hello from ${owner.deleted}`]);
+    });
+
+    test('does not pull the reader out of a chat opened meanwhile', async () => {
+        const { runtime, hold, messages } = setup();
+        await owner.open(runtime);
+        const held = hold('delete', 'all');
+        const removing = owner.remove(runtime);
+        await held.reached;
+        await runtime.selectCharacterById(1);
+        held.release();
+        await expect(removing).resolves.toBe(true);
+        expect(messages()).toEqual(['Hello from dog-1']);
+        expect(runtime.getCurrentChatId()).toBe('dog-1');
+        expect(owner.latest(runtime)).toBe(owner.survivor);
+    });
 });
