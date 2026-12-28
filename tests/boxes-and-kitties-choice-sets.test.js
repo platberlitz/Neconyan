@@ -1,6 +1,6 @@
 /* global globalThis, document */
 import { afterEach, beforeAll, expect, jest, test } from '@jest/globals';
-import { installMiniDom, settle, waitFor } from './boxes-and-kitties-mini-dom.js';
+import { installMiniDom, waitFor } from './boxes-and-kitties-mini-dom.js';
 
 // What counts as a new set of choices: a new turn, a reroll and a set that comes back after a talk each play the cue
 // and take the focus. A save that only moves the count on does neither.
@@ -42,26 +42,32 @@ test('the same words on a new turn are a new set; a bumped count is not', async 
     const root = page.mount(Object.assign(document.createElement('div'), { id: 'bk-root' }));
     const table = createTable({
         api: { call: async () => null }, view: viewAt(1, 1, offer(1)), setBusy() {},
-        actions: { back() {}, sealed() {}, confirm: async () => true, audio: async () => new Proxy({}, { get: (_, name) => (name === 'then' ? undefined : name === 'cue' ? type => cues.push(type) : () => {}) }) },
+        actions: { back() {}, sealed() {}, confirm: async () => true, audio: async () => ({ bindMute() {}, cue: type => cues.push(type) }) },
     });
     root.replaceChildren(table.element);
-    await waitFor(() => table.element.querySelectorAll('.bk-plaque').length === 2);
     const plaques = () => table.element.querySelectorAll('.bk-plaque');
     const dealt = async view => {
         const before = cues.filter(type => type === 'choices').length;
         document.activeElement?.blur?.();
         table.update(view);
-        await settle();
+        // The table delivers the cue through the audio promise.
+        await Promise.resolve();
         return { cue: cues.filter(type => type === 'choices').length - before, focused: Boolean(document.activeElement && table.element.contains(document.activeElement) && document.activeElement !== table.element) };
     };
-    expect(await dealt(viewAt(2, 1, offer(1)))).toEqual({ cue: 0, focused: false });
-    expect(await dealt(viewAt(3, 2, offer(2)))).toEqual({ cue: 1, focused: true });
-    expect(plaques()[0].dataset.choiceId).toBe('t2s0c0');
-    expect(await dealt(viewAt(4, 2, offer(2, 1)))).toEqual({ cue: 1, focused: true });
-    // The same set comes back after a talk, as it was.
-    await dealt(viewAt(5, 2, [], { mode: 'dialogue', phase: 'awaiting-choice' }));
-    expect(await dealt(viewAt(6, 2, offer(2, 1)))).toEqual({ cue: 1, focused: true });
-    table.destroy();
-    // Let the table's lazy pieces land before the page goes.
-    for (let i = 0; i < 20; i += 1) await new Promise(resolve => setTimeout(resolve, 50));
+    try {
+        expect(plaques()).toHaveLength(2);
+        expect(await dealt(viewAt(2, 1, offer(1)))).toEqual({ cue: 0, focused: false });
+        expect(await dealt(viewAt(3, 2, offer(2)))).toEqual({ cue: 1, focused: true });
+        expect(plaques()[0].dataset.choiceId).toBe('t2s0c0');
+        expect(await dealt(viewAt(4, 2, offer(2, 1)))).toEqual({ cue: 1, focused: true });
+        // The same set comes back after a talk, as it was.
+        table.update(viewAt(5, 2, [], {
+            mode: 'dialogue', phase: 'awaiting-choice',
+            adventure: { talk: { npc: 'mira', name: 'Mira', patience: 2, max: 2, lines: [] } },
+        }));
+        await waitFor(() => table.element.querySelector('.bk-talk'));
+        expect(await dealt(viewAt(6, 2, offer(2, 1)))).toEqual({ cue: 1, focused: true });
+    } finally {
+        table.destroy();
+    }
 });
