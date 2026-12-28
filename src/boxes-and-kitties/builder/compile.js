@@ -137,7 +137,8 @@ function leadWords(lead) {
     return words;
 }
 
-function bundledOrigin(build) {
+/** The registered story supplying fixed rules and cast to a kept layout. */
+export function bundledOrigin(build) {
     const id = /^bundled\|([a-z0-9-]+)$/.exec(build.origin?.layout?.seed ?? '')?.[1];
     return id ? (build.kind === 'kamige' ? bundledKamige().entries[id] : bundledEntry(id)) : null;
 }
