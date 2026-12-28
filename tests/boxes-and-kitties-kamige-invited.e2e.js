@@ -6,6 +6,7 @@ import { createBuild } from '../src/boxes-and-kitties/builder/commands.js';
 import { updateBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { UI_PRESETS } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { LIVE_SETTINGS } from './boxes-and-kitties-builder-e2e-fixture.js';
@@ -15,6 +16,34 @@ import { script } from './boxes-and-kitties-kamige-maker-model.js';
 import { next } from './boxes-and-kitties-kamige-server.js';
 
 // A library character invited into a story written ahead: they come along and can be talked to, with no model connected.
+
+/** Records how much room the question leaves for a face. It never fails the test. */
+async function recordFaceRoom(page, info, choice) {
+    for (const zoom of ['100%', '125%']) {
+        let found;
+        try {
+            await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+            await settle(page);
+            await goToChoice(page, choice, false);
+            await settleCssTransitions(page);
+            found = await page.locator(`${ROOT} .bk-left`).evaluate(left => {
+                const stage = left.querySelector('.bk-stage').getBoundingClientRect();
+                const box = left.querySelector('.bk-manuscript').getBoundingClientRect();
+                const heads = [...left.querySelectorAll('.bk-actor-slot[data-bk-fit="head"]')].filter(slot => slot.getClientRects().length).map(slot => {
+                    const px = name => Number.parseFloat(slot.style.getPropertyValue(name));
+                    return { name: slot.dataset.bkSpeaker, top: slot.getBoundingClientRect().top - stage.top + px('--bk-head-y'), height: px('--bk-head-s') };
+                });
+                return { layout: left.closest('#bk-root').dataset.bkLayout, stageHeight: stage.height, roomAboveBox: box.top - stage.top, boxHeight: box.height, heads };
+            });
+        } catch (error) {
+            found = { error: String(error?.message || error) };
+        }
+        const record = JSON.stringify({ zoom, ...found });
+        console.log(`Noon choices page: ${record}`);
+        await info.attach(`noon-choice-room-${zoom}`, { contentType: 'application/json', body: record });
+        await screenshot(page, info, `noon-choice-room-desktop-${zoom.slice(0, -1)}`).catch(error => console.log(`No picture at ${zoom}: ${error.message}`));
+    }
+}
 
 async function pick(page, control, phone) {
     await goToChoice(page, control, phone);
@@ -395,8 +424,10 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await storyScreenshot(page, info, scenario, phone, 'choice');
         await follow(page, () => press(page, answer, phone), campaignId);
         await settled(page);
-        await goToChoice(page, choices.getByRole('button', { name: /Pull your stool in against Mecha-Kris/, includeHidden: true }), phone);
+        const stool = choices.getByRole('button', { name: /Pull your stool in against Mecha-Kris/, includeHidden: true });
+        await goToChoice(page, stool, phone);
         expect(await layoutProblems(page)).toEqual([]);
         await screenshot(page, info, `noon-first-choice-${size}`);
+        if (STORY_SCREENSHOTS && !phone) await recordFaceRoom(page, info, stool);
     });
 }
