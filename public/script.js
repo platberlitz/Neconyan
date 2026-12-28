@@ -16255,7 +16255,13 @@ async function recordOpenedChat(chatName, previousChatName) {
     // A listed chat that is gone opens the latest one instead, which must keep its own name.
     const openedChatName = characters[this_chid]?.chat;
     if (openedChatName !== previousChatName && openedChatName === normalizeCharacterChatName(chatName)) {
-        await updateRemoteChatName(this_chid, openedChatName);
+        try {
+            await updateRemoteChatName(this_chid, openedChatName);
+        } catch (error) {
+            // The chat is on screen by now, so this is not a chat that failed to open.
+            console.error('Could not save the opened chat as the last one of this character.', error);
+            toastr.warning(t`This chat is open, but it could not be saved as the last one you opened here.`);
+        }
     }
 }
 

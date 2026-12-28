@@ -1683,8 +1683,49 @@ export const group_generation_mode = {
 export const groupCandidatesFilter = new FilterHelper(debounce(printGroupCandidates, debounce_timeout.quick));
 export const groupMembersFilter = new FilterHelper(debounce(printGroupMembers, debounce_timeout.quick));
 const pendingGroupMetadataSaves = new Map();
+/**
+ * Groups whose `chat_id` names a chat that is still being opened, with what to put back if it does not open.
+ * @type {Map<string, { chatId: string, previousChatId: string, previousDateLastChat: number }>}
+ */
+const openingGroupChats = new Map();
+
+/**
+ * Points a group at the chat about to be opened. A newer open of the same group takes over from an older one
+ * and keeps the chat that was really open last as the one to go back to.
+ * @param {Group} group Group in the current list
+ * @param {string} chatId Chat being opened
+ * @returns {object} Claim to pass to endGroupChatOpening
+ */
+function beginGroupChatOpening(group, chatId) {
+    endGroupChatOpening(group.id, openingGroupChats.get(group.id), false);
+    const claim = { chatId, previousChatId: group.chat_id, previousDateLastChat: group.date_last_chat };
+    openingGroupChats.set(group.id, claim);
+    group.chat_id = chatId;
+    group.date_last_chat = Date.now();
+    return claim;
+}
+
+/**
+ * Settles a chat opening. One that did not open is taken back, unless a newer open owns the group by then.
+ * @param {string} groupId Group ID
+ * @param {object} [claim] Claim from beginGroupChatOpening
+ * @param {boolean} opened Whether the chat opened
+ */
+function endGroupChatOpening(groupId, claim, opened) {
+    if (!claim || openingGroupChats.get(groupId) !== claim) return;
+    openingGroupChats.delete(groupId);
+    // A group list reload meanwhile swaps in a fresh copy of this group.
+    const group = groups.find(x => x.id === groupId);
+    if (opened || group?.chat_id !== claim.chatId) return;
+    group.chat_id = claim.previousChatId;
+    group.date_last_chat = claim.previousDateLastChat;
+}
+
 function snapshotGroupMetadata(group) {
     const snapshot = structuredClone(group);
+    // A chat that has not opened yet must not be saved as the group's last one.
+    const opening = openingGroupChats.get(group.id);
+    if (opening && snapshot.chat_id === opening.chatId) snapshot.chat_id = opening.previousChatId;
     for (const key of ['__roleplay', 'date_added', 'create_date', 'date_last_chat', 'chat_size']) delete snapshot[key];
     return snapshot;
 }
@@ -5116,22 +5157,15 @@ export async function openGroupById(groupId, { switchMenu = true, chatId = '' } 
     setEditedMessageId(undefined);
     updateChatMetadata({}, true);
     const generation = getChatGeneration();
+    // An older open of this group that never finished must not decide which chat opens now.
+    endGroupChatOpening(groupId, openingGroupChats.get(groupId), false);
     const listed = groups.find(x => x.id === groupId);
-    const previousChatId = listed?.chat_id;
-    const previousDateLastChat = listed?.date_last_chat;
-    const switchesChat = Boolean(chatId) && previousChatId !== chatId && Boolean(listed?.chats?.includes(chatId));
-    if (switchesChat) {
-        listed.chat_id = chatId;
-        listed.date_last_chat = Date.now();
-    }
+    const opening = chatId && listed?.chat_id !== chatId && listed?.chats?.includes(chatId)
+        ? beginGroupChatOpening(listed, chatId)
+        : null;
     const rollback = () => {
+        endGroupChatOpening(groupId, opening, false);
         if (selected_group === groupId && getChatGeneration() === generation + 1) {
-            // A group list reload meanwhile swaps in a fresh copy of this group.
-            const group = groups.find(x => x.id === groupId);
-            if (switchesChat && group?.chat_id === chatId) {
-                group.chat_id = previousChatId;
-                group.date_last_chat = previousDateLastChat;
-            }
             resetSelectedGroup();
         }
         syncCharacterMenuActiveEntity();
@@ -5148,13 +5182,28 @@ export async function openGroupById(groupId, { switchMenu = true, chatId = '' } 
         return null;
     }
     syncCharacterMenuActiveEntity();
-    if (switchesChat) {
-        await editGroup(groupId, true, false);
+    if (opening) {
+        endGroupChatOpening(groupId, opening, true);
+        await recordOpenedGroupChat(groupId);
         if (!request.isLatest()) {
             return null;
         }
     }
     return true;
+}
+
+/**
+ * Saves the chat just opened as the group's last one. The chat is on screen by now, so a failed save is
+ * reported as what it is and not as a chat that did not open.
+ * @param {string} groupId Group ID
+ */
+async function recordOpenedGroupChat(groupId) {
+    try {
+        await editGroup(groupId, true, false);
+    } catch (error) {
+        console.error('Could not save the opened chat as the last one of this group.', error);
+        toastr.warning(t`This chat is open, but it could not be saved as the last one you opened here.`);
+    }
 }
 
 /**
@@ -5450,10 +5499,7 @@ export async function openGroupChat(groupId, chatId) {
         await reportVanishedGroupOpen(groupId, groupName, group ? chatId : '');
         return;
     }
-    const previousChatId = group.chat_id;
-    const previousDateLastChat = group.date_last_chat;
-    group.chat_id = chatId;
-    group.date_last_chat = Date.now();
+    const opening = beginGroupChatOpening(group, chatId);
     if (selected_group !== groupId) {
         // An older open changed the selection while this one waited, or a chat list drawn for this group was
         // tapped after another open; this chat was asked for last.
@@ -5466,13 +5512,9 @@ export async function openGroupChat(groupId, chatId) {
 
     const generation = getChatGeneration();
     const rollback = () => {
+        endGroupChatOpening(groupId, opening, false);
         if (superseded()) return;
-        if (selected_group === groupId && getChatGeneration() !== generation + 1) return;
-        if (group.chat_id === chatId) {
-            group.chat_id = previousChatId;
-            group.date_last_chat = previousDateLastChat;
-        }
-        if (selected_group === groupId) {
+        if (selected_group === groupId && getChatGeneration() === generation + 1) {
             resetSelectedGroup();
             syncCharacterMenuActiveEntity();
         }
@@ -5484,12 +5526,13 @@ export async function openGroupChat(groupId, chatId) {
         rollback();
         throw error;
     }
-    if (superseded()) return;
     if (!opened) {
         rollback();
         return;
     }
-    await editGroup(groupId, true, false);
+    endGroupChatOpening(groupId, opening, true);
+    if (superseded()) return;
+    await recordOpenedGroupChat(groupId);
 }
 
 /**

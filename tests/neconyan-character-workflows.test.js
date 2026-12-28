@@ -580,6 +580,7 @@ describe('Neconyan save behaviour', () => {
                 return { ok: response.ok, data: { roleplay: { source: {} } } };
             },
         });
+        context.openingGroupChats = new Map();
         loadFunctions(context, groups, ['setGroupSaveStatus', 'markGroupSaveDirty', 'snapshotGroupMetadata', 'saveGroupDebounced', '_save', 'editGroup']);
         return { context, status, timers };
     }

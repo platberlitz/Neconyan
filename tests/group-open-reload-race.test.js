@@ -14,11 +14,12 @@ import { uiText } from '../public/scripts/ui-text.js';
 const groupSource = fs.readFileSync(new URL('../public/scripts/group-chats.js', import.meta.url), 'utf8');
 const scriptSource = fs.readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
 const extract = (source, names) => parse(source, { ecmaVersion: 'latest', sourceType: 'module' }).body
-    .map(row => row.declaration ?? row).filter(row => names.includes(row.id?.name))
+    .map(row => row.declaration ?? row).filter(row => names.includes(row.id?.name ?? row.declarations?.[0]?.id?.name))
     .map(row => source.slice(row.start, row.end)).join('\n');
 const groupOpens = extract(groupSource, ['validateGroup', 'reportVanishedGroupOpen', 'getGroupChat',
     'captureGroupGreetingValidity', 'emitGroupGreetingMessageEvents', 'openGroupById', 'openGroupChat',
-    'openSavedGroupChat', 'deleteGroup']);
+    'openSavedGroupChat', 'deleteGroup', 'openingGroupChats', 'beginGroupChatOpening', 'endGroupChatOpening',
+    'recordOpenedGroupChat', 'snapshotGroupMetadata']);
 const characterOpens = extract(scriptSource, ['selectCharacterById', 'openCharacterChat', 'recordOpenedChat', 'openSavedCharacterChat',
     'closeCurrentChat', 'renameCharacter', 'getCharacters', 'deleteCharacter']);
 const welcomeSource = fs.readFileSync(new URL('../public/scripts/welcome-screen.js', import.meta.url), 'utf8');
@@ -1911,11 +1912,8 @@ test.each(Object.keys(recentTaps))('a recent chat of another owner loads once (%
     expect(messages()).toEqual([`Hello from ${chatName}`]);
     expect(runtime.getCurrentChatId()).toBe(chatName);
     // The tapped chat is still remembered as the owner's last one.
-    if (chatName === 'A2') {
-        expect(runtime.editGroup).toHaveBeenCalledWith('A', true, false);
-    } else {
-        expect(runtime.updateRemoteChatName).toHaveBeenCalledWith(1, 'dog-2');
-    }
+    const saved = chatName === 'A2' ? runtime.editGroup.mock.calls : runtime.updateRemoteChatName.mock.calls;
+    expect(saved).toEqual([chatName === 'A2' ? ['A', true, false] : [1, 'dog-2']]);
 });
 
 test.each([['dog-2', 'A2'], ['A2', 'dog-2']])('tapping %s and then %s while the first loads shows the second', async (first, second) => {
@@ -1951,4 +1949,85 @@ test.each(Object.keys(recentTaps))('a recent chat is refused while a reply is be
     runtime.is_send_press = true;
     await expect(recentTaps[chatName](runtime)).resolves.toBe(false);
     expect(loads).toEqual([]);
+});
+
+// The chat asked for is named on the group while it loads. Leaving before it opened must not keep, or save, that name.
+const groupTaps = {
+    'from another owner': [async runtime => { await runtime.selectCharacterById(0); }, runtime => runtime.openRecentGroupChat('A', 'A2')],
+    'inside the open group': [async runtime => { await runtime.openGroupById('A'); }, runtime => runtime.openGroupChat('A', 'A2')],
+};
+
+test.each(Object.keys(groupTaps))('a group chat left while it loads is never the group\'s last chat (%s)', async name => {
+    const [before, tap] = groupTaps[name];
+    const { runtime, hold, messages } = setup();
+    await before(runtime);
+    runtime.groups[0].date_last_chat = lastChatted;
+    const reading = hold('get', 'A2');
+    const older = tap(runtime);
+    await reading.reached;
+    expect(runtime.snapshotGroupMetadata(runtime.groups[0]).chat_id).toBe('A1');
+
+    await expect(runtime.selectCharacterById(1)).resolves.toBeTruthy();
+    reading.release();
+    await older;
+
+    expect(runtime.groups[0]).toMatchObject({ chat_id: 'A1', date_last_chat: lastChatted });
+    expect(messages()).toEqual(['Hello from dog-1']);
+    expect(runtime.editGroup).not.toHaveBeenCalled();
+});
+
+test.each([[true, 'A3'], [false, 'A1']])('a second chat of the same group takes over from one still loading (opens: %s)', async (opens, last) => {
+    const { runtime, hold } = setup();
+    runtime.groups[0].chats.push('A3');
+    const first = hold('get', 'A2');
+    const older = runtime.openGroupById('A', { chatId: 'A2' });
+    await first.reached;
+    const second = hold('get', 'A3');
+    const newer = runtime.openGroupChat('A', 'A3');
+    await second.reached;
+    first.release();
+    await older;
+    expect(runtime.groups[0].chat_id).toBe('A3');
+    expect(runtime.snapshotGroupMetadata(runtime.groups[0]).chat_id).toBe('A1');
+    if (opens) second.release();
+    else second.fail(new Error('chat read failed'));
+    await newer;
+
+    expect(runtime.groups[0].chat_id).toBe(last);
+    expect(runtime.snapshotGroupMetadata(runtime.groups[0]).chat_id).toBe(last);
+});
+
+test('opening the group itself after leaving a loading chat opens its real last chat', async () => {
+    const { runtime, hold, messages } = setup();
+    const reading = hold('get', 'A2');
+    const older = runtime.openGroupById('A', { chatId: 'A2' });
+    await reading.reached;
+    await runtime.selectCharacterById(0);
+    await expect(runtime.openGroupById('A')).resolves.toBe(true);
+    reading.release();
+    await older;
+    expect(messages()).toEqual(['Hello from A1']);
+    expect(runtime.groups[0].chat_id).toBe('A1');
+});
+
+test('a listed group chat that is gone leaves the last chat open under its own name', async () => {
+    const { runtime, messages } = setup();
+    await expect(runtime.openRecentGroupChat('A', 'gone')).resolves.toBe(false);
+    expect(runtime.groups[0].chat_id).toBe('A1');
+    expect(messages()).toEqual(['Hello from A1']);
+    expect(runtime.editGroup).not.toHaveBeenCalled();
+});
+
+test.each(Object.keys(recentTaps))('a chat that opened stays open when it cannot be saved as the last one (%s)', async chatName => {
+    const { runtime, messages } = setup();
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    runtime.toastr.warning = jest.fn();
+    runtime.updateRemoteChatName = jest.fn(async () => { throw new Error('save failed'); });
+    runtime.editGroup = jest.fn(async () => { throw new Error('save failed'); });
+    await expect(recentTaps[chatName](runtime)).resolves.toBe(true);
+
+    expect(messages()).toEqual([`Hello from ${chatName}`]);
+    expect(runtime.getCurrentChatId()).toBe(chatName);
+    expect(runtime.toastr.error).not.toHaveBeenCalled();
+    expect(runtime.toastr.warning.mock.calls).toEqual([['This chat is open, but it could not be saved as the last one you opened here.']]);
 });

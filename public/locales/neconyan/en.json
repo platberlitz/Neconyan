@@ -29831,6 +29831,7 @@
   "Could not delete Conversation chat.": "Could not delete Conversation chat.",
   "Could not delete that Conversation chat. Try again.": "Could not delete that Conversation chat. Try again.",
   "Could not open that recent group chat. Try again.": "Could not open that recent group chat. Try again.",
+  "This chat is open, but it could not be saved as the last one you opened here.": "This chat is open, but it could not be saved as the last one you opened here.",
   "Could not rename that recent chat. Try again.": "Could not rename that recent chat. Try again.",
   "Could not rename that recent group chat. Try again.": "Could not rename that recent group chat. Try again.",
   "Could not delete that recent chat. Try again.": "Could not delete that recent chat. Try again.",
