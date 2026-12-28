@@ -159,7 +159,7 @@ describe('parseNarration', () => {
         it.each([
             '"What will you do with the money?"',
             '"What do you do, Pip?"',
-            '"Did you take the ledger?"',
+            '"Did you take the logbook?"',
             '"She said it was your call."',
             'Well.',
         ])('keeps a closing line with something of its own to say, or one it cannot be sure of: %s', words => {

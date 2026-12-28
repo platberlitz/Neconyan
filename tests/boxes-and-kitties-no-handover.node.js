@@ -165,7 +165,7 @@ test('every story writer carries the rule, for every Game Master and every way o
 });
 
 test('a heart event is told by a writer that carries the rule', () => {
-    const lines = bondLines({ goal: 'Mina shows the ledger.', heart: { name: 'Mina', title: 'The Last Ferry', goal: 'Mina says why she stayed.' }, people: [] });
+    const lines = bondLines({ goal: 'Mina shows the logbook.', heart: { name: 'Mina', title: 'The Last Ferry', goal: 'Mina says why she stayed.' }, people: [] });
     const built = STORY['story turn'].buildMessages(ctx({ history: { summary: '', recent: [], scene: lines.join('\n') } }));
     assert.match(textOf(built), /This hour matters to Mina/);
     assertCarries('heart event', built);

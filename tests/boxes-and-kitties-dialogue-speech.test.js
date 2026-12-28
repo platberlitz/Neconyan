@@ -85,10 +85,10 @@ describe('dialogue puzzle speech-alone and free-action fidelity', () => {
     });
 
     test('Talk drops closing cues from generated replies and retains story questions', () => {
-        const reply = dialogueReplyModule.parse('(worried) The bell rings at dusk. Did you take the ledger? So, what now?\nYour call, captain.');
+        const reply = dialogueReplyModule.parse('(worried) The bell rings at dusk. Did you take the logbook? So, what now?\nYour call, captain.');
         expect(dialogueReplyModule.validate(reply)).toEqual({
             ok: true,
-            value: { expression: 'worried', text: 'The bell rings at dusk. Did you take the ledger?' },
+            value: { expression: 'worried', text: 'The bell rings at dusk. Did you take the logbook?' },
         });
     });
 
