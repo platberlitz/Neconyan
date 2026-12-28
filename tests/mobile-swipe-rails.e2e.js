@@ -363,4 +363,52 @@ test.describe('phone discovery cues', () => {
         await expect.poll(() => page.locator('#column').evaluate(el => el.style.position)).toBe('');
         expect(errors).toEqual([]);
     });
+
+    test('rails are all measured before any is changed, and rails sharing a column hand it back', async ({ page }) => {
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        const strip = `<div class="scratchpad-quick">${Array.from({ length: 6 }, (_, i) => `<button>Tab ${i}</button>`).join('')}</div>`;
+        await page.route('**/swipe-rail-shared-fixture', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html>
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <link rel="stylesheet" href="/css/neconyan-mobile-shell.css">
+            <style>body{margin:0;--neco-ginger:#d28c64;--neco-on-accent:#111;--neco-ginger-hover:#d28c64}
+            #body{position:relative;height:400px;overflow:hidden}
+            #scroller{height:100%;overflow-y:auto}
+            .scratchpad-quick{display:flex;overflow-x:auto;gap:4px;height:44px;white-space:nowrap}
+            .scratchpad-quick button{flex:0 0 120px}</style>
+            <div id="body"><div id="scroller"><div id="column"></div></div></div>
+            <script type="module">import {initMobileSwipeRails} from '/scripts/mobile-swipe-rails.js';
+            initMobileSwipeRails({leftLabel:'Scroll left',rightLabel:'Scroll right'});window.ready=true;</script>` }));
+        await page.goto('/swipe-rail-shared-fixture');
+        await page.waitForFunction(() => window.ready);
+        // Reading a width after another rail was changed makes the browser lay the page out again.
+        await page.evaluate(html => {
+            const log = window.railLog = [];
+            const scrollWidth = Object.getOwnPropertyDescriptor(window.Element.prototype, 'scrollWidth');
+            Object.defineProperty(window.Element.prototype, 'scrollWidth', {
+                ...scrollWidth,
+                get() {
+                    if (this.matches('.scratchpad-quick')) log.push('read');
+                    return scrollWidth.get.call(this);
+                },
+            });
+            const toggle = window.DOMTokenList.prototype.toggle;
+            window.DOMTokenList.prototype.toggle = function (name, ...rest) {
+                if (name === 'sb-can-scroll-right') log.push('write');
+                return toggle.call(this, name, ...rest);
+            };
+            document.getElementById('column').innerHTML = html;
+        }, strip.repeat(3));
+        const chrome = page.locator('.sb-mobile-rail-chrome');
+        await expect(chrome).toHaveCount(3);
+        await expect(chrome.nth(2)).toBeVisible();
+        const log = await page.evaluate(() => window.railLog);
+        expect(log.slice(0, 3)).toEqual(['read', 'read', 'read']);
+        expect(await page.locator('#column').evaluate(el => el.style.position)).toBe('relative');
+        await page.evaluate(() => {
+            for (const rail of document.querySelectorAll('.scratchpad-quick')) while (rail.children.length > 1) rail.lastElementChild.remove();
+        });
+        await expect.poll(() => page.locator('#column').evaluate(el => el.style.position)).toBe('');
+        expect(errors).toEqual([]);
+    });
 });

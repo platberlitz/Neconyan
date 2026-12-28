@@ -61,16 +61,17 @@ export function initMobileSwipeRails({ leftLabel, rightLabel }) {
     // An offset parent outside a scrolling ancestor leaves the chrome behind
     // during native scrolling until the next frame repositions it (visible on
     // iOS), so the rail's own parent becomes the containing block instead.
-    const anchorChrome = (rail, record) => {
+    const needsAnchor = (rail, record) => {
+        if (record.anchor) return false;
         const host = rail.parentElement;
-        if (record.anchor && record.anchor !== host) releaseAnchor(record);
-        if (record.anchor) return;
         const parent = record.chrome.offsetParent;
-        if (!parent || parent === host || getComputedStyle(host).position !== 'static') return;
-        if (!containersFor(rail, parent).filter(container => container !== parent).some(scrolls)) return;
-        record.anchor = host;
-        record.anchorStyle = host.style.getPropertyValue('position');
-        host.style.setProperty('position', 'relative');
+        if (!parent || parent === host || getComputedStyle(host).position !== 'static') return false;
+        return containersFor(rail, parent).filter(container => container !== parent).some(scrolls);
+    };
+    const anchorChrome = (rail, record) => {
+        record.anchor = rail.parentElement;
+        record.anchorStyle = record.anchor.style.getPropertyValue('position');
+        record.anchor.style.setProperty('position', 'relative');
     };
 
     function revealTabInRail(rail, tab) {
@@ -144,8 +145,11 @@ export function initMobileSwipeRails({ leftLabel, rightLabel }) {
             root.querySelectorAll?.(MOBILE_SWIPE_RAIL_SELECTOR).forEach(register);
         }
         pendingRoots.clear();
+        // Every rail is measured before any rail is written, step by step: a read after another
+        // rail's write lays out the whole page again, once per rail and frame.
+        const live = [];
         for (const [rail, record] of records) {
-            const { chrome, buttons, revealTab, progressOnly } = record;
+            const { chrome, revealTab } = record;
             if (!rail.isConnected) {
                 chrome.remove();
                 releaseAnchor(record);
@@ -159,14 +163,24 @@ export function initMobileSwipeRails({ leftLabel, rightLabel }) {
             }
             if (record.containers[0] !== rail.parentElement) watchContainers(record, containersFor(rail, null));
             if (chrome.parentElement !== rail.parentElement) rail.parentElement.append(chrome);
+            if (record.anchor && record.anchor !== rail.parentElement) releaseAnchor(record);
+            live.push({ rail, record });
+        }
+        for (const item of live) {
+            const { rail } = item;
             const style = getComputedStyle(rail);
             const visible = (phone.matches || rail.matches(DESKTOP_RAIL_SELECTOR)) && rail.getClientRects().length > 0
                 && style.visibility !== 'hidden' && /auto|scroll/.test(style.overflowX);
             // Modern browsers use negative scrollLeft for RTL. Map to physical left/right.
             const scrollLeft = style.direction === 'rtl' ? rail.scrollWidth - rail.clientWidth + rail.scrollLeft : rail.scrollLeft;
-            const state = resolveMobileShellNavScrollIndicators({
+            item.state = resolveMobileShellNavScrollIndicators({
                 scrollLeft, clientWidth: visible ? rail.clientWidth : 0, scrollWidth: rail.scrollWidth,
             });
+        }
+        const overflowing = [];
+        for (const item of live) {
+            const { rail, record, state } = item;
+            const { chrome, buttons, progressOnly } = record;
             toggle(rail, 'sb-mobile-swipe-rail', state.hasOverflow && !progressOnly);
             toggle(rail, 'sb-can-scroll-left', state.canScrollLeft);
             toggle(rail, 'sb-can-scroll-right', state.canScrollRight);
@@ -182,10 +196,21 @@ export function initMobileSwipeRails({ leftLabel, rightLabel }) {
             });
             setStyle(chrome, '--sb-rail-thumb-width', `${state.thumbWidthPercent}%`);
             setStyle(chrome, '--sb-rail-thumb-left', `${state.thumbOffsetPercent}%`);
-            // The sibling inherits drawer stacking and clipping, including dialog top layers.
-            // Offset-parent coordinates also follow scaled composer and theme containers.
+            overflowing.push(item);
+        }
+        // The sibling inherits drawer stacking and clipping, including dialog top layers.
+        // Offset-parent coordinates also follow scaled composer and theme containers.
+        const unanchored = overflowing.filter(({ rail, record }) => needsAnchor(rail, record));
+        const anchoredHosts = new Set();
+        for (const { rail, record } of unanchored) {
+            // Rails that share a parent share its anchor; only the first one restores it later.
+            if (anchoredHosts.has(rail.parentElement)) continue;
+            anchoredHosts.add(rail.parentElement);
             anchorChrome(rail, record);
-            const parent = chrome.offsetParent;
+        }
+        for (const item of overflowing) {
+            const { rail, record } = item;
+            const parent = record.chrome.offsetParent;
             if (!(parent instanceof HTMLElement)) continue;
             const containers = containersFor(rail, parent);
             if (containers.at(-1) !== record.containers.at(-1) || containers.length !== record.containers.length) watchContainers(record, containers);
@@ -193,10 +218,15 @@ export function initMobileSwipeRails({ leftLabel, rightLabel }) {
             const origin = parent.getBoundingClientRect();
             const scaleX = origin.width / parent.offsetWidth || 1;
             const scaleY = origin.height / parent.offsetHeight || 1;
-            setStyle(chrome, 'left', `${(box.left - origin.left) / scaleX + parent.scrollLeft - parent.clientLeft}px`);
-            setStyle(chrome, 'top', `${(box.top - origin.top) / scaleY + parent.scrollTop - parent.clientTop}px`);
-            setStyle(chrome, 'width', `${box.width / scaleX}px`);
-            setStyle(chrome, 'height', `${box.height / scaleY}px`);
+            item.place = {
+                left: `${(box.left - origin.left) / scaleX + parent.scrollLeft - parent.clientLeft}px`,
+                top: `${(box.top - origin.top) / scaleY + parent.scrollTop - parent.clientTop}px`,
+                width: `${box.width / scaleX}px`,
+                height: `${box.height / scaleY}px`,
+            };
+        }
+        for (const { record, place } of overflowing) {
+            for (const [property, value] of Object.entries(place ?? {})) setStyle(record.chrome, property, value);
         }
         for (const tab of selectedTabs) {
             if (phone.matches && tab.isConnected && tab.getClientRects().length) {
@@ -225,7 +255,12 @@ export function initMobileSwipeRails({ leftLabel, rightLabel }) {
                 if (clean(mutation.oldValue) === clean(target.getAttribute('class'))) continue;
                 if (target.matches(MOBILE_SWIPE_RAIL_SELECTOR)) pendingRoots.add(target);
             }
-            if ([...records.keys()].some(rail => !rail.isConnected || target.contains(rail) || rail.contains(target))) dirty = true;
+            if (dirty) continue;
+            for (const rail of records.keys()) {
+                if (rail.isConnected && !target.contains(rail) && !rail.contains(target)) continue;
+                dirty = true;
+                break;
+            }
         }
         if (dirty || pendingRoots.size) schedule();
     });
