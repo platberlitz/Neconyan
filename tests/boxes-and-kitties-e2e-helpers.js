@@ -96,12 +96,12 @@ export async function openAccount(app, { phone = false, activeConnection = false
 }
 
 /** An account with a pictured Persona and a mock storyteller, which answers with these two texts. The caller clears `mode.reply`. */
-export async function openStoryteller(app, { phone = false, avatar, name, description, picture, opening, next }) {
+export async function openStoryteller(app, { phone = false, avatar, name, description, picture, opening, next, ending = '{}' }) {
     const prompts = [];
     app.provider.mode.reply = body => {
         const prompt = body.messages.map(message => String(message.content || '')).join('\n');
         prompts.push(prompt);
-        const content = /Open the story\./.test(prompt) ? opening : /Narrate this turn:/.test(prompt) ? next : '{}';
+        const content = /Open the story\./.test(prompt) ? opening : /Narrate this turn:/.test(prompt) ? next : /Write the epilogue:/.test(prompt) ? ending : '{}';
         return {
             id: `bk-storyteller-${prompts.length}`, object: 'chat.completion', model: body.model,
             choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
