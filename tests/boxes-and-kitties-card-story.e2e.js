@@ -4,13 +4,17 @@ import path from 'node:path';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
-import { ROOT, layoutProblems, openAccount, openMode, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
+import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
+import { ROOT, contrastProblems, layoutProblems, openAccount, openMode, press, screenshot, settle, useAccent } from './boxes-and-kitties-e2e-helpers.js';
 
 // 'Make from a character', by taps on a phone and by clicks on a desktop, with no model connected: the page asks none.
 
 const PAGE = `${ROOT} .bk-card-story`;
 const GALLERY = `${ROOT} .bk-scn-gallery`;
 const BUILDER = `${ROOT} .bk-bld:not(.bk-card-story)`;
+
+const ACCENTS = [['default', null], ['pale', 'rgba(110,231,183,1)'], ['dark', 'rgba(126,34,206,1)']];
+const LABELS = ['h2', 'h3', '.bk-button', 'label', 'li', 'p'].map(part => `.bk-card-story ${part}`);
 
 const CARDS = {
     'oriel.png': {
@@ -164,6 +168,12 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await expect(page.locator(`${PAGE} .bk-card-story-other`)).toHaveText(/Wren/);
         await expect(page.locator(`${PAGE} .bk-card-story-add`)).toHaveCount(0);
         await check(page, info, `card-story-kamige-${size}`);
+        for (const [name, rgba] of ACCENTS) {
+            if (rgba) await useAccent(page, rgba);
+            await settleCssTransitions(page);
+            await screenshot(page, info, `card-story-accent-${name}-${size}`);
+            expect(await contrastProblems(page, { text: LABELS }), `${name} accent`).toEqual([]);
+        }
 
         const build = await makeBuild(page, phone);
         expect(build.kind).toBe('kamige');
