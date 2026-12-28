@@ -981,7 +981,7 @@ export function settleRoleplayChatWriteLocked(lease, operationKey, host) {
 // Everything up to the staged transaction lives in its own frame, so the prepared chat's text and the parsed
 // source can be collected before the staged payload is read back and published.
 // `beforeBytes` are always the exact bytes whose hash is `before.rawHash`; `beforeFile` is the protected read they came from, if any.
-function stageChatWrite(lease, input, host, intent, { source, before, beforeBytes, beforeFile = null, instanceId, expectedVacancy = null }) {
+function stageChatWrite(lease, input, host, intent, { source, before, beforeBytes, beforeFile = null, takeBeforeRecords, instanceId, expectedVacancy = null }) {
     const { state, scope } = roleplayLease(lease);
     const { operationKeyHash, intentHash, mode, locator, backup } = intent;
     let revision = before ? before.revision + 1 : 1;
@@ -992,7 +992,7 @@ function stageChatWrite(lease, input, host, intent, { source, before, beforeByte
     const prepared = input.patch
         ? host.preparePatch(input.patch, { beforeBytes, beforeRawHash: before.rawHash, beforeContentHash: before.contentHash, marker,
             force: input.force === true, allowShrink: input.allowShrink === true })
-        : host.prepare(input.records, { beforeBytes, marker, force: input.force === true, allowShrink: input.allowShrink === true });
+        : host.prepare(input.records, { beforeBytes, takeBeforeRecords, marker, force: input.force === true, allowShrink: input.allowShrink === true });
     if (!prepared.changed) revision = before.revision;
     const bytes = prepared.patch ? prepared.bytes : Buffer.from(prepared.serialized, 'utf8');
     // Output that is byte for byte the saved file has that file's hash, which was taken as it was read.
@@ -1027,11 +1027,13 @@ function prepareAndApplyChatWrite(lease, input, host, intent, context) {
     } catch (error) { throw Object.assign(error, { roleplayWritePending: true }); }
 }
 
-// Keeps only what the write needs, so the parsed source chat can be collected before the new one is prepared.
-// The file is the read the source was judged from, which the write is then prepared on.
+// The file is the read the source was judged from, which the write is then prepared on. Its parsed records are
+// handed over once and not kept, so they can be collected before the new chat is serialised.
 function assertUpdateSource(lease, source) {
     const saved = assertRoleplaySourceLocked(lease, source, { keepFile: true });
-    return { instanceId: saved.instanceId, integrity: saved.records[0].chat_metadata.integrity ?? '', file: saved.file };
+    let { records } = saved;
+    return { instanceId: saved.instanceId, integrity: records[0].chat_metadata.integrity ?? '', file: saved.file,
+        takeRecords() { const taken = records; records = null; return taken; } };
 }
 
 /** Reuse an already held account lock; the lease is still checked and confirmed before admission. */
@@ -1082,7 +1084,8 @@ export function commitSingleChatWriteLocked(lease, input, host) {
     }
     const beforeFile = sourceRead?.file ?? null;
     if (before && !sameObservation(beforeFile, before)) throw conflict();
-    return prepareAndApplyChatWrite(lease, input, host, intent, { source, before, beforeBytes: beforeFile?.bytes ?? null, beforeFile, instanceId, expectedVacancy });
+    return prepareAndApplyChatWrite(lease, input, host, intent, { source, before, beforeBytes: beforeFile?.bytes ?? null, beforeFile,
+        takeBeforeRecords: sourceRead?.takeRecords, instanceId, expectedVacancy });
 }
 
 /** Repair only the exact recorded head at its existing physical identity, never a changed or deleted chat. */

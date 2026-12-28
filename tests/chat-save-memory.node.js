@@ -709,3 +709,19 @@ test('preparing never changes the caller\'s records', () => {
         assert.deepEqual(records, copy);
     }
 });
+
+test('a whole save parses the chat it replaces only once', t => {
+    const f = fixture(t);
+    const input = f.input();
+    input.records[1].mes = 'edited';
+    const parse = JSON.parse;
+    let parsed = 0;
+    JSON.parse = (text, ...rest) => {
+        if (String(text).includes('"mes":"Original"')) parsed += 1;
+        return parse(text, ...rest);
+    };
+    try {
+        assert.equal(commitSingleChatWrite(f.scope, input, roleplayBrowserHost).changed, true);
+    } finally { JSON.parse = parse; }
+    assert.equal(parsed, 1);
+});
