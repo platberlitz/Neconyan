@@ -1275,7 +1275,7 @@ body.reduced-motion #bk-root .bk-tg-preset-chip {
 }
 #bk-root .bk-sheet-step .bk-inventory li { align-items: center; }
 #bk-root .bk-sheet-step div.bk-setup-extra { display: grid; gap: 0.5rem; padding: 0.75rem; }
-#bk-root .bk-vt-attrs{grid-template-columns:repeat(7,minmax(0,1fr));gap:.25rem}
+#bk-root .bk-vt-attrs{grid-template-columns:repeat(7,1fr);gap:.25rem}
 #bk-root .bk-vt-attrs li{flex-direction:column;gap:0;padding:.25rem 0}
 #bk-root .bk-vt-twin li>.bk-quiet{flex-basis:100%;padding-inline-start:.5rem}
 #bk-root [data-bk-widget='level']{display:flex;flex-wrap:wrap;gap:.4rem}
