@@ -9,7 +9,8 @@ import {
     proofreaderModule,
     resolvePolishPasses,
 } from '../src/boxes-and-kitties/modules/prose-polish.js';
-import { createStepContext } from '../src/boxes-and-kitties/run-step.js';
+import narrationModule from '../src/boxes-and-kitties/modules/narration.js';
+import { createStepContext, runBkModelStep } from '../src/boxes-and-kitties/run-step.js';
 
 function baseCtx(overrides = {}) {
     return {
@@ -100,6 +101,33 @@ test('Proofreader tightens prose, reports live step progress, and preserves dial
     assert.match(out.value.lines[0].text, /iron bollard square/);
     assert.equal(steps[0].step, 'proofread');
     assert.equal(steps[0].label, POLISH_STEP_LABELS.proofread);
+});
+
+test('a cue-only spoken line never requires a story repair or blocks proofreading', async () => {
+    const jobContext = createStepContext();
+    const ctx = baseCtx({ prose: { polishMode: 'proofreader' } });
+    const binding = { kind: 'profile', profileId: 'mock', fingerprint: 'f' };
+    const namespace = 'bk:test:cue';
+    const narration = '@narrate: Your boot slips on the wet quay stone, and your ribs slam hard into the iron bollard. You lean against it while the ache settles. The gate scrapes open against the wet gravel and the light from the warehouse spills across the quay.';
+    const artifact = await runBkModelStep(jobContext, {
+        module: narrationModule, ctx, binding, namespace,
+        generate: async () => ({
+            text: `${narration}\n@say ada: The door is open.\n@say ada: Well?`,
+            model: 'mock',
+        }),
+    });
+    assert.equal(artifact.source, 'model');
+    assert.deepEqual(artifact.value.lines.filter(line => line.tag === 'say').map(line => line.text), ['The door is open.']);
+    const result = await polishArtifact(jobContext, {
+        artifact, ctx, binding, namespace,
+        generate: async () => ({
+            text: `${narration}\n@say ada: The door is open.\n@say ada: Well?`,
+            model: 'mock',
+        }),
+    });
+    assert.deepEqual(result.polishes, [{ pass: 'proofreader', status: 'applied' }]);
+    assert.equal(jobContext.usage.requests, 2);
+    assert.equal(jobContext.usage.repairs, 0);
 });
 
 test('Proofreader rewrite that softens a failed roll is rejected by Layer A and falls back to the verified draft', async () => {

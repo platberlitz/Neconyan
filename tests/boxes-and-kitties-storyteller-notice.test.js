@@ -28,3 +28,37 @@ describe('the kept opening notice', () => {
             .toBe('Your kept opening left out Sir Hesketh Marr, so the Game Master wrote a new one.');
     });
 });
+
+describe('the action check notice', () => {
+    const attempts = [{ attempt: 1, label: 'Judge', ok: false, reason: 'checks_failed' }];
+    const words = notice => {
+        const card = storyteller.storytellerNotice(notice);
+        return [card.querySelector('.bk-storyteller-notice-step')?.textContent, card.querySelector('.bk-storyteller-notice-text > span').textContent];
+    };
+
+    test('says the house rules judged the action and keeps what was tried', () => {
+        expect(words({ step: 'action', reason: 'checks_failed', route: { attempts } })).toEqual([
+            'This action check',
+            'The reply did not follow the table rules. Tried: Judge. The house rules judged your action.',
+        ]);
+    });
+
+    test('keeps the details of a time-out or an error', () => {
+        expect(words({ step: 'action', reason: 'timeout', detail: 'no reply in 60 seconds' })[1])
+            .toBe(`${storyteller.reasonText('timeout', 'no reply in 60 seconds').replace('the house template told this part', 'the house rules judged your action')}`);
+        expect(words({ step: 'action', reason: 'model_error', detail: 'HTTP 429' })[1])
+            .toBe('The model returned an error (HTTP 429), so the house rules judged your action.');
+        expect(words({ step: 'action', reason: 'empty_reply' })[1]).toMatch(/, so the house rules judged your action\.$/);
+    });
+
+    test('a story the house template told still says so', () => {
+        expect(words({ step: 'turn', reason: 'checks_failed', route: { attempts } })).toEqual([
+            'This turn',
+            'The Storyteller reply did not follow the table rules. Tried: Judge. The house template told this part.',
+        ]);
+        expect(words({ step: 'turn', reason: 'model_error', detail: 'HTTP 429' })[1])
+            .toBe('The model returned an error (HTTP 429), so the house template told this part.');
+        expect(words({ step: 'turn', reason: 'checks_failed', retry: true, route: { attempts } })[1])
+            .toBe('The Storyteller reply did not follow the table rules. Tried: Judge. Your roll stands.');
+    });
+});

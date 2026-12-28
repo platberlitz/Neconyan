@@ -176,7 +176,7 @@ describe('Boxes & Kitties conversation', () => {
         expect(t.focus).toHaveLength(focused);
     });
 
-    test('a picked line shows at once as the hero\'s words with the reply pending, rolls, then takes the answer whole', async () => {
+    test('a picked action shows at once with the reply pending, rolls, then takes the answer whole', async () => {
         const t = harness(viewOf());
         const node = t.draw();
         node.querySelector('[data-choice-id="t3d0l2"]').click();
@@ -184,7 +184,8 @@ describe('Boxes & Kitties conversation', () => {
         expect(t.refreshed).toBe(1);
         const waiting = t.draw();
         expect(waiting.dataset.bkPending).toBe('true');
-        expect(waiting.querySelector('.bk-spoken-line').textContent).toContain('Press Ada Marsh for what they are not saying');
+        expect(waiting.querySelector('.bk-talk-act').textContent).toBe('Press Ada Marsh for what they are not saying');
+        expect(waiting.querySelector('.bk-spoken-line')).toBe(null);
         expect(waiting.querySelector('.bk-talk-wait').getAttribute('role')).toBe('status');
         expect(texts(waiting, '.bk-talk-wait span')[0]).toBe('Thinking');
         const states = waiting.querySelectorAll('.bk-talk-line').map(entry => entry.dataset.bkState);
@@ -205,8 +206,19 @@ describe('Boxes & Kitties conversation', () => {
         expect(after.dataset.bkPending).toBe('false');
         expect(after.querySelector('.bk-talk-wait')).toBe(null);
         expect(after.querySelector('.bk-talk-log').getAttribute('data-i18n-ignore')).toBe('true');
-        expect(texts(after, '.bk-bubble-name')).toEqual(['Pip', 'Ada Marsh']);
+        expect(texts(after, '.bk-bubble-name')).toEqual(['Ada Marsh']);
+        expect(after.querySelector('.bk-talk-act').textContent).toBe(PRESS.text);
         expect(after.querySelectorAll('[data-bk-lost="true"]')).toHaveLength(1);
+    });
+
+    test('a quoted choice shows only its spoken words and an explicit line takes precedence', () => {
+        const choice = { kind: 'ask', label: 'Ask Ada, “Is the lamp lit?”', reply: '*Ada shakes her head.* "No."' };
+        const t = harness(viewOf({ lines: [choice] }));
+        expect(t.draw().querySelector('.bk-spoken-line').textContent).toBe('‘Is the lamp lit?’');
+        expect(t.draw().querySelector('.bk-talk-act')).toBe(null);
+        expect(t.draw().querySelector('.bk-say').textContent).toBe('Ada shakes her head. "No."');
+        t.view = viewOf({ lines: [{ ...choice, spoken: 'Can you see the lamp?' }] });
+        expect(t.draw().querySelector('.bk-spoken-line').textContent).toBe('‘Can you see the lamp?’');
     });
 
     test('a failed send leaves the lines open again', async () => {
@@ -251,7 +263,7 @@ describe('Boxes & Kitties conversation', () => {
         const t = harness(viewOf());
         t.draw().querySelector('.bk-talk-leave').click();
         expect(t.sent).toEqual([{ seq: 20, choiceId: 't3d0x' }]);
-        expect(t.draw().querySelector('.bk-spoken-line').textContent).toContain('Say goodbye to Ada Marsh');
+        expect(t.draw().querySelector('.bk-talk-act').textContent).toBe('Say goodbye to Ada Marsh');
         t.release({ seq: 21, dialogue: { npc: 'ada', reply: null, ended: 'left' }, state: viewOf({ seq: 21, mode: 'exploration', phase: 'narrating', lastTalk: { npc: 'ada', name: 'Ada Marsh', exchanges: 0, reason: 'left', lines: [] } }).state });
         await settle();
         expect(t.said).toEqual(['You say goodbye to Ada Marsh.']);
@@ -268,6 +280,7 @@ describe('Boxes & Kitties conversation', () => {
         const spoken = harness(viewOf());
         spoken.draw();
         const heard = spoken.talk.speak('Is the lamp lit?');
+        expect(spoken.draw().querySelector('.bk-spoken-line').textContent).toBe('‘Is the lamp lit?’');
         spoken.release({ seq: 22, dialogue: { npc: 'ada', reply: { text: 'It is.' }, ended: null }, state: viewOf({ seq: 22 }).state });
         expect(await heard).toBe(true);
         expect(spoken.composerSent).toBe(1);
@@ -313,7 +326,7 @@ describe('Boxes & Kitties conversation', () => {
         const thinking = t.draw();
         expect(thinking.dataset.bkPending).toBe('false');
         expect(texts(thinking, '.bk-talk-wait span')[0]).toBe('Thinking');
-        expect(thinking.querySelector('.bk-spoken-line').textContent).toContain('Ask Ada Marsh what is going on here');
+        expect(thinking.querySelector('.bk-talk-act').textContent).toBe('Ask Ada Marsh what is going on here');
         expect(thinking.querySelector('.bk-say')).toBe(null);
         expect(thinking.querySelectorAll('.bk-talk-line').every(entry => !entry.disabled)).toBe(true);
         t.view = viewOf({ seq: 23, patience: 2, lines: [{ ...asked, reply: 'Ada taps the logbook. \'Nothing, and that is the trouble.\'' }] });
@@ -335,7 +348,7 @@ describe('Boxes & Kitties conversation', () => {
         t.view.state.adventure.writing = true;
         const waiting = t.draw();
         expect(waiting.querySelector('.bk-say')).toBe(null);
-        expect(waiting.querySelector('.bk-spoken-line').textContent).toContain('Ask Ada Marsh what it would take');
+        expect(waiting.querySelector('.bk-talk-act').textContent).toBe('Ask Ada Marsh what it would take');
         expect(t.said).toEqual([]);
         t.view = ended('Ada sighs. \'Come back with proof.\'');
         expect(t.draw().querySelector('.bk-say').textContent).toContain('Come back with proof.');

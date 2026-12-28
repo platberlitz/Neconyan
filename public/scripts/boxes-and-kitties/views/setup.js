@@ -1,9 +1,11 @@
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
+import { crowdNote } from '../shared/kamige-cast.js';
 import { lengthLabel, ordered, tierLabel, tierNote } from '../shared/labels.js';
 import { createGmPicker } from './gm-picker.js';
 import { createPersonaPicker } from './persona-picker.js';
 import { createPowersPanel } from './powers-panel.js';
 import { createScenarioGallery } from './scenario-gallery.js';
+import { surpriseCardForDraft } from './surprise-panel.js';
 import { createLorebookPicker } from '../components/lore-picker.js';
 import { storytellerField } from '../components/storyteller.js';
 import { decisionPickerField } from '../components/decision-picker.js';
@@ -91,7 +93,7 @@ const WEB_SEARCH_MODES = Object.freeze([
 
 const WEB_SEARCH_LABELS = Object.freeze({ off: 'Off', auto: 'Auto', always: 'Always' });
 
-export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, kamige = null, activeProof = null, signal = null, initialUseArtPacks = null, onUseArtPacksChange = null, initialMatchGmOutfit = null, onMatchGmOutfitChange = null, actions }) {
+export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, kamige = null, activeProof = null, signal = null, initialUseArtPacks = null, onUseArtPacksChange = null, initialMatchGmOutfit = null, onMatchGmOutfitChange = null, resume = null, recovery = [], actions }) {
     const listed = scenarios || { bundled: Array.isArray(overview?.scenarios) ? overview.scenarios : [], mine: [] };
     const genreById = new Map(genres.map(genre => [genre.id, genre]));
     const availableBooks = Array.isArray(lorebooks?.books) ? lorebooks.books : [];
@@ -202,6 +204,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     let onStory = true;
     const gallery = createScenarioGallery({
         scenarios: listed,
+        initialScenario: resume?.scenarioId,
         genres,
         api,
         kamige: Boolean(kamige),
@@ -217,9 +220,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             slot: srpSlot,
             signal,
             onTab: on => { surprising = on; dock(); },
-            context: () => ({
+            context: async () => ({
                 gmInStory: draft.gmInStory,
-                castSelection: draft.castSelection?.count ? { id: draft.castSelection.id, revision: draft.castSelection.revision, manifestHash: draft.castSelection.manifestHash } : undefined,
+                castSelection: await invitedCast(),
                 lore: draft.loreBooks.length ? { books: draft.loreBooks, pathfinder: draft.lorePathfinder } : undefined,
                 persona: personaPicker.current() ? { id: personaPicker.current().id, noteIds: personaPicker.current().noteIds } : undefined,
             }),
@@ -308,7 +311,10 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             storyGenderRows.replaceChildren();
             return;
         }
-        if (!storyGenders.has(card.id)) storyGenders.set(card.id, { ...card.storyGenders });
+        if (!storyGenders.has(card.id)) {
+            const saved = resume?.scenarioId === card.id ? resume.storyGenders : null;
+            storyGenders.set(card.id, { ...card.storyGenders, ...saved });
+        }
         const picked = storyGenders.get(card.id);
         const genders = { male: 'Male', female: 'Female', neutral: 'Neutral' };
         storyGenderRows.replaceChildren(
@@ -434,13 +440,17 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const roomStyleName = () => currentRoomStyles().find(entry => entry.id === draft.chatroomStyle)?.label || 'In-World';
     let syncGlobalControls = () => {};
 
-    function takeGlobals() {
-        const values = savedSettings?.values;
-        if (pendingGlobalSaves !== 1 || !values) return;
+    function useGlobals(values) {
         draft.webSearch = values.webSearch === 'auto' || values.webSearch === 'always' ? values.webSearch : 'off';
         draft.chatroom = values.chatroomEnabled === true;
         draft.chatroomStyle = typeof values.chatroomStyle === 'string' && values.chatroomStyle ? values.chatroomStyle : 'in-world';
         syncGlobalControls();
+    }
+
+    function takeGlobals() {
+        const values = savedSettings?.values;
+        if (pendingGlobalSaves !== 1 || !values) return;
+        useGlobals(values);
         refreshTerms();
     }
 
@@ -499,6 +509,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     function refreshTerms() {
         const companion = extraCompanion();
         const mainCount = (draft.castSelection?.starters || 0) + Number(companion);
+        const crowd = kamige ? crowdNote(draft.castSelection?.count) : mainCount > 3
+            ? `Large main cast (${mainCount} main characters): best with a state-of-the-art model and significantly raises prompt token cost. Three fight in battle while the rest wait at camp (swappable at act breaks).`
+            : '';
         terms.replaceChildren(...[
             h('li', { text: `Scenario: ${card?.title || 'None chosen'}` }),
             ...(Array.isArray(card?.startingAllies) && card.startingAllies.length > 0
@@ -527,10 +540,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                         ? 'Invited library cast: 1 guest (read-only snapshot; rotates in automatically).'
                         : `Invited library cast: ${draft.castSelection.count} guests (read-only snapshot; rotates in automatically, with one prioritised guest).`,
             }) : null,
-            mainCount > 3 ? h('li', {
-                class: 'bk-setup-large-cast-warn',
-                text: `Large main cast (${mainCount} main characters): best with a state-of-the-art model and significantly raises prompt token cost. Three fight in battle while the rest wait at camp (swappable at act breaks).`,
-            }) : null,
+            crowd ? h('li', { class: 'bk-setup-large-cast-warn', text: crowd }) : null,
             h('li', { text: kamige?.saves ?? 'You can save once. Load that save as often as you like, even after the adventure ends. A roll already made stays the same.' }),
             h('li', { text: kamige?.rolls ?? 'Every roll is final. Rerolls follow the difficulty you chose.' }),
             h('li', { text: kamige?.ending ?? 'The ending is permanent. Play again starts a separate copy from the beginning or your saved checkpoint.' }),
@@ -779,6 +789,16 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             refreshBegin();
             return;
         }
+        let castSelection;
+        try {
+            castSelection = await invitedCast();
+        } catch (failure) {
+            error.textContent = failure.message;
+            error.hidden = false;
+            beginning = false;
+            refreshBegin();
+            return;
+        }
         const chosen = personaPicker.current();
         const body = {
             tier: draft.tier,
@@ -799,13 +819,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ...(draft.autoArt ? { autoArt: { backgrounds: true, sprites: true, limit: 4 } } : {}),
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId(), powersRevision: powersPanel.revision() } : {}),
             ...(sheetEditor ? await sheetEditor.forBegin() : {}),
-            ...(draft.castSelection?.id && draft.castSelection.count > 0 ? {
-                castSelection: {
-                    id: draft.castSelection.id,
-                    revision: draft.castSelection.revision,
-                    manifestHash: draft.castSelection.manifestHash,
-                },
-            } : {}),
+            castSelection,
             ...(draft.loreBooks.length ? { lore: { books: [...draft.loreBooks], pathfinder: draft.lorePathfinder } } : {}),
             webSearch: draft.webSearch,
             customPrompt: draft.customPrompt,
@@ -991,14 +1005,17 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                     signal,
                     hasAuthoredCompanion: extraCompanion(),
                     initialSelection: draft.castSelection?.id ?? null,
+                    novel: Boolean(kamige),
                     written: () => kamige && card?.source === 'bundled',
                     onChange: next => {
-                        draft.castSelection = next;
+                        if (castPicker !== pickerInstance) return;
+                        // An emptied list keeps its id, so Play knows who was taken out.
+                        draft.castSelection = { ...next, id: next.id || draft.castSelection?.id };
                         castPickerBadge.textContent = next && next.count > 0 ? `${next.count} selected` : '';
                         refreshTerms();
                     },
                 });
-                castPickerHost.appendChild(pickerInstance.element);
+                castPickerHost.replaceChildren(pickerInstance.element);
             }).catch(() => {
                 castPickerMounted = false;
             });
@@ -1011,6 +1028,21 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         ]),
         h('div', { class: 'bk-setup-extra-body' }, [castPickerHost]),
     ]);
+    /** Who is invited, once a choice still saving has landed. */
+    async function invitedCast() {
+        await castPicker?.saved();
+        const { id, revision, manifestHash } = draft.castSelection ?? {};
+        return id ? { id, revision, manifestHash } : undefined;
+    }
+    /** Another list takes over, and an open picker starts again from it. */
+    function useCast(cast) {
+        draft.castSelection = cast;
+        castPickerBadge.textContent = cast?.count ? `${cast.count} selected` : '';
+        castPickerMounted = false;
+        castPicker = null;
+        castPickerHost.replaceChildren();
+        castPickerDrawer.dispatchEvent(new Event('toggle'));
+    }
     const loreDrawer = extraDrawer('Lorebooks (optional)', 'lore', loreField);
     const docked = [loreDrawer, castPickerDrawer].filter(Boolean).map(node => [node, h('i', { hidden: true })]);
     function dock() {
@@ -1167,6 +1199,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         wizardPager.element,
     ]);
     const editorHost = h('div', { class: 'bk-setup-body', hidden: true });
+    let builder = null;
 
     function closeEditor() {
         editorHost.hidden = true;
@@ -1221,6 +1254,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             },
             signal,
             onClose: id => {
+                builder = null;
                 editorHost.hidden = true;
                 editorHost.replaceChildren();
                 setupBody.hidden = false;
@@ -1232,6 +1266,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 return playBuild(id, () => view.bkBuilder.close()).finally(() => { playing = false; });
             },
         });
+        builder = view.bkBuilder;
         editorHost.replaceChildren(view);
         setupBody.hidden = true;
         editorHost.hidden = false;
@@ -1243,18 +1278,18 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     // step 2 opens with its Party and Table choices, all still editable.
     let playing = false;
     async function playBuild(id, done = null) {
+        await invitedCast();
         const [view, read, freshSettings] = await Promise.all([
-            api.createDraft({ buildId: id }),
+            api.createDraft({ buildId: id, castSelectionId: draft.castSelection?.id || undefined }).catch(error => {
+                if (error?.code === 'unknown_cast_selection') useCast(null);
+                throw error;
+            }),
             api.call('GET', `/builds/${id}`),
             api.settings ? api.settings().catch(() => null) : Promise.resolve(null),
         ]);
-        done?.();
         if (freshSettings?.values) {
             savedSettings = freshSettings;
-            draft.webSearch = freshSettings.values.webSearch === 'auto' || freshSettings.values.webSearch === 'always' ? freshSettings.values.webSearch : 'off';
-            draft.chatroom = freshSettings.values.chatroomEnabled === true;
-            draft.chatroomStyle = typeof freshSettings.values.chatroomStyle === 'string' && freshSettings.values.chatroomStyle ? freshSettings.values.chatroomStyle : 'in-world';
-            syncGlobalControls();
+            useGlobals(freshSettings.values);
         }
         const made = view.draft;
         const setup = read?.build?.setup || {};
@@ -1272,15 +1307,44 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         const lv = setup.levels || {};
         levelControl.select?.(lv.enabled === false ? 'off' : lv.pace || 'standard');
         draft.startLevel = lv.startLevel || 1;
-        draft.castSelection = made.build?.cast || null;
-        castPickerBadge.textContent = draft.castSelection ? `${draft.castSelection.count} selected` : '';
+        useCast(made.build?.cast || null);
         const { focus, bonds } = read?.build?.brief?.kamige ?? {};
         pickScenario({ ...scenario, id, source: 'build', draftId: made.id, build: made.build, art: made.art, storyGenders: made.storyGenders, locks: {}, focus, bonds: focus !== 'mystery' || bonds === true });
         kamige?.show(card);
+        done?.();
         wizardPager.go(made.storyGenders ? 0 : 1);
     }
 
-    pickScenario(gallery.current());
+    const previous = resume?.previous;
+    const restoredBuild = previous?.build?.id === resume?.scenarioId && previous?.build;
+    const selected = restoredBuild
+        ? { ...previous.scenario, id: previous.build.id, source: 'build', draftId: previous.id, build: previous.build, art: previous.art, storyGenders: previous.storyGenders, locks: {}, focus: resume.focus, bonds: resume.bonds }
+        : surpriseCardForDraft(previous) || gallery.current();
+    pickScenario(selected);
+    if (resume) {
+        kamige?.show(card);
+        if (resume.gm) picker.select(resume.gm);
+        if (resume.persona?.id) personaPicker.select(resume.persona.id, resume.persona.noteIds);
+        nameInput.value = draft.name = String(resume.name ?? '').slice(0, 200);
+        draft.gmInStory = resume.gmInStory === true;
+        if (archetypes.some(item => item.id === resume.archetype)) archetypeControl.select?.(resume.archetype);
+        if (!card?.locks?.tier && tiers.some(item => item.id === resume.tier)) draft.tier = resume.tier;
+        if (!card?.locks?.length && lengths.some(item => item.id === resume.length)) draft.length = resume.length;
+        if (allowedIntensities().includes(resume.intensity)) draft.intensity = resume.intensity;
+        if (restoredBuild) draft.startLevel = resume.startLevel;
+        if (resume.cast?.id && Array.isArray(resume.cast.items)) {
+            const { id, revision, manifestHash, items } = resume.cast;
+            const starters = items.filter(item => item.role === 'starter').length;
+            useCast({ id, revision, manifestHash, count: items.length, starters, guests: items.length - starters });
+        }
+        castPickerDrawer.open = resume.castOpen === true;
+        refreshGmInStory();
+        renderRules();
+        refreshTerms();
+        refreshBegin();
+        const step = stepDefs.findIndex(entry => entry.id === resume.step);
+        if (step > 0) wizardPager.go(step, { instant: true });
+    }
 
     const section = h('section', { class: 'bk-setup', 'aria-label': kamige?.title ?? 'New game' }, [
         h('header', { class: 'bk-page-head' }, [
@@ -1288,10 +1352,29 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             heading(kamige?.title ?? 'New game', 2, 'bk-heading bk-page-title'),
             actions.assetStudio ? button('Prepare cast & sprites', { iconName: 'fa-wand-magic-sparkles', className: 'bk-asset-studio-open', onclick: () => actions.assetStudio() }) : null,
         ]),
+        ...recovery.map(text => h('p', { class: 'bk-setup-recovery', role: 'status', text })),
         setupBody,
         editorHost,
     ]);
-    section.bkMake = () => openBuilder({ kind: 'kamige' });
+    section.bkMake = id => openBuilder(id ? { id } : { kind: 'kamige' });
+    section.bkReadSetup = () => {
+        const { scenarioId, name, gmInStory, archetype, tier, length, intensity, startLevel } = draft;
+        const persona = personaPicker.current();
+        return {
+            scenarioId, name, gmInStory, archetype, tier, length, intensity, startLevel,
+            storyGenders: storyGenders.get(scenarioId),
+            gm: picker.current()?.id,
+            persona: persona ? { id: persona.id, noteIds: persona.noteIds } : null,
+            draftId: card?.draftId,
+            focus: card?.focus,
+            bonds: card?.bonds,
+            castId: draft.castSelection?.id,
+            castOpen: castPickerDrawer.open,
+            step: wizardPager.current()?.key,
+            inBuilder: Boolean(builder),
+            builderId: builder?.state.build.id,
+        };
+    };
     section.bkRefreshArt = () => Promise.all([api?.overview(), gallery.refresh(undefined, true)]).then(([fresh]) => {
         picker.setGms(fresh?.gms);
         card = gallery.current() || card;

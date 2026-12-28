@@ -1,6 +1,7 @@
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { tray } from '../components/tray.js';
 import { beatsForOpening, beatsForTurn } from '../shared/beats.js';
+import { partyChatBeats } from '../shared/party-chat-beats.js';
 import { compactBeat, webCitations } from './story-scroll.js';
 
 function paragraphs(text) {
@@ -306,6 +307,11 @@ export function openRelog({
     if (!openingBeats.length && !turns.length) {
         body.append(h('p', { class: 'bk-quiet', text: 'Nothing written yet.' }));
     }
+    const party = currentView?.state?.kamige?.myParty?.log?.filter(entry => entry.status !== 'pending');
+    if (party?.length) body.append(h('section', { class: 'bk-relog-section', 'aria-label': 'My party' }, [
+        sectionTitle('My party'),
+        ...party.flatMap(entry => partyChatBeats(entry, currentView).map(beat)),
+    ]));
 
     let dialog;
     function close() {
@@ -349,5 +355,6 @@ export function openRelog({
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', 'open');
     closeBtn.focus({ preventScroll: true });
+    if (openingBeats.length || turns.length) body.scrollTop = body.scrollHeight;
     return { dialog, close };
 }

@@ -31,8 +31,7 @@ const PACK_WORDS = Object.values(GENRES).flatMap(pack => [pack.id, pack.label]).
 
 test('a custom world draws its own place, never a genre pack', () => {
     const bg = buildSceneBackgroundPrompt({ campaign: SUMERU, world: WORLD, state: STATE });
-    assert.match(bg.prompt, /The Akademiya/);
-    assert.match(bg.prompt, /World: Sumeru City\./);
+    assert.doesNotMatch(bg.prompt, /Akademiya|Sumeru|Late lecture/, 'a name in the prompt can end up painted');
     assert.match(bg.prompt, /sacred tree/);
     for (const word of [...PACK_WORDS, 'open-table', 'Open Table', 'cozy tabletop fantasy']) {
         assert.ok(!bg.prompt.includes(word), `background prompt borrowed '${word}'`);
@@ -48,16 +47,17 @@ test('a custom world sprite uses the world setting, never a genre pack', () => {
         expression: 'curious',
     });
     assert.match(sprite.prompt, /Nahida \(Dendro Archon\)/);
-    assert.match(sprite.prompt, /Setting: Sumeru City\./);
+    assert.match(sprite.prompt, /sacred tree/);
+    assert.doesNotMatch(sprite.prompt, /Sumeru/);
     for (const word of [...PACK_WORDS, 'open-table', 'Open Table', 'cozy tabletop fantasy']) {
         assert.ok(!sprite.prompt.includes(word), `sprite prompt borrowed '${word}'`);
     }
 });
 
-test('a pack campaign still names its pack in prompts', () => {
+test('a pack campaign still names its genre in prompts', () => {
     const noir = { frozen: { genre: 'noir-detective', scenario: { id: 'x' } } };
     const bg = buildSceneBackgroundPrompt({ campaign: noir, world: WORLD, state: STATE });
-    assert.match(bg.prompt, /\(noir-detective\)/);
+    assert.match(bg.prompt, /Genre and mood: noir-detective\./);
 });
 
 test('a custom world with packs installed shows a neutral stage, no pack portraits and the classic GM', () => {

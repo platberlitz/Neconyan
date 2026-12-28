@@ -116,6 +116,32 @@ for (const phone of [true, false]) {
         const moved = await meta(page).textContent();
         await expect(meta(page)).not.toHaveText(started);
 
+        await page.route('**/api/boxes-and-kitties/overview*', async route => {
+            const response = await route.fetch();
+            const overview = await response.json();
+            overview.parked = [...(overview.parked ?? []), ...overview.active];
+            overview.active = [];
+            await route.fulfill({ response, json: overview });
+        }, { times: 1 });
+        await press(page, page.locator(`${ROOT} .bk-back`), phone);
+        const hallRow = page.locator(`${ROOT} .bk-card-row`).filter({ has: page.locator('.bk-card-load-save') });
+        const card = hallRow.locator('.bk-card');
+        const activate = hallRow.locator('.bk-card-resume');
+        const load = hallRow.locator('.bk-card-load-save');
+        const remove = hallRow.locator('.bk-card-delete');
+        await expect(remove).toBeVisible();
+        await expect(activate).toBeVisible();
+        const [cardBox, activateBox, loadBox, removeBox] = await Promise.all([card, activate, load, remove].map(control => control.boundingBox()));
+        expect(removeBox.x).toBeGreaterThanOrEqual(loadBox.x + loadBox.width);
+        expect(loadBox.x).toBeGreaterThanOrEqual(activateBox.x + activateBox.width);
+        expect(activateBox.x).toBeGreaterThanOrEqual(cardBox.x + cardBox.width);
+        expect(removeBox.width).toBe(44);
+        expect(loadBox.width).toBe(44);
+        expect(Math.max(activateBox.y, loadBox.y, removeBox.y)).toBeLessThan(cardBox.y + cardBox.height);
+        await screenshot(page, info, `hall-waiting-save-actions-${size}`);
+        await press(page, card, phone);
+        await expect(meta(page)).toHaveText(moved);
+
         // Loading goes straight from table to table: the Hall never shows on the way.
         // This account has no downloaded art, so one place is given a picture to show how it stands.
         await page.route('**/saves', async route => {

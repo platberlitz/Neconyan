@@ -47,6 +47,16 @@ export async function closeStageCard(page, phone) {
     while (await go.count()) await press(page, go.first(), phone);
 }
 
+export async function checkTravellingInvite(page, phone, name) {
+    await goToChoicesPage(page, phone);
+    const choices = page.locator(`${ROOT} .bk-page--choices`);
+    await press(page, choices.getByRole('button', { name: 'My party', exact: true }), phone);
+    const chat = page.getByRole('dialog', { name: 'My party' });
+    await expect(chat.getByRole('button').filter({ hasText: name }).getByText('Travelling', { exact: true })).toBeVisible();
+    await press(page, chat.getByRole('button', { name: 'Leave', exact: true }), phone);
+    await expect(chat).toHaveCount(0);
+}
+
 /** Presses what the scene still needs: a line, an answer, a person, then Move on. */
 export async function playOne(page, phone, turn) {
     await closeStageCard(page, phone);
@@ -67,7 +77,7 @@ export async function playOne(page, phone, turn) {
     const answer = open('.bk-plaque-plain[data-bk-kind="decision"]:not([disabled])');
     if (await answer.count()) return press(page, answer.first(), phone);
     // The Game Master always has something to say, so a chat with them never moves the scene on.
-    const people = open('.bk-talk-chip:not([disabled])').filter({ hasNotText: '(GM)' });
+    const people = open('.bk-talk-chip:not(.bk-my-party):not([disabled])').filter({ hasNotText: '(GM)' });
     const count = await people.count();
     if (count) return press(page, people.nth(turn % count), phone);
     return press(page, open('.bk-plaque-plain[data-bk-kind="scene-on"]:not([disabled])').first(), phone);
@@ -76,7 +86,8 @@ export async function playOne(page, phone, turn) {
 /** Makes one press and waits until the turn the server answered with is on the page. */
 export async function follow(page, act) {
     const choices = page.locator(`${ROOT} .bk-page--choices`);
-    const before = await choices.innerHTML();
+    const markup = () => choices.evaluateAll(pages => pages.map(card => card.innerHTML));
+    const before = JSON.stringify(await markup());
     const [response] = await Promise.all([
         page.waitForResponse(answer => answer.request().method() === 'POST' && /\/(choose|present)$/.test(new URL(answer.url()).pathname), { timeout: 30000 }),
         act(),
@@ -87,7 +98,7 @@ export async function follow(page, act) {
         if (state.phase === 'narrating') {
             return new RegExp(`Turn ${state.turn + 1}\\b`).test(await page.locator(`${ROOT} .bk-topbar-meta`).first().textContent());
         }
-        return await choices.innerHTML().catch(() => before) !== before && await choices.locator('button:not([disabled])').count() > 0;
+        return JSON.stringify(await markup()) !== before && await choices.locator('button:not([disabled])').count() > 0;
     }, { timeout: 30000, message: 'the next turn is drawn' }).toBe(true);
 }
 

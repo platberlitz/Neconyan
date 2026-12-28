@@ -12,18 +12,14 @@ import { formatLocaleSlots } from '../../../public/scripts/localization-format.j
 import { uiText } from '../../../public/scripts/ui-text.js';
 import { castGuestIdForAvatar } from '../cast-library.js';
 import { cleanField, readCard } from '../gms.js';
-import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
 import { correctCastItems, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
-import { CAST_MAX } from '../worldgen/checks.js';
 import { resolveAsker } from './ask.js';
-import { kamigeSettings } from './kamige-parts.js';
 import { NAMED_OWNER } from './notes.js';
 
 /** What a sealed kamige says about an invited person it can no longer name. */
 const UNNAMED = { id: null, name: null, role: null };
 const GUEST_ID = /c-[0-9a-f]{20}/g;
-const PEOPLE_KEPT = 100;
 const EARLIER_KEPT = 20;
 const CARDS_KEPT = 1000;
 const CARD_SETTLED_MS = 20;
@@ -595,10 +591,8 @@ export async function withInvitedCast(root, build, earlier, directories = null, 
             // What was allowed on somebody's card comes back with that very card.
             return { ...person, ...(was.length ? { was } : {}), away: lost.has(person.id) ? 'gone' : person.away ?? 'left' };
         });
-    const all = [...people, ...kept];
-    if (all.length > PEOPLE_KEPT) all.sort((a, b) => Number(named.has(b.id)) - Number(named.has(a.id)));
     const next = withEarlierAnswers(withMovedCards(build, moved), live);
-    return { ...next, setup: { ...next.setup, castSelection: { id: ref.id, revision: settled.revision, manifestHash: settled.manifestHash, people: all.slice(0, PEOPLE_KEPT) } } };
+    return { ...next, setup: { ...next.setup, castSelection: { id: ref.id, revision: settled.revision, manifestHash: settled.manifestHash, people: [...people, ...kept] } } };
 }
 
 /**
@@ -759,30 +753,6 @@ export async function leftOutError(build, invited, directories) {
     return castError([inviteAgain(CAST_OUT, build.sealed ? [] : await whichCards(out, invited, directories)), UNCHANGED]);
 }
 
-/** Play's refusal when more people are invited than a story has room for beside its own, or null when they fit. */
-export function crowdedError(build, invited) {
-    const { bonds, bonded } = kamigeSettings(build);
-    const gm = bonds && bonded.includes(GM_AVATAR_ID);
-    const own = (build.parts.cast.value ?? []).length + (gm ? 1 : 0);
-    if (own + invited.length <= CAST_MAX) return null;
-    if (build.sealed && own > CAST_MAX) return castError([uiText('This sealed kamige has more people than a kamige has room for. Press \'Build it with me\' on its card, take somebody out on the Cast tab of the open copy, then play the copy.')]);
-    // Nobody can be told to take the others out when it is the story's own people who fill it.
-    if (invited.length <= (gm ? 1 : 2)) {
-        return castError([
-            build.sealed
-                ? uiText('A kamige has room for eight people, and this one already has its own. Take somebody out on the Brief tab, under Bring along, then press Play again.')
-                : uiText('A kamige has room for eight people, counting invited characters and a Game Master who is somebody to bond with. Take somebody out on the Cast tab, or on the Brief tab under Bring along, then press Play again.'),
-            UNCHANGED,
-        ]);
-    }
-    return castError([
-        gm
-            ? uiText('A kamige has room for one invited character when your Game Master is somebody to bond with. Take the others out on the Brief tab, under Bring along, then press Play again.')
-            : uiText('A kamige has room for two invited characters, main characters and guests together. Take the others out on the Brief tab, under Bring along, then press Play again.'),
-        UNCHANGED,
-    ]);
-}
-
 /** Begin's refusal when an invited card cannot be read. */
 export async function unreadableCastError(expected, items, directories, sealed = false) {
     const people = await inTurn(items, async item => ({ ...(expected.find(person => person.key === item.key) ?? invitedPerson(item)), key: item.key, reason: (await cardOf(directories, item.key)).reason }));
@@ -797,6 +767,11 @@ export function castMissingError(problems, options) {
 /** Begin's refusal when the setup's own list of invited people is gone. */
 export function lostCastError() {
     return castError([uiText('This setup no longer has its invited characters, so the kamige cannot begin.'), PLAY_AGAIN]);
+}
+
+/** Refusal when the characters the player invited in Setup cannot be found any more. */
+export function lostInvitesError() {
+    return new StoreError(404, 'unknown_cast_selection', uiText('This setup no longer has the characters you invited. Invite them again, then try again.'));
 }
 
 /**
@@ -831,4 +806,15 @@ export function assertBeginCast(expected, { selection, manifest, copyId = null, 
     if (selection && selection.id !== copyId) {
         for (const member of members.values()) if (people.get(member.id)?.role === 'starter') member.role = 'starter';
     }
+}
+
+/**
+ * The story's own list of people, brought in line with the list the player begins with: whoever was
+ * taken out since Play wrote it is gone from it, and the rest have the role chosen for them.
+ */
+export function followBeginCast(world, expected, manifest) {
+    const invited = new Set(expected.map(person => person.id));
+    const roles = new Map((manifest?.members ?? []).map(member => [member.id, member.role]));
+    world.sealed.cast = world.sealed.cast.filter(person => !invited.has(person.id) || roles.has(person.id))
+        .map(person => (invited.has(person.id) ? { ...person, role: roles.get(person.id) } : person));
 }

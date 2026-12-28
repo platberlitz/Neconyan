@@ -12,6 +12,7 @@ export const KAMIGE_FOCUS = Object.freeze(['mystery', 'romance', 'both']);
 export const KAMIGE_SCRIPTS = Object.freeze(['live', 'ahead']);
 export const EARLY_STOPS = Object.freeze(['health', 'resolve', 'doom', 'forfeit']);
 export const SCRIPT_CHARACTERS = KAMIGE_TABLES.script.total;
+export const BOND_ROUTE_TYPE_MAX = 120;
 
 const TEXT_MAX = KAMIGE_TABLES.script.line;
 const DATA = Object.freeze({ depth: 10, values: 600 });

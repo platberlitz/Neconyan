@@ -346,6 +346,30 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Upload Kamige party screenshots
+        if: ${{ !cancelled() && steps.e2e.outcome != 'skipped' && hashFiles('tests/test-results/**/kamige-my-party-*.png') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kamige-party-screenshots-${{ matrix.id }}-${{ github.run_attempt }}
+          path: tests/test-results/**/kamige-my-party-*.png
+          retention-days: 14
+
+      - name: Upload desktop stage comparison
+        if: ${{ !cancelled() && hashFiles('tests/test-results/**/desktop-stage-proof/*.png') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-e2e-desktop-stage-${{ matrix.id }}-${{ github.run_attempt }}
+          path: tests/test-results/**/desktop-stage-proof/
+          retention-days: 14
+
+      - name: Upload focused Boxes & Kitties playtest screenshots
+        if: ${{ !cancelled() && inputs.files != '' && hashFiles('tests/test-results/boxes-and-kitties-*/**/*.png') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-e2e-bk-screens-${{ matrix.id }}-${{ github.run_attempt }}
+          path: tests/test-results/boxes-and-kitties-*/**/*.png
+          retention-days: 14
+
       - name: Print server log on failure
         if: failure()
         run: |

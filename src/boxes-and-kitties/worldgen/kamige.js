@@ -6,6 +6,7 @@
 // conditions and meter effects, telling by telling, and paths that can no
 // longer differ are merged, so the search stays small at every length.
 
+import { BOND_ROUTE_TYPE_MAX } from '../builder/kamige-parts.js';
 import { approachEffects, stageStep } from '../rules/bonds.js';
 import { deepFreeze } from '../rules/canonical.js';
 import { chartEnding, endingRoute, evaluateCondition } from '../rules/endings.js';
@@ -38,7 +39,6 @@ const GIST_MAX = 300;
 const TEXT_MAX = 200;
 const REVEAL_MAX = 280;
 const PERSON_TEXT_MAX = 160;
-const ROUTE_TYPE_MAX = 40;
 const APPROACHES_MAX = 2;
 const PERSON_WORDS = ['want', 'guard', 'tell', 'unsaid'];
 // More paths than this at once cannot be proven in good time, so the chart is refused rather than waved through.
@@ -464,7 +464,7 @@ function peopleProblems(kamige, known) {
             if (!PERSON_WORDS.includes(word) || !isText(text, PERSON_TEXT_MAX)) errors.push(`people.${npc}:words:${word}`);
         }
         errors.push(...heartProblems(kamige, npc, known));
-        if (person?.routeType !== undefined && !isText(person.routeType, ROUTE_TYPE_MAX)) errors.push(`people.${npc}:route-type`);
+        if (person?.routeType !== undefined && !isText(person.routeType, BOND_ROUTE_TYPE_MAX)) errors.push(`people.${npc}:route-type`);
     }
     return errors;
 }
@@ -1729,11 +1729,14 @@ export function authoredKamige(input, words, written, { lengthId, source = 'bund
     nameSkills(sealed, words);
     nameAttitudes(sealed, words, written);
     const given = written ?? {};
+    const own = sealed.cast.length;
+    // A card may have a longer name than a story can show; its owner comes along under the start of it.
+    const shortName = name => name.trim().slice(0, 60).replace(/[\uD800-\uDBFF]$/, '').trim();
     for (const person of list(given.cast)) {
-        if (!isText(person?.id, 64) || !ID.test(person.id) || !isText(person.name, 60) || sealed.cast.some(entry => entry.id === person.id)) continue;
-        sealed.cast.push({ id: person.id, name: person.name, role: person.role === 'starter' ? 'starter' : 'guest', disposition: 'neutral', health: 20, location: sealed.locations[0].id });
+        if (!isText(person?.id, 64) || !ID.test(person.id) || !isText(person.name, 100) || sealed.cast.some(entry => entry.id === person.id)) continue;
+        sealed.cast.push({ id: person.id, name: shortName(person.name), role: person.role === 'starter' ? 'starter' : 'guest', disposition: 'neutral', health: 20, location: sealed.locations[0].id });
     }
-    const gm = list(given.bonded).includes(GM_AVATAR_ID) && isText(given.gm?.id, 80) && isText(given.gm?.name, 60) ? { id: given.gm.id, name: given.gm.name } : null;
+    const gm = list(given.bonded).includes(GM_AVATAR_ID) && isText(given.gm?.id, 80) && isText(given.gm?.name, 100) ? { id: given.gm.id, name: shortName(given.gm.name) } : null;
     if (gm && !sealed.cast.some(person => person.id === GM_AVATAR_ID)) sealed.cast.push({ id: GM_AVATAR_ID, name: gm.name, role: 'Game Master', disposition: 'neutral', health: 20, location: sealed.locations[0].id });
     let story = given;
     if (!given.chart) {
@@ -1774,7 +1777,7 @@ export function authoredKamige(input, words, written, { lengthId, source = 'bund
     sealed.facts = [...list(sealed.facts), ...list(given.facts)];
     sealed.flags = [...list(sealed.flags), ...list(given.flags)];
     sealed.endings = list(story.endings);
-    const base = checkWorld(world);
+    const base = checkWorld(world, { brought: sealed.cast.length - own });
     const errors = [...base.errors, ...base.dropped.map(id => `ending.${id}:dropped`)];
     const verdict = checkKamige(world, { lengthId });
     errors.push(...verdict.errors);

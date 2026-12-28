@@ -14,7 +14,7 @@ import { PUZZLES_MAX } from './puzzles.js';
 import { isHouseGmIdentity } from '../content/gm-wardrobe.js';
 
 export const CAST_MIN = 6;
-export const CAST_MAX = 8;
+const CAST_MAX = 8;
 export const MIN_AFFORDANCES = 4;
 export const LOOT_BONUS_MIN = 5;
 export const LOOT_BONUS_MAX = 15;
@@ -153,10 +153,10 @@ function lootErrors(item, where) {
 /**
  * Stage 4 checks. Returns the world with unreachable endings dropped.
  * @param {object} world bk.world/1
- * @param {{minCast?: number}} [options]
+ * @param {{minCast?: number, brought?: number}} [options] brought: how many of the cast the player brought along, who never count towards the most
  * @returns {{ok: boolean, errors: string[], dropped: string[], world: object}}
  */
-export function checkWorld(world, { minCast = CAST_MIN } = {}) {
+export function checkWorld(world, { minCast = CAST_MIN, brought = 0 } = {}) {
     const errors = [];
     const out = clone(world ?? {});
     const sealed = out.sealed ?? {};
@@ -170,7 +170,7 @@ export function checkWorld(world, { minCast = CAST_MIN } = {}) {
     const locations = list(sealed.locations);
     const locationIds = unique(errors, 'locations', locations.map(entry => entry.id));
 
-    if (cast.length < minCast || cast.length > CAST_MAX) errors.push('cast:count');
+    if (cast.length < minCast || cast.length - brought > CAST_MAX) errors.push('cast:count');
     if (!cast.some(entry => entry.key === true)) errors.push('cast:key');
     for (const entry of cast) {
         const where = `cast.${entry.id}`;

@@ -81,9 +81,10 @@ test('the moment prompt draws the people together where they are, with no text',
         state: { scene: { location: 'quay' } },
         moment,
     });
-    assert.match(prompt, /^Wide 16:9 visual novel event illustration at Saltmere Quay: Beau throws his arms around you, laughing\./);
+    assert.match(prompt, /^Wide 16:9 visual novel event illustration set in a quay: Beau throws his arms around you, laughing\./);
+    assert.doesNotMatch(prompt, /Saltmere/, 'the place name is not there to be painted');
     assert.match(prompt, /Beau: a tall cat butler in a tailcoat\. Pip: a small scout in a green cloak\./);
-    assert.match(prompt, /No text, no letters/);
+    assert.match(prompt, /Paint no lettering of any kind/);
     assert.match(negative, /speech bubble/);
 });
 

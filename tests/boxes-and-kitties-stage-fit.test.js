@@ -350,7 +350,10 @@ describe('Boxes & Kitties guarded stage fit', () => {
         const right = stageSpot('storybook-folio', false, true, 1);
         expect(left.ax).toBeLessThan(right.ax);
         expect(stageSpot('phantom-stage', false, false, 0, 'right').ax).toBeCloseTo(0.8, 5);
-        expect(stageSpot('classic-adv', true, true, 1).ax).toBe(0.5);
+        expect(stageSpot('classic-adv', true, false).ax).toBe(0.5);
+        expect(stageSpot('classic-adv', true, true, 0).ax).toBe(0.3);
+        expect(stageSpot('classic-adv', true, true, 1).ax).toBe(0.72);
+        expect(stageSpot('classic-adv', true, true, 1, 'right').ax).toBeCloseTo(0.28, 5);
     });
 
     test('phone head shares are lowered so full-body art reads at bust scale', () => {

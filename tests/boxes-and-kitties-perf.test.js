@@ -1,3 +1,4 @@
+/* global globalThis */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, test } from '@jest/globals';
@@ -191,6 +192,11 @@ function makeEnv({
         lowMemoryState: { mode: 'auto', active: false, nativeMemory: null },
     };
 }
+
+globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+globalThis.addEventListener ??= () => {};
+globalThis.removeEventListener ??= () => {};
+globalThis.matchMedia ??= query => globalThis.window.matchMedia(query);
 
 describe('Boxes & Kitties performance tiers & memory hooks (M5.1)', () => {
     afterEach(() => {

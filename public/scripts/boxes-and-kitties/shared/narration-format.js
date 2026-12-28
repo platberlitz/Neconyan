@@ -7,8 +7,15 @@ export function plainText(value) {
         .trim();
 }
 
+/** Takes the asterisks off *emphasis*; `open` also takes one still waiting for its other end. */
+export function unmark(value, open = false) {
+    const mark = /(?<![\w*])(\*{1,3})(?=[^\s*])([^*]*[^\s*])\1(?![\w*])/g;
+    const text = String(value ?? '').replace(mark, '$2').replace(mark, '$2');
+    return open ? text.replace(/(?<![\w*])\*{1,3}(?=[^\s*][^*]*$)/, '') : text;
+}
+
 export function paragraphs(value) {
-    const text = plainText(value);
+    const text = unmark(plainText(value));
     if (!text) return [];
     return text
         .split(/\n\s*\n/)

@@ -71,7 +71,7 @@ function liveController(view, extra = {}) {
 function buildArgs(view, extra = {}) {
     return {
         view, state: view.state, battle: null, battleView: null, isOpeningWaiting: false, pendingRuling: null,
-        shortReport: false, tray: () => null, names: {}, rolledShown: 0, setRolledShown() {}, allBeats: [], pageLimit: 0, ...extra,
+        shortReport: false, tray: () => null, names: {}, rolledShown: 0, setRolledShown() {}, allBeats: [], ...extra,
     };
 }
 

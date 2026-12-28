@@ -364,7 +364,7 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, ch
         : null;
 
     // 'Keep as a build': the scenario, world and opening become an open campaign build in Mine.
-    const keepBtn = api.call ? button('Keep as a build', {
+    const keepBtn = !result?.save?.slots && api.call ? button('Keep as a build', {
         iconName: 'fa-cubes-stacked',
         className: 'bk-chronicle-keep',
         onclick: async event => {

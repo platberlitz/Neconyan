@@ -7,37 +7,31 @@ const AUTO_BASE_MS = 1200;
 const AUTO_PER_CHARACTER_MS = 35;
 const AUTO_RETRY_MS = 500;
 const SEEN_MAX = 400;
-// Long enough for a page to be drawn, too short to wait for.
 const SKIP_MS = 60;
 const PRESSABLE = 'a, button, input, select, textarea, summary, [role="button"], [contenteditable="true"]';
 
-/** A line as it compares: pages may trim it, split it or dress it. */
 const plain = text => String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
-/** How long Auto leaves a shown line on the page. */
 export function autoPause(length) {
     return AUTO_BASE_MS + Math.max(0, length) * AUTO_PER_CHARACTER_MS;
 }
 
-/** How many characters a speed has shown after a time; the whole line at Instant. */
 export function shownAfter(rate, elapsedMs, length) {
     return rate > 0 ? Math.min(length, Math.floor(elapsedMs * rate / 1000)) : length;
 }
 
 /**
- * The reader row of a kamige: Log, Auto and Speed, and Skip over lines already read. The whole line is in the
- * page from the start; only a highlight hides the part not reached yet, so
- * screen readers and copying always have all of it.
- * @param {{host: HTMLElement, root: HTMLElement, logButton?: HTMLElement|null, tools?: object|null}} options
- *   host is the story pager's element; tools are the table's view, intent, update, say and api
+ * Only a highlight hides unread text, so assistive technology and copying have the whole line.
  */
-export function createReader({ host, root, logButton = null, tools = null }) {
+export function createReader({ host, root, logButton = null, tools = null, dialog = null }) {
     const doc = host.ownerDocument;
     const view = doc.defaultView;
     const registry = view.CSS?.highlights;
     const canHide = Boolean(registry && view.Highlight);
+    const highlight = dialog ? 'bk-party-unread' : HIGHLIGHT;
     const seen = new Set();
     let prefs = readingPrefs();
+    if (dialog) prefs.auto = false;
     let line = null;
     let frame = 0;
     let timer = 0;
@@ -55,9 +49,8 @@ export function createReader({ host, root, logButton = null, tools = null }) {
     const element = h('div', { class: 'bk-reader', role: 'group', 'aria-label': 'Reading' }, [logButton, auto, speed].filter(Boolean));
 
     const isSpeaking = () => Boolean(root.querySelector('[data-bk-voice-state="speaking"], [data-bk-voice-state="loading"]'));
-    // The app keeps closed dialogs in the page: only one that shows holds Auto.
     const isCovered = () => [...doc.querySelectorAll('dialog[open], [aria-modal="true"]')]
-        .some(node => node.getClientRects().length > 0 && view.getComputedStyle(node).visibility !== 'hidden');
+        .some(node => node !== dialog && node.getClientRects().length > 0 && view.getComputedStyle(node).visibility !== 'hidden');
     const activePage = () => host.querySelector('[data-bk-active="true"]');
     const rate = () => (!canHide || root.dataset.bkPerf === 'lite' || isReducedMotionActive({ doc, win: view })
         ? 0
@@ -71,7 +64,9 @@ export function createReader({ host, root, logButton = null, tools = null }) {
     }
 
     function setPrefs(change) {
-        prefs = saveReadingPrefs(change);
+        prefs = dialog && 'auto' in change
+            ? { ...prefs, ...change }
+            : { ...saveReadingPrefs(change), auto: change.auto ?? prefs.auto };
         drawRow();
         if (change.speed && line && !line.done) {
             line.from = line.shown;
@@ -100,7 +95,7 @@ export function createReader({ host, root, logButton = null, tools = null }) {
 
     function finish() {
         view.cancelAnimationFrame(frame);
-        registry?.delete(HIGHLIGHT);
+        registry?.delete(highlight);
         if (!line) return;
         line.done = true;
         line.shown = line.text.length;
@@ -142,7 +137,7 @@ export function createReader({ host, root, logButton = null, tools = null }) {
         line.range = doc.createRange();
         line.range.selectNodeContents(target);
         hideRest();
-        registry.set(HIGHLIGHT, new view.Highlight(line.range));
+        registry.set(highlight, new view.Highlight(line.range));
         frame = view.requestAnimationFrame(step);
     }
 
@@ -220,7 +215,7 @@ export function createReader({ host, root, logButton = null, tools = null }) {
         if (destroyed) return;
         const target = activePage()?.querySelector('.bk-bubble-text');
         if (skipping && !pageRead(target)) return void stopSkip(target ? 'Stopped at a new line.' : 'Stopped at a choice.');
-        drawSkip(target);
+        if (!dialog) drawSkip(target);
         if (target) {
             begin(target);
         } else {
@@ -241,13 +236,16 @@ export function createReader({ host, root, logButton = null, tools = null }) {
         }
         if (!activePage()?.contains(event.target) || event.target.closest(PRESSABLE)) return;
         if (!line || String(view.getSelection?.() ?? '')) return;
-        if (!line.done) {
-            finish();
-            planTurn();
-            return;
-        }
+        if (reveal()) return;
         const next = host.querySelector('.bk-pager-next');
         if (next && !next.disabled) next.click();
+    }
+
+    function reveal() {
+        if (!line || line.done) return false;
+        finish();
+        planTurn();
+        return true;
     }
 
     const onVisibility = () => planTurn();
@@ -258,6 +256,16 @@ export function createReader({ host, root, logButton = null, tools = null }) {
     return {
         element,
         sync,
+        reveal,
+        pause() {
+            skipping = false;
+            setPrefs({ auto: false });
+            sync();
+        },
+        resume() {
+            prefs.speed = readingPrefs().speed;
+            drawRow();
+        },
         destroy() {
             destroyed = true;
             view.clearTimeout(timer);

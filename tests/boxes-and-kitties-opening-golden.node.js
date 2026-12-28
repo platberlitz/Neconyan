@@ -20,6 +20,8 @@
 // levels field at level 1. Every request and every other event is unchanged.
 // Recorded again when the levels state began keeping the milestones since the last
 // level (an empty reasons list at Begin). Nothing else changed.
+// The shared rule against handing the turn to the player updates the opening
+// prompts and the Game Master's sample line. The recorded events and state stay the same.
 //
 // To record again (only when an opening is meant to change):
 // BK_OPENING_GOLDEN_WRITE=1 node --test tests/boxes-and-kitties-opening-golden.node.js

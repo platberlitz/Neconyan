@@ -135,7 +135,7 @@ test('an edit stays inside the budget, a stale revision is refused, and Begin us
     assert.equal(sheet.sheetKind, 'persona');
     assert.equal(sheet.skillLabels.lore, 'Old Maps');
     assert.ok(sheet.perks.every(perk => perk.rule));
-    assert.equal(view.frozen?.rulesPromptVersion ?? 'bk-rules-prompt/3', 'bk-rules-prompt/3');
+    assert.equal(view.frozen?.rulesPromptVersion ?? 'bk-rules-prompt/4', 'bk-rules-prompt/4');
     // Begin used the setup up.
     assert.equal((await call(server, 'GET', `/drafts/${id}/sheet`)).status, 404);
 });

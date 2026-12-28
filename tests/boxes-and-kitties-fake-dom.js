@@ -106,6 +106,7 @@ export class FakeNode {
     remove() { this.parentNode?.removeChild(this); }
     replaceChildren(...nodes) { for (const child of [...this.childNodes]) child.remove(); this.append(...nodes); }
     replaceWith(...nodes) { const parent = this.parentNode; if (!parent) return; parent.insertBefore(nodes, this); this.remove(); }
+    before(...nodes) { this.parentNode?.insertBefore(nodes, this); }
     after(...nodes) { const parent = this.parentNode; if (parent) parent.insertBefore(nodes, this.nextSibling); }
     contains(node) { for (let at = node; at; at = at.parentNode) if (at === this) return true; return false; }
 }
@@ -118,6 +119,7 @@ export class FakeText extends FakeNode {
     }
     get textContent() { return this.nodeValue; }
     set textContent(value) { this.nodeValue = String(value); }
+    cloneNode() { return new FakeText(this.nodeValue); }
 }
 
 export class FakeElement extends FakeNode {
@@ -171,6 +173,12 @@ export class FakeElement extends FakeNode {
     get childElementCount() { return this.children.length; }
     get firstElementChild() { return this.children[0] ?? null; }
     get parentElement() { return this.parentNode instanceof FakeElement ? this.parentNode : null; }
+    cloneNode(deep = false) {
+        const clone = new FakeElement(this.localName);
+        for (const [name, value] of this.attributes) clone.setAttribute(name, value);
+        if (deep) clone.append(...this.childNodes.map(child => child.cloneNode(true)));
+        return clone;
+    }
     setAttribute(name, value) {
         this.attributes.set(name, String(value));
         if (name === 'value') this.value = String(value);
@@ -246,6 +254,9 @@ export function installFakeDom() {
         addEventListener() {},
         removeEventListener() {},
     };
+    globalThis.addEventListener = globalThis.removeEventListener = () => {};
+    globalThis.matchMedia = () => ({ matches: false });
+    globalThis.ResizeObserver = class { observe() {} disconnect() {} };
     globalThis.requestAnimationFrame = fn => setTimeout(fn, 0);
     globalThis.cancelAnimationFrame = id => clearTimeout(id);
     return document;

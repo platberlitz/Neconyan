@@ -88,13 +88,17 @@ function rules(nodes, visit, media = '') {
 }
 
 describe('Boxes & Kitties budgets', () => {
-    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 42.5 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 38.5 KiB, chatroom <= 22 KiB)', () => {
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
+    test('keeps the lazy stylesheets within their individual budgets', () => {
+        // Raised to 130.625 KiB (133,642 B measured) for the short desktop reader and phone pager.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130.625 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
-        expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(35 * KIB);
-        // Raised 42 -> 42.5 KiB (43,194 B measured) for BK21 short-phone scrollable .bk-menu.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(42.5 * KIB);
+        // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
+        // Raised to 35.375 KiB (36,192 B measured) for the same controls on waiting games.
+        expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(35.375 * KIB);
+        // Raised 42.5 -> 45 KiB (45,937 B measured) for the short landscape story view.
+        // Raised to 45.75 KiB (46,719 B measured) for the short landscape stage and reader.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(45.75 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
@@ -121,7 +125,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(61 * KIB);
     });
 
-    test('keeps the table view and its components under 175 KiB', () => {
+    test('keeps the table view and its components under 184.5 KiB', () => {
         // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, 165 -> 166 KiB (169,660 B) for Battle Retry narration + speaker contrast helper, and 166 -> 166.5 KiB (170,120 B) for Talk direct Send wiring, and 166.5 -> 168 KiB (171,884 B) for the full-bag alert and shop chip on the choices, and 168 -> 168.5 KiB (172,193 B) for the Models & profiles view guard and drawn shop icons, and 168.5 -> 169 KiB (172,917 B) for loading special-moment pictures lazily, and 169 -> 169.5 KiB (173,542 B) for reusing prepared cast expressions and preferring non-auto slots in actor-art.js.
         // Raised 169.5 -> 170 KiB (173,753 B measured) for level-ups (P5): the table's hook that loads the level-up card
         // lazily and plays its cue, and the level passed to the sheet (the act break's level line came first).
@@ -135,8 +139,12 @@ describe('Boxes & Kitties budgets', () => {
         // (shared/actor-art.js, shared/beats.js, views/table.js).
         // Raised 173.5 -> 175 KiB (178,795 B measured) for Kamige Maker's hooks in views/table.js: scenes that offer only people,
         // the reader row's mount and 'Chapter' for 'Act'. The scene page and the reader themselves load only for a kamige.
-        // Both together measure 178,943 B, under the same 175 KiB.
-            .toBeLessThanOrEqual(175 * KIB);
+        // Raised 175 -> 180.25 KiB (184,487 B measured) for paged talks, chapter starts,
+        // same-page resume and staging people without dialogue, then to 181 KiB
+        // (185,272 B measured) for conserving the active speaker and phone Talk pages.
+        // Raised to 184 KiB (188,126 B measured) for refitting controls in landscape and staging Persona initials.
+        // Raised to 184.5 KiB (188,861 B measured) for deferring a refit during editing.
+            .toBeLessThanOrEqual(184.5 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
@@ -154,7 +162,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together within 1,783 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together within 1,833.375 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -298,8 +306,28 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1770.5 -> 1771.5 KiB (1,813,559 B measured) so the maker names an invited character who can no longer be found.
         // Raised 1771.5 -> 1772.5 KiB (1,814,792 B measured) for translatable maker messages and the limit on invited characters.
         // Raised 1772.5 -> 1775 KiB (1,817,494 B measured) so lost or crowded cast can be put right under Bring along.
-        // Raised 1780 -> 1783 KiB for written House cast, workroom setup and slice-of-life endings.
-        expect(total).toBeLessThanOrEqual(1783 * KIB);
+        // Raised 1775 -> 1780 KiB (1,822,384 B measured) for playing, surprising and converting kamige builds (V12).
+        // Raised 1780 -> 1788 KiB (1,829,131 B measured) for fitting phone story pages and recovering missing stage sprites.
+        // The page fitter loads separately; the entry and table budgets are unchanged.
+        // Raised 1788 -> 1797 KiB (1,839,909 B measured) for the playtest fixes above,
+        // including the dynamically loaded page fitter and setup reload route.
+        // Raised to 1807 KiB (1,850,058 B measured) for Talk, cast saves, writing jobs and restoring Setup.
+        // Raised to 1808 KiB (1,851,145 B measured) for retrying Setup and Maker reads and stopping queued writing.
+        // Raised to 1816.75 KiB (1,860,201 B measured) for page refitting and Persona staging,
+        // recovering the remaining Setup data and completing Stop from its receipt.
+        // Raised to 1817.5 KiB (1,860,936 B measured) to keep the focused draft in place.
+        // Raised to 1830.625 KiB (1,874,531 B measured) with Kamige Maker parity, image prompts and
+        // the lazy My party conversation, which uses the same sentence fitting as phone Talk.
+        // Raised to 1833.375 KiB (1,877,367 B measured) for written cast and the Workroom story setup and endings.
+        expect(total).toBeLessThanOrEqual(1833.375 * KIB);
+    });
+
+    test('loads My party only when it opens from a kamige', () => {
+        const eager = new Set([...graphFiles('index.js'), ...graphFiles('views/table.js'), ...graphFiles('views/kamige-scene.js')]);
+        for (const file of ['views/kamige-party-chat.js', 'shared/party-chat-beats.js']) {
+            expect(eager.has(path.join(modeRoot, file))).toBe(false);
+        }
+        expect(fs.readFileSync(path.join(modeRoot, 'views', 'kamige-scene.js'), 'utf8')).toMatch(/import\('\.\/kamige-party-chat\.js'\)/);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
@@ -362,10 +390,11 @@ describe('Boxes & Kitties budgets', () => {
         expect(fs.readFileSync(path.join(modeRoot, 'views', 'table-side.js'), 'utf8')).toMatch(/import\('\.\.\/components\/leads\.js'\)/);
     });
 
-    test('keeps the talk view lazy and small (talk view <= 10.5 KiB, talk labels <= 2 KiB)', () => {
+    test('keeps the talk view lazy and small (talk view <= 14.25 KiB, talk labels <= 2 KiB)', () => {
         const size = file => fs.statSync(path.join(modeRoot, file)).size;
         // Raised 10 -> 11 KiB (10,999 B measured) for Talk direct speak submission, speech retention with action, stale-reply/error-announcement guards, and typed reload persistence, and 11 -> 12 KiB (11,801 B measured) for hiding unrewritten Talk intents while Write for me generates actual spoken lines.
-        expect(size(path.join('views', 'table-talk.js'))).toBeLessThanOrEqual(12 * KIB);
+        // Raised to 14.25 KiB (14,555 B measured) for the phone Talk pages and speaker focus.
+        expect(size(path.join('views', 'table-talk.js'))).toBeLessThanOrEqual(14.25 * KIB);
         expect(size(path.join('shared', 'talk-labels.js'))).toBeLessThanOrEqual(2 * KIB);
         const eager = new Set([...graphFiles('index.js'), ...graphFiles(path.join('views', 'table.js'))]);
         for (const file of ['views/table-talk.js', 'shared/talk-labels.js']) {
@@ -386,7 +415,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(fs.readFileSync(path.join(modeRoot, 'api.js'), 'utf8')).toMatch(/import\('\.\/generation-follow\.js'\)/);
     });
 
-    test('keeps the lazy Campaign Builder within its caps (builder/ <= 203 KiB, builder/index.js and its static imports <= 30 KiB, sheet <= 16 KiB with no hex colour) and out of every eager graph', () => {
+    test('keeps the lazy Campaign Builder within its caps (builder/ <= 204.25 KiB, builder/index.js and its static imports <= 30 KiB, sheet <= 16 KiB with no hex colour) and out of every eager graph', () => {
         const builderRoot = path.join(modeRoot, 'builder');
         const files = walk(builderRoot);
         expect(files.length).toBeGreaterThan(0);
@@ -427,7 +456,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 199.5 -> 200.5 KiB (204,876 B measured) so the maker names an invited character who can no longer be found.
         // Raised 200.5 -> 201 KiB (205,609 B measured) so the maker's own sentences and missing-card notes can be translated.
         // Raised 201 -> 203 KiB (207,703 B measured) so lost or crowded cast can be put right under Bring along.
-        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(203 * KIB);
+        // Raised to 204.25 KiB (209,078 B measured) for queued writing, retrying lookup and completing Stop from its receipt.
+        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(204.25 * KIB);
         expect(graphBytes(path.join('builder', 'index.js'))).toBeLessThanOrEqual(30 * KIB);
         expect(Buffer.byteLength(builderStylesheet)).toBeLessThanOrEqual(16 * KIB);
         expect(builderStylesheet).not.toMatch(/#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b(?!-)/i);

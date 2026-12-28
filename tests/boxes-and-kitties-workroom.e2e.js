@@ -4,9 +4,10 @@ import { expect } from '@playwright/test';
 import { createBuild } from '../src/boxes-and-kitties/builder/commands.js';
 import { commitEvents, loadCampaign, listLiveCampaignIds } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, STORY_SCREENSHOTS, chooseBest, goToChoicesPage, goToSetupStep, installStoryScreenshotArt, openAccount, openMode, press, screenshot, storyScreenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
-import { closeStageCard, follow, openKamige, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { checkTravellingInvite, closeStageCard, follow, openKamige, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -40,7 +41,7 @@ async function captureQuietEnding(page, info, root, { scenario, phone, kamige = 
         await settled(page);
         await closeStageCard(page, phone);
         await goToChoicesPage(page, phone);
-        const choice = page.locator(`${ROOT} .bk-page--choices :is(.bk-talk-chip, .bk-plaque-plain):not([disabled])`).first();
+        const choice = page.locator(`${ROOT} .bk-page--choices :is(.bk-talk-chip, .bk-plaque-plain):not(.bk-my-party):not([disabled])`).first();
         await press(page, choice, phone);
     } else {
         await waitForChoices(page);
@@ -96,6 +97,11 @@ for (const phone of [true, false]) {
             phone,
             configureSettings: saved => { saved.accountStorage = { ...saved.accountStorage, ...keys }; },
         });
+        fs.writeFileSync(path.join(app.dataRoot, 'default-user', 'characters', 'joss-finch.png'), makeCharacterPng({
+            name: 'Joss Finch',
+            description: 'A bookbinder who repairs the spines of the ledgers at the tram depot.',
+            personality: 'Patient with tangled string, impatient with unfinished tea.',
+        }));
         await openKamige(page);
         await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
         await press(page, page.locator(`${ROOT} .bk-scn-gallery button`).filter({ hasText: 'The Parcel for Nobody' }).first(), phone);
@@ -110,6 +116,11 @@ for (const phone of [true, false]) {
         await screenshot(page, info, `parcel-story-choices-${device}`);
         await goToSetupStep(page, 'character', phone);
         await page.locator('#bk-setup-name').fill('Wren Ashdown');
+        const cast = page.locator(`${ROOT} details[data-bk-setup-extra="cast"]`);
+        await press(page, cast.locator('summary'), phone);
+        const row = cast.locator('[data-cast-key="joss-finch.png"]');
+        await press(page, row.locator('.bk-cast-picker-option'), phone);
+        await expect(row.locator('.bk-cast-role-toggle')).toHaveText('Main character');
         await goToSetupStep(page, 'terms', phone);
         await press(page, page.locator('#bk-setup-accept'), phone);
         await press(page, page.locator(`${ROOT} .bk-begin`), phone);
@@ -130,8 +141,9 @@ for (const phone of [true, false]) {
             await goToChoicesPage(page, phone);
             await storyScreenshot(page, info, scenario, phone, 'choice');
         }
+        await closeStageCard(page, phone);
+        await checkTravellingInvite(page, phone, 'Joss Finch');
         if (phone) {
-            await closeStageCard(page, phone);
             await tableMenu(page, phone, '.bk-menu-save-once');
             await press(page, page.locator('#bk-saves [data-bk-slot="1"]'), phone);
             await expect(page.locator('#bk-saves .bk-saves-status')).toHaveText('Saved. You can load it any time, even after the story ends.');

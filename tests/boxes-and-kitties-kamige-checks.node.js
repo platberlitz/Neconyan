@@ -650,11 +650,13 @@ describe('Kamige checks', () => {
     it('checks what is written about a person', () => {
         const person = entry => sealed => { sealed.kamige.people = { [sealed.kamige.bonded[0]]: entry }; };
         assert.deepEqual(errorsAfter(person({ start: { trust: 1 }, clues: { noticed: 'She keeps the lamp.' }, words: { want: 'To be asked.' }, routeType: 'Slow Burn' })), []);
+        assert.deepEqual(errorsAfter(person({ routeType: 'She trusts you with the keys before she trusts you with the truth.' })), []);
         refuses(person({ start: { heart: 11 } }), /:start:heart$/);
         refuses(person({ start: { luck: 1 } }), /:start:luck$/);
         refuses(person({ clues: { bestest: 'Soon.' } }), /:clue:bestest$/);
         refuses(person({ words: { want: 'x'.repeat(161) } }), /:words:want$/);
         refuses(person({ routeType: '' }), /:route-type$/);
+        refuses(person({ routeType: 'x'.repeat(121) }), /:route-type$/);
         refuses(person({ start: { heart: 10, trust: 10 } }), /top-stage/);
     });
 });
