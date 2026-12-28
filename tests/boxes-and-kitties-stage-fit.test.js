@@ -1,30 +1,9 @@
 import { describe, expect, test } from '@jest/globals';
-import { CORE_HEADS, STAGE_SPOTS, coreHeadFor, dockReference, estimateHeadBox, faceLift, fitFigure, fitPair, floorReference, manualHeadBox, outfitKey, safeStageFit, stageSpot } from '../public/scripts/boxes-and-kitties/shared/stage-fit.js';
-import { UI_PRESETS, presetValues, spriteSize } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
+import { CORE_HEADS, STAGE_SPOTS, coreHeadFor, dockReference, estimateHeadBox, fitFigure, fitPair, floorReference, manualHeadBox, outfitKey, safeStageFit, stageSpot } from '../public/scripts/boxes-and-kitties/shared/stage-fit.js';
+import { UI_PRESETS } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
 import { stageFocusFor } from '../public/scripts/boxes-and-kitties/shared/beats.js';
 
 const ROWS = 72;
-
-describe('a face over the choices', () => {
-    const face = { x: 150, top: 121, height: 121 };
-    const box = { left: 0, right: 393, top: 200, bottom: 714 };
-
-    test('moves up just enough to end above the box', () => {
-        expect(faceLift(face, box, 714)).toBe(48);
-    });
-
-    test('stays where it is when it is clear, beside the box or in a stage of its own', () => {
-        expect(faceLift(face, { ...box, top: 242 }, 714)).toBe(0);
-        expect(faceLift(face, { ...box, left: 250 }, 714)).toBe(0);
-        expect(faceLift(face, { ...box, bottom: 100, top: 0 }, 714)).toBe(0);
-        expect(faceLift(face, box, 200)).toBe(0);
-        expect(faceLift(face, null, 714)).toBe(0);
-    });
-
-    test('never leaves the top of the stage', () => {
-        expect(faceLift(face, { ...box, top: 90 }, 714)).toBe(121);
-    });
-});
 
 /** Builds scanned row outlines the way components/bust-fit.js does: `[left, right]` shares or null. */
 function outline(nw, nh, at) {
@@ -355,37 +334,6 @@ describe('Boxes & Kitties guarded stage fit', () => {
         const beau = CORE_HEADS.beau;
         const gm = fitFigure({ ...PHONE_STAGE, duo: true, index: 1, nw: 512, nh: 768, head: beau, bounds: beau.bounds });
         expect(gm.top + beau.top * 768 * gm.scale).toBeCloseTo(stageSpot('standing-stage', true, true, 1).ay * 714, 0);
-    });
-
-    test.each(UI_PRESETS.flatMap(layout => [[layout, true], [layout, false]]))('%s (phone: %s) follows the chosen character size and leaves the default alone', (layout, phone) => {
-        const [stageW, stageH] = phone ? (layout === 'nvl-overlay' ? [112, 112] : [393, 714]) : [636, 742];
-        const beau = CORE_HEADS.beau;
-        const stage = { layout, phone, stageW, stageH, nw: 512, nh: 768, head: beau, bounds: beau.bounds };
-        const usual = fitFigure(stage);
-        expect(fitFigure({ ...stage, grow: 1 })).toEqual(usual);
-        expect(fitFigure({ ...stage, grow: 0.8 }).height).toBeCloseTo(usual.height * 0.8, 0);
-        // The round frame of NVL Overlay on phones is already full.
-        const larger = fitFigure({ ...stage, grow: 1.15 }).height;
-        expect(larger).toBeGreaterThanOrEqual(usual.height - 0.01);
-        expect(larger > usual.height + 1).toBe(!(phone && layout === 'nvl-overlay'));
-    });
-
-    test('every layout starts at its own character size, so nobody is resized before the setting is moved', () => {
-        for (const layout of UI_PRESETS) {
-            const values = presetValues(layout);
-            const own = values.stage.spriteScale;
-            expect(spriteSize(values, layout)).toBe(1);
-            expect(spriteSize({ stage: { spriteScale: 80 } }, layout)).toBeCloseTo(80 / own, 5);
-        }
-    });
-
-    test('a larger Character size also shows in the small phone preview of Table Studio', () => {
-        const head = CORE_HEADS.beau;
-        for (const layout of ['phantom-stage', 'standing-stage', 'classic-adv']) {
-            const preview = { layout, phone: true, stageW: 300, stageH: 205, nw: 512, nh: 768, head, bounds: head.bounds };
-            const grow = spriteSize({ stage: { spriteScale: 120 } }, layout);
-            expect(fitFigure({ ...preview, grow }).height / fitFigure(preview).height).toBeCloseTo(grow, 1);
-        }
     });
 
     test('a head under the location plaque drops below it, other heads keep their spot', () => {

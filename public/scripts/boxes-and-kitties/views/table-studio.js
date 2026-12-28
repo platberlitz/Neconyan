@@ -40,7 +40,6 @@ import {
     resetGroup,
     resolveUi,
     safeUi,
-    spriteSize,
     stripLookStyle,
 } from '../shared/ui-schema.js';
 import { coreHeadFor, dockReference, fitFigure, safeStageFit } from '../shared/stage-fit.js';
@@ -1264,7 +1263,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             const fit = () => {
                 const box = scene.getBoundingClientRect();
                 const art = artOf(actorImg.getAttribute('src'));
-                const at = actorImg.naturalWidth && box.height && fitFigure({ layout: activePreset, phone, bias: values.stage?.spriteBias, grow: spriteSize(values, activePreset), stageW: box.width, stageH: box.height, nw: actorImg.naturalWidth, nh: actorImg.naturalHeight, head: art, bounds: art.bounds });
+                const at = actorImg.naturalWidth && box.height && fitFigure({ layout: activePreset, phone, bias: values.stage?.spriteBias, size: (Number(values.stage?.spriteScale) || 100) / 100, stageW: box.width, stageH: box.height, nw: actorImg.naturalWidth, nh: actorImg.naturalHeight, head: art, bounds: art.bounds });
                 if (!at) return;
                 actorImg.style.cssText = `left:${at.left}px;top:${at.top}px;width:${at.width}px`;
                 holder.dataset.bkFit = 'head';
