@@ -4710,7 +4710,15 @@ async function renderRedisplayChatMessages({ messages, startIndex, pinBottomDuri
 const CHAT_ROW_KEPT_IMAGES = '.avatar img, img.neconyan-message-sleeper, img.neconyan-expression-portrait';
 const CHAT_ROW_MEDIA_IMAGES = '.mes_media_wrapper img.mes_img';
 // Attached pictures from rows a redraw removed. New rows add their media a moment later.
-let removedChatRowMedia = { pool: null, at: 0 };
+const REMOVED_CHAT_ROW_MEDIA_MS = 5000;
+let removedChatRowMedia = { pool: null, at: 0, timer: 0 };
+
+function setRemovedChatRowMedia(pool) {
+    clearTimeout(removedChatRowMedia.timer);
+    removedChatRowMedia = { pool, at: performance.now(), timer: 0 };
+    // Without this the pictures stay in memory until another message asks for one.
+    if (pool?.size) removedChatRowMedia.timer = setTimeout(() => setRemovedChatRowMedia(null), REMOVED_CHAT_ROW_MEDIA_MS);
+}
 
 /**
  * Takes the loaded pictures out of chat rows that a redraw is about to remove.
@@ -4721,7 +4729,7 @@ let removedChatRowMedia = { pool: null, at: 0 };
 function keepChatRowImages(rows) {
     const images = collectLoadedImages(rows, { selector: CHAT_ROW_KEPT_IMAGES, detach: true });
     const media = collectLoadedImages(rows, { selector: CHAT_ROW_MEDIA_IMAGES, detach: true });
-    removedChatRowMedia = { pool: media, at: performance.now() };
+    setRemovedChatRowMedia(media);
     return root => {
         adoptLoadedImages(root, images, { selector: CHAT_ROW_KEPT_IMAGES });
         adoptLoadedImages(root, media, { selector: CHAT_ROW_MEDIA_IMAGES });
@@ -4733,7 +4741,8 @@ function keepChatRowImages(rows) {
  * @returns {Map<string, Element[]>|null} Attached pictures removed by the latest redraw
  */
 function getRemovedChatRowMedia() {
-    if (performance.now() - removedChatRowMedia.at > 5000) removedChatRowMedia = { pool: null, at: 0 };
+    // A sleeping tab can come back before its timer runs.
+    if (performance.now() - removedChatRowMedia.at > REMOVED_CHAT_ROW_MEDIA_MS) setRemovedChatRowMedia(null);
     return removedChatRowMedia.pool;
 }
 
