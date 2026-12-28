@@ -275,26 +275,6 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         };
         expect(await seen()).toEqual([]);
 
-        await begin();
-        await tap(page.locator(phone ? `${ROOT} .bk-tab[data-bk-tab='bonds']` : `${ROOT} .bk-bonds-switch-btn[data-bk-opens='bonds']`));
-        await expect(page.locator(`${ROOT} .bk-bond-card:visible`).first()).toBeVisible();
-        const [firstNpc] = routes[0];
-        const pick = page.locator(`${ROOT} .bk-bond-pick[data-bk-hold="${firstNpc}"]`);
-        if (phone && await pick.isVisible()) await tap(pick);
-        const bond = page.locator(`${ROOT} .bk-bond-card:visible .bk-bond-who .bk-quiet`).filter({ hasText: ROUTE_TYPE }).first();
-        await expect(bond).toHaveText(ROUTE_TYPE);
-        await bond.scrollIntoViewIfNeeded();
-        await expect(bond).toBeInViewport({ ratio: 1 });
-        expect(await bond.evaluate(node => {
-            const range = document.createRange();
-            range.selectNodeContents(node);
-            const box = node.closest('.bk-bond-card').getBoundingClientRect();
-            const lines = [...range.getClientRects()];
-            return lines.length > 0 && lines.every(rect => rect.left >= box.left - 1 && rect.right <= box.right + 1
-                && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1);
-        })).toBe(true);
-        await show('long-bond-label');
-
         await reload();
         await gallery('surprise');
         await expect(card(id)).toContainText(parts.premise.value.title);
@@ -328,6 +308,31 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         expect(stored(copy).parts.finale.value).toEqual(parts.finale.value);
         expect(stored(id).sealed).toBe(true);
         expect(stored(id).parts).toEqual(parts);
+
+        // Playing it also keeps it, so this comes after Keep.
+        await reload();
+        await gallery('surprise');
+        await tap(card(id).locator('[data-bk-build-play]'));
+        await setupOpen(page);
+        await begin();
+        await tap(page.locator(phone ? `${ROOT} .bk-tab[data-bk-tab='bonds']` : `${ROOT} .bk-bonds-switch-btn[data-bk-opens='bonds']`));
+        await expect(page.locator(`${ROOT} .bk-bond-card:visible`).first()).toBeVisible();
+        const [firstNpc] = routes[0];
+        const pick = page.locator(`${ROOT} .bk-bond-pick[data-bk-hold="${firstNpc}"]`);
+        if (phone && await pick.isVisible()) await tap(pick);
+        const bond = page.locator(`${ROOT} .bk-bond-card:visible .bk-bond-who .bk-quiet`).filter({ hasText: ROUTE_TYPE }).first();
+        await expect(bond).toHaveText(ROUTE_TYPE);
+        await bond.scrollIntoViewIfNeeded();
+        await expect(bond).toBeInViewport({ ratio: 1 });
+        expect(await bond.evaluate(node => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const box = node.closest('.bk-bond-card').getBoundingClientRect();
+            const lines = [...range.getClientRects()];
+            return lines.length > 0 && lines.every(rect => rect.left >= box.left - 1 && rect.right <= box.right + 1
+                && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1);
+        })).toBe(true);
+        await show('long-bond-label');
         expect(faults).toEqual([]);
     });
 }

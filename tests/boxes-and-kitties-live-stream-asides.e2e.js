@@ -538,8 +538,12 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
                 await expectPageFits();
                 await expect(aside.locator('.bk-bubble-text')).toHaveText('They know we can hear them now.');
                 const asideHead = aside.locator('.bk-bubble-head');
-                const labels = asideHead.locator(':is(.bk-bubble-name, .bk-bubble-role, .bk-bubble-expr)');
-                await expect(labels).toHaveText(['Seren Ashbough', 'Elf ranger of Greyheather Moor', 'Thinking']);
+                const role = asideHead.locator('.bk-bubble-role');
+                await expect(role).toHaveText('Elf ranger of Greyheather Moor');
+                // The narrowest pages leave the role out, for every speaker.
+                await expect(role).toBeVisible({ visible: width === 393 });
+                const labels = asideHead.locator(`:is(.bk-bubble-name, ${width === 393 ? '.bk-bubble-role, ' : ''}.bk-bubble-expr)`);
+                await expect(labels).toHaveText(['Seren Ashbough', ...(width === 393 ? ['Elf ranger of Greyheather Moor'] : []), 'Thinking']);
                 await expect.poll(() => labels.evaluateAll(nodes => nodes.every(label => {
                     const box = label.closest('.bk-aside-box').getBoundingClientRect();
                     const bounds = label.getBoundingClientRect();
