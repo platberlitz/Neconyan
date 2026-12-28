@@ -163,7 +163,7 @@ export async function showStudioPreview(page, phone) {
 }
 
 export async function goToChoicesPage(page, phone) {
-    const isPages = await page.evaluate(() => document.querySelector('#bk-root')?.dataset.bkFlow === 'pages');
+    const isPages = await page.locator(`${ROOT}[data-bk-flow="pages"], ${ROOT} [data-bk-paged-talk="true"]`).count();
     if (!isPages) return;
     const hasChoicesPage = await page.locator(`${ROOT} .bk-page--choices`).count();
     if (!hasChoicesPage) return;
@@ -189,6 +189,25 @@ export async function goToChoicesPage(page, phone) {
         const target = document.querySelector(selector);
         return Boolean(track && target && Math.abs(target.getBoundingClientRect().left - track.getBoundingClientRect().left) <= 4);
     }, active), { timeout: 10000 }).toBe(true);
+}
+
+/** Turns to a particular choice before trying to tap it, even when more than one page offers choices. */
+export async function goToChoice(page, choice, phone) {
+    const pages = page.locator(`${ROOT} .bk-story-pager .bk-page`);
+    const limit = await pages.count();
+    for (let i = 0; i < limit; i++) {
+        const offset = await choice.evaluate(button => {
+            const slide = button.closest('.bk-page');
+            if (!slide) return 0;
+            const siblings = [...slide.parentElement.children];
+            return siblings.indexOf(slide) - siblings.findIndex(node => node.dataset.bkActive === 'true');
+        });
+        if (!offset) break;
+        const direction = offset > 0 ? 'next' : 'prev';
+        await press(page, page.locator(`${ROOT} .bk-story-pager .bk-pager-${direction}`), phone);
+    }
+    await expect(choice).toBeVisible();
+    await expect.poll(() => choice.evaluate(button => !button.closest('[inert]'))).toBe(true);
 }
 
 export function currentTurnNumber(page) {
@@ -289,6 +308,7 @@ export async function chooseBest(page, phone) {
     const plaques = page.locator(`${ROOT} .bk-plaques .bk-plaque:not(.bk-offer)`);
     const confirmMove = page.locator(`${ROOT} [data-bk-confirm-move='true']`);
     if (index >= 0) {
+        await goToChoice(page, plaques.nth(index), phone);
         await press(page, plaques.nth(index), phone);
         if (await confirmMove.isVisible().catch(() => false)) {
             await press(page, confirmMove, phone);
@@ -296,6 +316,7 @@ export async function chooseBest(page, phone) {
         return;
     }
     // Every choice is Deadly: preview confirm in battle, or second press in exploration.
+    await goToChoice(page, plaques.first(), phone);
     await press(page, plaques.first(), phone);
     if (await confirmMove.isVisible().catch(() => false)) {
         await press(page, confirmMove, phone);
