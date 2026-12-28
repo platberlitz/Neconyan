@@ -823,6 +823,23 @@ async function personaAcrossLayouts(page, initials) {
     await page.evaluate(() => { document.querySelector('#bk-root').dataset.bkLayout = 'classic-adv'; });
 }
 
+/** The share of the smaller face area that the two people on stage have in common. */
+const sharedFace = page => page.evaluate(() => {
+    const faces = [...document.querySelectorAll('#bk-root .bk-stage-actors .bk-actor-slot')]
+        .filter(slot => slot.getClientRects().length && slot.dataset.bkFit === 'head' && slot.querySelector('img'))
+        .map(slot => {
+            const at = name => parseFloat(slot.style.getPropertyValue(`--bk-head-${name}`));
+            const { left, top } = slot.getBoundingClientRect();
+            const size = at('s');
+            return { left: left + at('x') - 0.4 * size, top: top + at('y'), width: 0.8 * size, height: size };
+        });
+    if (faces.length !== 2) return `${faces.length} faces`;
+    const [a, b] = faces;
+    const wide = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left);
+    const high = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top);
+    return Math.max(0, wide) * Math.max(0, high) / Math.min(a.width * a.height, b.width * b.height);
+});
+
 async function compareOrdinaryStage(app, info, phone) {
     const { page, id, sprites } = await begin(app, phone, {
         cast: [TAMSIN, OREN],
@@ -953,6 +970,26 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await turnTo(page, phone, 'Both can be true.');
         await expect(page.locator(`${ACTIVE} .bk-bubble-name`)).toHaveText('Alhaitham');
         await expect(page.locator(`${ROOT} .bk-actor-slot[data-bk-speaking="true"] img`)).toHaveAttribute('src', new RegExp(sprites.Alhaitham.join('|')));
+    });
+
+    test(`nobody hides another face while two people share the stage on ${size}`, async ({ app }, info) => {
+        test.setTimeout(300000);
+        const { page } = await begin(app, phone);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await toFirst(page, phone);
+        await turnTo(page, phone, 'The rain came down');
+        // NVL Overlay shows people in a round frame instead of standing them on the stage.
+        for (const layout of LAYOUTS.filter(id => id !== 'nvl-overlay')) {
+            for (const zoom of phone ? ['100%', '125%'] : ['100%']) {
+                await page.evaluate(([layout, zoom]) => {
+                    document.querySelector('#bk-root').dataset.bkLayout = layout;
+                    document.documentElement.style.fontSize = zoom;
+                }, [layout, zoom]);
+                await settle(page);
+                await expect.poll(() => sharedFace(page), { message: `${layout} at ${zoom} text`, timeout: 10000 }).toBeLessThanOrEqual(0.1);
+                await screenshot(page, info, `two-faces-${size}-${layout}-${zoom.slice(0, -1)}`);
+            }
+        }
     });
 
     test(`everyone stands on the stage under his own name, and the whole scene can be read, on ${size}`, async ({ app }, info) => {
