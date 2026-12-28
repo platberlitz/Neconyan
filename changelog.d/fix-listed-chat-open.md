@@ -1,1 +1,0 @@
-Opening a chat from **Chat History** no longer shows another chat's messages under its name, which could replace the saved chat on your next edit or message; tapping two chats quickly or using the same character on two devices no longer mixes them up either, and a chat whose file is gone opens your latest chat under its own name.
