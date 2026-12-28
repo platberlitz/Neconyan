@@ -340,7 +340,9 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await press(page, page.locator(`${ROOT} .bk-page--choices`).getByRole('button', { name: 'Talk to Beau' }), phone);
         await settled(page);
         await goToChoicesPage(page, phone);
+        await expect(slot(page, 'primary')).toHaveAttribute('src', new RegExp(sprites.Beau[0]));
         await turnTo(page, phone, 'You ask where I was');
+        await expect(page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"] .bk-bubble-name`)).toHaveText('Alhaitham');
         await rightPeople(page, await open(page), sprites, phone);
         await screenshot(page, info, `phone-stage-talk-open-${size}`);
         await goToChoicesPage(page, phone);
