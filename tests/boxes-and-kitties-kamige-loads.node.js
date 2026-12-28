@@ -51,10 +51,16 @@ describe('Saving and loading a kamige through the server', () => {
         const { campaign, state: stored } = loadCampaign(root, id);
         // Older tellings filed this third offer at the chapter break, even with fights off.
         const offers = advanceOffers({ ...stored, kamige: null });
+        const damage = Math.min(9, stored.sheet.health.now - 1);
+        assert.ok(damage > 0);
         commitEvents(root, id, stored, [{
             type: 'act.completed',
             turn: stored.turn,
             data: { act: stored.act, settled: true, offers },
+        }, {
+            type: 'effects.applied',
+            turn: stored.turn,
+            data: { effects: [{ type: 'health', value: -damage, source: 'physical' }], stage: 'turn' },
         }], { campaign });
         assert.equal((await save(server, id, await settledState(server, id), '1')).status, 201);
         const loaded = await load(server, id, '1');
@@ -62,10 +68,13 @@ describe('Saving and loading a kamige through the server', () => {
         state = await settledState(server, loaded);
         assert.equal(state.phase, 'awaiting-advance');
         assert.deepEqual(state.advance.offers.map(offer => offer.id), ['train-most', 'train-two']);
+        assert.equal(state.advance.chapterRecovery, 8);
+        const health = state.sheet.health;
         await ok(server, 'POST', `/campaigns/${loaded}/advance`, { seq: state.seq, advanceId: 'train-most', rest: 0 });
         state = await settledState(server, loaded);
         assert.equal(state.act, 2);
         assert.equal(state.phase, 'awaiting-choice');
+        assert.deepEqual(state.sheet.health, { now: Math.min(health.max, health.now + 8), max: health.max });
     });
 
     it('keeps a roll through every load, and rolls afresh in a new telling', async t => {

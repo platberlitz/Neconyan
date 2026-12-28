@@ -10,7 +10,7 @@ import { isArtPlaceholder } from '../art/match.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { SKILLS, STATUSES, TIERS, LENGTHS } from '../rules/tables/v1.js';
 import { publicSheetEntries } from '../rules/persona-sheet-view.js';
-import { canChangeCampaignLength, chapterOffers, effectiveLengthId, effectiveLimits, isPastTurnCap } from '../rules/arc.js';
+import { canChangeCampaignLength, chapterOffers, chapterRecovery, effectiveLengthId, effectiveLimits, isPastTurnCap } from '../rules/arc.js';
 import { dispositionWord } from './state.js';
 import { publicBattle, publicBattleSummary, publicCard, publicParty, publicPowers } from './public-battle.js';
 import { publicStageProp } from '../stage-prop-html.js';
@@ -570,6 +570,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
     const lengthOverridden = Boolean(campaign?.frozen?.length && lengthId !== campaign.frozen.length);
     const pastTurnCap = isPastTurnCap(state, campaign);
     const canEditLength = canChangeCampaignLength(state).ok;
+    const recovery = chapterRecovery(state);
     return {
         id: campaign.id,
         title: text(campaign.title),
@@ -630,6 +631,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             advance: state.advance ? {
                 act: state.advance.act,
                 offers: clone(chapterOffers(state)),
+                ...(recovery ? { chapterRecovery: recovery } : {}),
                 restExtraSupplies: signatureFor(campaign.frozen?.signature ?? world?.sealed?.signatureId ?? knownGenre(campaign.frozen?.genre)?.mechanics?.signatureRule ?? 'none').restExtraSupplies,
                 ...(actBreakLevel(state, world) ? { level: actBreakLevel(state, world) } : {}),
             } : null,
