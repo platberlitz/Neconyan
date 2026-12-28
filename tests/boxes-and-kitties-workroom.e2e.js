@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect } from '@playwright/test';
+import { createBuild } from '../src/boxes-and-kitties/builder/commands.js';
 import { loadCampaign, listLiveCampaignIds } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
@@ -21,6 +22,37 @@ function answerDialog(page, phone, name) {
     const dialog = page.locator('dialog.popup[open]').last();
     return press(page, dialog.getByRole('button', { name, exact: true }), phone);
 }
+
+test('playing an unedited Parcel build offers the Workroom choices', async ({ app }, info) => {
+    test.setTimeout(120000);
+    const phone = false;
+    const { page } = await openAccount(app, {
+        phone,
+        configureSettings: saved => { saved.accountStorage = { ...saved.accountStorage, 'neconyanAssistantGender:taro': 'male' }; },
+    });
+    const root = campaignRoot(app);
+    const { body: { build } } = await createBuild(root, { kind: 'kamige', scenarioId: 'the-parcel-for-nobody', sealed: false });
+    await openKamige(page);
+    await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
+    await press(page, page.locator(`${ROOT} [data-bk-scn-tab="mine"]`), phone);
+    await press(page, page.locator(`${ROOT} [data-bk-build-play="${build.id}"]`), phone);
+    const taro = page.getByRole('combobox', { name: 'Taro', exact: true });
+    await expect(taro).toBeVisible();
+    await expect(taro).toHaveValue('male');
+    await taro.selectOption('neutral');
+    await screenshot(page, info, 'parcel-build-story-choices');
+    await goToSetupStep(page, 'character', phone);
+    await page.locator('#bk-setup-name').fill('Wren Ashdown');
+    await goToSetupStep(page, 'terms', phone);
+    await press(page, page.locator('#bk-setup-accept'), phone);
+    await press(page, page.locator(`${ROOT} .bk-begin`), phone);
+    await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+    await settled(page);
+    const [id] = listLiveCampaignIds(root);
+    const { campaign } = loadCampaign(root, id, { repair: false });
+    expect(campaign.frozen.scenario.source).toBe('build');
+    expect(campaign.frozen.storyGenders.taro).toBe('neutral');
+});
 
 for (const phone of [true, false]) {
     const device = phone ? 'phone' : 'desktop';

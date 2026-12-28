@@ -75,6 +75,21 @@ export function actFor(world, act) {
     return world?.sealed?.acts?.find(entry => entry.n === act) ?? null;
 }
 
+/** The clue and act break earned together, whatever filled the Objective. */
+export function actCompletionEvents(state, world, { settled = false } = {}) {
+    const events = [];
+    const clue = actFor(world, state.act)?.factOnComplete;
+    if (clue && !state.revealedFacts.includes(clue)) {
+        events.push({ type: 'effects.applied', turn: state.turn, data: { effects: [{ type: 'fact.reveal', id: clue }], stage: 'act' } });
+    }
+    events.push({
+        type: 'act.completed',
+        turn: state.turn,
+        data: { act: state.act, offers: advanceOffers(state), ...(settled ? { settled: true } : {}) },
+    });
+    return events;
+}
+
 export function objectiveMaxFor(world, act, lengthId) {
     const entry = actFor(world, act);
     return Number.isInteger(entry?.objectiveSegments) ? entry.objectiveSegments : lengthFor(lengthId).objectiveSegments;

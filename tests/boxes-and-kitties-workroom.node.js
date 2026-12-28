@@ -8,17 +8,22 @@ import { planPlayPuzzle } from '../src/boxes-and-kitties/modules/puzzle-draft.js
 import { epilogueContext } from '../src/boxes-and-kitties/prompts/context.js';
 import { bundledKamige, bundledScenarios } from '../src/boxes-and-kitties/scenarios.js';
 import { evaluateCondition, evaluateEnding } from '../src/boxes-and-kitties/rules/endings.js';
+import { startTalk } from '../src/boxes-and-kitties/rules/dialogue.js';
+import { actOnItem, settleEvents } from '../src/boxes-and-kitties/rules/items.js';
 import { OUTCOMES } from '../src/boxes-and-kitties/rules/outcome.js';
+import { puzzleAuthorEvents, progressEvents } from '../src/boxes-and-kitties/rules/puzzles.js';
 import { routeOpen } from '../src/boxes-and-kitties/rules/routes.js';
-import { openingLines } from '../src/boxes-and-kitties/rules/script.js';
+import { answerLines, openingLines } from '../src/boxes-and-kitties/rules/script.js';
 import { storyWords, STORY_GENDERS } from '../src/boxes-and-kitties/rules/story-gender.js';
 import { present } from '../src/boxes-and-kitties/rules/turn-machine.js';
+import { adventureTerms } from '../src/boxes-and-kitties/rules/version.js';
 import { startServer } from './boxes-and-kitties-build-run-fixture.js';
 import { evidenceFor, playKamige } from './boxes-and-kitties-kamige-fixture.js';
 import { player, start } from './boxes-and-kitties-kamige-reader.js';
-import { begin } from './boxes-and-kitties-kamige-server.js';
+import { begin, ok } from './boxes-and-kitties-kamige-server.js';
 import { openRun } from './boxes-and-kitties-kamige-stored.js';
 import { stop } from './boxes-and-kitties-kamige-tellings.js';
+import { commit, newGame } from './boxes-and-kitties-play-harness.js';
 
 const writtenLines = ({ scenes, hearts }) => [
     ...Object.values(scenes).flatMap(({ lines, after, closing = [] }) => [...lines, ...Object.values(after).flat(), ...closing]),
@@ -79,6 +84,73 @@ test('Parcel always writes pronouns for named Workroom leads with tokens', () =>
     ];
     for (const text of prose.filter(line => /\b(miso|taro|nori)\b/i.test(line))) {
         assert.doesNotMatch(text, /\b(he|she|his|her|him|hers|himself|herself)\b/i);
+    }
+});
+
+test('Build out retains the Workroom choices and resolves written lines in the copy', async t => {
+    const server = await startServer(t);
+    const home = { miso: 'female', taro: 'male', nori: 'neutral' };
+    const settingsFile = path.join(server.accountRoot, 'settings.json');
+    const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+    settings.accountStorage = Object.fromEntries(Object.entries(home).map(([person, gender]) => [`neconyanAssistantGender:${person}`, gender]));
+    fs.writeFileSync(settingsFile, JSON.stringify(settings));
+    const genders = { miso: 'male', taro: 'neutral', nori: 'female' };
+    for (const [story, kind] of [['doors-at-six', 'campaign'], ['the-parcel-for-nobody', 'kamige']]) {
+        const scenarioId = kind === 'campaign'
+            ? (await ok(server, 'POST', `/scenarios/${story}/copy`)).scenario.id
+            : story;
+        const { build } = await ok(server, 'POST', '/builds', { kind, scenarioId, sealed: false });
+        const { draft } = await ok(server, 'POST', '/drafts', { buildId: build.id });
+        assert.equal(draft.worldReady, true);
+        assert.deepEqual(draft.storyGenders, home);
+        assert.equal(draft.workroomVoices, undefined);
+        const { campaignId } = await ok(server, 'POST', `/drafts/${draft.id}/begin`, {
+            revision: draft.revision, character: { name: 'Pip', archetype: 'scout' }, accept: true, storyGenders: genders,
+        });
+        const { campaign, world, state } = openRun(server, campaignId);
+        assert.equal(campaign.frozen.scenario.source, 'build');
+        assert.deepEqual(campaign.frozen.storyGenders, genders);
+        assert.deepEqual(world.sealed.storyGenders, genders);
+        assert.match(world.sealed.cast.find(person => person.id === 'taro').storyVoice, /\bthey\b/i);
+        if (kind === 'kamige') {
+            const lines = answerLines(state, world, { scene: 'last-light', decision: 'last-light-hour', option: 'with-taro' });
+            assert.match(lines.map(line => line.text).join(' '), /they smile at the pipe/);
+        } else {
+            assert.equal(world.sealed.noFights, true);
+        }
+    }
+});
+
+test('showing Osgood’s card to Miso reveals the invitation count when it completes Act 1', () => {
+    const { world, scenario } = bundledScenarios().entries['doors-at-six'];
+    const made = newGame({ world, tierId: 'housecat', signatureId: 'none', genreId: scenario.genre });
+    const { game } = made;
+    let state = made.state;
+    if (!state.adventure) {
+        state = commit(state, [{ type: 'adventure.enabled', turn: state.turn, data: adventureTerms() }], game);
+    }
+    state = commit(state, puzzleAuthorEvents(state, game), game);
+    const lead = world.sealed.puzzles.find(puzzle => puzzle.act === 1);
+    const rewarded = progressEvents(state, game, { id: lead.id, step: lead.steps[0], index: 0 }, 'arrive');
+    const prepared = rewarded.after;
+    prepared.scene.location = world.sealed.cast.find(person => person.id === 'miso').location;
+    prepared.scene.npcsPresent = ['miso'];
+    prepared.clocks.objective.now = prepared.clocks.objective.max - 1;
+    assert.ok(!prepared.revealedFacts.includes('f5'));
+
+    for (const duringTalk of [false, true]) {
+        const ready = duringTalk
+            ? startTalk(prepared, game, { id: 'talk-miso', npc: 'miso' }, { spoken: null, speechGuard: null }).after
+            : prepared;
+        const shown = actOnItem(ready, game, { verb: 'show', npc: 'miso', itemKey: lead.items[0].key, requestId: 'show-card' });
+        const after = commit(ready, shown.events, game);
+        const settled = settleEvents(after, game);
+        const finished = settled.length ? commit(after, settled, game) : after;
+        const events = [...shown.events, ...settled];
+        assert.ok((duringTalk ? shown.events : settled).some(event => event.type === 'act.completed'));
+        assert.equal(events.filter(event => event.data.effects?.some(effect => effect.type === 'fact.reveal' && effect.id === 'f5')).length, 1);
+        assert.ok(finished.revealedFacts.includes('f5'));
+        assert.equal(finished.advance.act, 1);
     }
 });
 

@@ -1275,9 +1275,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         draft.castSelection = made.build?.cast || null;
         castPickerBadge.textContent = draft.castSelection ? `${draft.castSelection.count} selected` : '';
         const { focus, bonds } = read?.build?.brief?.kamige ?? {};
-        pickScenario({ ...scenario, id, source: 'build', draftId: made.id, build: made.build, art: made.art, locks: {}, focus, bonds: focus !== 'mystery' || bonds === true });
+        pickScenario({ ...scenario, id, source: 'build', draftId: made.id, build: made.build, art: made.art, storyGenders: made.storyGenders, locks: {}, focus, bonds: focus !== 'mystery' || bonds === true });
         kamige?.show(card);
-        wizardPager.go(1);
+        wizardPager.go(made.storyGenders ? 0 : 1);
     }
 
     pickScenario(gallery.current());

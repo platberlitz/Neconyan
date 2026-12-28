@@ -11,8 +11,8 @@ import { freeActionChoiceId, sealFreeAction } from './stakes.js';
 import { buildFreeBattleChoice } from './battle-deck.js';
 import {
     actCompletes,
+    actCompletionEvents,
     actFor,
-    advanceOffers,
     boundaryEffects,
     finaleDue,
     isDoomFull,
@@ -495,21 +495,15 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
         events.push(...closing);
         after = applyPreview(after, closing, game.at);
     }
-    let tail;
+    let tail = [];
     if (ending) {
-        tail = event('ending.triggered', state.turn, { ...ending, at: game.at ?? null });
+        tail = [event('ending.triggered', state.turn, { ...ending, at: game.at ?? null })];
     } else if (actCompletes(after)) {
-        const discovery = actFor(game.world, after.act)?.factOnComplete;
-        if (discovery && !after.revealedFacts.includes(discovery)) {
-            const fact = event('effects.applied', state.turn, { effects: [{ type: 'fact.reveal', id: discovery }], stage: 'act' });
-            events.push(fact);
-            after = applyPreview(after, [fact], game.at);
-        }
-        tail = event('act.completed', state.turn, { act: after.act, offers: advanceOffers(after) });
+        tail = actCompletionEvents(after, game.world);
     }
-    if (tail) {
-        events.push(tail);
-        after = applyPreview(after, [tail], game.at);
+    if (tail.length) {
+        events.push(...tail);
+        after = applyPreview(after, tail, game.at);
     }
     return {
         duplicate: false,
