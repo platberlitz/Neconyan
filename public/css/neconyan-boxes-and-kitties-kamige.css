@@ -17,7 +17,7 @@
 /* The edge of a card stands out from the card with any accent, and stays quieter than the pointed one. */
 #bk-root .bk-plaque-plain, #bk-root[data-bk-kind='kamige'] .bk-talk-chip { border-color: var(--bk-accent-ink); }
 #bk-root[data-bk-kind='kamige'] .bk-talk-row { flex-flow: column nowrap; max-height: none; overflow: visible; }
-#bk-root[data-bk-kind='kamige'] .bk-talk-row .bk-talk-chip { width: 100%; min-height: 48px; padding: 0.5rem 0.75rem; border-radius: var(--bk-radius-plaque); text-align: start; }
+#bk-root[data-bk-kind='kamige'] .bk-talk-row .bk-talk-chip { width: 100%; min-height: 48px; padding: 0.5rem 0.75rem; border-radius: var(--bk-radius-plaque); justify-content: flex-start; text-align: start; }
 #bk-root[data-bk-kind='kamige'] .bk-talk-row .bk-talk-verb::after { content: none; }
 #bk-root[data-bk-kind='kamige'] .bk-kamige-travellers { display: grid; gap: .375rem; max-height: calc(144px + .75rem); overflow-y: auto; overscroll-behavior: contain; }
 #bk-root .bk-party-chat .bk-relog-panel { grid-template-rows: auto auto minmax(0, 1fr); }
