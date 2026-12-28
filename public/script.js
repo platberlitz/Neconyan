@@ -20600,6 +20600,10 @@ function scheduleSwipeChromeRestore(updateCounters = false) {
 function changeChatChromeForReader(mutate) {
     const element = chatElement?.[0];
     if (!element || chatChromeChangeDepth > 0) return mutate();
+    // The scroll event of a key press or a dragged scrollbar can still be on its way: the reader has already left the end.
+    if (isChatHeldAtBottomByLoad() && element.scrollTop < chatLastBottomPinScrollTop && !isChatScrolledNearBottom()) {
+        clearChatLoadBottomLock();
+    }
     if (isChatHeldAtBottomByLoad()) {
         chatChromeChangeDepth += 1;
         try {

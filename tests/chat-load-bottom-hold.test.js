@@ -34,6 +34,7 @@ function createHarness() {
         chatLoadBottomLockUntil: 0,
         chatLoadBottomLockExpiryTimer: 0,
         chatLoadBottomPinFrame: 0,
+        chatLastBottomPinScrollTop: 0,
         chatScrollVersion: 0,
         chatChromeChangeDepth: 0,
         scrollLock: false,
@@ -48,7 +49,10 @@ function createHarness() {
         syncChatBlockHeightsAboveViewport: jest.fn(),
         markReaderPreservingResizeBlock: jest.fn(),
         refreshObservedChatMessageResizeViewportStates: jest.fn(),
-        scrollChatElementToBottom: jest.fn(() => { chat.scrollTop = chat.scrollHeight - chat.clientHeight; }),
+        scrollChatElementToBottom: jest.fn(() => {
+            chat.scrollTop = chat.scrollHeight - chat.clientHeight;
+            context.chatLastBottomPinScrollTop = chat.scrollTop;
+        }),
     };
     vm.runInNewContext([
         ...['isChatScrolledNearBottom', 'isChatLoadBottomLockActive', 'isChatHeldAtBottomByLoad', 'clearChatLoadBottomLock',
@@ -107,6 +111,18 @@ describe('a chat load that keeps the chat at its end', () => {
         // The expiry of the load that was left behind has nothing more to do.
         h.advance(3000);
         expect(h.context.refreshObservedChatMessageResizeViewportStates).toHaveBeenCalledTimes(1);
+    });
+
+    test('lets a key press or a dragged scrollbar win before its scroll event arrives', () => {
+        const h = createHarness();
+        h.beginChatLoadBottomLock();
+        h.chat.scrollTop = 1000;
+        h.context.scrollChatElementToBottom.mockClear();
+
+        h.changeChatChromeForReader(() => {});
+        expect(h.context.restoreVisibleChatMessageAnchor).toHaveBeenCalledWith({ messageId: '3' });
+        expect(h.context.scrollChatElementToBottom).not.toHaveBeenCalled();
+        expect(h.chat.scrollTop).toBe(1000);
     });
 
     test.each([
