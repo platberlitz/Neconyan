@@ -6,7 +6,7 @@ import { commitEvents, loadCampaign, listLiveCampaignIds } from '../src/boxes-an
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, STORY_SCREENSHOTS, chooseBest, goToChoicesPage, goToSetupStep, installStoryScreenshotArt, openAccount, openMode, press, screenshot, storyScreenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, STORY_SCREENSHOTS, chooseBest, goToChoice, goToChoicesPage, goToSetupStep, installStoryScreenshotArt, openAccount, openMode, press, screenshot, storyScreenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 import { checkTravellingInvite, closeStageCard, follow, openKamige, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -42,6 +42,7 @@ async function captureQuietEnding(page, info, root, { scenario, phone, kamige = 
         await closeStageCard(page, phone);
         await goToChoicesPage(page, phone);
         const choice = page.locator(`${ROOT} .bk-page--choices :is(.bk-talk-chip, .bk-plaque-plain):not(.bk-my-party):not([disabled])`).first();
+        await goToChoice(page, choice, phone);
         await press(page, choice, phone);
     } else {
         await waitForChoices(page);
@@ -137,12 +138,21 @@ for (const phone of [true, false]) {
         if (STORY_SCREENSHOTS) await closeStageCard(page, phone);
         await storyScreenshot(page, info, scenario, phone, 'opening');
         await screenshot(page, info, `parcel-opening-${device}`);
+        await closeStageCard(page, phone);
+        await goToChoicesPage(page, phone);
+        const choices = page.locator(`${ROOT} .bk-page--choices`);
+        await expect(choices.locator('.bk-my-party')).toHaveCount(0);
+        for (const name of [/^Talk to Miso\b/, 'Ask Miso what the label says']) {
+            const button = choices.getByRole('button', { name, includeHidden: true });
+            await goToChoice(page, button, phone);
+            await follow(page, () => press(page, button, phone));
+        }
+        await expect(page.locator(`${ROOT} .bk-story-pager`)).toContainText('Miso reads it out in the voice of a station announcer');
+        await checkTravellingInvite(page, phone, 'Joss Finch');
         if (STORY_SCREENSHOTS) {
-            await goToChoicesPage(page, phone);
+            await goToChoice(page, choices.locator('[data-bk-kind="decision"]').first(), phone);
             await storyScreenshot(page, info, scenario, phone, 'choice');
         }
-        await closeStageCard(page, phone);
-        await checkTravellingInvite(page, phone, 'Joss Finch');
         if (phone) {
             await tableMenu(page, phone, '.bk-menu-save-once');
             await press(page, page.locator('#bk-saves [data-bk-slot="1"]'), phone);
