@@ -30,7 +30,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         };
         const characters = path.join(app.dataRoot, 'default-user', 'characters');
         for (const [file, name] of Object.entries(NAMES)) {
-            fs.writeFileSync(path.join(characters, file), makeCharacterPng({ name, description: `${name} keeps a ledger of favours.`, personality: 'Dry and loyal.' }));
+            fs.writeFileSync(path.join(characters, file), makeCharacterPng({ name, description: `${name} keeps a record of favours.`, personality: 'Dry and loyal.' }));
         }
         // Mira has sprites as well as a card picture.
         fs.mkdirSync(path.join(characters, 'Mira Vale'), { recursive: true });

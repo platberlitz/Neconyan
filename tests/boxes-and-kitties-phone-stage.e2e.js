@@ -9,7 +9,7 @@ import { write as writeCard } from '../src/character-card-parser.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { LIVE_SETTINGS, PART_VALUES, openBuild, openTab } from './boxes-and-kitties-builder-e2e-fixture.js';
-import { ROOT, STAGE_BASELINE, goToChoicesPage, goToSetupStep, openAccount, openStudioTab, openWebKitAccount, press, screenshot, settle, useOriginalStage } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, STAGE_BASELINE, goToChoicesPage, goToSetupStep, openAccount, openSetupExtra, openStudioTab, openWebKitAccount, press, screenshot, settle, useOriginalStage } from './boxes-and-kitties-e2e-helpers.js';
 import { closeStageCard, follow, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { applyIOSOnlyCss } from './ios-safari-emulation.js';
 
@@ -27,7 +27,7 @@ const ALHAITHAM = { key: 'alhaitham.png', name: 'Alhaitham', role: 'starter' };
 const TAMSIN = { key: 'tamsin.png', name: 'Tamsin Duarte', role: 'starter' };
 const OREN = { key: 'oren.png', name: 'Oren Kovacs', role: 'starter' };
 const TOLD = 'The rain came down the hill in long grey ropes, and the lamp over the shop door swung until its chain sang. Nobody spoke. *The clock had stopped at ten past nine. Nobody had wound it since Rumia left, and nobody would say so.* Behind the counter the kettle ticked as it cooled; somewhere above, a board gave under a careful foot, waited, and gave again.';
-const SAID = '"You ask where I was when the lamp went out, and I will tell you, though the answer is of no use to you. I was reading. I had reached the forty-first page of a ledger that nobody else in this village has opened in a decade. When a man stands in a doorway with wet boots and says he has been indoors all night, I do not need a second witness. It closes the case."';
+const SAID = '"You ask where I was when the lamp went out, and I will tell you, though the answer is of no use to you. I was reading. I had reached the forty-first page of a notebook that nobody else in this village has opened in a decade. When a man stands in a doorway with wet boots and says he has been indoors all night, I do not need a second witness. It closes the case!!"';
 const QUESTION = 'Did anyone check the back door before the lamp went out?';
 const ANSWER = `*Beau swivels an ear.* "I checked it just before nine, when the cook was still humming, and it latched. The second time I tried it, the bolt turned under my paw without catching, without even making a sound.
 
@@ -145,6 +145,9 @@ const open = page => page.evaluate(() => {
     return {
         kind: node.dataset.bkPageKind,
         tag: bubble?.dataset.bkTag,
+        speakerKey: bubble?.dataset.bkSpeakerKey,
+        tone: bubble?.dataset.bkLineTone,
+        part: bubble?.querySelector('.bk-bubble-part')?.textContent,
         who: bubble?.querySelector('.bk-bubble-head')?.textContent ?? '',
         hasPortrait: Boolean(bubble?.querySelector('.bk-bubble-media')),
         text: bubble?.querySelector('.bk-bubble-text')?.textContent ?? '',
@@ -185,6 +188,10 @@ async function rightPeople(page, { who, kind, tag }, sprites, phone) {
         await expect(cast).not.toContainText('Dr Orrin Peake');
         await expect(slot(page, 'primary')).toHaveAttribute('src', own('Alhaitham'));
         await expect(page.locator(`${ROOT} .bk-actor-primary`)).toHaveAttribute('data-bk-speaking', 'false');
+        await expect(page.locator(ROOT)).toHaveAttribute('data-bk-persona', 'auto');
+        await expect(slot(page, 'secondary')).toHaveAttribute('src', own('Kris'));
+        await expect(page.locator(`${ROOT} .bk-actor-secondary`)).toHaveAttribute('data-bk-speaking', 'false');
+        await expect.poll(() => painted(page, slot(page, 'secondary')), { message: `${note}: Kris is seen during narration` }).toBeGreaterThan(0.15);
         return;
     }
     if (sprites[speaker]) {
@@ -320,6 +327,7 @@ async function readTalk(page, phone, sprites, info) {
 async function readAll(page, id, phone, check = async () => {}) {
     await toFirst(page, phone);
     const read = [];
+    const speech = [];
     for (;;) {
         await settle(page);
         const now = await open(page);
@@ -333,7 +341,9 @@ async function readAll(page, id, phone, check = async () => {}) {
         } else {
             expect(now.text).not.toMatch(/\*|["“”]/);
         }
-        read.push(now.tag === 'say' || now.tag === 'player' ? now.text.replace(/^‘(.*)’$/s, '$1') : now.text);
+        const text = now.tag === 'say' || now.tag === 'player' ? now.text.replace(/^‘(.*)’$/s, '$1') : now.text;
+        if (now.who.startsWith(ALHAITHAM.name) && SAID.includes(text) && text) speech.push({ ...now, text });
+        read.push(text);
         await press(page, pager(page, 'next'), phone);
         await expect.poll(async () => (await open(page)).text).not.toBe(now.text);
     }
@@ -345,6 +355,15 @@ async function readAll(page, id, phone, check = async () => {}) {
         return text;
     });
     expect(prose(read.join(' '))).toBe(prose(source.join(' ')));
+    expect(prose(speech.map(part => part.text).join(' '))).toBe(SAID.slice(1, -1));
+    expect(new Set(speech.map(part => part.speakerKey)).size).toBe(1);
+    expect(speech.every(part => part.speakerKey && part.tone === 'exclaim')).toBe(true);
+    if (phone) {
+        expect(speech.length).toBeGreaterThan(1);
+        expect(speech.map(part => part.part)).toEqual(speech.map((_, i) => `${i + 1}/${speech.length}`));
+    } else {
+        expect(speech.map(part => part.part)).toEqual([undefined]);
+    }
 }
 
 /** Turns to the first page of the person's line that holds `words`. */
@@ -357,19 +376,46 @@ async function turnTo(page, phone, words) {
 }
 
 async function compareOrdinaryStage(app, info, phone) {
-    const { page, sprites } = await begin(app, phone, {
+    const { page, id, sprites } = await begin(app, phone, {
         cast: [TAMSIN, OREN],
         persona: 'Viktor',
         artwork: { speaker: './fixtures/bk-stage/tamsin-duarte-neutral.webp', persona: './fixtures/bk-stage/viktor-novak-neutral.webp' },
     });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     expect(page.viewportSize()).toEqual(phone ? { width: 393, height: 852 } : { width: 1280, height: 900 });
+    const { state } = await send(page, 'GET', `/campaigns/${id}`);
+    await send(page, 'POST', `/campaigns/${id}/save`, {
+        seq: state.seq, slot: '1', replace: false, requestId: 'save-stage-proof', confirm: true,
+    });
     const evidence = info.outputPath(phone ? 'phone-stage-proof' : 'desktop-stage-proof');
     fs.mkdirSync(evidence, { recursive: true });
-    const shot = name => page.screenshot({ path: path.join(evidence, `${name}.png`), animations: 'disabled', scale: 'css' });
+    const shot = async name => {
+        await page.evaluate(() => document.fonts.ready);
+        await page.screenshot({ path: path.join(evidence, `${name}.png`), animations: 'disabled', scale: 'css' });
+    };
     async function capture(label) {
-        await comeBack(page, phone, () => shot(`${label}-hall`));
+        await comeBack(page, phone, async () => {
+            await expect(page.getByRole('button', { name: /^Continue / }).first()).toBeVisible();
+            await expect(page.locator(`${ROOT} .bk-card-load-save`)).toBeVisible();
+            await shot(`${label}-hall`);
+            await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
+            await press(page, page.locator(`${ROOT} .bk-scn-gallery button`).filter({ hasText: 'Kneading You' }).first(), phone);
+            await goToSetupStep(page, 'character', phone);
+            await openSetupExtra(page, 'cast', phone);
+            const tamsin = page.locator(`${ROOT} [data-cast-key="${TAMSIN.key}"]`);
+            await expect(tamsin).toBeVisible();
+            await tamsin.scrollIntoViewIfNeeded();
+            await shot(`${label}-picker`);
+            await press(page, page.locator(`${ROOT} .bk-setup .bk-back`), phone);
+        });
         await turnTo(page, phone, 'The rain came down');
+        const narr = await open(page);
+        expect(narr.tag).toBe('narrate');
+        if (label === 'after') {
+            expect({ who: narr.who, hasPortrait: narr.hasPortrait }).toEqual({ who: '', hasPortrait: false });
+            await expect(slot(page, 'secondary')).toHaveAttribute('src', new RegExp(sprites.Viktor[0]));
+            await expect.poll(() => painted(page, slot(page, 'secondary'))).toBeGreaterThan(0.15);
+        }
         await shot(`${label}-narration`);
         const narration = await page.locator(`${ACTIVE} .bk-bubble-text`).first().boundingBox();
         await turnTo(page, phone, 'Both can be true.');
@@ -378,7 +424,10 @@ async function compareOrdinaryStage(app, info, phone) {
         const { text, kind } = await open(page);
         const words = text.trim().replace(/^['‘“"]|['’”"]$/g, '');
         const speaker = await page.locator(`${ROOT} .bk-page[data-bk-active="true"] .bk-bubble-name`).textContent();
+        const role = await page.locator(`${ACTIVE} .bk-bubble-role`).textContent();
         expect(speaker).toBe(TAMSIN.name);
+        // This fixture disables combat; the old label exposed a combat role anyway.
+        expect(role).toBe(label === 'before' ? 'striker' : 'Party');
         expect(words).toBe('Both can be true.');
         const boxes = {};
         for (const [which, name] of [['primary', TAMSIN.name], ['secondary', 'Viktor']]) {
@@ -393,7 +442,7 @@ async function compareOrdinaryStage(app, info, phone) {
         }
         const pagerBar = await page.locator(`${ROOT} .bk-story-pager .bk-pager-bar`).boundingBox();
         await shot(label);
-        return { speaker, text: words, kind, boxes, narration, pagerBar };
+        return { speaker, role, text: words, kind, boxes, narration, pagerBar };
     }
     const after = await capture('after');
     const restoreStage = await useOriginalStage(page, info);
@@ -414,7 +463,7 @@ async function compareOrdinaryStage(app, info, phone) {
 }
 
 for (const [size, phone] of [['desktop', false], ['phone', true]]) {
-    test(`Classic ADV compares ordinary narration, speech and Hall on ${size}`, async ({ app }, info) => {
+    test(`Classic ADV compares ordinary narration, speech, Hall and character picker on ${size}`, async ({ app }, info) => {
         test.setTimeout(300000);
         await compareOrdinaryStage(app, info, phone);
     });

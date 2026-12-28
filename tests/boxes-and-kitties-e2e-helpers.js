@@ -22,19 +22,10 @@ export const STAGE_BASELINE = '8a21613a8c3cfbd3d7fb355aeb1058f6c05d9718';
 const stageAsset = /^\/(?:scripts\/boxes-and-kitties\/[^/].*\.js|css\/neconyan-boxes-and-kitties[^/]*\.css)$/;
 
 export async function useOriginalStage(page, info) {
-    const cwd = fileURLToPath(new URL('..', import.meta.url));
-    const git = (args, opts = {}) => execFileSync('git', args, { cwd, ...opts });
-    try {
-        git(['cat-file', '-e', `${STAGE_BASELINE}^{commit}`], { stdio: 'ignore' });
-    } catch {
-        git(['fetch', '--no-tags', '--depth=1', 'origin', STAGE_BASELINE]);
-    }
-    const styles = git(['ls-tree', '-r', '--name-only', STAGE_BASELINE, 'public/css'], { encoding: 'utf8' })
-        .split('\n').filter(file => stageAsset.test(file.slice('public'.length)));
+    const archive = fileURLToPath(new URL('./fixtures/bk-stage/before-8a21613a8.tar.gz', import.meta.url));
     const directory = info.outputPath('original-stage');
     fs.mkdirSync(directory, { recursive: true });
-    const archive = git(['archive', STAGE_BASELINE, 'public/scripts/boxes-and-kitties', ...styles], { maxBuffer: 8 * 1024 * 1024 });
-    execFileSync('tar', ['-xf', '-', '-C', directory], { input: archive });
+    execFileSync('tar', ['-xf', archive, '-C', directory]);
     const match = url => stageAsset.test(url.pathname);
     const serve = route => {
         const pathname = new URL(route.request().url()).pathname;
