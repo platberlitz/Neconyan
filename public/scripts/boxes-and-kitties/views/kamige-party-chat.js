@@ -176,7 +176,8 @@ export function openPartyChat({ root, view, api, update, kittyless, visit, onClo
 
     async function change(line) {
         if (closed || sending) return;
-        const key = JSON.stringify([person, line]);
+        const target = person;
+        const key = JSON.stringify([target, line]);
         if (request?.key !== key) request = { key, id: crypto.randomUUID() };
         const { state } = view();
         const path = `/campaigns/${encodeURIComponent(telling)}/party-chat${line.action ? '/answer' : ''}`;
@@ -185,8 +186,8 @@ export function openPartyChat({ root, view, api, update, kittyless, visit, onClo
         syncControls();
         let errorCopy = '';
         try {
-            const result = await api.call('POST', path, { seq: state.seq, visit, person, requestId: request.id, ...line });
-            if (!line.action) {
+            const result = await api.call('POST', path, { seq: state.seq, visit, person: target, requestId: request.id, ...line });
+            if (!line.action && person === target) {
                 text.value = '';
                 if (!closed) page = 0;
             }
@@ -198,7 +199,7 @@ export function openPartyChat({ root, view, api, update, kittyless, visit, onClo
         } finally {
             sending = false;
             refresh();
-            if (errorCopy) status.textContent = errorCopy;
+            if (errorCopy && person === target) status.textContent = errorCopy;
         }
     }
 

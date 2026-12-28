@@ -51,6 +51,37 @@ test('offers the exact eligible active and reserve starters without adding scene
     expect(offeredTalks(play.state, play.game).some(choice => choice.npc === 'martin')).toBe(false);
 });
 
+test('rechecks the same scene and roster at send, including blocked phases and free time', () => {
+    const play = partyAtDecision();
+    reachDecision(play);
+    const input = { seq: play.state.seq, visit: view(play).myParty.visit, person: 'martin', prompt: 'place', requestId: 'blocked' };
+    const state = play.state;
+    const blocked = [
+        { phase: 'narrating', pending: {} },
+        { phase: 'awaiting-roll' },
+        { mode: 'combat', battle: {} },
+        { trade: { held: [{ id: 'full-bag' }] } },
+        { choices: { ...state.choices, deduction: {} } },
+        { kamige: { ...state.kamige, testimony: {} } },
+        { advance: { kind: 'chapter' } },
+        { status: 'completed' },
+        { parked: true },
+    ];
+    for (const patch of blocked) {
+        expect(view({ ...play, state: { ...state, ...patch } }).myParty.roster).toEqual([]);
+        expect(() => preparePartyChat({ ...state, ...patch }, play.game, input)).toThrow(/unavailable here/);
+    }
+    const scene = play.game.world.sealed.kamige.chart.scenes.find(scene => scene.id === state.kamige.scene.id);
+    for (const kind of ['free-time', 'route-lock', 'finale']) {
+        scene.kind = kind;
+        expect(view(play).myParty.roster.length > 0, kind).toBe(kind !== 'finale');
+    }
+    scene.kind = 'story';
+    expect(() => preparePartyChat(state, play.game, { ...input, visit: '0:another-scene' })).toThrow(/unavailable here/);
+    expect(() => preparePartyChat(state, play.game, { ...input, person: 'guest' })).toThrow(/unavailable here/);
+    expect(state.kamige.partyChat ?? []).toEqual([]);
+});
+
 test('a party line and a repeated request leave the same choices, roll and ending as the control', () => {
     const control = partyAtDecision();
     const play = partyAtDecision();
