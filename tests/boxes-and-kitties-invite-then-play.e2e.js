@@ -278,7 +278,8 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await begin();
         expect(prompts.at(-1)).toContain('Hazel Thorne');
         await goToChoicesPage(page, phone);
-        const talk = page.locator(`${ROOT} .bk-page--choices`).getByRole('button', { name: /Talk to Hazel/ });
+        const talk = page.locator(`${ROOT} .bk-page--choices`).getByRole('button', { name: /Talk to Hazel/, includeHidden: true });
+        await goToChoice(page, talk, phone);
         await talk.scrollIntoViewIfNeeded();
         await show('surprise-3-talk');
         await tap(talk);

@@ -148,6 +148,10 @@ for (const phone of [true, false]) {
             await follow(page, () => press(page, button, phone), id);
         }
         await expect(page.locator(`${ROOT} .bk-story-pager`)).toContainText('Miso reads it out in the voice of a station announcer');
+        const leave = choices.locator('.bk-talk-leave');
+        await goToChoice(page, leave, phone);
+        await follow(page, () => press(page, leave, phone), id);
+        await settled(page);
         await checkTravellingInvite(page, phone, 'Joss Finch');
         if (STORY_SCREENSHOTS) {
             await goToChoice(page, choices.locator('[data-bk-kind="decision"]').first(), phone);
