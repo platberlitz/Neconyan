@@ -3217,8 +3217,8 @@ function currentCharacterAvatar(ctx, avatar) {
 async function restorePreviousChat(ctx, host, groupChats, previous) {
     try {
         if (previous.groupId != null) {
-            if (await groupChats.openGroupById(previous.groupId)) {
-                if (previous.chatId) {
+            if (await groupChats.openGroupById(previous.groupId, { chatId: previous.chatId })) {
+                if (previous.chatId && String(ctx.getCurrentChatId()) !== String(previous.chatId)) {
                     await ctx.openGroupChat(previous.groupId, previous.chatId);
                 }
                 host.setActiveGroup(previous.groupId);
@@ -3229,8 +3229,8 @@ async function restorePreviousChat(ctx, host, groupChats, previous) {
                 ? ctx.characters.findIndex(character => character.avatar === characterAvatar)
                 : -1;
             if (characterIndex >= 0) {
-                if (await ctx.selectCharacterById(characterIndex)) {
-                    if (previous.chatId) {
+                if (await ctx.selectCharacterById(characterIndex, { chatName: previous.chatId })) {
+                    if (previous.chatId && String(ctx.getCurrentChatId()) !== String(previous.chatId)) {
                         await ctx.openCharacterChat(previous.chatId);
                     }
                     host.setActiveCharacter(characterAvatar);
@@ -3303,7 +3303,7 @@ async function jumpToChat(ctx, state, row, control) {
                 navigationStarted = true;
                 await navigateAndConfirm(ctx, row.file_id, signal => runHostAction(async () => {
                     // An owner that is already selected claims nothing, so the mark comes after the call starts.
-                    const selecting = groupChats.openGroupById(row.groupId);
+                    const selecting = groupChats.openGroupById(row.groupId, { chatId: row.file_id });
                     const opening = markChatOpenRequests();
                     const selected = await selecting;
                     signal.throwIfAborted();
@@ -3330,7 +3330,7 @@ async function jumpToChat(ctx, state, row, control) {
                 navigationStarted = true;
                 await navigateAndConfirm(ctx, row.file_id, signal => runHostAction(async () => {
                     // An owner that is already selected claims nothing, so the mark comes after the call starts.
-                    const selecting = ctx.selectCharacterById(index);
+                    const selecting = ctx.selectCharacterById(index, { chatName: row.file_id });
                     const opening = markChatOpenRequests();
                     const selected = await selecting;
                     signal.throwIfAborted();

@@ -10,6 +10,8 @@ const { readRoleplayFile, roleplayLease, withRoleplayAccount } = await import('.
 const {
     captureRoleplaySource,
     captureRoleplaySourceFromSavedChatLocked,
+    captureRoleplayStorageSourceFromSavedChatLocked,
+    captureRoleplayStorageSourceLocked,
     readRoleplayChat,
     readRoleplayChatLocked,
     reusableChatContentHash,
@@ -273,4 +275,41 @@ test('a capture refuses a state change after the same-lock read', t => {
         assert.throws(() => captureRoleplaySourceFromSavedChatLocked(lease, saved, { locator: f.locator }),
             { code: 'ROLEPLAY_SOURCE_CHANGED' });
     });
+});
+
+test('a storage source from the chat just read in the same lock needs no second read', t => {
+    const f = fixture(t);
+    readRoleplayChat(f.scope, f.locator);
+    let saved;
+    withRoleplayAccount(accountBase(f), accountStamp(f), lease => {
+        const expected = captureRoleplayStorageSourceLocked(lease, f.locator);
+        saved = readRoleplayChatLocked(lease, f.locator);
+        const originalOpen = fs.openSync;
+        let opens = 0;
+        fs.openSync = function (file, ...args) {
+            if (path.resolve(String(file)) === path.resolve(f.filename)) opens += 1;
+            return originalOpen.call(this, file, ...args);
+        };
+        try {
+            const captured = captureRoleplayStorageSourceFromSavedChatLocked(lease, saved, f.locator);
+            assert.deepEqual(captured.source, expected.source);
+            assert.equal(captured.saved, saved);
+        } finally {
+            fs.openSync = originalOpen;
+        }
+        assert.equal(opens, 0);
+
+        assert.throws(() => captureRoleplayStorageSourceFromSavedChatLocked(lease, { ...saved }, f.locator),
+            { code: 'ROLEPLAY_SOURCE_CHANGED' });
+        assert.throws(() => captureRoleplayStorageSourceFromSavedChatLocked(lease, saved, { ...f.locator, chat: 'Other' }),
+            { code: 'ROLEPLAY_SOURCE_CHANGED' });
+        const { state } = roleplayLease(lease);
+        state.resources[saved.instanceId].revision += 1;
+        assert.throws(() => captureRoleplayStorageSourceFromSavedChatLocked(lease, saved, f.locator),
+            { code: 'ROLEPLAY_SOURCE_CHANGED' });
+    });
+
+    assert.throws(() => withRoleplayAccount(accountBase(f), accountStamp(f), lease =>
+        captureRoleplayStorageSourceFromSavedChatLocked(lease, saved, f.locator),
+    ), { code: 'ROLEPLAY_SOURCE_CHANGED' });
 });

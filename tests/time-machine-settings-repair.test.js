@@ -68,6 +68,37 @@ async function reconcileWrites(settings) {
     }
 }
 
+test('the newest saved copy of each target is found in one pass', async () => {
+    jest.resetModules();
+    const store = await import(storePath);
+    const row = (id, target, ts, hash, kind = 'preset') => validRow({
+        id: `cardtm_${kind}_${id}.json`, name: `cardtm_${kind}_${id}.json`, url: `/user/files/cardtm_${kind}_${id}.json`, kind, target, ts, hash,
+    });
+    const hashes = ['a', 'b', 'c', 'd', 'e'].map(letter => letter.repeat(64));
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            extensionSettings: {
+                [store.MODULE_NAME]: cleanSettings({
+                    snapshots: [
+                        row('one', 'openai/A', 1, hashes[0]),
+                        row('two', 'openai/A', 3, hashes[1]),
+                        row('three', 'openai/A', 2, hashes[2]),
+                        row('four', 'openai/B', 5, hashes[3]),
+                        row('five', 'openai/B', 5, hashes[4]),
+                        row('six', 'openai/A', 9, hashes[4], 'lorebook'),
+                        row('seven', 'openai/C', 1, null),
+                    ],
+                }),
+            },
+        }),
+    };
+    expect([...store.newestHashes('preset')]).toEqual([
+        ['openai/A', hashes[1]],
+        ['openai/B', hashes[3]],
+        ['openai/C', null],
+    ]);
+});
+
 test('clean settings are left alone', async () => {
     expect(await reconcileWrites(cleanSettings())).toBe(false);
 });

@@ -31,7 +31,7 @@ await jest.unstable_mockModule(storePath, () => ({
     MODULE_NAME: moduleName,
     commitSettings: jest.fn(),
     getSettings: jest.fn(() => ({})),
-    lastHashOf: jest.fn(),
+    newestHashes: jest.fn(() => new Map()),
     save: jest.fn(),
 }));
 await jest.unstable_mockModule('../public/script.js', () => ({

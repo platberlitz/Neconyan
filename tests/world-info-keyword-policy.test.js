@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { event_types } from '../public/scripts/events.js';
+import { createWorldInfoTokenBudget, getTokenBoundKind } from '../public/scripts/world-info-policy.js';
 
 const source = readFileSync(new URL('../public/scripts/world-info.js', import.meta.url), 'utf8');
 
@@ -67,6 +68,10 @@ function installContext(entries, matchesWorldInfoEntry, { natural = normalizeNat
         DEFAULT_DEPTH: 4, shouldWIAddPrompt: false,
         getSortedEntries: async () => entries,
         getTokenCountAsync: async text => text.length,
+        createWorldInfoTokenBudget,
+        getTokenBoundKind,
+        getTokenizerModel: () => 'gpt-4o',
+        main_api: 'openai',
         filterByInclusionGroups: () => {},
         passesWorldInfoProbability: probability,
         matchesWorldInfoEntry,
@@ -148,6 +153,31 @@ describe('World Info keyword activation policy', () => {
         expect(result.worldInfoBefore).toContain('River lore.');
         const activated = Array.from(result.allActivatedEntries).map(entry => entry.uid);
         expect(activated).toEqual([1, 2]);
+    });
+
+    test('skipping token counts takes the same entries in the same order, with macros filled in once each', async () => {
+        const run = async model => {
+            const entries = Array.from({ length: 40 }, (_, index) => ({
+                uid: index, world: 'Book A', key: [], content: `{{roll}} lore ${index}. ${'x'.repeat(index % 7 === 4 ? 600 : 5)}`,
+                constant: true, position: 0, order: 100 - index, probability: 100, decorators: [],
+            }));
+            const context = installContext(entries, matchKeywords);
+            const rolled = [];
+            let counts = 0;
+            context.getTokenizerModel = () => model;
+            context.getTokenCountAsync = async text => { counts++; return text.length; };
+            context.substituteParams = value => value.replace('{{roll}}', () => `Roll ${rolled.push(value)}`);
+            const result = await context.checkWorldInfo([{ mes: chatText() }], 4096, false, { trigger: 0 }, {});
+            return { rolled, counts, taken: Array.from(result.allActivatedEntries).map(entry => entry.uid), text: result.worldInfoBefore };
+        };
+        const { counts, ...skipping } = await run('gpt-4o');
+        const { counts: everyCount, ...counting } = await run('command-r');
+
+        expect(skipping).toEqual(counting);
+        expect(new Set(skipping.rolled).size).toBe(skipping.rolled.length);
+        expect(skipping.taken.length).toBeGreaterThan(0);
+        expect(skipping.taken.length).toBeLessThan(40);
+        expect(counts).toBeLessThan(everyCount);
     });
 
     test('a policy that covers nothing changes nothing', async () => {

@@ -78,6 +78,7 @@ export class AutoComplete {
     /**@type {function}*/ updateDetailsPositionDebounced;
     /**@type {function}*/ updateFloatingPositionDebounced;
     /**@type {() => void}*/ windowResizeHandler;
+    /**@type {MutationObserver}*/ removalObserver;
 
     /**@type {(item:AutoCompleteOption)=>any}*/ onSelect;
 
@@ -258,25 +259,35 @@ export class AutoComplete {
                 }
             });
         }
-        // Character/editor surfaces replace their textareas in place. Retire
-        // the resize callback once its input leaves the document so viewport
-        // changes cannot keep positioning a detached autocomplete forever.
         this.windowResizeHandler = () => {
             if (!this.getLayer()) {
-                window.removeEventListener('resize', this.windowResizeHandler);
-                window.visualViewport?.removeEventListener('resize', this.windowResizeHandler);
-                window.visualViewport?.removeEventListener('scroll', this.windowResizeHandler);
                 this.hide();
-                return;
-            }
-            if (!this.isActive) {
                 return;
             }
             this.updatePositionDebounced();
         };
-        window.addEventListener('resize', this.windowResizeHandler);
-        window.visualViewport?.addEventListener('resize', this.windowResizeHandler);
-        window.visualViewport?.addEventListener('scroll', this.windowResizeHandler);
+    }
+
+    /**
+     * Follow the viewport, and notice the input leaving the page, only while the
+     * list is open. Chats and editors replace their inputs all the time, and
+     * anything left on the page would keep every removed input and its list in
+     * memory.
+     * @param {boolean} follow
+     */
+    followPage(follow) {
+        const method = follow ? 'addEventListener' : 'removeEventListener';
+        window[method]('resize', this.windowResizeHandler);
+        window.visualViewport?.[method]('resize', this.windowResizeHandler);
+        window.visualViewport?.[method]('scroll', this.windowResizeHandler);
+        this.removalObserver?.disconnect();
+        this.removalObserver = null;
+        if (!follow) return;
+        // Removing an input fires no event of its own, and not every browser blurs it.
+        this.removalObserver = new MutationObserver(() => {
+            if (!this.textarea.isConnected) this.hide();
+        });
+        this.removalObserver.observe(document, { childList: true, subtree: true });
     }
 
     /**
@@ -791,6 +802,7 @@ export class AutoComplete {
         }
         this.selectedItem = this.selectDefaultItem(this.result);
         this.isActive = true;
+        this.followPage(true);
         this.wasForced = isForced;
         this.renderDebounced();
     }
@@ -806,7 +818,10 @@ export class AutoComplete {
         if (this.detailsWrap?.isConnected) {
             this.detailsWrap.remove();
         }
+        this.clone?.remove();
+        this.clone = null;
         this.isActive = false;
+        this.followPage(false);
         this.isShowingDetails = false;
         this.wasForced = false;
         this.updateHeaderState();
@@ -1066,6 +1081,9 @@ export class AutoComplete {
      * Update position of floating autocomplete.
      */
     updateFloatingPosition(layer = this.getLayer()) {
+        if (!this.isActive) {
+            return;
+        }
         if (!layer) {
             return this.hide();
         }
@@ -1162,12 +1180,6 @@ export class AutoComplete {
             this.clone.style.position = 'fixed';
             this.clone.style.visibility = 'hidden';
             document.body.append(this.clone);
-            const mo = new MutationObserver(muts => {
-                if (muts.find(it => Array.from(it.removedNodes).includes(this.textarea))) {
-                    this.clone.remove();
-                }
-            });
-            mo.observe(this.textarea.parentElement, { childList: true });
         }
         this.clone.style.height = `${inputRect.height}px`;
         this.clone.style.left = `${inputRect.left}px`;
