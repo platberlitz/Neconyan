@@ -1214,7 +1214,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function renderStageActors(gmUrl, expression) {
-        const talk = (activePageKind === 'choices' || activePageKind === 'talk' || currentFlow === 'scroll') && talkBeat;
+        const talk = (activePageKind === 'choices' || (activePageKind === 'talk' && !activeBeat) || currentFlow === 'scroll') && talkBeat;
         const beat = talk || activeBeat, kind = talk ? 'beat' : activePageKind;
         const personaMode = bkRoot?.dataset.bkPersona || 'auto';
         const pictureless = bkRoot?.dataset.bkPictureless === 'true';

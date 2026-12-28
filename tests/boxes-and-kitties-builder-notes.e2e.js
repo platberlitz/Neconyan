@@ -1,7 +1,7 @@
-/* global document */
+/* global document, window */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, settle, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, settle, useOriginalStage, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 import { BUILDER, LIVE_SETTINGS, buildFile, importBuild, openBuild, openTab, scripted } from './boxes-and-kitties-builder-e2e-fixture.js';
 
 // A campaign build's Bible and keepsakes (milestone M11). The keepsake editor names who carries
@@ -107,6 +107,23 @@ for (const device of ['phone', 'desktop']) {
             await page.setViewportSize({ width: 320, height: 852 });
             await settle(page);
             expect(await cardProblems(keepsakes)).toEqual([]);
+            await page.setViewportSize({ width: 393, height: 852 });
+        }
+        const restoreStage = await useOriginalStage(page, info);
+        try {
+            await page.reload();
+            await page.waitForFunction(() => window.durableFixtureAppReady === true);
+            await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
+            await openMode(page);
+            await press(page, page.getByRole('button', { name: /^Continue / }).first(), phone);
+            await waitForChoices(page);
+            if (phone) await press(page, page.locator(`${ROOT} .bk-tab[data-bk-tab='sheet']`), phone);
+            await keepsakes.scrollIntoViewIfNeeded();
+            await page.mouse.move(0, 0);
+            await settle(page);
+            await screenshot(page, info, `before-${device}-builder-keepsakes-sheet`);
+        } finally {
+            await restoreStage();
         }
         expect(errors).toEqual([]);
     });

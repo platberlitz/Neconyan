@@ -1,4 +1,8 @@
 /* global document, getComputedStyle, innerWidth, matchMedia, window */
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, webkit } from '@playwright/test';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
 
@@ -11,6 +15,35 @@ export const SCREENS = process.env.NECONYAN_BK_SCREENS_DIR || '';
 export async function screenshot(page, info, name) {
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: SCREENS ? `${SCREENS}/${name}.png` : info.outputPath(`${name}.png`) });
+}
+
+// Compare the same saved story with the frontend from before the phone stage changes.
+export const STAGE_BASELINE = '8a21613a8c3cfbd3d7fb355aeb1058f6c05d9718';
+const stageAsset = /^\/(?:scripts\/boxes-and-kitties\/[^/].*\.js|css\/neconyan-boxes-and-kitties[^/]*\.css)$/;
+
+export async function useOriginalStage(page, info) {
+    const cwd = fileURLToPath(new URL('..', import.meta.url));
+    const git = (args, opts = {}) => execFileSync('git', args, { cwd, ...opts });
+    try {
+        git(['cat-file', '-e', `${STAGE_BASELINE}^{commit}`], { stdio: 'ignore' });
+    } catch {
+        git(['fetch', '--no-tags', '--depth=1', 'origin', STAGE_BASELINE]);
+    }
+    const styles = git(['ls-tree', '-r', '--name-only', STAGE_BASELINE, 'public/css'], { encoding: 'utf8' })
+        .split('\n').filter(file => stageAsset.test(file.slice('public'.length)));
+    const directory = info.outputPath('original-stage');
+    fs.mkdirSync(directory, { recursive: true });
+    const archive = git(['archive', STAGE_BASELINE, 'public/scripts/boxes-and-kitties', ...styles], { maxBuffer: 8 * 1024 * 1024 });
+    execFileSync('tar', ['-xf', '-', '-C', directory], { input: archive });
+    const match = url => stageAsset.test(url.pathname);
+    const serve = route => {
+        const pathname = new URL(route.request().url()).pathname;
+        const file = path.join(directory, 'public', pathname);
+        if (!fs.existsSync(file)) return route.abort();
+        return route.fulfill({ path: file });
+    };
+    await page.route(match, serve);
+    return () => page.unroute(match, serve);
 }
 
 export async function openAccount(app, { phone = false, activeConnection = false, configureSettings, contextOptions } = {}) {

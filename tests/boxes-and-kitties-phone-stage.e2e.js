@@ -1,8 +1,6 @@
-/* global document, getComputedStyle, window */
-import { execFileSync } from 'node:child_process';
+/* global document, getComputedStyle, requestAnimationFrame, window */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { buildFromKamige } from '../src/boxes-and-kitties/builder/kamige-compile.js';
@@ -10,8 +8,8 @@ import { invitedPerson } from '../src/boxes-and-kitties/builder/kamige-cast.js';
 import { write as writeCard } from '../src/character-card-parser.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
-import { PART_VALUES, openBuild, openTab } from './boxes-and-kitties-builder-e2e-fixture.js';
-import { ROOT, goToChoicesPage, goToSetupStep, openAccount, openWebKitAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
+import { LIVE_SETTINGS, PART_VALUES, openBuild, openTab } from './boxes-and-kitties-builder-e2e-fixture.js';
+import { ROOT, STAGE_BASELINE, goToChoicesPage, goToSetupStep, openAccount, openStudioTab, openWebKitAccount, press, screenshot, settle, useOriginalStage } from './boxes-and-kitties-e2e-helpers.js';
 import { closeStageCard, follow, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { applyIOSOnlyCss } from './ios-safari-emulation.js';
 
@@ -30,6 +28,11 @@ const TAMSIN = { key: 'tamsin.png', name: 'Tamsin Duarte', role: 'starter' };
 const OREN = { key: 'oren.png', name: 'Oren Kovacs', role: 'starter' };
 const TOLD = 'The rain came down the hill in long grey ropes, and the lamp over the shop door swung until its chain sang. Nobody spoke. *The clock had stopped at ten past nine. Nobody had wound it since Rumia left, and nobody would say so.* Behind the counter the kettle ticked as it cooled; somewhere above, a board gave under a careful foot, waited, and gave again.';
 const SAID = '"You ask where I was when the lamp went out, and I will tell you, though the answer is of no use to you. I was reading. I had reached the forty-first page of a ledger that nobody else in this village has opened in a decade. When a man stands in a doorway with wet boots and says he has been indoors all night, I do not need a second witness. It closes the case."';
+const QUESTION = 'Did anyone check the back door before the lamp went out?';
+const ANSWER = `*Beau swivels an ear.* "I checked it just before nine, when the cook was still humming, and it latched. The second time I tried it, the bolt turned under my paw without catching, without even making a sound.
+
+Could somebody have come in that way? Yes; somebody could have left the same way, too. If you look beneath the third stair, not the fourth, you'll find a strip of blue cloth where a nail sticks out. That's why I didn't go after the footsteps. I wanted to see who'd come back to look for it."`;
+const ACTIVE = `${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`;
 
 function storyParts([lead, other]) {
     const parts = structuredClone(Object.fromEntries(Object.entries(STORY.parts).map(([part, { value }]) => [part, value])));
@@ -131,7 +134,7 @@ const pager = (page, way) => page.locator(`${ROOT} .bk-story-pager .bk-pager-${w
 /** The page on screen: who speaks, every word of it, and how far it runs past its box. */
 const open = page => page.evaluate(() => {
     const node = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
-    const bubble = node.querySelector('.bk-aside-box .bk-bubble, .bk-page-inner > .bk-bubble');
+    const bubble = node.querySelector('.bk-aside-box .bk-bubble, .bk-page-inner > .bk-bubble, .bk-talk-line .bk-bubble');
     const box = node.querySelector('.bk-aside-box');
     const buttonCentres = [...document.querySelectorAll('#bk-root .bk-story-pager .bk-pager-bar button')]
         .filter(button => button.getClientRects().length)
@@ -146,7 +149,8 @@ const open = page => page.evaluate(() => {
         hasPortrait: Boolean(bubble?.querySelector('.bk-bubble-media')),
         text: bubble?.querySelector('.bk-bubble-text')?.textContent ?? '',
         over: Math.max(node.scrollHeight - node.clientHeight, box ? box.scrollHeight - box.clientHeight : 0),
-        cut: bubble ? Math.max(0, bubble.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom) : 0,
+        cut: Math.max(0, node.getBoundingClientRect().bottom - node.parentElement.getBoundingClientRect().bottom,
+            bubble ? bubble.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom : 0),
         oneRow: Math.max(...buttonCentres) - Math.min(...buttonCentres) < 4,
     };
 });
@@ -203,17 +207,124 @@ async function toFirst(page, phone) {
     await settle(page);
 }
 
-const letters = text => text.replace(/[^\p{L}\p{N}]/gu, '');
+const prose = text => text.replace(/\s+/g, ' ').trim();
+
+async function swipeNext(page) {
+    const touch = await page.context().newCDPSession(page);
+    const { x, y, width, height } = await page.locator(ACTIVE).boundingBox();
+    const sendTouch = (type, fraction) => touch.send('Input.dispatchTouchEvent', {
+        type, touchPoints: fraction === undefined ? [] : [{ x: x + width * fraction, y: y + height / 2, id: 1 }],
+    });
+    try {
+        await sendTouch('touchStart', 0.85);
+        for (let step = 1; step <= 10; step++) {
+            await sendTouch('touchMove', 0.85 - step * 0.063);
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+        }
+        await sendTouch('touchEnd');
+    } finally {
+        await touch.detach();
+    }
+}
+
+async function largeText(page, phone) {
+    await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
+    await press(page, page.locator(`${ROOT} .bk-menu .bk-studio-open`), phone);
+    await openStudioTab(page, 'stage-type', phone);
+    const size = page.getByRole('slider', { name: 'Text size', exact: true });
+    const max = await size.getAttribute('max');
+    if (!await size.isEnabled()) await press(page, size.locator('..').locator('.bk-studio-word'), phone);
+    await size.press('End');
+    await expect(size).toHaveValue(max);
+    await press(page, page.locator(`${ROOT} .bk-studio-back`), phone);
+    await settled(page);
+    await closeStageCard(page, phone);
+}
+
+async function openTalk(page, phone) {
+    await goToChoicesPage(page, phone);
+    await press(page, page.locator(ACTIVE).getByRole('button', { name: 'Talk to Beau' }), phone);
+    await settled(page);
+    await goToChoicesPage(page, phone);
+}
+
+async function readTalk(page, phone, sprites, info) {
+    const fits = async kind => {
+        const slide = await open(page);
+        expect(slide.kind).toBe(kind);
+        expect(Math.max(slide.over, slide.cut), slide.text).toBeLessThanOrEqual(1);
+    };
+    const firstControl = page.locator(`${ACTIVE} ${phone ? '.bk-act-speak-pill' : '.bk-say-pill'}`).first();
+    for (let n = 0; !await firstControl.count() && n < 8; n++) {
+        if (phone) {
+            await fits('choices');
+            await expect(page.locator(`${ROOT} .bk-story-pager .bk-more-below`)).toBeHidden();
+        }
+        await press(page, pager(page, 'next'), phone);
+    }
+    if (phone) {
+        await expect(firstControl).toBeInViewport({ ratio: 1 });
+        await fits('choices');
+    }
+    await press(page, firstControl, phone);
+    if (phone) {
+        const sheet = page.locator('dialog.bk-action-sheet');
+        await press(page, sheet.locator('#bk-action-tab-say'), phone);
+        await sheet.locator('#bk-say-input').fill(QUESTION);
+        await press(page, sheet.locator('.bk-say-send'), phone);
+    } else {
+        const input = page.locator(`${ROOT} .bk-say-bar #bk-say-input`).first();
+        await input.fill(QUESTION);
+        await input.press('Enter');
+    }
+    await expect(page.locator(`${ROOT} .bk-talk-log .bk-say`).first()).toContainText('Beau swivels an ear.', { timeout: 30000 });
+    const focused = page.locator(`${ROOT} .bk-actor-slot[data-bk-speaking='true'] img`);
+    if (!phone) {
+        await expect(page.locator(`${ACTIVE} .bk-talk-log .bk-spoken-line`)).toContainText(QUESTION);
+        await expect(page.locator(`${ACTIVE} .bk-talk-log .bk-say`)).toHaveText(prose(ANSWER.replaceAll('*', '')), { useInnerText: true });
+        await screenshot(page, info, 'talk-large-desktop');
+        return;
+    }
+
+    await expect(page.locator(`${ACTIVE} .bk-spoken-line`)).toHaveText(`‘${QUESTION}’`);
+    await expect(focused).toHaveAttribute('src', new RegExp(sprites.Kris[0]));
+    await screenshot(page, info, 'talk-large-phone-player');
+    await swipeNext(page);
+    await expect(page.locator(`${ACTIVE} .bk-say`)).toContainText('Beau swivels an ear.');
+    const words = [];
+    while ((await open(page)).kind === 'talk') {
+        const current = await open(page);
+        expect(Math.max(current.over, current.cut), current.text).toBeLessThanOrEqual(1);
+        expect(current.oneRow).toBe(true);
+        await expect(focused).toHaveAttribute('src', new RegExp(sprites.Beau[0]));
+        words.push(current.text);
+        if (words.length === 1) await screenshot(page, info, 'talk-large-phone-beau');
+        if (words.length === 2) {
+            await comeBack(page, phone);
+            await expect.poll(async () => (await open(page)).text).toBe(current.text);
+            await expect(focused).toHaveAttribute('src', new RegExp(sprites.Beau[0]));
+        }
+        await press(page, pager(page, 'next'), phone);
+    }
+    expect(words.length).toBeGreaterThan(2);
+    expect(prose(words.join(' '))).toBe(prose(ANSWER.replaceAll('*', '')));
+    while ((await open(page)).kind === 'choices') {
+        await fits('choices');
+        await expect(page.locator(`${ROOT} .bk-story-pager .bk-more-below`)).toBeHidden();
+        if (!await pager(page, 'next').isEnabled()) break;
+        await press(page, pager(page, 'next'), phone);
+    }
+}
 
 /** Reads the open turn from its first page to its last. Nothing may scroll, and every word comes once, in order. */
 async function readAll(page, id, phone, check = async () => {}) {
     await toFirst(page, phone);
-    let read = '';
+    const read = [];
     for (;;) {
         await settle(page);
         const now = await open(page);
         await check(now);
-        if (now.kind === 'choices') break;
+        if (now.kind === 'choices' || now.kind === 'talk') break;
         if (now.tag === 'narrate') expect({ who: now.who, hasPortrait: now.hasPortrait }).toEqual({ who: '', hasPortrait: false });
         if (phone) expect({ over: now.over <= 1, cut: now.cut <= 1, oneRow: now.oneRow }, `${now.who}: ${now.text}`).toEqual({ over: true, cut: true, oneRow: true });
         if (now.text.includes('He was asleep on it.')) {
@@ -222,18 +333,18 @@ async function readAll(page, id, phone, check = async () => {}) {
         } else {
             expect(now.text).not.toMatch(/\*|["“”]/);
         }
-        read += now.text;
+        read.push(now.tag === 'say' || now.tag === 'player' ? now.text.replace(/^‘(.*)’$/s, '$1') : now.text);
         await press(page, pager(page, 'next'), phone);
         await expect.poll(async () => (await open(page)).text).not.toBe(now.text);
     }
-    const told = await page.evaluate(async id => {
-        const { beatsForTurn, beatsForOpening } = await import('/scripts/boxes-and-kitties/shared/beats.js');
-        const { latestTurn } = await import('/scripts/boxes-and-kitties/views/story-pages.js');
-        const view = await (await fetch(`/api/boxes-and-kitties/campaigns/${id}`)).json();
-        const turn = latestTurn(view);
-        return (turn ? beatsForTurn(turn, view) : beatsForOpening(view)).map(beat => beat.text).join(' ');
-    }, id);
-    expect(letters(read)).toBe(letters(told));
+    const view = await send(page, 'GET', `/campaigns/${id}`);
+    const source = view.state.opening.lines.map(({ text }) => {
+        if (text === TOLD) return TOLD.replaceAll('*', '');
+        if (text === SAID) return SAID.slice(1, -1);
+        if (text === '*Kit folds his arms.* "He was asleep on it."') return 'Kit folds his arms. "He was asleep on it."';
+        return text;
+    });
+    expect(prose(read.join(' '))).toBe(prose(source.join(' ')));
 }
 
 /** Turns to the first page of the person's line that holds `words`. */
@@ -245,46 +356,23 @@ async function turnTo(page, phone, words) {
     }
 }
 
-// The last commit without the phone stage change. Keep the campaign and the rest of
-// the app identical, and serve these original stage assets for the baseline shot.
-const STAGE_BASELINE = '8a21613a8c3cfbd3d7fb355aeb1058f6c05d9718';
-const stageAsset = /^\/(?:scripts\/boxes-and-kitties\/[^/].*\.js|css\/neconyan-boxes-and-kitties[^/]*\.css)$/;
-
-function originalStage(info) {
-    const cwd = fileURLToPath(new URL('..', import.meta.url));
-    const git = (args, opts = {}) => execFileSync('git', args, { cwd, ...opts });
-    try {
-        git(['cat-file', '-e', `${STAGE_BASELINE}^{commit}`], { stdio: 'ignore' });
-    } catch {
-        git(['fetch', '--no-tags', '--depth=1', 'origin', STAGE_BASELINE]);
-    }
-    const styles = git(['ls-tree', '-r', '--name-only', STAGE_BASELINE, 'public/css'], { encoding: 'utf8' })
-        .split('\n').filter(file => stageAsset.test(file.slice('public'.length)));
-    const directory = info.outputPath('original-stage');
-    fs.mkdirSync(directory, { recursive: true });
-    const archive = git(['archive', STAGE_BASELINE, 'public/scripts/boxes-and-kitties', ...styles], { maxBuffer: 8 * 1024 * 1024 });
-    execFileSync('tar', ['-xf', '-', '-C', directory], { input: archive });
-    return route => {
-        const pathname = new URL(route.request().url()).pathname;
-        const file = path.join(directory, 'public', pathname);
-        if (!fs.existsSync(file)) return route.abort();
-        return route.fulfill({ path: file });
-    };
-}
-
-test('desktop stage keeps Tamsin and Viktor at their original sizes with no Talk open', async ({ app }, info) => {
-    test.setTimeout(300000);
-    const { page, sprites } = await begin(app, false, {
+async function compareOrdinaryStage(app, info, phone) {
+    const { page, sprites } = await begin(app, phone, {
         cast: [TAMSIN, OREN],
         persona: 'Viktor',
         artwork: { speaker: './fixtures/bk-stage/tamsin-duarte-neutral.webp', persona: './fixtures/bk-stage/viktor-novak-neutral.webp' },
     });
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    expect(page.viewportSize()).toEqual({ width: 1280, height: 900 });
-    const evidence = info.outputPath('desktop-stage-proof');
+    expect(page.viewportSize()).toEqual(phone ? { width: 393, height: 852 } : { width: 1280, height: 900 });
+    const evidence = info.outputPath(phone ? 'phone-stage-proof' : 'desktop-stage-proof');
     fs.mkdirSync(evidence, { recursive: true });
+    const shot = name => page.screenshot({ path: path.join(evidence, `${name}.png`), animations: 'disabled', scale: 'css' });
     async function capture(label) {
-        await turnTo(page, false, 'Both can be true.');
+        await comeBack(page, phone, () => shot(`${label}-hall`));
+        await turnTo(page, phone, 'The rain came down');
+        await shot(`${label}-narration`);
+        const narration = await page.locator(`${ACTIVE} .bk-bubble-text`).first().boundingBox();
+        await turnTo(page, phone, 'Both can be true.');
         await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', 'classic-adv');
         await expect(page.locator(`${ROOT} .bk-talk-lines`)).toHaveCount(0);
         const { who, text, kind } = await open(page);
@@ -294,6 +382,7 @@ test('desktop stage keeps Tamsin and Viktor at their original sizes with no Talk
         const boxes = {};
         for (const [which, name] of [['primary', TAMSIN.name], ['secondary', 'Viktor']]) {
             const image = slot(page, which);
+            if (phone && label === 'before' && which === 'secondary' && !await image.isVisible()) continue;
             await expect(image).toHaveAttribute('src', new RegExp(sprites[name][0]));
             await expect(image.locator('..')).toHaveAttribute('data-bk-fit', 'head');
             await expect.poll(() => image.evaluate(node => node.complete && node.naturalWidth > 0)).toBe(true);
@@ -301,30 +390,58 @@ test('desktop stage keeps Tamsin and Viktor at their original sizes with no Talk
             expect(box, name).not.toBeNull();
             boxes[name] = box;
         }
-        await page.screenshot({ path: path.join(evidence, `${label}.png`), animations: 'disabled', scale: 'css' });
-        return { who, text: words, kind, boxes };
+        const pagerBar = await page.locator(`${ROOT} .bk-story-pager .bk-pager-bar`).boundingBox();
+        await shot(label);
+        return { who, text: words, kind, boxes, narration, pagerBar };
     }
     const after = await capture('after');
-    const serveOriginal = originalStage(info);
-    const originalUrl = url => stageAsset.test(url.pathname);
-    await page.route(originalUrl, serveOriginal);
+    const restoreStage = await useOriginalStage(page, info);
     let before;
     try {
-        await comeBack(page, false);
         before = await capture('before');
     } finally {
-        await page.unroute(originalUrl, serveOriginal);
+        await restoreStage();
     }
     fs.writeFileSync(path.join(evidence, 'measurements.json'), JSON.stringify({ baseline: STAGE_BASELINE, viewport: page.viewportSize(), before, after }, null, 2));
     expect({ who: after.who, text: after.text, kind: after.kind }).toEqual({ who: before.who, text: before.text, kind: before.kind });
+    if (phone) return;
     for (const [name, baseline] of Object.entries(before.boxes)) {
         for (const [edge, value] of Object.entries(baseline)) {
             expect(Math.abs(after.boxes[name][edge] - value), `${name} ${edge}: ${value}px before, ${after.boxes[name][edge]}px after`).toBeLessThanOrEqual(1);
         }
     }
-});
+}
+
+for (const [size, phone] of [['desktop', false], ['phone', true]]) {
+    test(`Classic ADV compares ordinary narration, speech and Hall on ${size}`, async ({ app }, info) => {
+        test.setTimeout(300000);
+        await compareOrdinaryStage(app, info, phone);
+    });
+}
 
 for (const [size, phone] of [['phone', true], ['desktop', false]]) {
+    test(`long Talk uses the right portrait and keeps the reader's place on ${size}`, async ({ app }, info) => {
+        test.setTimeout(420000);
+        app.provider.mode.reply = body => {
+            const prompt = body.messages.map(message => String(message.content)).join('\n');
+            const content = /You write one reply spoken by one person/.test(prompt) ? ANSWER : '{}';
+            return { id: 'long-talk', object: 'chat.completion', model: body.model, choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }] };
+        };
+        const { page, sprites } = await begin(app, phone, {
+            openPage: (app, options) => openAccount(app, {
+                ...options, activeConnection: true,
+                configureSettings: saved => { options.configureSettings(saved); LIVE_SETTINGS(saved); },
+            }),
+        });
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await largeText(page, phone);
+        await openTalk(page, phone);
+        await readTalk(page, phone, sprites, info);
+        await turnTo(page, phone, 'Both can be true.');
+        await expect(page.locator(`${ACTIVE} .bk-bubble-name`)).toHaveText('Alhaitham');
+        await expect(page.locator(`${ROOT} .bk-actor-slot[data-bk-speaking="true"] img`)).toHaveAttribute('src', new RegExp(sprites.Alhaitham.join('|')));
+    });
+
     test(`everyone stands on the stage under his own name, and the whole scene can be read, on ${size}`, async ({ app }, info) => {
         test.setTimeout(420000);
         const { page, id, sprites } = await begin(app, phone);
@@ -336,10 +453,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await screenshot(page, info, `phone-stage-speaker-${size}`);
 
         // A talk left open belongs to its own page: turning back shows the people of the pages turned to.
-        await goToChoicesPage(page, phone);
-        await press(page, page.locator(`${ROOT} .bk-page--choices`).getByRole('button', { name: 'Talk to Beau' }), phone);
-        await settled(page);
-        await goToChoicesPage(page, phone);
+        await openTalk(page, phone);
         await expect(slot(page, 'primary')).toHaveAttribute('src', new RegExp(sprites.Beau[0]));
         await turnTo(page, phone, 'You ask where I was');
         await expect(page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"] .bk-bubble-name`)).toHaveText('Alhaitham');
