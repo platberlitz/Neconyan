@@ -14,6 +14,7 @@ import { readCampaignMeta, readWorld } from '../src/boxes-and-kitties/store/camp
 import { campaignDir } from '../src/boxes-and-kitties/store/paths.js';
 import { readRegister } from '../src/boxes-and-kitties/store/register.js';
 import { createCastSelection, getCastSelection } from '../src/boxes-and-kitties/store/cast.js';
+import { CAST_SELECTION_GRACE_MS, sweepUnusedCastSelections } from '../src/boxes-and-kitties/store/cast-sweep.js';
 import { listDraftIds, readDraft, removeDraft, writeDraft } from '../src/boxes-and-kitties/store/drafts.js';
 import { readBuild as storedBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { AT, completeBuild } from './boxes-and-kitties-build-fixture.js';
@@ -180,9 +181,14 @@ test('Play again reuses the setup an earlier Play left unbegun, refreshed from t
     assert.equal(third.draft.id, first.draft.id);
     assert.equal(third.draft.revision, 3);
     assert.equal(listDraftIds(server.root).length, 1);
-    // Each refresh takes a fresh copy of the cast and lets the old copy go; the build keeps its own.
-    gone(server.root, first.draft.build.cast.id);
-    gone(server.root, second.draft.build.cast.id);
+    // An open Setup tab can still name a replaced copy until the normal grace period ends.
+    const replaced = [first.draft.build.cast.id, second.draft.build.cast.id];
+    assert.equal(new Set([...replaced, third.draft.build.cast.id]).size, 3);
+    for (const id of replaced) assert.equal(getCastSelection(server.root, id).items.length, 1);
+    assert.deepEqual(sweepUnusedCastSelections(server.root).removed, []);
+    const sweep = sweepUnusedCastSelections(server.root, { now: Date.now() + CAST_SELECTION_GRACE_MS + 1000 });
+    assert.deepEqual(sweep.removed.sort(), replaced.sort());
+    for (const id of replaced) gone(server.root, id);
     assert.equal(getCastSelection(server.root, third.draft.build.cast.id).items.length, 1);
     assert.equal(getCastSelection(server.root, build.setup.castSelection.id).items.length, 1);
     // The refreshed setup holds the build's words as they are now.

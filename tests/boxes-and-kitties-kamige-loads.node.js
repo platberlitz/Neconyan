@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
+import { advanceOffers } from '../src/boxes-and-kitties/rules/arc.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
-import { loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { runsOf, syncCarry } from '../src/boxes-and-kitties/store/carry.js';
 import { readReading } from '../src/boxes-and-kitties/store/reading.js';
 import { readFamilyDraws } from '../src/boxes-and-kitties/store/saves.js';
@@ -37,6 +38,36 @@ const giveUp = async (server, id) => {
 };
 
 describe('Saving and loading a kamige through the server', () => {
+    it('loads an old chapter break without offering Hardy and goes on with training', async t => {
+        const server = await startServer(t);
+        const root = featureRoot(server.accountRoot);
+        const id = await begin(server, STORY);
+        let state = await settledState(server, id);
+        for (let steps = 0; state.phase !== 'awaiting-advance'; steps++) {
+            assert.ok(steps < 200 && state.status === 'active', 'chapter one ends');
+            state = await press(server, id, state, next(state));
+        }
+
+        const { campaign, state: stored } = loadCampaign(root, id);
+        // Older tellings filed this third offer at the chapter break, even with fights off.
+        const offers = advanceOffers({ ...stored, kamige: null });
+        commitEvents(root, id, stored, [{
+            type: 'act.completed',
+            turn: stored.turn,
+            data: { act: stored.act, settled: true, offers },
+        }], { campaign });
+        assert.equal((await save(server, id, await settledState(server, id), '1')).status, 201);
+        const loaded = await load(server, id, '1');
+        assert.ok(loadCampaign(root, loaded).state.advance.offers.some(offer => offer.id === 'hardy'), 'the original record is kept');
+        state = await settledState(server, loaded);
+        assert.equal(state.phase, 'awaiting-advance');
+        assert.deepEqual(state.advance.offers.map(offer => offer.id), ['train-most', 'train-two']);
+        await ok(server, 'POST', `/campaigns/${loaded}/advance`, { seq: state.seq, advanceId: 'train-most', rest: 0 });
+        state = await settledState(server, loaded);
+        assert.equal(state.act, 2);
+        assert.equal(state.phase, 'awaiting-choice');
+    });
+
     it('keeps a roll through every load, and rolls afresh in a new telling', async t => {
         const server = await startServer(t);
         const root = featureRoot(server.accountRoot);
@@ -46,9 +77,14 @@ describe('Saving and loading a kamige through the server', () => {
         const rolled = () => state.choices.offered.find(card => card.skill && !card.decision && Number.isInteger(card.target));
         for (let steps = 0; !rolled(); steps++) {
             assert.ok(steps < 200, 'a rolled action is offered');
-            state = state.phase === 'awaiting-advance'
-                ? await ok(server, 'POST', `/campaigns/${id}/advance`, { seq: state.seq, advanceId: 'hardy', rest: 0 }).then(() => settledState(server, id))
-                : await press(server, id, state, next(state));
+            if (state.phase !== 'awaiting-advance') {
+                state = await press(server, id, state, next(state));
+                continue;
+            }
+            const offer = state.advance.offers.find(entry => entry.id === 'train-most');
+            assert.ok(offer, 'a fight-free chapter still offers training');
+            await ok(server, 'POST', `/campaigns/${id}/advance`, { seq: state.seq, advanceId: offer.id, rest: 0 });
+            state = await settledState(server, id);
         }
         const card = rolled();
         assert.equal((await save(server, id, state, '1')).status, 201);
