@@ -377,7 +377,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await storyScreenshot(page, info, scenario, phone, 'choice');
         await follow(page, () => press(page, answer, phone), campaignId);
         await settled(page);
-        await expect(choices.getByRole('button', { name: /Pull your stool in against Mecha-Kris/ })).toBeVisible();
+        await goToChoice(page, choices.getByRole('button', { name: /Pull your stool in against Mecha-Kris/, includeHidden: true }), phone);
         expect(await layoutProblems(page)).toEqual([]);
         await screenshot(page, info, `noon-first-choice-${size}`);
     });
