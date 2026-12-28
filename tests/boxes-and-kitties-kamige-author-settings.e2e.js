@@ -15,7 +15,7 @@ for (const phone of [true, false]) {
         await openKamige(page);
         await beginStory(page, 'Kneading You', phone);
         await closeStageCard(page, phone);
-        const overview = await (await request.get(`${BASE}/overview`)).json();
+        const overview = await (await request.get(`${BASE}/overview?kind=kamige`)).json();
         const route = `${BASE}/campaigns/${overview.active[0].id}`;
         const current = async () => (await (await request.get(route)).json()).state;
         const menu = page.locator(`${ROOT} .bk-menu`);

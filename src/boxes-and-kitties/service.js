@@ -131,7 +131,7 @@ import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CH
 import { guardFreeActionDeterministic } from './rules/free-action-guard.js';
 import { adjudicateFreeActionDeterministic, combineGuardAndAdjudication } from './rules/free-action-adjudicator.js';
 import { actOnItem, resealOffered, settleEvents } from './rules/items.js';
-import { currentScene, kamigeBeginEvents, kamigeOf, publicKamigeEffects, skippableLines } from './rules/kamige.js';
+import { currentScene, kamigeBeginEvents, kamigeOf, publicKamigeEffects, skippableLines, systemOn } from './rules/kamige.js';
 import { readMarks, sceneRead } from './rules/reading.js';
 import { tradeAct, tradeSetup } from './rules/trade.js';
 import { hintLead, puzzleAuthorEvents } from './rules/puzzles.js';
@@ -3626,6 +3626,7 @@ export async function enableTrade(accountRoot, id, body) {
         if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
         if (!state.adventure) throw new PlayError(409, 'adventure_off', 'Turn the adventure rules on first.');
         if (state.trade) return { duplicate: true, events: [] };
+        if (!systemOn(state, 'trading')) throw new PlayError(409, 'kamige_system_off', 'The author turned off trading for this kamige.');
         if (input.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
         const settled = ['awaiting-choice', 'awaiting-advance'].includes(state.phase) && !state.pending
             && !runner.liveFor(streamKey(root, id)) && !isOpeningPending(root, id, state);
@@ -4440,6 +4441,7 @@ function tableCommand(state, game, body, loaded = null, root = null) {
             const gate = canChangeCampaignLength(state, { busy });
             if (!gate.ok) {
                 const reasonText = {
+                    kamige_length: 'This kamige ends with its scenes, without a turn cap.',
                     in_battle: 'Finish the battle before changing campaign length.',
                     in_dialogue: 'Finish the conversation before changing campaign length.',
                     busy: 'Wait until the current turn finishes before changing campaign length.',
