@@ -316,6 +316,11 @@
  @media (width > 768px) {
   body.bk-open.neconyan.neconyan-rail-ready.bk-at-table { --neco-sidebar-offset: 0px; }
   body.bk-open.neconyan.bk-at-table #neconyan-workspace-rail { display: none; }
+  #bk-root[data-bk-kind='kamige'] .bk-hall { container: bk-kamige-hall / inline-size; }
+  @container bk-kamige-hall (width < 33rem) {
+   #bk-root .bk-hall .bk-hall-head { grid-template-columns: auto minmax(0, 1fr) minmax(0, 42%); }
+   #bk-root .bk-hall :is(.bk-hall-titles, .bk-hall-actions) { overflow-wrap: anywhere; }
+  }
  }
  #bk-root:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] {
   > .bk-scroll { display: grid; grid-template-rows: minmax(0, 1fr); flex: 1 1 0; overflow: hidden; padding: 0; }

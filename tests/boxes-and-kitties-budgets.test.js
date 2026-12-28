@@ -97,8 +97,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 35.375 KiB (36,192 B measured) for the same controls on waiting games.
         expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(35.375 * KIB);
         // Raised 42.5 -> 45 KiB (45,937 B measured) for the short landscape story view.
-        // Raised to 46 KiB so the short landscape reader can reserve room for both control rows.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(46 * KIB);
+        // The short landscape reader and Hall share 46.25 KiB.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(46.25 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
