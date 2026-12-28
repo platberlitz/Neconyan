@@ -1,8 +1,10 @@
+/* global document */
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { createBuild } from '../src/boxes-and-kitties/builder/commands.js';
 import { updateBuild } from '../src/boxes-and-kitties/store/builds.js';
+import { UI_PRESETS } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
@@ -275,6 +277,20 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await expect(photo).toBeVisible();
         await expect(photo).toHaveAttribute('src', portraitUrl);
         await expect.poll(() => photo.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+        // The window covers the stage, so the picture stays beside the words in every table layout.
+        const misplaced = await photo.evaluate((img, presets) => {
+            const root = document.querySelector('#bk-root');
+            const before = root.dataset.bkLayout;
+            const wrong = presets.filter(preset => {
+                root.dataset.bkLayout = preset;
+                const picture = img.getBoundingClientRect();
+                const words = img.closest('.bk-bubble').querySelector('.bk-say').getBoundingClientRect();
+                return picture.width < 32 || picture.height < 32 || words.width < 150 || words.left < picture.right;
+            });
+            root.dataset.bkLayout = before;
+            return wrong;
+        }, UI_PRESETS);
+        expect(misplaced).toEqual([]);
         await screenshot(page, info, `kamige-my-party-owned-reply-${size}`);
         if (phone) {
             const parts = [];
