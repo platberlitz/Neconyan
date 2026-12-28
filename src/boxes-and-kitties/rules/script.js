@@ -10,6 +10,7 @@ import { evaluateCondition } from './endings.js';
 import { heartAt } from './hearts.js';
 import { outcomeKey } from './outcome.js';
 import { decisionsOf } from './routes.js';
+import { guestLine, guestLineProblems } from './script-guest.js';
 import { isStoryGenderCondition, storyWords, STORY_GENDERS } from './story-gender.js';
 import { KAMIGE_TABLES } from './tables/kamige-v1.js';
 
@@ -44,7 +45,11 @@ export function scripted(state, world) {
 /** The lines a scene opens with, as the state stands once it is open. */
 export function openingLines(state, world) {
     const id = state.kamige?.scene?.id;
-    return id ? spoken(sceneScript(world, id)?.lines, state, world) : [];
+    if (!id) return [];
+    const lines = spoken(sceneScript(world, id)?.lines, state, world);
+    const guest = guestLine(world, state, 'scenes', id);
+    if (guest) lines.splice(Math.max(1, lines.length - 1), 0, { tag: 'narrate', text: guest });
+    return lines;
 }
 
 /** The lines a scene ends on, however it was brought to its end. */
@@ -166,6 +171,14 @@ export function scriptProblems(sealed, conditionProblems) {
     const owners = new Map(Object.entries(sealed.kamige.people ?? {}).flatMap(([npc, person]) => list(person?.events).map(entry => [entry.id, npc])));
     for (const [id, npc] of owners) if (met.has(npc) || hearts[id]) check(hearts[id], `script.heart.${id}`, limits.followUps, new Set([npc]));
     for (const id of Object.keys(hearts)) if (!owners.has(id)) errors.push(`script.heart.${id}:unknown`);
+    if (scripts.guest !== undefined) {
+        const scenes = new Set(Object.keys(scripts.scenes));
+        const endings = new Set([
+            ...(sealed.endings ?? []).map(ending => ending.id),
+            ...Object.keys(sealed.kamige.earlyEndings ?? {}).map(id => `early-${id}`),
+        ]);
+        errors.push(...guestLineProblems(scripts.guest, scenes, endings, limits.line));
+    }
     if (total > limits.total) errors.push('script:too-long');
     return errors;
 }

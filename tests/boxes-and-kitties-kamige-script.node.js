@@ -105,7 +105,10 @@ function atHearing({ lengthId, world }, id, seedText) {
     return play;
 }
 
-const HEARINGS = STORIES.flatMap(story => (story.world.sealed.kamige.testimonies ?? []).map(hearing => ({ story, hearing })));
+// These hearings continue the scene and reward the reader with a fact.
+// Noon's decisive hearings are exercised on all four routes in its own suite.
+const HEARINGS = STORIES.flatMap(story => (story.world.sealed.kamige.testimonies ?? [])
+    .filter(hearing => !hearing.decisive).map(hearing => ({ story, hearing })));
 const byRoute = (play, route) => play.state.choices.offered.find(card => card.hearing?.route === route);
 
 describe('Bundled hearings', () => {
@@ -204,7 +207,8 @@ const ROUTE_READERS = {
 
 describe('Written-ahead kamige', () => {
     for (const story of STORIES) {
-        it(`reads the written chapters of ${story.id} as written, with no model call`, async () => {
+        // This reader stops before a finale. Noon's own suite reads its fully scripted finales too.
+        if (Object.hasOwn(ROUTE_READERS, story.id)) it(`reads the written chapters of ${story.id} as written, with no model call`, async () => {
             const all = [];
             for (const nth of [0, 1, 2, 3, ...ROUTE_READERS[story.id] ?? []]) {
                 const { shown, asked } = await readChapters(story, nth);

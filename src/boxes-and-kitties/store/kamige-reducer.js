@@ -131,6 +131,7 @@ export const KAMIGE_HANDLERS = Object.freeze({
             route: null,
             freeTime: 0,
             carried: data.carried ? clone(data.carried) : null,
+            ...(data.guest ? { guest: data.guest } : {}),
         };
         return state;
     },

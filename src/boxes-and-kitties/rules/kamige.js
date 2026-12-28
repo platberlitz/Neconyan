@@ -275,6 +275,7 @@ export function kamigeBeginEvents(state, game) {
         })),
         systems: { ...kamige.systems },
         ...(game.carried ? { carried: clone(game.carried) } : {}),
+        ...(kamige.scripts?.guest && game.guest ? { guest: game.guest } : {}),
     });
     return [enabled, ...openChapter(applyPreview(state, [enabled], game.at), game)];
 }

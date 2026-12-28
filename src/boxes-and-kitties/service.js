@@ -5098,7 +5098,7 @@ export function publicOutcome(outcome, view) {
 // house GM in the story and the template opening.
 function firstPlayableEvents(created, world, { frozenPowers, companion = null, persona = null, cast = null, sheetFields = null, levels = null, carried = null, at }) {
     const loaded = { dir: created.dir, campaign: created.campaign, state: created.state, seed: created.seed };
-    const game = { ...gameFor(loaded, world, at), persona, carried };
+    const game = { ...gameFor(loaded, world, at), persona, carried, guest: cast?.members?.[0]?.name };
     const leads = (cast?.members ?? []).filter(member => member.role === 'starter');
     // The persona sheet's words (plan 8.4); its numbers are already in the first sheet.
     const sheet = sheetFields && !created.state.sheetPack ? [{ type: 'sheet.enabled', turn: 0, data: { ...sheetTerms(), source: 'begin', kind: sheetFields.kind, sheet: sheetFields } }] : [];

@@ -99,12 +99,13 @@ const ACTION_SKILLS = {
 
 describe('Bundled kamige', () => {
     it('all pass every check and every route reaches its endings', () => {
-        assert.deepEqual([...BUNDLED_KAMIGE_IDS], ['kneading-you', 'twelve-for-supper', 'the-parcel-for-nobody']);
+        assert.deepEqual([...BUNDLED_KAMIGE_IDS], ['kneading-you', 'twelve-for-supper', 'noon-at-midnight', 'the-parcel-for-nobody']);
         assert.deepEqual(loadBundledKamige(KAMIGE_DIR).rejected, []);
-        const scenes = { 'kneading-you': 30, 'twelve-for-supper': 20, 'the-parcel-for-nobody': 30 };
+        const scenes = { 'kneading-you': 30, 'twelve-for-supper': 20, 'noon-at-midnight': 30, 'the-parcel-for-nobody': 30 };
         const routes = {
             'kneading-you': ['billie', 'noor', 'own', 'toby'],
             'twelve-for-supper': ['bryony', 'kit', 'own'],
+            'noon-at-midnight': ['kovacs', 'own', 'route-mecha-kris', 'soraia'],
             'the-parcel-for-nobody': ['four-mugs', 'miso', 'nori', 'taro'],
         };
         for (const id of BUNDLED_KAMIGE_IDS) {

@@ -5,7 +5,8 @@ import { named, newKamige, nextCard } from './boxes-and-kitties-kamige-fixture.j
 
 export const worldOf = id => bundledKamige().entries[id].world;
 export const start = (id, { carried = null, tierId = 'housecat' } = {}) => {
-    const play = newKamige({ world: worldOf(id), lengthId: id === 'kneading-you' ? 'standard' : 'short', tierId });
+    const { world, scenario } = bundledKamige().entries[id];
+    const play = newKamige({ world, lengthId: scenario.length, tierId });
     if (carried) play.state.kamige.carried = carried;
     return play;
 };

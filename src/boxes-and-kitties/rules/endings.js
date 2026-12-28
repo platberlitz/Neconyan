@@ -1,5 +1,6 @@
 import { kamigeLeaf } from './kamige-conditions.js';
 import { OUTCOMES } from './outcome.js';
+import { guestLine } from './script-guest.js';
 import { SKILLS } from './tables/v1.js';
 import { signatureFor } from './signature.js';
 
@@ -167,7 +168,9 @@ export function authoredEnding(state, world) {
     const lines = String(id).startsWith('early-')
         ? world?.sealed?.kamige?.earlyEndings?.[id.slice(6)]?.lines
         : (world?.sealed?.endings ?? []).find(ending => ending.id === id)?.epilogueFacts;
-    return lines?.length ? lines.join('\n\n') : null;
+    if (!lines?.length) return null;
+    const guest = guestLine(world, state, 'endings', id);
+    return (guest ? [...lines, guest] : lines).join('\n\n');
 }
 
 /**

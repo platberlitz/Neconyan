@@ -94,8 +94,8 @@ export function kamigeWorld(lengthId = 'short', options) {
 }
 
 /** A begun kamige, its first events in the order the service writes them. */
-export function newKamige({ lengthId = 'short', seedText = 'seed', tierId = 'alley-cat', world = kamigeWorld(lengthId) } = {}) {
-    const game = { campaignId: CAMPAIGN_ID, seed: seedFrom(seedText), tierId, lengthId, signatureId: 'none', genreId: 'cosmic-horror', world, at: '2026-12-23T10:00:00.000Z' };
+export function newKamige({ lengthId = 'short', seedText = 'seed', tierId = 'alley-cat', world = kamigeWorld(lengthId), guest, carried } = {}) {
+    const game = { campaignId: CAMPAIGN_ID, seed: seedFrom(seedText), tierId, lengthId, signatureId: 'none', genreId: 'cosmic-horror', world, at: '2026-12-23T10:00:00.000Z', guest, carried };
     const sheet = buildCharacter({ name: 'Pip', archetype: 'scout' }, tierId);
     const initial = createInitialState({ sheet, world, tierId, lengthId });
     const log = [];
