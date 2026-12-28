@@ -64,9 +64,9 @@ function campaignModel() {
         async reply(body) {
             const step = stepOf(body);
             prompts.push(step.prompt);
-            if (step.id) return model.reply(body);
-            // A turn of play: long and untidy, as a real one is.
-            const content = `${openingScene(step.prompt)}\n\n@narrate:   The lamps along the platform flicker, one after another... and somebody - you are nearly sure of it - calls your name from the dark beyond the last bench.  \n@narrate: ${'Rain comes in sideways over the rails and the timetable rattles in its frame. '.repeat(4)}\n@say Oriel (pleased): You came back. I kept the last lamp burning for you.\n`;
+            if (step.id && step.id !== 'sample-opening') return model.reply(body);
+            // The first scene and every turn after it: long and untidy, as a real one is.
+            const content = `${openingScene(step.prompt)}\n\n@narrate:   The lamps along the platform flicker, one after another... and somebody - you are nearly sure of it - calls your name from the dark beyond the last bench.  \n@say Oriel (pleased): You came back. I kept the last lamp burning for you.\n@narrate: ${'Rain comes in sideways over the rails and the timetable rattles in its frame. '.repeat(4)}\n`;
             return { id: 'bk-turn', object: 'chat.completion', model: 'mewmory-writer', choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }] };
         },
     };
@@ -101,9 +101,9 @@ const row = (page, words) => page.locator(`${PAGE} label.bk-accept`).filter({ ha
 const pick = (page, name) => page.locator(`${PAGE} .bk-cast-picker-option`).filter({ hasText: name });
 
 /** Waits until somebody stands on the stage and every picture there has loaded. */
-const stageFilled = page => expect.poll(() => page.locator(`${ROOT} .bk-actor-slot img`).evaluateAll(images => {
-    const shown = images.filter(image => image.getClientRects().length);
-    return shown.length > 0 && shown.every(image => image.complete && image.naturalWidth > 0);
+const stageFilled = page => expect.poll(() => page.locator(`${ROOT} .bk-actor-slot:not([hidden])`).evaluateAll(slots => {
+    const loaded = image => Boolean(image?.complete && image.naturalWidth > 0);
+    return slots.length > 0 && slots.every(slot => loaded(slot.querySelector('img')) && Number(window.getComputedStyle(slot).opacity) > 0);
 }), 'somebody stands on the stage, with a picture that has loaded').toBe(true);
 
 /** Turns the story's pages until these words are on the open one. */
