@@ -41,6 +41,12 @@ class FakeNode {
         this.parentNode = null;
         this.parentElement = null;
     }
+    contains(node) {
+        for (let parent = node; parent; parent = parent.parentNode) {
+            if (parent === this) return true;
+        }
+        return false;
+    }
     remove() {
         if (this.parentNode) {
             const idx = this.parentNode.childNodes.indexOf(this);
