@@ -212,8 +212,7 @@ export function fitControls(pages, pager) {
                     if (!copies.has(source)) {
                         const original = live && !used.has(source);
                         const copy = original ? source : source.cloneNode(false);
-                        if (original) { copy.replaceChildren(); used.add(source); }
-                        else copy.removeAttribute('id');
+                        if (original) { copy.replaceChildren(); used.add(source); } else copy.removeAttribute('id');
                         parent?.append(copy);
                         copies.set(source, copy);
                     }
