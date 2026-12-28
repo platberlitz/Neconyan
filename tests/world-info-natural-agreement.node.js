@@ -4,7 +4,7 @@ import test from 'node:test';
 import { scanWorldInfo } from '../src/generation/world-info-scan.js';
 import { traceLorebooks } from '../public/scripts/scratchpad/checks/lorebook-trace.js';
 import { prepareWorldInfoEntries } from '../public/scripts/world-info-scan-core.js';
-import { createWorldInfoTokenBudget, getTokenBoundKind } from '../public/scripts/world-info-token-budget.js';
+import { createWorldInfoTokenBudget, getTokenBoundKind } from '../public/scripts/world-info-policy.js';
 import { createRng } from '../public/scripts/extensions/third-party/Neconyan-WorldInfo-Lab/src/simulator/matching.js';
 
 function makeEntry(uid, overrides = {}) {

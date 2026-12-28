@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import express from 'express';
 
-import { createWorldInfoTokenBudget, getTokenBoundKind } from '../public/scripts/world-info-token-budget.js';
+import { createWorldInfoTokenBudget, getTokenBoundKind } from '../public/scripts/world-info-policy.js';
 import { setConfigFilePath } from '../src/util.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));

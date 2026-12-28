@@ -20,7 +20,7 @@ import { TEXTGEN_TYPES } from '../constants.js';
 import { setAdditionalHeaders } from '../additional-headers.js';
 import { getTiktokenEncoding } from '../tiktoken-cache.js';
 import { getConfigValue, isValidUrl } from '../util.js';
-import { getTokenizerModel, TEXT_COMPLETION_MODELS } from '../../public/scripts/tokenizer-model.js';
+import { getTokenizerModel, TEXT_COMPLETION_MODELS } from '../../public/scripts/chat-prompt-tokens.js';
 
 export { getTokenizerModel, TEXT_COMPLETION_MODELS };
 

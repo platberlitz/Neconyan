@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { event_types } from '../public/scripts/events.js';
-import { createWorldInfoTokenBudget, getTokenBoundKind } from '../public/scripts/world-info-token-budget.js';
+import { createWorldInfoTokenBudget, getTokenBoundKind } from '../public/scripts/world-info-policy.js';
 
 const source = readFileSync(new URL('../public/scripts/world-info.js', import.meta.url), 'utf8');
 
