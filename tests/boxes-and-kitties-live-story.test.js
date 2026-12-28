@@ -282,6 +282,76 @@ describe('P1-32 the page being read owns the stage speaker', () => {
         }
     });
 
+    test('words read beside a ruling are followed when the page splits, and a ruling waiting for them stays', async () => {
+        const { innerWidth, innerHeight, getComputedStyle } = globalThis;
+        Object.assign(globalThis, { innerWidth: 393, innerHeight: 852, getComputedStyle: () => ({ fontSize: '16px', getPropertyValue: () => '' }) });
+        document.getElementById('bk-root').dataset.bkDevice = 'phone';
+        await import('../public/scripts/boxes-and-kitties/components/page-fit.js');
+        // A ruling takes twenty characters of the page's room.
+        let room = 60;
+        const create = document.createElement;
+        document.createElement = tag => {
+            const node = create(tag);
+            Object.defineProperty(node, 'clientHeight', { get: () => room });
+            Object.defineProperty(node, 'scrollHeight', {
+                get: () => node.querySelectorAll('.bk-bubble-text').reduce((length, line) => length + line.textContent.length, 0) + (node.querySelector('.bk-ruling') ? 20 : 0),
+            });
+            return node;
+        };
+        const view = makeView();
+        const ctrl = liveController(view);
+        const story = pagesMod.createStoryPages({ choicesBox: ui.h('div'), kittyless: false });
+        const line = 'The brass latch is wet.';
+        const render = n => story.render({
+            view, names: {}, pendingRuling: { n, roll: 12, target: 10, skill: 'wits', outcome: 'success' }, rolledShown: 0, setRolledShown() {}, clearPending() {},
+            isOpeningWaiting: false, hasChoices: false, liveStory: ctrl,
+        });
+        const open = () => story.pager.current().node;
+        const sees = () => ({ ruling: Boolean(open().querySelector('.bk-ruling')), words: (open().querySelector('.bk-bubble-text')?.textContent || '').trim() });
+        try {
+            ctrl.apply({ type: 'story-start' });
+            render(90);
+            await flush();
+            expect(sees()).toEqual({ ruling: true, words: '' });
+            // The first words arrive beside the ruling, and then the page loses the room for both.
+            streamLine(ctrl, 0, { tag: 'narrate' }, line, false);
+            render(90);
+            expect(sees()).toEqual({ ruling: true, words: line });
+            room = 30;
+            render(90);
+            expect(sees()).toEqual({ ruling: false, words: line });
+            // Another layout keeps them, and so does one that has room for both again.
+            render(90);
+            expect(sees()).toEqual({ ruling: false, words: line });
+            room = 60;
+            render(90);
+            expect(sees()).toEqual({ ruling: true, words: line });
+            // A second attempt takes the words away and brings them back on a page of their own.
+            room = 30;
+            render(90);
+            ctrl.apply({ type: 'story-reset' });
+            render(90);
+            expect(sees()).toEqual({ ruling: true, words: '' });
+            streamLine(ctrl, 0, { tag: 'narrate' }, line, false);
+            render(90);
+            expect(sees()).toEqual({ ruling: false, words: line });
+            // Someone who goes back to the ruling stays there.
+            story.pager.prev();
+            render(90);
+            expect(sees()).toEqual({ ruling: true, words: '' });
+            // Words that never shared the page do not take the next ruling away.
+            ctrl.apply({ type: 'story-start' });
+            render(91);
+            streamLine(ctrl, 0, { tag: 'narrate' }, line, false);
+            render(91);
+            expect(sees()).toEqual({ ruling: true, words: '' });
+        } finally {
+            document.createElement = create;
+            story.destroy();
+            Object.assign(globalThis, { innerWidth, innerHeight, getComputedStyle });
+        }
+    });
+
     test('a notice keeps its place while the words fit, and gives way when they do not', async () => {
         const { innerWidth, innerHeight, getComputedStyle } = globalThis;
         Object.assign(globalThis, { innerWidth: 393, innerHeight: 852, getComputedStyle: () => ({ fontSize: '16px', getPropertyValue: () => '' }) });

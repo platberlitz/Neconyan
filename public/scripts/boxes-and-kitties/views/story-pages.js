@@ -60,6 +60,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let choicesPageIndex = -1;
     let lastRenderArgs = null;
     let reading = null;
+    let wordsSeen = false;
     let drawnFor = '';
     let measured = 0;
     let correctedTrack = null;
@@ -109,6 +110,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             && (pager.track.contains(field) || root?.contains(field.closest('.bk-action-sheet')));
     }
 
+    /** Story words on the open page stay with the reader when the app lays the pages out again. */
+    function noteWords() {
+        if (pager.current()?.node?.querySelector('.bk-bubble-text')?.textContent.trim()) wordsSeen = true;
+    }
+
     function refit(grown, live = false) {
         const slide = pager.track.children[pager.index()];
         if (!lastRenderArgs || !slide) return;
@@ -123,6 +129,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 const tail = pager.track.querySelector('.bk-live-caret')?.closest('.bk-page');
                 const overflow = tail && (tail.scrollHeight > measured + 1 || (tail === slide && pageFit.tooTall(slide)));
                 if (overflow) render(lastRenderArgs);
+                else noteWords();
                 return;
             }
             if (!grown) {
@@ -177,6 +184,8 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             onBeatChange?.(item?.beat ?? null, item?.kind ?? 'beat', index - lastPage);
             lastPage = index;
             reading = item?.at || null;
+            wordsSeen = false;
+            noteWords();
             lastRead([lastBaseKey, reading, item?.kind === 'choices' ? index - choicesPageIndex : 0, item?.kind === 'talk']);
             refit();
         },
@@ -420,7 +429,12 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         // The place is kept in the words: another screen or text size pages them afresh.
         const placeOf = ([i, from]) => Math.max(0, pages.findLastIndex(({ at }) => at && (at[0] < i || (at[0] === i && at[1] <= from))));
         let jumpTo = !sameTurn ? 0 : reading ? placeOf(reading) : prevIndex;
-        if (sameTurn && currentRuling && rulingIndex >= 0) jumpTo = rulingIndex;
+        if (!sameTurn) wordsSeen = false;
+        if (sameTurn && currentRuling && rulingIndex >= 0) {
+            // Words already read beside the ruling are followed; a ruling still waiting for them stays.
+            reading = [pages[rulingIndex].at[0], wordsSeen ? 0 : -1];
+            jumpTo = placeOf(reading);
+        }
         if (sameTurn && choicesPageIndex >= 0 && (returnToChoices || wasOnChoices)) {
             const oldGroup = resumed ? Math.max(0, Number(stored[2]) || 0) : Math.max(0, prevIndex - drawnChoiceIndex);
             jumpTo = resumed || (drawnChoiceIndex >= 0 && phoneTalk?.key === lastTalkKey)
@@ -451,6 +465,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         if (sameContent && place) pager.track.children[pager.index()].scrollTop = place;
         syncJumpButton();
         const current = pager.current();
+        noteWords();
         if (!sameTurn || !reading || pager.index() === rulingIndex) reading = current?.at || null;
         if (newExchange && current?.at) lastRead([baseKey, current.at, 0, current.kind === 'talk']);
         if (!sameContent && current?.kind === 'choices') topOfChoices();

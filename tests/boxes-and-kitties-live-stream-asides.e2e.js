@@ -55,8 +55,8 @@ async function startCrownCampaign(page, { phone, name = 'Pippa Briar' }) {
 }
 
 for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
-    { device: 'phone', stayOnRuling: true, caseName: 'keeps the ruling in place through every chunk and fits the completed turn after a listed choice' },
-    { device: 'phone', stayOnRuling: true, typedMove: true, caseName: 'keeps the ruling in place through every chunk and fits the completed turn after a typed move' },
+    { device: 'phone', stayOnRuling: true, caseName: 'keeps the reader in place through every chunk and fits the completed turn after a listed choice' },
+    { device: 'phone', stayOnRuling: true, typedMove: true, caseName: 'keeps the reader in place through every chunk and fits the completed turn after a typed move' },
     { device: 'phone', stayOnRuling: true, slowZoom: '100%', caseName: 'keeps the page being read while a slow model writes and updates its notes at 100% text' },
     { device: 'phone', stayOnRuling: true, typedMove: true, slowZoom: '125%', caseName: 'keeps the page being read while a slow model writes and updates its notes at 125% text' },
     { device: 'phone', caseName: 'live VN bubble + stage sprite mid-stream and NPC aside' },
@@ -251,6 +251,16 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
                 look();
             }, ROOT);
         }
+        // The waiting card's time stands still until the first words have been read beside the ruling.
+        const wordsFirst = slowZoom === '100%';
+        if (wordsFirst) {
+            await page.evaluate(() => {
+                const now = Date.now;
+                const held = now.call(Date);
+                window.bkClock = now;
+                Date.now = () => held;
+            });
+        }
         if (typedMove) {
             const compose = page.locator(`${ROOT} .bk-act-speak-pill`);
             await goToChoice(page, compose, phone);
@@ -285,6 +295,12 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
         const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
         const ruling = slides.locator('[aria-label="Ruling"]');
         const activeRuling = activeSlide.getByLabel('Ruling', { exact: true });
+        /** The story words on the open page; empty while it shows only a ruling or a speaker's name. */
+        const openWords = () => activeSlide.evaluate(slide => {
+            const line = slide.querySelector('.bk-bubble:not(.bk-bubble--context) .bk-bubble-text');
+            return (line?.textContent || '').replace(/[‘’]/g, '').replace(/\s+/g, ' ').trim();
+        });
+        const firstWords = text => text.split(' ').slice(0, 5).join(' ');
         const expectPageFits = () => expect.poll(() => activeSlide.evaluate(slide => {
             const track = slide.parentElement.getBoundingClientRect();
             const bounds = slide.getBoundingClientRect();
@@ -321,14 +337,36 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
             } else {
                 await expect(allLive.locator('.bk-bubble-text')).toHaveText('');
             }
+            if (stayOnRuling) await page.evaluate(() => { window.bkStageSizes.reading = true; });
+            if (wordsFirst) {
+                const template = page.locator(`${ROOT} .bk-working-dock .bk-working-template`);
+                app.provider.mode.writeStream(` ${chunks[0]} `);
+                await expect.poll(openWords).toBe(chunks[0]);
+                await expect(activeRuling, 'the ruling and the first words share a page').toBeVisible();
+                await expect(template).toHaveCount(0);
+                await expectPageFits();
+                await screenshot(page, info, 'slow-words-before-template');
+                await page.evaluate(() => { Date.now = window.bkClock; });
+                await expect(template).toBeVisible({ timeout: 30000 });
+                await expectPageFits();
+                expect(await openWords(), 'the words being read stay on screen').toContain(firstWords(chunks[0]));
+                expect(Number(await activeSlide.getAttribute('data-bk-page-index')) - Number(await ruling.evaluate(node => node.closest('.bk-page').dataset.bkPageIndex)), 'the ruling is here or one page back').toBeLessThanOrEqual(1);
+                await screenshot(page, info, 'slow-words-after-template');
+            }
             const cue = page.locator(`${ROOT} .bk-working-dock .bk-working-cue`);
             if (slowZoom) await expect(cue).toHaveText('Still working...', { timeout: 30000 });
-            for (const chunk of chunks) {
+            for (const chunk of wordsFirst ? chunks.slice(1) : chunks) {
+                const wordsBefore = await openWords();
                 app.provider.mode.writeStream(` ${chunk} `);
                 const lastWord = chunk.split(' ').at(-1);
                 await expect(allLive.locator('.bk-bubble-text').filter({ has: page.locator('.bk-live-caret') })).toContainText(lastWord);
-                await expect(activeRuling).toBeVisible();
-                await expect(activeRuling.locator('.bk-die')).toHaveText(originalRoll);
+                // Words already on screen are followed; a ruling still waiting for them stays.
+                if (wordsBefore) {
+                    await expect.poll(openWords).toContain(firstWords(wordsBefore));
+                } else {
+                    await expect(activeRuling).toBeVisible();
+                    await expect(activeRuling.locator('.bk-die')).toHaveText(originalRoll);
+                }
                 if (stayOnRuling) await expectPageFits();
             }
         }
@@ -423,7 +461,6 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
         if (slowZoom) {
             await expect(page.locator('link[href*="boxes-and-kitties-studio"]'), 'a story opened without the studio').toHaveCount(0);
             await turnTo(allLive.filter({ hasText: 'The brass latch is wet' }).first());
-            await page.evaluate(() => { window.bkStageSizes.reading = true; });
             await expect(page.locator(`${ROOT} .bk-working-cue`)).toHaveText('Still working...');
             textSize = await readingHolds();
             await screenshot(page, info, `slow-writing-${parseInt(slowZoom)}`);
@@ -447,6 +484,7 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
             observer.observe(track, { childList: true });
             return { count: () => probes, disconnect: () => observer.disconnect() };
         }) : null;
+        const wordsBeforeSeal = phone ? await openWords() : '';
         app.provider.mode.streamReply = null;
         finishNarrationStream();
         if (slowZoom) {
@@ -493,11 +531,10 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
         expect(sawProofreader).toBe(!stayOnRuling);
         if (phone) {
             expect(await slides.count()).toBeLessThan(20);
-            if (slowZoom) {
-                await expect(activeSlide.locator('.bk-bubble-text')).toContainText('The brass latch is wet');
-                await turnTo(ruling);
-            }
             if (stayOnRuling) {
+                if (wordsBeforeSeal) await expect.poll(openWords, 'the words stay on screen in the finished turn').toContain(firstWords(wordsBeforeSeal));
+                else await expect(activeRuling).toBeVisible();
+                await turnTo(ruling);
                 await expect(activeRuling).toBeVisible();
                 await expect(activeRuling.locator('.bk-die')).toHaveText(originalRoll);
                 if (typedMove) await expect(activeRuling.locator('.bk-free-action-text')).toHaveText(declaredMove);
@@ -512,7 +549,7 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
                 expect(looks.filter(look => look.full), 'the ruling never takes the fallback for a card that cannot fit').toEqual([]);
                 const spread = values => Math.max(...values) - Math.min(...values);
                 expect(spread(looks.map(look => look.stage)), 'one stage height').toBeLessThanOrEqual(1);
-                if (!slowZoom) expect(spread(looks.map(look => look.ruling)), 'the ruling stays near its place').toBeLessThanOrEqual(72);
+                if (!slowZoom) expect(spread(looks.map(look => look.ruling).filter(Number.isFinite)), 'the ruling stays near its place').toBeLessThanOrEqual(72);
                 const figures = Map.groupBy(looks.flatMap(look => look.figures), ([speaker]) => speaker);
                 for (const [speaker, sizes] of figures) {
                     expect(Math.max(spread(sizes.map(size => size[1])), spread(sizes.map(size => size[2]))), `${speaker} keeps one size`).toBeLessThanOrEqual(1);
