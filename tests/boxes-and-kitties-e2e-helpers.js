@@ -95,6 +95,38 @@ export async function openAccount(app, { phone = false, activeConnection = false
     return { account, page };
 }
 
+/** An account with a pictured Persona and a mock storyteller, which answers with these two texts. The caller clears `mode.reply`. */
+export async function openStoryteller(app, { phone = false, avatar, name, description, picture, opening, next }) {
+    const prompts = [];
+    app.provider.mode.reply = body => {
+        const prompt = body.messages.map(message => String(message.content || '')).join('\n');
+        prompts.push(prompt);
+        const content = /Open the story\./.test(prompt) ? opening : /Narrate this turn:/.test(prompt) ? next : '{}';
+        return {
+            id: `bk-storyteller-${prompts.length}`, object: 'chat.completion', model: body.model,
+            choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+        };
+    };
+    const avatarDir = path.join(app.dataRoot, 'default-user', 'User Avatars');
+    fs.mkdirSync(avatarDir, { recursive: true });
+    fs.copyFileSync(new URL(`../default/content/assistants/${picture}/portrait.png`, import.meta.url), path.join(avatarDir, avatar));
+    const opened = await openAccount(app, {
+        phone,
+        activeConnection: true,
+        configureSettings: saved => {
+            saved.power_user.personas = { ...saved.power_user.personas, [avatar]: name };
+            saved.power_user.persona_descriptions = {
+                ...saved.power_user.persona_descriptions,
+                [avatar]: { description, position: 0, appendices: [], activeAppendices: [] },
+            };
+            saved.active_generation = { api: 'openai', source: 'custom', model: 'mewmory-writer' };
+            saved.oai_settings.openai_max_tokens = 300;
+            saved.oai_settings.openai_max_context = 256000;
+        },
+    });
+    return { ...opened, prompts };
+}
+
 // Real Linux WebKit (Safari's engine) with the iPhone Safari spoof on phones. Linux WebKit paints
 // backdrop filters at a few frames per second, so they are dropped for frame sampling. Results are
 // inferred for iOS, not measured on an iPhone. The caller closes the returned browser.
