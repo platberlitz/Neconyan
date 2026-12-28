@@ -1107,6 +1107,8 @@ for (const [size, phone, layouts] of [['phone', true, ['phantom-stage', 'standin
                 else await toFirst(page, phone);
                 await expect.poll(() => sharedFace(page), { message: `${where}: the faces on a story page`, timeout: 10000 }).toBeLessThanOrEqual(0.1);
                 await settleCssTransitions(page);
+                // Storybook Folio scrolls on a desktop, and the last press may have left the stage above the screen.
+                if (!phone) await page.locator(`${ROOT} .bk-stage-actors`).evaluate(node => node.scrollIntoView({ block: 'start' }));
                 await screenshot(page, info, `${label}-${size}-${layout}-story`);
                 const tops = (await facesOverChoices(page, [gm, persona])).map(face => face.top);
                 expect.soft(Math.min(...tops), `${where}: no head is cut at the top`).toBeGreaterThanOrEqual(0);
