@@ -130,6 +130,7 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(pages[0].node.textContent).toBe(ruling);
         expect(pages[1].beat).toBe(beat);
         expect(pages[1].node.querySelector('.bk-bubble-name').textContent).toBe('Harbour Guard');
+        expect(pages[1].node.querySelector('.bk-spoken-line').textContent).toBe('');
         expect(pages[1].node.querySelector('.bk-live-caret')).not.toBeNull();
     });
 
