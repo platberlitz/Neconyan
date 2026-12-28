@@ -247,6 +247,7 @@
 - Turning on secret encryption in server configuration now saves and reads API keys on Node 24 without failing on the scrypt memory limit.
 - A streamed reply starting on a new browser connection is no longer mistaken for disconnected and cut short empty when the server checks a moments-old list of open connections.
 - In all 17 languages, **Share**, **Usage**, bookmarks in **BotSearcher**, the Quest Log card and the notice on an expired share link now appear translated.
+- Miso, Taro and Nori can now tell you how to switch between main and staging with **Git branch** in **Server**, and what to do instead if you installed from a ZIP.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -527,6 +528,7 @@
 - PR #1403 (2026-12-28) `test(generation): run active connection checks independently`
 - PR #1404 (2026-12-28) `feat(i18n): make the Quest Log card and share link notice translatable`
 - PR #1405 (2026-12-28) `feat(i18n): translate Share, Usage and other new captions in 17 languages`
+- PR #1407 (2026-12-28) `docs(help): explain switching between main and staging`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
