@@ -1,5 +1,5 @@
 import { h } from '../ui.js';
-import { bareSpeech } from './bubble.js';
+import { speechText } from './bubble.js';
 
 const BREAKS = [/(?<!\b(?:Mrs?|Ms|Dr|St))[.!?…]['’”")]*\s+(?![a-z])|\n+/g, /[,;:]['’”"]?\s+|\s*[—–]\s*|\s-\s/g, /(?<!\b(?:Mrs?|Ms|Dr|St)\.)\s+/g, /./gsu];
 
@@ -83,10 +83,10 @@ export function fitPages(pages, pager, room) {
         const line = main?.querySelector('.bk-spoken-line, .bk-talk-act > span') || (beat?.kind !== 'report' && main?.querySelector('.bk-bubble-text'));
         if (!line?.firstChild) return [page];
         const speech = !page.verbatim && (beat?.kind === 'spoken' || beat?.tag === 'say' || beat?.tag === 'player');
-        const text = speech ? bareSpeech(beat.text) : page.verbatim || !beat ? line.textContent : beat.text;
+        const { text, wrap } = speech ? speechText(beat.text) : { text: page.verbatim || !beat ? line.textContent : beat.text };
         const badge = h('span', { class: 'bk-bubble-part bk-num', text: '1/2' });
         const fits = (part, list) => {
-            line.firstChild.nodeValue = speech ? `‘${part}’` : part;
+            line.firstChild.nodeValue = wrap ? `‘${part}’` : part;
             if (placed !== list) node.replaceChildren(...list);
             if (slide.firstChild !== node) slide.replaceChildren(node);
             placed = list;

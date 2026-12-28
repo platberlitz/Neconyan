@@ -1,6 +1,6 @@
 import { splitToFit } from '../public/scripts/boxes-and-kitties/components/page-fit.js';
 import { stageActorsForBeat } from '../public/scripts/boxes-and-kitties/shared/beats.js';
-import { bareSpeech } from '../public/scripts/boxes-and-kitties/components/bubble.js';
+import { bareSpeech, quoteSpeech } from '../public/scripts/boxes-and-kitties/components/bubble.js';
 import { unmark } from '../public/scripts/boxes-and-kitties/shared/narration-format.js';
 
 describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () => {
@@ -39,10 +39,12 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(splitToFit('We asked for Mr. Pell at the desk by the door.', upTo(20))[0].text).not.toMatch(/Mr\.$/);
     });
 
-    test('takes off one pair of outer quotation marks, also when only one end is there', () => {
+    test('uses one set of quotes for speech and keeps dialogue mixed with actions readable', () => {
         expect(bareSpeech('"Close the case."')).toBe('Close the case.');
         expect(bareSpeech('closes the case."')).toBe('closes the case.');
         expect(bareSpeech('"Yes," she said, "now."')).toBe('"Yes," she said, "now."');
+        expect(quoteSpeech('“"Close the case."”')).toBe('‘Close the case.’');
+        expect(quoteSpeech(unmark('*Folds arms* "There is nobody here."'))).toBe('Folds arms "There is nobody here."');
     });
 
     test('takes the marks off emphasis and leaves other asterisks alone', () => {

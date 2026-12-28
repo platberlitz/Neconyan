@@ -3,7 +3,7 @@ import { classifyBubbleToneDetail } from '../shared/bubble-tone.js';
 import { speakerBeat, speakerOf } from '../shared/beats.js';
 import { pendingPage } from '../views/story-pages.js';
 import { unmark } from '../shared/narration-format.js';
-import { bareSpeech, quoteSpeech, renderAside, renderBubble } from './bubble.js';
+import { speechText, renderAside, renderBubble } from './bubble.js';
 
 const clean = value => (typeof value === 'string' ? value.trim() : '');
 const HEAD = ['tag', 'speaker', 'speakerName', 'expression'];
@@ -24,8 +24,9 @@ function syncTextInPlace(entry, text, kittyless) {
     const speech = (beat.tag === 'say' || beat.tag === 'player') && text.trim();
     const plain = unmark(text, !entry.done);
     // A long line goes on over more pages; its own node shows the part from `beat.from`.
-    const rest = (speech ? bareSpeech(plain) : plain).slice(beat.from || 0);
-    const shown = speech ? quoteSpeech(rest) : rest;
+    const { text: words, wrap } = speech ? speechText(plain) : { text: plain };
+    const rest = words.slice(beat.from || 0);
+    const shown = wrap ? `‘${rest}’` : rest;
     const node = p.firstChild;
     if (node && node.nodeType === 3) {
         if (node.nodeValue !== shown) node.nodeValue = shown;

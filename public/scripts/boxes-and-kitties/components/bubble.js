@@ -86,15 +86,25 @@ function expressionLabel(expr) {
 
 /** Speech without the quote marks the model put around it. */
 export function bareSpeech(text) {
-    const clean = String(text ?? '').trim();
-    if (/^(".+"|'.+'|“.+”|‘.+’)$/s.test(clean)) {
+    let clean = String(text ?? '').trim();
+    while (/^(".+"|'.+'|“.+”|‘.+’)$/s.test(clean)) {
         const inner = clean.slice(1, -1).trim();
-        return /^[^"“”]*[^\s"“”]["”]/.test(inner) ? clean : inner;
+        if (/^[^"“”]*[^\s"“”]["”]/.test(inner)) return clean;
+        clean = inner;
     }
     return clean.match(/["“”]/g)?.length === 1 ? clean.replace(/^["“]|["”]$/g, '').trim() : clean;
 }
 
-export const quoteSpeech = text => `‘${bareSpeech(text)}’`;
+export function speechText(value) {
+    const text = bareSpeech(value);
+    // A line like `She nods. "Yes."` already quotes just the spoken words.
+    return { text, wrap: !/"[^"]+"|“[^”]+”/.test(text) };
+}
+
+export function quoteSpeech(value) {
+    const { text, wrap } = speechText(value);
+    return wrap ? `‘${text}’` : text;
+}
 
 function fallbackSpeakerKey(beat, role, speakerId) {
     if (beat?.speakerKey) return beat.speakerKey;
@@ -105,7 +115,7 @@ function fallbackSpeakerKey(beat, role, speakerId) {
 }
 
 export function renderBubble(beat, options = {}) {
-    const { kittyless = false, compact = false } = options;
+    const { kittyless = false, compact = false, verbatimSpeech = false } = options;
     const tag = beat?.tag || 'narrate';
     const role = beat?.role || beat?.speaker?.role || (tag === 'player' || beat?.speakerId === 'pc' || beat?.speaker?.id === 'pc' ? 'player' : 'gm');
     const speakerName = beat?.speakerName || beat?.speaker?.name || (role === 'player' ? 'You' : 'Game Master');
@@ -167,7 +177,7 @@ export function renderBubble(beat, options = {}) {
             beat.detail ? h('p', { class: 'bk-bubble-report-detail', text: beat.detail }) : null,
         ]);
     } else if (tag === 'say' || tag === 'player') {
-        bodyNode = h('p', { class: 'bk-bubble-text bk-say', text: quoteSpeech(beat.text) });
+        bodyNode = h('p', { class: 'bk-bubble-text bk-say', text: verbatimSpeech ? beat.text : quoteSpeech(beat.text) });
     } else if (tag === 'aside') {
         bodyNode = h('p', { class: 'bk-bubble-text bk-aside', text: beat.text });
     } else {

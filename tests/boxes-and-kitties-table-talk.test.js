@@ -212,10 +212,11 @@ describe('Boxes & Kitties conversation', () => {
     });
 
     test('a quoted choice shows only its spoken words and an explicit line takes precedence', () => {
-        const choice = { kind: 'ask', label: 'Ask Ada, “Is the lamp lit?”', reply: 'Ada shakes her head.' };
+        const choice = { kind: 'ask', label: 'Ask Ada, “Is the lamp lit?”', reply: '*Ada shakes her head.* "No."' };
         const t = harness(viewOf({ lines: [choice] }));
         expect(t.draw().querySelector('.bk-spoken-line').textContent).toBe('‘Is the lamp lit?’');
         expect(t.draw().querySelector('.bk-talk-act')).toBe(null);
+        expect(t.draw().querySelector('.bk-say').textContent).toBe('Ada shakes her head. "No."');
         t.view = viewOf({ lines: [{ ...choice, spoken: 'Can you see the lamp?' }] });
         expect(t.draw().querySelector('.bk-spoken-line').textContent).toBe('‘Can you see the lamp?’');
     });

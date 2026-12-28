@@ -64,19 +64,15 @@ export function createTalk(ctx) {
         const legacySpeech = !label && !writeOn ? typed : '';
         const words = !item && (spoken || quotedLine(typed || label) || legacySpeech);
         const action = item || !words ? (label || typed || said) : '';
-        const box = h('div', { class: 'bk-talk-log', 'data-i18n-ignore': 'true' }, [
+        return h('div', { class: 'bk-talk-log', 'data-i18n-ignore': 'true' }, [
             action ? h('p', { class: 'bk-talk-act' }, [icon(item ? 'fa-box-open' : 'fa-comment-dots'), h('span', { text: action })]) : null,
             ...beatsForLines(reply ? [{ tag: 'say', speaker: npc, text: reply }] : [], '', view(), { spoken: words || '' })
                 .map(beat => {
-                    const bubble = renderBubble(beat, { kittyless: ctx.kittyless, compact: true });
+                    const bubble = renderBubble(beat, { kittyless: ctx.kittyless, compact: true, verbatimSpeech: beat.kind !== 'spoken' });
                     bubbleBeats.set(bubble, beat);
                     return bubble;
                 }),
         ]);
-        // A reply mixes words and their own quotes, so it reads as written.
-        const quote = box.querySelector('.bk-say');
-        if (quote) quote.textContent = reply;
-        return box;
     }
 
     // A checked line is an ordinary plaque with its odds; the others say no number.

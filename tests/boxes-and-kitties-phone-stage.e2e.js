@@ -30,7 +30,7 @@ STORY.parts.scenes.value.scenes[0].present.push(GUEST);
 STORY.parts.script.value.scenes['the-bus-does-not-wait'].lines.splice(3, 0,
     { tag: 'narrate', text: TOLD },
     { tag: 'say', speaker: GUEST, expression: 'thinking', text: SAID },
-    { tag: 'say', speaker: 'kit-arkwright', expression: 'neutral', text: 'He was asleep on it.' },
+    { tag: 'say', speaker: 'kit-arkwright', expression: 'neutral', text: '*Kit folds his arms.* "He was asleep on it."' },
     { tag: 'say', speaker: GUEST, expression: 'neutral', text: 'Both can be true.' });
 
 const send = (page, method, url, body) => page.evaluate(async args => (await import('/scripts/boxes-and-kitties/api.js')).createApi().call(...args), [method, url, body]);
@@ -183,7 +183,12 @@ async function readAll(page, id, phone, check = async () => {}) {
         await check(now);
         if (now.kind === 'choices') break;
         if (phone) expect({ over: now.over <= 1, cut: now.cut <= 1 }, `${now.who}: ${now.text}`).toEqual({ over: true, cut: true });
-        expect(now.text).not.toMatch(/\*|["“”]/);
+        if (now.text.includes('He was asleep on it.')) {
+            expect(now.text).toContain('Kit folds his arms. "He was asleep on it."');
+            expect(now.text).not.toContain('‘Kit');
+        } else {
+            expect(now.text).not.toMatch(/\*|["“”]/);
+        }
         read += now.text;
         await press(page, pager(page, 'next'), phone);
         await expect.poll(async () => (await open(page)).text).not.toBe(now.text);
