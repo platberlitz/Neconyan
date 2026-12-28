@@ -203,7 +203,7 @@ export function openPartyChat({ root, view, api, update, kittyless, visit, onClo
             status.textContent = pending ? 'Thinking' : failed ? 'The written reply did not arrive.'
                 : page >= 0 && exchange?.reason === 'context_too_small' ? 'This reply is simple because the full prompt did not fit.'
                     : page >= 0 && exchange?.status !== 'written' ? 'This is a simple reply.'
-                    : !entry.patience.now ? 'No patience left for this visit.' : '';
+                        : !entry.patience.now ? 'No patience left for this visit.' : '';
         }
         const key = `${person}:${exchange?.number}:${exchange?.status}:${page}:${part}`;
         if (drawn !== key || refit) {
