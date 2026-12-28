@@ -1932,10 +1932,11 @@ export function resultCheckStatus() {
  * @param {number} id The ID of the character to switch to.
  * @param {object} [options] Options for the switch.
  * @param {boolean} [options.switchMenu=true] Whether to switch the right menu to the character edit menu.
+ * @param {string} [options.chatName] Chat to open when the switch changes character; defaults to the one opened last.
  * @returns {Promise<boolean|null>} A promise that resolves to true when the character was selected; null when a
  * newer chat open or close took over before it finished; false when it was refused or failed.
  */
-export async function selectCharacterById(id, { switchMenu = true } = {}) {
+export async function selectCharacterById(id, { switchMenu = true, chatName = '' } = {}) {
     if (characters[id] === undefined) {
         return false;
     }
@@ -1986,7 +1987,7 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
         setCharacterId(id);
         chat_metadata = {};
         const generation = chatGeneration;
-        const loaded = await getChat({ switchMenu });
+        const loaded = await getChat({ switchMenu, listedChat: chatName });
         if (loaded === false) {
             // Neconyan: getChat claims one generation. A further bump while this character is still selected means
             // later work owns the chat (another open, a new chat or a reload, or a swipe once it shows), so leave it be.
@@ -2008,6 +2009,12 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
             detail: { avatar: characters[this_chid]?.avatar || '' },
         }));
         syncCharacterMenuActiveEntity();
+        if (chatName) {
+            await recordOpenedChat(chatName, previousCharacterChat);
+            if (!request.isLatest()) {
+                return null;
+            }
+        }
         return true;
     } else {
         //if clicked on character that was already selected
@@ -16204,10 +16211,19 @@ export async function openCharacterChat(file_name, { avatar = characters[this_ch
         syncCharacterMenuActiveEntity();
         return;
     }
+    await recordOpenedChat(file_name, previousChatName);
+}
+
+/**
+ * Remembers the chat just opened from a list as the character's last one.
+ * @param {string} chatName Chat that was asked for
+ * @param {string} previousChatName Chat recorded before it opened
+ */
+async function recordOpenedChat(chatName, previousChatName) {
     // Neconyan: reopening the chat that is already recorded has nothing to persist.
     // A listed chat that is gone opens the latest one instead, which must keep its own name.
     const openedChatName = characters[this_chid]?.chat;
-    if (openedChatName !== previousChatName && openedChatName === normalizeCharacterChatName(file_name)) {
+    if (openedChatName !== previousChatName && openedChatName === normalizeCharacterChatName(chatName)) {
         await updateRemoteChatName(this_chid, openedChatName);
     }
 }

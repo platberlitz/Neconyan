@@ -5070,11 +5070,12 @@ function updateFavButtonState(state) {
  * @param {string} groupId ID of the group to open
  * @param {object} options Open options
  * @param {boolean} [options.switchMenu=true] Whether to switch the right menu to the group editor
+ * @param {string} [options.chatId] Chat to open when the group was not open yet; defaults to the one opened last
  * @returns {Promise<boolean|null>} true when the group opened; false when it was refused before
  * anything changed; null when the open started but did not finish (a newer open won, or the reason
  * was already shown to the user)
  */
-export async function openGroupById(groupId, { switchMenu = true } = {}) {
+export async function openGroupById(groupId, { switchMenu = true, chatId = '' } = {}) {
     if (!groups.find(x => x.id === groupId)) {
         console.log('Group not found', groupId);
         return false;
@@ -5094,7 +5095,7 @@ export async function openGroupById(groupId, { switchMenu = true } = {}) {
         return true;
     }
 
-    const request = claimChatOpenRequest({ group: groupId });
+    const request = claimChatOpenRequest(chatId ? { group: groupId, chat: chatId } : { group: groupId });
     if (!await flushPendingChatSavesForNavigation()) {
         return false;
     }
@@ -5115,8 +5116,22 @@ export async function openGroupById(groupId, { switchMenu = true } = {}) {
     setEditedMessageId(undefined);
     updateChatMetadata({}, true);
     const generation = getChatGeneration();
+    const listed = groups.find(x => x.id === groupId);
+    const previousChatId = listed?.chat_id;
+    const previousDateLastChat = listed?.date_last_chat;
+    const switchesChat = Boolean(chatId) && previousChatId !== chatId && Boolean(listed?.chats?.includes(chatId));
+    if (switchesChat) {
+        listed.chat_id = chatId;
+        listed.date_last_chat = Date.now();
+    }
     const rollback = () => {
         if (selected_group === groupId && getChatGeneration() === generation + 1) {
+            // A group list reload meanwhile swaps in a fresh copy of this group.
+            const group = groups.find(x => x.id === groupId);
+            if (switchesChat && group?.chat_id === chatId) {
+                group.chat_id = previousChatId;
+                group.date_last_chat = previousDateLastChat;
+            }
             resetSelectedGroup();
         }
         syncCharacterMenuActiveEntity();
@@ -5133,6 +5148,12 @@ export async function openGroupById(groupId, { switchMenu = true } = {}) {
         return null;
     }
     syncCharacterMenuActiveEntity();
+    if (switchesChat) {
+        await editGroup(groupId, true, false);
+        if (!request.isLatest()) {
+            return null;
+        }
+    }
     return true;
 }
 

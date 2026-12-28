@@ -8,7 +8,7 @@ const source = fs.readFileSync(new URL('../public/script.js', import.meta.url), 
 const opens = parse(source, { ecmaVersion: 'latest', sourceType: 'module' }).body
     .map(row => row.declaration ?? row)
     .filter(row => ['openCharacterChat', 'getChat', 'unshallowCharacter', 'getOneCharacter', 'resolveCharacterChatForLoad',
-        'updateRemoteChatName'].includes(row.id?.name))
+        'updateRemoteChatName', 'recordOpenedChat'].includes(row.id?.name))
     .map(row => source.slice(row.start, row.end)).join('\n');
 
 // The character list holds summaries; opening a chat fetches the full card, which names the chat opened last.

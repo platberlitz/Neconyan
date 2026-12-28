@@ -19,10 +19,10 @@ const extract = (source, names) => parse(source, { ecmaVersion: 'latest', source
 const groupOpens = extract(groupSource, ['validateGroup', 'reportVanishedGroupOpen', 'getGroupChat',
     'captureGroupGreetingValidity', 'emitGroupGreetingMessageEvents', 'openGroupById', 'openGroupChat',
     'openSavedGroupChat', 'deleteGroup']);
-const characterOpens = extract(scriptSource, ['selectCharacterById', 'openCharacterChat', 'openSavedCharacterChat',
+const characterOpens = extract(scriptSource, ['selectCharacterById', 'openCharacterChat', 'recordOpenedChat', 'openSavedCharacterChat',
     'closeCurrentChat', 'renameCharacter', 'getCharacters', 'deleteCharacter']);
 const welcomeSource = fs.readFileSync(new URL('../public/scripts/welcome-screen.js', import.meta.url), 'utf8');
-const recentOpens = extract(welcomeSource, ['openRecentCharacterChat', 'openPermanentAssistantChat']);
+const recentOpens = extract(welcomeSource, ['openRecentCharacterChat', 'openRecentGroupChat', 'openPermanentAssistantChat']);
 const powerUserSource = fs.readFileSync(new URL('../public/scripts/power-user.js', import.meta.url), 'utf8');
 const slashSource = fs.readFileSync(new URL('../public/scripts/slash-commands.js', import.meta.url), 'utf8');
 const commandOpens = `${extract(powerUserSource, ['doRandomChat'])}\n${extract(slashSource, ['goToCharacterCallback'])}`;
@@ -62,6 +62,7 @@ function setup() {
         await hold.released;
     };
     const events = [];
+    const loads = [];
     const loadedIds = new WeakMap();
     let visibleMessages = [];
     const runtime = vm.createContext({
@@ -81,6 +82,7 @@ function setup() {
         editGroup: jest.fn(async id => { await pause('save', id); return true; }),
         unshallowGroupMembers: async () => {}, loadItemizedPrompts: async () => {},
         loadGroupChat: async id => {
+            loads.push(id);
             await pause('get', id);
             const records = [{ chat_metadata: { tainted: true } }, { name: 'Cat', mes: `Hello from ${id}` }];
             loadedIds.set(records, id);
@@ -114,12 +116,14 @@ function setup() {
             generation++;
         },
         // Character chats load like the real getChat: claim a generation, then give up if anything else moved.
-        getChat: async ({ exactChat } = {}) => {
+        getChat: async ({ exactChat, listedChat } = {}) => {
             try {
                 const opened = ++generation;
                 const characterId = runtime.this_chid;
                 const character = runtime.characters[characterId];
+                if (listedChat) character.chat = listedChat;
                 const chatName = exactChat || character.chat;
+                loads.push(chatName);
                 await pause('char', chatName);
                 if (runtime.this_chid !== characterId || generation !== opened || runtime.selected_group) return false;
                 if (exactChat) character.chat = exactChat;
@@ -201,7 +205,7 @@ function setup() {
     const messages = () => runtime.chat.map(message => message.mes);
     const visible = () => visibleMessages;
     const changed = () => events.filter(([event]) => event === 'chat_changed').map(([, id]) => id);
-    return { runtime, hold, messages, visible, changed };
+    return { runtime, hold, messages, visible, changed, loads };
 }
 
 const loadStages = [['its chat loads', 'get'], ['its Regex display proof is pending', 'proof']];
@@ -1284,14 +1288,14 @@ function archiveJumper(runtime) {
         archiveGroupChats: async () => ({
             get selected_group() { return runtime.selected_group; },
             get groups() { return runtime.groups; },
-            openGroupById: id => runtime.openGroupById(id),
+            openGroupById: (id, options) => runtime.openGroupById(id, options),
         }),
     });
     vm.runInContext(archiveJumps, runtime);
     const ctx = {
         get characters() { return runtime.characters; },
         getCurrentChatId: () => runtime.getCurrentChatId(),
-        selectCharacterById: id => runtime.selectCharacterById(id),
+        selectCharacterById: (id, options) => runtime.selectCharacterById(id, options),
         openCharacterChat: fileName => runtime.openCharacterChat(fileName),
         openGroupChat: (groupId, chatId) => runtime.openGroupChat(groupId, chatId),
         closeCurrentChat: () => runtime.closeCurrentChat(),
@@ -1788,10 +1792,13 @@ test.each([
     ['another group', { kind: 'group', groupId: 'A', file_id: 'A2' }, ['group', 'A'],
         { group: 'A', character: undefined, messages: ['Hello from A2'] }],
 ])('an archive jump to a chat of %s opens it', async (_name, row, active, expected) => {
-    const { runtime, messages } = setup();
+    const { runtime, messages, loads } = setup();
     await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
     const jump = archiveJumper(runtime);
+    loads.length = 0;
     await jump(row);
+
+    expect(loads).toEqual([row.file_id]);
 
     expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages() }).toEqual(expected);
     expect(runtime.archiveActive).toEqual(active);
@@ -1887,4 +1894,61 @@ test.each([
     expect(runtime.archiveActive).toEqual(active);
     expect(runtime.toastr.error.mock.calls.map(([text]) => text)).toEqual(['Error: chat read failed', archiveError]);
     expect(archiveLogs(runtime)).toEqual(['Failed to select character']);
+});
+
+// A recent chat of someone else used to load that owner's last chat first and then the tapped one.
+const recentTaps = {
+    'dog-2': runtime => runtime.openRecentCharacterChat('dog.png', 'dog-2'),
+    A2: runtime => runtime.openRecentGroupChat('A', 'A2'),
+};
+
+test.each(Object.keys(recentTaps))('a recent chat of another owner loads once (%s)', async chatName => {
+    const { runtime, messages, loads } = setup();
+    runtime.updateRemoteChatName = jest.fn(async () => {});
+    await expect(recentTaps[chatName](runtime)).resolves.toBe(true);
+
+    expect(loads).toEqual([chatName]);
+    expect(messages()).toEqual([`Hello from ${chatName}`]);
+    expect(runtime.getCurrentChatId()).toBe(chatName);
+    // The tapped chat is still remembered as the owner's last one.
+    if (chatName === 'A2') {
+        expect(runtime.editGroup).toHaveBeenCalledWith('A', true, false);
+    } else {
+        expect(runtime.updateRemoteChatName).toHaveBeenCalledWith(1, 'dog-2');
+    }
+});
+
+test.each([['dog-2', 'A2'], ['A2', 'dog-2']])('tapping %s and then %s while the first loads shows the second', async (first, second) => {
+    const { runtime, hold, messages } = setup();
+    runtime.updateRemoteChatName = jest.fn(async () => {});
+    const reading = hold(first === 'A2' ? 'get' : 'char', first);
+    const older = recentTaps[first](runtime);
+    await reading.reached;
+    await expect(recentTaps[second](runtime)).resolves.toBe(true);
+    reading.release();
+    await older;
+
+    expect(messages()).toEqual([`Hello from ${second}`]);
+    expect(runtime.getCurrentChatId()).toBe(second);
+    expect(runtime.toastr.warning).not.toHaveBeenCalled();
+});
+
+test.each([['dog-2', 'char', runtime => runtime.characters[1].chat, 'dog-1'], ['A2', 'get', runtime => runtime.groups[0].chat_id, 'A1']])(
+    'a recent chat that cannot be read leaves the owner its last chat (%s)', async (chatName, stage, remembered, previous) => {
+        const { runtime, hold } = setup();
+        const reading = hold(stage, chatName);
+        const opening = recentTaps[chatName](runtime);
+        await reading.reached;
+        reading.fail(new Error('chat read failed'));
+        await opening;
+
+        expect(remembered(runtime)).toBe(previous);
+        expect({ group: runtime.selected_group, character: runtime.this_chid }).toEqual({ group: null, character: undefined });
+    });
+
+test.each(Object.keys(recentTaps))('a recent chat is refused while a reply is being written (%s)', async chatName => {
+    const { runtime, loads } = setup();
+    runtime.is_send_press = true;
+    await expect(recentTaps[chatName](runtime)).resolves.toBe(false);
+    expect(loads).toEqual([]);
 });
