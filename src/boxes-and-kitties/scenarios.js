@@ -1,4 +1,4 @@
-// Scenarios: the bundled twelve and the player's own. A scenario is the
+// Scenarios: the bundled campaigns and the player's own. A scenario is the
 // premise a world is built from. Bundled ones ship the words of a prebuilt
 // world; the player's own copies, edits and imports go through the same
 // strict check, which keeps known fields only and caps every text.
@@ -46,6 +46,7 @@ export const BUNDLED_SCENARIO_IDS = Object.freeze([
     'the-quiet-between-stars',
     'blackwater-manor',
     'the-jade-stair',
+    'the-pale-blue-envelope',
     'doors-at-six',
 ]);
 
@@ -292,6 +293,7 @@ export function loadBundledFile(file, expectedId) {
     return { ok: true, errors: [], scenario: deepFreeze(scenario), world: built.world,
         ...workroomEntry(raw),
         ...(raw.words?.extraCast?.length ? { extraCast: deepFreeze(raw.words.extraCast) } : {}),
+        ...(raw.words?.encounterLocalFoes === true ? { encounterLocalFoes: true } : {}),
     };
 }
 
@@ -307,12 +309,9 @@ export function loadBundledScenarios(dir = SCENARIOS_DIR) {
             entries[id] = Object.freeze({ scenario: LANTERN_BELOW_SCENARIO, world: LANTERN_BELOW_WORLD });
             continue;
         }
-        const loaded = loadBundledFile(`${dir}${dir.endsWith('/') ? '' : '/'}${id}.json`, id);
-        if (loaded.ok) {
-            const { ok: _ok, errors: _errors, ...entry } = loaded;
-            entries[id] = Object.freeze(entry);
-        }
-        else rejected.push({ id, errors: loaded.errors });
+        const { ok, errors, ...entry } = loadBundledFile(`${dir}${dir.endsWith('/') ? '' : '/'}${id}.json`, id);
+        if (ok) entries[id] = Object.freeze(entry);
+        else rejected.push({ id, errors });
     }
     return { entries: Object.freeze(entries), rejected: Object.freeze(rejected) };
 }

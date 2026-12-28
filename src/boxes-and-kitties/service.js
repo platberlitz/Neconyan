@@ -419,6 +419,7 @@ import { drawSurprise, isSurpriseProfile, normaliseSurpriseProfile, surpriseOpti
 import { listUserScenarios, readUserScenario, removeUserScenario, requireUserScenario, writeUserScenario } from './store/user-scenarios.js';
 import { ORCHESTRATION_MODES, gmVoiceFor, narrateJobEvents } from './turn-job.js';
 import { createCampaignStreamHub } from './story-stream.js';
+import { bundledStoryBook } from './story-lore.js';
 import { createChatroom } from './chatroom.js';
 import { DEFAULT_ROOM_STYLE } from './modules/chatroom.js';
 import { readStyles, resolveStyle, styleChoices } from './store/chatroom-styles.js';
@@ -5360,7 +5361,10 @@ function campaignTerms(root, body, entry, inputs) {
         wardrobeGenre,
         signature: signatureId,
         content: { intensity },
-        scenario: { id: entry.scenario.id, source: entry.scenario.source, hash: scenarioHash(entry.scenario) },
+        scenario: {
+            id: entry.scenario.id, source: entry.scenario.source, hash: scenarioHash(entry.scenario),
+            ...(entry.scenario.source === 'build' && bundledStoryBook(entry.scenario.basedOn) ? { basedOn: entry.scenario.basedOn } : {}),
+        },
         ...(storyGenders ? { storyGenders } : {}),
         gm: gmSnapshot(gmPack, { asNpc: inStory, companion }),
         battleRules: battleTerms(),

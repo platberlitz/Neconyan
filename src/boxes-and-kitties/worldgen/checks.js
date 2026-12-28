@@ -222,6 +222,7 @@ export function checkWorld(world, { minCast = CAST_MIN } = {}) {
 
     const acts = list(sealed.acts);
     if (acts.length !== 3) errors.push('acts:count');
+    if (sealed.start !== undefined && (!locationIds.has(sealed.start) || !list(acts[0]?.locations).includes(sealed.start))) errors.push('start:not-in-act-1');
     const lootIds = [];
     acts.forEach((act, index) => {
         const where = `act.${index + 1}`;

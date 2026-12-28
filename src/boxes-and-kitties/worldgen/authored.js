@@ -9,6 +9,7 @@
 import { deepFreeze } from '../rules/canonical.js';
 import { OPEN_TABLE_ID } from '../rules/open-table.js';
 import { cleanLine } from '../modules/json-reply.js';
+import { withoutAuthoredNames } from '../content/authored-names.js';
 import {
     WORD_MODULES,
     worldBestiaryModule,
@@ -23,6 +24,7 @@ import { BUILD_PART_LIMITS, authoredAllies, authoredFacts, checked, checkedRows,
 import { buildPuzzles } from './puzzles.js';
 import {
     assembleWorld,
+    GOAL_FLAG,
     stockBestiary,
     stockCast,
     stockContext,
@@ -32,6 +34,28 @@ import {
 
 export { AUTHORED_FACTS } from './pinned.js';
 export const AUTHORED_ENCOUNTERS = 3;
+
+function authoredStart(words, parts, errors) {
+    if (words?.core?.start === undefined) return null;
+    const place = parts.locations.find(entry => entry.name === words.core.start);
+    if (!place || !parts.acts[0].locations.includes(place.id)) {
+        errors.push('core.start:not-in-act-1');
+        return null;
+    }
+    return place.id;
+}
+
+function authoredEndings(words, endings, errors) {
+    return endings.map((ending, index) => {
+        const mark = words?.endings?.endings?.[index]?.onWin;
+        if (mark === undefined) return ending;
+        if (mark !== true || ending.class === 'defeat') {
+            errors.push(`endings.${index}:on-win`);
+            return ending;
+        }
+        return { ...ending, when: { flag: GOAL_FLAG } };
+    });
+}
 
 function authoredEncounters(ctx, locations, list, errors) {
     const stock = stockEncounters(ctx, locations);
@@ -94,7 +118,11 @@ export function authoredWorld(input, words, { source = 'bundled', madeBy = { kin
     // A build's words may use the whole length the world allows; bundled words keep the generated caps.
     const limits = part => (source === 'build' ? BUILD_PART_LIMITS[part] ?? {} : {});
     const core = absent('core') ? null : checked(worldCoreModule, words?.core, first, errors, limits('core'));
-    const castWords = absent('cast') ? null : checked(worldCastModule, words?.cast, first, errors, keptWorld ? { allowDuplicates: true } : {});
+    const storyId = /^bundled\|([a-z0-9-]+)$/.exec(input?.seed ?? '')?.[1];
+    const castWords = absent('cast') ? null : checked(worldCastModule, words?.cast, first, errors, {
+        allowDuplicates: keptWorld,
+        nameForCheck: name => withoutAuthoredNames(name, storyId, { entity: true }),
+    });
     const cast = applyCast(stockCast(ctx), castWords);
     const skeleton = skeletonOf(ctx, cast);
     skeleton.acts = applyCore(skeleton.acts, core);
@@ -107,19 +135,31 @@ export function authoredWorld(input, words, { source = 'bundled', madeBy = { kin
     if (battle) {
         skeleton.digest = core?.digest ?? '';
         values.encounters = absent('encounters') ? null : checkedRows(worldEncountersModule, words?.encounters, skeleton.encounters.length, (entry, index) => foeLine(entry, index, errors), skeleton, errors);
+        // A written campaign can give stock enemy groups different names in
+        // each encounter without changing their numbers, tactics or stats.
+        if (words?.encounterLocalFoes === true && values.encounters) {
+            skeleton.encounters = skeleton.encounters.map((encounter, index) => ({
+                ...encounter,
+                enemies: encounter.enemies.map((enemy, at) => ({ ...enemy, name: values.encounters.encounters[index].foes[at] })),
+            }));
+            skeleton.bestiary = stockBestiary(ctx, skeleton.encounters);
+        }
         values.bestiary = absent('bestiary') ? null : checkedRows(worldBestiaryModule, words?.bestiary, skeleton.bestiary.length, entry => ({ look: entry?.look, weak: tagLine(entry?.weak), resist: tagLine(entry?.resist) }), skeleton, errors);
     }
     const parts = applyParts(skeleton, values);
+    const start = authoredStart(words, parts, errors);
+    const endings = authoredEndings(words, parts.endings, errors);
     const extraCast = words?.extraCast;
     if (extraCast !== undefined) {
         if (!Array.isArray(extraCast) || extraCast.length > 2 || extraCast.some(person => !person || typeof person !== 'object' || Array.isArray(person))) {
             errors.push('extraCast:people');
         } else {
-            for (const { id, name, role, location, disposition = 'neutral', health = 20, starter, recruitable, houseFace } of extraCast) {
+            for (const { id, name, role, location, disposition = 'neutral', health = 20, starter, recruitable, houseFace, secret } of extraCast) {
                 cast.push({ id, name, role, location: location ?? parts.locations[0]?.id, disposition, health,
                     ...(starter !== undefined ? { starter } : {}),
                     ...(recruitable !== undefined ? { recruitable } : {}),
                     ...(houseFace !== undefined ? { houseFace } : {}),
+                    ...(secret !== undefined ? { secret } : {}),
                 });
             }
         }
@@ -146,7 +186,7 @@ export function authoredWorld(input, words, { source = 'bundled', madeBy = { kin
         }) : encounters,
         bestiary: battle ? parts.bestiary : stockBestiary(ctx, encounters),
         allies,
-        endings: parts.endings,
+        endings,
         // The player's own world has no stock leads, only the ones it wrote.
         ...((ownWorld || kamige) && words?.puzzles === undefined ? { puzzles: [] } : {}),
     }, { source, stockUsed: [], madeBy });
@@ -154,6 +194,7 @@ export function authoredWorld(input, words, { source = 'bundled', madeBy = { kin
         world.sealed.noFights = true;
         for (const fact of facts) if (WORKROOM_DISCOVERIES.includes(fact.id)) fact.ownDiscovery = true;
     }
+    if (start) world.sealed.start = start;
     world.checks.inputHash = named.hash;
     if (words?.puzzles !== undefined) {
         // The scenario's own lead words, laid over the same puzzle shapes. The

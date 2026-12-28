@@ -18,8 +18,8 @@ function makeAccount(t) {
     return root;
 }
 
-test('all 12 bundled scenarios integrate their Act 1 ally across authored beats, setup preview, template fallback, opening and continuing story prompts without duplicates or early reveals', async t => {
-    assert.equal(BUNDLED_SCENARIO_IDS.length, 12, 'Expected all 12 bundled scenarios');
+test('all 13 bundled scenarios integrate their Act 1 ally across authored beats, setup preview, template fallback, opening and continuing story prompts without duplicates or early reveals', async t => {
+    assert.equal(BUNDLED_SCENARIO_IDS.length, 13, 'Expected all 13 bundled scenarios');
     const root0 = makeAccount(t);
     const cards = new Map((await listScenarios(root0)).bundled.map(card => [card.id, card]));
 
@@ -46,7 +46,7 @@ test('all 12 bundled scenarios integrate their Act 1 ally across authored beats,
         const cast = readCampaignCast(loaded.dir);
         const act1Allies = (world.sealed?.allies ?? []).filter(a => Number(a.joinsAct) === 1);
         const laterAllies = (world.sealed?.allies ?? []).filter(a => Number(a.joinsAct) > 1);
-        const act1LocId = world.sealed?.locations?.[0]?.id;
+        const act1LocId = world.sealed?.start ?? world.sealed?.locations?.[0]?.id;
         const hiddenRecruits = (world.sealed?.cast ?? []).filter(c => c.recruitable && c.location !== act1LocId);
 
         assert.ok(act1Allies.length >= 1, `${scenarioId}: expected at least one Act 1 ally`);

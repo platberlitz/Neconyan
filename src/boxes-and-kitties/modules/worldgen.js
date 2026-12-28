@@ -128,7 +128,7 @@ export const worldCastModule = part('cast', {
             const entry = { name: cleanLine(person?.name, 48), role: cleanLine(person?.role, 60), secret: cleanLine(person?.secret, 200) };
             if (!entry.name || !entry.role || !entry.secret) errors.push(`person.${index + 1}:text`);
             if (entry.name) {
-                const hits = findBannedNameHits(entry.name, { prose: ctx.prose, allowNames: ctx.allowNames, globalAllowNames: ctx.globalAllowNames ?? ctx.prose?.globalAllowNames ?? [], mode: 'entity' });
+                const hits = findBannedNameHits(ctx.nameForCheck?.(entry.name) ?? entry.name, { prose: ctx.prose, allowNames: ctx.allowNames, globalAllowNames: ctx.globalAllowNames ?? ctx.prose?.globalAllowNames ?? [], mode: 'entity' });
                 if (hits.length) errors.push(`person.${index + 1}:banned-name(${hits.map(h => h.name).join('/')})`);
             }
             return entry;
