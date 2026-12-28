@@ -82,7 +82,7 @@ export function renderActBreak(view, { onAdvance, onParty, partyPicker }) {
     const title = state.kamige ? `End of Chapter ${act}` : `End of Act ${act}`;
     // A level gained at this act end heads the screen (plan 9.6): one screen, not two.
     const level = advance.level;
-    const picker = typeof onParty === 'function' && typeof partyPicker === 'function'
+    const picker = state.kamige?.fights !== false && typeof onParty === 'function' && typeof partyPicker === 'function'
         ? partyPicker(state.party, { onParty })
         : null;
     return h('section', { class: 'bk-folio bk-act-break', 'aria-label': title }, [

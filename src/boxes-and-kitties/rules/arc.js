@@ -161,11 +161,17 @@ function lowestUnusedSkills(state, count) {
         .map(entry => entry.skill);
 }
 
-// The three advancement offers shown at an act boundary, fixed by code.
+// Saved chapter breaks can predate the fight-free offers.
+export function chapterOffers(state, offers = state.advance?.offers ?? []) {
+    if (!state.kamige || state.kamige.systems?.fights === true) return offers;
+    return offers.filter(offer => offer.id !== 'hardy');
+}
+
+// The advancement offers shown at an act boundary, fixed by code.
 export function advanceOffers(state) {
     const most = mostUsedSkill(state);
     const two = lowestUnusedSkills(state, 2);
-    return [
+    return chapterOffers(state, [
         {
             id: 'train-most',
             training: { [most]: Math.max(0, Math.min(ADVANCE_AMOUNTS.trainMost, TRAINING_CAP - trainingOf(state.sheet, most))) },
@@ -179,7 +185,7 @@ export function advanceOffers(state) {
             maxHealth: ADVANCE_AMOUNTS.hardyMaxHealth,
             heal: ADVANCE_AMOUNTS.hardyHeal,
         },
-    ];
+    ]);
 }
 
 export function restLimit(state, restExtraSupplies = 0) {

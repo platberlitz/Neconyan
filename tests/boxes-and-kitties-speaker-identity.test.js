@@ -83,6 +83,20 @@ describe('Boxes & Kitties speaker and sprite identity', () => {
         }
     });
 
+    test('kamige without fights hide battle roles but keep story roles', () => {
+        const view = sumeruView();
+        view.state.kamige = { fights: false };
+        Object.assign(view.state.npcs[0], { role: 'Forest Watcher' });
+        view.state.cast = [{ id: 'tighnari', name: 'Tighnari', role: 'Striker' }];
+        view.state.party.push({ id: 'c-nahida', name: 'Nahida', role: 'support' });
+        const says = speaker => speakerOf({ tag: 'say', speaker }, view).roleLabel;
+        expect(says('tighnari')).toBe('Forest Watcher');
+        expect(says('c-nahida')).toBe('Party');
+        view.state.kamige.fights = true;
+        expect(says('tighnari')).toBe('Striker');
+        expect(says('c-nahida')).toBe('support');
+    });
+
     test('spriteFor falls back expression, neutral, default, then nothing', () => {
         expect(spriteFor({ worried: BEAU_SRC }, 'worried')).toBe(BEAU);
         expect(spriteFor({ neutral: BEAU_SRC }, 'worried')).toBe(BEAU);

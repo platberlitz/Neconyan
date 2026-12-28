@@ -179,6 +179,8 @@ for (const phone of [true, false]) {
             const ending = page.locator(`${ROOT} .bk-act-break`);
             await expect(ending).toBeVisible();
             await expect(ending).toContainText('End of Chapter 1');
+            await expect(ending.locator('.bk-party-keep, [data-advance-id="hardy"]')).toHaveCount(0);
+            await expect(ending.locator('.bk-offer')).toHaveCount(2);
             await expect.poll(() => page.evaluate(() => {
                 const track = document.querySelector('#bk-root .bk-pages').getBoundingClientRect();
                 const panel = document.querySelector('#bk-root .bk-act-break').closest('.bk-page').getBoundingClientRect();

@@ -14,6 +14,7 @@ import {
     actFor,
     advanceOffers,
     boundaryEffects,
+    chapterOffers,
     finaleDue,
     isDoomFull,
     nextActStart,
@@ -900,7 +901,7 @@ export function advance(state, game, body = {}) {
     requireActive(state);
     requireSeq(state, body);
     requirePhase(state, 'awaiting-advance');
-    const offers = state.advance?.offers ?? [];
+    const offers = chapterOffers(state);
     const offer = offers.find(entry => entry.id === body.advanceId);
     if (!offer) throw new PlayError(400, 'unknown_offer', 'That advance is not on offer.');
     const rest = body.rest ?? 0;
