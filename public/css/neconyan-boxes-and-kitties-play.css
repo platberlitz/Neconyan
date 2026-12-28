@@ -293,8 +293,7 @@ body.reduced-motion #bk-root :is(.bk-talk-pips span[data-bk-lost='true'], .bk-ta
   #bk-root[data-bk-layout='storybook-folio'] { --bk-stage-h: 40dvh; }
   #bk-root[data-bk-layout='tactical-minimal'] { --bk-stage-h: 32dvh; }
   #bk-root .bk-aside-box { width: 100%; }
-  #bk-root .bk-aside-box .bk-bubble-head { flex-wrap: nowrap; }
-  #bk-root .bk-aside-box .bk-bubble-role { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #bk-root .bk-aside-box .bk-bubble-role { min-width: 0; overflow-wrap: anywhere; }
 }
 @media (min-width: 1001px) {
   #bk-root .bk-table-view > .bk-strip:has([data-bk-surface='true']) { display: flex; }
