@@ -330,12 +330,23 @@
   .bk-plate { display: contents; }
   .bk-stage-plate { grid-area: 1 / 1; max-width: 100%; margin: 0; padding: .375rem .5rem; }
   .bk-stage-actors { position: relative; inset: auto; grid-area: 2 / 1; }
-  .bk-manuscript { grid-area: 1 / 2; position: relative; inset: auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; max-height: none; width: auto; margin: 0; padding: .375rem .5rem; overflow: hidden; }
+  .bk-manuscript.bk-manuscript { grid-area: 1 / 2; position: relative; inset: auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; max-height: none; width: auto; margin: 0; padding: .375rem .5rem; overflow: hidden; }
   :is(.bk-story, .bk-pager) { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; gap: .3125rem; }
   .bk-story-pager .bk-pages { container-type: size; flex: 1 1 0; min-height: 0; align-items: start; }
   .bk-story-pager .bk-page[data-bk-active='true'] { max-height: 100cqh; }
   :is(.bk-pager-bar, .bk-reader) { flex: 0 0 auto; }
   .bk-stage::before, :is(.bk-pager-dots, .bk-right) { display: none; }
+  /* A Storyteller notice lies on the scene: beside the page it would take every line of it. */
+  .bk-manuscript.bk-manuscript:has(> .bk-table-notice:not(:empty)) { overflow: visible; }
+  .bk-manuscript.bk-manuscript > .bk-table-notice.bk-table-notice {
+   position: absolute; inset: auto 100% .375rem -44.93%; z-index: 6; margin: 0 .375rem;
+   .bk-storyteller-notice { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .375rem; padding: .25rem .5rem; }
+   .bk-storyteller-notice-mark { display: none; }
+   .bk-storyteller-notice-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; font-size: .8125rem; line-height: 1.35; }
+   .bk-storyteller-notice-actions { display: grid; grid: repeat(2, 44px) / auto-flow 44px; grid-column: 2; gap: .25rem; }
+   .bk-storyteller-notice-actions > .menu_button { min-width: 44px; padding: 0; }
+   .bk-storyteller-notice-actions > * > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
   &:has(.bk-page--full-content[data-bk-active='true']) {
    > .bk-scroll, .bk-left { grid-template-rows: auto; }
    .bk-left { contain: none; }
@@ -397,4 +408,18 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
   #bk-root .bk-story-pager .bk-to-choices-btn > span { font-size: 0; }
   #bk-root .bk-story-pager .bk-bubble-role { display: none; }
   #bk-root .bk-table-view .bk-story-pager .bk-pager-bar { padding-block: 0; }
+  /* The narrowest pages have no height to give a Storyteller notice, so it lies on the scene above them. */
+  #bk-root#bk-root:not([data-bk-mode='battle']) [data-bk-small-pages] .bk-left:not(:has(.bk-act-break)) > .bk-manuscript {
+   &:has(> .bk-table-notice:not(:empty)) { overflow: visible; }
+   > .bk-table-notice {
+    position: absolute; inset: auto .5rem 100%; margin: 0 0 .25rem;
+    .bk-storyteller-notice { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .375rem; padding: .25rem .5rem; }
+    .bk-storyteller-notice-mark { display: none; }
+    .bk-storyteller-notice-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; font-size: .8125rem; line-height: 1.35; }
+    .bk-storyteller-notice-actions { display: grid; grid: repeat(2, 44px) / auto-flow 44px; grid-column: 2; gap: .25rem; }
+    .bk-storyteller-notice-actions > .menu_button { min-width: 44px; padding: 0; }
+    .bk-storyteller-notice-actions > * > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+   }
+  }
+  #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv']):not([data-bk-mode='battle']) [data-bk-small-pages] .bk-manuscript:has(> .bk-table-notice:not(:empty)):not(:has(.bk-page--full-content[data-bk-active='true'], .bk-act-break)) { max-height: min(72%, 34rem); }
 }

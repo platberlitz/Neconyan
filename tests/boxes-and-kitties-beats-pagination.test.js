@@ -165,13 +165,13 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(pages[0].className).toContain('bk-page--full-content');
     });
 
-    test('keeps long choices intact and bounds the layout work when even one word cannot fit', () => {
+    test.each([140, 0])('keeps long choices intact and bounds the layout work when even one word cannot fit in %i px', height => {
         const doc = installFakeDom();
         const create = doc.createElement;
         let layouts = 0;
         doc.createElement = tag => {
             const node = create(tag);
-            node.clientHeight = 140;
+            node.clientHeight = height;
             Object.defineProperty(node, 'scrollHeight', {
                 get: () => {
                     layouts++;

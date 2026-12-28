@@ -1104,6 +1104,7 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
   @container (width < calc(999rem - 15984px)) { #bk-root[data-bk-layout='nvl-overlay'] .bk-table-view .bk-story-pager .bk-pager-bar { flex-wrap: wrap; } }
   @container (width < min(999rem - 15984px, 30rem)) {
     #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle']) .bk-manuscript { margin-top: 5rem; }
+    #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle']) .bk-left:has(.bk-stage-cast-wrap:not([hidden])) .bk-manuscript { margin-top: 6.75rem; }
     #bk-root[data-bk-layout='nvl-overlay'] .bk-table-view .bk-stage .bk-stage-plate { max-width: none; }
   }
 }

@@ -203,7 +203,7 @@ export function fitControls(pages, pager) {
     table.dataset.bkPageKind = 'choices';
     if (open) open.dataset.bkActive = 'false';
     pager.track.append(probe);
-    const height = sizeProbe(probe);
+    sizeProbe(probe);
     const undo = [];
     const branches = '.bk-page-choices, .bk-choices, .bk-talk, .bk-talk-lines, .bk-talk-actions, .bk-plaques, .bk-talk-row, .bk-lead-routes, .bk-scene-choices';
     const fits = node => {
@@ -211,7 +211,7 @@ export function fitControls(pages, pager) {
             for (const choice of node.querySelectorAll('.bk-choices[data-bk-fresh]')) choice.removeAttribute('data-bk-fresh');
             probe.replaceChildren(node);
         }
-        return !height || !hasOverflow(probe);
+        return !hasOverflow(probe);
     };
     function paginate(page) {
         if (fits(page.node.cloneNode(true))) return [page];
