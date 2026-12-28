@@ -202,6 +202,8 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /campaigns/:id/load',
         'POST /campaigns/:id/opt-in',
         'POST /campaigns/:id/party',
+        'POST /campaigns/:id/party-chat',
+        'POST /campaigns/:id/party-chat/answer',
         'POST /campaigns/:id/power-upgrade',
         'POST /campaigns/:id/present',
         'POST /campaigns/:id/remove',

@@ -56,7 +56,7 @@ export const partyReplyModule = Object.freeze({
         const player = ctx.writeForPlayer && lines.shift()?.match(/^@player:\s+(.+)$/);
         const reply = lines[0]?.match(/^@say (.+?) \(([a-z-]+)\):\s+(.+)$/);
         if ((ctx.writeForPlayer && !player) || lines.length !== 1 || !reply || reply[1] !== ctx.card.name
-            || !EXPRESSIONS.includes(reply[2]) || /[@\[\]<>]/.test(reply[3])) throw new StepParseError(['reply_format']);
+            || !EXPRESSIONS.includes(reply[2]) || /[@[\]<>]/.test(reply[3])) throw new StepParseError(['reply_format']);
         const text = stripHandoverText(reply[3]);
         const playerLine = player ? stripHandoverText(player[1]) : '';
         if (!text || (player && !playerLine)) throw new StepParseError(['empty']);
