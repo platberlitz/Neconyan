@@ -46,13 +46,14 @@ export function splitToFit(text, fits, live = false) {
     return parts;
 }
 
-export const tooTall = slide => [slide, ...slide.querySelectorAll('.bk-aside-box')].some(box => box.scrollHeight - box.clientHeight > 1);
+const hasOverflow = slide => [slide, ...slide.querySelectorAll('.bk-aside-box')].some(box => box.scrollHeight - box.clientHeight > 1);
+export const tooTall = slide => slide.offsetHeight > slide.parentElement.clientHeight + 1 || hasOverflow(slide);
 
 /** The height of a page without the 'More below' button, which goes once the words fit. */
 export function heightOf(slide) {
     const more = slide.closest('.bk-story-pager').querySelector('.bk-more-below');
     if (more) more.style.position = 'absolute';
-    const height = slide.clientHeight;
+    const height = Math.min(slide.clientHeight, slide.parentElement.clientHeight);
     if (more) more.style.position = '';
     return height;
 }
@@ -71,7 +72,8 @@ export function fitPages(pages, pager, room) {
     // A battle page has no height of its own to keep to; any other is as tall as it gets when overfull.
     let height = getComputedStyle(slide).maxHeight === 'none' && Math.max(slide.clientHeight, innerHeight * 0.35);
     slide.append(h('div', { style: 'height:200vh' }));
-    height ||= Math.min(heightOf(slide), room);
+    const available = heightOf(slide);
+    height = Math.max(1, Math.min(height || available, available, room));
     // Cut off from the page around it, a try costs a fraction of a millisecond instead of a new layout of the whole table.
     slide.style.cssText = `visibility:hidden;position:absolute;inset:0 auto auto 0;box-sizing:border-box;width:${slide.offsetWidth}px;height:${height}px;min-height:0;max-height:none;contain:strict`;
     let placed = null;
@@ -91,7 +93,7 @@ export function fitPages(pages, pager, room) {
             if (slide.firstChild !== node) slide.replaceChildren(node);
             placed = list;
             // A few words always count as fitting, or a box without room would make a page of every letter.
-            return (list === story && part.length < 16) || !tooTall(slide);
+            return (list === story && part.length < 16) || !hasOverflow(slide);
         };
         main.querySelector('.bk-bubble-part')?.remove();
         if (beat) beat.from = 0;
