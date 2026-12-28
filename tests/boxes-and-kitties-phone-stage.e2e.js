@@ -10,7 +10,7 @@ import { write as writeCard } from '../src/character-card-parser.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { LIVE_SETTINGS, PART_VALUES, openBuild, openTab } from './boxes-and-kitties-builder-e2e-fixture.js';
-import { ROOT, STAGE_BASELINE, beginCampaign, goToChoice, goToChoicesPage, goToSetupStep, openAccount, openMode, openSetupExtra, openStudioTab, openWebKitAccount, press, screenshot, settle, useOriginalStage } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, STAGE_BASELINE, beginCampaign, goToChoice, goToChoicesPage, goToSetupStep, openAccount, openMode, openSetupExtra, openStudioTab, openWebKitAccount, press, screenshot, settle, showStudioPreview, useOriginalStage } from './boxes-and-kitties-e2e-helpers.js';
 import { beginStory, closeStageCard, follow, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { applyIOSOnlyCss } from './ios-safari-emulation.js';
 
@@ -1028,6 +1028,60 @@ async function choicesClearFaces(page, info, phone, label, people, { layouts = L
             }
         }
     }
+}
+
+const SIZES = [[80, 0.7, 0.95], [120, 1.02, 1.6]];
+for (const [size, phone] of [['phone', true], ['desktop', false]]) {
+    test(`Character size in Table Studio makes the Game Master smaller and larger on ${size}`, async ({ app }, info) => {
+        test.setTimeout(300000);
+        const page = await ordinaryStory(app, phone, { gm: 'mecha-kris' });
+        const range = page.locator(`${ROOT} [data-bk-field="stage.spriteScale"] input[type="range"]`);
+        const head = () => page.locator(`${ROOT} .bk-actor-primary`).evaluate(node => parseFloat(node.style.getPropertyValue('--bk-head-s')));
+        const preview = () => page.locator(`${ROOT} .bk-studio-preview [data-bk-fit="head"] img`).evaluate(img => img.getBoundingClientRect().width);
+        const toStudio = async () => {
+            await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
+            await press(page, page.locator(`${ROOT} .bk-menu .bk-studio-open`), phone);
+            await openStudioTab(page, 'stage-type', phone);
+            await showStudioPreview(page, phone);
+            await expect.poll(preview).toBeGreaterThan(0);
+        };
+        const toChoices = async () => {
+            await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+            await goToChoicesPage(page, phone);
+            await settle(page);
+        };
+        await settle(page);
+        const usual = await head();
+        await toStudio();
+        const usualPreview = await preview();
+        for (const [value, least, most] of SIZES) {
+            await range.evaluate((node, value) => {
+                node.value = String(value);
+                node.dispatchEvent(new Event('input', { bubbles: true }));
+                node.dispatchEvent(new Event('change', { bubbles: true }));
+            }, value);
+            await expect.poll(async () => JSON.stringify(await send(page, 'GET', '/settings')), { message: `${value} is saved` }).toContain(`"spriteScale":${value}`);
+            const inside = share => share > least && share < most;
+            await expect.poll(async () => inside(await preview() / usualPreview), { message: `the preview at ${value}` }).toBe(true);
+            await press(page, page.locator(`${ROOT} .bk-studio-back`), phone);
+            await toChoices();
+            await expect.poll(async () => await head() / usual, { message: `the table at ${value}` }).toBeGreaterThan(least);
+            expect(await head() / usual, `the table at ${value}`).toBeLessThan(most);
+            const chosen = await head();
+            console.log(`Character size on ${size}: ${value} gives ${chosen}, the default ${usual}`);
+            const covered = (await facesOverChoices(page, ['mecha-kris'])).filter(face => face.covered > 1 && (phone || face.room >= face.face + 8 || face.top > 2));
+            expect(covered, `the question lies over the face at ${value}`).toEqual([]);
+            await screenshot(page, info, `character-size-${size}-${value}`);
+
+            await page.reload();
+            await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 90000 });
+            await openMode(page);
+            await press(page, page.getByRole('button', { name: /^Continue / }).first(), phone);
+            await toChoices();
+            await expect.poll(async () => Math.abs(await head() - chosen), { message: `${value} survives a reload` }).toBeLessThan(1);
+            await toStudio();
+        }
+    });
 }
 
 /** The names of people that lie on somebody's face, from brow to chin. */
