@@ -241,7 +241,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             const face = { x: at[0], top: at[1], height: at[2] * (fit.cutout && head ? (head.guess ? 1.25 : head.chin ?? 1) : 1) };
             const lift = faceLift(face, over, stageH);
             // Eyes end three quarters of the way down a face; where they still reach into the box, its shading starts below them.
-            if (!phone && layout === 'standing-stage' && faceLift({ ...face, top: face.top - lift }, over, Infinity)) shade = Math.max(shade, Math.ceil(face.top - lift + 0.75 * face.height - over.top));
+            if (!phone && layout === 'standing-stage' && lift && face.top - lift + face.height > over.top) shade = Math.max(shade, Math.ceil(face.top - lift + 0.75 * face.height - over.top));
             // The pair's shared head size changes only when a partner comes, goes or differs.
             const sig = [layout, phone, fit.pair ? `${duo}@${fit.pair}` : duo, index, bias, grow, Math.round(stageW), Math.round(stageH), url, speaker, plate && Object.values(plate).map(Math.round), lift].join('|');
             if (d.bkFitSig === sig && d.bkFit === 'head') return;
