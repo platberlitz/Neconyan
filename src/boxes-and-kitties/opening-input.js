@@ -13,6 +13,7 @@ import { lookKeyFor } from './genres.js';
 import { loadLorebookEntries, normalizeLoreConfig, retrieveLoreForScene } from './lore.js';
 import { readPersona } from './store/campaign-store.js';
 import { readCampaignCast, withWholeCards } from './store/cast.js';
+import { bundledStoryBook } from './story-lore.js';
 import { gmVoiceFor } from './turn-job.js';
 import { normalizeWebSearchMode, searchForScene } from './web-search.js';
 
@@ -71,10 +72,12 @@ export function gmVoiceWithWardrobeFor(loaded, { dataRoot }) {
 export function evidenceResolverFor(loaded, world, { directories, webSearchMode: accountWebSearchMode } = {}) {
     // A campaign build's Bible joins lore retrieval as entries of its own (builder/notes.js).
     const bible = loaded.campaign.bible?.length ? loaded.campaign.bible : null;
-    const loreConfig = normalizeLoreConfig(loaded.campaign.frozen?.lore) ?? (bible ? { books: [], pathfinder: false } : null);
+    const scenario = loaded.campaign.frozen?.scenario;
+    const storyBook = bundledStoryBook(scenario?.id) ?? bundledStoryBook(scenario?.basedOn);
+    const loreConfig = normalizeLoreConfig(loaded.campaign.frozen?.lore) ?? (bible || storyBook ? { books: [], pathfinder: false } : null);
     const webSearchMode = normalizeWebSearchMode(accountWebSearchMode ?? loaded.campaign.frozen?.webSearch);
     if (!loreConfig && webSearchMode === 'off') return null;
-    if (!directories && !bible) return null;
+    if (!directories && !bible && !storyBook) return null;
     const persona = campaignPersona(loaded);
     const genreLabel = genreFor(loaded.campaign.frozen?.genre)?.label ?? '';
     return async ({ step, state, ctx, scanText, limits, decision, signal }) => {
@@ -83,11 +86,15 @@ export function evidenceResolverFor(loaded, world, { directories, webSearchMode:
         let webSources = [];
 
         if (loreConfig) {
-            const withBible = bible ? await bibleLore(bible, loreConfig, books => loadLorebookEntries(directories, books)) : null;
+            const load = books => loadLorebookEntries(directories, books, storyBook);
+            const fullConfig = storyBook && !loreConfig.books.includes(storyBook.name)
+                ? { ...loreConfig, books: [...loreConfig.books, storyBook.name] }
+                : loreConfig;
+            const withBible = bible ? await bibleLore(bible, loreConfig, load) : null;
             const loreResult = await retrieveLoreForScene({
                 directories,
-                loreConfig: withBible?.loreConfig ?? loreConfig,
-                preloaded: withBible?.preloaded ?? null,
+                loreConfig: withBible?.loreConfig ?? fullConfig,
+                preloaded: withBible?.preloaded ?? (storyBook ? await load(loreConfig.books) : null),
                 scanText,
                 personaDescription: [persona?.description || persona?.card?.text, persona?.campaignNotes, ...(persona?.notes ?? []).map(note => note?.description)].filter(Boolean).join('\n'),
                 limits: limits ?? ctx?.limits ?? null,

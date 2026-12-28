@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { parseSavedWorldInfo } from '../world-info-file.js';
 import { selectLoreEntries, selectLoreWaypoints } from './decision-sites.js';
 import { BK_OUTPUT_FLOOR } from './run-step.js';
 import { MAX_ATTACHED_BOOKS, loreBudgetFor, loreDigestBudgetFor } from './budget.js';
@@ -193,25 +194,34 @@ export async function listAvailableLorebooks(directories) {
  * Loads attached Neconyan lorebooks read-only via src/generation/world-info.js.
  * Missing or unreadable books are reported in `missing` and never throw.
  */
-export async function loadLorebookEntries(directories, bookNames = []) {
+export async function loadLorebookEntries(directories, bookNames = [], storyBook = null) {
     const names = [...new Set((Array.isArray(bookNames) ? bookNames : []).map(n => String(n ?? '').trim()).filter(Boolean))].slice(0, MAX_ATTACHED_BOOKS);
-    if (!names.length || !directories?.worlds) {
-        return { books: Object.create(null), entries: [], missing: names };
-    }
-    const { readAvailableBooks } = await import('../generation/world-info.js');
     let loaded = Object.create(null);
-    try {
-        loaded = readAvailableBooks(directories, names);
-    } catch {
-        // If combined books exceed limits or one is corrupt, try reading individually so valid books still load.
-        for (const name of names) {
-            try {
-                const one = readAvailableBooks(directories, [name]);
-                if (one[name]) loaded[name] = one[name];
-            } catch {
-                // Handled in missing below.
+    if (names.length && directories?.worlds) {
+        const { readAvailableBooks } = await import('../generation/world-info.js');
+        try {
+            loaded = readAvailableBooks(directories, names);
+        } catch {
+            // If one book is corrupt or they exceed limits together, keep the books we can read individually.
+            for (const name of names) {
+                try {
+                    const one = readAvailableBooks(directories, [name]);
+                    if (one[name]) loaded[name] = one[name];
+                } catch {
+                    // Handled in missing below.
+                }
             }
         }
+    }
+    const bundled = storyBook && !loaded[storyBook.name]?.data?.entries ? storyBook : null;
+    if (bundled) {
+        try {
+            const data = parseSavedWorldInfo(fs.readFileSync(bundled.file, 'utf8'));
+            if (data) loaded[bundled.name] = { data };
+        } catch {
+            // The story's own script and facts still work without the optional evidence.
+        }
+        if (!names.includes(bundled.name)) names.push(bundled.name);
     }
     const entries = [];
     const missing = [];
@@ -227,6 +237,8 @@ export async function loadLorebookEntries(directories, bookNames = []) {
             : Object.entries(rawEntries);
         for (const [key, raw] of pairs) {
             if (!raw || typeof raw !== 'object') continue;
+            if (name === bundled?.name && bundled.omit
+                && Array.isArray(raw.key) && raw.key.some(item => String(item).trim().toLowerCase() === bundled.omit.toLowerCase())) continue;
             const content = String(raw.content ?? '').trim();
             if (!content) continue;
             const uid = raw.uid ?? (Number.isSafeInteger(Number(key)) ? Number(key) : key);
