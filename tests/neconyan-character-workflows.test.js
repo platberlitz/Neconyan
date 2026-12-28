@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { claimChatOpenRequest, followRenamedCharacter } from '../public/scripts/chat-open-requests.js';
+import { normalizeCharacterChatName } from '../public/scripts/character-chat-resolver.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...parts) => readFileSync(path.join(repoRoot, ...parts), 'utf8').replace(/\r\n/g, '\n');
@@ -83,6 +84,7 @@ function characterOpenContext() {
         }),
         syncCharacterMenuActiveEntity: jest.fn(),
         updateRemoteChatName: jest.fn(async () => {}),
+        normalizeCharacterChatName,
         window: { dispatchEvent: jest.fn() },
         CustomEvent: class CustomEvent {},
         $: jest.fn(() => ({ val: value => poles.push(value) })),
@@ -512,7 +514,7 @@ describe('Neconyan save behaviour', () => {
     test('a library refresh inside a character save does not wait on itself or reset the form', async () => {
         const { context } = saveContext();
         Object.assign(context, {
-            characters: [{ avatar: 'a.png' }], this_chid: 0,
+            characters: [{ avatar: 'a.png' }], this_chid: 0, selected_group: null,
             getRequestHeaders: () => ({}), DOMPurify: { sanitize: value => value },
             fetch: async () => ({ ok: true, json: async () => [{ avatar: 'a.png', name: 'Mira' }] }),
             setCharacterId: id => { context.this_chid = id; },
