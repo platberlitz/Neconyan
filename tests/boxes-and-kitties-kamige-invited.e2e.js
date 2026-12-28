@@ -7,19 +7,24 @@ import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { LIVE_SETTINGS } from './boxes-and-kitties-builder-e2e-fixture.js';
-import { ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, goToChoice, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
 import { closeStageCard, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { script } from './boxes-and-kitties-kamige-maker-model.js';
 import { next } from './boxes-and-kitties-kamige-server.js';
 
 // A library character invited into a story written ahead: they come along and can be talked to, with no model connected.
 
-async function showControl(page, control, phone) {
-    const forward = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
-    for (let i = 0; phone && i < 16 && !await control.isVisible() && await forward.isEnabled(); i += 1) {
-        await press(page, forward, phone);
-    }
-    await expect(control).toBeVisible();
+async function pick(page, control, phone) {
+    await goToChoice(page, control, phone);
+    await press(page, control, phone);
+}
+
+async function takeOfferedChoice(page, phone, state) {
+    const choice = next(await state());
+    expect(choice, 'the story offers a way to continue').toBeDefined();
+    await pick(page, page.locator(`${ROOT} .bk-page--choices [data-choice-id="${choice.id}"]`).first(), phone);
+    await settled(page);
+    await closeStageCard(page, phone);
 }
 
 for (const [size, phone] of [['phone', true], ['desktop', false]]) {
@@ -57,19 +62,20 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
         await settled(page);
         await closeStageCard(page, phone);
-        await goToChoicesPage(page, phone);
         const choices = page.locator(`${ROOT} .bk-page--choices`);
-        const party = choices.getByRole('button', { name: 'My party', exact: true });
+        const party = choices.locator('.bk-my-party');
+        const move = choices.getByRole('group', { name: 'Move on', exact: true, includeHidden: true })
+            .getByRole('button', { includeHidden: true }).first();
         const before = await state();
         while (!await party.count()) {
-            const move = choices.getByRole('group', { name: 'Move on', exact: true }).getByRole('button').first();
-            await press(page, move, phone);
+            await pick(page, move, phone);
             await settled(page);
-            await goToChoicesPage(page, phone);
+            await closeStageCard(page, phone);
             expect((await state()).turn).toBeLessThan(before.turn + 5);
         }
         const scene = await state();
         const take = name => screenshot(page, info, `kamige-my-party-${name}-${size}`);
+        await goToChoice(page, party, phone);
         await take('choices');
         await press(page, party, phone);
         const chat = page.getByRole('dialog', { name: 'My party' });
@@ -92,13 +98,10 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         const after = await state();
         expect(after).toMatchObject({ turn: scene.turn, clocks: scene.clocks, choices: scene.choices });
         expect(after.kamige.myParty.log.at(-1)).toMatchObject({ player: line, name: 'Mira' });
-        await press(page, page.locator(`${ROOT} .bk-page--choices`).getByRole('button', { name: 'Talk to Mira' }), phone);
+        await pick(page, choices.getByRole('button', { name: 'Talk to Mira', includeHidden: true }), phone);
         await settled(page);
-        await goToChoicesPage(page, phone);
         const active = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`);
-        const talkLine = active.locator('.bk-talk-lines .bk-plaque').first();
-        await showControl(page, talkLine, phone);
-        await press(page, talkLine, phone);
+        await pick(page, choices.locator('.bk-talk-lines .bk-plaque').first(), phone);
         await settled(page);
         if (phone) {
             await expect(active).toHaveAttribute('data-bk-page-kind', 'talk');
@@ -107,19 +110,14 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         }
         await settle(page);
         await take('table-talk');
-        await goToChoicesPage(page, phone);
-        const leave = active.getByRole('button', { name: 'Leave', exact: true });
-        await showControl(page, leave, phone);
-        await press(page, leave, phone);
+        await pick(page, choices.locator('.bk-talk-leave'), phone);
         await settled(page);
-        await goToChoicesPage(page, phone);
-        const move = choices.getByRole('group', { name: 'Move on', exact: true }).getByRole('button').first();
-        await press(page, move, phone);
+        await pick(page, move, phone);
         await settled(page);
         await expect.poll(async () => (await state()).kamige.scene?.title).not.toBe(scene.kamige.scene.title);
         await closeStageCard(page, phone);
         await goToChoicesPage(page, phone);
-        await expect(choices).toBeVisible();
+        await expect(phone ? active.and(choices) : choices.first()).toBeVisible();
         await take('next-scene');
     });
 
@@ -211,15 +209,10 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible();
         await settled(page);
         await closeStageCard(page, phone);
-        await goToChoicesPage(page, phone);
         const choices = page.locator(`${ROOT} .bk-page--choices`);
-        const trigger = choices.getByRole('button', { name: 'My party', exact: true });
+        const trigger = choices.locator('.bk-my-party');
         for (let step = 0; step < 10 && !await trigger.count(); step++) {
-            const choice = next(await state());
-            await tap(choices.locator(`[data-choice-id="${choice.id}"]`).first());
-            await settled(page);
-            await closeStageCard(page, phone);
-            await goToChoicesPage(page, phone);
+            await takeOfferedChoice(page, phone, state);
         }
         const { token } = await (await page.request.get('/csrf-token')).json();
         const mira = (await state()).kamige.myParty.roster.find(member => member.name === 'Mira');
@@ -236,7 +229,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             headers: { 'X-CSRF-Token': token }, data: { seq: (await state()).seq, story: { dialogueReplies: 'written' } },
         });
         expect(settings.ok(), await settings.text()).toBe(true);
-        await tap(trigger);
+        await pick(page, trigger, phone);
         const chat = page.getByRole('dialog', { name: 'My party' });
         await tap(chat.getByRole('button', { name: /Mira.*Travelling/ }));
         const line = 'I remember the rain on the way home.';
@@ -287,11 +280,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await expect(trigger).toBeFocused();
         const atScene = (await state()).kamige.scene.title;
         for (let step = 0; step < 8 && (await state()).kamige.scene?.title === atScene; step++) {
-            const choice = next(await state());
-            await tap(choices.locator(`[data-choice-id="${choice.id}"]`).first());
-            await settled(page);
-            await closeStageCard(page, phone);
-            await goToChoicesPage(page, phone);
+            await takeOfferedChoice(page, phone, state);
         }
         expect((await state()).kamige.scene?.title).not.toBe(atScene);
         await screenshot(page, info, `kamige-my-party-owned-next-scene-${size}`);
