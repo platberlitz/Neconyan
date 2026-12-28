@@ -677,6 +677,19 @@ export default [
         content: 'Kamige™ Maker is one of the six modes in Modes on Home. A kamige is a visual novel you play: you read a line at a time and pick answers, and what you say decides whose story you follow. New kamige offers two finished stories, Kneading You (a bakery romance) and Twelve for Supper (a dark village mystery). Both play with no model connected. Make a kamige writes your own. It has a Hall apart from Boxes & Kitties campaigns. Dice, items and your health still count, but a kamige adds a Bonds page, hearings, routes, an Album of endings and twenty saves you can load at any time. There are no rerolls. You can invite library characters. In the two finished stories, main characters come along from turn 1 and can be talked to, but have no scenes of their own and cannot be bonded with; guests only turn up if the Game Master mentions them. A kamige made in the Maker has room for two invited characters, main characters and guests together, or one when your Game Master is somebody to bond with.',
     },
     {
+        id: 'bk.workroom',
+        title: 'Doors at Six and The Parcel for Nobody',
+        keys: ['Doors at Six', 'The Parcel for Nobody', 'Workroom stories', 'change Miso Taro or Nori in a story', 'pronouns on the Story step'],
+        sources: [
+            bk + 'views/setup.js',
+            bkServer + 'service.js',
+            'default/content/boxes-and-kitties/scenarios/doors-at-six.json',
+            'default/content/boxes-and-kitties/kamige/the-parcel-for-nobody.json',
+        ],
+        anchors: ['Doors at Six', 'The Parcel for Nobody', 'Slice of life', 'This is for this game. Your choice on Home stays as it is.'],
+        content: 'In Boxes & Kitties, choose Doors at Six for a slice of life campaign about preparing the workroom for open night. There are no fights or romance. In Kamige Maker, choose The Parcel for Nobody to follow a mystery about an unclaimed parcel. It is written ahead and plays without a model. Both let you set Miso, Taro and Nori to Male, Female or Neutral on the Story step in Setup. This is for this game. Your choice on Home stays as it is. Continuing a save or choosing Play again keeps those choices; starting from Setup reads Home again. Downloaded story pictures are optional.',
+    },
+    {
         id: 'bk.kamige-reading',
         title: 'Reading a kamige: Log, Auto, Speed and Skip',
         keys: ['Skip in a kamige', 'Auto in a kamige', 'text speed in a kamige', 'turn pages by themselves', 'skip what I already read', 'where is the Skip button', 'read an earlier line again', 'Classic VN look'],

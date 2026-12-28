@@ -1,7 +1,9 @@
 import {
     ART_MANIFEST,
+    ASSET_MAP,
     ENDING_PLATE_IDS,
     GENRE_CORE_BG,
+    SCENARIO_COVER_IDS,
     scenarioCoverId,
     uprightUrlFor,
     genreChapterIdFor,
@@ -9,6 +11,7 @@ import {
 import { resolveGmAppearance } from './gm-appearance.js';
 import { lookKeyFor, ownLook } from '../genres.js';
 import { storyBackground } from './story-art.js';
+import { isWorkroomPerson, workroomFace } from './workroom-cast.js';
 import { houseFaces } from '../rules/house-face.js';
 
 export function isArtPlaceholder(value) {
@@ -683,7 +686,8 @@ export function matchScenarioArt({ scenario = {}, installedChapters = new Set(),
     if (!scenario || typeof scenario !== 'object') return null;
     const primary = scenario.genre || '';
     const secondary = scenario.secondaryGenre || '';
-    const chapter = genreChapterIdFor(primary);
+    const coverChapter = ASSET_MAP.get(SCENARIO_COVER_IDS[scenario.id])?.chapter;
+    const chapter = coverChapter === `story-${scenario.id}` ? coverChapter : genreChapterIdFor(primary);
     const chapterInstalled = Boolean(chapter && installedChapters.has(chapter));
     const coversInstalled = installedChapters.has('covers');
 
@@ -986,7 +990,8 @@ export function artPickTargets({ campaign = {}, state = {}, world = null, instal
             for (const actor of actors) {
                 const target = actorPickTarget(actor);
                 if (!target.who || targets.has(target.key) || hasRealActorArt(actor) || manual(`${kind}:${actor.id}`)) continue;
-                if (matchScenarioSprite({ actor, scenarioId, installedChapters })) continue;
+                if (isWorkroomPerson(actor, campaign?.frozen?.storyGenders)
+                    || matchScenarioSprite({ actor, scenarioId, installedChapters })) continue;
                 const text = describe([stripActorOrdinal(actor.name), actor.role, actor.archetype, actor.title, actor.epithet, actor.summary, actor.trait, actor.tags ?? []]);
                 targets.set(target.key, { ...target, text });
             }
@@ -1062,7 +1067,8 @@ export function matchCampaignArt({
 
     const coverId = useArtPacks ? scenarioCoverId(scenarioId, installedChapters) : null;
     const endingClass = state?.ending?.class || '';
-    const endingId = useArtPacks && coversInstalled && endingClass ? (ENDING_PLATE_IDS[endingClass] || null) : null;
+    const storyGenders = campaign?.frozen?.storyGenders ?? null;
+    const endingId = useArtPacks && coversInstalled && endingClass && !storyGenders ? (ENDING_PLATE_IDS[endingClass] || null) : null;
 
     const hasResolvedGmCombat = Boolean(
         (resolvedGm.source === 'pack-genre' || resolvedGm.source === 'saved' || resolvedGm.source === 'pack-base')
@@ -1073,7 +1079,8 @@ export function matchCampaignArt({
     // Semantic sprite matches keyed by public actor slots (unversioned allowlisted sprite paths).
     const actorSprites = {};
     const actorFocus = {};
-    if (useArtPacks && !own) {
+    const usePackSprites = useArtPacks && !own;
+    if (usePackSprites || storyGenders) {
         const groups = [
             ['party', collectPublicParty(state), false],
             ['cast', collectPublicCast(state, world), false],
@@ -1089,9 +1096,14 @@ export function matchCampaignArt({
         for (const [kind, actors, allowBestEffort] of groups) {
             for (const actor of actors) {
                 if (hasRealActorArt(actor)) continue;
-                const match = matchScenarioSprite({ actor, scenarioId, installedChapters, useArtPacks, index: artIndex ?? undefined })
-                    ?? pickedSprite(actor)
-                    ?? matchActorSprite({ actor, descriptor, installedChapters, useArtPacks, allowBestEffort });
+                const storyFace = workroomFace(actor, storyGenders, usePackSprites ? installedChapters : null);
+                const scenarioFace = usePackSprites
+                    ? matchScenarioSprite({ actor, scenarioId, installedChapters, index: artIndex ?? undefined })
+                    : null;
+                const match = storyFace ?? scenarioFace
+                    ?? (usePackSprites && !isWorkroomPerson(actor, storyGenders)
+                        ? pickedSprite(actor) ?? matchActorSprite({ actor, descriptor, installedChapters, useArtPacks, allowBestEffort })
+                        : null);
                 if (match?.url) {
                     const slot = `${kind}:${actor.id}`;
                     actorSprites[slot] = match.url;
@@ -1115,7 +1127,7 @@ export function matchCampaignArt({
                 }
             }
         }
-        if (state?.party?.members && typeof state.party.members === 'object') {
+        if (usePackSprites && state?.party?.members && typeof state.party.members === 'object') {
             for (const member of Object.values(state.party.members)) {
                 const memberGm = String(member?.gm || '').trim().toLowerCase();
                 if (!memberGm) continue;

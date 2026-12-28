@@ -10,7 +10,7 @@ function formatBytes(bytes) {
 
 function groupFor(chapter) {
     if (chapter.id === 'gm' || chapter.id === 'covers') return 'core';
-    if (/^(?:story-|covers-)/.test(chapter.id)) return 'stories';
+    if (/^(?:story-|covers-|people-workroom$)/.test(chapter.id)) return 'stories';
     return 'genres';
 }
 

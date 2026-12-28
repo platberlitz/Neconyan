@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isWorkroomPerson, workroomFace } from '../src/boxes-and-kitties/art/workroom-cast.js';
+import { proofSeen } from '../src/boxes-and-kitties/art/story-art.js';
 import { bundledKamige, bundledScenarios } from '../src/boxes-and-kitties/scenarios.js';
 import { evaluateEnding } from '../src/boxes-and-kitties/rules/endings.js';
 import { OUTCOMES } from '../src/boxes-and-kitties/rules/outcome.js';
@@ -45,5 +47,22 @@ test('Doors has no fights and selects its four gentle endings from play', () => 
         assert.equal(result.title, 'Tea for Four');
         assert.equal(result.class, 'defeat');
         assert.doesNotMatch(result.cause, /kill|wound|death/);
+        assert.equal(proofSeen({ ...change, noFights: true, ending: result }, 'ending:end-defeat'), true);
     }
+});
+
+test('every Workroom face uses the chosen bundled assistant when art packs are off', () => {
+    for (const person of ['miso', 'taro', 'nori']) {
+        for (const gender of STORY_GENDERS) {
+            const face = workroomFace({ npcId: person }, { [person]: gender }, new Set());
+            const prefix = `api/characters/assistants/${person}-${gender}/expressions/`;
+            assert.equal(face.url, `${prefix}neutral`);
+            assert.equal(face.expressions.flustered, `${prefix}embarrassment`);
+            assert.equal(face.expressions.worried, `${prefix}nervousness`);
+            assert.equal(Object.keys(face.expressions).length, 12);
+        }
+    }
+    assert.equal(isWorkroomPerson({ npcId: 'ottoline-brannigan' }, {}), true);
+    assert.equal(workroomFace({ npcId: 'ottoline-brannigan' }, {}, new Set()), null);
+    assert.equal(workroomFace({ npcId: 'miso' }, undefined, new Set()), null);
 });

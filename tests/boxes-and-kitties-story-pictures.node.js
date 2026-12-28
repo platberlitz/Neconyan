@@ -25,6 +25,7 @@ import { openRun } from './boxes-and-kitties-kamige-stored.js';
 import { finish, requestId, stop } from './boxes-and-kitties-kamige-tellings.js';
 
 const PICTURES = JSON.parse(fs.readFileSync(new URL('../src/boxes-and-kitties/art/story-pictures.json', import.meta.url), 'utf8')).stories;
+const WORKROOM = JSON.parse(fs.readFileSync(new URL('../src/boxes-and-kitties/art/workroom-pictures.json', import.meta.url), 'utf8')).stories;
 const CROWN = 'crown-of-thistles';
 const PEOPLE = JSON.parse(fs.readFileSync(new URL('../scripts/boxes-and-kitties-pack-details.json', import.meta.url), 'utf8')).people;
 const KNEADING = bundledKamige().entries['kneading-you'];
@@ -86,8 +87,10 @@ async function crown(t, { packs = true } = {}) {
 
 describe('Story pictures', () => {
     it('name only places, scenes and events that exist in their story', () => {
+        const pictures = { ...PICTURES, ...WORKROOM };
         assert.equal(storyIds().length, 18);
-        for (const [story, { backgrounds, cgs }] of Object.entries(PICTURES)) {
+        assert.deepEqual(storyIds().sort(), Object.keys(pictures).sort());
+        for (const [story, { backgrounds, cgs }] of Object.entries(pictures)) {
             const world = JSON.stringify(worldOf(story));
             const known = id => assert.ok(world.includes(`"${id}"`), `${story}: ${id}`);
             for (const row of backgrounds) [row.place, row.puzzle, ...(row.scenes ?? [])].filter(Boolean).forEach(known);
@@ -158,13 +161,13 @@ describe('Story pictures', () => {
         assert.equal(currentStoryCg(talked(3), CROWN), null);
     });
 
-    it('keep the finale\'s picture for a lost finale in every campaign, and out of every early loss', () => {
+    it('show the right ending picture for the finale and early losses of every campaign', () => {
         const campaigns = storyIds().filter(id => bundledEntry(id));
         assert.equal(campaigns.length, 14);
         for (const story of campaigns) {
             const { world } = bundledEntry(story);
             const lose = (changes, options = {}) => {
-                const state = { status: 'active', mode: 'story', turn: 9, flags: {}, scars: [], battles: [], turns: [], choices: { finale: Boolean(options.finale) }, sheet: { health: { now: 5, max: 5 }, resolve: { now: 5, max: 5 } }, clocks: { doom: { now: 2, max: 6 } }, ...changes };
+                const state = { status: 'active', mode: 'story', turn: 9, noFights: world.sealed.noFights, flags: {}, scars: [], battles: [], turns: [], choices: { finale: Boolean(options.finale) }, sheet: { health: { now: 5, max: 5 }, resolve: { now: 5, max: 5 } }, clocks: { doom: { now: 2, max: 6 } }, ...changes };
                 const seen = seenStoryCgs({ ...state, status: 'archived', ending: evaluateEnding(state, world, options) }, story);
                 return seen.filter(cg => cg.proof.some(proof => proof.startsWith('ending:'))).map(cg => cg.id);
             };
@@ -172,10 +175,10 @@ describe('Story pictures', () => {
             const finale = { finale: { outcome: 'failure' } };
             const lost = lose({}, finale);
             assert.equal(lost.length, 1, `${story} keeps the picture of its lost finale`);
-            assert.deepEqual(lose(full), [], `${story}: doom in an ordinary turn`);
-            assert.deepEqual(lose(full, finale), [], `${story}: doom on the finale turn`);
-            assert.deepEqual(lose({}, { forfeit: true }), [], `${story}: walking away`);
             const exhaustion = story === 'doors-at-six' ? ['cg-9439fbc9b9'] : [];
+            assert.deepEqual(lose(full), exhaustion, `${story}: doom in an ordinary turn`);
+            assert.deepEqual(lose(full, finale), exhaustion, `${story}: doom on the finale turn`);
+            assert.deepEqual(lose({}, { forfeit: true }), [], `${story}: walking away`);
             assert.deepEqual(lose({ sheet: { health: { now: 0, max: 5 }, resolve: { now: 5, max: 5 } } }), exhaustion, `${story}: health`);
             assert.deepEqual(lose({ sheet: { health: { now: 5, max: 5 }, resolve: { now: 0, max: 5 } } }), exhaustion, `${story}: resolve`);
             const classes = new Set(world.sealed.endings.map(ending => ending.class));

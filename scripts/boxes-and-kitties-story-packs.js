@@ -28,6 +28,7 @@ const ART_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/
 const MANIFEST_FILE = path.join(ART_DIR, 'manifest-v1.json');
 const MANIFEST_MODULE = path.join(ART_DIR, 'manifest.js');
 const STORY_FILE = path.join(ART_DIR, 'story-pictures.json');
+const WORKROOM_FILE = path.join(ART_DIR, 'workroom-pictures.json');
 const DETAILS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'boxes-and-kitties-pack-details.json');
 
 export const STORY_CHAPTER = /^(?:story-[a-z0-9-]+|people-workroom|covers-stories|genre-romance)$/;
@@ -282,7 +283,8 @@ function selectChapters(rows, ids) {
 function build(picturesDir, outDir, ids) {
     const manifest = readJson(MANIFEST_FILE);
     const findFile = fileFinder(picturesDir);
-    const plans = selectChapters(storyChapterPlans(readJson(STORY_FILE), readJson(DETAILS_FILE)), ids);
+    const storyPictures = { stories: { ...readJson(STORY_FILE).stories, ...readJson(WORKROOM_FILE).stories } };
+    const plans = selectChapters(storyChapterPlans(storyPictures, readJson(DETAILS_FILE)), ids);
     const built = plans.map(plan => buildStoryChapter({
         ...plan,
         findFile,
