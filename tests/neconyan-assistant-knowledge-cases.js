@@ -367,7 +367,7 @@ export const refreshedKnowledgeCases = [
     ['How do I switch modes from the Home screen?', 'start.home-modes', 'Modes picker just below its first button'],
     ['Why is the Modes picker missing from Home in Simple Mode?', 'start.home-modes', 'hidden in Simple Mode'],
     ['How do I open Boxes & Kitties from Home?', 'start.home-modes', 'Meownuscript, Boxes & Kitties and Kamige™ Maker'],
-    ['How do I open Kamige Maker from Home?', 'start.home-modes', 'Kamige™ Maker carries a New badge'],
+    ['How do I open Kamige Maker from Home?', 'start.home-modes', 'Boxes & Kitties and Kamige™ Maker carry a New badge'],
     ['Where is the changelog?', 'start.whats-new', 'Every merged change'],
     ['What is new in this staging build?', 'start.whats-new', 'staging preview, not released yet'],
     ['How do I start the Taro Agents tour?', 'agents.tour', 'without saving changes, running agents'],
