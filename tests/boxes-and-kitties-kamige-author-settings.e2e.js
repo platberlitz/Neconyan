@@ -13,10 +13,15 @@ for (const phone of [true, false]) {
         const headers = account.headers;
         const size = phone ? 'phone' : 'desktop';
         await openKamige(page);
-        await beginStory(page, 'Kneading You', phone);
+        const [begun] = await Promise.all([
+            page.waitForResponse(response => response.request().method() === 'POST' && /\/drafts\/[^/]+\/begin$/.test(new URL(response.url()).pathname)),
+            beginStory(page, 'Kneading You', phone),
+        ]);
+        expect(begun.ok()).toBe(true);
+        const { campaignId } = await begun.json();
+        expect(campaignId).toBeTruthy();
+        const route = `${BASE}/campaigns/${campaignId}`;
         await closeStageCard(page, phone);
-        const overview = await (await request.get(`${BASE}/overview?kind=kamige`)).json();
-        const route = `${BASE}/campaigns/${overview.active[0].id}`;
         const current = async () => (await (await request.get(route)).json()).state;
         const menu = page.locator(`${ROOT} .bk-menu`);
         const openMenu = () => press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
@@ -51,7 +56,7 @@ for (const phone of [true, false]) {
         await press(page, page.locator(`${ROOT} .bk-studio-back`), phone);
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
 
-        const capture = await request.post(`${BASE}/builds/from-campaign/${overview.active[0].id}`, { headers, data: {} });
+        const capture = await request.post(`${BASE}/builds/from-campaign/${campaignId}`, { headers, data: {} });
         expect(capture.status(), 'older clients are still refused').toBe(409);
 
         const original = await current();

@@ -33,11 +33,51 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
 
         await goToSetupStep(page, 'terms', phone);
         await press(page, page.locator('#bk-setup-accept'), phone);
-        await press(page, page.locator(`${ROOT} .bk-begin`), phone);
+        const [begun] = await Promise.all([
+            page.waitForResponse(response => response.request().method() === 'POST' && /\/drafts\/[^/]+\/begin$/.test(new URL(response.url()).pathname)),
+            press(page, page.locator(`${ROOT} .bk-begin`), phone),
+        ]);
+        const { campaignId } = await begun.json();
+        const route = `/api/boxes-and-kitties/campaigns/${campaignId}`;
+        const state = async () => (await (await page.request.get(route)).json()).state;
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
         await settled(page);
         await closeStageCard(page, phone);
         await goToChoicesPage(page, phone);
+        const choices = page.locator(`${ROOT} .bk-page--choices`);
+        const party = choices.getByRole('button', { name: 'My party', exact: true });
+        const before = await state();
+        while (!await party.count()) {
+            const move = choices.getByRole('group', { name: 'Move on', exact: true }).getByRole('button').first();
+            await press(page, move, phone);
+            await settled(page);
+            await goToChoicesPage(page, phone);
+            expect((await state()).turn).toBeLessThan(before.turn + 5);
+        }
+        const scene = await state();
+        const take = name => screenshot(page, info, `kamige-my-party-${name}-${size}`);
+        await take('choices');
+        await press(page, party, phone);
+        const chat = page.getByRole('dialog', { name: 'My party' });
+        await expect(chat.getByText('This chat takes no turn and changes no answers.')).toBeVisible();
+        await take('picker');
+        await press(page, chat.getByRole('button', { name: /Mira.*Travelling/ }), phone);
+        await expect(chat.getByText('Patience', { exact: true })).toBeVisible();
+        const line = 'I used to count the lanterns on the way home.';
+        await chat.getByRole('textbox', { name: 'Your words' }).fill(line);
+        await press(page, chat.getByRole('button', { name: 'Send', exact: true }), phone);
+        await expect(chat.locator('.bk-party-chat-pages')).toContainText(line);
+        const next = chat.getByRole('button', { name: 'Next', exact: true });
+        await press(page, next, phone);
+        if (await chat.locator('.bk-party-chat-pages').getByText(line).count()) await press(page, next, phone);
+        await expect(chat.locator('.bk-party-chat-pages')).toContainText('I hear you.');
+        await expect(chat.locator('.bk-party-chat-pages')).toContainText('Mira');
+        await take('reply');
+        await press(page, chat.getByRole('button', { name: 'Leave', exact: true }), phone);
+        await expect(chat).toHaveCount(0);
+        const after = await state();
+        expect(after).toMatchObject({ turn: scene.turn, clocks: scene.clocks, choices: scene.choices });
+        expect(after.kamige.myParty.log.at(-1)).toMatchObject({ player: line, name: 'Mira' });
         await press(page, page.locator(`${ROOT} .bk-page--choices`).getByRole('button', { name: 'Talk to Mira' }), phone);
         await settled(page);
         await goToChoicesPage(page, phone);

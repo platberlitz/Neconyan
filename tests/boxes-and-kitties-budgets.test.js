@@ -299,7 +299,16 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1771.5 -> 1772.5 KiB (1,814,792 B measured) for translatable maker messages and the limit on invited characters.
         // Raised 1772.5 -> 1775 KiB (1,817,494 B measured) so lost or crowded cast can be put right under Bring along.
         // Raised 1775 -> 1780 KiB (1,822,384 B measured) for playing, surprising and converting kamige builds (V12).
-        expect(total).toBeLessThanOrEqual(1780 * KIB);
+        // My party loads its picker, conversation and reading pages on demand.
+        expect(total).toBeLessThanOrEqual(1791.5 * KIB);
+    });
+
+    test('loads My party only when it opens from a kamige', () => {
+        const eager = new Set([...graphFiles('index.js'), ...graphFiles('views/table.js'), ...graphFiles('views/kamige-scene.js')]);
+        for (const file of ['views/kamige-party-chat.js', 'shared/party-chat-beats.js']) {
+            expect(eager.has(path.join(modeRoot, file))).toBe(false);
+        }
+        expect(fs.readFileSync(path.join(modeRoot, 'views', 'kamige-scene.js'), 'utf8')).toMatch(/import\('\.\/kamige-party-chat\.js'\)/);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
