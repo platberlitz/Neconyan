@@ -66,6 +66,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let tried = '';
     let triedChoices = '';
     let restoreControls;
+    let heldFit = false;
 
     function restoreChoices() {
         restoreControls?.();
@@ -88,11 +89,21 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     const root = document.getElementById('bk-root');
     const boxOf = () => (pager.track.clientWidth && (root?.dataset.bkDevice === 'phone' || shortLandscape.matches)
         ? `${pager.track.clientWidth}:${innerHeight}:${root?.dataset.bkLayout}:${getComputedStyle(document.documentElement).fontSize}:${getComputedStyle(pager.element).getPropertyValue('--bk-narration-size')}` : '');
+    function editingChoices() {
+        const field = document.activeElement;
+        return isOnChoicesPage() && field?.matches('textarea, input[type="text"], [contenteditable="true"]')
+            && (pager.track.contains(field) || root?.contains(field.closest('.bk-action-sheet')));
+    }
 
     function refit(grown) {
         const slide = pager.track.children[pager.index()];
         if (!lastRenderArgs || !slide) return;
-        if (boxOf() === drawnFor) {
+        const box = boxOf();
+        if ((box || drawnFor) && editingChoices()) {
+            heldFit = true;
+            return;
+        }
+        if (box === drawnFor) {
             if (!drawnFor || (!grown && !pageFit.tooTall(slide))) return;
             // Again only with less height than measured, or more to show.
             if (isOnChoicesPage()) {
@@ -381,6 +392,14 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     const listening = new AbortController();
     globalThis.addEventListener('resize', () => refit(), listening);
     document.fonts?.addEventListener('loadingdone', () => refit(true), listening);
+    root?.addEventListener('focusout', () => {
+        if (!heldFit) return;
+        requestAnimationFrame(() => {
+            if (!heldFit || listening.signal.aborted || editingChoices()) return;
+            heldFit = false;
+            refit(true);
+        });
+    }, listening);
     const fontWatch = typeof MutationObserver === 'function' ? new MutationObserver(() => refit()) : null;
     fontWatch?.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
     if (root) fontWatch?.observe(root, { attributes: true, attributeFilter: ['style', 'data-bk-layout', 'data-bk-device'] });

@@ -299,7 +299,12 @@
 }
 
 /* Scoped short-screen / keyboard-open phone fallback */
+@media (max-width: 768px) {
+  #bk-root dialog.bk-action-sheet[data-sb-keyboard-adjusted] textarea { field-sizing: content; max-height: min(7rem, 22dvh); }
+}
 @media (max-width: 768px) and (max-height: 540px) {
+  #bk-root dialog.bk-action-sheet .bk-action-sheet-body { gap: .375rem; padding: .625rem; }
+  #bk-root dialog.bk-action-sheet textarea { field-sizing: content; max-height: min(7rem, 22dvh); }
  #bk-root .bk-table-view .bk-stage-plate { padding: .25rem .5rem; }
  #bk-root .bk-table-view .bk-scene-location { display: none; }
  #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv']) .bk-table-view .bk-manuscript { max-height: 78%; }

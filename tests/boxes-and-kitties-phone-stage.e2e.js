@@ -290,6 +290,53 @@ async function sidewaysTalk(page, phone, info) {
     await page.setViewportSize({ width: 393, height: 852 });
 }
 
+async function keepTypingInTalk(page, sheet) {
+    const field = sheet.getByRole('textbox', { name: 'Write your own action' });
+    const send = sheet.getByRole('button', { name: 'Send', exact: true });
+    await expect(field).toBeFocused();
+    await field.pressSequentially('I listen at the door.');
+    const seed = await field.inputValue();
+    await field.evaluate(node => {
+        const track = document.querySelector('#bk-root .bk-story-pager .bk-pages');
+        const draft = window.bkTyping = { field: node, redraws: 0 };
+        draft.watch = new MutationObserver(records => { draft.redraws += records.length; });
+        draft.watch.observe(track, { subtree: true, attributes: true, attributeFilter: ['data-bk-active'] });
+    });
+    await page.setViewportSize({ width: 393, height: 470 });
+    await settle(page);
+    const firstHeight = (await field.boundingBox()).height;
+    const more = '\nI look back to make sure Beau is still there.\nThen I stay still and listen for footsteps.';
+    await page.keyboard.insertText(more);
+    await field.press('ArrowLeft');
+    await settle(page);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue(seed + more);
+    expect((await field.boundingBox()).height).toBeGreaterThan(firstHeight);
+    expect(await field.evaluate(node => ({
+        same: node === window.bkTyping.field,
+        start: node.selectionStart,
+        end: node.selectionEnd,
+        redraws: window.bkTyping.redraws,
+    }))).toEqual({ same: true, start: seed.length + more.length - 1, end: seed.length + more.length - 1, redraws: 0 });
+    await expect(field).toBeInViewport({ ratio: 1 });
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await send.tap({ trial: true });
+
+    await field.blur();
+    await expect.poll(() => page.evaluate(() => window.bkTyping.redraws)).toBeGreaterThan(0);
+    await page.setViewportSize({ width: 393, height: 852 });
+    await settle(page);
+    await field.fill('');
+    await page.evaluate(() => {
+        window.bkTyping.watch.disconnect();
+        delete window.bkTyping;
+    });
+    const slide = await open(page);
+    expect(slide.kind).toBe('choices');
+    expect(slide.fullContent).toBe(false);
+    expect(Math.max(slide.over, slide.cut)).toBeLessThanOrEqual(1);
+}
+
 async function readTalk(page, phone, sprites, info) {
     const fits = async kind => {
         const slide = await open(page);
@@ -312,6 +359,7 @@ async function readTalk(page, phone, sprites, info) {
     await press(page, firstControl, phone);
     if (phone) {
         const sheet = page.locator('dialog.bk-action-sheet');
+        await test.step('keeps the focused Talk draft and Send in view while the keyboard reduces space', () => keepTypingInTalk(page, sheet));
         await press(page, sheet.locator('#bk-action-tab-say'), phone);
         await sheet.locator('#bk-say-input').fill(QUESTION);
         await press(page, sheet.locator('.bk-say-send'), phone);
