@@ -74,6 +74,7 @@ beforeAll(async () => {
         saveChatDebounced: jest.fn(),
         saveSettingsDebounced: jest.fn(),
         saveSettings: jest.fn(async () => true),
+        settingsReady: true,
         substituteParams: jest.fn(value => String(value ?? '')),
     }));
 
