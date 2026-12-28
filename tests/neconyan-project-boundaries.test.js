@@ -17,19 +17,19 @@ const iosProjectSource = fs.readFileSync(path.join(repoRoot, 'ios', 'project.yml
 const iosPayloadBuilderSource = fs.readFileSync(path.join(repoRoot, 'scripts', 'build-ios-payload.js'), 'utf8');
 
 describe('Neconyan project boundaries', () => {
-    test('uses independent 1.0 package metadata and executable naming', () => {
+    test('uses independent package metadata and executable naming', () => {
         expect(packageJson).toMatchObject({
             name: 'neconyan',
-            version: '1.7.0',
+            version: '2.0.0',
             bin: { neconyan: './src/server-global.js' },
         });
         expect(packageJson.repository).toBeUndefined();
         expect(Object.keys(packageJson.bin)).toEqual(['neconyan']);
 
-        expect(packageLock).toMatchObject({ name: 'neconyan', version: '1.7.0' });
+        expect(packageLock).toMatchObject({ name: 'neconyan', version: '2.0.0' });
         expect(packageLock.packages['']).toMatchObject({
             name: 'neconyan',
-            version: '1.7.0',
+            version: '2.0.0',
             bin: { neconyan: 'src/server-global.js' },
         });
         expect(Object.keys(packageLock.packages[''].bin)).toEqual(['neconyan']);
