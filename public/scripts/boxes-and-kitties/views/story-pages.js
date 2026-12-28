@@ -62,7 +62,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let reading = null;
     let drawnFor = '';
     let measured = 0;
-    let correctedTrack = false;
+    let correctedTrack = null;
     const correctedAssets = new Set();
     let recovering = false;
     let restoreControls;
@@ -125,13 +125,14 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 return;
             }
             if (!grown) {
-                // A fit can itself resize the track. Correct it once for this view and viewport,
-                // without feeding each new content height back into another fit.
-                if (correctedTrack || (!recovering && !pageFit.tooTall(slide))) return;
-                correctedTrack = true;
+                // A fit can itself resize the track. Correct it once for this view, viewport and height of the
+                // waiting card, without feeding each new content height back into another fit.
+                const dock = pager.dock.offsetHeight || 0;
+                if (correctedTrack === dock || (!recovering && !pageFit.tooTall(slide))) return;
+                correctedTrack = dock;
             }
         } else {
-            correctedTrack = false;
+            correctedTrack = null;
             correctedAssets.clear();
         }
         // On a short sideways screen the live track already excludes both control rows.
@@ -193,12 +194,12 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         return pager.current()?.kind === 'choices';
     }
 
-    function render(args, limit) {
+    function render(args, limit, squeezed = false) {
         const focus = pager.track.contains(document.activeElement) ? document.activeElement : null;
         const currentRuling = pager.current()?.node?.querySelector('.bk-ruling');
         restoreChoices();
         if (args !== lastRenderArgs) {
-            correctedTrack = false;
+            correctedTrack = null;
             correctedAssets.clear();
         }
         lastRenderArgs = args;
@@ -333,6 +334,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         }
         pages.forEach((page, i) => { page.at = [i, 0]; });
         const fitBox = boxOf();
+        if (dockWorking && !squeezed && (fitBox !== drawnFor || baseKey !== lastBaseKey)) delete workingNode.dataset.bkTight;
         drawnFor = fitBox;
         const stored = lastBaseKey ? null : lastRead();
         const talkReading = phoneTalk?.transcript.length && (deferredTalk?.[0] === baseKey ? deferredTalk[1]
@@ -347,6 +349,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             }).catch(() => {});
         }
         recovering = Boolean(drawnFor && pages.some(page => page.className?.includes('bk-page--full-content')));
+        // Without room for a line of the story, the waiting card gives way before the pages do.
+        if (recovering && dockWorking && !('bkTight' in workingNode.dataset)) {
+            workingNode.dataset.bkTight = '';
+            return render(args, limit && pager.track.clientHeight, true);
+        }
         // A combined ruling and first line may become two pages as the reply grows or seals.
         const rulingIndex = fitBox ? pages.findIndex(page => page.node.querySelector('.bk-ruling')) : -1;
         if (rulingIndex >= 0) pages[rulingIndex].at[1] = -1;

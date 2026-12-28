@@ -235,6 +235,53 @@ describe('P1-32 the page being read owns the stage speaker', () => {
         }
     });
 
+    test('the waiting card gives way before a phone page does, and a long live line keeps its first words', async () => {
+        const { innerWidth, innerHeight, getComputedStyle } = globalThis;
+        Object.assign(globalThis, {
+            innerWidth: 393,
+            innerHeight: 852,
+            getComputedStyle: () => ({ fontSize: '16px', getPropertyValue: () => '' }),
+        });
+        document.getElementById('bk-root').dataset.bkDevice = 'phone';
+        await import('../public/scripts/boxes-and-kitties/components/page-fit.js');
+        const card = ui.h('div', { class: 'bk-working' });
+        // The tall card leaves room for five characters, the short one for forty.
+        const create = document.createElement;
+        document.createElement = tag => {
+            const node = create(tag);
+            Object.defineProperty(node, 'clientHeight', { get: () => ('bkTight' in card.dataset ? 40 : 5) });
+            Object.defineProperty(node, 'scrollHeight', {
+                get: () => node.querySelectorAll('.bk-bubble-text').reduce((length, line) => length + line.textContent.length, 0),
+            });
+            return node;
+        };
+        const view = makeView();
+        const ctrl = liveController(view);
+        const story = pagesMod.createStoryPages({ choicesBox: ui.h('div'), kittyless: false });
+        const line = 'Lanterns swing over the wet stones while the rain taps at the awning and the bell tolls twice.';
+        const shown = () => [...story.pager.track.children].map(slide => slide.querySelector('.bk-bubble-text')?.textContent.trim()).join(' ');
+        const render = () => story.render({
+            view, names: {}, pendingRuling: null, rolledShown: 0, setRolledShown() {}, clearPending() {},
+            isOpeningWaiting: false, hasChoices: false, liveStory: ctrl, workingNode: card,
+        });
+        try {
+            ctrl.apply({ type: 'story-start' });
+            streamLine(ctrl, 0, { tag: 'narrate' }, line);
+            render();
+            await flush();
+            expect('bkTight' in card.dataset).toBe(true);
+            expect(story.pager.count()).toBeGreaterThan(1);
+            expect([...story.pager.track.children].some(slide => slide.className.includes('full-content'))).toBe(false);
+            expect(shown()).toBe(line);
+            // Fitting the same words again starts from the whole line, not from what the last page shows.
+            render();
+            expect(shown()).toBe(line);
+        } finally {
+            story.destroy();
+            Object.assign(globalThis, { innerWidth, innerHeight, getComputedStyle });
+        }
+    });
+
     test('swiping back to the first speaker holds while the second keeps talking, in both directions', () => {
         const { ctrl, story, seen, render } = setup();
         ctrl.apply({ type: 'story-start' });

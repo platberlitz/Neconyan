@@ -54,20 +54,23 @@ async function startCrownCampaign(page, { phone, name = 'Pippa Briar' }) {
     await settleCssTransitions(page);
 }
 
-for (const { device, stayOnRuling, typedMove, caseName } of [
+for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
     { device: 'phone', stayOnRuling: true, caseName: 'keeps the ruling in place through every chunk and fits the completed turn after a listed choice' },
     { device: 'phone', stayOnRuling: true, typedMove: true, caseName: 'keeps the ruling in place through every chunk and fits the completed turn after a typed move' },
+    { device: 'phone', stayOnRuling: true, slowZoom: '100%', caseName: 'keeps the page being read while a slow model writes and updates its notes at 100% text' },
+    { device: 'phone', stayOnRuling: true, typedMove: true, slowZoom: '125%', caseName: 'keeps the page being read while a slow model writes and updates its notes at 125% text' },
     { device: 'phone', caseName: 'live VN bubble + stage sprite mid-stream and NPC aside' },
     { device: 'desktop', caseName: 'live VN bubble + stage sprite mid-stream and NPC aside' },
 ]) {
     test(`${caseName} on ${device}`, async ({ app }, info) => {
-        test.setTimeout(180000);
+        test.setTimeout(slowZoom ? 240000 : 180000);
         const phone = device === 'phone';
         let activeNpc = { id: 'wil-harrow', name: 'Wil Harrow' };
         let streamHeld = false;
         let adjudicatedDeclaredMove = false;
         let sawProofreader = false;
         let finishNarrationStream = null;
+        let releaseNotes = null;
         const declaredMove = 'I slip the lamp behind the stone gatepost and try to lift the brass latch without letting it ring against the iron. I lean on the gate just enough to take the weight off the hinge, keep an eye on the rain-filled rut where someone has already passed, and listen for the person on the far side before I push it open.';
         const firstSentence = stayOnRuling
             ? 'The brass latch is wet, but there is fresh candle wax on the far side.'
@@ -108,9 +111,12 @@ for (const { device, stayOnRuling, typedMove, caseName } of [
             return { first: '@narrate: The lantern steadies.', rest: '' };
         };
 
-        app.provider.mode.reply = body => {
+        app.provider.mode.reply = async body => {
             const prompt = (body.messages || []).map(message => String(message?.content || '')).join('\n');
             let content = '{}';
+            if (slowZoom && !releaseNotes && prompt.includes('Leave out a key when nothing about it changed.')) {
+                await new Promise(resolve => { releaseNotes = resolve; });
+            }
             if (typedMove && /Adjudicate the player.s declared free action inside/i.test(prompt)) {
                 adjudicatedDeclaredMove = prompt.includes(declaredMove);
                 const band = prompt.match(/Allowed bands:\s*([a-z-]+)/i)?.[1];
@@ -217,20 +223,20 @@ for (const { device, stayOnRuling, typedMove, caseName } of [
         const crossing = page.locator(`${ROOT} .bk-plaque:not(.bk-offer)`).filter({ hasText: /Cross the bog by the old peat-cutters['’] marker stones/ });
         // The scene keeps its height and its people their size from the roll to the finished turn.
         if (stayOnRuling) {
-            if (typedMove) await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
+            await page.evaluate(zoom => { document.documentElement.style.fontSize = zoom; }, slowZoom || (typedMove ? '125%' : ''));
             await settleCssTransitions(page);
             await page.evaluate(root => {
                 const seen = new Map();
-                window.bkStageSizes = { seen, stop: false };
+                window.bkStageSizes = { seen, stop: false, reading: false };
                 const look = () => {
                     const table = document.querySelector(`${root} .bk-table-view`);
                     const slide = table?.querySelector('.bk-page[data-bk-active="true"][data-bk-page-index]');
                     const ruling = slide?.querySelector('[aria-label="Ruling"]');
-                    if (ruling) {
+                    if (slide && (ruling || window.bkStageSizes.reading)) {
                         const sample = {
                             stage: Math.round(table.querySelector('.bk-stage').getBoundingClientRect().height),
                             full: slide.classList.contains('bk-page--full-content'),
-                            ruling: Math.round(ruling.getBoundingClientRect().top),
+                            ruling: ruling && Math.round(ruling.getBoundingClientRect().top),
                             phase: table.dataset.bkPhase,
                             figures: [...table.querySelectorAll('.bk-actor-slot[data-bk-fit="head"]:not([hidden])')].map(slot => {
                                 const { width, height } = slot.getBoundingClientRect();
@@ -315,6 +321,8 @@ for (const { device, stayOnRuling, typedMove, caseName } of [
             } else {
                 await expect(allLive.locator('.bk-bubble-text')).toHaveText('');
             }
+            const cue = page.locator(`${ROOT} .bk-working-dock .bk-working-cue`);
+            if (slowZoom) await expect(cue).toHaveText('Still working...', { timeout: 30000 });
             for (const chunk of chunks) {
                 app.provider.mode.writeStream(` ${chunk} `);
                 const lastWord = chunk.split(' ').at(-1);
@@ -366,6 +374,30 @@ for (const { device, stayOnRuling, typedMove, caseName } of [
             await expect(page.locator(`${ROOT} .bk-stage`)).toHaveAttribute('data-bk-actor-role', 'npc');
         }
 
+        // Reading the reply, not the ruling, while the waiting card is at its tallest.
+        const readingHolds = async () => {
+            await expectPageFits();
+            await expect(activeSlide.locator('.bk-bubble-text')).toContainText('The brass latch is wet');
+            await expect.poll(() => page.locator(`${ROOT} .bk-table-view`).evaluate(table => {
+                const tabs = table.querySelector('.bk-tabs').getBoundingClientRect().top;
+                const reachable = control => {
+                    const box = control.getBoundingClientRect();
+                    return box.height >= 43 && box.bottom <= tabs + 1 && box.right <= window.innerWidth
+                        && control.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+                };
+                return ['.bk-working-template', '.bk-story-pager .bk-pager-prev', '.bk-story-pager .bk-pager-next'].filter(control => !reachable(table.querySelector(control)));
+            }), 'the house template and the page buttons stay above the tabs').toEqual([]);
+            return activeSlide.locator('.bk-bubble-text').evaluate(text => getComputedStyle(text).fontSize);
+        };
+        let textSize;
+        if (slowZoom) {
+            await turnTo(allLive.filter({ hasText: 'The brass latch is wet' }).first());
+            await page.evaluate(() => { window.bkStageSizes.reading = true; });
+            await expect(page.locator(`${ROOT} .bk-working-cue`)).toHaveText('Still working...');
+            textSize = await readingHolds();
+            await screenshot(page, info, `slow-writing-${parseInt(slowZoom)}`);
+        }
+
         // Confirm the provider stream is STILL open while we captured all live assertions.
         expect(typeof finishNarrationStream).toBe('function');
         await screenshot(page, info, `live-stream-midstream-${device}`);
@@ -385,6 +417,14 @@ for (const { device, stayOnRuling, typedMove, caseName } of [
         }) : null;
         app.provider.mode.streamReply = null;
         finishNarrationStream();
+        if (slowZoom) {
+            await expect.poll(() => Boolean(releaseNotes), { timeout: 20000 }).toBe(true);
+            await expect(page.locator(`${ROOT} .bk-working-label`)).toHaveText('Updating the scene notes');
+            await expect(page.locator(`${ROOT} .bk-working-cue`)).toHaveText('Still working...');
+            expect(await readingHolds()).toBe(textSize);
+            await screenshot(page, info, `slow-scene-notes-${parseInt(slowZoom)}`);
+            releaseNotes();
+        }
         if (redraws) {
             // The browser must answer after the actual saved turn arrives, even if a redraw loop
             // prevents Playwright's in-page deadline from firing.
@@ -420,6 +460,10 @@ for (const { device, stayOnRuling, typedMove, caseName } of [
         expect(sawProofreader).toBe(!stayOnRuling);
         if (phone) {
             expect(await slides.count()).toBeLessThan(20);
+            if (slowZoom) {
+                await expect(activeSlide.locator('.bk-bubble-text')).toContainText('The brass latch is wet');
+                await turnTo(ruling);
+            }
             if (stayOnRuling) {
                 await expect(activeRuling).toBeVisible();
                 await expect(activeRuling.locator('.bk-die')).toHaveText(originalRoll);
@@ -435,7 +479,7 @@ for (const { device, stayOnRuling, typedMove, caseName } of [
                 expect(looks.filter(look => look.full), 'the ruling never takes the fallback for a card that cannot fit').toEqual([]);
                 const spread = values => Math.max(...values) - Math.min(...values);
                 expect(spread(looks.map(look => look.stage)), 'one stage height').toBeLessThanOrEqual(1);
-                expect(spread(looks.map(look => look.ruling)), 'the ruling stays near its place').toBeLessThanOrEqual(72);
+                if (!slowZoom) expect(spread(looks.map(look => look.ruling)), 'the ruling stays near its place').toBeLessThanOrEqual(72);
                 const figures = Map.groupBy(looks.flatMap(look => look.figures), ([speaker]) => speaker);
                 for (const [speaker, sizes] of figures) {
                     expect(Math.max(spread(sizes.map(size => size[1])), spread(sizes.map(size => size[2]))), `${speaker} keeps one size`).toBeLessThanOrEqual(1);
@@ -452,6 +496,7 @@ for (const { device, stayOnRuling, typedMove, caseName } of [
             expect(words.join(' ').replace(/\s+/g, ' ')).toBe(narration);
         }
 
+        if (slowZoom) return;
         if (stayOnRuling) {
             const sealedSpeech = slides.locator(`.bk-bubble[data-bk-tag='say'][data-bk-speaker='${activeNpc.id}']:not(.bk-bubble--context)`);
             const words = [];

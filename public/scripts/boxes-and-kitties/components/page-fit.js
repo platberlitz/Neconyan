@@ -95,8 +95,9 @@ export function fitPages(pages, pager, { reading, limit } = {}) {
             slide.replaceChildren(node);
             return [hasOverflow(slide) ? { ...page, className: 'bk-page--full-content' } : page];
         }
+        // A line still being written may show only its last part here; the beat holds all of it.
         const speech = !page.verbatim && (beat?.kind === 'spoken' || beat?.tag === 'say' || beat?.tag === 'player');
-        const { text, wrap } = speech ? speechText(beat.text) : { text: line.textContent };
+        const { text, wrap } = speech ? speechText(beat.text) : { text: page.live ? beat.text : line.textContent };
         const badge = h('span', { class: 'bk-bubble-part bk-num', text: '1/2' });
         const fits = (part, list) => {
             line.firstChild.nodeValue = wrap && part ? `‘${part}’` : part;
