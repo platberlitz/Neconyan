@@ -1,0 +1,1 @@
+**Meower** now keeps generated posts and profiles when a reply places words straight after `</think>`, uses bare `</reasoning>` or `[/THINK]` tags, or follows valid JSON with a thinking tag and a braced note.
