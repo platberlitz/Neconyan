@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, innerHeight, innerWidth, KeyboardEvent */
+/* global document, getComputedStyle, innerHeight, innerWidth, KeyboardEvent, NodeFilter */
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
@@ -41,9 +41,30 @@ const outOfReach = page => page.evaluate(async () => {
         }
         const upright = Math.round(tall ? Math.max(clip.top - box.top, box.top + 40 - clip.bottom, rest) : Math.max(clip.top - box.top, box.bottom - clip.bottom));
         if (sideways > 2 || upright > 2) { problems.push(`${words}: ${Math.max(sideways, 0)} px cut sideways, ${Math.max(upright, 0)} px up or down`); continue; }
+        // Only words in sight count: a long name may end in dots inside its own box.
+        let spill = 0;
+        const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        while (texts.nextNode()) {
+            const range = document.createRange();
+            range.selectNodeContents(texts.currentNode);
+            const ink = range.getBoundingClientRect();
+            const holder = texts.currentNode.parentElement;
+            if (!ink.width || (holder !== node && getComputedStyle(holder).overflowX !== 'visible')) continue;
+            spill = Math.max(spill, Math.round(Math.max(box.left - ink.left, ink.right - box.right)));
+        }
+        if (spill > 2) { problems.push(`${words}: its words leave the button by ${spill} px`); continue; }
         const [x, y] = [(box.left + box.right) / 2, (Math.max(box.top, clip.top) + Math.min(box.bottom, clip.bottom)) / 2];
         const over = [[x, y], [box.left + 6, y], [box.right - 6, y]].map(point => document.elementFromPoint(...point)).find(top => !node.contains(top));
         if (over) problems.push(`${words}: under ${String(over.className).slice(0, 40) || over.tagName}`);
+    }
+    // The place's name stands beside or above the story of NVL Overlay, never behind it.
+    const name = document.createRange();
+    const plate = document.querySelector('#bk-root[data-bk-layout=\'nvl-overlay\']:not([data-bk-mode=\'battle\']) .bk-stage-plate');
+    if (plate) {
+        name.selectNodeContents(plate);
+        const [text, story] = [name, left.querySelector('.bk-manuscript')].map(node => node.getBoundingClientRect());
+        const hidden = Math.round(story.right - text.left);
+        if (hidden > 12 && story.top < text.bottom - 1) problems.push(`the name of the place: ${hidden} px behind the story`);
     }
     if (left.scrollLeft) problems.push(`the story was pushed ${left.scrollLeft} px sideways`);
     document.activeElement?.blur();
