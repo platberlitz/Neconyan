@@ -93,6 +93,7 @@ export const SCHEMAS = Object.freeze({
         role: { check: value => value === 'character' || value === 'world', code: 'bad_role' },
         embedded: { check: value => typeof value === 'boolean', code: 'bad_book' },
         books: { check: value => Array.isArray(value) && value.length <= 16 && value.every(isText(200)), code: 'bad_book' },
+        others: { check: value => Array.isArray(value) && value.length <= 40 && value.every(isText(200)), code: 'bad_avatar' },
         text: { check: isText(BUILD_LIMITS.brief), code: 'bad_brief' },
         length: { check: value => Object.hasOwn(LENGTHS, value), code: 'bad_length' },
         bond: { check: value => typeof value === 'boolean', code: 'bad_bond' },

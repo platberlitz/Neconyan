@@ -462,12 +462,13 @@ function loadSaveAction(...args) { return viaRoutes('runLoadSaveAction', args); 
 function restartAction(...args) { return viaRoutes('runRestartAction', args); }
 function activateCampaignAction(...args) { return viaRoutes('runActivateCampaignAction', args); }
 
-function showHall(state) {
-    state.look.campaignId = null;
-    state.look.campaignUi = null;
-    state.look.campaignColours = null;
-    state.look.speakers = null;
+function plainLook(state) {
+    Object.assign(state.look, { campaignId: null, campaignUi: null, campaignColours: null, speakers: null });
     drawLook(state);
+}
+
+function showHall(state) {
+    plainLook(state);
     return load(state, async isCurrent => {
         // The Hall's words come in the same wait as its games, so no other title is ever painted.
         const [overview, archive, { renderHall }, labels] = await Promise.all([
@@ -643,7 +644,12 @@ function showAssetStudio(state, from = {}) {
     return viaRoutes('renderAssetStudioRoute', [state, from]);
 }
 
-function route(state, value) {
+/** `card` is a character chosen in the library, to make a story from. */
+function route(state, value, card = '') {
+    if (card) {
+        plainLook(state);
+        return load(state, async () => viaRoutes('renderSetupRoute', [state, await state.api.overview(), { card }]));
+    }
     const { campaign, chronicle } = cleanRoute(value);
     if (campaign && isCampaignId(campaign)) return openCampaign(state, campaign);
     if (chronicle) return openChronicle(state, chronicle);
@@ -654,7 +660,7 @@ export async function open(options = {}) {
     const kind = options.kind === 'kamige' ? 'kamige' : '';
     if (session && (session.root.dataset.bkKind ?? '') !== kind) await close();
     if (session) {
-        if (options.route) await route(session, options.route);
+        if (options.route || options.card) await route(session, options.route, options.card);
         return true;
     }
     const state = createSession(options.activeProof, kind);
@@ -669,7 +675,7 @@ export async function open(options = {}) {
     const look = loadLook(state);
     const start = () => ensureStyles().then(async () => {
         await look;
-        if (session === state) void route(state, options.route);
+        if (session === state) void route(state, options.route, options.card);
     }, () => show(state, 'hall', errorPanel(messageFor(), { retry: start, close: () => leaveMode() })));
     await start();
     return session === state;

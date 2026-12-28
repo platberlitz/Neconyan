@@ -359,7 +359,8 @@ function genreOf(tags) {
     return null;
 }
 
-async function readLibraryCard(directories, avatar) {
+/** A card from the library, refused in plain words when it belongs to an assistant. */
+export async function readLibraryCard(directories, avatar) {
     try {
         return await readCard(directories, avatar);
     } catch (error) {
@@ -400,11 +401,11 @@ export async function readCardSource(directories, avatar, { opening, embedded = 
     ];
     const material = Object.fromEntries(Object.entries(texts).map(([key, value]) => [key, cardProse(value, who)]));
     const spoken = greetings.map(({ id, kind, value }) => ({ id, kind, text: cardProse(value, who) })).filter(item => item.text);
-    // Written for a chat with several characters, so they are kept apart until several are chosen.
+    // Written for a chat with several characters, so they are listed apart and offered once several are chosen.
     const openings = spoken.filter(item => item.kind !== 'group');
     const groupOpenings = spoken.filter(item => item.kind === 'group');
     const chosen = opening ?? openings[0]?.id ?? NO_OPENING;
-    const start = openings.find(item => item.id === chosen) ?? null;
+    const start = spoken.find(item => item.id === chosen) ?? null;
     if (!start && chosen !== NO_OPENING) throw new StoreError(400, 'unknown_opening', uiText('Choose an opening from the list.'));
 
     const book = isObject(raw('character_book')) ? raw('character_book') : null;

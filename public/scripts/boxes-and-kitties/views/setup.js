@@ -1273,7 +1273,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         setupBody,
         editorHost,
     ]);
-    section.bkMake = () => openBuilder({ kind: 'kamige' });
+    section.bkMake = make => (make.card ? openCardStory(make.card) : openBuilder({ kind: 'kamige' }));
     section.bkRefreshArt = () => Promise.all([api?.overview(), gallery.refresh(undefined, true)]).then(([fresh]) => {
         picker.setGms(fresh?.gms);
         card = gallery.current() || card;

@@ -6,6 +6,11 @@ import { button, h, heading, icon, sectionTitle } from '../ui.js';
 
 const PAGE = 48;
 const NO_OPENING = 'none';
+const KAMIGE_ROOM = 2;
+/** What the server takes in one go, the first character included. */
+const MOST = 40;
+
+const ROOM_WORDS = 'A kamige has room for two invited characters, or one when your Game Master is somebody to bond with.';
 
 const note = text => h('p', { class: 'bk-quiet bk-bld-note', text });
 const named = text => h('span', { 'data-i18n-ignore': '', text });
@@ -22,7 +27,7 @@ function choiceRow({ type = 'checkbox', name, value, checked, disabled, onchange
  * @param {object} options
  * @param {object} options.api the mode's request helper
  * @param {'campaign'|'kamige'} options.kind what the card is made into
- * @param {string|null} options.card the card's file name when the player has already chosen it
+ * @param {string|null} options.card the card's file name when the player has already chosen it in the library
  * @param {string} options.language the language stories are written in, in words
  * @param {(id: string) => Promise<void>} options.onMade opens the build that was made
  * @param {() => void} options.onClose
@@ -40,6 +45,10 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     let timer = 0;
     let making = false;
     let made = null;
+    /** Who else comes along, as { avatar, name }, and whether the list on screen is there to add somebody. */
+    let others = [];
+    let adding = false;
+    const room = kamige ? KAMIGE_ROOM : MOST;
 
     const title = heading('Make from a character', 2, 'bk-heading bk-bld-title');
     title.tabIndex = -1;
@@ -58,13 +67,15 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     });
     const list = h('div', { class: 'bk-cast-picker-list', role: 'list' });
     const more = button('Show more', { className: 'bk-cast-picker-more', hidden: true, onclick: () => void load(cursor) });
-    const picker = h('div', { class: 'bk-bld-section' }, [search, pickStatus, list, more]);
+    const wholeGroup = h('select', { class: 'text_pole bk-input', 'aria-label': 'Bring a whole group', hidden: true, onchange: () => bringGroup() });
+    const picker = h('div', { class: 'bk-bld-section' }, [wholeGroup, search, pickStatus, list, more]);
+    const along = h('div', { class: 'bk-card-story-along' });
     const choices = h('div', { class: 'bk-card-story-side' });
     const brings = h('div', { class: 'bk-card-story-side bk-card-story-brings' });
     const page = h('div', { class: 'bk-bld-split', hidden: true }, [choices, brings]);
     const makeButton = button('Make the build', { variant: 'primary', className: 'bk-card-story-make', onclick: () => void make() });
     const bar = h('div', { class: 'bk-bld-bar', hidden: true }, [barStatus, h('div', { class: 'bk-bld-bar-buttons' }, [makeButton])]);
-    const back = button('Back', { iconName: 'fa-arrow-left', className: 'bk-back bk-bld-back', onclick: () => (sheet && !card ? showPicker() : onClose()) });
+    const back = button('Back', { iconName: 'fa-arrow-left', className: 'bk-back bk-bld-back', onclick: () => goBack() });
 
     const element = h('section', { class: 'bk-bld bk-card-story', 'aria-label': 'Make from a character' }, [
         h('header', { class: 'bk-bld-head' }, [
@@ -95,7 +106,7 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
             const answer = await api.castLibrary({ q: search.value.trim() || undefined, cursor: from || undefined, limit: PAGE });
             if (turn !== listed || signal?.aborted) return;
             const rows = answer.items.map(item => h('div', { class: 'bk-cast-picker-row', role: 'listitem' }, [
-                h('button', { type: 'button', class: 'bk-cast-picker-option', onclick: () => void open(item.avatar) }, [
+                h('button', { type: 'button', class: 'bk-cast-picker-option', onclick: () => (adding ? add([item]) : void open(item.avatar)) }, [
                     picture(item.avatar),
                     h('span', { class: 'bk-cast-picker-copy' }, [h('span', { class: 'bk-cast-picker-name', 'data-i18n-ignore': '', text: item.name })]),
                 ]),
@@ -112,14 +123,75 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
         }
     }
 
-    function showPicker() {
+    function goBack() {
+        if (adding) showSheet();
+        else if (sheet && sheet.card !== card) showPicker();
+        else onClose();
+    }
+
+    /** The list of characters: to choose the first one, or to add one more to the sheet. */
+    function showPicker(another = false) {
         asked++;
-        sheet = made = null;
+        adding = another;
+        if (!another) sheet = made = null;
+        title.textContent = another ? 'Who else comes along' : 'Make from a character';
         page.hidden = bar.hidden = true;
         picker.hidden = false;
         say('');
+        const groups = another ? library().groups.filter(group => members(group).length) : [];
+        wholeGroup.hidden = !groups.length;
+        wholeGroup.replaceChildren(h('option', { value: '', text: 'Bring a whole group' }), ...groups.map(group => h('option', { value: String(group.id), 'data-i18n-ignore': '', text: group.name })));
         if (!list.children.length) void load();
         title.focus({ preventScroll: true });
+    }
+
+    function showSheet() {
+        adding = false;
+        title.textContent = 'Make from a character';
+        say('');
+        picker.hidden = true;
+        page.hidden = bar.hidden = false;
+        draw();
+        element.scrollIntoView?.({ block: 'start' });
+        title.focus({ preventScroll: true });
+    }
+
+    /** The player's groups and characters, as the rest of the app holds them. */
+    function library() {
+        const { groups = [], characters = [] } = globalThis.SillyTavern?.getContext?.() ?? {};
+        return { groups, characters };
+    }
+
+    /** Who a group would add: the members the library still has, without anybody chosen already. */
+    function members(group) {
+        const { characters } = library();
+        return (group.members ?? [])
+            .filter(avatar => avatar !== sheet.card && !others.some(other => other.avatar === avatar))
+            .map(avatar => characters.find(item => item?.avatar === avatar)).filter(Boolean);
+    }
+
+    function bringGroup() {
+        const group = library().groups.find(item => String(item.id) === wholeGroup.value);
+        wholeGroup.value = '';
+        if (group) add(members(group));
+    }
+
+    function add(items) {
+        const next = items.filter(item => item.avatar !== sheet.card && !others.some(other => other.avatar === item.avatar));
+        if (!next.length) return void say('That character is coming along already.');
+        if (1 + others.length + next.length > room) return void say(kamige ? ROOM_WORDS : 'That is more characters than a story can start with.');
+        others = [...others, ...next.map(({ avatar, name }) => ({ avatar, name }))];
+        showSheet();
+    }
+
+    async function leave(avatar) {
+        others = others.filter(other => other.avatar !== avatar);
+        draw();
+        along.querySelector('.bk-card-story-add')?.focus({ preventScroll: true });
+        // An opening written for several characters goes with the last of the others.
+        if (others.length || !wanted.opening.startsWith('group-')) return;
+        await change({ opening: sheet.openings[0]?.id ?? NO_OPENING });
+        draw();
     }
 
     const read = ({ opening, embedded, books }, avatar) => routes.cardSource(avatar, { opening, embedded, books });
@@ -134,15 +206,14 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
             sheet = answer;
             choice = wanted = { ...first, role: sheet.roles[0], opening: sheet.opening };
         } catch (error) {
+            if (turn !== asked) return;
+            // Refused from the library: the list comes up, with the reason above it.
+            if (!list.children.length) await load();
             if (turn === asked) failed(error, 'That character card could not be read.');
             return;
         }
-        say('');
-        picker.hidden = true;
-        page.hidden = bar.hidden = false;
-        draw();
-        element.scrollIntoView?.({ block: 'start' });
-        title.focus({ preventScroll: true });
+        others = [];
+        showSheet();
     }
 
     /** A choice that changes which lore fits is read again; the switch goes back when that fails. */
@@ -199,7 +270,7 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
                 ].filter(Boolean)),
             ]),
             group('Opening', [
-                ...sheet.openings.map(item => opening(item.id, [named(item.words)])),
+                ...[...sheet.openings, ...(others.length ? sheet.groupOpenings : [])].map(item => opening(item.id, [named(item.words)])),
                 opening(NO_OPENING, [h('span', { text: 'No fixed opening' })]),
             ], 'radiogroup'),
             group('Lorebooks', books.length ? books : [note('This card has no lorebook.')]),
@@ -208,8 +279,24 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
                 has('character') && kamige && sheet.bondable ? part('bond', 'Someone to bond with', 'character', true) : null,
                 has('world') ? part('world', 'The world only', 'world') : null,
             ].filter(Boolean), 'radiogroup'),
+            along,
         );
+        drawAlong();
         drawBrings();
+    }
+
+    function drawAlong() {
+        along.replaceChildren(group('Who else comes along', [
+            ...others.map(({ avatar, name }) => h('div', { class: 'bk-card-story-other' }, [
+                picture(avatar),
+                h('span', { class: 'bk-card-story-words', 'data-i18n-ignore': '', text: name }),
+                button('Take out', { className: 'bk-card-story-out', onclick: () => void leave(avatar) }),
+            ])),
+            // The room in a kamige is said once it is full, the camp once a campaign has more than can fight.
+            kamige && 1 + others.length >= room ? note(ROOM_WORDS) : null,
+            !kamige && 1 + others.length > 3 ? note('In battle, 3 fight alongside you while the rest wait at camp.') : null,
+            1 + others.length < room ? button('Add a character', { iconName: 'fa-user-plus', className: 'bk-card-story-add', onclick: () => showPicker(true) }) : null,
+        ].filter(Boolean)));
     }
 
     /** Where the lore goes once the story is being played, which depends on who is invited. */
@@ -221,6 +308,8 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     }
 
     function drawBrings() {
+        // The world of a story brings nobody along.
+        along.hidden = choice.role === 'world';
         const lines = [
             sheet.genre ? h('p', { class: 'bk-bld-note' }, [h('span', { text: 'First genre:' }), ' ', h('span', { text: sheet.genre.label })]) : null,
             sheet.cast.length > 1 ? note('Several people share this card. They come along together, as one character.') : null,
@@ -255,6 +344,7 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
                 embedded: choice.embedded,
                 ...(sheet.books.length ? { books: sheet.books.filter(book => book.used).map(book => book.name) } : {}),
                 ...(choice.bond ? { bond: true } : {}),
+                ...(others.length ? { others: others.map(other => other.avatar) } : {}),
             })).build.id;
             await onMade(made);
         } catch (error) {

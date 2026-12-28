@@ -223,7 +223,8 @@ test('the openings are listed by their first words and one is chosen', async t =
     assert.equal((await account.read('marlowe.png', { opening: 'alternate-2' })).opening, 'alternate-2');
     assert.equal((await account.read('marlowe.png', { opening: NO_OPENING })).opening, NO_OPENING);
     await assert.rejects(account.read('marlowe.png', { opening: 'alternate-1' }), { code: 'unknown_opening', status: 400 });
-    await assert.rejects(account.read('marlowe.png', { opening: 'group-1' }), { code: 'unknown_opening' });
+    // Listed apart, and read like any other once several characters are chosen.
+    assert.equal((await account.read('marlowe.png', { opening: 'group-1' })).opening, 'group-1');
 });
 
 test('an embedded lorebook is ordered: always true, then mentioned, then as written', async t => {

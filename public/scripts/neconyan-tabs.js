@@ -749,6 +749,16 @@ globalThis.NeconyanModeLifecycle['kamige-maker'] = Object.freeze({
     ...globalThis.NeconyanModeLifecycle['boxes-and-kitties'],
     open: (options = {}) => globalThis.NeconyanModeLifecycle['boxes-and-kitties'].open({ ...options, kind: 'kamige' }),
 });
+// A character's own menu can start a story from its card. The options are added here, so the page itself never names the mode.
+const STORY_FROM_CARD_OPTIONS = { make_campaign_from_character: 'boxes-and-kitties', make_kamige_from_character: 'kamige-maker' };
+void localeReady.then(() => document.getElementById('char-management-dropdown')?.append(
+    Object.assign(new Option(t`Make a campaign from this character`), { id: 'make_campaign_from_character' }),
+    Object.assign(new Option(t`Make a kamige from this character`), { id: 'make_kamige_from_character' }),
+));
+eventSource.on(event_types.CHARACTER_MANAGEMENT_DROPDOWN, target => {
+    const card = Object.hasOwn(STORY_FROM_CARD_OPTIONS, target) && characters?.[this_chid]?.avatar;
+    if (card) void activateNeconyanMode(STORY_FROM_CARD_OPTIONS[target], { card });
+});
 eventSource.on(event_types.CHAT_CHANGED, () => {
     const chatId = String(getCurrentChatId() || '');
     if (chatId && chatId !== boxesAndKittiesChatId && document.body?.classList.contains('bk-open')) {
@@ -1028,6 +1038,7 @@ async function activateNeconyanMode(mode, options = {}) {
             return promptForNeconyanCharacter(targetMode);
         }
         if (getActualNeconyanMode() === targetMode) {
+            if (options.card && !isNeconyanModeBusy()) await getNeconyanModeLifecycle(targetMode)?.open?.(options);
             globalThis.NeconyanWelcome?.concealHome?.();
             globalThis.document?.body?.classList.remove('neconyan-home-visible');
             closeWorkspace();

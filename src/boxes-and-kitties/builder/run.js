@@ -323,7 +323,7 @@ async function sourceCard(build, cast, directories) {
 /** What the builder reads of that card beside the invited character, whose description it has already. */
 function sourceMaterial(from, role, cards) {
     const world = role === 'world';
-    const chosen = from.openings.find(item => item.id === from.opening);
+    const chosen = [...from.openings, ...from.groupOpenings].find(item => item.id === from.opening);
     return {
         name: from.name,
         cardHash: from.fingerprint,

@@ -8,7 +8,7 @@
 import { uiText } from '../../../public/scripts/ui-text.js';
 import { listAllMatchingKeys, readSafeCastCard } from '../cast-library.js';
 import { hasCampaignGenre } from '../genres.js';
-import { readCard, readGmSource } from '../gms.js';
+import { cleanField, readCard, readGmSource } from '../gms.js';
 import { listAvailableLorebooks } from '../lore.js';
 import { clone } from '../rules/canonical.js';
 import { bundledEntry, bundledWorldInput, readKamigeFile, worldShape } from '../scenarios.js';
@@ -23,7 +23,7 @@ import { readUserScenario } from '../store/user-scenarios.js';
 import { kamigeSurprise } from '../surprise.js';
 import { worldgenInput } from '../worldgen/run.js';
 import { slotSkill } from '../worldgen/stock.js';
-import { readCardSource } from './card-source.js';
+import { readCardSource, readLibraryCard } from './card-source.js';
 import { buildSkeleton, compileBuild } from './compile.js';
 import { buildFromKamige } from './kamige-compile.js';
 import { castForFile, castMissingError, castMissingMessage, crowdedError, kamigeCast, publicMissing, verifyInvitedCast, withCardsMovedSince, withInvitedCast } from './kamige-cast.js';
@@ -431,8 +431,11 @@ function withSourceKept(next, current, sent) {
 }
 
 // The only words a conversion writes into the brief. The card's own words are read as data when something is written.
+/** How many invited characters a kamige holds while its Game Master is nobody to bond with. */
+const KAMIGE_ROOM = 2;
 const CARD_BRIEFS = Object.freeze({
     character: 'Make a story with the character I chose, starting from the situation, the opening and the lore on their card.',
+    several: 'Make a story with the characters I chose, starting from the situation, the opening and the lore on the first one\'s card.',
     world: 'Make a story set in the world described by the character card I chose, starting from its situation, its opening and its lore.',
 });
 
@@ -448,11 +451,19 @@ export async function createFromCard(root, body, { at = nowIso(), directories } 
     if (!from.roles.includes(role)) throw new StoreError(400, 'world_only', 'This card has nobody written on it. It can be the world of the story only.');
     const invited = role === 'character';
     const kamige = body.kind === 'kamige';
+    const others = [...new Set(body.others ?? [])].filter(card => card !== from.card);
+    if (from.opening.startsWith('group-') && !others.length) throw new StoreError(400, 'unknown_opening', 'Choose an opening from the list.');
+    if (kamige && invited && others.length >= KAMIGE_ROOM) throw new StoreError(400, 'cast_full', 'A kamige has room for two invited characters, or one when your Game Master is somebody to bond with.');
+    const along = [];
+    for (const card of invited ? others : []) {
+        const { fields } = await readLibraryCard(directories, card);
+        along.push({ key: card, avatar: card, name: cleanField(fields.name, 100) || 'Invited Guest', role: 'starter', tags: fields.tags });
+    }
     if (body.bond && !(kamige && invited && from.bondable)) throw new StoreError(400, 'cannot_bond', 'Nobody on this card can be someone to bond with here.');
     const books = from.books.filter(book => book.used).map(book => book.name);
-    const text = [CARD_BRIEFS[role], (body.text ?? '').trim()].filter(Boolean).join('\n\n');
+    const text = [CARD_BRIEFS[along.length ? 'several' : role], (body.text ?? '').trim()].filter(Boolean).join('\n\n');
     if (text.length > BUILD_LIMITS.brief) throw new StoreError(400, 'brief_too_long', 'That is too long. Shorten what you wrote and try again.');
-    const selection = invited ? createCastSelection(root, { items: [{ key: from.card, avatar: from.card, name: from.name, role: 'starter', tags: from.tags }] }) : null;
+    const selection = invited ? createCastSelection(root, { items: [{ key: from.card, avatar: from.card, name: from.name, role: 'starter', tags: from.tags }, ...along] }) : null;
     const init = {
         kind: body.kind,
         origin: { kind: 'mine' },

@@ -196,7 +196,7 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
         });
         ctx.show(state, 'setup', setup);
         kamigeSetup?.followSetup(state.root);
-        if (make) await setup.bkMake();
+        if (make) await setup.bkMake(make);
     });
 }
 

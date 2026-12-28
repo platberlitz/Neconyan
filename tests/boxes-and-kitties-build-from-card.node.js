@@ -63,6 +63,37 @@ async function writePremise(server, id) {
 }
 
 describe('Making a build from a character card', () => {
+    it('brings several characters along, and offers the opening written for them only then', async t => {
+        const server = await setUp(t, { ...ORIEL, group_only_greetings: ['GROUP-OPENING: everybody is on the platform already.'] });
+        putCard(server, { name: 'Wren', description: 'Wren sweeps the platform.' }, 'wren.png');
+        putCard(server, { name: 'Moss', description: 'Moss sells tickets.' }, 'moss.png');
+
+        const alone = await call(server, 'POST', '/builds/from-card', { card: 'oriel.png', kind: 'campaign', opening: 'group-1' });
+        assert.deepEqual([alone.status, alone.data.error], [400, 'unknown_opening']);
+
+        // Somebody named twice, or the first character again, comes along once.
+        const build = await make(server, { opening: 'group-1', others: ['wren.png', 'moss.png', 'wren.png', 'oriel.png'] });
+        assert.equal(stored(server, build.id).setup.source.opening, 'group-1');
+        assert.equal(stored(server, build.id).setup.source.name, 'Oriel');
+        assert.equal(build.cast?.count ?? build.setup.castSelection?.count ?? 3, 3);
+        const { prompt } = await writePremise(server, build.id);
+        for (const words of ['GROUP-OPENING', 'Wren sweeps the platform.', 'Moss sells tickets.']) assert.ok(prompt.includes(words), words);
+
+        const world = stored(server, (await make(server, { role: 'world', others: ['wren.png'] })).id);
+        assert.equal(world.setup.castSelection?.id ?? null, null, 'the world of a story brings nobody along');
+    });
+
+    it('keeps to the room a kamige has for invited characters', async t => {
+        const server = await setUp(t);
+        putCard(server, { name: 'Wren', description: 'Wren sweeps the platform.' }, 'wren.png');
+        putCard(server, { name: 'Moss', description: 'Moss sells tickets.' }, 'moss.png');
+        const full = await call(server, 'POST', '/builds/from-card', { card: 'oriel.png', kind: 'kamige', others: ['wren.png', 'moss.png'] });
+        assert.deepEqual([full.status, full.data.error], [400, 'cast_full']);
+        assert.match(full.data.message, /^A kamige has room for two invited characters/);
+        const two = await make(server, { kind: 'kamige', others: ['wren.png'] });
+        assert.deepEqual(stored(server, two.id).setup.castSelection.people.map(person => person.name).sort(), ['Oriel', 'Wren']);
+    });
+
     it('makes a campaign build with the character invited, the books attached and no card text in it', async t => {
         const server = await setUp(t);
         const card = fs.readFileSync(path.join(server.directories.characters, 'oriel.png'));
