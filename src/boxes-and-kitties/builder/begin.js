@@ -21,7 +21,7 @@ import { createCastSelection, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { compileBuild, lastingFaults, layoutCast } from './compile.js';
 import { labelsOf } from './kamige-names.js';
-import { castForBegin, castMissingError, crowdedError, leftOutError, verifyInvitedCast } from './kamige-cast.js';
+import { castForBegin, castMissingError, leftOutError, verifyInvitedCast } from './kamige-cast.js';
 import { bondsClash } from './kamige-meters.js';
 import { kamigeSettings } from './kamige-parts.js';
 import { linesMissing, unfinishedParts, withPlainLines } from './kamige-run.js';
@@ -198,9 +198,8 @@ export async function playPlanFor(root, id, directories = null) {
     try {
         plan = playPlan(found.build, { gm, invited: cast.invited });
     } catch (error) {
-        // Nobody is taken out by writing the rest, so too many people are named before it starts.
         if (!people || !['build_invalid', 'build_unfinished'].includes(error?.code)) throw error;
-        throw crowdedError(found.build, cast.invited) ?? await leftOutError(found.build, cast.invited, directories) ?? error;
+        throw await leftOutError(found.build, cast.invited, directories) ?? error;
     }
     return { ...plan, people, castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };
 }

@@ -803,7 +803,7 @@ function sanitiseSetup(ctx, raw, kind) {
         .filter(person => person.name) : [];
     const castFit = {};
     if (isObject(r.castFit)) {
-        for (const [key, note] of Object.entries(r.castFit).slice(0, 16)) {
+        for (const [key, note] of Object.entries(r.castFit).slice(0, BUILD_COUNTS.invited)) {
             if (CARD_KEY.test(key) && !key.startsWith('.') && typeof note === 'string') castFit[key] = text(ctx, note, CAPS.castFit, `setup.castFit.${key}`);
             else ctx.advisories.push(`setup.castFit.${key}:dropped`);
         }

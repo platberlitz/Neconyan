@@ -676,17 +676,18 @@ export default [
     {
         id: 'bk.kamige-maker',
         title: 'Kamige Maker: visual novels you play',
-        keys: ['Kamige Maker', 'what is a kamige', 'visual novel mode', 'New kamige', 'Kneading You', 'Twelve for Supper', 'difference between a kamige and a campaign', 'invite characters into a kamige', 'how many characters can I invite into a kamige'],
+        keys: ['large cast of invited characters', 'Kamige Maker', 'what is a kamige', 'visual novel mode', 'New kamige', 'Kneading You', 'Twelve for Supper', 'difference between a kamige and a campaign', 'invite characters into a kamige', 'how many characters can I invite into a kamige'],
         sources: [
             bk + 'shared/kamige-hall-labels.js',
             bk + 'views/kamige-setup.js',
             bk + 'views/hall.js',
             bk + 'components/cast-picker.js',
+            bk + 'shared/kamige-cast.js',
             bkServer + 'rules/tables/kamige-v1.js',
             'public/scripts/kamige-name.js',
         ],
-        anchors: ['Kamige™ Maker', 'New kamige', 'Make a kamige', 'Visual novels you play. What you say decides whose story you follow.', 'Every roll is final, and a visual novel has no rerolls.', 'They have no scenes of their own here, and you cannot bond with them.', 'A kamige has room for two invited characters, or one when your Game Master is somebody to bond with.'],
-        content: 'Kamige™ Maker is one of the six modes in Modes on Home. A kamige is a visual novel you play: you read a line at a time and pick answers, and what you say decides whose story you follow. New kamige offers two finished stories, Kneading You (a bakery romance) and Twelve for Supper (a dark village mystery). Both play with no model connected. Make a kamige writes your own. It has a Hall apart from Boxes & Kitties campaigns. Dice, items and your health still count, but a kamige adds a Bonds page, hearings, routes, an Album of endings and twenty saves you can load at any time. There are no rerolls. You can invite library characters. In the two finished stories, main characters come along from turn 1 and can be talked to, but have no scenes of their own and cannot be bonded with; guests only turn up if the Game Master mentions them. A kamige made in the Maker has room for two invited characters, main characters and guests together, or one when your Game Master is somebody to bond with.',
+        anchors: ['Kamige™ Maker', 'New kamige', 'Make a kamige', 'Visual novels you play. What you say decides whose story you follow.', 'Every roll is final, and a visual novel has no rerolls.', 'They have no scenes of their own here, and you cannot bond with them.', 'Large cast (${count} invited characters): best with a state-of-the-art model and significantly raises prompt token cost, which grows with everybody you invite.'],
+        content: 'Kamige™ Maker is one of the six modes in Modes on Home. A kamige is a visual novel you play: you read a line at a time and pick answers, and what you say decides whose story you follow. New kamige offers two finished stories, Kneading You (a bakery romance) and Twelve for Supper (a dark village mystery). Both play with no model connected. Make a kamige writes your own. It has a Hall apart from Boxes & Kitties campaigns. Dice, items and your health still count, but a kamige adds a Bonds page, hearings, routes, an Album of endings and twenty saves you can load at any time. There are no rerolls. You can invite as many library characters as you like to any kamige, main characters and guests together. With more than two, a note recommends a state-of-the-art model, because prompt token cost grows with everybody you invite. In the two finished stories, main characters come along from turn 1 and can be talked to, but have no scenes of their own and cannot be bonded with; guests only turn up if the Game Master mentions them.',
     },
     {
         id: 'bk.kamige-reading',
