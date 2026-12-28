@@ -389,13 +389,27 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
             }), 'the house template and the page buttons stay above the tabs').toEqual([]);
             return activeSlide.locator('.bk-bubble-text').evaluate(text => getComputedStyle(text).fontSize);
         };
+        // After a minute the card says more. The page's clock runs ahead instead of the test waiting for it.
+        const longNoteHolds = async name => {
+            await page.evaluate(() => {
+                const now = Date.now;
+                window.bkClock = now;
+                Date.now = () => now.call(Date) + 60000;
+            });
+            await expect(page.locator(`${ROOT} .bk-working-cue`)).toHaveText('Taking longer than usual: you can keep waiting or switch to the house template.');
+            expect(await readingHolds()).toBe(textSize);
+            await screenshot(page, info, name);
+            await page.evaluate(() => { Date.now = window.bkClock; });
+        };
         let textSize;
         if (slowZoom) {
+            await expect(page.locator('link[href*="boxes-and-kitties-studio"]'), 'a story opened without the studio').toHaveCount(0);
             await turnTo(allLive.filter({ hasText: 'The brass latch is wet' }).first());
             await page.evaluate(() => { window.bkStageSizes.reading = true; });
             await expect(page.locator(`${ROOT} .bk-working-cue`)).toHaveText('Still working...');
             textSize = await readingHolds();
             await screenshot(page, info, `slow-writing-${parseInt(slowZoom)}`);
+            await longNoteHolds(`slow-writing-minute-${parseInt(slowZoom)}`);
         }
 
         // Confirm the provider stream is STILL open while we captured all live assertions.
@@ -423,6 +437,7 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
             await expect(page.locator(`${ROOT} .bk-working-cue`)).toHaveText('Still working...');
             expect(await readingHolds()).toBe(textSize);
             await screenshot(page, info, `slow-scene-notes-${parseInt(slowZoom)}`);
+            await longNoteHolds(`slow-scene-notes-minute-${parseInt(slowZoom)}`);
             releaseNotes();
         }
         if (redraws) {
