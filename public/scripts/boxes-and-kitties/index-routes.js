@@ -219,6 +219,7 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
         });
         setup.dataset.bkSetupEntry = entry;
         ctx.show(state, 'setup', setup);
+        setup.bkRestoreStep();
         kamigeSetup?.followSetup(state.root);
         window.addEventListener('pagehide', () => {
             if (!setup.isConnected || state.root.dataset.bkView !== 'setup') return;

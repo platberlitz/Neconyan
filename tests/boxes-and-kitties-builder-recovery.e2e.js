@@ -12,12 +12,13 @@ import { BUILDER, LIVE_SETTINGS, build, buildFile, gate, importBuild, openBuild,
 
 test.describe.configure({ mode: 'serial' });
 
-async function reopen(page, title, phone) {
+async function reopen(page, id) {
     await page.reload();
     await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 90000 });
     await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
-    await openMode(page);
-    await openBuild(page, title, phone);
+    await openMode(page, 'setup');
+    await expect(page.locator(BUILDER)).toBeVisible();
+    await expect(page.locator(BUILDER)).toHaveAttribute('data-bk-build-id', id);
 }
 
 async function tickets(page, id) {
@@ -59,7 +60,7 @@ for (const device of ['phone', 'desktop']) {
         await page.unroute('**/api/boxes-and-kitties/builds/*/run');
 
         // A reload mid-job finds it again, with its progress.
-        await reopen(page, title, phone);
+        await reopen(page, made.id);
         await expect(primary).toHaveText('Stop', { timeout: 30000 });
         await expect(progress).toHaveText(/^Writing .*: \d+ of \d+ parts done$/);
         await expect(page.locator(`${BUILDER} .bk-bld-progress`)).toHaveAttribute('role', 'status');
@@ -118,9 +119,10 @@ test('after a server restart the build says so and carries on', async ({ app }) 
     await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
     // The killed process leaves the app's own crash report notice; dismiss it as a player would.
     await page.locator('#neconyan-crash-notice [data-crash-action="dismiss"]').click();
-    await openMode(page);
+    await openMode(page, 'setup');
     hold.release();
-    await openBuild(page, title, false);
+    await expect(page.locator(BUILDER)).toBeVisible();
+    await expect(page.locator(BUILDER)).toHaveAttribute('data-bk-build-id', made.id);
     await expect(primary).toHaveText('Carry on', { timeout: 30000 });
     await expect(page.locator(`${BUILDER} .bk-bld-bar-note`).first()).toHaveText('The server restarted while writing. What was finished is kept.');
     expect((await build(page, made.id)).parts.core.status).toBe('drafted');
