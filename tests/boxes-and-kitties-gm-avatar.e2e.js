@@ -1,7 +1,7 @@
 /* global document */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, tableState } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 // The Game Master in the story: an opt-in companion with visible health and a
 // small, never-refilled number of helps. Spending one is an ordinary choice.
@@ -79,6 +79,53 @@ for (const device of ['phone', 'desktop']) {
         await showSheet(page, phone);
         await expect.poll(async () => (await avatarPanel(page))?.stats?.[1]).toBe('Help left: 2 of 3');
         expect(await layoutProblems(page)).toEqual([]);
+    });
+
+    test(`the Envelope already has Mecha-Kris on ${device}`, async ({ app }, info) => {
+        test.setTimeout(150000);
+        const phone = device === 'phone';
+        const { page } = await openAccount(app, { phone });
+        await openMode(page);
+        await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
+        await goToSetupStep(page, 'story', phone);
+        const story = page.locator(`${ROOT} .bk-scn-pick[data-bk-scenario='the-pale-blue-envelope']`);
+        await story.scrollIntoViewIfNeeded();
+        await press(page, story, phone);
+        await expect(story).toHaveAttribute('aria-checked', 'true');
+
+        await goToSetupStep(page, 'gm', phone);
+        const host = id => page.locator(`${ROOT} .bk-gm-card[data-bk-gm='${id}']`);
+        const box = page.locator(`${ROOT} #bk-setup-gm-story`);
+        await press(page, host('beau'), phone);
+        await expect(box).toBeEnabled();
+        const previous = await box.isChecked();
+        await press(page, host('mecha-kris'), phone);
+        await expect(box).toBeDisabled();
+        await expect(box).toBeChecked();
+        await expect(page.locator(`${ROOT} .bk-gm-story-note`)).toHaveText('Mecha-Kris is already in this story.');
+        await screenshot(page, info, `${device}-envelope-written-host`);
+        await press(page, host('beau'), phone);
+        await expect(box).toBeEnabled();
+        expect(await box.isChecked()).toBe(previous);
+        await press(page, host('mecha-kris'), phone);
+
+        await goToSetupStep(page, 'character', phone);
+        await page.locator('#bk-setup-name').fill('Wren Ashdown');
+        await goToSetupStep(page, 'terms', phone);
+        await press(page, page.locator('#bk-setup-accept'), phone);
+        await press(page, page.locator(`${ROOT} .bk-begin`), phone);
+        await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible();
+        await waitForChoices(page);
+        await showSheet(page, phone);
+        expect(await avatarPanel(page)).toBeNull();
+        await showStory(page, phone);
+        await goToChoicesPage(page, phone);
+        const choice = page.locator(`${ROOT} .bk-plaque:not([disabled]):not(.bk-offer)`).first();
+        await press(page, choice, phone);
+        if (await choice.getAttribute('data-bk-confirm') === 'true') await press(page, choice, phone);
+        await waitForChoices(page);
+        expect(await layoutProblems(page)).toEqual([]);
+        await screenshot(page, info, `${device}-envelope-first-choice`);
     });
 }
 
