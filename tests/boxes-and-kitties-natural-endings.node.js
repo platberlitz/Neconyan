@@ -1,5 +1,5 @@
-// Compiled writing requests let scenes end where they land. The choice cards
-// ask for the next decision, so no prompt asks the story to hand the turn over.
+// Compiled writing requests let scenes end where they land, and none asks the
+// story to hand the turn over. boxes-and-kitties-no-handover.node.js covers every writer.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -18,7 +18,7 @@ import {
 import { dialogueReplyModule } from '../src/boxes-and-kitties/modules/dialogue-reply.js';
 import { dialogueHumaniserModule, proofreaderModule, resolvePolishPasses } from '../src/boxes-and-kitties/modules/prose-polish.js';
 import { normaliseProseSettings } from '../src/boxes-and-kitties/prompts/banned-names.js';
-import { NATURAL_STOP, TURN_END_LINE, TURN_STOP_LINE } from '../src/boxes-and-kitties/prompts/prose-craft.js';
+import { NO_HANDOVER } from '../src/boxes-and-kitties/prompts/no-handover.js';
 import { RULES_RECAP, rulesPromptTerms } from '../src/boxes-and-kitties/prompts/rules-core.js';
 import { PLAIN_VOICE } from '../src/boxes-and-kitties/prompts/voice.js';
 
@@ -64,9 +64,8 @@ const HANDOVER = [
     /\bask (the player|them) what\b/i,
 ];
 
-// The hashed rules core keeps its original stop rule; it is a place to stop,
-// not something the story has to say, and it never conflicts with the recap.
-const HASHED_STOP = 'Stop at the moment the next decision is needed.';
+// The rules core says once where a turn stops; the recap says how it ends.
+const CORE_STOP = 'Stop before the next decision, which belongs to the player.';
 
 function ctx(over = {}) {
     return {
@@ -115,11 +114,9 @@ test('every narrative request, in every mode, lets the scene end where it lands'
                     const text = compiled(module, { prose, groundedInline: prose.groundedInline, story, ...persona });
                     for (const pattern of HANDOVER) assert.doesNotMatch(text, pattern, `${label}: ${pattern}`);
                     assert.ok(text.includes(RULES_RECAP), `${label}: recap`);
-                    assert.ok(text.includes('The choice cards ask for that decision, so the story itself never does.'), `${label}: choice cards ask`);
-                    assert.ok(count(text, HASHED_STOP) <= 1, `${label}: one hashed stop rule at most`);
+                    assert.equal(count(text, NO_HANDOVER), 1, `${label}: the shared rule, once`);
+                    assert.equal(count(text, CORE_STOP), 1, `${label}: one stop rule`);
                     if (proseName !== 'minimal') {
-                        assert.ok(text.includes(TURN_END_LINE), `${label}: natural ending`);
-                        assert.ok(text.includes(TURN_STOP_LINE), `${label}: player's decision left open`);
                         assert.match(text, /Avoid sitcom-style dialogue and dialogue beats\./, label);
                         assert.match(text, /never to an audience/, label);
                     }
@@ -131,19 +128,23 @@ test('every narrative request, in every mode, lets the scene end where it lands'
     assert.equal(checked, Object.keys(NARRATIVE).length * Object.keys(PROSE).length * 3 * 2);
 });
 
-test('a question at the end is optional and only when a character wants the answer', () => {
-    assert.match(TURN_END_LINE, /a remark, an action, a reaction, a consequence, a discovery, a silence, or unresolved tension/);
-    assert.match(TURN_END_LINE, /A question or new complication is optional; a character asks one only when they genuinely want the answer\./);
-    assert.match(TURN_STOP_LINE, /never recaps, lists options, prompts the player to act, or has everyone pause and turn to them/);
-    assert.match(NATURAL_STOP, /^Stop where the scene naturally lands/);
+test('the shared rule names both kinds of line, every kind of cue, and where to stop', () => {
+    assert.match(NO_HANDOVER, /in narration or in spoken lines/);
+    assert.match(NO_HANDOVER, /a question or look aimed at them/);
+    assert.match(NO_HANDOVER, /people waiting or turning to them, expectant silence, a recap of the choices and a list of options/);
+    assert.match(NO_HANDOVER, /End on a remark, action, reaction, consequence or discovery of its own/);
+    assert.match(NO_HANDOVER, /before any decision, word or deed that belongs to the player/);
+    assert.match(NO_HANDOVER, /A question between characters stays when it has its own story content/);
 });
 
-test('turn, opening and scene hook tasks stop naturally rather than at a handover', () => {
+test('turn, opening and scene hook tasks leave the ending to the shared rule', () => {
     const turn = compiled(narration, { prose: PROSE['Dialogue Humaniser off'] });
     const open = compiled(opening, { kind: 'opening', prose: PROSE['Dialogue Humaniser off'] });
     const hook = compiled(openingSceneModule, { kind: 'opening', prose: PROSE['Dialogue Humaniser off'] });
-    for (const text of [turn, open]) assert.ok(text.includes(NATURAL_STOP));
-    assert.match(hook, /stop where the scene naturally lands\. The choice cards ask for the first decision, so the story itself never does\./);
+    for (const text of [turn, open, hook]) {
+        assert.equal(count(text, NO_HANDOVER), 1);
+        assert.doesNotMatch(text, /choice cards ask/);
+    }
 });
 
 test('Write for me Full keeps the player character in the scene without handing over', () => {
@@ -151,23 +152,26 @@ test('Write for me Full keeps the player character in the scene without handing 
     assert.match(text, /the scene can end on one of their remarks or reactions/);
     assert.match(text, /never decide their next consequential action/);
     assert.match(text, /Leave the next consequential choice to the player and the choice cards\./);
-    assert.match(text, /nobody needs to hand the moment back to the player/);
+    assert.equal(count(text, NO_HANDOVER), 1);
 });
 
-test('Talk replies end on a remark, refusal, joke or action and ask only real questions', () => {
+test('Talk replies carry the shared rule, with and without lines for the hero', () => {
     for (const groundedInline of [false, true]) {
-        const text = compiled(dialogueReplyModule, { groundedInline });
-        assert.match(text, /The reply can end on a remark, a refusal, a joke or a small action; it asks the hero something only when this person genuinely wants to know\./);
-        for (const pattern of HANDOVER) assert.doesNotMatch(text, pattern);
+        for (const persona of Object.values(PERSONA)) {
+            const text = compiled(dialogueReplyModule, { groundedInline, line: 'Ask about the receipts', ...persona });
+            assert.equal(count(text, NO_HANDOVER), 1);
+            for (const pattern of HANDOVER) assert.doesNotMatch(text, pattern);
+        }
     }
 });
 
 test('the proofreader keeps endings inside the scene and Dialogue Humaniser off adds no pass', () => {
     const proof = compiled(proofreaderModule, {});
-    assert.match(proof, /32\. Natural endings: keep the last beat inside the scene/);
-    assert.match(proof, /line where everyone waits on the player/);
+    assert.equal(count(proof, NO_HANDOVER), 1);
+    assert.match(proof, /32\. Handover cues: cut one from narration; reword one in a spoken line in place, for the same speaker\./);
     for (const pattern of HANDOVER) assert.doesNotMatch(proof, pattern);
     const humaniser = compiled(dialogueHumaniserModule, {});
+    assert.equal(count(humaniser, NO_HANDOVER), 1);
     for (const pattern of HANDOVER) assert.doesNotMatch(humaniser, pattern);
     assert.deepEqual(resolvePolishPasses(PROSE['Dialogue Humaniser off']).map(pass => pass.id ?? pass), []);
 });

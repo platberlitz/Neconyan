@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 
 import { compilePrompt, contextBudgetFor, LAYER_TABLE, PromptError } from '../src/boxes-and-kitties/prompts/compiler.js';
 import { bannedLexiconBlock, PROSE_DEFAULTS } from '../src/boxes-and-kitties/prompts/banned-names.js';
+import { NO_HANDOVER } from '../src/boxes-and-kitties/prompts/no-handover.js';
 import { SMALL_CONTEXT_BUDGET } from '../src/boxes-and-kitties/prompts/prose-craft.js';
 import { UNKNOWN_CONTEXT_INPUT_BUDGET } from '../src/boxes-and-kitties/budget.js';
 import {
@@ -86,16 +87,17 @@ function allText(compiled) {
 }
 
 describe('Rules Core', () => {
-    it('keeps the frozen v1 and v2 rules text pinned alongside v3 as current default', () => {
-        expect(RULES_PROMPT_VERSION).toBe('bk-rules-prompt/3');
+    it('keeps the frozen v1, v2 and v3 rules text pinned alongside v4 as current default', () => {
+        expect(RULES_PROMPT_VERSION).toBe('bk-rules-prompt/4');
+        expect(rulesPromptHash('bk-rules-prompt/3')).toBe('1ab3116d8da105719c829d4719c38a30d27bdf79d9c6aea58404ce6a325420b6');
         // Version 2 stays frozen for the campaigns that began with it (plan 8.8).
         expect(rulesPromptHash('bk-rules-prompt/2')).toBe('6d9da430f0aad56c3353ab5c45337c196fefb8860f0cc1a2adadde4cd9d3a891');
         expect(rulesPromptHash('bk-rules-prompt/1')).toBe(PINNED_HASH);
         const v1 = RULES_PROMPTS['bk-rules-prompt/1'];
         expect(createHash('sha256').update(`${v1.full}\n${v1.struct}`).digest('hex')).toBe(PINNED_HASH);
-        const v3Hash = createHash('sha256').update(`${RULES_CORE}\n${RULES_CORE_STRUCT}`).digest('hex');
-        expect(rulesPromptHash(RULES_PROMPT_VERSION)).toBe(v3Hash);
-        expect(rulesPromptTerms()).toEqual({ rulesPromptVersion: 'bk-rules-prompt/3', rulesPromptHash: v3Hash });
+        const v4Hash = createHash('sha256').update(`${RULES_CORE}\n${RULES_CORE_STRUCT}`).digest('hex');
+        expect(rulesPromptHash(RULES_PROMPT_VERSION)).toBe(v4Hash);
+        expect(rulesPromptTerms()).toEqual({ rulesPromptVersion: 'bk-rules-prompt/4', rulesPromptHash: v4Hash });
         expect(RULES_PROMPTS[RULES_PROMPT_VERSION].full).toBe(RULES_CORE);
         expect(RULES_CORE.startsWith('# Rules of the table\nYou are the Game Master of a finite tabletop adventure called Boxes & Kitties.')).toBe(true);
         expect(RULES_CORE).toContain('11. During a battle you receive <battle_round_outcome>.');
@@ -297,11 +299,12 @@ describe('Standard prose craft, grounded prose, banned names and context-scaled 
         const compiled = compile('narration', {
             prose: { ...PROSE_DEFAULTS, styleBudget: 'full', groundedRules: 'on', extraBannedPhrases: ['shivers down your spine'] },
             tropeGuardText: '# Trope guard\nAvoid these tropes: chosen one.',
-            // 1350 before rules prompt version 3 added its one rule line (about 45 tokens).
-            budget: 1400,
+            // 1400 before the rule against handover cues went into the recap, which is never left out (about 105 tokens).
+            budget: 1505,
         });
         expect(compiled.messages[0].content.startsWith(RULES_CORE)).toBe(true);
-        expect(compiled.tokens).toBeLessThanOrEqual(1400);
+        expect(compiled.tokens).toBeLessThanOrEqual(1505);
+        expect(compiled.messages[1].content).toContain(NO_HANDOVER);
         expect(compiled.trimmed.length).toBeGreaterThan(0);
     });
 
@@ -413,7 +416,7 @@ describe('budget trimming', () => {
         const structOn = compile('choices', { writeForPlayer: true });
         expect(structOn.messages[0].content).not.toContain('Persona voice is on.');
         expect(rulesPromptHash('bk-rules-prompt/1')).toBe(PINNED_HASH);
-        expect(rulesPromptHash(RULES_PROMPT_VERSION)).toBe(rulesPromptHash('bk-rules-prompt/3'));
+        expect(rulesPromptHash(RULES_PROMPT_VERSION)).toBe(rulesPromptHash('bk-rules-prompt/4'));
         expect(rulesPromptHash('bk-rules-prompt/2')).toBe('6d9da430f0aad56c3353ab5c45337c196fefb8860f0cc1a2adadde4cd9d3a891');
     });
 });

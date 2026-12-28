@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
+import { enforceHouseVoiceOnLines } from '../src/boxes-and-kitties/prompts/house-voice.js';
 import {
     cutAtSentence,
     EXPRESSIONS,
@@ -121,6 +122,121 @@ describe('parseNarration', () => {
         const parsed = parseNarration('@narrate: The hall is dark. What do you do?\n1. Light a match\n2. Wait\n3. Run');
         expect(parsed.lines).toEqual([{ tag: 'narrate', text: 'The hall is dark.' }]);
         expect(parsed.flags).toEqual(expect.arrayContaining(['choice-list', 'what-next']));
+    });
+
+    describe('a closing beat that hands the turn over', () => {
+        const linesOf = text => parseNarration(text, { speakers: SPEAKERS }).lines.map(line => [line.tag, line.text]);
+        const said = words => linesOf(`@narrate: Rain on the glass.\n@say npc-mira: ${words}`);
+
+        it.each([
+            ['"The rope holds. What do you do?"', '"The rope holds."'],
+            ['"The rope holds. So, what do you do now?"', '"The rope holds."'],
+            ['\u201cThe rope holds. What will you do next?\u201d', '\u201cThe rope holds.\u201d'],
+            ['The rope holds. It\'s your call.', 'The rope holds.'],
+            ['"Fine. Well? Your call."', '"Fine."'],
+        ])('loses the cue and keeps the rest of the spoken line: %s', (words, kept) => {
+            expect(said(words)).toEqual([['narrate', 'Rain on the glass.'], ['say', kept]]);
+        });
+
+        it('loses a spoken line that is nothing but the cue, and an aside after the closing beat', () => {
+            expect(said('"Well?"')).toEqual([['narrate', 'Rain on the glass.']]);
+            expect(linesOf('@narrate: Rain on the glass.\n@say npc-mira: "Late again."\n@aside: Your call.'))
+                .toEqual([['narrate', 'Rain on the glass.'], ['say', '"Late again."']]);
+            expect(parseNarration('@narrate: Rain.\n@say npc-mira: "Well?"', { speakers: SPEAKERS }).flags).toContain('what-next');
+        });
+
+        it.each([
+            '"What will you do with the money?"',
+            '"What do you do, Pip?"',
+            '"Did you take the ledger?"',
+            '"She said it was your call."',
+            '"So, what\'s the plan?"',
+            'Well.',
+        ])('keeps a closing line with something of its own to say, or one it cannot be sure of: %s', words => {
+            expect(said(words)).toEqual([['narrate', 'Rain on the glass.'], ['say', words]]);
+        });
+
+        it('keeps the same words when the page goes on after them', () => {
+            const page = '@narrate: Rain on the glass.\n@say npc-mira: "What do you do?"\n@narrate: She means for a living.';
+            expect(linesOf(page)).toEqual([['narrate', 'Rain on the glass.'], ['say', '"What do you do?"'], ['narrate', 'She means for a living.']]);
+        });
+
+        it('keeps words narration quotes, and never empties the page', () => {
+            const sign = 'The sign reads "What do you do?" in red.';
+            expect(linesOf(`@narrate: ${sign}`)).toEqual([['narrate', sign]]);
+            expect(linesOf('@narrate: What do you do?')).toEqual([['narrate', 'What do you do?']]);
+        });
+
+        describe('with a kaomoji or closing marks after the cue', () => {
+            const FACE = '(；・∀・)';
+            const PROUD = '(´• ω •`)ゞ';
+            const beau = (text, over = {}) => parseNarration(text, {
+                speakers: SPEAKERS, kaomoji: 'frequent', kaomojiInDialogue: true, kaomojiOnHostNarration: true, hostSpeakerIds: ['gm-avatar'], ...over,
+            }).lines.map(line => [line.tag, line.text]);
+            const beauSays = words => beau(`@narrate: Rain on the glass.\n@say gm-avatar: ${words}`).slice(1).map(([, text]) => text);
+
+            it.each([
+                [`The rope holds. What do you do? ${FACE}`, 'The rope holds.'],
+                [`The rope holds. What do you do ${FACE}?`, 'The rope holds.'],
+                [`The rope holds. Your call ${FACE}`, 'The rope holds.'],
+                [`The rope holds. So, what do you do now?! ${FACE} ${PROUD}`, 'The rope holds.'],
+                [`The rope holds. (Your call.) ${FACE}`, 'The rope holds.'],
+                [`The rope holds. *What do you do?* ${FACE}`, 'The rope holds.'],
+                ['(The rope holds. Your call.)', '(The rope holds.)'],
+                [`The rope holds. ${PROUD} What do you do? ${FACE}`, `The rope holds. ${PROUD}`],
+                [`The rope holds ${PROUD} What do you do? ${FACE}`, `The rope holds ${PROUD}`],
+                [`Fine. ${PROUD} Well? ${FACE} Your call. ${FACE}`, `Fine. ${PROUD}`],
+            ])('loses the cue with its own kaomoji, in narration and in speech: %s', (words, kept) => {
+                expect(beau(`@narrate: ${words}`)).toEqual([['narrate', kept]]);
+                expect(beauSays(words)).toEqual([kept]);
+                expect(beau(`@narrate: Rain.\n@aside: ${words}`)).toEqual([['narrate', 'Rain.'], ['aside', kept]]);
+            });
+
+            it.each([
+                [`"The rope holds. What do you do? ${FACE}"`, ['"The rope holds."']],
+                [`"The rope holds. What do you do?" ${FACE}`, [`"The rope holds." ${FACE}`]],
+                [`\u201cThe rope holds. ${PROUD} Your call. ${FACE}\u201d`, [`\u201cThe rope holds. ${PROUD}\u201d`]],
+                [`"Rope!" He coughs. "Your call." ${FACE}`, ['"Rope!" He coughs.']],
+                [`"What do you do?" ${FACE}`, []],
+                [`Well? ${FACE}`, []],
+            ])('reads speech inside its quotation marks: %s', (words, kept) => {
+                expect(beauSays(words)).toEqual(kept);
+            });
+
+            it('loses a longer question that closes the narration, and one another speaker puts a kaomoji after', () => {
+                expect(beau(`@narrate: The door is open. What will you do with the key? ${FACE}`)).toEqual([['narrate', 'The door is open.']]);
+                expect(said(`"The rope holds. What do you do? ${FACE}"`)).toEqual([['narrate', 'Rain on the glass.'], ['say', '"The rope holds."']]);
+            });
+
+            it.each([
+                `The rope holds. ${FACE}`,
+                `Well. ${FACE}`,
+                `What do you do, Pip? ${FACE}`,
+                `She said it is your call. ${FACE}`,
+                `I rather think ${PROUD} it's your call. ${FACE}`,
+                `So, what's the plan? ${FACE}`,
+                `He asked, "Well?" ${FACE}`,
+            ])('keeps every other line and its kaomojis: %s', words => {
+                expect(beau(`@narrate: ${words}`)).toEqual([['narrate', words]]);
+                expect(beauSays(words)).toEqual([words]);
+            });
+
+            it('keeps real dialogue, quoted words, a page that goes on and the last narration', () => {
+                expect(beauSays(`"What will you do with the money? ${FACE}"`)).toEqual([`"What will you do with the money? ${FACE}"`]);
+                for (const page of [
+                    [['narrate', `The sign reads "What do you do? ${FACE}" in red.`]],
+                    [['narrate', 'Rain.'], ['say', `"What do you do? ${FACE}"`], ['narrate', `He means for a living. ${PROUD}`]],
+                    [['narrate', `What do you do? ${FACE}`]],
+                ]) expect(beau(page.map(([tag, text]) => `@${tag === 'say' ? 'say gm-avatar' : tag}: ${text}`).join('\n'))).toEqual(page);
+                expect(beau(`@narrate: Rain.\n@say gm-avatar: "Hm. Your call."\n@aside: ${FACE}`)).toEqual([['narrate', 'Rain.'], ['say', '"Hm."'], ['aside', FACE]]);
+            });
+
+            it('leaves Beau with a kaomoji on the page all the same', () => {
+                const { lines } = parseNarration(`@narrate: The rope holds. What do you do? ${FACE}`, { kaomoji: 'frequent', kaomojiOnHostNarration: true });
+                const [line] = enforceHouseVoiceOnLines(lines, { kind: 'bundled', id: 'beau' });
+                expect(line.text).toMatch(/^The rope holds\. \(/);
+            });
+        });
     });
 
     it('removes sentences that state the numbers', () => {

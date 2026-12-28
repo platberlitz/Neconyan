@@ -8,6 +8,7 @@ import {
     parseTropeGuardTags,
     parseTropeGuardVerdict,
 } from '../../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
+import { NO_HANDOVER } from '../prompts/no-handover.js';
 import { parseNarration, renderLines } from '../prompts/narration-format.js';
 import { parseLimitsFor } from '../narrative-policy.js';
 import { stripOverreachingPlayerLines } from './narrative.js';
@@ -162,6 +163,7 @@ export const tropeRewriteModule = {
             '- Preserve the exact tagged line format (@narrate:, @say speakerId (expression):, @aside:, @aside speakerId (expression):, @epitaph:) and keep every speakerId intact (including @say pc for the player character and character @aside speakerIds). NEVER change speaker IDs or move spoken lines into @narrate:.',
             '- Preserve all settled mechanical outcomes, injuries, costs, failures, deaths, facts, point of view, and tense. Never soften a failure or invent a roll.',
             '- Preserve dialogue function through replacement: never drop @say lines.',
+            `- ${NO_HANDOVER}`,
             '- Output only the complete rewritten tagged scene, with no commentary, headings, or code fences.',
         ].join('\n\n');
         const storyGuide = storyEditorBlock(ctx?.story, {

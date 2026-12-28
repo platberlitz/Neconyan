@@ -96,7 +96,9 @@ test('20 back-and-forths mean 20 full exchanges and at least 40 spoken lines', (
     assert.match(text, /Write about 400 words\./);
     assert.match(text, /at least 20 complete exchanges/);
     assert.match(text, /at least 40 @say lines/);
-    assert.match(text, /still carrying the settled result\. The last line can be a remark, a reaction or a silence/);
+    assert.match(text, /still carrying the settled result\.$/);
+    // How the page ends is the shared rule's job (prompts/no-handover.js), so this line says nothing about it.
+    assert.doesNotMatch(text, /last line|hand the moment/);
     assert.doesNotMatch(text, /next choice/);
     assert.ok(Object.isFrozen(policy));
 });
