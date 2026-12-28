@@ -501,6 +501,8 @@
 - PR #1384 (2026-12-27) `fix(agents): keep unclosed quest cards and saved tracker details whole`
 - PR #1385 (2026-12-27) `feat(agents): give the Quest Log card its own look`
 - PR #1386 (2026-12-28) `fix(agents): keep Quest Log cards inside their box and themed everywhere`
+- PR #1387 (2026-12-28) `docs: require visible work to be played before review`
+- PR #1388 (2026-12-28) `chore: set staging version to 2.0.0`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
