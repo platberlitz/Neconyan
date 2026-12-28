@@ -14,7 +14,7 @@ for (const phone of [true, false]) {
         const size = phone ? 'phone' : 'desktop';
         await openKamige(page);
         const [begun] = await Promise.all([
-            page.waitForResponse(response => response.request().method() === 'POST' && /\/drafts\/[^/]+\/begin$/.test(new URL(response.url()).pathname)),
+            page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === `${BASE}/begin`),
             beginStory(page, 'Kneading You', phone),
         ]);
         expect(begun.ok()).toBe(true);

@@ -257,6 +257,9 @@ async function everyRoute({ server, ids, ask, maker, game }, state) {
     await game('POST /campaigns/:id/opt-in', { ...act, kind: 'levels' });
     await game('POST /campaigns/:id/adventure', act);
     await game('POST /campaigns/:id/party', { seq, active: [] });
+    const chat = { ...act, visit: 'nothing-here', person: 'nothing-here' };
+    await game('POST /campaigns/:id/party-chat', { ...chat, text: 'Who did it?' });
+    await game('POST /campaigns/:id/party-chat/answer', { ...chat, number: 1, action: 'retry' });
     await game('POST /campaigns/:id/power-upgrade', { seq, cardId: 'nothing-here', option: 'nothing-here' });
     await game('POST /campaigns/:id/advance', { seq, advanceId: 'nothing-here' });
     for (const what of ['reroll', 'resume', 'skip', 'battle/retry-narration', 'trading']) await game(`POST /campaigns/:id/${what}`, { seq });

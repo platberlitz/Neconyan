@@ -48,7 +48,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await goToSetupStep(page, 'terms', phone);
         await press(page, page.locator('#bk-setup-accept'), phone);
         const [begun] = await Promise.all([
-            page.waitForResponse(response => response.request().method() === 'POST' && /\/drafts\/[^/]+\/begin$/.test(new URL(response.url()).pathname)),
+            page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/boxes-and-kitties/begin'),
             press(page, page.locator(`${ROOT} .bk-begin`), phone),
         ]);
         const { campaignId } = await begun.json();
