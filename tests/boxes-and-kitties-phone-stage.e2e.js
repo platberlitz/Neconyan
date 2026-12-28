@@ -89,6 +89,11 @@ test('keeps the first Twelve for Supper narration visible when a large-text phon
     await closeStageCard(page, true);
     const active = page.locator(ACTIVE);
     const opening = 'The bus sets you down in Nether Wick and pulls away before you have both straps of your bag on. The driver does not look back. The road behind you is already empty.';
+    const start = [
+        opening,
+        'In your pocket is the invitation. \'Come for the Well Supper. Come early. Please.\' The ink is smudged from left to right, where her left hand dragged across it. Rumia smudges everything she writes.',
+        'There is one lit window. It is a shop, and a bell rings over the door.',
+    ].join(' ');
     await expect(active).toContainText('The bus sets you down');
     await expect(pager(page, 'prev')).toBeDisabled();
     await page.setViewportSize({ width: 852, height: 393 });
@@ -146,15 +151,51 @@ test('keeps the first Twelve for Supper narration visible when a large-text phon
         }
     }
 
-    let read = '';
-    for (let part = 0; part < 10 && read.length < opening.length; part++) {
-        const text = active.locator('.bk-bubble-text');
-        await textFits(text);
-        if (!part) await screenshot(page, info, 'twelve-for-supper-sideways-large-page1');
-        read = `${read} ${(await text.innerText()).trim()}`.trim();
-        if (read.length < opening.length) await press(page, pager(page, 'next'), true);
+    // Every word up to the first speaker is read with Next, on pages that neither cut nor scroll.
+    const readOpening = async name => {
+        await turnTo(page, true, 'The bus sets you down');
+        await expect(pager(page, 'prev')).toBeDisabled();
+        let read = '';
+        for (let part = 0; part < 30 && read.length < start.length; part++) {
+            const text = active.locator('.bk-bubble-text');
+            await textFits(text);
+            if (!part) await screenshot(page, info, name);
+            read = `${read} ${(await text.innerText()).trim()}`.trim();
+            if (read.length < start.length) await press(page, pager(page, 'next'), true);
+        }
+        expect(read, name).toBe(start);
+    };
+    await readOpening('twelve-for-supper-sideways-large-page1');
+    for (const zoom of ['100%', '125%']) {
+        await page.setViewportSize({ width: 393, height: 852 });
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+        await settle(page);
+        await turnTo(page, true, 'The bus sets you down');
+        await page.setViewportSize({ width: 852, height: 393 });
+        await settle(page);
+        await readOpening(`twelve-for-supper-turned-${parseInt(zoom)}`);
     }
-    expect(read).toBe(opening);
+    for (const zoom of ['100%', '125%']) {
+        await comeBack(page, true, () => page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom));
+        await readOpening(`twelve-for-supper-opened-sideways-${parseInt(zoom)}`);
+    }
+
+    // A card that cannot be split grows the page, and the player can scroll to its end.
+    const reach = await active.evaluate(async slide => {
+        const scroller = slide.closest('.bk-scroll');
+        slide.classList.add('bk-page--full-content');
+        slide.firstElementChild.style.minHeight = '400px';
+        for (let frame = 0; frame < 4; frame++) await new Promise(resolve => requestAnimationFrame(resolve));
+        scroller.scrollTop = scroller.scrollHeight;
+        const [card, track, view, next] = [slide.firstElementChild, slide.parentElement, scroller, slide.closest('.bk-story-pager').querySelector('.bk-pager-next')]
+            .map(node => node.getBoundingClientRect());
+        const result = { whole: track.height >= card.height - 1, end: card.bottom <= view.bottom + 1, next: next.bottom <= view.bottom + 1, scrolled: scroller.scrollTop > 0 };
+        slide.classList.remove('bk-page--full-content');
+        slide.firstElementChild.style.minHeight = '';
+        scroller.scrollTop = 0;
+        return result;
+    });
+    expect(reach).toEqual({ whole: true, end: true, next: true, scrolled: true });
     await turnTo(page, true, 'Oh! You came on the bus.');
     for (const zoom of ['100%', '125%']) {
         await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);

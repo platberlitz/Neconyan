@@ -10,7 +10,7 @@ let fitMod = null;
 
 export function fitBust(...args) {
     if (fitMod) return fitMod.fitBattleBust(...args);
-    import('./bust-fit.js').then((m) => { fitMod = m; if (args[1]?.isConnected) m.fitBattleBust(...args); }).catch(() => {});
+    import('./bust-fit.js').then((m) => { fitMod = m; m.fitBattleBust(...args); }).catch(() => {});
 }
 export const releaseFits = () => fitMod?.fitBattleBust();
 

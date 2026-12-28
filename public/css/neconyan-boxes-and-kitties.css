@@ -487,6 +487,8 @@ body.bk-open #bk-delete-confirm .menu_button:focus-visible { outline: 2px solid 
 #bk-root .bk-act-clocks { justify-content: center; }
 #bk-root .bk-offers { margin: 0; }
 #bk-root .bk-offer .bk-seal { font-size: .875rem; }
+#bk-root .bk-offer { grid-template-columns: var(--bk-seal-size) minmax(min-content, 1fr) auto; }
+#bk-root .bk-offer .bk-plaque-text { overflow-wrap: break-word; }
 #bk-root .bk-rest { display: grid; gap: .5rem; }
 #bk-root .bk-rest-row { display: flex; align-items: center; gap: .75rem; }
 #bk-root .bk-rest-value { min-width: 2.5rem; font-size: 1.25rem; font-variant-numeric: tabular-nums; text-align: center; }
@@ -1027,6 +1029,10 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble { padding-block: .375rem; row-gap: .25rem; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble-media { display: none; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble-body { grid-column: 1 / -1; }
+/* Narration has no name tab to leave room for, and its part number stands beside the words. */
+#bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble[data-bk-tag='narrate'] { margin-top: 0; }
+#bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble[data-bk-tag='narrate'] > .bk-bubble-body:has(> .bk-bubble-part) { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+#bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble[data-bk-tag='narrate'] .bk-bubble-part { order: 1; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-plaque { padding-block: .375rem; row-gap: 0; }
 #bk-root .bk-aside-box { justify-self: end; box-sizing: border-box; width: min(100%, 21rem); min-width: 0; overflow: hidden auto; border: 1px dashed color-mix(in oklch, var(--neco-ginger) 70%, transparent); border-inline-start: 4px solid var(--neco-ginger); border-radius: 12px; background: color-mix(in oklch, var(--neco-ginger) 10%, var(--bk-page)); color: var(--bk-ink); box-shadow: 0 8px 20px color-mix(in oklch, var(--bk-dark) 26%, transparent); }
 #bk-root [data-bk-aside-side='start'] > .bk-aside-box { justify-self: start; }

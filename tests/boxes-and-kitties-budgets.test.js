@@ -90,7 +90,9 @@ function rules(nodes, visit, media = '') {
 describe('Boxes & Kitties budgets', () => {
     test('keeps the lazy stylesheets within their individual budgets', () => {
         // Raised to 130.625 KiB (133,642 B measured) for the short desktop reader and phone pager.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130.625 * KIB);
+        // Raised to 131.125 KiB (134,199 B measured) so narration still splits on a short sideways phone.
+        // Raised to 131.25 KiB (134,362 B measured) so large text keeps the words of a reward whole.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(131.25 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
@@ -98,7 +100,8 @@ describe('Boxes & Kitties budgets', () => {
         expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(35.375 * KIB);
         // Raised 42.5 -> 45 KiB (45,937 B measured) for the short landscape story view.
         // The short landscape reader and Hall, and a story column that focus cannot scroll, take 46.375 KiB (47,431 B measured).
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(46.375 * KIB);
+        // Raised to 47.375 KiB (48,420 B measured) for one stage height while writing, and pages that can grow to their end.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(47.375 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
@@ -168,7 +171,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,835.875 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,836.625 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -330,7 +333,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 1834.125 KiB (1,878,104 B measured) to bound phone choice fitting after a turn.
         // Raised to 1834.25 KiB for per-picture refitting and the chapter recovery notice.
         // Raised to 1835.875 KiB (1,879,917 B measured) for keeping the place in Talk and naming the pictured cast.
-        expect(total).toBeLessThanOrEqual(1835.875 * KIB);
+        // Raised to 1836.625 KiB (1,880,695 B measured) for framing portraits that a redraw kept.
+        expect(total).toBeLessThanOrEqual(1836.625 * KIB);
     });
 
     test('loads My party only when it opens from a kamige', () => {

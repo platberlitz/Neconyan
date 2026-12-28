@@ -61,10 +61,15 @@ export function readImageBounds(img, url) {
     return info;
 }
 
+const loaded = img => Boolean(img.complete && img.naturalWidth > 0);
+/** A redraw can put the picture already on screen in place of the one the card was made with. */
+const pictureIn = (el, job) => el.querySelector?.('img') || job.img;
+
 function applyFit(el) {
     const job = FITS.get(el);
     if (!job || !el.isConnected) return false;
-    const { img, url, baseFocal } = job;
+    const { url, baseFocal } = job;
+    const img = pictureIn(el, job);
     if (!img.naturalWidth || !img.naturalHeight) return false;
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) return false;
@@ -79,8 +84,10 @@ function applyFit(el) {
 }
 
 const WATCHED = new Set();
+const PENDING = new Set();
 
 function watch(el) {
+    if (!el) for (const t of [...PENDING]) if (!t.isConnected) FITS.get(t)?.stop();
     if (typeof ResizeObserver !== 'function') return;
     observer ||= new ResizeObserver((entries) => {
         for (const entry of entries) if (entry.target.isConnected) applyFit(entry.target);
@@ -100,14 +107,21 @@ export function fitBattleBust(img, el, url, baseFocal) {
     if (!img || !el || !url) return watch();
     FITS.get(el)?.stop();
     const ac = new AbortController();
-    const job = { img, url, baseFocal, frame: 0, stop: () => { globalThis.cancelAnimationFrame?.(job.frame); ac.abort(); } };
+    const job = { img, url, baseFocal, frame: 0, stop: () => { globalThis.cancelAnimationFrame?.(job.frame); ac.abort(); PENDING.delete(el); } };
     FITS.set(el, job);
     let tries = 0;
+    let shown = false;
     const attempt = () => {
-        if (tries && !el.isConnected) return;
-        if (!applyFit(el) && tries++ < 31 && typeof requestAnimationFrame === 'function') job.frame = requestAnimationFrame(attempt);
-        else watch(el);
+        PENDING.delete(el);
+        // A card may be attached a little after it is made; one that was shown and removed is done.
+        if (shown && !el.isConnected) return;
+        shown = el.isConnected;
+        if (shown && !loaded(pictureIn(el, job))) return;
+        if (!applyFit(el) && tries++ < 31 && typeof requestAnimationFrame === 'function') {
+            PENDING.add(el);
+            job.frame = requestAnimationFrame(attempt);
+        } else watch(el);
     };
-    if (img.complete && img.naturalWidth > 0) attempt();
-    else img.addEventListener('load', () => { tries ||= 1; attempt(); }, { once: true, signal: ac.signal });
+    if (!loaded(img)) img.addEventListener('load', () => { globalThis.cancelAnimationFrame?.(job.frame); attempt(); }, { once: true, signal: ac.signal });
+    attempt();
 }
