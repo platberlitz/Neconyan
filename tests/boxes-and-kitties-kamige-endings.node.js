@@ -146,7 +146,7 @@ describe('The endings of a written kamige', () => {
         assert.equal(new Set(causes).size, 3);
         assert.match(evaluateEnding(state, world, { forfeit: true }).cause, /^Walked away on turn \d+$/);
 
-        const play = playKamige(start(id), player(world), { until: at => at.phase === 'awaiting-advance' });
+        const play = playKamige(start(id), player(world), { solve: true, until: at => at.phase === 'awaiting-advance' });
         play.state.clocks.doom.now = play.state.clocks.doom.max;
         const { events } = tm.advance(play.state, play.game, { seq: play.state.seq, advanceId: chapterOfferId(play.state), rest: 0 });
         assert.equal(events.find(entry => entry.type === 'ending.triggered').data.cause, own.doom.cause, 'at the end of a chapter');
