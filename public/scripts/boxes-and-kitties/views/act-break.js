@@ -101,6 +101,7 @@ export function renderActBreak(view, { onAdvance, onParty, partyPicker }) {
         sectionTitle('Advance'),
         h('div', { class: 'bk-plaques bk-offers', role: 'radiogroup', 'aria-label': 'Advance' }, offers),
         sectionTitle('Rest'),
+        advance.chapterRecovery ? h('p', { class: 'bk-quiet', text: `You recover up to ${advance.chapterRecovery} Health when you begin the next chapter, without spending Supplies.` }) : null,
         restLimit
             ? h('div', { class: 'bk-rest' }, [
                 h('p', { class: 'bk-quiet', text: extra > 0
