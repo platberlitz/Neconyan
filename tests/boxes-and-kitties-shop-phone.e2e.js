@@ -5,7 +5,7 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, goToChoicesPage, openMode, openWebKitAccount, press, screenshot, waitForChoices,
+    ROOT, beginCampaign, goToChoice, openMode, openWebKitAccount, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 import { applyIOSOnlyCss, installIPhoneApp, installIPhoneSafari, IPHONE_APP_CONTEXT, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
 import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
@@ -85,7 +85,6 @@ async function reopenTable(page) {
     await press(page, page.locator(`${ROOT} .bk-hall .bk-card`).first(), true);
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
     await waitForChoices(page);
-    await goToChoicesPage(page, true);
 }
 
 async function longTitle(page) {
@@ -188,6 +187,7 @@ for (const variant of VARIANTS) {
             await reopenTable(page);
 
             const chip = page.locator(`${ROOT} .bk-shop-row .bk-shop-chip`).first();
+            await goToChoice(page, chip, true);
             await chip.scrollIntoViewIfNeeded();
             await press(page, chip, true);
             const sheet = page.locator(`${ROOT} dialog.bk-shop-sheet[open]`);
