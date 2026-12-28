@@ -61,6 +61,7 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
             if (fresh?.state && fresh.id === campaignId) { liveView = fresh; sc.setStory(fresh.state.table?.story, campaignLengthState(fresh)); onViewUpdate?.(fresh); }
         };
         const save = change => putTable(api, campaignId, () => liveView.state, adoptCampaign, change);
+        const campaignLength = campaignLengthState(liveView);
         const sc = createStoryControls({
             catalog: rules?.story ?? null,
             initial: liveView.state?.table?.story,
@@ -68,8 +69,8 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
             readOnly: liveView.state?.status === 'archived',
             lengthOnly: true,
             idPrefix: 'bk-mp-story',
-            campaignLength: {
-                ...campaignLengthState(liveView),
+            campaignLength: campaignLength && {
+                ...campaignLength,
                 onSave: async next => {
                     await save({ length: next });
                     say?.('Campaign length updated.');
@@ -81,7 +82,9 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
                 say?.('Story settings saved.');
             },
         });
-        return sec('Story length', 'Campaign, turn and dialogue length for this story. Also in Table Studio.', [sc.element], 'story-length');
+        const hint = campaignLength ? 'Campaign, turn and dialogue length for this story. Also in Table Studio.'
+            : 'Turn length and dialogue depth for this story. Also in Table Studio.';
+        return sec('Story length', hint, [sc.element], 'story-length');
     })() : null;
 
     const polishSelect = h('select', { id: 'bk-mp-polish-mode', class: 'text_pole bk-input' },

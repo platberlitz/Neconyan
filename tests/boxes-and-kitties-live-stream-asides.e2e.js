@@ -62,13 +62,23 @@ for (const device of ['phone', 'desktop']) {
         let streamHeld = false;
         let sawProofreader = false;
         let finishNarrationStream = null;
+        const liveLine = [
+            'The moonlit hedge-gate groans as the brass latch catches in the rain.',
+            ...(phone ? [
+                'The thin wire strains until the wet stones ring against one another.',
+                'A lantern on the far side flickers twice before dropping into the grass.',
+                'Beyond it the steward knocks three times and the whole court falls silent.',
+                'A closed window rattles above the passage and water runs down its sill.',
+                'No one reaches for the latch again while the steps echo on the other side.',
+            ] : []),
+        ].join(' ');
 
         app.provider.mode.streamReply = body => {
             const prompt = (body.messages || []).map(message => String(message?.content || '')).join('\n');
             if (/Narrate this turn:/i.test(prompt)) {
                 streamHeld = true;
                 return {
-                    first: `@say ${activeNpc.id} (grim): The moonlit hedge-gate groans as the brass latch catches in the rain.`,
+                    first: `@say ${activeNpc.id} (grim): ${liveLine}`,
                     rest: `\n@narrate: Cold rain sweeps across the lantern stones while the iron gate shifts on its hinges.\n@aside ${activeNpc.id} (smug): Still thinks the rusted bolt will hold.\n@aside: Beau watches the rain pool along the flagstones with polite alarm (´・ω・\`)`,
                 };
             }
@@ -194,16 +204,35 @@ for (const device of ['phone', 'desktop']) {
 
         // (a) Mid-stream assertions BEFORE SSE closes:
         // Real .bk-bubble is visible on screen with the NPC's speaker key, expression, text, and streaming caret.
-        const liveBubble = page.locator(`${ROOT} .bk-bubble[data-bk-live='true'][data-bk-speaker='${activeNpc.id}']`);
+        const allLive = page.locator(`${ROOT} .bk-bubble[data-bk-live='true'][data-bk-speaker='${activeNpc.id}']`);
+        await expect(allLive.first()).toBeAttached({ timeout: 15000 });
+        const activeSlide = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active='true']`);
+        const liveBubble = phone ? activeSlide.locator(allLive) : allLive;
+        const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+        if (phone && !await liveBubble.count()) await press(page, next, phone);
         await expect(liveBubble).toBeVisible({ timeout: 15000 });
         await expect(liveBubble.locator('.bk-bubble-name')).toHaveText(activeNpc.name);
         await expect(liveBubble.locator('.bk-bubble-expr')).toHaveText('Grim');
         await expect(liveBubble.locator('.bk-bubble-body')).toContainText('brass latch catches in the rain');
         await expect(liveBubble).toHaveAttribute('data-bk-speaker-key', /^npc:/);
-        await expect(liveBubble.locator('.bk-live-caret')).toBeVisible();
 
         // Compact status dock is visible without yanking into a prose-free full working page.
-        await expect(page.locator(`${ROOT} .bk-working[data-bk-compact='true']`)).toBeVisible();
+        const dock = page.locator(`${ROOT} .bk-working-dock:not([hidden])`);
+        await expect(dock.locator('[data-bk-compact=true]')).toBeVisible();
+        if (phone) {
+            for (let i = 0; i < 6; i += 1) {
+                await expect.poll(() => activeSlide.evaluate(slide => {
+                    const track = slide.parentElement.getBoundingClientRect();
+                    const page = slide.getBoundingClientRect();
+                    return slide.scrollHeight - slide.clientHeight <= 1
+                        && page.top >= track.top - 1 && page.bottom <= track.bottom + 1;
+                })).toBe(true);
+                if (await liveBubble.locator('.bk-live-caret').count()) break;
+                await press(page, next, phone);
+            }
+            await expect(liveBubble).toContainText('echo on the other side.');
+        }
+        await expect(liveBubble.locator('.bk-live-caret')).toBeVisible();
 
         // Stage actor sprite updates in real time to the speaking NPC BEFORE the turn seals!
         const stageActor = page.locator(`${ROOT} .bk-stage-actors [data-bk-speaker='${activeNpc.id}']`);

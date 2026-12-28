@@ -1,4 +1,8 @@
 /* global document, getComputedStyle, innerWidth, matchMedia, window */
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, webkit } from '@playwright/test';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
 
@@ -7,10 +11,73 @@ import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './i
 
 export const ROOT = '#bk-root';
 export const SCREENS = process.env.NECONYAN_BK_SCREENS_DIR || '';
+export const STORY_SCREENSHOTS = process.env.NECONYAN_BK_STORY_SCREENSHOTS === '1';
 
 export async function screenshot(page, info, name) {
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: SCREENS ? `${SCREENS}/${name}.png` : info.outputPath(`${name}.png`) });
+}
+
+export async function installStoryScreenshotArt(app, scenario, { workroom = false } = {}) {
+    if (!STORY_SCREENSHOTS) return;
+    const { downloadChapter } = await import('../src/boxes-and-kitties/art/packs.js');
+    const options = { dataRoot: app.dataRoot };
+    await downloadChapter(`story-${scenario}`, options);
+    if (workroom) await downloadChapter('people-workroom', options);
+}
+
+export async function storyScreenshot(page, info, scenario, phone, view, { moment } = {}) {
+    if (!STORY_SCREENSHOTS) return;
+    if (view === 'gallery') {
+        const card = page.locator(`${ROOT} .bk-scn-card[data-scenario-id="${scenario}"]`);
+        await card.scrollIntoViewIfNeeded();
+        const cover = card.locator('.bk-scn-art-img');
+        await expect(cover).toHaveAttribute('src', new RegExp(`/cover-${scenario}(?:[?]|$)`));
+        await expect.poll(() => cover.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    }
+    if (view === 'opening') {
+        const stage = page.locator(`${ROOT} .bk-stage`);
+        if (moment) {
+            // A written moment fills the stage and hides the individual sprites.
+            const art = stage.locator('.bk-moment-art');
+            await expect(art).toHaveAttribute('src', new RegExp(`/${moment}(?:[?]|$)`));
+            await expect(art).toBeVisible();
+            await expect.poll(() => art.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+        } else {
+            const background = stage.locator('.bk-stage-bg:not(.bk-stage-bg-prev)');
+            await expect(background).toBeVisible();
+            await expect.poll(() => background.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+            const faces = stage.locator('.bk-stage-actors img:visible');
+            await expect.poll(() => faces.evaluateAll(images => images.some(img => img.naturalWidth > 0))).toBe(true);
+        }
+        await stage.scrollIntoViewIfNeeded();
+    }
+    if (view === 'choice') {
+        const choices = page.locator(`${ROOT} .bk-page--choices`);
+        await choices.locator('button:is(.bk-plaque, .bk-talk-chip, .bk-plaque-plain):visible:not([disabled])').first().scrollIntoViewIfNeeded();
+    }
+    await settle(page);
+    await screenshot(page, info, `bk-pr-${scenario}-${phone ? 'phone' : 'desktop'}-${view}`);
+}
+
+// Compare the same saved story with the frontend from before the phone stage changes.
+export const STAGE_BASELINE = '8a21613a8c3cfbd3d7fb355aeb1058f6c05d9718';
+const stageAsset = /^\/(?:scripts\/boxes-and-kitties\/[^/].*\.js|css\/neconyan-boxes-and-kitties[^/]*\.css)$/;
+
+export async function useOriginalStage(page, info) {
+    const archive = fileURLToPath(new URL('./fixtures/bk-stage/before-8a21613a8.tar.gz', import.meta.url));
+    const directory = info.outputPath('original-stage');
+    fs.mkdirSync(directory, { recursive: true });
+    execFileSync('tar', ['-xf', archive, '-C', directory]);
+    const match = url => stageAsset.test(url.pathname);
+    const serve = route => {
+        const pathname = new URL(route.request().url()).pathname;
+        const file = path.join(directory, 'public', pathname);
+        if (!fs.existsSync(file)) return route.abort();
+        return route.fulfill({ path: file });
+    };
+    await page.route(match, serve);
+    return () => page.unroute(match, serve);
 }
 
 export async function openAccount(app, { phone = false, activeConnection = false, configureSettings, contextOptions } = {}) {
@@ -143,7 +210,8 @@ export async function goToChoicesPage(page, phone) {
     if (!isPages) return;
     const hasChoicesPage = await page.locator(`${ROOT} .bk-page--choices`).count();
     if (!hasChoicesPage) return;
-    const onChoices = await page.locator(`${ROOT} .bk-page--choices[data-bk-active='true']`).count();
+    const active = `${ROOT} .bk-page--choices[data-bk-active='true']`;
+    const onChoices = await page.locator(active).count();
     if (!onChoices) {
         const jump = page.locator(`${ROOT} .bk-to-choices-btn`);
         if (await jump.isVisible().catch(() => false)) {
@@ -151,20 +219,19 @@ export async function goToChoicesPage(page, phone) {
         } else {
             // Fall back to stepping forward with Next until the Choices page is active.
             for (let i = 0; i < 16; i += 1) {
-                if (await page.locator(`${ROOT} .bk-page--choices[data-bk-active='true']`).count()) break;
+                if (await page.locator(active).count()) break;
                 const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
                 if (await next.isDisabled()) break;
                 await press(page, next, phone);
             }
         }
     }
-    await expect(page.locator(`${ROOT} .bk-page--choices`)).toHaveAttribute('data-bk-active', 'true', { timeout: 10000 });
-    await expect.poll(() => page.evaluate(() => {
+    await expect(page.locator(active)).toBeVisible({ timeout: 10000 });
+    await expect.poll(() => page.evaluate(selector => {
         const track = document.querySelector('#bk-root .bk-story-pager .bk-pages');
-        const target = document.querySelector('#bk-root .bk-page--choices');
-        if (!track || !target) return true;
-        return Math.abs(target.getBoundingClientRect().left - track.getBoundingClientRect().left) <= 4;
-    }), { timeout: 10000 }).toBe(true);
+        const target = document.querySelector(selector);
+        return Boolean(track && target && Math.abs(target.getBoundingClientRect().left - track.getBoundingClientRect().left) <= 4);
+    }, active), { timeout: 10000 }).toBe(true);
 }
 
 export function currentTurnNumber(page) {

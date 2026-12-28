@@ -13,7 +13,7 @@ import { CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS } from '../rules/constan
 import { bannedLexiconBlock, storyLanguageDirective } from './banned-names.js';
 import { groundedProseBlock, groundedProseInlineBlock, proseCraftBlock, resolveProsePlan } from './prose-craft.js';
 import { storyDirectionsBlock } from './story-controls.js';
-import { RULES_PROMPT_VERSION, RULES_RECAP, intensityLine, personaVoiceLine, rulesCoreFor } from './rules-core.js';
+import { RULES_PROMPT_VERSION, RULES_RECAP, RULES_RECAP_PARTS, RULES_RECAP_STRUCT, intensityLine, personaVoiceLine, rulesCoreFor } from './rules-core.js';
 import { cleanSpeech } from '../../../public/scripts/boxes-and-kitties/shared/speech.js';
 import { dataBlock, promptLikeScore, sanitiseText } from './sanitise.js';
 import { PLAIN_VOICE, renderVoiceSheet } from './voice.js';
@@ -47,18 +47,20 @@ function overBudgetDetails(tokens, limits) {
  * Which layers each call carries (plan 9.3.3). rules: full or struct core;
  * truth: the L2 slice; world: the L3 slice; player: the L3b slice;
  * evidence: the L4 slice; voice: L5; spoken: L2b.
+ * writes: 'scene' for story text or spoken lines, 'parts' for story text beside the
+ * game's own labels; L6 then carries the rule against handover cues.
  */
 export const LAYER_TABLE = Object.freeze({
-    narration: { rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, prose: true, bans: true, spoken: true, story: 'full', guests: true },
-    opening: { rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, prose: true, bans: true, spoken: false, story: 'full', guests: true },
-    epilogue: { rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, prose: true, bans: true, spoken: true, story: 'epilogue', guests: true },
-    'scene-plan': { rules: 'struct', truth: 'full', world: 'full', player: 'full', evidence: 'lore', voice: false, prose: false, bans: false, spoken: true, story: 'plan', guests: true },
+    narration: { writes: 'scene', rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, prose: true, bans: true, spoken: true, story: 'full', guests: true },
+    opening: { writes: 'scene', rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, prose: true, bans: true, spoken: false, story: 'full', guests: true },
+    epilogue: { writes: 'scene', rules: 'full', truth: 'full', world: 'full', player: 'full', evidence: 'all', voice: true, prose: true, bans: true, spoken: true, story: 'epilogue', guests: true },
+    'scene-plan': { writes: 'scene', rules: 'struct', truth: 'full', world: 'full', player: 'full', evidence: 'lore', voice: false, prose: false, bans: false, spoken: true, story: 'plan', guests: true },
     choices: { rules: 'struct', truth: 'sheet+scene', world: 'digest+scene', player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: 'choices', guests: true },
     'scene-extract': { rules: 'struct', truth: 'ruling', world: 'narration', player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
-    summary: { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
-    worldgen: { rules: 'struct', truth: null, world: 'full', player: 'full', evidence: 'all', voice: false, prose: false, bans: true, spoken: false, story: null },
-    'gm-voice': { rules: 'struct', truth: null, world: null, player: null, evidence: 'card', voice: false, prose: false, bans: false, spoken: false, story: null },
-    surprise: { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'lore', voice: false, prose: false, bans: true, spoken: false, story: null },
+    summary: { writes: 'scene', rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
+    worldgen: { writes: 'parts', rules: 'struct', truth: null, world: 'full', player: 'full', evidence: 'all', voice: false, prose: false, bans: true, spoken: false, story: null },
+    'gm-voice': { writes: 'scene', rules: 'struct', truth: null, world: null, player: null, evidence: 'card', voice: false, prose: false, bans: false, spoken: false, story: null },
+    surprise: { writes: 'parts', rules: 'struct', truth: null, world: null, player: 'full', evidence: 'lore', voice: false, prose: false, bans: true, spoken: false, story: null },
     'pc-card': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
     'pc-suggest': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
     'setup-field': { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
@@ -68,16 +70,19 @@ export const LAYER_TABLE = Object.freeze({
     // An earned perk's name (plan 9.5): a small call that reads only what its task carries.
     'perk-name': { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, prose: false, bans: true, spoken: false, story: null },
     'art-pick': { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
-    'battle-narration': { rules: 'full', truth: 'battle', world: 'digest+scene', player: 'full', evidence: null, voice: true, prose: true, bans: true, spoken: true, story: 'battle', guests: true },
+    'picture-prompt': { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
+    'battle-narration': { writes: 'scene', rules: 'full', truth: 'battle', world: 'digest+scene', player: 'full', evidence: null, voice: true, prose: true, bans: true, spoken: true, story: 'battle', guests: true },
     'free-action-adjudicate': { rules: 'struct', truth: 'sheet+scene', world: 'digest+scene', player: 'full', evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
     // Campaign Builder steps (plan 3.10): the persona and invited cards whole, lore as evidence.
     // 'build-prose' is for parts the player reads in play as prose (the endings' epilogues).
-    build: { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'all', voice: false, prose: false, bans: true, spoken: false, story: null, guests: true },
-    'build-prose': { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'all', voice: false, prose: true, bans: true, spoken: false, story: null, guests: true },
+    build: { writes: 'parts', rules: 'struct', truth: null, world: null, player: 'full', evidence: 'all', voice: false, prose: false, bans: true, spoken: false, story: null, guests: true },
+    'build-prose': { writes: 'parts', rules: 'struct', truth: null, world: null, player: 'full', evidence: 'all', voice: false, prose: true, bans: true, spoken: false, story: null, guests: true },
     // The Game Master's wording of a question round (plan 3.13): the questions, the names
     // and the Voice Sheet travel in the task as data; never a card, the persona or the lore.
     'build-ask': { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, prose: false, bans: false, spoken: false, story: null },
 });
+
+const RECAPS = Object.freeze({ scene: RULES_RECAP, parts: RULES_RECAP_PARTS });
 
 const LANGUAGE_DIRECTIVE_MODULES = new Set([
     'narration', 'opening', 'epilogue', 'battle-narration',
@@ -409,6 +414,7 @@ export function compilePrompt(input) {
         story = null,
         dead = false,
         storyPiece = null,
+        storyText = true,
         characterSheet = '',
         allowNames = [],
         tropeGuardText = '',
@@ -473,6 +479,7 @@ export function compilePrompt(input) {
     const historySlice = table.world === 'full' ? 'full' : table.world === 'narration' ? 'narration' : table.world === 'digest+scene' ? 'scene' : null;
     const allEvidence = evidenceEntries(evidence, table.evidence);
     const taskText = block('# Your task', task);
+    const recapText = storyText ? RECAPS[table.writes] ?? RULES_RECAP_STRUCT : RULES_RECAP_STRUCT;
     const notesText = scenarioNotesBlock(persona, table.player);
 
     const trimmed = [];
@@ -553,7 +560,7 @@ export function compilePrompt(input) {
             { id: 'L2c', text: freeActionText },
             { id: 'L2d', text: calloutText },
             { id: 'L1', text: taskText },
-            { id: 'L6', text: RULES_RECAP },
+            { id: 'L6', text: recapText },
         ].filter(part => part.text);
         return { systemBlocks, userBlocks };
     };
@@ -562,7 +569,7 @@ export function compilePrompt(input) {
         .reduce((sum, part) => sum + countTokens(part.text), 0) + countTokens(prefill);
 
     let parts = assemble();
-    const fixedTokens = [rules, truth.join('\n\n'), calloutText, taskText, RULES_RECAP, prefill]
+    const fixedTokens = [rules, truth.join('\n\n'), calloutText, taskText, recapText, prefill]
         .reduce((sum, text) => sum + countTokens(text), 0);
     if (fixedTokens > budget) {
         throw new PromptError('over_budget', 'The rules, the ruling and the task alone exceed the input budget.', overBudgetDetails(measure(parts), limits));

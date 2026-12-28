@@ -20,7 +20,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-import { buildSkeleton, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
+import { buildSkeleton, bundledOrigin, compileBuild } from '../src/boxes-and-kitties/builder/compile.js';
 import { buildFromKamige, kamigeWritten } from '../src/boxes-and-kitties/builder/kamige-compile.js';
 import { draftFrame, PATTERNS } from '../src/boxes-and-kitties/builder/kamige-draft.js';
 import { factsOf } from '../src/boxes-and-kitties/builder/kamige-facts.js';
@@ -1203,7 +1203,7 @@ const STORY_FAULTS = new Set([
 ]);
 const LISTS = /^(?!testimonies)[a-z]+-not-a-list$/;
 /** The faults about a hearing that stand outside it. An odd id before one of them must not hide it. */
-const HEARING_STEP = /^(?:testimony\..*|testimony-missing|testimony-unknown|too-many-testimonies|testimonies-not-a-list)$/s;
+const HEARING_STEP = /^(?:testimony\..*|testimony-missing|testimony-unknown|too-many-testimonies|testimonies-not-a-list|lost-hearing)$/s;
 
 /** True when one of the game's fault codes is known to have nothing to do with a hearing. */
 export function apartFromHearings(code) {
@@ -1238,15 +1238,18 @@ export function gameHearingFaults(build) {
     let total;
     try {
         // The game's own word on a story that is all there, and what is missing from one that is not.
-        const compiled = compileBuild(build, { invited: build.setup?.castSelection?.people ?? [] });
-        const { places, actions } = namesOf(build);
+        const invited = build.setup?.castSelection?.people ?? [];
+        const compiled = compileBuild(build, { invited });
+        const origin = bundledOrigin(build);
+        const { places, actions, people } = namesOf(build, { invited: [...origin?.extraCast ?? [], ...invited] });
         const slots = build.parts.places.value.flatMap(place => place?.actions ?? []).filter(action => action?.skill);
-        const { written: { flags, endings, ...story }, errors } = kamigeWritten(build);
+        const { written: { flags, endings, ...story }, errors } = kamigeWritten(build, { invited });
         const moods = new Map(build.parts.cast.value.map(person => [person.name, person.disposition]));
         const verdict = checkKamige({ sealed: {
-            cast: namesOf(build).people.map(({ id, name }) => ({ id, name, disposition: moods.get(name) ?? 'neutral' })),
+            cast: people.map(({ id, name }) => ({ id, name, disposition: moods.get(name) ?? 'neutral' })),
             locations: places.map(place => ({ id: place.id, affordances: actions.map((action, at) => ({ ...action, results: slots[at]?.results })).filter(action => action.place === place.id) })),
             facts: factsOf(build), flags, endings,
+            ...(origin?.world.sealed.storyGenders ? { storyGenders: origin.world.sealed.storyGenders } : {}),
             kamige: { schema: KAMIGE_SCHEMA, ...story, facts: undefined },
         } }, { lengthId: build.parts.premise.value.length });
         codes = compiled.ok ? [] : [...new Set([...errors, ...verdict.errors])];

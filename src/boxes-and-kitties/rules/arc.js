@@ -61,6 +61,7 @@ const LENGTH_EDIT_PHASES = new Set(['awaiting-choice', 'awaiting-advance']);
 export function canChangeCampaignLength(state, { busy = false } = {}) {
     if (!state) return { ok: false, reason: 'not_active' };
     if (state.status !== 'active') return { ok: false, reason: 'campaign_sealed' };
+    if (state.kamige) return { ok: false, reason: 'kamige_length' };
     if (state.parked === true) return { ok: false, reason: 'parked' };
     if (state.ending) return { ok: false, reason: 'ending' };
     if (busy || state.pending) return { ok: false, reason: 'busy' };
@@ -73,6 +74,21 @@ export function canChangeCampaignLength(state, { busy = false } = {}) {
 
 export function actFor(world, act) {
     return world?.sealed?.acts?.find(entry => entry.n === act) ?? null;
+}
+
+/** The clue and act break earned together, whatever filled the Objective. */
+export function actCompletionEvents(state, world, { settled = false } = {}) {
+    const events = [];
+    const clue = actFor(world, state.act)?.factOnComplete;
+    if (clue && !state.revealedFacts.includes(clue)) {
+        events.push({ type: 'effects.applied', turn: state.turn, data: { effects: [{ type: 'fact.reveal', id: clue }], stage: 'act' } });
+    }
+    events.push({
+        type: 'act.completed',
+        turn: state.turn,
+        data: { act: state.act, offers: advanceOffers(state), ...(settled ? { settled: true } : {}) },
+    });
+    return events;
 }
 
 export function objectiveMaxFor(world, act, lengthId) {
@@ -127,9 +143,9 @@ function trainingOf(sheet, skill) {
     return Number.isInteger(sheet.skills?.[skill]) ? sheet.skills[skill] : 0;
 }
 
-// Melee and Ranged are rolled only in fights, so a kamige without them never offers either.
+// A story without fights never offers training in Melee or Ranged.
 function usableSkills(state) {
-    if (!state.kamige || state.kamige.systems?.fights === true) return SKILL_ORDER;
+    if (!state.noFights && (!state.kamige || state.kamige.systems?.fights === true)) return SKILL_ORDER;
     return SKILL_ORDER.filter(skill => !['melee', 'ranged'].includes(skill));
 }
 
@@ -161,11 +177,17 @@ function lowestUnusedSkills(state, count) {
         .map(entry => entry.skill);
 }
 
-// The three advancement offers shown at an act boundary, fixed by code.
+// Saved chapter breaks can predate the fight-free offers.
+export function chapterOffers(state, offers = state.advance?.offers ?? []) {
+    if (!state.kamige || state.kamige.systems?.fights === true) return offers;
+    return offers.filter(offer => offer.id !== 'hardy');
+}
+
+// The advancement offers shown at an act boundary, fixed by code.
 export function advanceOffers(state) {
     const most = mostUsedSkill(state);
     const two = lowestUnusedSkills(state, 2);
-    return [
+    return chapterOffers(state, [
         {
             id: 'train-most',
             training: { [most]: Math.max(0, Math.min(ADVANCE_AMOUNTS.trainMost, TRAINING_CAP - trainingOf(state.sheet, most))) },
@@ -179,7 +201,7 @@ export function advanceOffers(state) {
             maxHealth: ADVANCE_AMOUNTS.hardyMaxHealth,
             heal: ADVANCE_AMOUNTS.hardyHeal,
         },
-    ];
+    ]);
 }
 
 export function restLimit(state, restExtraSupplies = 0) {

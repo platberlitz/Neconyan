@@ -346,19 +346,22 @@ export const HOUSE_BONDS = SHEETS;
  * A house Game Master's sheet as the parts of a kamige, under the meters that
  * story has. A figure with no meter for it is dropped, from the route too.
  * @param {string} gmId 'beau', 'bella' or 'mecha-kris'
- * @param {{meters: object[], address?: string}} options address is how Bella names the player, such as 'my lady'
+ * @param {{meters: object[], address?: string, npcId?: string}} options address is how Bella names the player, such as 'my lady'
  * @returns {{person: object, route: object, freeTime: object[]}|null}
  */
-export function houseBond(gmId, { meters, address = '' }) {
+export function houseBond(gmId, { meters, address = '', npcId = GM_AVATAR_ID }) {
     if (!Object.hasOwn(SHEETS, gmId)) return null;
     const sheet = SHEETS[gmId];
     const meterOf = name => meters.find(meter => meter.role === ROLE_OF[name])?.id ?? null;
     const effects = written => written
-        .map(({ op, meter, ...rest }) => (op === 'meter.add' ? { type: op, ...rest, meter: meterOf(meter) } : { type: op, ...rest }))
+        .map(({ op, meter, ...rest }) => {
+            if (rest.npc === GM_AVATAR_ID) rest.npc = npcId;
+            return op === 'meter.add' ? { type: op, ...rest, meter: meterOf(meter) } : { type: op, ...rest };
+        })
         .filter(effect => effect.type !== 'meter.add' || effect.meter);
     const spoken = line => (address ? line.replaceAll('{title}', address) : line.replaceAll(', {title}', ''));
     const conditions = sheet.route.when
-        .map(({ stage, npc, op, meter, value }) => (stage ? { stage: true, npc, op, value: stage } : { meter: meterOf(meter), npc, op, value }))
+        .map(({ stage, op, meter, value }) => (stage ? { stage: true, npc: npcId, op, value: stage } : { meter: meterOf(meter), npc: npcId, op, value }))
         .filter(condition => condition.stage || condition.meter);
     return {
         person: {
@@ -371,7 +374,7 @@ export function houseBond(gmId, { meters, address = '' }) {
             events: sheet.events.map(entry => ({ ...entry, effects: effects(entry.effects) })),
             lines: Object.fromEntries(Object.entries(sheet.lines).map(([stage, line]) => [stage, spoken(line)])),
         },
-        route: { id: sheet.route.id, npc: GM_AVATAR_ID, when: { all: conditions } },
+        route: { id: sheet.route.id, npc: npcId, when: { all: conditions } },
         freeTime: sheet.freeTime.map(hour => ({ ...hour, effects: effects(hour.effects) })),
     };
 }

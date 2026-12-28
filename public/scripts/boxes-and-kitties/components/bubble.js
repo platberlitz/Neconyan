@@ -84,18 +84,26 @@ function expressionLabel(expr) {
     return clean.charAt(0).toUpperCase() + clean.slice(1);
 }
 
-export function quoteSpeech(text) {
+/** Speech without the quote marks the model put around it. */
+export function bareSpeech(text) {
     let clean = String(text ?? '').trim();
-    if (clean.length >= 2) {
-        const first = clean[0];
-        const last = clean[clean.length - 1];
-        const paired = (first === '"' && last === '"')
-            || (first === '\'' && last === '\'')
-            || (first === '\u201c' && last === '\u201d')
-            || (first === '\u2018' && last === '\u2019');
-        if (paired) clean = clean.slice(1, -1).trim();
+    while (/^(".+"|'.+'|“.+”|‘.+’)$/s.test(clean)) {
+        const inner = clean.slice(1, -1).trim();
+        if (/^[^"“”]*[^\s"“”]["”]/.test(inner)) return clean;
+        clean = inner;
     }
-    return `\u2018${clean}\u2019`;
+    return clean.match(/["“”]/g)?.length === 1 ? clean.replace(/^["“]|["”]$/g, '').trim() : clean;
+}
+
+export function speechText(value) {
+    const text = bareSpeech(value);
+    // A line like `She nods. "Yes."` already quotes just the spoken words.
+    return { text, wrap: !/"[^"]+"|“[^”]+”/.test(text) };
+}
+
+export function quoteSpeech(value) {
+    const { text, wrap } = speechText(value);
+    return wrap ? `‘${text}’` : text;
 }
 
 function fallbackSpeakerKey(beat, role, speakerId) {
@@ -107,7 +115,7 @@ function fallbackSpeakerKey(beat, role, speakerId) {
 }
 
 export function renderBubble(beat, options = {}) {
-    const { kittyless = false, compact = false } = options;
+    const { kittyless = false, compact = false, verbatimSpeech = false } = options;
     const tag = beat?.tag || 'narrate';
     const role = beat?.role || beat?.speaker?.role || (tag === 'player' || beat?.speakerId === 'pc' || beat?.speaker?.id === 'pc' ? 'player' : 'gm');
     const speakerName = beat?.speakerName || beat?.speaker?.name || (role === 'player' ? 'You' : 'Game Master');
@@ -118,7 +126,7 @@ export function renderBubble(beat, options = {}) {
     const showPortrait = Boolean(portraitUrl) && !(kittyless && isCatArt);
 
     let media;
-    if (showPortrait) {
+    if (tag !== 'narrate' && showPortrait) {
         const img = h('img', {
             class: 'bk-bubble-portrait',
             alt: '',
@@ -129,7 +137,7 @@ export function renderBubble(beat, options = {}) {
         setImageSource(img, portraitUrl);
         media = h('div', { class: 'bk-bubble-media', 'aria-hidden': 'true' }, [img]);
         if (isCatArt) import('./bust-fit.js').then(m => m.fitBattleBust(img, media, portraitUrl, FACE), () => {});
-    } else {
+    } else if (tag !== 'narrate') {
         media = h('div', { class: 'bk-bubble-media bk-bubble-media--mono', 'aria-hidden': 'true' }, [
             h('span', { class: 'bk-bubble-monogram', text: monogramOf(speakerName) }),
         ]);
@@ -138,7 +146,7 @@ export function renderBubble(beat, options = {}) {
     const expr = (tag === 'say' || tag === 'player' || tag === 'aside')
         ? expressionLabel(beat?.expression)
         : '';
-    const headChildren = [
+    const headChildren = tag === 'narrate' ? [] : [
         h('span', { class: 'bk-bubble-name', text: speakerName }),
     ];
     if (roleLabel && tag !== 'narrate') {
@@ -152,12 +160,6 @@ export function renderBubble(beat, options = {}) {
             class: 'bk-bubble-badge',
             dataset: { bkBadge: beat.badgeTone || 'info' },
             text: beat.badge,
-        }));
-    }
-    if (beat?.pageTotal > 1) {
-        headChildren.push(h('span', {
-            class: 'bk-bubble-part bk-num',
-            text: `${beat.pagePart}/${beat.pageTotal}`,
         }));
     }
 
@@ -175,7 +177,7 @@ export function renderBubble(beat, options = {}) {
             beat.detail ? h('p', { class: 'bk-bubble-report-detail', text: beat.detail }) : null,
         ]);
     } else if (tag === 'say' || tag === 'player') {
-        bodyNode = h('p', { class: 'bk-bubble-text bk-say', text: quoteSpeech(beat.text) });
+        bodyNode = h('p', { class: 'bk-bubble-text bk-say', text: verbatimSpeech ? beat.text : quoteSpeech(beat.text) });
     } else if (tag === 'aside') {
         bodyNode = h('p', { class: 'bk-bubble-text bk-aside', text: beat.text });
     } else {
@@ -210,7 +212,7 @@ export function renderBubble(beat, options = {}) {
         cue,
         media,
         h('div', { class: 'bk-bubble-body' }, [
-            h('header', { class: 'bk-bubble-head' }, headChildren),
+            headChildren.length ? h('header', { class: 'bk-bubble-head' }, headChildren) : null,
             bodyNode,
         ]),
     ]);

@@ -105,7 +105,10 @@ function atHearing({ lengthId, world }, id, seedText) {
     return play;
 }
 
-const HEARINGS = STORIES.flatMap(story => (story.world.sealed.kamige.testimonies ?? []).map(hearing => ({ story, hearing })));
+// These hearings continue the scene and reward the reader with a fact.
+// Noon's decisive hearings are exercised on all four routes in its own suite.
+const HEARINGS = STORIES.flatMap(story => (story.world.sealed.kamige.testimonies ?? [])
+    .filter(hearing => !hearing.decisive).map(hearing => ({ story, hearing })));
 const byRoute = (play, route) => play.state.choices.offered.find(card => card.hearing?.route === route);
 
 describe('Bundled hearings', () => {
@@ -134,7 +137,7 @@ describe('Bundled hearings', () => {
             }
             assert.equal(play.state.turn, turn);
             over(play, 'solved');
-            if (hearing.routes.costly.says) assert.ok(publicKamige(play.state, story.world).verdict.text.includes(`'${hearing.routes.costly.says}'`), 'the last words are heard');
+            assert.equal(publicKamige(play.state, story.world).verdict.text, hearing.contradictions.at(-1).reveal, 'the last piece of evidence gets its own reply');
         };
 
         it(`solves '${hearing.title}' with the right evidence`, () => argue(atHearing(story, hearing.id, 'evidence')));
@@ -153,11 +156,12 @@ describe('Bundled hearings', () => {
             assert.fail('no game showed every weak statement');
         });
 
-        it(`gets through '${hearing.title}' by the costly way, with no roll and the same last words`, async () => {
+        it(`gets through '${hearing.title}' by the costly way, with no roll and its written reply`, async () => {
             const play = atHearing(story, hearing.id, 'costly');
             const from = play.log.length;
             const cost = hearing.routes.costly.effects.find(effect => effect.type === 'meter.add');
-            const before = play.state.kamige.story[cost.meter] ?? 0;
+            const balance = ({ kamige }) => (cost.npc ? kamige.bonds[cost.npc].values : kamige.story)[cost.meter] ?? 0;
+            const before = balance(play.state);
             const { says } = hearing.routes.costly;
             assert.ok(says);
             const pressed = play.step(play.state, tm.choose(play.state, play.game, { seq: play.state.seq, choiceId: byRoute(play, 'costly').id }).events);
@@ -168,7 +172,7 @@ describe('Bundled hearings', () => {
             assert.deepEqual(words.lines.filter(line => line.text === says).map(line => [line.tag, line.speaker]), [['say', hearing.npc]]);
             play.state = play.step(pressed, told.events);
             assert.ok(!play.log.slice(from).some(event => event.type === 'roll.resolved'));
-            assert.equal(play.state.kamige.story[cost.meter], before + cost.amount);
+            assert.equal(balance(play.state), before + cost.amount);
             over(play, 'forced');
         });
     }
@@ -204,7 +208,8 @@ const ROUTE_READERS = {
 
 describe('Written-ahead kamige', () => {
     for (const story of STORIES) {
-        it(`reads the written chapters of ${story.id} as written, with no model call`, async () => {
+        // This reader stops before a finale. Noon's own suite reads its fully scripted finales too.
+        if (Object.hasOwn(ROUTE_READERS, story.id)) it(`reads the written chapters of ${story.id} as written, with no model call`, async () => {
             const all = [];
             for (const nth of [0, 1, 2, 3, ...ROUTE_READERS[story.id] ?? []]) {
                 const { shown, asked } = await readChapters(story, nth);

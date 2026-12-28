@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 
 import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { GM_AVATAR_ID } from '../src/boxes-and-kitties/rules/gm-avatar.js';
-import { createCastSelection } from '../src/boxes-and-kitties/store/cast.js';
+import { createCastSelection, deleteCastSelection } from '../src/boxes-and-kitties/store/cast.js';
 import { castGuestIdForAvatar } from '../src/boxes-and-kitties/cast-library.js';
 import { requireBuild, updateBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { campaignDir } from '../src/boxes-and-kitties/store/paths.js';
@@ -77,6 +77,41 @@ const kamigeBuild = async (server, setup, bonded, extra = {}) => {
 };
 
 describe('A kamige with a large invited cast', () => {
+    it('keeps every main and guest through export, import, and restoring missing or moved cards', async t => {
+        const server = await startServer(t);
+        const names = Array.from({ length: 122 }, (_, index) => `Traveller ${index + 1}`);
+        const selection = invite(server, names.length, names);
+        const moving = names.slice(-2);
+        const id = await kamigeBuild(server, { castSelection: selection }, moving.map(idOf));
+        const wanted = names.map((name, index) => [idOf(name), name, roleOf(index)]).sort();
+        const castOf = (people, file = false) => people.map(({ id, name, role }) => [id, name, file && role === 'main' ? 'starter' : role]).sort();
+        const buildPath = `/builds/${id}`;
+        const file = await ok(server, 'GET', `${buildPath}/export`);
+        const imported = await ok(server, 'POST', '/builds/import', file);
+        assert.deepEqual(castOf(imported.cards, true), wanted);
+        assert.deepEqual(castOf(requireBuild(server.root, imported.build.id).build.setup.invited, true), wanted);
+
+        const { version } = await ok(server, 'POST', `${buildPath}/versions`, { name: 'The whole cast' });
+        deleteCastSelection(server.root, selection.id);
+        const read = () => requireBuild(server.root, id).build;
+        const restore = () => ok(server, 'POST', `${buildPath}/versions/${version.n}/restore`, { revision: read().revision });
+        const restored = await restore();
+        assert.deepEqual(castOf(requireBuild(server.root, id).build.setup.castSelection.people), wanted);
+        assert.deepEqual(castOf(restored.castMissing), wanted);
+
+        const newKey = name => moving.includes(name) ? `moved-${keyOf(name)}` : keyOf(name);
+        const cardPath = key => path.join(server.directories.characters, key);
+        for (const name of moving) fs.renameSync(cardPath(keyOf(name)), cardPath(newKey(name)));
+        const { id: newId, revision, manifestHash } = createCastSelection(server.root, {
+            items: names.map((name, index) => ({ name, key: newKey(name), role: roleOf(index) })),
+        });
+        await ok(server, 'PUT', buildPath, { revision: read().revision, setup: { castSelection: { id: newId, revision, manifestHash } } });
+        assert.deepEqual((await restore()).castMissing, []);
+        const saved = read().setup.castSelection.people;
+        assert.deepEqual(castOf(saved), wanted);
+        for (const name of moving) assert.equal(saved.find(person => person.id === idOf(name)).key, newKey(name));
+    });
+
     for (const script of ['live', 'ahead']) {
         it(`plays with ten invited characters, one of them and the Game Master to bond with, ${script}`, async t => {
             const server = await startServer(t);

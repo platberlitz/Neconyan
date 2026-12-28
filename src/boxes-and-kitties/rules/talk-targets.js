@@ -1,4 +1,5 @@
 import { resolvePartyCastLink } from '../party-cast-link.js';
+import { gmIsStoryFace } from './house-face.js';
 
 export const GM_TABLE_ID = 'gm:table';
 
@@ -14,18 +15,29 @@ function isLivePartyMember(party, id, member) {
     return !isListedGone(party, id);
 }
 
-// These people travel with the hero or sit at the table. They don't occupy
-// a local's scene slot, own a shop or have a local's disposition.
-export function talkPartners(state, { cast, gm } = {}) {
-    if (!state?.adventure || state.status !== 'active' || state.choices?.finale
-        || !['exploration', 'dialogue'].includes(state.mode ?? 'exploration')) return [];
-    const people = new Map();
+/** Living, frozen starters in party order, before sorting out their scene roles. */
+export function travellingStarters(state, cast) {
     const party = state.party;
-    for (const id of [...(party?.active ?? []), ...(party?.reserve ?? [])]) {
+    const active = party?.active ?? [];
+    const roster = [...active, ...(party?.reserve ?? [])];
+    const people = new Map();
+    for (const [index, id] of roster.entries()) {
         const member = party.members?.[id];
         if (!isLivePartyMember(party, id, member) || member.gm) continue;
         const card = resolvePartyCastLink(member, cast?.members, { memberId: id });
-        if (card?.role !== 'starter' || state.npcs?.[card.id]) continue;
+        if (card?.role !== 'starter' || people.has(card.id)) continue;
+        people.set(card.id, { member, card, reserve: index >= active.length, position: index + 1 });
+    }
+    return [...people.values()];
+}
+
+// Ordinary travelling Talk must leave locals to their authored scene roles.
+export function talkPartners(state, { cast, gm, world } = {}) {
+    if (!state?.adventure || state.status !== 'active' || state.choices?.finale
+        || !['exploration', 'dialogue'].includes(state.mode ?? 'exploration')) return [];
+    const people = new Map();
+    for (const { card } of travellingStarters(state, cast)) {
+        if (state.npcs?.[card.id]) continue;
         people.set(card.id, { id: card.id, name: card.name, role: 'companion' });
     }
     const avatar = state.avatar;
@@ -33,7 +45,7 @@ export function talkPartners(state, { cast, gm } = {}) {
         if (avatar?.alive && avatar.health?.now > 0) {
             people.set(avatar.id, { id: avatar.id, name: avatar.name, role: 'avatar' });
         }
-    } else if (gm?.displayName) {
+    } else if (gm?.displayName && !gmIsStoryFace(world, gm)) {
         people.set(GM_TABLE_ID, { id: GM_TABLE_ID, name: gm.displayName, role: 'narrator' });
     }
     return [...people.values()];
@@ -67,7 +79,10 @@ export function partnerCanReceiveGift(state, person) {
 }
 
 export function partnerDisposition(state, npcId, partner = null) {
-    const member = findPartnerMember(state, npcId, partner);
+    return memberDisposition(findPartnerMember(state, npcId, partner));
+}
+
+export function memberDisposition(member) {
     const loyalty = Number(member?.loyalty);
     if (!member || !Number.isFinite(loyalty)) return 0;
     if (loyalty >= 9) return 2;

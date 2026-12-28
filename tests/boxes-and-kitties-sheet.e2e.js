@@ -51,6 +51,35 @@ function fitProblems(page) {
     });
 }
 
+// The highest score, 10/10, fits inside its box in every one of the seven places, all on one row.
+function fullScoreProblems(sheet) {
+    return sheet.evaluate(node => {
+        const out = [];
+        const list = node.querySelector('.bk-vt-attrs');
+        const cells = [...list.children];
+        const edge = list.parentElement.getBoundingClientRect();
+        for (const full of cells) {
+            const score = full.querySelector('strong');
+            const before = score.textContent;
+            score.textContent = '10/10';
+            for (const cell of cells) {
+                const box = cell.getBoundingClientRect();
+                for (const words of cell.children) {
+                    const range = document.createRange();
+                    range.selectNodeContents(words);
+                    const text = range.getBoundingClientRect();
+                    const past = Math.max(box.left + cell.clientLeft - text.left, text.right - box.right + cell.clientLeft);
+                    if (past > 0.5) out.push(`${words.textContent} is ${past.toFixed(1)}px past its box`);
+                }
+                if (box.left < edge.left - 0.5 || box.right > edge.right + 0.5) out.push(`${cell.textContent} leaves the sheet`);
+            }
+            if (new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().top))).size > 1) out.push('the scores break into two rows');
+            score.textContent = before;
+        }
+        return cells.length === 7 ? out : [`${cells.length} attributes`];
+    });
+}
+
 function overflow(page) {
     return page.evaluate(() => {
         const out = [];
@@ -148,6 +177,14 @@ async function checkViews(page, phone, device, info, { id, world }) {
     await expect(sheet.locator('.bk-people-here li')).toHaveText([`${here.name}${WORDS[here.disposition]}`]);
     await note('sheet');
     await screenshot(page, info, `${device}-sheet`);
+    expect(await fullScoreProblems(sheet)).toEqual([]);
+    if (phone) {
+        await page.setViewportSize({ width: 320, height: 852 });
+        await settleCssTransitions(page);
+        expect(await fullScoreProblems(sheet)).toEqual([]);
+        await page.setViewportSize({ width: 393, height: 852 });
+        await settleCssTransitions(page);
+    }
     await sheet.locator('.bk-clocks').evaluate(node => node.scrollIntoView({ block: 'start' }));
     await screenshot(page, info, `${device}-clocks`);
 

@@ -37,7 +37,7 @@ function deferred() {
 
 /** The module a request belongs to, from its step namespace. */
 export function moduleOf(request) {
-    return /:(build-[a-z]+)(?::|$)/.exec(String(request.stepNamespace))?.[1] ?? null;
+    return /:(build-[a-z]+|party-reply)(?::|$)/.exec(String(request.stepNamespace))?.[1] ?? null;
 }
 
 export function reply(part, extra = {}) {

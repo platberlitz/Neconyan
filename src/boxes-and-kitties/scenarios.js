@@ -1,4 +1,4 @@
-// Scenarios: the bundled twelve and the player's own. A scenario is the
+// Scenarios: the bundled campaigns and the player's own. A scenario is the
 // premise a world is built from. Bundled ones ship the words of a prebuilt
 // world; the player's own copies, edits and imports go through the same
 // strict check, which keeps known fields only and caps every text.
@@ -11,6 +11,7 @@ import { LANTERN_BELOW_SCENARIO, LANTERN_BELOW_WORLD } from './content/the-lante
 import { complicationPool, genreFor, hasCampaignGenre, hasGenre } from './genres.js';
 import { promptLikeScore, sanitiseText } from './prompts/sanitise.js';
 import { canonicalJson, clone, deepFreeze, sha256Hex } from './rules/canonical.js';
+import { WORKROOM_PEOPLE } from './rules/story-gender.js';
 import { DISPOSITIONS, LENGTHS, TIERS } from './rules/tables/v1.js';
 import { BUNDLED_ID_PATTERN, ID_PATTERN } from './store/paths.js';
 import { validateStageProp } from './stage-prop-html.js';
@@ -24,7 +25,7 @@ export const SCENARIOS_DIR = fileURLToPath(new URL('../../default/content/boxes-
 export const KAMIGE_FILE_SCHEMA = 'bk.bundled-kamige/1';
 export const KAMIGE_DIR = fileURLToPath(new URL('../../default/content/boxes-and-kitties/kamige/', import.meta.url));
 /** The bundled kamige. They have a list of their own, so no campaign list shows them. */
-export const BUNDLED_KAMIGE_IDS = Object.freeze(['kneading-you', 'twelve-for-supper']);
+export const BUNDLED_KAMIGE_IDS = Object.freeze(['kneading-you', 'twelve-for-supper', 'noon-at-midnight', 'the-parcel-for-nobody']);
 export const IMPORT_MAX_BYTES = 512 * 1024;
 export const MAX_USER_SCENARIOS = 100;
 export const SEED_LOCATIONS_MAX = 6;
@@ -45,6 +46,8 @@ export const BUNDLED_SCENARIO_IDS = Object.freeze([
     'the-quiet-between-stars',
     'blackwater-manor',
     'the-jade-stair',
+    'the-pale-blue-envelope',
+    'doors-at-six',
 ]);
 
 export const SCENARIO_TEXT_CAPS = Object.freeze({
@@ -257,6 +260,15 @@ export function bundledWorldInput(scenario) {
     });
 }
 
+function isWorkroomVoices(voices) {
+    return isPlainObject(voices) && Object.keys(voices).length === WORKROOM_PEOPLE.length
+        && WORKROOM_PEOPLE.every(id => typeof voices[id] === 'string' && voices[id].trim() && voices[id].length <= 300);
+}
+
+function workroomEntry(raw) {
+    return raw.workroomVoices === undefined ? {} : { workroomVoices: deepFreeze(raw.workroomVoices) };
+}
+
 /**
  * Reads one bundled scenario file and lays its words over the skeleton.
  * @returns {{ok: boolean, errors: string[], scenario?: object, world?: object}}
@@ -273,10 +285,19 @@ export function loadBundledFile(file, expectedId) {
     if (!checked.ok) return { ok: false, errors: checked.errors };
     if (checked.advisories.length) return { ok: false, errors: checked.advisories };
     if (expectedId && checked.scenario.id !== expectedId) return { ok: false, errors: ['id:file'] };
+    if (raw.workroomVoices !== undefined && !isWorkroomVoices(raw.workroomVoices)) return { ok: false, errors: ['workroom:voices'] };
+    if (checked.scenario.id === 'doors-at-six' ? raw.noFights !== true : raw.noFights !== undefined) return { ok: false, errors: ['no-fights'] };
     const scenario = { ...checked.scenario, prebuiltWorld: checked.scenario.id, spoilerSealed: false, basedOn: null };
-    const built = authoredWorld(bundledWorldInput(scenario), raw.words);
+    const built = authoredWorld(bundledWorldInput(scenario), raw.words, { noFights: raw.noFights });
     if (!built.ok) return { ok: false, errors: built.errors };
-    return { ok: true, errors: [], scenario: deepFreeze(scenario), world: built.world };
+    const places = raw.words?.places?.places;
+    const worseExits = Array.isArray(places) ? places.map(place => Boolean(place?.worseExit)) : [];
+    return { ok: true, errors: [], scenario: deepFreeze(scenario), world: built.world,
+        ...workroomEntry(raw),
+        ...(raw.words?.extraCast?.length ? { extraCast: deepFreeze(raw.words.extraCast) } : {}),
+        ...(raw.words?.encounterLocalFoes === true ? { encounterLocalFoes: true } : {}),
+        ...(worseExits.some(Boolean) ? { worseExits: deepFreeze(worseExits) } : {}),
+    };
 }
 
 /**
@@ -291,9 +312,9 @@ export function loadBundledScenarios(dir = SCENARIOS_DIR) {
             entries[id] = Object.freeze({ scenario: LANTERN_BELOW_SCENARIO, world: LANTERN_BELOW_WORLD });
             continue;
         }
-        const loaded = loadBundledFile(`${dir}${dir.endsWith('/') ? '' : '/'}${id}.json`, id);
-        if (loaded.ok) entries[id] = Object.freeze({ scenario: loaded.scenario, world: loaded.world });
-        else rejected.push({ id, errors: loaded.errors });
+        const { ok, errors, ...entry } = loadBundledFile(`${dir}${dir.endsWith('/') ? '' : '/'}${id}.json`, id);
+        if (ok) entries[id] = Object.freeze(entry);
+        else rejected.push({ id, errors });
     }
     return { entries: Object.freeze(entries), rejected: Object.freeze(rejected) };
 }
@@ -328,18 +349,22 @@ export function loadKamigeFile(file, expectedId) {
     if (!checked.ok) return { ok: false, errors: checked.errors };
     if (checked.advisories.length) return { ok: false, errors: checked.advisories };
     if (expectedId && checked.scenario.id !== expectedId) return { ok: false, errors: ['id:file'] };
+    if (raw.workroomVoices !== undefined && !isWorkroomVoices(raw.workroomVoices)) return { ok: false, errors: ['workroom:voices'] };
     const { premise, description } = raw.card ?? {};
     if (![premise, description].every(words => typeof words === 'string' && words.trim())) return { ok: false, errors: ['card'] };
     if (!isPlainObject(raw.kamige?.chart)) return { ok: false, errors: ['kamige:chart'] };
     const unnamed = actionsWithoutSkill(raw.words);
     if (unnamed.length) return { ok: false, errors: unnamed };
     const scenario = { ...checked.scenario, prebuiltWorld: checked.scenario.id, spoilerSealed: false, basedOn: null };
-    const built = authoredKamige(bundledWorldInput(scenario), raw.words, raw.kamige, { lengthId: scenario.length });
+    const built = authoredKamige(bundledWorldInput(scenario), raw.words, raw.kamige, { lengthId: scenario.length, workroom: Boolean(raw.workroomVoices) });
     if (!built.ok) return { ok: false, errors: built.errors };
-    return { ok: true, errors: [], scenario: deepFreeze(scenario), card: Object.freeze({ premise, description }), world: built.world, routes: built.routes };
+    return { ok: true, errors: [], scenario: deepFreeze(scenario), card: Object.freeze({ premise, description }), world: built.world, routes: built.routes,
+        ...workroomEntry(raw),
+        ...(raw.words?.extraCast?.length ? { extraCast: deepFreeze(raw.words.extraCast) } : {}),
+    };
 }
 
-/** Loads both bundled kamige. One that fails its checks is not offered. */
+/** Loads the bundled kamige. One that fails its checks is not offered. */
 export function loadBundledKamige(dir = KAMIGE_DIR) {
     const entries = {};
     const rejected = [];

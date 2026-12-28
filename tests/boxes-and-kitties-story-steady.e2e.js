@@ -3,8 +3,8 @@ import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, beginCampaign, openAccount, openMode, openWebKitAccount, settle, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
-// A player reading a story page that scrolls keeps their place, and the page under their finger, when a piece of the
-// table arrives late. The roll card is held back and let in by hand, so the order is the same on every run.
+// A player keeps their place when a piece of the table arrives late.
+// Hold back the roll card so both the phone page and the desktop scroll position can be checked.
 
 const ACTIVE = `${ROOT} .bk-story-pager .bk-page[data-bk-active='true']`;
 const LATE = /components\/roll-card\.js/;
@@ -24,8 +24,8 @@ for (const [device, engine] of [['phone', 'chromium'], ['desktop', 'chromium'], 
         try {
             await beginCampaign(page, { phone });
             const id = await page.evaluate(async () => (await (await fetch('/api/boxes-and-kitties/overview')).json()).active[0].id);
-            // A small window and an opening long enough to scroll in it. The stream is cut so that only this view is drawn.
-            await page.setViewportSize(phone ? { width: 393, height: 480 } : { width: 1280, height: 600 });
+            // A short window and a long opening, with the stream cut so only this view is drawn.
+            await page.setViewportSize({ width: phone ? 393 : 1280, height: 480 });
             await page.route(/\/campaigns\/[^/]+\/(stream|events)/, route => route.abort());
             await page.route(new RegExp(`/api/boxes-and-kitties/campaigns/${id}$`), async route => {
                 const response = await route.fetch();
@@ -53,14 +53,16 @@ for (const [device, engine] of [['phone', 'chromium'], ['desktop', 'chromium'], 
 
             const read = () => page.locator(ACTIVE).evaluate(node => ({
                 top: Math.round(node.scrollTop), room: node.scrollHeight - node.clientHeight, overflow: getComputedStyle(node).overflowY,
-                same: node === window.bkReading, text: node.textContent.slice(0, 40),
+                same: node === window.bkReading, text: node.textContent,
             }));
-            await page.locator(ACTIVE).evaluate(node => {
+            await page.locator(ACTIVE).evaluate((node, scroll) => {
                 window.bkReading = node;
-                node.scrollTop = Math.min(120, node.scrollHeight - node.clientHeight);
-            });
+                if (scroll) node.scrollTop = Math.min(120, node.scrollHeight - node.clientHeight);
+            }, !phone);
             const before = await read();
-            expect(before.top, 'the page scrolls').toBeGreaterThan(10);
+            expect(before.text).toContain('The lighthouse at Saltmere');
+            if (phone) expect(before.room, 'the phone page fits without scrolling').toBeLessThanOrEqual(1);
+            else expect(before.top, 'the desktop page scrolls').toBeGreaterThan(10);
 
             const arrived = page.waitForResponse(response => LATE.test(response.url()));
             release();

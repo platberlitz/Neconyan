@@ -42,17 +42,18 @@ function rowControls(card, row, kind, ended, { onLoadSave, onRemove }, extra = [
     return controls.length === 1 ? card : h('div', { class: ended ? 'bk-spine-wrap' : 'bk-card-row' }, controls);
 }
 
-function campaignCard(row, { kittyless, words, parked = false, onOpen, onActivate, ...actions }) {
+function campaignCard(row, { kittyless, words, parked = false, telling, onOpen, onActivate, ...actions }) {
     const turn = Number.isInteger(row.turn) ? `Turn ${row.turn}` : '';
     const tierText = tierDisplayLabel(row.tier, { kittyless, continuedFromSave: Boolean(row.continuedFromSave) });
-    const meta = [tierText, lengthLabel(row.length), turn, parked ? 'Waiting' : ''].filter(Boolean).join(' · ');
+    const meta = [telling, tierText, lengthLabel(row.length), turn, parked ? 'Waiting' : ''].filter(Boolean).join(' · ');
+    const openLabel = parked
+        ? (words.kamige ? `Inspect waiting kamige ${row.title}` : `Inspect waiting campaign ${row.title}`)
+        : `Continue ${row.title}`;
     const card = h('button', {
         type: 'button',
         class: parked ? 'bk-card bk-card-parked' : 'bk-card',
         dataset: { campaignId: row.id, bkParked: parked ? 'true' : 'false' },
-        'aria-label': parked
-            ? (words.kamige ? `Inspect waiting kamige ${row.title}` : `Inspect waiting campaign ${row.title}`)
-            : `Continue ${row.title}`,
+        'aria-label': telling ? `${openLabel}, ${telling}` : openLabel,
         onclick: () => onOpen(row.id),
     }, [
         h('span', { class: 'bk-card-icon' }, [icon(parked ? 'fa-hourglass-half' : 'fa-box-open')]),
@@ -79,7 +80,7 @@ function foundLine(found) {
 }
 
 function spine(item, { kittyless, onOpen, onAlbum = null, ...actions }) {
-    const ending = item.ending?.class ? endingClassLabel(item.ending.class, inKamige()) : '';
+    const ending = item.ending?.quiet ? item.ending.title : item.ending?.class ? endingClassLabel(item.ending.class, inKamige()) : '';
     const tierNote = (item.tier === 'ironcat' && item.continuedFromSave)
         ? tierDisplayLabel(item.tier, { kittyless, continuedFromSave: true })
         : '';
@@ -87,7 +88,7 @@ function spine(item, { kittyless, onOpen, onAlbum = null, ...actions }) {
     const card = h('button', {
         type: 'button',
         class: 'bk-spine',
-        dataset: { chronicleId: item.id, bkEnding: item.ending?.class || 'none' },
+        dataset: { chronicleId: item.id, bkEnding: item.ending?.quiet ? 'quiet' : item.ending?.class || 'none' },
         'aria-label': `Read the Chronicle of ${item.title}`,
         onclick: () => onOpen(item.id),
     }, [
@@ -102,6 +103,17 @@ function spine(item, { kittyless, onOpen, onAlbum = null, ...actions }) {
 export function renderHall({ overview, archive, kittyless = false, words = CAMPAIGN_WORDS, actions }) {
     const active = Array.isArray(overview?.active) ? overview.active : [];
     const parked = Array.isArray(overview?.parked) ? overview.parked : [];
+    const byTitle = new Map();
+    for (const row of [...active, ...parked]) {
+        if (!byTitle.has(row.title)) byTitle.set(row.title, []);
+        byTitle.get(row.title).push(row);
+    }
+    const tellings = new Map();
+    for (const group of byTitle.values()) {
+        if (group.length < 2) continue;
+        group.sort((a, b) => String(a.startedAt ?? '').localeCompare(String(b.startedAt ?? '')) || a.id.localeCompare(b.id));
+        group.forEach((row, index) => tellings.set(row.id, words.kamige ? `Telling ${index + 1}` : `Campaign ${index + 1}`));
+    }
     const items = Array.isArray(archive?.items) ? archive.items : [];
     const limit = overview?.limits?.maxActiveCampaigns ?? 12;
     // The limit counts both kinds of game; this Hall lists one of them.
@@ -173,6 +185,7 @@ export function renderHall({ overview, archive, kittyless = false, words = CAMPA
             ? h('div', { class: 'bk-cards' }, active.map(row => campaignCard(row, {
                 kittyless,
                 words,
+                telling: tellings.get(row.id),
                 onOpen: actions.openCampaign,
                 onLoadSave: actions.loadSave,
                 onRemove: actions.removeCampaign,
@@ -184,6 +197,7 @@ export function renderHall({ overview, archive, kittyless = false, words = CAMPA
                 kittyless,
                 words,
                 parked: true,
+                telling: tellings.get(row.id),
                 onOpen: actions.openCampaign,
                 onActivate: actions.activateCampaign,
                 onLoadSave: actions.loadSave,

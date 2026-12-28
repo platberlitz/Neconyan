@@ -17,11 +17,11 @@ import { worldgenInput } from '../worldgen/run.js';
 import { stockAllies, stockContext } from '../worldgen/stock.js';
 import { cleanLine } from '../modules/json-reply.js';
 import * as store from '../store/builds.js';
-import { createCastSelection, getCastSelection } from '../store/cast.js';
+import { createCastSelection, getCastSelection, setupCastEdits } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
 import { compileBuild, lastingFaults, layoutCast } from './compile.js';
 import { labelsOf } from './kamige-names.js';
-import { castForBegin, castMissingError, leftOutError, verifyInvitedCast } from './kamige-cast.js';
+import { castForBegin, castMissingError, leftOutError, lostInvitesError, verifyInvitedCast } from './kamige-cast.js';
 import { bondsClash } from './kamige-meters.js';
 import { kamigeSettings } from './kamige-parts.js';
 import { linesMissing, unfinishedParts, withPlainLines } from './kamige-run.js';
@@ -141,26 +141,68 @@ export function playPlan(build, options = {}) {
     };
 }
 
-/**
- * The setup's own copy of the build's invited characters: Begin uses up the
- * selection it is given, and the build keeps its own. A selection that is gone
- * is played without.
- * @param {object[]|null} people a kamige's invited people as they were checked, whose names and roles the copy takes
- */
-export function copiedCast(root, ref, people = null) {
-    if (!ref) return null;
-    let selection;
+/** Invited characters by key, or null when the selection is gone. */
+function selectionByKey(root, id) {
     try {
-        selection = getCastSelection(root, ref.id);
+        return new Map(getCastSelection(root, id).items.map(item => [item.key, item]));
     } catch {
         return null;
     }
-    if (!selection.items.length) return null;
+}
+
+/**
+ * Everybody who comes along when Play is pressed, in a copy for this setup
+ * alone: Begin uses up the selection it is given, and the build keeps its own.
+ * The build's people are joined by the ones the player invited in Setup, whose
+ * role for somebody in both stands. Whoever the player took out since an
+ * earlier Play stays out. A build's selection that is gone is played without.
+ * The selection remembers who came from a story separately from changes made
+ * by the player. A change can therefore follow the player to another story.
+ * @param {object} input
+ * @param {{id: string}|null} input.ref the build's selection
+ * @param {object[]|null} [input.people] a kamige's invited people as they were checked, whose names and roles the copy takes
+ * @param {string|null} [input.invitedId] the selection Setup held when Play was pressed
+ * @param {object[]} [input.drafts] every setup there is
+ * @param {object|null} [input.kept] the setup an earlier Play of this build left
+ * @returns {{cast: object|null, castFrom: object[], setAside?: object[]}}
+ */
+export function playCast(root, { ref, people = null, invitedId = null, drafts = [], kept = null }) {
+    // Old setups kept a handful of copied lists inside the draft when refreshing.
+    const oldPlay = invitedId && drafts.flatMap(draft => draft?.build ? [draft.build, ...(draft.build.setAside ?? [])] : [])
+        .find(play => play.cast?.id === invitedId);
+    let invited = { items: [] };
+    if (invitedId) {
+        try {
+            invited = getCastSelection(root, invitedId, { withSetup: true });
+        } catch (error) {
+            if (error?.code !== 'unknown_cast_selection') throw error;
+            if (!oldPlay?.items) throw lostInvitesError();
+            invited = oldPlay;
+        }
+    }
+    const edits = invited.setup ?? setupCastEdits(invited.items, oldPlay?.castFrom ?? []);
+    const lent = new Set(edits.lent);
+    const overrides = new Map(edits.overrides);
+    const own = new Map(invited.items.filter(item => !lent.has(item.key)).map(item => [item.key, item]));
     const checked = new Map((people ?? []).map(person => [person.key, person]));
-    const items = selection.items.map(item => (checked.has(item.key) ? { ...item, name: checked.get(item.key).name, role: checked.get(item.key).role } : item));
-    const copy = createCastSelection(root, { items });
-    const starters = items.filter(item => item.role === 'starter').length;
-    return { id: copy.id, revision: copy.revision, manifestHash: copy.manifestHash, count: items.length, starters, guests: items.length - starters };
+
+    const items = new Map();
+    const castFrom = [];
+    for (const item of (ref ? selectionByKey(root, ref.id) : null)?.values() ?? []) {
+        const { name, role } = checked.get(item.key) ?? item;
+        castFrom.push({ key: item.key, role, ...(own.has(item.key) ? { own: true } : {}) });
+        if (!own.has(item.key) && overrides.get(item.key) === null) continue;
+        items.set(item.key, { ...item, name, role: own.get(item.key)?.role ?? overrides.get(item.key) ?? role });
+    }
+    for (const [key, item] of own) if (!items.has(key)) items.set(key, item);
+    const setAside = kept?.build?.setAside ? { setAside: kept.build.setAside } : {};
+    if (!items.size && !invitedId) return { cast: null, castFrom, ...setAside };
+    const copy = createCastSelection(root, {
+        items: [...items.values()],
+        setup: { lent: castFrom.filter(person => !person.own).map(person => person.key), overrides: edits.overrides },
+    });
+    const starters = [...items.values()].filter(item => item.role === 'starter').length;
+    return { cast: { id: copy.id, revision: copy.revision, manifestHash: copy.manifestHash, count: items.size, starters, guests: items.size - starters }, castFrom, ...setAside };
 }
 
 /**

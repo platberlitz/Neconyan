@@ -6,8 +6,9 @@
 
 import { canonicalJson, sha256Hex } from '../rules/canonical.js';
 import { OPEN_TABLE_ID } from '../rules/open-table.js';
-import { sanitiseScenario, SCENARIO_SCHEMA } from '../scenarios.js';
+import { bundledEntry, bundledKamige, sanitiseScenario, SCENARIO_SCHEMA } from '../scenarios.js';
 import { authoredWorld } from '../worldgen/authored.js';
+import { hasDoorsLayout, quietWorkroomSkeleton } from '../worldgen/doors-at-six.js';
 import { actionsWithoutSkill, authoredKamige } from '../worldgen/kamige.js';
 import { applyCast, skeletonOf, worldgenInput } from '../worldgen/run.js';
 import { stockCast, stockContext } from '../worldgen/stock.js';
@@ -19,7 +20,7 @@ import { isEmptyPartValue, requiredParts } from './model.js';
 const ERROR_PARTS = Object.freeze([
     [/^(premise|public)[.:]/, 'premise'],
     [/^location\.[^.:]+:(text|prompt_like|id)$/, 'core'],
-    [/^(core[.:]|digest$|acts:|act\.\d+(\.(title|goal|beat)|:(n|locations|unreachable|push_on))|locations:|flags:)/, 'core'],
+    [/^(core[.:]|digest$|acts:|act\.\d+(\.(title|goal|beat|arrival)|:(n|locations|unreachable|push_on|arrival))|locations:|flags:)/, 'core'],
     [/^(cast[.:]|flag\.)/, 'cast'],
     [/^(places[.:]|location\.|affordances:)/, 'places'],
     [/^(loot[.:]|act\.\d+(:loot|\.loot))/, 'loot'],
@@ -136,12 +137,47 @@ function leadWords(lead) {
     return words;
 }
 
+/** The registered story supplying fixed rules and cast to a kept layout. */
+export function bundledOrigin(build) {
+    const id = /^bundled\|([a-z0-9-]+)$/.exec(build.origin?.layout?.seed ?? '')?.[1];
+    return id ? (build.kind === 'kamige' ? bundledKamige().entries[id] : bundledEntry(id)) : null;
+}
+
 /** The words of every written world part, in the shape authoredWorld reads. */
 export function compileWords(build) {
     const words = {};
     for (const [part, toWords] of Object.entries(WORD_OF)) {
         if (part === 'ally' && isOwnWorld(build)) continue;
         if (filled(build, part)) words[part] = toWords(build.parts[part].value);
+    }
+    if (hasDoorsLayout(build)) words.encounters ??= [];
+    const entry = bundledOrigin(build);
+    if (entry) {
+        if (entry.extraCast?.length) words.extraCast = entry.extraCast;
+        if (entry.encounterLocalFoes) words.encounterLocalFoes = true;
+        const sealed = entry.world.sealed;
+        if (sealed?.start && words.core) {
+            const index = sealed.locations.findIndex(place => place.id === sealed.start);
+            words.core.start = words.core.places[index];
+        }
+        if (words.core && sealed.acts.some(act => act.arrival)) {
+            words.core.acts = words.core.acts.map((act, index) => {
+                const arrival = sealed.acts[index]?.arrival;
+                return arrival ? { ...act, arrival } : act;
+            });
+        }
+        if (words.core && words.places && entry.worseExits) {
+            for (const [index, location] of words.places.places.entries()) {
+                if (!entry.worseExits[index]) continue;
+                const exit = sealed.locations.findIndex(place => place.id === sealed.locations[index].worseExit);
+                location.worseExit = words.core.places[exit];
+            }
+        }
+        if (words.endings && sealed?.endings) {
+            for (const [index, ending] of words.endings.endings.entries()) {
+                if (sealed.endings[index]?.when?.flag === 'goal_won') ending.onWin = true;
+            }
+        }
     }
     return words;
 }
@@ -165,7 +201,15 @@ export function compileBuild(build, { gm = null, invited = [] } = {}) {
     if (build.kind === 'kamige') return compileKamige(build, scenario, base, { gm, invited });
     const input = compileInput(build, scenario);
     const words = compileWords(build);
-    const built = authoredWorld(input, words, { source: 'build', madeBy: { kind: 'build' }, partial: missing.length > 0, castSeeds: layoutCast(build), keptWorld: Boolean(build.origin?.layout), stockFoes: build.origin?.layout?.foes === 'stock' });
+    const built = authoredWorld(input, words, {
+        source: 'build',
+        madeBy: { kind: 'build' },
+        partial: missing.length > 0,
+        castSeeds: layoutCast(build),
+        keptWorld: Boolean(build.origin?.layout),
+        stockFoes: build.origin?.layout?.foes === 'stock',
+        noFights: hasDoorsLayout(build),
+    });
     const errors = [...new Set(built.errors)].map(code => ({ part: partForError(code), code }));
     return {
         ...base,
@@ -195,12 +239,24 @@ function compileKamige(build, scenario, base, options = {}) {
     const input = compileInput(build, scenario);
     const words = kamigeWords(compileWords(build));
     const { written, errors } = kamigeWritten(build, { gm: options.gm ?? null, invited: options.invited ?? [] });
+    const origin = bundledOrigin(build);
+    const guest = origin?.world.sealed.kamige?.scripts?.guest;
+    if (guest && written.scripts) {
+        const endingIds = new Set([
+            ...written.endings.map(ending => ending.id),
+            ...Object.keys(written.earlyEndings ?? {}).map(id => `early-${id}`),
+        ]);
+        written.scripts.guest = {
+            scenes: Object.fromEntries(Object.entries(guest.scenes).filter(([id]) => Object.hasOwn(written.scripts.scenes, id))),
+            endings: Object.fromEntries(Object.entries(guest.endings).filter(([id]) => endingIds.has(id))),
+        };
+    }
     const more = { input, words, inputHash: input.hash, wordsHash: sha256Hex(canonicalJson({ words, written })) };
     const refused = [...errors, ...actionsWithoutSkill(words)];
     if (refused.length) return failed(refused, more);
     let built;
     try {
-        built = authoredKamige(input, words, written, { lengthId: scenario.length, source: 'build' });
+        built = authoredKamige(input, words, written, { lengthId: scenario.length, source: 'build', workroom: Boolean(origin?.workroomVoices) });
     } catch (error) {
         // Imported rules can be wrong in ways the checks never met. That is a refusal, not a crash.
         return failed(['kamige:unreadable'], { ...more, dropped: [String(error?.message ?? error).slice(0, 160)] });
@@ -227,7 +283,8 @@ export function lastingFaults(build, unfinished, { gm = null, invited = [] } = {
     const chart = whole ? kamigeWritten(build, { gm, invited }) : { written: null, errors: [] };
     if (chart.errors.length) return faults(chart.errors);
     try {
-        return faults(authoredKamige(compileInput(build, scenario), words, chart.written, { lengthId: scenario.length, source: 'build' }).errors ?? []);
+        const workroom = Boolean(bundledOrigin(build)?.workroomVoices);
+        return faults(authoredKamige(compileInput(build, scenario), words, chart.written, { lengthId: scenario.length, source: 'build', workroom }).errors ?? []);
     } catch {
         return [];
     }
@@ -260,6 +317,7 @@ export function buildSkeleton(build) {
         seeds: { locations: words.core?.places ?? [], cast: [...(layoutCast(build) ?? people), words.ally?.name].filter(name => typeof name === 'string') },
     }));
     const skeleton = skeletonOf(ctx, applyCast(stockCast(ctx), null));
+    if (hasDoorsLayout(build)) quietWorkroomSkeleton(skeleton);
     return {
         places: skeleton.locations.map(place => ({ name: place.name, actions: place.affordances.map(entry => ({ skill: entry.skill, text: entry.text })) })),
         cast: skeleton.cast.map(person => ({ slot: person.slot, role: person.role, disposition: person.disposition })),

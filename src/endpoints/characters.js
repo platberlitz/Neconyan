@@ -2277,6 +2277,18 @@ router.get('/assistants/:id/portrait', function (request, response) {
     }
 });
 
+router.get('/assistants/:id/expressions/:expression', function (request, response) {
+    const assistant = assistantManifest.get(String(request.params.id));
+    const expression = String(request.params.expression);
+    if (!assistant || !ASSISTANT_EXPRESSION_NAMES.has(expression)) return response.sendStatus(404);
+    try {
+        const file = resolveContainedAssistantPath(ASSISTANT_MANIFEST_ROOT, path.join(assistant.expressionsPath, `${expression}.webp`));
+        return response.sendFile(file, { headers: { 'Cache-Control': 'public, max-age=3600' } });
+    } catch {
+        return response.sendStatus(404);
+    }
+});
+
 router.post('/assistants/install', async function (request, response) {
     const assistantId = typeof request.body?.id === 'string' ? request.body.id : '';
     const assistant = assistantManifest.get(assistantId);

@@ -512,6 +512,27 @@ describe('Kamige checks', () => {
         assert.deepEqual(errorsAfter(sealed => { lastHearing(sealed); }), []);
     });
 
+    it('only counts a final hearing loss when the player can actually show the wrong evidence', () => {
+        const last = keepSlip => sealed => {
+            const { scene, hearing, finale } = lastHearing(sealed);
+            sealed.kamige.lostHearing = 'answers';
+            const first = hearing.contradictions[0];
+            hearing.contradictions = hearing.statements.map(({ id }) => ({ ...first, statement: id, next: 'solved' }));
+            const route = ownRoute(sealed);
+            const [good, other] = endingsOf(sealed, route);
+            good.when = { all: [{ route: route.id }, { scene: finale.id }] };
+            other.when = { all: [{ route: route.id }, { not: { scene: finale.id } }] };
+            if (!keepSlip) sealed.kamige.talks[scene.id][0].effects.pop();
+        };
+        assert.deepEqual(errorsAfter(last(true)), []);
+        refuses(last(false), /ending\..+-other:unreachable/);
+    });
+
+    it('rejects a final hearing rule without an actual final hearing or supported value', () => {
+        refuses(sealed => { sealed.kamige.lostHearing = 'answers'; }, /^lost-hearing:no-final-hearing$/);
+        refuses(sealed => { sealed.kamige.lostHearing = null; }, /^lost-hearing:unknown$/);
+    });
+
     it('refuses a hearing or a question whose evidence nobody can hold by then', () => {
         refuses(sealed => {
             const { scene } = argued(sealed);
@@ -629,11 +650,13 @@ describe('Kamige checks', () => {
     it('checks what is written about a person', () => {
         const person = entry => sealed => { sealed.kamige.people = { [sealed.kamige.bonded[0]]: entry }; };
         assert.deepEqual(errorsAfter(person({ start: { trust: 1 }, clues: { noticed: 'She keeps the lamp.' }, words: { want: 'To be asked.' }, routeType: 'Slow Burn' })), []);
+        assert.deepEqual(errorsAfter(person({ routeType: 'She trusts you with the keys before she trusts you with the truth.' })), []);
         refuses(person({ start: { heart: 11 } }), /:start:heart$/);
         refuses(person({ start: { luck: 1 } }), /:start:luck$/);
         refuses(person({ clues: { bestest: 'Soon.' } }), /:clue:bestest$/);
         refuses(person({ words: { want: 'x'.repeat(161) } }), /:words:want$/);
         refuses(person({ routeType: '' }), /:route-type$/);
+        refuses(person({ routeType: 'x'.repeat(121) }), /:route-type$/);
         refuses(person({ start: { heart: 10, trust: 10 } }), /top-stage/);
     });
 });

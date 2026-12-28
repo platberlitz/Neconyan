@@ -82,7 +82,7 @@ const CONDITIONS = ['condition', 'flag-unknown:x', 'choice-unknown:x:y', 'meter-
 const EFFECTS = ['fact-unknown:x', 'flag-unknown:x', 'item', 'effect:x', 'meter-unknown:x', 'meter-person:x', 'person-not-bonded:x', 'meter-amount:x', 'bond-word', 'tag-unknown:x'];
 const CHECKER_CODES = {
     hearing: [
-        'kamige:schema', 'kamige:length', 'kamige:testimonies-not-a-list', 'loops:off:testimonies',
+        'kamige:schema', 'kamige:length', 'kamige:testimonies-not-a-list', 'loops:off:testimonies', 'lost-hearing:unknown', 'lost-hearing:no-final-hearing',
         ...['id', 'repeated', 'needs-one-scene', 'decisive-off', 'results'].map(word => `testimony.h:${word}`),
         ...['scene.s', 'scene.s:line.l', 'scene.s:decision.d.o', 'route.r', 'ending.e', 'script.s.opening.1', 'script.s.line:l.1'].map(at => `${at}:testimony-unknown:h`),
         'scene.s:testimony-missing', 'route.r:too-many-testimonies', 'scene.s:testimony.h:evidence-unreachable',

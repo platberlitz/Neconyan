@@ -496,7 +496,7 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             await press(page, tell, phone);
             await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='true'] .bk-talk-wait`)).toBeVisible({ timeout: 1000 });
             expect(Date.now() - clicked, 'the line shows before the answer').toBeLessThan(1400);
-            await expect(page.locator(`${ROOT} .bk-talk .bk-spoken-line`)).toContainText(tellText);
+            await expect(page.locator(`${ROOT} .bk-talk .bk-talk-act`)).toHaveText(tellText);
             await expect(page.locator(`${ROOT} .bk-talk-wait span`).first()).toHaveText('Thinking');
             await expect(page.locator(`${ROOT} .bk-talk-line[data-bk-state='chosen']`)).toHaveCount(1);
             await screenshot(page, info, `dialogue-${device}-pending-reply`);
@@ -675,7 +675,8 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
                 expect(body.dialogue).toMatchObject({ npc: 'ada', kind: 'ask', reply: null, writing: true });
                 const talk = page.locator(`${ROOT} .bk-talk[data-bk-pending='false']`);
                 await expect(talk.locator('.bk-talk-wait span').first()).toHaveText('Thinking');
-                await expect(talk.locator('.bk-spoken-line')).toContainText(askText);
+                await expect(talk.locator('.bk-talk-act')).toHaveText(askText);
+                await expect(talk.locator('.bk-spoken-line')).toHaveCount(0);
                 await expect(talk.locator('.bk-say')).toHaveCount(0);
                 await expect(page.locator(`${ROOT} .bk-talk-line:not([disabled])`).first()).toBeVisible();
                 await expect(page.locator(`${ROOT} .bk-talk-leave`)).toBeEnabled();

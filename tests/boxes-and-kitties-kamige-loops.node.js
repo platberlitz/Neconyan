@@ -458,7 +458,7 @@ describe('The tellings of a kamige', () => {
             const text = spoil(whole);
             fs.writeFileSync(file, text);
 
-            assert.equal((await ok(server, 'GET', '/overview?kind=kamige')).scenarios.length, 2);
+            assert.equal((await ok(server, 'GET', '/overview?kind=kamige')).scenarios.length, 4);
             const rows = (await ok(server, 'GET', '/archive?kind=kamige')).items;
             assert.deepEqual(rows.map(row => [row.id, row.found.length]).sort(), [[first, 0], [other, 0]].sort());
             const lost = await album(server, id);

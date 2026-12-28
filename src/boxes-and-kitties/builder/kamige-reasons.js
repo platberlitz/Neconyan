@@ -62,6 +62,8 @@ const REASONS = [
     [/^testimony\.(.+?):no-costly-way$/, 'testimonies', '\'$1\' has no costly way, so a player without evidence could never leave it. Write one, and let it cost a meter.'],
     [/^testimony\.(.+?):costly-way:/, 'testimonies', 'The costly way in \'$1\' has a price the game cannot take. Let it cost a meter.'],
     [/^(?:testimony|deduction)\.(.+?):.*(?:fact|item|person)-unknown:(.+)$/, 'testimonies', '\'$1\' asks for \'$2\', which is nowhere in the story. Add it, or ask for something that is.'],
+    [/^lost-hearing:unknown$/, 'testimonies', 'The rule for a lost last hearing is unknown.'],
+    [/^lost-hearing:no-final-hearing$/, 'testimonies', 'This story keeps the player\'s answers when a last hearing is lost, but has no final hearing.'],
     [/^testimony\.(.+):decisive-off$/, 'testimonies', 'Decisive hearings are off, but \'$1\' is one. Turn them on in the Brief, or take the hearing out of the last scene.'],
     [/^testimony\.(.+):results$/, 'testimonies', '\'Press hard\' in \'$1\' needs its five results, one for each way a roll can go.'],
     [/^testimony\.(.+):needs-one-scene$/, 'testimonies', '\'$1\' needs exactly one scene that opens it. Name it in that scene.'],

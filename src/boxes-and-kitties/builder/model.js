@@ -8,6 +8,7 @@ import { uiText } from '../../../public/scripts/ui-text.js';
 import { canonicalJson, clone, sha256Hex } from '../rules/canonical.js';
 import { DISPOSITIONS, LENGTHS, TIERS } from '../rules/tables/v1.js';
 import { ID_PATTERN, StoreError, isCustomStyleId } from '../store/paths.js';
+import { hasDoorsLayout } from '../worldgen/doors-at-six.js';
 import { KAMIGE_PART_IDS, kamigeAction, kamigeEnding, kamigeFact, kamigePartValue, kamigeSettings, sanitiseKamigeBrief } from './kamige-parts.js';
 import { kamigeReasons } from './kamige-reasons.js';
 import { NAMED_OWNER } from './notes.js';
@@ -1276,7 +1277,8 @@ export function requiredParts(build) {
         ];
     }
     const ownWorld = build?.parts?.premise?.value?.genre === OPEN_TABLE_GENRE;
-    return REQUIRED_PARTS.filter(part => !(ownWorld && part === 'ally'));
+    const noFights = hasDoorsLayout(build);
+    return REQUIRED_PARTS.filter(part => !(ownWorld && part === 'ally') && !(noFights && (part === 'encounters' || part === 'bestiary')));
 }
 
 /** 'Brief only', 'In progress: 4 of 12 parts' or 'Ready to play'. */

@@ -201,7 +201,7 @@ export function worldPuzzles(world, { genreId = null } = {}) {
 
 /** The leads one campaign plays with: the first few of the world's, by story length. */
 export function campaignPuzzles(world, { lengthId = 'standard', genreId = null } = {}) {
-    const count = PUZZLES_PER_LENGTH[lengthId] ?? PUZZLES_PER_LENGTH.standard;
+    const count = world?.sealed?.noFights ? world.sealed.puzzles.length : PUZZLES_PER_LENGTH[lengthId] ?? PUZZLES_PER_LENGTH.standard;
     return worldPuzzles(world, { genreId })
         .slice(0, count)
         .map(def => checkPuzzle(def, world).puzzle)

@@ -103,13 +103,13 @@ export const TONES = Object.freeze([
         id: 'angst',
         label: 'Angst',
         hint: 'What it costs to speak',
-        instruction: 'Show a familiar gesture left unfinished. Let someone stop short of saying what matters. An aside can notice the gap. Offer a choice between exposure and restraint without choosing for the player.',
+        instruction: 'Show a familiar gesture left unfinished. Let someone stop short of saying what matters. An aside can notice the gap. Keep exposure and restraint both possible without choosing for the player.',
     }),
     Object.freeze({
         id: 'romance',
         label: 'Slow-burn romance',
         hint: 'Gradual, mutual attention',
-        instruction: 'Let one person remember a small preference. Put the interest in what they offer and leave room for an answer. An aside may notice the care. Offer a step closer with an easy way to decline.',
+        instruction: 'Let one person remember a small preference. Put the interest in what they offer and let the offer stand. An aside may notice the care. Offer a step closer with an easy way to decline.',
     }),
     Object.freeze({
         id: 'fluff',

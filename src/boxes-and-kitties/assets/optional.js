@@ -26,7 +26,7 @@ let statfsOverride = null;
 
 function groupFor(pack) {
     if (pack.type === 'audio') return pack.id.startsWith('audio-music-') ? 'music' : 'sfx';
-    if (/^(?:story-|covers-stories$)/.test(pack.id)) return 'stories';
+    if (/^(?:story-|covers-stories$|people-workroom$)/.test(pack.id)) return 'stories';
     return pack.id.startsWith('genre-') ? 'genres' : 'table';
 }
 

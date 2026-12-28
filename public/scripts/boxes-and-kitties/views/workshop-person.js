@@ -86,7 +86,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         if (res) {
             jobs = (res.jobs || []).filter(job => job.person === p.key);
             const done = jobs.filter(job => !ACTIVE.has(job.status)).map(job => job.jobId + job.status).join();
-            sig = JSON.stringify(jobs.map(job => [job.jobId, job.status, job.paused, job.error]));
+            sig = JSON.stringify(jobs.map(job => [job.jobId, job.status, job.paused, job.error, job.note]));
             if (seen !== null && done !== seen) {
                 await reload();
                 gmData = null;
@@ -142,10 +142,8 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         if (root.isConnected) draw();
     }
 
-    const draftBy = roster.qig?.draft;
     const mode = h('select', { class: 'bk-as-select bk-ws-prompt-mode', 'aria-label': 'Prompt' },
-        [['direct', 'Direct'], ['auto', 'Automatic draft'], ['review', 'Review draft']].map(([value, text]) => h('option', { value, text, disabled: value !== 'direct' && !draftBy })));
-    const share = h('input', { type: 'checkbox', class: 'bk-ws-draft-context' });
+        [['auto', 'Automatic'], ['review', 'Review first']].map(([value, text]) => h('option', { value, text })));
     const hasPixaiRef = Boolean(roster.qig?.hasSavedPixaiRef);
     const pixaiRefBox = h('input', { type: 'checkbox', class: 'bk-ws-pixai-ref' });
     const maxGlobalCues = 400;
@@ -168,13 +166,11 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         text: 'Clear global cues',
     });
     let savedPrefs = null;
-    let prefRev = { workshopPromptMode: 'direct', workshopShareAppearance: false, workshopGlobalArtCues: '' };
+    let prefRev = { workshopPromptMode: 'auto', workshopGlobalArtCues: '' };
     let dirtyMode = false;
-    let dirtyShare = false;
     let dirtyGlobalCues = false;
     let savingGlobalCues = false;
     let seqMode = 0;
-    let seqShare = 0;
     let seqGlobalCues = 0;
     let prefChain = Promise.resolve();
     const syncGlobalCuesUi = (statusText = null) => {
@@ -206,12 +202,10 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     const applyPrefs = snap => {
         if (!snap?.values) return;
         savedPrefs = snap;
-        const m = ['direct', 'auto', 'review'].includes(snap.values.workshopPromptMode) ? snap.values.workshopPromptMode : 'direct';
-        const sh = snap.values.workshopShareAppearance === true;
+        const m = snap.values.workshopPromptMode === 'review' ? 'review' : 'auto';
         const gc = typeof snap.values.workshopGlobalArtCues === 'string' ? snap.values.workshopGlobalArtCues : '';
-        prefRev = { workshopPromptMode: m, workshopShareAppearance: sh, workshopGlobalArtCues: gc };
-        if (!dirtyMode) mode.value = draftBy ? m : 'direct';
-        if (!dirtyShare) share.checked = sh;
+        prefRev = { workshopPromptMode: m, workshopGlobalArtCues: gc };
+        if (!dirtyMode) mode.value = m;
         if (!dirtyGlobalCues) globalCuesInput.value = gc;
         syncGlobalCuesUi();
     };
@@ -219,7 +213,6 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     const savePref = patch => {
         if (typeof api?.putSettings !== 'function') return;
         const mSeq = patch.workshopPromptMode !== undefined ? ++seqMode : null;
-        const sSeq = patch.workshopShareAppearance !== undefined ? ++seqShare : null;
         const gSeq = patch.workshopGlobalArtCues !== undefined ? ++seqGlobalCues : null;
         if (gSeq !== null) {
             savingGlobalCues = true;
@@ -232,7 +225,6 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                 if (updated?.values) {
                     savedPrefs = updated;
                     if (mSeq !== null) { prefRev.workshopPromptMode = updated.values.workshopPromptMode; if (mSeq === seqMode) dirtyMode = false; }
-                    if (sSeq !== null) { prefRev.workshopShareAppearance = updated.values.workshopShareAppearance === true; if (sSeq === seqShare) dirtyShare = false; }
                     if (gSeq !== null) {
                         const savedCues = typeof updated.values.workshopGlobalArtCues === 'string' ? updated.values.workshopGlobalArtCues : '';
                         prefRev.workshopGlobalArtCues = savedCues;
@@ -247,18 +239,15 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                 }
             } catch (error) {
                 const latestM = mSeq !== null && mSeq === seqMode;
-                const latestS = sSeq !== null && sSeq === seqShare;
                 const latestG = gSeq !== null && gSeq === seqGlobalCues;
                 if (latestM) dirtyMode = false;
-                if (latestS) dirtyShare = false;
                 if (latestG) {
                     savingGlobalCues = false;
                     dirtyGlobalCues = false;
                 }
                 settingsFailure(error, snap => applyPrefs(snap), say);
                 if (error?.code !== 'settings_conflict') {
-                    if (latestM) mode.value = draftBy ? prefRev.workshopPromptMode : 'direct';
-                    if (latestS) share.checked = prefRev.workshopShareAppearance;
+                    if (latestM) mode.value = prefRev.workshopPromptMode;
                     if (latestG) {
                         globalCuesInput.value = prefRev.workshopGlobalArtCues;
                         syncGlobalCuesUi(errText(error, 'Global extra art cues could not be saved.'));
@@ -268,7 +257,6 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         });
     };
     mode.addEventListener('change', () => { dirtyMode = true; savePref({ workshopPromptMode: mode.value }); });
-    share.addEventListener('change', () => { dirtyShare = true; savePref({ workshopShareAppearance: share.checked }); });
     globalCuesInput.addEventListener('input', () => {
         dirtyGlobalCues = globalCuesInput.value.trim() !== String(prefRev.workshopGlobalArtCues || '');
         syncGlobalCuesUi();
@@ -295,14 +283,14 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     });
     syncGlobalCuesUi();
     void loadPrefs();
-    const generate = list => run(mode.value === 'direct' ? 'Queuing sprites...' : 'Drafting prompts...', async () => {
+    const generate = list => run(mode.value === 'auto' ? 'Queuing sprites...' : 'Writing prompts...', async () => {
         const base = body({
             expressions: list,
             details: details.value.trim(),
             ...(hasPixaiRef && pixaiRefBox.checked ? { usePixaiRef: true } : {}),
         });
         const send = extra => api.workshopDo('generate', { ...base, ...extra });
-        return mode.value === 'direct' ? send() : (await import('./workshop-prompts.js')).draftThenDraw({ api, base, review: mode.value === 'review', context: share.checked, send });
+        return mode.value === 'auto' ? send() : (await import('./workshop-prompts.js')).reviewThenDraw({ api, base, send });
     }, list.length > 1 ? `Queued ${list.length} expressions. You can keep working while they draw.` : 'Queued that expression. You can keep working while it draws.');
     const ask = async (title, text, okButton) => await callGenericPopup(h('div', { class: 'bk-confirm' }, [h('h3', { text: title }), h('p', { text })]),
         POPUP_TYPE.CONFIRM, '', { okButton, cancelButton: 'Cancel' }) === POPUP_RESULT.AFFIRMATIVE;
@@ -409,7 +397,8 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     function queuePanel() {
         const live = active();
         const failed = jobs.filter(job => job.status === 'failed');
-        if (!live.length && !failed.length) return null;
+        const note = jobs.find(job => job.status === 'done' && job.note)?.note;
+        if (!live.length && !failed.length && !note) return null;
         const paused = live.some(job => job.groupId) && live.every(job => job.paused || !job.groupId);
         const doneCount = jobs.filter(job => job.status === 'done').length;
         const row = h('div', { class: 'bk-as-actions' });
@@ -423,10 +412,11 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
         if (retry) row.append(button(`Retry failed (${retry})`, { iconName: 'fa-rotate-right', className: 'bk-ws-retry', disabled: busy || !qigOk, onclick: () => control('retry') }));
         const text = live.length
             ? `${paused ? 'Paused' : 'Drawing'}: ${doneCount} of ${doneCount + live.length} ready.`
-            : `${failed.length} expression${failed.length === 1 ? '' : 's'} failed.`;
+            : failed.length ? `${failed.length} expression${failed.length === 1 ? '' : 's'} failed.` : 'Ready.';
         return h('div', { class: 'bk-as-status-card bk-ws-queue', dataset: { bkReady: String(!failed.length) } }, [
             h('strong', { text }),
             failed[0]?.error ? h('p', { class: 'bk-ws-error', text: failed[0].error }) : null,
+            note ? h('p', { class: 'bk-ws-quiet', text: note }) : null,
             row,
         ]);
     }
@@ -563,9 +553,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
                         globalCuesStatus,
                     ]) : null,
                     qigOk ? h('label', { class: 'bk-as-field' }, [h('span', { class: 'bk-as-field-head', text: 'Prompt' }), mode,
-                        h('span', { class: 'bk-ws-quiet', text: draftBy ? `All sprites · Drafts use ${draftBy}, one Text AI request per batch.` : 'All sprites · Turn on Use separate AI for image prompts in Quick Image Gen to draft.' })]) : null,
-                    qigOk && draftBy ? h('label', { class: 'bk-as-check' }, [share, h('span', { text: 'Share appearance notes' })]) : null,
-                    qigOk && draftBy ? h('p', { class: 'bk-ws-quiet', text: `All sprites · Ticked, ${draftBy} also gets the appearance notes and chosen Scenario Note this sprite uses. Off: only your cues, the role and the expressions go.` }) : null,
+                        h('span', { class: 'bk-ws-quiet', text: 'All sprites · The Picture prompts model reads the appearance notes and your cues and writes each prompt, one request per batch. Choose it in Models & profiles.' })]) : null,
                     qigOk && hasPixaiRef ? h('label', { class: 'bk-as-check' }, [pixaiRefBox, h('span', { text: 'Use saved QIG reference image instead of LoRAs' })]) : null,
                     qigOk && hasPixaiRef ? h('p', { class: 'bk-ws-quiet', text: 'This draw only · Default uses LoRAs and text settings. Ticked sends your saved Quick Image Gen reference picture and omits LoRAs, negative prompt, size and prompt helper.' }) : null,
                     qigOk || !canEdit ? null : h('p', { class: 'bk-ws-note', text: roster.qig?.reason || 'Quick Image Gen is not configured yet. You can still upload pictures.' }),

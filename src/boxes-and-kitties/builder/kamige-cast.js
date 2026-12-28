@@ -769,6 +769,11 @@ export function lostCastError() {
     return castError([uiText('This setup no longer has its invited characters, so the kamige cannot begin.'), PLAY_AGAIN]);
 }
 
+/** Refusal when the characters the player invited in Setup cannot be found any more. */
+export function lostInvitesError() {
+    return new StoreError(404, 'unknown_cast_selection', uiText('This setup no longer has the characters you invited. Invite them again, then try again.'));
+}
+
 /**
  * The frozen cast a kamige begins with, checked against the people Play handed over: everybody in
  * the setup has to be in it as themselves, and so does everybody the story names.
@@ -801,4 +806,15 @@ export function assertBeginCast(expected, { selection, manifest, copyId = null, 
     if (selection && selection.id !== copyId) {
         for (const member of members.values()) if (people.get(member.id)?.role === 'starter') member.role = 'starter';
     }
+}
+
+/**
+ * The story's own list of people, brought in line with the list the player begins with: whoever was
+ * taken out since Play wrote it is gone from it, and the rest have the role chosen for them.
+ */
+export function followBeginCast(world, expected, manifest) {
+    const invited = new Set(expected.map(person => person.id));
+    const roles = new Map((manifest?.members ?? []).map(member => [member.id, member.role]));
+    world.sealed.cast = world.sealed.cast.filter(person => !invited.has(person.id) || roles.has(person.id))
+        .map(person => (invited.has(person.id) ? { ...person, role: roles.get(person.id) } : person));
 }

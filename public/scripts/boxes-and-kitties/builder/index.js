@@ -205,9 +205,11 @@ function renderBuilder(options) {
         if (!state.id) return;
         try {
             const fresh = await legible(await builderApi.read(state.id));
-            const next = renderBuilder({ ...options, answer: fresh });
+            const next = renderBuilder({ ...options, target: {}, answer: fresh });
             dispose();
             root.replaceWith(next);
+            // Play closes the builder through the first screen's handle.
+            root.bkBuilder.close = () => next.bkBuilder.close();
         } catch (error) {
             alertLine.textContent = error?.message || 'The build could not be opened. Try again.';
             alertLine.hidden = false;

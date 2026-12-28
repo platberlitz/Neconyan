@@ -11,9 +11,10 @@ import { freeActionChoiceId, sealFreeAction } from './stakes.js';
 import { buildFreeBattleChoice } from './battle-deck.js';
 import {
     actCompletes,
+    actCompletionEvents,
     actFor,
-    advanceOffers,
     boundaryEffects,
+    chapterOffers,
     finaleDue,
     isDoomFull,
     nextActStart,
@@ -257,11 +258,12 @@ function choiceWords(state, game) {
     };
 }
 
-/** The words a written-ahead chapter opens with, as a story entry of their own. */
-function chapterWords(state, game) {
+/** The written words a new act or chapter opens with, as a story entry of their own. */
+function chapterWords(state, lines) {
+    if (!lines.length) return [];
     const told = event('turn.narrated', state.turn, { turn: state.turn, narration: '', nextTurn: state.turn + 1, nextPhase: 'awaiting-choice' });
-    asWritten(told, openingLines(state, game.world));
-    return told.data.source ? [told] : [];
+    asWritten(told, lines);
+    return [told];
 }
 
 export function openingEvents(state, game) {
@@ -495,15 +497,15 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
         events.push(...closing);
         after = applyPreview(after, closing, game.at);
     }
-    let tail;
+    let tail = [];
     if (ending) {
-        tail = event('ending.triggered', state.turn, { ...ending, at: game.at ?? null });
+        tail = [event('ending.triggered', state.turn, { ...ending, at: game.at ?? null })];
     } else if (actCompletes(after)) {
-        tail = event('act.completed', state.turn, { act: after.act, offers: advanceOffers(after) });
+        tail = actCompletionEvents(after, game.world);
     }
-    if (tail) {
-        events.push(tail);
-        after = applyPreview(after, [tail], game.at);
+    if (tail.length) {
+        events.push(...tail);
+        after = applyPreview(after, tail, game.at);
     }
     return {
         duplicate: false,
@@ -900,7 +902,7 @@ export function advance(state, game, body = {}) {
     requireActive(state);
     requireSeq(state, body);
     requirePhase(state, 'awaiting-advance');
-    const offers = state.advance?.offers ?? [];
+    const offers = chapterOffers(state);
     const offer = offers.find(entry => entry.id === body.advanceId);
     if (!offer) throw new PlayError(400, 'unknown_offer', 'That advance is not on offer.');
     const rest = body.rest ?? 0;
@@ -944,11 +946,13 @@ export function advance(state, game, body = {}) {
     }
     if (isDoomFull(after)) {
         const cls = 'defeat';
-        const picked = earlyEnding(game.world, cls, 'doom', after);
-        const tail = event('ending.triggered', state.turn, {
-            ...picked,
+        const picked = game.world?.sealed?.noFights ? evaluateEnding(after, game.world) : {
+            ...earlyEnding(game.world, cls, 'doom', after),
             cause: causeText(cls, { state: after, world: game.world }),
             turn: after.turn,
+        };
+        const tail = event('ending.triggered', state.turn, {
+            ...picked,
             at: game.at ?? null,
         });
         events.push(tail);
@@ -980,7 +984,10 @@ export function advance(state, game, body = {}) {
         events.push(...authored);
         after = applyPreview(after, authored, game.at);
     }
-    const words = chapter.length ? chapterWords(after, game) : [];
+    const arrival = chapter.length
+        ? openingLines(after, game.world)
+        : (actFor(game.world, nextAct)?.arrival ?? []).map(text => ({ tag: 'narrate', text }));
+    const words = chapterWords(after, arrival);
     if (words.length) {
         events.push(...words);
         after = applyPreview(after, words, game.at);

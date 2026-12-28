@@ -280,16 +280,16 @@ body.reduced-motion #bk-root :is(.bk-talk-pips span[data-bk-lost='true'], .bk-ta
 }
 #bk-root .bk-pip-more { display: inline-flex; align-items: center; justify-content: center; min-width: 2rem; height: 2rem; padding: 0 0.375rem; border: 1px solid var(--bk-stage-border); border-radius: 999px; background: color-mix(in oklch, var(--bk-stage-dark) 92%, transparent); color: var(--bk-stage-dark-ink); font-size: 0.75rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 #bk-root .bk-crest, #bk-root .bk-caption { z-index: 4; }
+#bk-root .bk-left > .bk-table-notice { position: absolute; inset: .5rem .5rem auto; z-index: 6; margin: 0; }
 @media (max-width: 768px) {
   #bk-root:is([data-bk-layout='storybook-folio'], [data-bk-layout='tactical-minimal']) .bk-table-view .bk-stage :is(.bk-crest, .bk-caption) { bottom: 0.5rem; }
   #bk-root .bk-topbar > .bk-badge:not([hidden]) { display: block; min-width: 0; overflow: hidden; line-height: calc(1.5rem - 2px); text-overflow: ellipsis; }
-  #bk-root:not([data-bk-flow='scroll'], [data-bk-mode='battle']):is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-table-view .bk-manuscript:has(> .bk-table-notice:not(:empty)) { overflow: hidden; }
-  #bk-root:is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-table-view .bk-manuscript > .bk-table-notice { position: static; order: -1; flex: none; margin: 0 0 0.5rem; }
+  #bk-root:not([data-bk-flow='scroll'], [data-bk-mode='battle']):is([data-bk-layout$='-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-table-view .bk-manuscript:has(> .bk-table-notice:not(:empty)) { overflow: hidden; }
+  #bk-root:is([data-bk-layout$='-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-table-view .bk-manuscript > .bk-table-notice,
   #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']):is([data-bk-layout='casebook-column'], [data-bk-layout='storybook-folio'], [data-bk-layout='tactical-minimal']) .bk-manuscript > .bk-table-notice:has([data-bk-notice='no_connection']) { position: static; order: -1; flex: none; margin: 0 0 0.5rem; }
   #bk-root[data-bk-flow='pages']:is([data-bk-layout='casebook-column'], [data-bk-layout='storybook-folio'], [data-bk-layout='tactical-minimal']) .bk-left:has(.bk-table-notice > [data-bk-notice='no_connection']) { grid-template-rows: min(var(--bk-stage-h, 30dvh), max(7rem, 100dvh - 31.5rem)) minmax(0, 1fr); }
-  /* Over a full-bleed scene a tall page shrinks and scrolls, so the row below it stays clear of the tabs. */
-  #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']):is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv']) .bk-manuscript > .bk-story { display: flex; flex-direction: column; min-height: 0; }
-  #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']):is([data-bk-layout='phantom-stage'], [data-bk-layout='standing-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv']) .bk-story-pager .bk-page[data-bk-active='true'] { align-self: stretch; align-content: safe end; min-height: 0; }
+  #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']):is([data-bk-layout$='-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv']) .bk-manuscript > .bk-story { display: flex; flex-direction: column; min-height: 0; }
+  #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']):is([data-bk-layout$='-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv']) .bk-story-pager .bk-page[data-bk-active='true'] { align-self: stretch; align-content: safe end; min-height: 0; }
   #bk-root[data-bk-layout='storybook-folio'] { --bk-stage-h: 40dvh; }
   #bk-root[data-bk-layout='tactical-minimal'] { --bk-stage-h: 32dvh; }
   #bk-root .bk-aside-box { width: 100%; }
@@ -362,6 +362,7 @@ body.reduced-motion #bk-root .bk-moment,#bk-root:is([data-bk-motion='off'],[data
 #bk-root .bk-room-tab[aria-selected='true']{box-shadow:inset 0 -2px 0 var(--bk-accent-line);color:var(--bk-ink)}
 }
 @media (max-width: 768px){
+#bk-root[data-bk-layout='classic-adv'] .bk-actor-secondary[data-bk-solo='drop']:not([data-bk-persona-actor]){display:none}
 #bk-root .bk-table-view[data-bk-tab='chatroom'] .bk-right{height:100%;max-height:100%}
 #bk-root .bk-tabs:has(.bk-tab:nth-child(5)) .bk-tab{position:relative;flex-direction:column;gap:.125rem;padding:.25rem 0;font-size:.75rem}
 #bk-root .bk-tab > .bk-room-dot{position:absolute;top:.375rem;inset-inline-start:calc(50% + .625rem)}

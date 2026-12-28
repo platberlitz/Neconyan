@@ -19,6 +19,7 @@ export const STANCE_CHOICES = Object.freeze([
 export const bandLabel = b => BANDS[b] ?? titleCase(b);
 export const statusLabel = s => STATUSES[s] ?? titleCase(s);
 export const roleLabel = r => ROLES[r] ?? 'Ally';
+export const isBattleRole = r => Object.hasOwn(ROLES, String(r ?? '').toLowerCase());
 export const stanceLabel = s => STANCE_CHOICES.find(e => e.id === s)?.label ?? 'Balanced';
 export const calloutLevelLabel = l => (l >= 3 ? 'Harsh reckoning' : l === 2 ? 'Firm check' : 'Gentle nudge');
 export const clockUrgent = clock => Number(clock?.max) > 0 && (Number(clock?.now) || 0) >= clock.max * 0.75;

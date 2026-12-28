@@ -110,8 +110,8 @@ const NECONYAN_WORKSPACE_MODES = Object.freeze([
     Object.freeze({ id: 'boxes-and-kitties', label: 'Boxes & Kitties', icon: 'fa-dice-d20' }),
     Object.freeze({ id: 'kamige-maker', label: KAMIGE_MAKER_NAME, icon: 'fa-book-open-reader' }),
 ]);
-/* The Home mode picker marks this mode 'New'; set it to '' once the launch highlight retires. */
-const NECONYAN_HOME_NEW_MODE = 'kamige-maker';
+/* The Home mode picker marks these modes 'New'; empty the list once the launch highlight retires. */
+const NECONYAN_HOME_NEW_MODES = Object.freeze(['boxes-and-kitties', 'kamige-maker']);
 let neconyanHomeModesCount = 0;
 const recentChatsSettingsKey = 'recentChatsSettings';
 
@@ -797,7 +797,7 @@ function createNeconyanHomeModes() {
     grid.className = 'neconyan-home-modes-grid';
 
     for (const mode of NECONYAN_WORKSPACE_MODES) {
-        const isNew = mode.id === NECONYAN_HOME_NEW_MODE;
+        const isNew = NECONYAN_HOME_NEW_MODES.includes(mode.id);
         const isActive = mode.id === activeMode;
         const button = document.createElement('button');
         button.type = 'button';
@@ -814,7 +814,7 @@ function createNeconyanHomeModes() {
         label.textContent = translate(mode.label);
         const badge = button.querySelector('.neconyan-home-mode-badge');
         if (badge) {
-            badge.id = `${idBase}-new`;
+            badge.id = `${idBase}-${mode.id}-new`;
             badge.textContent = t`New`;
             button.setAttribute('aria-describedby', badge.id);
         }

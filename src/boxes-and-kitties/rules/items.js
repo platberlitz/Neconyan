@@ -1,5 +1,5 @@
 import { SUPPLIES_MAX } from './constants.js';
-import { actCompletes, advanceOffers } from './arc.js';
+import { actCompletes, actCompletionEvents } from './arc.js';
 import { clone } from './canonical.js';
 import { evaluateEnding } from './endings.js';
 import { resolveEffects } from './effects.js';
@@ -355,7 +355,7 @@ export function settleEvents(after, game) {
     const ending = evaluateEnding(after, game.world, { signatureId: game.signatureId ?? 'none' });
     if (ending) return [{ type: 'ending.triggered', turn: after.turn, data: { ...ending, at: game.at ?? null } }];
     if (after.phase !== 'awaiting-choice' || after.advance || !actCompletes(after)) return [];
-    return [{ type: 'act.completed', turn: after.turn, data: { act: after.act, offers: advanceOffers(after), settled: true } }];
+    return actCompletionEvents(after, game.world, { settled: true });
 }
 
 /**

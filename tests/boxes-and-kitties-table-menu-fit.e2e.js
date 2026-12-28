@@ -22,6 +22,7 @@ test('the desktop table menu scrolls only when the window is too short for it', 
     await press(page, page.locator(`${ROOT} .bk-menu-button`), false);
     await expect(menu.locator('.bk-menu-chatroom-off')).toBeVisible();
     await expect(menu.locator('.bk-menu-chatroom-style')).toBeVisible();
+    await expect(menu.locator('.bk-menu-keep-build')).toBeVisible();
     await settle(page);
     await screenshot(page, info, 'desktop-table-menu-900');
     const tall = await measure();

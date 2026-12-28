@@ -51,6 +51,7 @@ export function createTableSide({
     tabButtons,
     partyPips,
     noticeHost,
+    noticeOverlay,
     parkedBanner,
     menuItems = {},
     tableElement,
@@ -229,26 +230,38 @@ export function createTableSide({
         });
     }
 
+    let dismissedNotice = '';
+
     function renderNotice() {
         const view = getView();
         const notice = view.storyteller?.notice ?? null;
         const allowRetry = canRetryOpening();
         const busyRetry = Boolean(isRetryBusy());
-        const key = notice ? `${notice.step}:${notice.reason}:${notice.detail}:${allowRetry ? 'retry' : 'plain'}:${busyRetry ? 'busy' : 'idle'}` : '';
+        const dismissible = storytellerMod?.completedFallback(notice) && !allowRetry && !busyRetry;
+        const identity = notice ? JSON.stringify([notice.step, notice.reason, notice.detail, notice.seq]) : '';
+        const key = JSON.stringify([identity, allowRetry, busyRetry, Boolean(dismissible)]);
         if (key === noticeKey) return;
         noticeKey = key;
         noticeCard?.remove();
-        if (!notice) return;
+        if (!notice || (dismissible && dismissedNotice === identity)) return;
         if (!storytellerMod) {
             ensureStorytellerNotice();
             return;
         }
+        const previous = document.activeElement;
         noticeCard = storytellerMod.storytellerNotice(notice, {
             onSettings: actions?.studio ? () => actions.studio('storyteller') : null,
             onRetry: (allowRetry || busyRetry) ? () => onRetryOpening() : null,
+            onDismiss: dismissible ? () => {
+                dismissedNotice = identity;
+                noticeCard.remove();
+                const focus = tableElement.contains(previous) && previous.getClientRects().length && !previous.closest('.bk-page[data-bk-active="false"]')
+                    ? previous : tableElement.querySelector('.bk-pager-bar button:not(:disabled)') ?? menuButton;
+                focus?.focus({ preventScroll: true });
+            } : null,
             retryBusy: busyRetry,
         });
-        if (noticeCard) noticeHost.append(noticeCard);
+        if (noticeCard) (dismissible ? noticeOverlay : noticeHost).append(noticeCard);
     }
 
     // The announcer reads this out, so it is no live region.
@@ -560,7 +573,7 @@ export function createTableSide({
         if (chatOnItem) chatOnItem.hidden = !canChat || view.chatroom?.enabled === true;
         if (chatOffItem) chatOffItem.hidden = !canChat || !view.chatroom?.enabled;
         if (chatStyleItem) chatStyleItem.hidden = chatOffItem.hidden || document.documentElement.classList.contains('neconyan-simple-mode');
-        if (tradeItem) tradeItem.hidden = !view.state?.adventure || Boolean(view.state?.trade) || view.state?.status !== 'active' || !actions.confirm;
+        if (tradeItem) tradeItem.hidden = !view.state?.adventure || Boolean(view.state?.trade) || view.state?.kamige?.trading === false || view.state?.status !== 'active' || !actions.confirm;
         if (saveOnceItem) {
             if (!actions.saveCampaign || !save) {
                 saveOnceItem.hidden = true;

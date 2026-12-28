@@ -333,9 +333,10 @@ export function fullCastCard(card, name) {
  * fullCastCard); instructions, structure markers and portrait text chunks are
  * stripped.
  */
-export async function readSafeCastCard(directories, avatar) {
+export async function readSafeCastCard(directories, avatar, { checkIdentity } = {}) {
     const parsed = await readCard(directories, avatar);
     const name = cleanField(parsed.fields.name, 100) || 'Invited Guest';
+    checkIdentity?.(parsed.card, name);
     // Description and personality freeze whole. The sanitiser drops real
     // instruction lines; claims such as 'cannot die' stay as description,
     // because the rules decide outcomes and the text is sent as data.

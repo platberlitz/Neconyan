@@ -1,10 +1,7 @@
-// The steps that write a kamige's words (milestone V11). The game has laid out every scene,
-// answer, hearing and ending before a model is asked. Each step lists the blanks that are left,
-// by key, and puts the replies into a copy of what was laid out. So a reply can hold words and
-// picks from closed lists, and never an id, a point, a condition or an outcome.
+// The Maker fills blanks by key in the story's fixed outline.
 
 import { houseBond } from '../content/kamige-house-bonds.js';
-import { EXPRESSIONS } from '../prompts/narration-format.js';
+import { EXPRESSIONS, stripHandover, stripHandoverText } from '../prompts/narration-format.js';
 import { enforceHouseVoiceOnText } from '../prompts/house-voice.js';
 import { dataBlock } from '../prompts/sanitise.js';
 import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
@@ -14,7 +11,7 @@ import { withFactIds } from '../builder/kamige-draft.js';
 import { factsOf, sceneKnowledge } from '../builder/kamige-facts.js';
 import { skeletonOf } from '../builder/kamige-frame.js';
 import { namesOf } from '../builder/kamige-names.js';
-import { kamigeSettings } from '../builder/kamige-parts.js';
+import { BOND_ROUTE_TYPE_MAX, kamigeSettings } from '../builder/kamige-parts.js';
 import { emptyPartValue, isEmptyPartValue, sanitisePartValue } from '../builder/model.js';
 import { dependenciesOf } from '../builder/plan.js';
 import { PART_SPECS, partErrors, partStep, partTask } from './build-part.js';
@@ -98,13 +95,20 @@ function blanksIn({ again = false }, value) {
         slots,
         again,
         ask(holder, field, key, about, max, min = 1, aim = 0) {
-            if (again || isBlank(holder[field])) slots.push({ key, about, max, min, ...(aim ? { aim } : {}), ...known(holder[field]), put: text => { holder[field] = text; } });
+            if (!again && !isBlank(holder[field])) return null;
+            const slot = { key, about, max, min, ...(aim ? { aim } : {}), ...known(holder[field]), put: text => { holder[field] = text; } };
+            slots.push(slot);
+            return slot;
+        },
+        prose(tag, ...rest) {
+            const slot = this.ask(...rest);
+            if (slot) slot.tag = tag;
+            return slot;
         },
         /** Words somebody says aloud: the only ones the Dialogue Humaniser may touch. */
         said(...rest) {
-            const before = slots.length;
-            this.ask(...rest);
-            if (slots.length > before) slots.at(-1).spoken = true;
+            const slot = this.prose('say', ...rest);
+            if (slot) slot.spoken = true;
         },
         /** One entry of a list that holds plain sentences or records with a text. */
         entry(list, at, ...rest) {
@@ -120,7 +124,11 @@ function blanksIn({ again = false }, value) {
         lines(key, about, speakers, [least, most], put, now) {
             // Lines that play only sometimes are worded one by one, so that their conditions stay.
             if (again && now?.some(line => line.when || line.recalls)) {
-                now.forEach((line, at) => this[line.tag === 'say' ? 'said' : 'ask'](line, 'text', `${key}-${at + 1}`, `line ${at + 1}, ${line.speaker ? `said by ${line.speaker}` : 'narration'}, of: ${about}`, KAMIGE_TABLES.script.line));
+                now.forEach((line, at) => {
+                    const args = [line, 'text', `${key}-${at + 1}`, `line ${at + 1}, ${line.speaker ? `said by ${line.speaker}` : 'narration'}, of: ${about}`, KAMIGE_TABLES.script.line];
+                    if (line.tag === 'say') this.said(...args);
+                    else this.prose('narrate', ...args);
+                });
                 put(now);
             } else {
                 slots.push({ key, about, speakers, least, most, ...known(now), put });
@@ -133,7 +141,7 @@ function askResults(blanks, holder, key, what) {
     const results = holder.results ?? {};
     if (!blanks.again && Object.keys(RESULTS).every(how => !isBlank(results[how]))) return;
     holder.results = Object.fromEntries(Object.keys(RESULTS).map(how => [how, results[how] ?? '']));
-    for (const [how, about] of Object.entries(RESULTS)) blanks.ask(holder.results, how, `${key}.${how}`, `what happens when ${what}: ${about}`, 280);
+    for (const [how, about] of Object.entries(RESULTS)) blanks.prose('narrate', holder.results, how, `${key}.${how}`, `what happens when ${what}: ${about}`, 280);
 }
 
 const partValue = (ctx, part) => structuredClone(ctx.build.parts[part].value);
@@ -247,7 +255,7 @@ const WORDS = {
                 const what = `${CLASS_WORDS[ending.class] ?? 'an ending'}${route ? ` on the route of ${story.routeName(route)}` : ''}${reachedBy(ctx, story, leaves, ending)}`;
                 const key = ending.id || `ending-${at + 1}`;
                 blanks.ask(ending, 'title', `${key}.title`, `title of ${what}`, 60);
-                blanks.ask(ending, 'epilogue', `${key}.epilogue`, `the last words of ${what}`, 200);
+                blanks.prose('narrate', ending, 'epilogue', `${key}.epilogue`, `the last words of ${what}`, 200);
             }
             return blanks;
         },
@@ -269,10 +277,10 @@ const WORDS = {
                         : `a true statement by ${who}, which no fact contradicts`;
                     blanks.said(statement, 'text', `${id}.${statement.id}`, about, 200);
                     statement.press ??= { gist: '' };
-                    blanks.ask(statement.press, 'gist', `${id}.${statement.id}.pressed`, `what ${who} adds when pressed on statement ${at + 1}, and only what they can know`, 280);
+                    blanks.prose('say', statement.press, 'gist', `${id}.${statement.id}.pressed`, `what ${who} adds when pressed on statement ${at + 1}, and only what they can know`, 280);
                 });
                 (hearing.contradictions ?? []).forEach((entry, at) => {
-                    blanks.ask(entry, 'reveal', `${id}.reveal-${at + 1}`, 'what comes out once the fact is shown', 280);
+                    blanks.prose('narrate', entry, 'reveal', `${id}.reveal-${at + 1}`, 'what comes out once the fact is shown', 280);
                     blanks.each(entry, 'hints', `${id}.hint-${at + 1}`, n => `hint ${n + 1} of ${entry.hints.length}, each a little plainer, none names the answer`, 200);
                 });
                 const { skill, costly } = hearing.routes ?? {};
@@ -290,8 +298,8 @@ const WORDS = {
                 const right = asked.answer?.fact ? story.factOf(asked.answer.fact) : asked.answer?.npc ? story.nameOf(asked.answer.npc) : String(asked.answer?.item ?? '').replace(/-/g, ' ');
                 blanks.ask(asked, 'question', `${id}.question`, `a question whose only right answer is: ${right}`, 160);
                 if (Array.isArray(asked.hints)) blanks.each(asked, 'hints', `${id}.hint`, n => `hint ${n + 1} of ${asked.hints.length}, each a little plainer, none names the answer`, 200);
-                blanks.ask(asked, 'reveal', `${id}.reveal`, 'what the right answer opens up', 280);
-                blanks.ask(asked, 'missed', `${id}.missed`, 'what happens when the player does not find it', 280);
+                blanks.prose('narrate', asked, 'reveal', `${id}.reveal`, 'what the right answer opens up', 280);
+                blanks.prose('narrate', asked, 'missed', `${id}.missed`, 'what happens when the player does not find it', 280);
             }
             return blanks;
         },
@@ -312,7 +320,7 @@ const WORDS = {
                 const who = story.nameOf(id);
                 blanks.ask(sheet, 'pronouns', `${id}.pronouns`, `the pronouns of ${who}, such as she/her`, 40);
                 blanks.ask(sheet, 'hook', `${id}.hook`, `why somebody would want to know ${who} better`, 160);
-                blanks.ask(sheet, 'routeType', `${id}.route-type`, 'the kind of bond in a few words, such as Slow Burn or Found Family', 40);
+                blanks.ask(sheet, 'routeType', `${id}.route-type`, `the kind of bond the player could develop with ${who}, in a complete phrase or one short sentence`, BOND_ROUTE_TYPE_MAX);
                 blanks.pick(`${id}.likes`, `what ${who} warms to`, KAMIGE_TABLES.tags, [3, 4], picked => { sheet.likes = picked; }, sheet.likes);
                 blanks.pick(`${id}.dislikes`, `what ${who} cannot stand; nothing that is among the likes`, KAMIGE_TABLES.tags, [3, 4], picked => { sheet.dislikes = picked; }, sheet.dislikes);
                 for (const [word, about] of Object.entries(PERSON_WORDS)) blanks.ask(sheet.words, word, `${id}.${word}`, about, 160);
@@ -342,7 +350,7 @@ const WORDS = {
                     const req = br.required.length ? `; only reached after learning: ${br.required.join(' / ')}` : '';
                     const told = br.revealedHere;
                     blanks.ask(line, 'label', `${line.id}.ask`, `what the player asks ${who} in '${scene.title}' (${scene.goal})${req}`, 140);
-                    blanks.ask(line, 'gist', `${line.id}.answer`, told.length ? `what ${who} answers; it has to make this known: ${told.join(' ')}${req}` : `what ${who} answers, and only what they can know${req}`, 300);
+                    blanks.prose('say', line, 'gist', `${line.id}.answer`, told.length ? `what ${who} answers; it has to make this known: ${told.join(' ')}${req}` : `what ${who} answers, and only what they can know${req}`, 300);
                 }
             }
             return blanks;
@@ -405,7 +413,9 @@ const WORDS = {
                         lines: existing[how]?.lines?.length ? structuredClone(existing[how].lines) : ['', ''],
                     };
                     blanks.ask(early[how], 'title', `early-${how}.title`, `title of the ending when ${about}`, 60);
-                    blanks.each(early[how], 'lines', `early-${how}.line`, () => `what the player reads when ${about}`, 200);
+                    early[how].lines.forEach((_, at, lines) => {
+                        blanks.prose('narrate', lines, at, `early-${how}.line-${at + 1}`, `what the player reads when ${about}`, 200);
+                    });
                 }
                 return blanks;
             }
@@ -449,7 +459,7 @@ export const KAMIGE_WORD_PARTS = Object.freeze(Object.keys(WORDS));
 function readLines(raw, slot, errors, gm) {
     if (!Array.isArray(raw) || raw.length < slot.least) return void errors.push(`${slot.key}:missing`);
     if (raw.length > slot.most) return void errors.push(`${slot.key}:too-many-lines`);
-    return raw.map((line, at) => {
+    const lines = raw.map((line, at) => {
         const where = `${slot.key}.${at + 1}`;
         const tag = line?.tag;
         let text = tidy(line?.text);
@@ -461,6 +471,9 @@ function readLines(raw, slot, errors, gm) {
         if (line.speaker === GM_AVATAR_ID && gm) text = enforceHouseVoiceOnText(text, gm, { ensureKaomoji: true });
         return { tag, speaker: line.speaker, ...(EXPRESSIONS.includes(line.expression) ? { expression: line.expression } : {}), text };
     });
+    const story = stripHandover(lines);
+    if (story.length < slot.least) errors.push(`${slot.key}:missing`);
+    return story;
 }
 
 function readSlot(raw, slot, errors, gm) {
@@ -473,7 +486,8 @@ function readSlot(raw, slot, errors, gm) {
         if (picked.length < slot.least || picked.length > slot.most) errors.push(`${slot.key}:choose-${slot.least}-to-${slot.most}`);
         return picked;
     }
-    const text = tidy(raw);
+    const value = tidy(raw);
+    const text = slot.tag ? stripHandoverText(value, slot.tag) : value;
     if (!text) errors.push(`${slot.key}:missing`);
     else if (text.length > slot.max) errors.push(`${slot.key}:over-${slot.max}-characters`);
     else if (text.length < slot.min) errors.push(`${slot.key}:under-${slot.min}-characters`);

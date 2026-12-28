@@ -256,6 +256,7 @@ export const kamigeCheckModule = Object.freeze({
     buildMessages(ctx) {
         return compilePrompt({
             moduleId: 'build',
+            storyText: false,
             campaign: { frozen: rulesPromptTerms() },
             persona: null,
             guests: '',

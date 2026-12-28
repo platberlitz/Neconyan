@@ -90,11 +90,30 @@ describe('Writing a kamige', () => {
     for (const [name, kamige] of Object.entries({ romance: { focus: 'romance' }, 'a mystery without bonds': { focus: 'mystery' }, 'a mystery and romance': { focus: 'both' } })) {
         for (const script of ['live', 'ahead']) {
             it(`drafts ${name}, ${script}, from an idea to a game that can begin`, async t => {
-                const { server, id } = await begun(t, { ...kamige, script });
+                const { server, id, answer } = await begun(t, { ...kamige, script });
+                if (name === 'romance' && script === 'ahead') {
+                    server.model.answers.set('build-script', async request => {
+                        const reply = await answer(request);
+                        const body = JSON.parse(reply.text);
+                        for (const [key, lines] of Object.entries(body.value)) {
+                            if (key.endsWith('.lines')) lines.push({ tag: 'narrate', text: 'What do you do, Mara?' });
+                        }
+                        return { ...reply, text: JSON.stringify(body) };
+                    });
+                }
                 const done = await write(server, id);
                 assert.equal(done.status, 'completed', JSON.stringify(done).slice(0, 1500));
                 const names = server.model.requests.map(request => request.stepNamespace);
                 assert.deepEqual(names.filter((entry, at) => names.indexOf(entry) !== at), [], 'every step has a name of its own');
+                if (name === 'romance' && script === 'ahead') {
+                    const { scenes } = (await readBuild(server, id)).parts.script.value;
+                    assert.ok(Object.keys(scenes).length);
+                    for (const scene of Object.values(scenes)) {
+                        assert.equal(scene.lines[0].text, 'The rain has not stopped.');
+                        assert.ok(scene.lines.every(line => !line.text.includes('What do you do')));
+                    }
+                    assert.ok(names.every(entry => !entry.includes('repair')));
+                }
                 t.diagnostic(`${names.length} steps`);
                 const begins = await call(server, 'POST', '/drafts', { buildId: id });
                 assert.equal(begins.status, 201, JSON.stringify(begins.data).slice(0, 1500));

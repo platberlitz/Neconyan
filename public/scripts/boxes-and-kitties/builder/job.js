@@ -14,7 +14,7 @@ export const PART_NAMES = Object.freeze({
     bestiary: 'the creatures', puzzles: 'the leads', bible: 'the Bible', opening: 'the opening', keepsakes: 'the keepsakes',
 });
 const SETTLED = ['completed', 'failed', 'interrupted', 'cancelled', 'conflict'];
-const LABELS = { stop: ['Stop', 'fa-stop'], connect: ['Connect a model first', 'fa-plug'], carry: ['Carry on', 'fa-play'], questions: ['Ask me questions', 'fa-comments'], write: ['Write the campaign', 'fa-feather'], review: ['Check the campaign', 'fa-list-check'], play: ['Play', 'fa-dice-d20'] };
+const LABELS = { stop: ['Stop', 'fa-stop'], lookup: ['Retry', 'fa-rotate'], connect: ['Connect a model first', 'fa-plug'], carry: ['Carry on', 'fa-play'], questions: ['Ask me questions', 'fa-comments'], write: ['Write the campaign', 'fa-feather'], review: ['Check the campaign', 'fa-list-check'], play: ['Play', 'fa-dice-d20'] };
 const CLAUSES = { needs_premise: 'the premise has to be written first', needs_facts: 'the facts have to be written first', waiting: 'a part it builds on was not written', needs_hearing: 'no scene has a hearing yet', laid_out_by_hand: 'the chapters around it were laid out by hand', too_many_suggestions: 'there are already too many waiting suggestions', unchanged: 'the model changed nothing in this part' };
 const FIRST_TRY = { context_too_small: 'Choose a model with a larger context for this step, or attach fewer lorebooks.', no_connection: 'Connect a model, then try again.', needs_hearing: 'Add a testimony on the Puzzles tab.', laid_out_by_hand: 'Open Kamige Maker and write it there.', too_many_suggestions: 'Use or discard a waiting suggestion, then try again.', unchanged: 'Say more plainly what should change, then ask again.' };
 const NOTHING_FOUND = 'The check found nothing that needs a change.';
@@ -123,7 +123,11 @@ export function attachJobs(ctx, { root, bar }) {
         const timer = setTimeout(end, ms);
         signal.addEventListener('abort', end);
     });
-    let ticket = null, job = null, carry = null, busy = false, findings = null, findingsRev = null, findingsIncomplete = false, clean = null, plan = null, planKey = '', lost = null, playNext = false;
+    const { refused, finish } = ctx.target ?? {};
+    let ticket = null, job = null, carry = null, busy = false, findings = null, findingsRev = null, findingsIncomplete = false, clean = null, plan = null, planKey = '', lost = null;
+    let playNext = Boolean(finish), stopping = null, lookupFailed = false, followRun = 0;
+    let cardRefusal = refused;
+    let discovering = Boolean(state.id);
     const failures = {};
     const watchers = new Set();
     try { ctx.askFirst ??= globalThis.localStorage?.getItem(ASK_FIRST_KEY) !== 'off'; } catch { ctx.askFirst = true; }
@@ -144,14 +148,13 @@ export function attachJobs(ctx, { root, bar }) {
             clearFindings();
             box.hidden = true;
         }
-        alert.textContent = error?.message || text;
+        alert.textContent = !(error instanceof TypeError) && error?.message || text;
         lost = error?.code === 'cast_selection_missing' && state.answer;
     };
     /** Typing is saved first; `text` says what waits when that did not work. */
     const saved = async text => {
         await state.flush();
-        if (state.conflict) return false;
-        if (state.dirty) shout(null, text);
+        if (state.dirty) shout(null, state.conflict ? state.message : text);
         return !state.dirty;
     };
 
@@ -168,6 +171,7 @@ export function attachJobs(ctx, { root, bar }) {
 
     function mode() {
         if (job) return 'stop';
+        if (lookupFailed) return 'lookup';
         // Without a model a kamige is made by hand, and Play says what is missing.
         if (shell && (state.build.sealed || !connected(ctx.settings?.()))) return 'play';
         // Every part written: 'Play' needs no model ('Check the campaign' is in Fine-tuning).
@@ -188,9 +192,9 @@ export function attachJobs(ctx, { root, bar }) {
         const key = JSON.stringify([now, saved.id, Object.values(saved.parts ?? {}).map(record => record.status + record.locked), saved.interview?.rounds?.length, saved.setup?.gm, state.answer?.toWrite, ctx.settings?.()?.values?.builder?.thinking]);
         [primary.lastChild.textContent, primary.firstChild.className] = [say?.[now] || LABELS[now][0], `fa-solid ${LABELS[now][1]}`];
         primary.dataset.bkMode = now;
-        primary.disabled = busy;
+        primary.disabled = busy || discovering || stopping || (now === 'stop' && !ticket);
         progress.textContent = job ? progressLine(job, [...(ctx.gms?.house ?? []), ...(ctx.gms?.custom ?? [])].find(gm => gm.id === state.setup()?.gm)?.displayName, shell, names) : runs ? requestLine(plan ?? {}) : '';
-        if (job || !runs || key === planKey || !state.id || state.dirty) return;
+        if (discovering || job || !runs || key === planKey || !state.id || state.dirty) return;
         planKey = key;
         plan = null;
         void own('POST', '/estimate', { action: now }).then(answer => answer?.plan, () => null).then(next => {
@@ -240,7 +244,7 @@ export function attachJobs(ctx, { root, bar }) {
 
     function changed() {
         draw();
-        drawFindings();
+        if (!cardRefusal) drawFindings();
         watchers.forEach(watcher => watcher());
     }
 
@@ -257,19 +261,24 @@ export function attachJobs(ctx, { root, bar }) {
         }
         busy = false;
         if (answer?.job || answer?.replay) return follow(answer.generation, answer.job);
+        playNext = false;
         if (answer) await reread();
         changed();
     }
 
     async function follow(next, live) {
+        const run = ++followRun;
+        const following = () => run === followRun && !signal.aborted;
         ticket = next ?? ticket;
         job = live ?? { action: next?.run?.action };
         carry = null;
         state.recover = reread;
         changed();
-        for (let delay = 0, seen = ''; !signal.aborted; delay = 1500) {
+        for (let delay = 0, seen = ''; following(); delay = 1500) {
             await wait(delay);
-            const view = signal.aborted ? null : await own('GET', '/job').catch(() => undefined);
+            if (!following()) return;
+            const view = await own('GET', '/job').catch(() => undefined);
+            if (!following()) return;
             const list = view?.generations ?? [];
             const found = list.find(item => item.operationId === ticket?.operationId) ?? list.find(item => item.jobId === view?.job?.jobId) ?? list[0];
             if (view?.job) {
@@ -282,13 +291,20 @@ export function attachJobs(ctx, { root, bar }) {
                 break;
             }
         }
-        if (signal.aborted) return;
+        if (!following()) return;
         await reread();
+        if (!following()) return;
+        finishFollowing(ticket);
+    }
+
+    function finishFollowing(done) {
         state.recover = job = null;
-        settle(ticket, true);
+        settle(done, true);
     }
 
     function settle(done, fresh) {
+        stopping = null;
+        if (done?.status === 'cancelled') playNext = false;
         const { result = {}, run } = done ?? {};
         const cleared = [...(result.written ?? []), ...(result.polished ?? []), ...(result.suggested ?? []), result.proposal?.part, ...(result.proposals ?? []).map(p => p?.part)].filter(Boolean);
         for (const part of cleared) delete failures[part];
@@ -312,12 +328,16 @@ export function attachJobs(ctx, { root, bar }) {
         }
         if (fresh || failedPolish) [alert.textContent, ctx.jobs.arrived] = [failLine(done, say, names), result.proposal?.id];
         changed();
-        const next = playNext && run?.finish;
-        playNext = false;
-        if (next && done.status === 'completed' && !result.failed?.length) void play();
+        if (playNext) {
+            if (!run?.finish) return finishAndPlay();
+            playNext = false;
+            if (done.status === 'completed' && !result.failed?.length) return void play();
+        }
+        if (fresh && cardRefusal) refuse(cardRefusal);
     }
 
     function run(action, extra = {}) {
+        if (discovering || lookupFailed || stopping) return;
         if (!connected(ctx.settings?.())) return connect();
         return start(async () => {
             if (!await saved(UNSAVED_RUN)) return null;
@@ -337,8 +357,29 @@ export function attachJobs(ctx, { root, bar }) {
     }
 
     function press() {
+        if (discovering || stopping) return;
         const [now, stopped] = [mode(), carry];
-        if (now === 'stop') return ticket && ticketCall(ticket, 'stop').catch(error => shout(error, 'Stop did not reach the server. Try again.'));
+        if (now === 'lookup') return discover();
+        if (now === 'stop') {
+            if (!ticket) return;
+            playNext = false;
+            const requested = stopping = ticket;
+            draw();
+            return ticketCall(requested, 'stop').then(answer => {
+                const generation = answer?.generation;
+                if (signal.aborted || stopping !== requested || !SETTLED.includes(generation?.status) || ticket?.operationId !== generation.operationId) return;
+                // Stop returns the final ticket itself; it need not wait for another status read.
+                followRun += 1;
+                finishFollowing(generation);
+                void reread();
+            }, error => {
+                if (stopping === requested) shout(error, 'Stop did not reach the server. Try again.');
+            }).finally(() => {
+                if (stopping !== requested) return;
+                stopping = null;
+                draw();
+            });
+        }
         if (now === 'connect') return connect();
         if (now === 'play') return play();
         if (now !== 'carry') return run(now);
@@ -356,19 +397,35 @@ export function attachJobs(ctx, { root, bar }) {
     }
 
     async function play() {
+        cardRefusal = null;
         busy = true;
         alert.textContent = '';
         draw();
         // The account may still hold the older words, and a story would start from those.
         const ready = await saved('Your last changes are not saved yet, so the story did not start. Try again in a moment.');
         if (shell) box.hidden = true;
-        if (ready) await Promise.resolve(state.id && ctx.onPlay(state.id)).catch(error => {
-            shout(error, 'This build could not be played. Try again.');
-            const { problems, unfinished } = error?.body ?? {};
-            (unfinished ? offerRest : showProblems)(problems);
-        });
+        if (ready) await Promise.resolve(state.id && ctx.onPlay(state.id)).catch(refuse);
         busy = false;
         draw();
+    }
+
+    function finishAndPlay() {
+        if (stopping) return;
+        cardRefusal = null;
+        if (!connected(ctx.settings?.())) {
+            playNext = false;
+            changed();
+            return connect();
+        }
+        playNext = true;
+        if (!job && !discovering && !lookupFailed) return run('write', { finish: true });
+    }
+
+    /** Why the story did not start, and what to do next. */
+    function refuse(error) {
+        shout(error, 'This build could not be played. Try again.');
+        const { problems, unfinished } = error?.body ?? {};
+        (unfinished ? offerRest : showProblems)(problems);
     }
 
     /** A kamige with parts missing can have them written into it, and then it plays. */
@@ -385,10 +442,7 @@ export function attachJobs(ctx, { root, bar }) {
             h('p', { text: 'A version is saved first. The missing parts are then written into this kamige itself, and what is already written stays word for word.' }),
             h('p', { text: 'Writing can take several minutes. You can leave this page and press Play again later.' }),
             h('div', { dataset: { bkPair: 'true' } }, [
-                answer('Write the rest and play', () => {
-                    playNext = true;
-                    void run('write', { finish: true });
-                }, { variant: 'primary', className: 'bk-bld-rest' }),
+                answer('Write the rest and play', finishAndPlay, { variant: 'primary', className: 'bk-bld-rest' }),
                 answer('Cancel', () => primary.focus()),
             ]),
         ]));
@@ -418,7 +472,7 @@ export function attachJobs(ctx, { root, bar }) {
 
     ctx.jobs = {
         run, failText: item => failText(item, say),
-        get busy() { return Boolean(job || busy); },
+        get busy() { return Boolean(job || busy || discovering || lookupFailed); },
         failure: part => failures[part],
         partState: part => job?.progress?.parts?.[part],
         /** Adopts the build returned. An unlock never waits: unsaved words may need it. */
@@ -441,23 +495,35 @@ export function attachJobs(ctx, { root, bar }) {
         },
         watch: watcher => watchers.add(watcher) && (() => watchers.delete(watcher)),
     };
-    state.subscribe(() => { draw(); if (findings) drawFindings(); });
+    state.subscribe(() => { draw(); if (findings && !cardRefusal) drawFindings(); });
     draw();
-    // Play in Mine found something to put right.
-    const { problems, unfinished, finish } = ctx.target ?? {};
-    (unfinished ? offerRest : showProblems)(problems);
-    // A job started earlier, on this screen or another, is found again.
-    if (state.id) {
-        void own('GET', '/job').then(view => {
-            const list = view?.generations ?? [];
+    // Play on a card was refused, or a surprise was just drawn.
+    if (cardRefusal) refuse(cardRefusal);
+    // Check for existing work before acting on a pending request to write and play.
+    async function discover() {
+        if (lookupFailed) alert.textContent = '';
+        discovering = true;
+        draw();
+        let view;
+        try {
+            view = await own('GET', '/job');
+        } catch (error) {
             if (signal.aborted) return;
-            if (view?.job && unfinished) box.hidden = true;
-            if (view?.job) return follow(list.find(item => item.jobId === view.job.jobId) ?? list[0], view.job);
-            // A surprise just drawn is written, then it begins.
-            playNext ||= finish;
-            if (finish) return run('write', { finish });
-            if (SETTLED.includes(list[0]?.status)) settle(list[0], false);
-        }, () => {});
+            discovering = false;
+            lookupFailed = true;
+            shout(error, 'The writing status could not be checked. Try again.');
+            changed();
+            return;
+        }
+        if (signal.aborted) return;
+        discovering = lookupFailed = false;
+        const list = view?.generations ?? [];
+        if (view?.job) return follow(list.find(item => item.jobId === view.job.jobId) ?? list[0], view.job);
+        if (playNext) return finishAndPlay();
+        if (SETTLED.includes(list[0]?.status)) settle(list[0], false);
+        else changed();
+        if (cardRefusal) refuse(cardRefusal);
     }
+    if (state.id) void discover();
     return ctx.jobs;
 }

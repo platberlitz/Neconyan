@@ -12,6 +12,7 @@ export const KAMIGE_FOCUS = Object.freeze(['mystery', 'romance', 'both']);
 export const KAMIGE_SCRIPTS = Object.freeze(['live', 'ahead']);
 export const EARLY_STOPS = Object.freeze(['health', 'resolve', 'doom', 'forfeit']);
 export const SCRIPT_CHARACTERS = KAMIGE_TABLES.script.total;
+export const BOND_ROUTE_TYPE_MAX = 120;
 
 const TEXT_MAX = KAMIGE_TABLES.script.line;
 const DATA = Object.freeze({ depth: 10, values: 600 });
@@ -174,7 +175,9 @@ export const KAMIGE_SHAPES = Object.freeze({
     scenes: record({ scenes: listOf(COUNTS.scenes, scene), flags: listOf(COUNTS.flags, data) }),
     talks: mapOf(COUNTS.scenes, listOf(COUNTS.talks, talk)),
     script,
-    testimonies: record({ testimonies: listOf(COUNTS.testimonies, hearing), deductions: listOf(COUNTS.deductions, deduction) }),
+    testimonies: record({
+        testimonies: listOf(COUNTS.testimonies, hearing), deductions: listOf(COUNTS.deductions, deduction), lostHearing: data,
+    }),
     bonds: record({ people: mapOf(COUNTS.people, person) }),
     routes: record({
         lock: record({ scene: id, mode: oneOf(['earned', 'chosen']), stage: id, ask: data, said: data }),

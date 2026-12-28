@@ -71,6 +71,7 @@ describe('dialogue puzzle speech-alone and free-action fidelity', () => {
         expect(result.dialogue.cost).toBe(0);
         expect(result.dialogue.replyCtx.name).toBe('Father Aldous');
         expect(result.dialogue.replyCtx.line).toBe('What do you think of Beau?');
+        expect(result.after.adventure.talk.log.at(-1).spoken).toBe('What do you think of Beau?');
         const prompt = dialogueReplyModule.buildMessages(result.dialogue.replyCtx);
         expect(prompt.messages[1].content).toContain('What do you think of Beau?');
     });
@@ -82,6 +83,15 @@ describe('dialogue puzzle speech-alone and free-action fidelity', () => {
         expect(result.dialogue.topic).toBe('free');
         expect(result.dialogue.cost).toBe(0);
         expect(result.dialogue.replyCtx.line).toBe('I tell it out loud "What do you think of Beau?"');
+        expect(result.after.adventure.talk.log.at(-1).spoken).toBe('What do you think of Beau?');
+    });
+
+    test('Talk drops closing cues from generated replies and retains story questions', () => {
+        const reply = dialogueReplyModule.parse('(worried) The bell rings at dusk. Did you take the logbook? What do you do, Mara?\nYour call, captain.');
+        expect(dialogueReplyModule.validate(reply)).toEqual({
+            ok: true,
+            value: { expression: 'worried', text: 'The bell rings at dusk. Did you take the logbook?' },
+        });
     });
 
     test('action alone ("I ask Father, out loud, to tease Beau, what he thinks of him") is never hijacked by a choice card, even offline', () => {
