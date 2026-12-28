@@ -245,7 +245,7 @@ for (const device of ['phone', 'desktop']) {
             const notice = page.locator(`${ROOT} .bk-table-notice .bk-storyteller-notice`);
             await expect(notice).toBeVisible({ timeout: 45000 });
             await expect(notice.locator('.bk-storyteller-notice-step')).toHaveText('This action check');
-            await expect(notice.locator('.bk-storyteller-notice-text'))
+            await expect(notice.locator('.bk-storyteller-notice-text > span'))
                 .toHaveText('The reply did not follow the table rules. Tried: Current chat connection. The house rules judged your action.');
             expect(checks).toBeGreaterThan(0);
             await expect(page.locator(`${ROOT} .bk-story`)).toContainText('The garden lanterns dip toward the flagstones', { timeout: 45000 });
