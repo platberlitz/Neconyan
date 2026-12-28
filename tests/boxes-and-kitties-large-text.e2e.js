@@ -126,8 +126,10 @@ async function openTable(app, kind, phone = false) {
         await waitForChoices(page);
     }
     if (kind === 'battle') {
+        const fight = page.locator(`${ROOT} .bk-encounter .bk-plaque`);
         await goToChoicesPage(page, phone);
-        await page.locator(`${ROOT} .bk-encounter .bk-plaque`)[phone ? 'tap' : 'click']();
+        await goToChoice(page, fight, phone);
+        await press(page, fight, phone);
         await expect(page.locator(ROOT)).toHaveAttribute('data-bk-mode', 'battle', { timeout: 30000 });
         await expect(page.locator(`${ROOT} .bk-choices .bk-deck`).first()).toBeVisible({ timeout: 30000 });
     }
@@ -172,6 +174,11 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
             await settle(page);
             if (layout === LAYOUTS[0]) await screenshot(page, info, `large-${kind}-phone`);
             problems.push(...(await outOfPlace(page)).map(problem => `${layout}: ${problem}`));
+        }
+        if (kind === 'campaign') {
+            await page.setViewportSize({ width: 360, height: 640 });
+            await settle(page);
+            problems.push(...(await outOfPlace(page)).map(problem => `360x640 at 150%: ${problem}`));
         }
         await page.setViewportSize({ width: 393, height: 852 });
         for (const zoom of ['100%', '125%']) {
@@ -241,8 +248,10 @@ for (const kind of ['standing', 'portrait']) {
             await page.locator(`${ROOT} [data-campaign-id='${id}']`).first().tap();
             await waitForChoices(page);
             await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+            const fight = page.locator(`${ROOT} .bk-encounter .bk-plaque`);
             await goToChoicesPage(page, true);
-            await page.locator(`${ROOT} .bk-encounter .bk-plaque`).tap();
+            await goToChoice(page, fight, true);
+            await fight.tap();
             const box = page.locator(`${ROOT} .bk-battle-plate .bk-actor[data-actor-id='pc'] .bk-medallion`);
             await expect(box.locator('img')).toBeVisible({ timeout: 30000 });
             const framing = () => box.evaluate(node => {
