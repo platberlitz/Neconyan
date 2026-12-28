@@ -69,8 +69,20 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let restoreControls;
     let heldFit = false;
     let deferredTalk = null;
+    let choiceAnchor;
+
+    function rememberChoice() {
+        const current = pager.current();
+        if (choiceAnchor || !drawnFor || current?.kind !== 'choices') return;
+        const focused = document.activeElement;
+        const button = (focused && current.node.contains(focused) && focused)
+            || current.node.querySelector('.bk-act-speak-pill:not([hidden])')
+            || current.node.querySelector('button:not([hidden], [disabled])');
+        if (button) choiceAnchor = button;
+    }
 
     function restoreChoices() {
+        rememberChoice();
         restoreControls?.();
         restoreControls = null;
     }
@@ -397,8 +409,13 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             jumpTo = placeOf([talkStart, 0]);
             reading = pages[jumpTo].at;
         }
-        const focusedPage = focus ? pages.findIndex(page => page.kind === 'choices' && page.node.contains(focus)) : -1;
-        if (sameTurn && wasOnChoices && focusedPage >= 0) jumpTo = focusedPage;
+        // Regrouping can move the same controls to a different page number.
+        const anchor = phoneTalk?.key === lastTalkKey ? choiceAnchor || focus : focus;
+        const anchoredPage = anchor ? pages.findIndex(page => page.kind === 'choices' && (
+            page.node.contains(anchor) || (anchor.matches('.bk-act-speak-pill') && page.node.querySelector('.bk-act-speak-pill:not([hidden])'))
+        )) : -1;
+        choiceAnchor = null;
+        if (sameTurn && wasOnChoices && !newExchange && anchoredPage >= 0) jumpTo = anchoredPage;
         lastContentKey = contentKey;
         lastBaseKey = baseKey;
         lastTalkKey = phoneTalk?.key || '';
