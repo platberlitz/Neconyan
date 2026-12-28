@@ -9,8 +9,9 @@ import { write as writeCard } from '../src/character-card-parser.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { PART_VALUES, openBuild, openTab } from './boxes-and-kitties-builder-e2e-fixture.js';
-import { ROOT, goToChoicesPage, goToSetupStep, openAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, goToChoicesPage, goToSetupStep, openAccount, openWebKitAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
 import { closeStageCard, follow, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { applyIOSOnlyCss } from './ios-safari-emulation.js';
 
 // Who stands on the stage while a story is read, and whether every word of it can be read: with invited characters and a Persona who have sprites.
 
@@ -54,11 +55,11 @@ const figure = (page, colour) => page.evaluate(colour => {
 }, colour);
 
 /** Plays 'Wrong Turn', a finished story with Alhaitham brought along, as Kris. Everyone but the villagers has a sprite. */
-async function begin(app, phone) {
+async function begin(app, phone, { openPage = openAccount, afterReload } = {}) {
     const folder = path.join(app.dataRoot, 'default-user');
     fs.mkdirSync(path.join(folder, 'User Avatars'), { recursive: true });
     fs.writeFileSync(path.join(folder, 'User Avatars', PERSONA), makeCharacterPng({ name: 'Kris' }));
-    const { page } = await openAccount(app, { phone, configureSettings: ({ power_user: saved }) => {
+    const { page } = await openPage(app, { phone, configureSettings: ({ power_user: saved }) => {
         saved.personas = { ...saved.personas, [PERSONA]: 'Kris' };
         saved.persona_descriptions = { ...saved.persona_descriptions, [PERSONA]: { description: 'Kris is a detective.', title: '', position: 0 } };
     } });
@@ -92,16 +93,17 @@ async function begin(app, phone) {
         const made = await send(page, 'POST', `/campaigns/${id}/assets/upload`, { kind: 'sprite', slot, label: slot, mime: 'image/png', data: await figure(page, colour), cutout: false });
         (sprites[who] ??= []).push(JSON.stringify(made).match(/upl-[a-z0-9-]+/)[0]);
     }
-    await comeBack(page, phone);
+    await comeBack(page, phone, afterReload);
     return { page, id, sprites };
 }
 
 /** Reloads the app and opens the story again from the Hall. */
-async function comeBack(page, phone) {
+async function comeBack(page, phone, afterReload) {
     await page.reload();
     await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 90000 });
     await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
     await openKamige(page);
+    await afterReload?.(page);
     await press(page, page.getByRole('button', { name: /^Continue / }).first(), phone);
     await settled(page);
     await closeStageCard(page, phone);
@@ -302,3 +304,31 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         }
     });
 }
+
+test('Linux WebKit keeps both sprites when returning from a talk and fits the whole scene', async ({ app }, info) => {
+    test.setTimeout(420000);
+    let browser;
+    try {
+        const { page, id, sprites } = await begin(app, true, {
+            openPage: async (app, options) => {
+                const account = await openWebKitAccount(app, options);
+                browser = account.browser;
+                return account;
+            },
+            afterReload: async page => {
+                await page.addStyleTag({ content: '* { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }' });
+                await applyIOSOnlyCss(page);
+            },
+        });
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await readAll(page, id, true);
+        await press(page, page.locator(`${ROOT} .bk-page--choices`).getByRole('button', { name: 'Talk to Beau' }), true);
+        await settled(page);
+        await goToChoicesPage(page, true);
+        await turnTo(page, true, 'You ask where I was');
+        await rightPeople(page, await open(page), sprites, true);
+        await screenshot(page, info, 'phone-stage-talk-open-webkit');
+    } finally {
+        await browser?.close();
+    }
+});
