@@ -76,7 +76,8 @@ export async function playOne(page, phone, turn) {
 /** Makes one press and waits until the turn the server answered with is on the page. */
 export async function follow(page, act) {
     const choices = page.locator(`${ROOT} .bk-page--choices`);
-    const before = await choices.innerHTML();
+    const markup = () => choices.evaluateAll(pages => pages.map(card => card.innerHTML));
+    const before = JSON.stringify(await markup());
     const [response] = await Promise.all([
         page.waitForResponse(answer => answer.request().method() === 'POST' && /\/(choose|present)$/.test(new URL(answer.url()).pathname), { timeout: 30000 }),
         act(),
@@ -87,7 +88,7 @@ export async function follow(page, act) {
         if (state.phase === 'narrating') {
             return new RegExp(`Turn ${state.turn + 1}\\b`).test(await page.locator(`${ROOT} .bk-topbar-meta`).first().textContent());
         }
-        return await choices.innerHTML().catch(() => before) !== before && await choices.locator('button:not([disabled])').count() > 0;
+        return JSON.stringify(await markup()) !== before && await choices.locator('button:not([disabled])').count() > 0;
     }, { timeout: 30000, message: 'the next turn is drawn' }).toBe(true);
 }
 

@@ -136,6 +136,44 @@ const VARIANTS = [
 ];
 
 for (const { engine, phone, label } of VARIANTS) {
+    test(`a stopped opening offers Retry until the model tells it (${label})`, async ({ app }, info) => {
+        test.setTimeout(240000);
+        const providerOrigin = app.provider.url.replace(/\/v1$/, '');
+        const release = () => fetch(`${providerOrigin}/fixture/release`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const originalReply = app.provider.mode.reply;
+        app.provider.mode.reply = storyReply({ opening: 0, turn: 0, lastRoles: [] });
+        const { page, close } = await openLive(app, { phone, engine });
+        try {
+            await startCampaign(page, phone);
+            app.provider.mode.hold = ['mewmory-writer', MODEL];
+            await press(page, page.locator(`${ROOT} .bk-begin`), phone);
+            await expect.poll(() => liveTicket(page, 'begin').then(ticket => ticket?.campaignId || null), { timeout: 15000 }).not.toBeNull();
+            const opening = await liveTicket(page, 'begin');
+            const stopped = await page.evaluate(async id => {
+                const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
+                return (await createApi().call('POST', `/generations/${id}/stop`, {})).generation;
+            }, opening.operationId);
+            expect(stopped).toMatchObject({ status: 'cancelled', reason: 'stopped', retryable: true });
+            const notice = page.locator(`${ROOT} .bk-table-notice .bk-storyteller-notice`);
+            await expect(notice).toContainText('The opening', { timeout: 30000 });
+            const retry = notice.getByRole('button', { name: 'Retry' });
+            await expect(retry).toBeInViewport({ ratio: 1 });
+            await expect(notice.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
+            await screenshot(page, info, `${label}-opening-retry`);
+            app.provider.mode.hold = '';
+            await release();
+            await press(page, retry, phone);
+            await expect(page.locator(`${ROOT} .bk-story`)).toContainText(OPENING_LINE, { timeout: 30000 });
+            await waitForChoices(page);
+            await expect(notice).toHaveCount(0);
+        } finally {
+            app.provider.mode.hold = '';
+            app.provider.mode.reply = originalReply;
+            await release().catch(() => {});
+            await close();
+        }
+    });
+
     test(`story requests survive reloads, backgrounding and Stop (${label})`, async ({ app }, info) => {
         test.setTimeout(300000);
         const providerOrigin = app.provider.url.replace(/\/v1$/, '');
@@ -231,17 +269,21 @@ for (const { engine, phone, label } of VARIANTS) {
             });
             expect(stopped).toMatchObject({ status: 'cancelled', reason: 'stopped', retryable: true });
             await expect(page.locator(`${ROOT} .bk-table-view`)).toHaveAttribute('data-bk-phase', 'paused-error', { timeout: 15000 });
-            await expect(page.locator(`${ROOT} .bk-resume`)).toBeVisible();
+            const story = page.locator(`${ROOT} .bk-story`);
+            await expect(story.locator('.bk-page[data-bk-active="true"] .bk-entry:not(.is-pending)')).toBeVisible();
+            await expect(story).toContainText(TURN_LINE);
+            await expect(story.locator('.bk-entry.is-pending')).toHaveCount(1);
+            await settleCssTransitions(page);
+            await screenshot(page, info, `${label}-turn-stopped`);
+            await press(page, story.locator('.bk-to-choices-btn'), phone);
+            await expect(story.locator('.bk-page[data-bk-active="true"] .bk-resume')).toBeVisible();
             await expect(page.locator(`${ROOT} .bk-choices`)).toContainText('You stopped the storyteller');
             await release();
             await quiet();
             await expect(page.locator(`${ROOT} .bk-table-view`)).toHaveAttribute('data-bk-phase', 'paused-error');
             expect(await toldTurns()).toBe(turnLinesBefore);
             expect(await layoutProblems(page)).toEqual([]);
-            await settleCssTransitions(page);
-            await screenshot(page, info, `${label}-turn-stopped`);
-
-            // The notice beside the roll offers Retry on every layout; the paged choices sheet may be closed.
+            // The notice also offers Retry directly from the reading pages.
             const noticeRetry = page.locator(`${ROOT} .bk-table-notice .bk-storyteller-retry`);
             await expect(noticeRetry).toBeVisible();
             await press(page, noticeRetry, phone);

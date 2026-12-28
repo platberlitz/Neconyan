@@ -14,6 +14,14 @@ import { next } from './boxes-and-kitties-kamige-server.js';
 
 // A library character invited into a story written ahead: they come along and can be talked to, with no model connected.
 
+async function showControl(page, control, phone) {
+    const forward = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+    for (let i = 0; phone && i < 16 && !await control.isVisible() && await forward.isEnabled(); i += 1) {
+        await press(page, forward, phone);
+    }
+    await expect(control).toBeVisible();
+}
+
 for (const [size, phone] of [['phone', true], ['desktop', false]]) {
     test(`a character invited into Kneading You comes along on ${size}`, async ({ app }, info) => {
         test.setTimeout(180000);
@@ -87,10 +95,22 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await press(page, page.locator(`${ROOT} .bk-page--choices`).getByRole('button', { name: 'Talk to Mira' }), phone);
         await settled(page);
         await goToChoicesPage(page, phone);
-        await expect(page.locator(`${ROOT} .bk-page--choices .bk-talk-lines .bk-plaque`).first()).toBeVisible();
+        const active = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`);
+        const talkLine = active.locator('.bk-talk-lines .bk-plaque').first();
+        await showControl(page, talkLine, phone);
+        await press(page, talkLine, phone);
+        await settled(page);
+        if (phone) {
+            await expect(active).toHaveAttribute('data-bk-page-kind', 'talk');
+            await expect.poll(() => active.evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+            await expect(page.locator(`${ROOT} .bk-more-below:visible`)).toHaveCount(0);
+        }
         await settle(page);
-        await screenshot(page, info, `v12-invite-talk-${size}`);
-        await press(page, choices.getByRole('button', { name: 'Leave', exact: true }), phone);
+        await take('table-talk');
+        await goToChoicesPage(page, phone);
+        const leave = active.getByRole('button', { name: 'Leave', exact: true });
+        await showControl(page, leave, phone);
+        await press(page, leave, phone);
         await settled(page);
         await goToChoicesPage(page, phone);
         const move = choices.getByRole('group', { name: 'Move on', exact: true }).getByRole('button').first();
@@ -111,7 +131,22 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         const title = 'The Last Ferry Home';
         const persona = 'wren-party-test.png';
         const description = 'Wren repairs harbour clocks and keeps a folded tide chart inside one boot.';
-        const response = 'The lights stayed on even in that sideways rain, though the green lantern always made the lane look farther away than it was. I remember the reflection under the bridge, steady in the water while everything else shook.';
+        const response = [
+            'The lights stayed on even in that sideways rain, though the green lantern always made the lane look farther away than it was',
+            'I remember the reflection under the bridge, steady in the water while everything else shook',
+        ].join('. ') + (phone ? '. ' + [
+            'What I liked most was the sound of the rain as it caught the cold tin roof, each little drop coming down loud enough to hear on its own',
+            'with the louder drops breaking over the brim of my hat, the way they used to gather at the corner of the shed where we waited and stared across the slow dark water',
+            'with no sound of a motor to tell how far along the boat had got and hardly a stripe of light between the wharf and the other side, just the little green shape moving whenever our eyes moved',
+            'and the little pools of water on the boards, almost warm where the lamp reached them, with the splashes under the steps making them shiver like the water in a shallow bowl',
+            'and the shadows up in the roof among the beams, those deep pockets of dark where the old wood took on the colour of the river and everything seemed much softer than it looked by daylight',
+            'and the cold smell of leaves gone flat in the gutters, with the rain rising and falling so gently you could almost follow it across the roof from one end to the other if you kept very still',
+            'and the dim blue air beyond the steps, where I could never quite pick out whether I was looking at the sky or the water because both had turned the same grey by then',
+            'and the knots in the railing changing colour in the wet, so much darker than the rest of the wood that I could count them without lifting my chin into the wind',
+            'and the pale edge of a strap hanging from the post, heavy with water and only just long enough to brush the boards each time it swung over the gap',
+            'and a thin row of drops along the gutter, each holding the same little spot of light until it fell into the shadow under the far edge',
+            'until finally I stopped trying to make things out and just watched those tiny lights shake across the surface while we stood there listening to the last of the rain',
+        ].join(', ') : '') + '.';
         const story = script();
         let partyPrompt;
         let partyAttempts = 0;
@@ -226,13 +261,28 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await expect(nextLine).toBeEnabled();
         await tap(nextLine);
         if (await pages.getByText(line).count()) await tap(nextLine);
-        await expect(pages).toContainText(response);
         await expect(pages).not.toContainText('What do you do, Wren?');
         const photo = pages.locator('.bk-bubble-portrait');
         await expect(photo).toBeVisible();
         await expect(photo).toHaveAttribute('src', portraitUrl);
         await expect.poll(() => photo.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
         await screenshot(page, info, `kamige-my-party-owned-reply-${size}`);
+        if (phone) {
+            const parts = [];
+            const content = pages.locator('.bk-say');
+            while (await content.isVisible() && parts.length < 10) {
+                await expect.poll(() => chat.locator('.bk-relog-body').evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+                const spoken = (await content.textContent()).replace(/^‘|’$/g, '');
+                parts.push(spoken);
+                await tap(nextLine);
+                if (await content.isVisible() && (await content.textContent()).replace(/^‘|’$/g, '') === spoken) await tap(nextLine);
+            }
+            expect(parts.length).toBeGreaterThan(1);
+            expect(parts.join(' ')).toBe(response);
+            await expect(chat.getByRole('textbox', { name: 'Your words' })).toBeVisible();
+        } else {
+            await expect(pages).toContainText(response);
+        }
         await tap(chat.getByRole('button', { name: 'Leave', exact: true }));
         await expect(trigger).toBeFocused();
         const atScene = (await state()).kamige.scene.title;

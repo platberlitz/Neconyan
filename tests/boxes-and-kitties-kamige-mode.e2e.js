@@ -150,9 +150,7 @@ for (const phone of [true, false]) {
             for (const box of await row.locator('button').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))) {
                 expect(box.height).toBeGreaterThanOrEqual(44);
             }
-            // The narrator fades in just after the table does.
-            await expect(page.locator(`${ROOT} .bk-actor-slot img`).last()).toBeVisible();
-            await expect.poll(() => page.locator(`${ROOT} .bk-actor-slot`).evaluateAll(slots => slots.some(slot => window.getComputedStyle(slot).opacity === '1'))).toBe(true);
+            await expect(page.locator(`${ROOT} .bk-actor-slot img:visible, ${ROOT} .bk-stage-cast span:visible`).first()).toBeVisible();
             await screenshot(page, info, `kamige-story-${story.id}-${size}`);
             await expect(page.locator(`${ROOT} .bk-reroll`)).toHaveCount(0);
             await expect(page.locator(`${ROOT} [data-bk-art-progress]`), 'nothing is being drawn').toBeHidden();
@@ -179,6 +177,8 @@ for (const phone of [true, false]) {
             const ending = page.locator(`${ROOT} .bk-act-break`);
             await expect(ending).toBeVisible();
             await expect(ending).toContainText('End of Chapter 1');
+            await expect(ending.locator('.bk-party-keep, [data-advance-id="hardy"]')).toHaveCount(0);
+            await expect(ending.locator('.bk-offer')).toHaveCount(2);
             await expect.poll(() => page.evaluate(() => {
                 const track = document.querySelector('#bk-root .bk-pages').getBoundingClientRect();
                 const panel = document.querySelector('#bk-root .bk-act-break').closest('.bk-page').getBoundingClientRect();
@@ -187,7 +187,14 @@ for (const phone of [true, false]) {
             await expect.poll(() => scrollCue(page)).toBe('');
             await screenshot(page, info, `kamige-chapter-break-${story.id}-${size}`);
             expect(await cutOff(page, '.bk-offer'), 'every advance shows whole').toEqual([]);
+            await press(page, ending.getByRole('radio').first(), phone);
+            await expect(ending.getByRole('radio', { checked: true })).toHaveCount(1);
+            await expect(ending.locator('.bk-offer[aria-checked="true"] .fa-check')).toBeVisible();
             const more = page.locator(`${ROOT} .bk-more-below`);
+            if (phone) {
+                await expect(more).toBeHidden();
+                expect(await cutOff(page, '.bk-act-banner, .bk-advance-go')).toEqual([]);
+            }
             for (let pressed = 0; pressed < 6 && await more.isVisible(); pressed += 1) {
                 const from = await page.locator(`${ROOT} .bk-page[data-bk-active="true"]`).evaluate(node => node.scrollTop);
                 await press(page, more, phone);
@@ -221,6 +228,22 @@ for (const phone of [true, false]) {
                 await expect.poll(async () => (await reading(page)).length).toBeGreaterThan(0);
                 expect((await reading(page)).unread).toBe(0);
             }
+            await goToChoicesPage(page, phone);
+            await press(page, ending.getByRole('radio').first(), phone);
+            const startChapter = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/advance'));
+            await press(page, ending.locator('.bk-advance-go'), phone);
+            const advanced = await startChapter;
+            expect(advanced.ok()).toBe(true);
+            const { state: chapter } = await advanced.json();
+            expect(chapter.act).toBe(2);
+            const card = page.locator(`${ROOT} .bk-page[data-bk-page-kind="chapter"][data-bk-active="true"]`);
+            await expect(card.getByRole('heading', { name: 'Chapter 2' })).toBeVisible();
+            for (const turn of chapter.turns.filter(turn => turn.act < chapter.act)) {
+                await expect(page.locator(`${ROOT} .bk-pages [data-turn="${turn.n}"]`)).toHaveCount(0);
+            }
+            await screenshot(page, info, `kamige-chapter-start-${story.id}-${size}`);
+            await goToChoicesPage(page, phone);
+            await expect(page.locator(`${ROOT} .bk-page--choices[data-bk-active="true"] button:enabled`).first()).toBeVisible();
             expect(errors).toEqual([]);
         });
     }

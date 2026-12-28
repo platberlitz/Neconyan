@@ -945,8 +945,9 @@ describe('Curated 45-case offline free-action evaluation corpus', () => {
 describe('Free actions through the service and the selected Adjudicator', () => {
     const MODEL_REASON = 'Humming a lullaby will not tame a dog that is not in this scene.';
 
-    function judged({ hang = false, adjudication = null } = {}) {
+    function judged({ hang = false, adjudication = null, prose = '' } = {}) {
         const calls = [];
+        const story = { fails: false };
         const modules = {
             profiles: {
                 captureGenerationBinding(_directories, selection) {
@@ -962,15 +963,17 @@ describe('Free actions through the service and the selected Adjudicator', () => 
                     calls.push({ profile: request.binding?.profileId ?? 'current', step, request });
                     if (step === 'free-action-adjudicate') {
                         if (hang) return new Promise(() => {});
+                        if (prose) return { text: prose, model: 'judge' };
                         if (adjudication) return { text: JSON.stringify(adjudication), model: 'judge' };
                         return { text: JSON.stringify({ classification: 'callout', category: 'conjure_unowned', severity: 'minor', reason: MODEL_REASON, inCharacterHook: 'The GM raises an eyebrow.' }), model: 'judge' };
                     }
+                    if (story.fails) return { text: '', model: 'main' };
                     return { text: ' Lantern light trembles over the wet stones while everyone waits to see what you do next.', model: 'main' };
                 },
             },
             version: { getSettingsRevision: () => 7 },
         };
-        return { calls, modules };
+        return { calls, modules, story };
     }
 
     async function table(t, generation) {
@@ -1075,7 +1078,8 @@ describe('Free actions through the service and the selected Adjudicator', () => 
         assert.match(chosen.body.judgement.detail, /no reply/);
         const shown = await bk.getCampaign(accountRoot, id);
         assert.deepEqual(shown.storyteller.notice, {
-            step: 'turn',
+            step: 'action',
+            seq: chosen.body.state.seq,
             reason: 'timeout',
             detail: chosen.body.judgement.detail,
             route: { attempts: [{ attempt: 1, label: 'Judge', profileId: 'judge', ok: false, reason: 'timeout' }] },
@@ -1085,6 +1089,35 @@ describe('Free actions through the service and the selected Adjudicator', () => 
         assert.equal(asked[0].request.signal.aborted, true, 'the stalled request was cancelled');
         const locked = stored().log.events.filter(record => record.type === 'choice.locked' || record.type === 'gm.callout');
         assert.equal(locked.length, 1, 'one committed action');
+    });
+
+    it('a prose answer to the action check blames the check, not the story the model told', async t => {
+        const generation = judged({ prose: 'Dusk settles over the hedge gate while the lamps come up one by one.' });
+        const { accountRoot, id, stored } = await table(t, generation);
+        const chosen = await bk.choose(accountRoot, id, { seq: stored().state.seq, freeAction: 'I hum a lullaby to calm the guard dog.' });
+        assert.equal(chosen.status, 202);
+        assert.equal(chosen.body.judgement.source, 'code', 'the house rules still judged it');
+        assert.equal(chosen.body.judgement.reason, 'checks_failed');
+        await bk.testing.idle();
+        const told = stored().log.events.filter(record => record.type === 'turn.narrated').at(-1);
+        assert.equal(told.data.source, 'model', 'the story is the one the model told');
+        assert.match(JSON.stringify(told.data), /Lantern light trembles over the wet stones/);
+        const { notice } = (await bk.getCampaign(accountRoot, id)).storyteller;
+        assert.equal(notice.step, 'action');
+        assert.equal(notice.reason, 'checks_failed');
+        assert.ok(notice.route.attempts.some(attempt => attempt.label === 'Judge' && !attempt.ok), 'the notice still names the connection that was tried');
+    });
+
+    it('a story that really failed keeps its own notice, even when the action check failed too', async t => {
+        const generation = judged({ prose: 'Dusk settles over the hedge gate while the lamps come up one by one.' });
+        const { accountRoot, id, stored } = await table(t, generation);
+        generation.story.fails = true;
+        const chosen = await bk.choose(accountRoot, id, { seq: stored().state.seq, freeAction: 'I hum a lullaby to calm the guard dog.' });
+        assert.equal(chosen.body.judgement.reason, 'checks_failed');
+        await bk.testing.idle();
+        const { notice } = (await bk.getCampaign(accountRoot, id)).storyteller;
+        assert.equal(notice.step, 'turn');
+        assert.equal(notice.reason, 'empty_reply');
     });
 
     it('describes the real scene to the model: compiled powers, standing foes and party members', () => {

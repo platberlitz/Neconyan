@@ -166,9 +166,10 @@ describe('Surprise Me for kamige', () => {
 describe('playing a kamige that is not finished', () => {
     test('opens its Maker, which asks before it writes the rest', async () => {
         const problems = [{ part: 'finale', text: 'The finale: nothing is written here yet.' }];
-        const { root, press, opened, posts } = await mount({ onPlay: async () => { throw Object.assign(new Error('no'), { body: { problems, unfinished: true } }); } });
+        const refused = Object.assign(new Error('no'), { body: { problems, unfinished: true } });
+        const { root, press, opened, posts } = await mount({ onPlay: async () => { throw refused; } });
         await press(root.querySelector(`[data-bk-build-play='${ID}']`));
-        expect(opened).toEqual([{ id: ID, problems, unfinished: true }]);
+        expect(opened).toEqual([{ id: ID, refused }]);
         expect(posts()).toEqual([]);
     });
 });

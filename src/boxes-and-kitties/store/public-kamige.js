@@ -188,6 +188,7 @@ export function publicKamige(state, world, { exact = false, tierId = null, cast 
         fights: systemOn(state, 'fights'),
         trading: systemOn(state, 'trading'),
         myParty: publicPartyChat(state, world, { cast, telling, writing }),
+        chapterOpening: state.act > 1 && state.phase === 'awaiting-choice' && state.clocks?.extra?.actTurns === 0,
         scene: scene ? {
             title: scene.title,
             kind: scene.kind,

@@ -5,11 +5,6 @@ const VARS = ['--bk-x', '--bk-y', '--bk-w', '--bk-h'];
 const HEAD_VARS = ['--bk-head-x', '--bk-head-y', '--bk-head-s'];
 const HEADS = new Map();
 
-function clearFit(slot) {
-    for (const name of [...VARS, ...HEAD_VARS]) slot.style.removeProperty(name);
-    for (const key of ['bkFit', 'bkCutout', 'bkFitSig', 'bkFitGlide']) delete slot.dataset[key];
-}
-
 const shown = el => Boolean(el && !el.hidden && el.getClientRects().length);
 const ready = img => Boolean(img.complete && img.naturalWidth);
 
@@ -54,13 +49,14 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
         frame = 0;
         const present = slots.filter((slot) => {
             const src = slot.querySelector('img')?.getAttribute('src');
-            return src && shown(slot) && slot.querySelector('img').dataset.bkErr !== src;
+            return src && shown(slot);
         });
         const phone = Boolean(phoneQuery?.matches);
         const layout = root?.dataset.bkLayout || '';
         const bias = root?.dataset.bkSpriteBias || 'left';
         const size = Number.parseFloat(root?.style.getPropertyValue('--bk-actor-scale')) || 1;
-        const duo = present.length > 1;
+        // A crest beside the Persona takes a figure's place.
+        const duo = present.length + slots.filter(slot => slot.dataset.bkInitials && shown(slot)).length > 1 || slots[0]?.parentElement?.dataset.bkCrest === 'true';
         // A pair shares one head size: a placed figure waits while its partner's picture loads.
         const waiting = duo && present.some(slot => !ready(slot.querySelector('img')));
         const jobs = [];
@@ -116,21 +112,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
     looks?.observe(root, { attributes: true, attributeFilter: ['data-bk-layout', 'data-bk-sprite-bias', 'style'] });
     const swaps = typeof MutationObserver === 'function' ? new MutationObserver(() => measure()) : null;
     for (const slot of slots) swaps?.observe(slot, { attributes: true, subtree: true, attributeFilter: ['src', 'hidden', 'data-bk-speaker', 'data-bk-solo'] });
-    const failed = img => {
-        const src = img.getAttribute('src');
-        if (!src || !img.isConnected) return;
-        img.dataset.bkErr = src;
-        img.parentElement.hidden = true;
-        img.parentElement.dataset.bkActorState = 'empty';
-        clearFit(img.parentElement);
-    };
-    const onError = event => { failed(event.target); measure(); };
-    const onLoad = event => { delete event.target.dataset.bkTry; measure(); };
-    for (const img of imgs) {
-        img.addEventListener('load', onLoad);
-        img.addEventListener('error', onError);
-        if (img.complete && img.getAttribute('src') && !img.naturalWidth) failed(img);
-    }
+    for (const img of imgs) img.addEventListener('load', measure);
     measure();
     return Object.freeze({
         refit: schedule,
@@ -141,8 +123,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             looks?.disconnect();
             swaps?.disconnect();
             for (const img of imgs) {
-                img.removeEventListener('load', onLoad);
-                img.removeEventListener('error', onError);
+                img.removeEventListener('load', measure);
             }
         },
     });

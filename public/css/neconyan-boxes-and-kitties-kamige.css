@@ -38,13 +38,14 @@
 
 #bk-root[data-bk-kind='kamige'] .bk-clock[data-bk-clock='objective'] { display: none; }
 #bk-root[data-bk-kind='kamige'] .bk-gm-tabs[hidden] { display: none; }
+#bk-root .bk-stage-cast:not([hidden]) { display: flex; flex-wrap: wrap; gap: .375rem; }
+#bk-root .bk-stage-cast > span { padding: .25rem .5rem; border-radius: var(--bk-radius-plaque); background: var(--bk-stage-dark); color: var(--bk-stage-dark-ink); }
 
 /* Keeps the edge of the page beside the open one out of sight when widths round. */
 #bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-story-pager .bk-page { padding-inline: 1px; }
 
-/* The chapter's end is read over a standing figure, so it brings its own ground; a tall page leaves room for the reader row. */
+/* The chapter's end brings its own ground. */
 #bk-root[data-bk-kind='kamige'] .bk-act-break { padding: 0.75rem; border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); gap: 0.5rem; }
-/* Compact, so that the three advances are read without hiding the figure's face. */
 #bk-root[data-bk-kind='kamige'] .bk-act-banner { gap: 0.125rem; padding: 0.375rem 0.5rem; }
 #bk-root[data-bk-kind='kamige'] .bk-act-banner .bk-ornament { display: none; }
 #bk-root[data-bk-kind='kamige'] .bk-act-title { font-size: 1.25rem; }
@@ -58,6 +59,8 @@
 }
 
 @media (max-width: 768px) {
+  #bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-left:has(.bk-page[data-bk-active='true'] .bk-act-break) > .bk-manuscript { position: absolute; inset: 0; max-height: none; background: var(--bk-page); color: var(--bk-ink); }
+  #bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-table-view .bk-story-pager .bk-page[data-bk-active='true']:has(.bk-act-break) { align-self: stretch; align-content: start; max-height: none; }
   #bk-root .bk-table-view .bk-reader > button { padding: 0 0.25rem; font-size: 0.875rem; }
   #bk-root .bk-reader > button:has(.bk-reader-speed) > i { display: none; }
   /* A full round cuts into the longer step names. */

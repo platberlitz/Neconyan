@@ -91,8 +91,8 @@ import {
 } from './web-search.js';
 import { createJobRunner } from './jobs.js';
 import { resolveAsker } from './builder/ask.js';
-import { chatroomTerms, copiedCast, namesList, openingLeavesOut, playChatroom, playPlan, playPlanFor, recordPlay } from './builder/begin.js';
-import { assertBeginCast, lostCastError, unreadableCastError } from './builder/kamige-cast.js';
+import { chatroomTerms, namesList, openingLeavesOut, playCast, playChatroom, playPlan, playPlanFor, recordPlay } from './builder/begin.js';
+import { assertBeginCast, followBeginCast, lostCastError, unreadableCastError } from './builder/kamige-cast.js';
 import { sampleSource, writeSampleOpening } from './builder/sample.js';
 import { assertModelWork, deleteBuild, keepCampaign, keepSurprise, looseSurprises } from './builder/commands.js';
 import { isLooseSurprise } from './builder/model.js';
@@ -3672,7 +3672,7 @@ export async function choose(accountRoot, id, body) {
     }
     if (!result.duplicate) {
         // A free action the house rules judged after a failed model call says why on the table.
-        if (judgeFailure) sideNotices.set(streamKey(root, id), { step: 'turn', ...judgeFailure });
+        if (judgeFailure) noteSideNotice(root, id, { step: 'action', seq: view.state.seq, ...judgeFailure });
         else sideNotices.delete(streamKey(root, id));
         if (judgeFailure) extra.judgement = { source: 'code', ...judgeFailure };
     }
@@ -5450,13 +5450,14 @@ async function beginInputs(root, body, entry, powersDraftId = null, { fromBuild 
     const chosen = normaliseLevelChoices(body.levels, lengthId);
     const levels = fromBuild ? chosen : { ...chosen, startLevel: 1 };
     const gmSource = inStory && gmPack.kind === 'custom' ? readGmSource(root, gmPack.id) : null;
-    return { tierId, lengthId, tier, length, snapshot, sheet, sheetFields, levels, signatureId, intensity, title, companion, powers, savedPowers, gmPack, gmSource, inStory, frozenCast, castSelection };
+    return { tierId, lengthId, tier, length, snapshot, sheet, sheetFields, levels, signatureId, intensity, title, companion, powers, savedPowers, gmPack, gmSource, inStory, frozenCast, castSelection, people };
 }
 
 // A campaign's frozen terms and first state, from Begin's inputs and the account's settings. Nothing is written.
 function campaignTerms(root, body, entry, inputs) {
     const { tierId, lengthId, tier, length, snapshot, sheet, signatureId, intensity, title, companion, powers, gmPack, inStory, frozenCast } = inputs;
     const world = fitIntensity(clone(entry.world), entry.scenario, intensity);
+    if (inputs.people) followBeginCast(world, inputs.people, frozenCast.manifest);
     const accountSettingsValues = readSettings(root).values ?? {};
     const accountCustomPrompt = accountSettingsValues.customPrompt ?? '';
     const customPrompt = normaliseCustomPrompt(
@@ -5817,7 +5818,7 @@ function makeRoomForDraft(root, at = Date.now()) {
     if (idle.length < surplus) {
         throw new StoreError(409, 'too_many_drafts', `You have ${MAX_DRAFTS} setups open. Begin or delete one first; only untouched quick-start shells left idle for six hours are cleared automatically.`);
     }
-    for (const draft of idle.slice(0, surplus)) removeDraft(root, draft.id);
+    for (const draft of idle.slice(0, surplus)) removeDraft(root, draft.id, { keepForSetup: true });
 }
 
 // A Surprise Me draft: code draws the ingredients now, and one job names the
@@ -5870,7 +5871,7 @@ export async function rerollSurprise(accountRoot, id, body) {
 export async function createDraft(accountRoot, body) {
     const root = await ready(accountRoot);
     if (body.surprise !== undefined) return createSurpriseDraft(root, body);
-    if (body.buildId !== undefined) return createBuildDraft(root, body.buildId);
+    if (body.buildId !== undefined) return createBuildDraft(root, body.buildId, body.castSelectionId);
     let scenario;
     let prebuilt = false;
     if (body.scenarioId !== undefined) {
@@ -5907,7 +5908,7 @@ export async function createDraft(accountRoot, body) {
 // of the build's words. A complete build's world is ready at once. Pressing
 // Play again refreshes the setup an earlier Play left unbegun, so Play and
 // Back never fill the setup limit; any other setup for the build goes.
-async function createBuildDraft(root, buildId) {
+async function createBuildDraft(root, buildId, invitedId = null) {
     const directories = directoriesFor(root);
     const plan = await playPlanFor(root, buildId, directories);
     const room = await playChatroom(root, directories, plan.room);
@@ -5923,18 +5924,21 @@ async function createBuildDraft(root, buildId) {
     return withLock(draftLockKey(root), () => {
         // A new surprise can have replaced this one while its setup was being prepared.
         requireBuild(root, buildId);
-        const earlier = listDraftIds(root).map(id => readDraft(root, id)).filter(draft => draft?.build?.id === buildId)
+        const drafts = listDraftIds(root).map(id => readDraft(root, id));
+        const earlier = drafts.filter(draft => draft?.build?.id === buildId)
             .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
         const [kept, ...extra] = earlier;
+        // Read before the earlier setups go: the player's invitations can be in one of them.
+        const invited = playCast(root, { ref: plan.castRef, people: plan.people, invitedId, drafts, kept });
         for (const draft of earlier) {
             const job = runner.liveFor(draftJobKey(root, draft.id));
             if (!job) continue;
             job.abandoned = true;
             runner.abort(job.key, 'replaced');
         }
-        for (const draft of extra) removeDraft(root, draft.id);
+        for (const draft of extra) removeDraft(root, draft.id, { keepForSetup: true });
         if (kept) {
-            dropPlayCast(root, kept);
+            dropPlayCast(root, kept, true);
             dropDraftWorld(root, kept.id);
         } else {
             makeRoomForDraft(root);
@@ -5942,7 +5946,6 @@ async function createBuildDraft(root, buildId) {
         const at = now();
         const id = kept?.id ?? newId();
         if (plan.world) writeDraftWorld(root, id, plan.world);
-        const cast = copiedCast(root, plan.castRef, plan.people);
         const draft = writeDraft(root, {
             id,
             revision: (kept?.revision ?? 0) + 1,
@@ -5954,7 +5957,7 @@ async function createBuildDraft(root, buildId) {
             worldInputHash: plan.world ? plan.input.hash : null,
             worldJobId: null,
             stockUsed: [],
-            build: { ...plan.play, cast, chatroom: room, ...(plan.people ? { people: plan.people } : {}) },
+            build: { ...plan.play, ...invited, chatroom: room, ...(plan.people ? { people: plan.people } : {}) },
             ...(plan.levels ? { buildLevels: clone(plan.levels) } : {}),
             ...(plan.sheet && !sheetFits ? { sheetNotice: 'persona-changed' } : {}),
             disposable: true,

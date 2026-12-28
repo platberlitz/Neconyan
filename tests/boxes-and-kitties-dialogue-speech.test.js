@@ -71,6 +71,7 @@ describe('dialogue puzzle speech-alone and free-action fidelity', () => {
         expect(result.dialogue.cost).toBe(0);
         expect(result.dialogue.replyCtx.name).toBe('Father Aldous');
         expect(result.dialogue.replyCtx.line).toBe('What do you think of Beau?');
+        expect(result.after.adventure.talk.log.at(-1).spoken).toBe('What do you think of Beau?');
         const prompt = dialogueReplyModule.buildMessages(result.dialogue.replyCtx);
         expect(prompt.messages[1].content).toContain('What do you think of Beau?');
     });
@@ -82,6 +83,7 @@ describe('dialogue puzzle speech-alone and free-action fidelity', () => {
         expect(result.dialogue.topic).toBe('free');
         expect(result.dialogue.cost).toBe(0);
         expect(result.dialogue.replyCtx.line).toBe('I tell it out loud "What do you think of Beau?"');
+        expect(result.after.adventure.talk.log.at(-1).spoken).toBe('What do you think of Beau?');
     });
 
     test('Talk drops closing cues from generated replies and retains story questions', () => {

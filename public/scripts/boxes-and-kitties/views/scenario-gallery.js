@@ -62,15 +62,15 @@ const simpleMode = () => Boolean(globalThis.document?.documentElement?.classList
 
 // Bundled scenarios are read-only (Customise copies them); nothing is written until Begin.
 // onBuild opens the builder: { id }, { scenarioId } ('Build out') or {} (new). onPlay plays a build.
-export function createScenarioGallery({ scenarios, genres = [], api = null, onPick, onEdit, onBuild = null, onPlay = null, useArtPacks = true, srp = {}, kamige = false }) {
+export function createScenarioGallery({ scenarios, initialScenario, genres = [], api = null, onPick, onEdit, onBuild = null, onPlay = null, useArtPacks = true, srp = {}, kamige = false }) {
     const words = WORDS[kamige ? 'kamige' : 'campaign'];
     let bundled = Array.isArray(scenarios?.bundled) ? scenarios.bundled : [];
     let mine = Array.isArray(scenarios?.mine) ? scenarios.mine : [];
     let artPacksEnabled = useArtPacks !== false;
     const limits = scenarios?.limits || {};
     const genreLabels = new Map(genres.map(genre => [genre.id, genre]));
-    let tab = 'bundled';
-    let selected = bundled[0]?.id || mine[0]?.id || '';
+    let tab = mine.some(card => card.id === initialScenario) ? 'mine' : 'bundled';
+    let selected = [...bundled, ...mine].find(card => card.id === initialScenario)?.id || bundled[0]?.id || mine[0]?.id || '';
     let confirming = '';
     let busy = false;
     let surpriseCard = null;
@@ -118,6 +118,11 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
 
     function setStatus(text) {
         status.textContent = text || '';
+    }
+
+    function announce(text) {
+        setStatus(text);
+        status.scrollIntoView?.({ block: 'center' });
     }
 
     function genreText(card) {
@@ -250,7 +255,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         try {
             await work();
         } catch (error) {
-            setStatus(error?.message || failure);
+            announce(!(error instanceof TypeError) && error?.message || failure);
         } finally {
             busy = false;
             list.removeAttribute('aria-busy');
@@ -395,8 +400,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         void buildWork(async () => {
             setStatus('Making a kamige from it.');
             const made = await builder.duplicate(entry.id, { as: 'kamige' });
-            setStatus([`${made.build.title || WORDS.kamige.untitled} is in Kamige Maker, under Mine. This campaign build is unchanged.`, ...made.notices ?? []].join(' '));
-            status.scrollIntoView?.({ block: 'center' });
+            announce([`${made.build.title || WORDS.kamige.untitled} is in Kamige Maker, under Mine. This campaign build is unchanged.`, ...made.notices ?? []].join(' '));
         }, 'The kamige could not be made. Try again.');
     }
 
@@ -413,9 +417,8 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         try {
             await onPlay(entry.id);
         } catch (error) {
-            const { problems, unfinished } = error?.body ?? {};
-            if (!kamige || !problems?.length) throw error;
-            await onBuild({ id: entry.id, problems, unfinished });
+            if (!kamige || !error?.body?.problems?.length) throw error;
+            await onBuild({ id: entry.id, refused: error });
         }
     }
 

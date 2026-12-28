@@ -446,6 +446,8 @@ export const SCHEMAS = Object.freeze({
         scenarioId: { check: value => typeof value === 'string' && BUNDLED_ID.test(value), code: 'unknown_scenario' },
         // 'Play' on a campaign build: the setup starts from that build alone.
         buildId: { check: value => typeof value === 'string' && ID_PATTERN.test(value), code: 'unknown_build' },
+        // The characters invited in Setup so far, who come along into the build's setup.
+        castSelectionId: { check: value => typeof value === 'string' && ID_PATTERN.test(value), code: 'bad_cast_selection' },
         genre: { check: GENRE_ID, code: 'unknown_genre' },
         secondaryGenre: { check: value => value === null || GENRE_ID(value), code: 'unknown_genre' },
         intensity: { check: value => value === 'mild' || value === 'dark' || value === 'grim', code: 'bad_intensity' },
@@ -1756,7 +1758,11 @@ router.post('/drafts', route(QUERIES.none, async (request, response) => {
     if (starts.length !== 1) {
         throw new RequestError(400, 'bad_request', 'Start from a scenario, a genre, a surprise or a campaign build, and only one of them.');
     }
-    if ((body.scenarioId !== undefined || body.surprise !== undefined || body.buildId !== undefined) && Object.keys(body).length > 1) {
+    if (body.castSelectionId !== undefined && body.buildId === undefined) {
+        throw new RequestError(400, 'bad_request', 'An invited cast selection must go with a build draft.');
+    }
+    const extra = Object.keys(body).filter(key => key !== starts[0] && key !== 'castSelectionId');
+    if (starts[0] !== 'genre' && extra.length) {
         throw new RequestError(400, 'bad_request', 'A scenario, surprise or build draft starts from that alone.');
     }
     await sendGeneration(request, response, { kind: 'world', body }, root => bk.createDraft(root, body));

@@ -25,6 +25,27 @@ function wait(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+export function surpriseCardForDraft(draft) {
+    if (!draft?.surprise?.ready || !draft.scenario?.title) return null;
+    const picks = draft.surprise.picks || {};
+    return {
+        id: `surprise-${draft.id}`,
+        source: 'surprise',
+        draftId: draft.id,
+        revision: draft.revision,
+        title: draft.scenario.title,
+        pitch: draft.scenario.pitch,
+        genre: draft.scenario.genre,
+        secondaryGenre: draft.scenario.secondaryGenre || '',
+        length: draft.scenario.length,
+        recommendedTier: picks.tier || draft.scenario.recommendedTier,
+        content: draft.scenario.content || null,
+        art: draft.art || null,
+        picks,
+        locks: { genre: true, tier: Boolean(picks.tier), length: false },
+    };
+}
+
 // Surprise Me draws a sealed scenario; the card shows only title, pitch, genre and length.
 // A brief asks the model for that world; it never falls back silently.
 // onBuild opens a campaign build from these inputs ('Build it with me'), onKeep keeps a draw
@@ -141,7 +162,7 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
         buildRow.setAttribute('aria-busy', 'true');
         const text = brief.value.trim();
         try {
-            await onBuild({ sealed, brief: { text, genres: [...ticked], mode: text && mode.value === 'random' ? 'pack' : 'auto' }, setup: context?.() || {} });
+            await onBuild({ sealed, brief: { text, genres: [...ticked], mode: text && mode.value === 'random' ? 'pack' : 'auto' }, setup: await context?.() || {} });
             askBuild(false);
         } catch (error) {
             // The brief stays as typed, and Retry asks the same again.
@@ -219,34 +240,15 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
         return h('label', { class: 'bk-srp-tick' }, [box, h('span', { text: option.label })]);
     });
 
-    function picked(stock) {
+    async function picked(stock) {
         const base = { genres: [...ticked], gm: options.gm, tier: options.tier, ironcat: options.tier && options.ironcat, profileId: null };
         const instructions = brief.value.trim();
+        const setup = await context?.() || {};
         if (!instructions) return base;
-        return { ...base, instructions, random: mode.value === 'random', stock: Boolean(stock), setup: context?.() || {} };
+        return { ...base, instructions, random: mode.value === 'random', stock: Boolean(stock), setup };
     }
 
-    function card() {
-        const draft = view?.draft;
-        if (!draft?.surprise?.ready || !draft.scenario?.title) return null;
-        const picks = draft.surprise.picks || {};
-        return {
-            id: `surprise-${draft.id}`,
-            source: 'surprise',
-            draftId: draft.id,
-            revision: draft.revision,
-            title: draft.scenario.title,
-            pitch: draft.scenario.pitch,
-            genre: draft.scenario.genre,
-            secondaryGenre: draft.scenario.secondaryGenre || '',
-            length: draft.scenario.length,
-            recommendedTier: picks.tier || draft.scenario.recommendedTier,
-            content: draft.scenario.content || null,
-            art: draft.art || null,
-            picks,
-            locks: { genre: true, tier: Boolean(picks.tier), length: false },
-        };
-    }
+    const card = () => surpriseCardForDraft(view?.draft);
 
     function render() {
         const ready = card();
@@ -302,7 +304,7 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
     async function start(stock) {
         // The job reads the account's connection, so a choice still saving lands first.
         await saving;
-        const body = { surprise: picked(stock) };
+        const body = { surprise: await picked(stock) };
         if (draftId) {
             try {
                 return await api.rerollSurprise(draftId, { revision, ...body.surprise });

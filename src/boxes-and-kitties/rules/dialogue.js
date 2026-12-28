@@ -709,7 +709,7 @@ function replyContext(state, game, topic, { outcome = null, won = true } = {}) {
  * Edge or Setback when one is held), what it gives, any lead step it moves on,
  * the reply, and then the next lines or the end of the talk.
  */
-export function talkExchange(state, game, topic, { card = null, choiceId = null, typed = null } = {}) {
+export function talkExchange(state, game, topic, { card = null, choiceId = null, typed = null, spoken = null } = {}) {
     const talk = state.adventure.talk;
     if (topic.kind === 'leave') {
         const ended = endEvents(state, game, { reason: 'left', ...(choiceId ? { choiceId } : {}) });
@@ -733,6 +733,7 @@ export function talkExchange(state, game, topic, { card = null, choiceId = null,
         once: topic.once !== false,
         ...(choiceId ? { choiceId } : {}),
         ...(typed ? { typed: String(typed).slice(0, FREE_ACTION_MAX_CHARS) } : {}),
+        ...(spoken ? { spoken: spoken.slice(0, FREE_ACTION_MAX_CHARS) } : {}),
     });
     const events = [lineEvent];
     let rolled = null;
@@ -806,7 +807,7 @@ export function talkExchange(state, game, topic, { card = null, choiceId = null,
 }
 
 /** A typed line or spoken remark that matched no preset card: zero patience cost, keeps player text verbatim and asks the NPC to respond in character. */
-function freeTalkExchange(state, game, typed) {
+function freeTalkExchange(state, game, typed, spoken) {
     const talk = state.adventure.talk;
     const line = String(typed ?? '').trim().slice(0, FREE_ACTION_MAX_CHARS);
     const replyCtx = replyContext(state, game, {
@@ -815,7 +816,10 @@ function freeTalkExchange(state, game, typed) {
     });
     const fallback = quickReply(talk, game, `${replyCtx.name} listens carefully and answers you in character.`);
     const events = [
-        event('dialogue.line', state.turn, { topic: 'free', kind: 'free', label: '', cost: 0, opens: [], closes: [], once: false, typed: line }),
+        event('dialogue.line', state.turn, {
+            topic: 'free', kind: 'free', label: '', cost: 0, opens: [], closes: [], once: false, typed: line,
+            ...(spoken ? { spoken: spoken.slice(0, FREE_ACTION_MAX_CHARS) } : {}),
+        }),
         event('dialogue.replied', state.turn, { topic: 'free', text: fallback, source: 'gist', exchange: talk.exchange + 1 }),
     ];
     const closed = closeOrOffer(events, applyPreview(state, events, game.at), game);
@@ -952,7 +956,7 @@ export function talkChoose(state, game, body, { actOnItem }) {
     if (combined) {
         const topic = matchTypedTopic(state, game.world, combined, game.freeActionAdjudication ?? null);
         if (topic && state.kamige && lineMovesBond(state, game, topic)) return pointTo(state, game, { topic });
-        if (topic) return talkExchange(state, game, topic, { typed: combined });
+        if (topic) return talkExchange(state, game, topic, { typed: combined, spoken: rawSay });
         const named = rawFree ? typedItem(state, rawFree) : null;
         if (named) {
             if (named.verb === 'give' && talk.partner && !state.npcs?.[talk.npc] && !partnerCanReceiveGift(state, talk.partner)) {
@@ -976,7 +980,7 @@ export function talkChoose(state, game, body, { actOnItem }) {
                 dialogue: { npc: talk.npc, topic: named.verb, kind: named.verb, cost: null, outcome: null, reply: null, ended: null, item: acted.outcome },
             };
         }
-        return freeTalkExchange(state, game, combined);
+        return freeTalkExchange(state, game, combined, rawSay);
     }
     const card = (state.choices?.offered ?? []).find(entry => entry.id === body.choiceId && entry.source === 'dialogue');
     if (!card) throw new PlayError(400, 'unknown_choice', 'That line is not on offer.');

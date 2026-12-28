@@ -24,7 +24,7 @@ import { worldgenInput } from '../worldgen/run.js';
 import { slotSkill } from '../worldgen/stock.js';
 import { buildSkeleton, compileBuild } from './compile.js';
 import { buildFromKamige } from './kamige-compile.js';
-import { castForFile, castMissingError, castMissingMessage, kamigeCast, publicMissing, verifyInvitedCast, withCardsMovedSince, withInvitedCast } from './kamige-cast.js';
+import { castForFile, castMissingError, castMissingMessage, kamigeCast, lostInvitesError, publicMissing, verifyInvitedCast, withCardsMovedSince, withInvitedCast } from './kamige-cast.js';
 import { conditionsOf } from './kamige-conditions.js';
 import { framedBrief, kamigeFrame } from './kamige-frame.js';
 import { withMeters, withPrices } from './kamige-meters.js';
@@ -336,7 +336,7 @@ export async function createBuild(root, body = {}, { at = nowIso(), directories 
     if (init.origin.kind === 'surprise') {
         init.sealed = body.sealed === true;
         // The build keeps its own copy of the main characters, so starting the drawn surprise never takes them away.
-        init.setup.castSelection = copiedSelection(root, body.setup?.castSelection);
+        init.setup.castSelection = invitedSelection(root, body.setup?.castSelection);
     }
     const created = await createOwned(root, init, { at });
     return { status: 201, body: await resolveAnswer(root, created, { directories, extras: notices.length ? { notices } : {} }) };
@@ -380,7 +380,7 @@ async function createSurprise(root, body, at, directories, replace) {
         },
         setup: { length: 'short', ...body.setup },
     };
-    init.setup.castSelection = copiedSelection(root, body.setup?.castSelection);
+    init.setup.castSelection = invitedSelection(root, body.setup?.castSelection);
     try {
         const whole = await withInvitedCast(root, init, null, directories);
         const replaced = looseSurprises(root);
@@ -817,6 +817,13 @@ async function convertBuild(root, source, { at, directories }) {
         if (copied) deleteCastSelection(root, copied.id);
         throw error;
     }
+}
+
+/** A copy of the characters the player invited in Setup, who are never left out without a word. */
+function invitedSelection(root, ref) {
+    const copy = copiedSelection(root, ref);
+    if (ref && !copy) throw lostInvitesError();
+    return copy;
 }
 
 function copiedSelection(root, ref) {

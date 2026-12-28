@@ -2,9 +2,10 @@ import { append, button, clear, h, icon, sectionTitle } from '../ui.js';
 import { followCampaign, isWaiting } from '../session.js';
 import { plaque } from '../components/plaque.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
-import { personaNameOf, personaPortraitOf, personaSpriteArtOf, stageActorsForBeat, stageFocusFor } from '../shared/beats.js';
+import { paintActor } from '../shared/actor-art.js';
+import { personaNameOf, personaPortraitOf, personaSpriteArtOf, speakerOf, stageActorsForBeat, stageFocusFor } from '../shared/beats.js';
 import { setImageSource } from '../../loaded-images.js';
-import { createStoryPages, latestTurn } from './story-pages.js';
+import { createStoryPages, latestTurn, shortLandscapeMedia } from './story-pages.js';
 import {
     choiceCountLabel,
     chosenChoice,
@@ -52,6 +53,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let view = firstView;
     let currentPerf = perf || 'balanced';
     let currentFlow = flow === 'scroll' ? 'scroll' : 'pages';
+    const shortLandscape = shortLandscapeMedia();
     let scrollModule = null;
     let scrollLoading = null;
     let activeBeatExpression = '';
@@ -90,6 +92,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let talk = null;
     let talkLoading = null;
     let talkBeat = null;
+    let phoneTalk = null;
     const talkFocus = beat => { if (talkBeat !== beat) { talkBeat = beat; renderGm(); } };
     let reader = null;
     // The card a typed line was pointed to, until the next one is said.
@@ -97,7 +100,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const ensureTalk = () => (talkLoading ??= Promise.all([import('./table-talk.js'), actions?.ensurePlayStyles?.()]).then(([{ createTalk }]) => {
         if (destroyed) return;
         talk = createTalk({
-            getView: () => view, kittyless, say, cue, focus: talkFocus, refresh: renderChoices,
+            getView: () => view, kittyless, say, cue, focus: talkFocus, refresh: () => {
+                renderChoices();
+                if (phoneTalk) renderStory();
+            },
             composer: () => composer,
             send: async body => {
                 pointed = null;
@@ -280,7 +286,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const primaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
     const primaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-primary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [primaryActorImg]);
     const stageCrest = h('div', { class: 'bk-stage-crest', hidden: true });
+    const castNames = h('div', { class: 'bk-stage-cast', hidden: true });
     const stageActors = h('div', { class: 'bk-stage-actors', 'aria-hidden': 'true' }, [secondaryActorSlot, primaryActorSlot, stageCrest]);
+    for (const img of [primaryActorImg, secondaryActorImg]) img.addEventListener('error', () => pictureFailed(img.getAttribute('src')));
     const stagePropDock = h('div', { class: 'bk-prop-dock', hidden: true });
     let lastResolvedActors = { primary: null, secondary: null };
     const partyPips = h('div', { class: 'bk-party-pips' });
@@ -290,7 +298,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const stagePlate = h('div', { class: 'bk-plate' }, [
         stageBg,
         h('div', { class: 'bk-stage-tint', 'aria-hidden': 'true' }),
-        h('div', { class: 'bk-stage-plate' }, [stageTitle, stageLocation]),
+        h('div', { class: 'bk-stage-plate' }, [stageTitle, stageLocation, castNames]),
     ]);
     const stage = h('section', { class: 'bk-stage', 'aria-label': 'Scene' }, [
         stagePlate,
@@ -307,6 +315,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const story = h('section', { class: 'bk-story', 'aria-label': 'Story', 'aria-live': 'polite' });
     const choicesBox = h('section', { class: 'bk-choices', id: 'bk-choices', 'aria-label': 'Choices' });
     const noticeHost = h('div', { class: 'bk-table-notice' });
+    const noticeOverlay = h('div', { class: 'bk-table-notice' });
     const parkedBanner = h('div', { class: 'bk-parked-banner', role: 'status', hidden: true });
     function syncParkedBanner() {
         if (sideController) {
@@ -366,7 +375,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const hearing = scene?.createHearing(tools);
     const battleHolder = h('div', { class: 'bk-battle-holder' });
     const manuscript = h('div', { class: 'bk-manuscript' }, [parkedBanner, story, noticeHost, currentFlow === 'scroll' ? choicesBox : null].filter(Boolean));
-    const left = h('div', { class: 'bk-left bk-custom-look-scope', dataset: { bkLookScope: 'play' } }, [stage, battleHolder, manuscript]);
+    const left = h('div', { class: 'bk-left bk-custom-look-scope', dataset: { bkLookScope: 'play' } }, [stage, battleHolder, manuscript, noticeOverlay]);
     const battleSideHolder = h('div', { class: 'bk-battle-side-holder' });
     const sheetHolder = h('div', { class: 'bk-sheet-holder' });
     const logTabs = h('div', { class: 'bk-gm-tabs bk-log-tabs', role: 'tablist', 'aria-label': 'Journal pages' });
@@ -796,7 +805,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                         onChange: ({ structural }) => {
                             if (destroyed || !isStoryWaiting()) return;
                             if (structural) renderStory();
-                            else if (activeBeat?.live && inBattle(view.state)) battleView?.setSpeaker(activeBeat);
+                            else {
+                                if (activeBeat?.live && inBattle(view.state)) battleView?.setSpeaker(activeBeat);
+                                storyPages.refit(true);
+                            }
                         },
                         onProp: nextProp => { if (!destroyed) { liveProp = nextProp || null; renderStageProp(); } },
                     });
@@ -855,7 +867,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             workingNode: syncWorkingCard(),
             liveStory: !held && isStoryWaiting() && liveStory?.hasBeats() ? liveStory : null,
         };
-        if (currentFlow === 'scroll') {
+        if ((shortLandscape.matches || bkRoot?.dataset.bkDevice === 'phone') && (currentFlow === 'pages' || phoneTalk)) element.dataset.bkSmallPages = '';
+        else delete element.dataset.bkSmallPages;
+        if (currentFlow === 'scroll' && !phoneTalk) {
+            storyPages.restoreChoices();
             if (choicesBox.parentNode !== manuscript) manuscript.append(choicesBox);
             if (!scrollModule) { loadScrollModule(); return; }
             showBeat(scrollModule.renderScrollStory({ ...shared, story, speaker: speakerFor(view), scroller, kittyless }));
@@ -865,13 +880,14 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             clear(story);
             story.append(storyPages.element);
         }
-        storyPages.render({ ...shared, hasChoices: choicesBox.childNodes.length > 0 });
+        storyPages.render({ ...shared, hasChoices: choicesBox.childNodes.length > 0, phoneTalk });
     }
 
     // A late piece of the table redraws the same choices, once a press under way lands.
     let pressed = false;
     let owed = false;
-    choicesBox.addEventListener('pointerdown', () => {
+    manuscript.addEventListener('pointerdown', event => {
+        if (!event.target.closest?.('.bk-choices')) return;
         pressed = true;
         const done = new AbortController();
         const land = () => {
@@ -897,9 +913,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (!dealt && lastSetKey) lastSetKey = '-';
         owed = pressed && sameSet;
         if (owed) return;
-        const was = sameSet && choicesBox.contains(document.activeElement) ? document.activeElement : null;
-        const sayFocused = document.activeElement?.id === 'bk-say-input';
-        const freeFocused = document.activeElement?.id === 'bk-free-action-input';
+        const focused = document.activeElement;
+        const was = sameSet && focused?.closest('.bk-choices') && manuscript.contains(focused) ? focused : null;
+        storyPages.restoreChoices();
+        phoneTalk = null;
+        delete element.dataset.bkPagedTalk;
+        const sayFocused = focused?.id === 'bk-say-input';
+        const freeFocused = focused?.id === 'bk-free-action-input';
         pillWanted = false;
         syncPill();
         if (state.mode !== 'dialogue') talkFocus(null);
@@ -933,7 +953,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const battle = inBattle(state);
         if (state.mode === 'dialogue' || (!any && state.adventure?.lastTalk)) {
             if (!talk) return void ensureTalk();
-            append(choicesBox, talk.render(freeFocused));
+            const conversation = talk.render(freeFocused);
+            append(choicesBox, conversation);
+            if (bkRoot?.dataset.bkDevice === 'phone' || shortLandscape.matches) {
+                phoneTalk = talk.pages(conversation);
+                if (phoneTalk) element.dataset.bkPagedTalk = 'true';
+            }
             if (pointed) scene?.pointTo(choicesBox, pointed);
             return;
         }
@@ -1072,6 +1097,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 tabButtons,
                 partyPips,
                 noticeHost,
+                noticeOverlay,
                 parkedBanner,
                 menuItems,
                 tableElement: element,
@@ -1187,84 +1213,63 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         battleView.update(view, { stances, choosing: state.phase === 'awaiting-choice' });
     }
 
-    function applyActorSlot(slot, img, actor, focus = 'rest') {
-        const d = slot.dataset, url = actor?.portraitUrl;
-        d.bkFocus = url ? focus : 'rest';
-        d.bkDimmed = String(actor?.state === 'dimmed');
-        delete d.bkPersonaActor;
-        if (url && img.dataset.bkErr === url && Number(img.dataset.bkTry || 0) < 2) {
-            img.dataset.bkTry = Number(img.dataset.bkTry || 0) + 1;
-            delete img.dataset.bkErr;
-            img.removeAttribute('src');
-        }
-        if (!url || img.dataset.bkErr === url) {
-            slot.hidden = true;
-            d.bkActorState = 'empty';
-            for (const key of ['bkRole', 'bkKind', 'bkSpeaker', 'bkActorId', 'bkSpeaking']) delete d[key];
-            return;
-        }
-        const currentUrl = img.getAttribute('src') || '';
-        const painted = currentUrl && !slot.hidden && img.complete && img.naturalWidth > 0;
-        // Another speaker waits in their own plain picture.
-        const plain = painted && d.bkActorId === actor.actorId ? currentUrl : url.replace(/-\w+$/, '');
-        if (currentUrl !== url && !sprites?.ready(url) && (plain === currentUrl || sprites?.ready(plain)) && typeof Image === 'function') {
-            setImageSource(img, plain);
-            img.dataset.bkWantUrl = url;
-            spritesLoading.then(() => sprites?.load(url)).then((ok) => {
-                if (destroyed || img.dataset.bkWantUrl !== url) return;
-                delete img.dataset.bkWantUrl;
-                if (ok !== false) setImageSource(img, url);
-                else img.dataset.bkErr = url;
-            });
-        } else {
-            delete img.dataset.bkWantUrl;
-            setImageSource(img, url);
-        }
-        slot.hidden = false;
-        Object.assign(d, {
-            bkActorState: actor.state || 'active',
-            bkRole: actor.role || 'gm',
-            bkKind: actor.isCatArt || actor.isSpriteArt ? 'sprite' : 'portrait',
-            bkSpeaker: actor.actorId,
-            bkActorId: actor.actorId,
-            bkSpeaking: String(focus === 'speaking'),
-        });
-        if (actor.role === 'player') d.bkPersonaActor = 'true';
+    const broken = new Map();
+    function pictureFailed(url) {
+        if (!url || destroyed) return;
+        broken.set(url, Date.now() + 2e4);
+        renderGm();
     }
 
     function renderStageActors(gmUrl, expression) {
-        const beat = talkBeat || activeBeat, kind = talkBeat ? 'beat' : activePageKind;
+        const talk = (activePageKind === 'choices' || activePageKind === 'talk' || currentFlow === 'scroll') && talkBeat;
+        const beat = activePageKind === 'talk' && activeBeat ? activeBeat : talk || activeBeat;
+        const kind = talk || activePageKind === 'talk' ? 'beat' : activePageKind;
         const personaMode = bkRoot?.dataset.bkPersona || 'auto';
         const pictureless = bkRoot?.dataset.bkPictureless === 'true';
         const pcExpr = beat?.role === 'player' ? (beat.expression || 'neutral') : 'neutral';
         const pcSprite = personaSpriteArtOf(view, pcExpr);
         const pcUrl = pcSprite || personaPortraitOf(view);
-        const resolved = stageActorsForBeat(beat, {
+        const narrated = beat?.tag === 'narrate' && kind === 'beat';
+        const present = narrated ? view.state.kamige?.scene?.present : null;
+        const narrationCast = present?.map(speaker => speakerOf({ tag: 'say', speaker }, view)) ?? null;
+        const { primary: a, secondary: b } = stageActorsForBeat(beat, {
             gm: { name: gmName(gm), portraitUrl: gmUrl || '', isCatArt: gm.frame !== 'portrait', expression },
-            persona: pcUrl ? { name: personaNameOf(view), portraitUrl: pcUrl, isSpriteArt: Boolean(pcSprite), expression: pcExpr } : null,
-            pageKind: kind, kittyless, personaMode, pictureless,
+            persona: { name: personaNameOf(view), portraitUrl: pcUrl, isSpriteArt: Boolean(pcSprite), expression: pcExpr },
+            pageKind: kind, kittyless, personaMode, pictureless, narrationCast, talkPartner: talk || null,
         });
-        const a = resolved.primary, b = resolved.secondary;
         const focus = stageFocusFor(beat, kind, [a, b]);
         lastResolvedActors = { primary: a, secondary: b };
-        applyActorSlot(primaryActorSlot, primaryActorImg, a, focus[0]);
-        applyActorSlot(secondaryActorSlot, secondaryActorImg, b, focus[1]);
-        const crest = a?.monogram && !a.portraitUrl && !['gm', 'player'].includes(a.role) ? a : null;
+        const art = { view, broken, sprites, failed: pictureFailed, load: (url) => spritesLoading.then(() => !destroyed && sprites?.load(url)) };
+        paintActor(primaryActorSlot, primaryActorImg, a, focus[0], art);
+        paintActor(secondaryActorSlot, secondaryActorImg, b, focus[1], art);
+        const pictured = [!primaryActorSlot.hidden && a?.id, !secondaryActorSlot.hidden && b?.id];
+        const names = narrationCast && !pictureless ? narrationCast.filter(person => !pictured.includes(person.id)).map(person => person.name) : [];
+        const castKey = names.join('\n');
+        castNames.hidden = !names.length;
+        if (castKey !== castNames.dataset.bkPeople) {
+            castNames.dataset.bkPeople = castKey;
+            castNames.replaceChildren(...names.map(name => h('span', { text: name })));
+        }
+        const crest = !narrationCast && a?.monogram && primaryActorSlot.hidden && (a.portraitUrl || !['gm', 'player'].includes(a.role)) ? a : null;
         stageCrest.hidden = !crest;
-        if (crest) secondaryActorSlot.hidden = true;
+        const beside = Boolean(crest && b?.role === 'player' && (narrated || bkRoot?.dataset.bkDevice === 'phone'));
+        stageActors.dataset.bkCrest = String(beside);
+        if (crest && !beside) secondaryActorSlot.hidden = true;
         if (crest && stageCrest.dataset.bkActorId !== crest.actorId) {
             stageCrest.dataset.bkActorId = crest.actorId;
             stageCrest.replaceChildren(h('b', { text: crest.monogram }), h('span', { text: crest.name }));
         }
         const keepB = Boolean(b && (!a || (focus[1] === 'speaking' && !(kind === 'choices' && b.role === 'player'))));
         primaryActorSlot.dataset.bkSolo = keepB ? 'drop' : 'keep';
-        secondaryActorSlot.dataset.bkSolo = keepB ? 'keep' : 'drop';
-        stage.dataset.bkHasPrimaryActor = a ? 'true' : 'false';
-        stage.dataset.bkHasSecondaryActor = b ? 'true' : 'false';
-        stageActors.dataset.bkDuo = (a && b) ? 'true' : 'false';
-        stage.dataset.bkAside = beat?.tag === 'aside' ? 'true' : 'false';
-        stage.dataset.bkActorRole = resolved.primary?.role || '';
-        stage.dataset.bkPersonaVisible = (resolved.primary?.role === 'player' || resolved.secondary?.role === 'player') ? 'true' : 'false';
+        secondaryActorSlot.dataset.bkSolo = keepB || narrated ? 'keep' : 'drop';
+        stageActors.dataset.bkDuo = String(Boolean(a && b));
+        Object.assign(stage.dataset, {
+            bkHasPrimaryActor: String(Boolean(a)),
+            bkHasSecondaryActor: String(Boolean(b)),
+            bkAside: String(beat?.tag === 'aside'),
+            bkActorRole: a?.role || '',
+            bkPersonaVisible: String([a, b].some(actor => actor?.role === 'player')),
+        });
         syncStageMotion();
     }
 
@@ -1443,13 +1448,19 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function setLayout({ layout, device } = {}) {
+        const deviceChanged = device && device !== element.dataset.bkDevice;
         if (layout) element.dataset.bkLayout = layout;
         if (device) element.dataset.bkDevice = device;
-        storyPages.setLayout({ layout, device });
         syncSafeLookControl();
+        if (deviceChanged && (phoneTalk || view.state.mode === 'dialogue' || view.state.adventure?.lastTalk)) renderChoices();
         renderStory();
         renderGm();
     }
+    const onShortLandscape = () => {
+        if (phoneTalk || view.state.mode === 'dialogue' || view.state.adventure?.lastTalk) renderChoices();
+        renderStory();
+    };
+    shortLandscape.addEventListener?.('change', onShortLandscape);
 
     function setFlow(nextFlow) {
         const normalized = nextFlow === 'scroll' ? 'scroll' : 'pages';
@@ -1532,6 +1543,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             destroyed = true;
             rolls?.cancelRoll();
             document.removeEventListener('visibilitychange', onVisibilityChange);
+            shortLandscape.removeEventListener?.('change', onShortLandscape);
             const root = document.getElementById('bk-root');
             if (root) {
                 delete root.dataset.bkMode;

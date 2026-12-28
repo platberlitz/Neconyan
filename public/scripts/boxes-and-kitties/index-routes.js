@@ -133,6 +133,13 @@ export function warmSetup() {
 }
 
 export function renderSetupRoute(ctx, state, overview, make = false) {
+    const entry = make ? 'make' : 'new';
+    const setupKey = `bk-setup:${state.root.dataset.bkKind || 'campaign'}:${entry}`;
+    let resume = null;
+    try {
+        if (!overview) resume = JSON.parse(sessionStorage.getItem(setupKey));
+        else sessionStorage.removeItem(setupKey);
+    } catch { /* Setup can still open without browser storage. */ }
     const forgetSetup = () => {
         state.setupUseArtPacks = null;
         state.setupMatchGmOutfit = null;
@@ -149,7 +156,7 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
         }
     };
     return ctx.load(state, async isCurrent => {
-        const [{ renderSetup }, rules, settings, scenarios, genres, personas, notes, lorebooks, kamigeSetup] = await Promise.all([
+        const [{ renderSetup }, rules, settings, scenarios, genres, personas, notes, lorebooks, kamigeSetup, initialOverview] = await Promise.all([
             import('./views/setup.js'),
             state.api.rules(),
             state.api.settings().catch(() => null),
@@ -159,12 +166,26 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
             state.api.notes().catch(() => null),
             state.api.lorebooks().catch(() => null),
             state.root.dataset.bkKind ? import('./views/kamige-setup.js') : null,
+            overview ?? state.api.overview(),
             state.root.dataset.bkKind ? ctx.ensureLazyStyles('kamige') : null,
         ]);
         if (!isCurrent()) return;
+        const missingAsNull = error => {
+            if (error?.status === 404) return null;
+            throw error;
+        };
+        const [cast, previous] = await Promise.all([
+            resume?.castId ? state.api.castSelection(resume.castId).catch(missingAsNull) : null,
+            resume?.draftId ? state.api.draft(resume.draftId).catch(missingAsNull) : null,
+        ]);
+        if (!isCurrent()) return;
+        const recovery = [
+            resume?.castId && !cast ? 'Your saved invitations are gone. You can invite those characters again.' : null,
+            resume?.draftId && !previous ? 'Your saved story setup has expired. You can choose the story again.' : null,
+        ].filter(Boolean);
         const kamige = kamigeSetup?.createKamigeSetup(scenarios.bundled) ?? null;
         const setup = renderSetup({
-            overview,
+            overview: initialOverview,
             rules,
             scenarios,
             genres: [...(kamige?.genres ?? []), ...(genres?.genres || [])],
@@ -182,6 +203,8 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
             onUseArtPacksChange: value => { state.setupUseArtPacks = Boolean(value); },
             initialMatchGmOutfit: state.setupMatchGmOutfit,
             onMatchGmOutfitChange: value => { state.setupMatchGmOutfit = Boolean(value); },
+            resume: resume ? { ...resume, cast, previous: previous?.draft } : null,
+            recovery,
             actions: {
                 back: () => {
                     forgetSetup();
@@ -194,10 +217,20 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
                 beginSurprise: beginWith(async (draftId, body, onProgress) => waitAndBegin(state, await state.api.draft(draftId), body, onProgress)),
             },
         });
+        setup.dataset.bkSetupEntry = entry;
         ctx.show(state, 'setup', setup);
         kamigeSetup?.followSetup(state.root);
-        if (make) await setup.bkMake();
-    });
+        window.addEventListener('pagehide', () => {
+            if (!setup.isConnected || state.root.dataset.bkView !== 'setup') return;
+            try {
+                sessionStorage.setItem(setupKey, JSON.stringify(setup.bkReadSetup()));
+            } catch { /* Nothing to restore if browser storage is unavailable. */ }
+        }, { once: true, signal: state.signal });
+        if (!recovery.length && (resume?.inBuilder || (make && !resume))) await setup.bkMake(resume?.builderId);
+        if (resume && isCurrent()) {
+            try { sessionStorage.removeItem(setupKey); } catch { /* Browser storage is optional. */ }
+        }
+    }, entry);
 }
 
 export function renderAlbumRoute(ctx, state, focus = '') {
