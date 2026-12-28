@@ -73,8 +73,8 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     }
 
     // Phones, upright or sideways: a page never scrolls, a longer one goes on over further pages.
-    const shortScreen = matchMedia('(max-height: 500px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
-    const boxOf = () => (pager.track.clientWidth && (document.getElementById('bk-root')?.dataset.bkDevice === 'phone' || shortScreen.matches)
+    const shortLandscape = matchMedia('(max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
+    const boxOf = () => (pager.track.clientWidth && (document.getElementById('bk-root')?.dataset.bkDevice === 'phone' || shortLandscape.matches)
         ? `${pager.track.clientWidth}:${innerHeight}` : '');
 
     function refit(grown) {

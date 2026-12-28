@@ -25,7 +25,7 @@ for (const [device, engine] of [['phone', 'chromium'], ['desktop', 'chromium'], 
             await beginCampaign(page, { phone });
             const id = await page.evaluate(async () => (await (await fetch('/api/boxes-and-kitties/overview')).json()).active[0].id);
             // A short window and a long opening, with the stream cut so only this view is drawn.
-            await page.setViewportSize(phone ? { width: 393, height: 480 } : { width: 1280, height: 600 });
+            await page.setViewportSize({ width: phone ? 393 : 1280, height: 480 });
             await page.route(/\/campaigns\/[^/]+\/(stream|events)/, route => route.abort());
             await page.route(new RegExp(`/api/boxes-and-kitties/campaigns/${id}$`), async route => {
                 const response = await route.fetch();
