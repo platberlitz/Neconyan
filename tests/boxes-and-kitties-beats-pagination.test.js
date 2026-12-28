@@ -12,9 +12,10 @@ function measurePages(beats, attachment, contextBeat, prefix) {
     const create = doc.createElement;
     doc.createElement = tag => {
         const node = create(tag);
+        // A live caret occupies a line even before the first word arrives.
         Object.defineProperty(node, 'scrollHeight', {
             get: () => node.querySelectorAll('.bk-bubble-text, .attachment')
-                .reduce((length, item) => length + item.textContent.length, 0),
+                .reduce((length, item) => length + item.textContent.length, node.querySelector('.bk-live-caret') ? 16 : 0),
         });
         node.clientHeight = 140;
         node.offsetWidth = 360;
@@ -132,6 +133,16 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(pages[1].node.querySelector('.bk-bubble-name').textContent).toBe('Harbour Guard');
         expect(pages[1].node.querySelector('.bk-spoken-line').textContent).toBe('');
         expect(pages[1].node.querySelector('.bk-live-caret')).not.toBeNull();
+    });
+
+    test('keeps an empty live speech below a ruling when there is room for it', () => {
+        const beat = { kind: 'spoken', tag: 'say', text: '', role: 'npc', speakerId: 'guard', speakerName: 'Harbour Guard', live: true };
+        const ruling = 'R'.repeat(120);
+        const pages = measurePages([beat], null, null, () => h('p', { class: 'attachment', text: ruling }));
+        expect(pages.map(page => page.at)).toEqual([[0, 0]]);
+        expect(pages[0].node.querySelector('.attachment').textContent).toBe(ruling);
+        expect(pages[0].node.querySelector('.bk-spoken-line').textContent).toBe('');
+        expect(pages[0].node.querySelector('.bk-live-caret')).not.toBeNull();
     });
 
     test('fits the aside and its spoken context on separate pages when they cannot fit together', () => {
