@@ -528,6 +528,7 @@
 - PR #1403 (2026-12-28) `test(generation): run active connection checks independently`
 - PR #1404 (2026-12-28) `feat(i18n): make the Quest Log card and share link notice translatable`
 - PR #1405 (2026-12-28) `feat(i18n): translate Share, Usage and other new captions in 17 languages`
+- PR #1406 (2026-12-28) `chore(i18n): remove translations that nothing shows any more`
 - PR #1407 (2026-12-28) `docs(help): explain switching between main and staging`
 
 ### Local Commits
