@@ -333,6 +333,28 @@ async function comeBack(page, phone, afterReload) {
     await settle(page);
 }
 
+/** An ordinary story on its first choices page, with the given drawings uploaded for the GM and the Persona. */
+async function ordinaryStory(app, phone, drawings) {
+    const { page } = await openAccount(app, { phone });
+    await openMode(page);
+    await beginCampaign(page, { phone, name: 'Wren Ashdown', gm: 'beau' });
+    const id = await page.evaluate(async () => (await (await import('/scripts/boxes-and-kitties/api.js')).createApi().overview()).active[0].id);
+    const made = {};
+    for (const [who, drawing] of Object.entries(drawings)) {
+        const data = `data:image/webp;base64,${fs.readFileSync(new URL(DRAWINGS[drawing], import.meta.url)).toString('base64')}`;
+        made[who] = JSON.stringify(await send(page, 'POST', `/campaigns/${id}/assets/upload`, { kind: 'sprite', slot: `${who}:neutral`, label: `${who}:neutral`, mime: 'image/webp', data, cutout: false })).match(/upl-[a-z0-9-]+/)[0];
+    }
+    await page.reload();
+    await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 90000 });
+    await openMode(page);
+    await press(page, page.getByRole('button', { name: /^Continue / }).first(), phone);
+    await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+    await goToChoicesPage(page, phone);
+    await expect(slot(page, 'primary')).toHaveAttribute('src', new RegExp(made.gm));
+    if (made.pc) await expect(slot(page, 'secondary')).toHaveAttribute('src', new RegExp(made.pc));
+    return page;
+}
+
 const slot = (page, which) => page.locator(`${ROOT} .bk-actor-${which} img`);
 const crest = page => page.locator(`${ROOT} .bk-stage-crest`);
 const pager = (page, way) => page.locator(`${ROOT} .bk-story-pager .bk-pager-${way}`);
@@ -970,29 +992,32 @@ async function eyesShowing(page, place, who) {
  * On a choices page every face ends above the question: always on phones, and on desktop wherever there is room for it.
  * A desktop face taller than its room stands at the top of the stage with both eyes visible; its lower part may be covered.
  */
-async function choicesClearFaces(page, info, phone, label, people) {
+async function choicesClearFaces(page, info, phone, label, people, { layouts = LAYOUTS, zooms = ['100%', '125%'], both = false } = {}) {
     const table = page.locator(`${ROOT} .bk-table-view`);
-    for (const layout of LAYOUTS) {
-        for (const zoom of ['100%', '125%']) {
+    for (const layout of layouts) {
+        for (const zoom of zooms) {
             const where = `${label}, ${layout} at ${zoom} text`;
-            // The layout as a player picks it, with its own character side and size.
+            // The layout as a player picks it, with its own character side.
             await page.evaluate(async ([layout, zoom, device]) => {
                 const { defaultUi, resolveUi, safeUi } = await import('/scripts/boxes-and-kitties/shared/ui-schema.js');
                 const { applyLook } = await import('/scripts/boxes-and-kitties/look-css.js');
                 const ui = safeUi({ ...defaultUi(), preset: layout, desktopPreset: layout, phonePreset: layout });
-                const root = document.querySelector('#bk-root');
-                applyLook(root, resolveUi(ui, { device }), layout);
+                applyLook(document.querySelector('#bk-root'), resolveUi(ui, { device }), layout);
                 document.documentElement.style.fontSize = zoom;
             }, [layout, zoom, phone ? 'phone' : 'desktop']);
             await settle(page);
             await goToChoicesPage(page, phone);
-            const look = await page.locator(ROOT).evaluate(root => [root.dataset.bkLayout, root.dataset.bkSpriteBias, getComputedStyle(root).getPropertyValue('--bk-actor-scale').trim()]);
-            console.log(`Look: ${label} ${phone ? 'phone' : 'desktop'} ${JSON.stringify(look)}`);
-            expect(look[0], where).toBe(layout);
+            await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', layout);
+            if (both) await page.evaluate(() => { for (const slot of document.querySelectorAll('#bk-root .bk-stage-actors .bk-actor-slot')) slot.dataset.bkSolo = 'keep'; });
             await expect(table).toHaveAttribute('data-bk-page-kind', 'choices');
-            await expect.configure({ soft: true }).poll(async () => (await facesOverChoices(page, people)).filter(face => face.covered > 1 && (phone || face.room >= face.face + 8 || face.top > 2)), { message: `${where}: the question lies over a face`, timeout: 10000 }).toEqual([]);
+            await expect.poll(async () => (await facesOverChoices(page, people)).filter(face => face.covered > 1 && (phone || face.room >= face.face + 8 || face.top > 2)), { message: `${where}: the question lies over a face`, timeout: 10000 }).toEqual([]);
             const faces = await facesOverChoices(page, people);
-            expect(faces.length, where).toBeGreaterThan(0);
+            expect(faces.length, where).toBeGreaterThan(both ? 1 : 0);
+            // Only a face too tall for its room moves the dark top of Standing Stage's box, and only on desktop.
+            const shaded = await page.locator(`${ROOT} .bk-manuscript`).evaluate(node => parseFloat(node.style.getPropertyValue('--bk-shade')) || 0);
+            const tall = !phone && layout === 'standing-stage' ? faces.filter(face => face.covered > 1) : [];
+            if (!tall.length) expect(shaded, `${where}: the box keeps its own shading`).toBe(0);
+            else expect(shaded, `${where}: the box is dark below the eyes`).toBeGreaterThanOrEqual(Math.max(...tall.map(face => face.eyes)));
             for (const face of faces) if (face.foot !== null) expect(face.foot, `${where}: the drawing ends behind the box`).toBeGreaterThan(20);
             console.log(`Faces over choices: ${where}: ${JSON.stringify(faces)}`);
             await screenshot(page, info, `choices-faces-${label}-${phone ? 'phone' : 'desktop'}-${layout}-${zoom.slice(0, -1)}`);
@@ -1214,21 +1239,30 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
 
     test(`the question on an ordinary choices page leaves Mecha-Kris his whole face on ${size}`, async ({ app }, info) => {
         test.setTimeout(300000);
-        const { page } = await openAccount(app, { phone });
-        await openMode(page);
-        await beginCampaign(page, { phone, name: 'Wren Ashdown', gm: 'beau' });
-        const id = await page.evaluate(async () => (await (await import('/scripts/boxes-and-kitties/api.js')).createApi().overview()).active[0].id);
-        const data = `data:image/webp;base64,${fs.readFileSync(new URL(DRAWINGS['mecha-kris'], import.meta.url)).toString('base64')}`;
-        const made = await send(page, 'POST', `/campaigns/${id}/assets/upload`, { kind: 'sprite', slot: 'gm:neutral', label: 'gm:neutral', mime: 'image/webp', data, cutout: false });
-        await page.reload();
-        await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 90000 });
-        await openMode(page);
-        await press(page, page.getByRole('button', { name: /^Continue / }).first(), phone);
-        await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
-        await goToChoicesPage(page, phone);
-        await expect(slot(page, 'primary')).toHaveAttribute('src', new RegExp(JSON.stringify(made).match(/upl-[a-z0-9-]+/)[0]));
+        const page = await ordinaryStory(app, phone, { gm: 'mecha-kris' });
         await choicesClearFaces(page, info, phone, 'story-mecha-kris', ['mecha-kris', 'beau']);
+        if (phone) return;
+
+        // The question and the buttons keep their own dark ground where the box itself is lighter.
+        await choicesClearFaces(page, info, phone, 'story-mecha-kris', ['mecha-kris', 'beau'], { layouts: ['standing-stage'], zooms: ['100%'] });
+        await page.locator(`${ROOT} .bk-stage-bg`).evaluate(async image => {
+            image.src = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="white"/></svg>')}`;
+            await image.decode();
+            image.hidden = false;
+        });
+        await settle(page);
+        await screenshot(page, info, 'choices-faces-story-mecha-kris-desktop-standing-stage-bright');
     });
+
+    if (!phone) {
+        for (const [gm, persona] of [['mecha-kris', 'beau'], ['beau', 'mecha-kris']]) {
+            test(`the question on an ordinary choices page leaves ${gm} and a Persona drawn as ${persona} their eyes on ${size}`, async ({ app }, info) => {
+                test.setTimeout(300000);
+                const page = await ordinaryStory(app, phone, { gm, pc: persona });
+                await choicesClearFaces(page, info, phone, `story-pair-${gm}`, [gm, persona], { layouts: ['standing-stage', 'classic-adv', 'phantom-stage', 'pantheon-plaque'], zooms: ['100%'], both: true });
+            });
+        }
+    }
 
     test(`everyone stands on the stage under his own name, and the whole scene can be read, on ${size}`, async ({ app }, info) => {
         test.setTimeout(420000);

@@ -278,7 +278,7 @@ gap:.6rem;
 @media not all and (max-width:768px){
 #bk-root:is([data-bk-layout='standing-stage'],[data-bk-layout='classic-adv'],[data-bk-layout='nvl-overlay']) .bk-table-view .bk-pager-bar{padding:.25rem .5rem}
 #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv']) .bk-table-view[data-bk-page-kind='choices'] .bk-manuscript{max-height:calc(100% - 4.5rem);overflow-y:auto}
-#bk-root[data-bk-layout='standing-stage'] .bk-table-view[data-bk-page-kind='choices'] .bk-manuscript{background:linear-gradient(180deg,transparent 0,color-mix(in oklch,var(--bk-stage-dark) 92%,transparent) 3rem,var(--bk-stage-dark) 100%)}
+#bk-root[data-bk-layout='standing-stage'] .bk-table-view[data-bk-page-kind='choices'] .bk-manuscript{background:linear-gradient(180deg,transparent var(--bk-shade,0px),color-mix(in oklch,var(--bk-stage-dark) 92%,transparent) calc(var(--bk-shade,0px) + 3rem),var(--bk-stage-dark) 100%)}
 #bk-root[data-bk-layout='nvl-overlay'] .bk-table-view .bk-pager-bar{flex-wrap:nowrap}
 #bk-root[data-bk-layout='nvl-overlay'] .bk-table-view .bk-stage-plate{width:fit-content;max-width:34%;margin:1rem 1rem 1rem auto;padding:.4375rem .875rem;border-inline-end:3px solid var(--neco-ginger);border-radius:4px;background:color-mix(in oklch,var(--bk-stage-dark) 88%,transparent);text-align:end}
 #bk-root[data-bk-layout='casebook-column'] .bk-table-view[data-bk-page-kind='choices'] .bk-left{grid-template-columns:minmax(min(11rem,100% - 18rem),36%) minmax(min(18rem,100%),64%)}

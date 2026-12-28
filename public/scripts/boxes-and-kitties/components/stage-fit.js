@@ -229,6 +229,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             const { info, head, bounds } = figureOf(slot, img, url, getArt());
             jobs.push({ slot, url, speaker, layout, phone, duo, index, bias, size, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds, plate, rows: info.rows });
         }
+        let shade = 0;
         fitPair(jobs).forEach((fit, i) => {
             if (!fit) return;
             const { slot, url, speaker, index, stageW, stageH, head, bounds, plate } = jobs[i];
@@ -237,7 +238,10 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             const at = fit.cutout && head ? [fit.left + head.cx * fit.width, fit.top + head.top * fit.height, head.h * fit.height] : [fit.left + fit.width / 2, fit.top + fit.height * 0.08, fit.width * 0.4];
             const over = choicesOver(slot);
             // A head estimated from the drawing's outline ends well above the real chin.
-            const lift = faceLift({ x: at[0], top: at[1], height: at[2] * (fit.cutout && head ? (head.guess ? 1.25 : head.chin ?? 1) : 1) }, over, stageH);
+            const face = { x: at[0], top: at[1], height: at[2] * (fit.cutout && head ? (head.guess ? 1.25 : head.chin ?? 1) : 1) };
+            const lift = faceLift(face, over, stageH);
+            // Eyes end three quarters of the way down a face; where they still reach into the box, its shading starts below them.
+            if (!phone && layout === 'standing-stage' && faceLift({ ...face, top: face.top - lift }, over, Infinity)) shade = Math.max(shade, Math.ceil(face.top - lift + 0.75 * face.height - over.top));
             // The pair's shared head size changes only when a partner comes, goes or differs.
             const sig = [layout, phone, fit.pair ? `${duo}@${fit.pair}` : duo, index, bias, size, Math.round(stageW), Math.round(stageH), url, speaker, plate && Object.values(plate).map(Math.round), lift].join('|');
             if (d.bkFitSig === sig && d.bkFit === 'head') return;
@@ -260,6 +264,8 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             placed.set(slot, who);
             d.bkFit = 'head';
         });
+        if (shade) story?.style.setProperty('--bk-shade', `${shade}px`);
+        else story?.style.removeProperty('--bk-shade');
         for (const slot of slots) if (slot.dataset.bkInitials && shown(slot)) placeInitials(slot, { layout, phone, duo, bias });
         clearNames(jobs);
     };
