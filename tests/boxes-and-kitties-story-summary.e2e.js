@@ -310,8 +310,9 @@ for (const device of ['phone', 'desktop']) {
             const talkChip = page.locator(`${ROOT} .bk-talk-chip`).first();
             await expect(talkChip).toBeVisible({ timeout: 15000 });
             await press(page, talkChip, phone);
-            const firstLine = page.locator(`${ROOT} .bk-talk-line`).first();
+            const firstLine = page.locator(`${ROOT} .bk-talk-line`, { hasText: 'what is going on here' });
             await expect(firstLine).toBeVisible({ timeout: 15000 });
+            const action = await firstLine.locator('.bk-plaque-text').textContent();
             await press(page, firstLine, phone);
 
             // Wait for the server's non-blocking context_too_small notice to land over SSE.
@@ -325,7 +326,8 @@ for (const device of ['phone', 'desktop']) {
             // The prepared fallback reply lands cleanly (no stuck Thinking state) and Talk stays playable.
             await expect(page.locator(`${ROOT} .bk-talk-wait`)).toBeHidden({ timeout: 15000 });
             await expect(page.locator(`${ROOT} .bk-talk-log`)).toBeVisible();
-            await expect(page.locator(`${ROOT} .bk-talk-log .bk-bubble`)).toHaveCount(2);
+            await expect(page.locator(`${ROOT} .bk-talk-log .bk-talk-act`)).toHaveText(action);
+            await expect(page.locator(`${ROOT} .bk-talk-log .bk-bubble .bk-say`)).not.toBeEmpty();
             await expect(page.locator(`${ROOT} .bk-talk-leave`)).toBeEnabled();
             expect(seenTalkRequests).toHaveLength(0);
             expect(await layoutProblems(page)).toEqual([]);

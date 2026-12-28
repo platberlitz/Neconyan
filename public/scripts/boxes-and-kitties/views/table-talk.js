@@ -5,6 +5,7 @@ import { plaque } from '../components/plaque.js';
 import { chipName, endedLine, patienceLabel, talkVerb } from '../shared/talk-labels.js';
 
 const ITEM_KINDS = new Set(['show', 'give']);
+const quotedLine = text => Array.from(String(text ?? '').matchAll(/"([^"]+)"|“([^”]+)”/g), match => match[1] || match[2]).join(' ');
 const tag = (text, tone) => h('span', { class: 'bk-talk-tag', dataset: tone ? { bkTone: tone } : undefined, text });
 const talkTo = (name, chip) => [
     icon('fa-comments'),
@@ -55,13 +56,17 @@ export function createTalk(ctx) {
     ]);
     const head = (name, patience) => h('div', { class: 'bk-talk-head' }, [...talkTo(name), patience]);
 
-    function log(npc, { kind, label, spoken, reply }, { waitIntent = false } = {}) {
+    function log(npc, { kind, label, spoken, typed, reply }) {
         const item = ITEM_KINDS.has(kind);
-        const raw = spoken || label || '';
+        const table = view().state.table;
+        const writeOn = table?.writeForPlayer || (table?.personaMode && table.personaMode !== 'off');
+        // Older saved free lines may be speech with no separate speech field.
+        const legacySpeech = !label && !writeOn ? typed : '';
+        const words = !item && (spoken || quotedLine(typed || label) || legacySpeech);
+        const action = item || !words ? (label || typed || said) : '';
         const box = h('div', { class: 'bk-talk-log', 'data-i18n-ignore': 'true' }, [
-            item && raw ? h('p', { class: 'bk-talk-act' }, [icon('fa-box-open'), h('span', { text: raw })]) : null,
-            !item && waitIntent && raw ? h('p', { class: 'bk-talk-act' }, [icon('fa-comment-dots'), h('span', { text: raw })]) : null,
-            ...beatsForLines(reply ? [{ tag: 'say', speaker: npc, text: reply }] : [], '', view(), { spoken: (item || waitIntent) ? '' : raw })
+            action ? h('p', { class: 'bk-talk-act' }, [icon(item ? 'fa-box-open' : 'fa-comment-dots'), h('span', { text: action })]) : null,
+            ...beatsForLines(reply ? [{ tag: 'say', speaker: npc, text: reply }] : [], '', view(), { spoken: words || '' })
                 .map(beat => {
                     const bubble = renderBubble(beat, { kittyless: ctx.kittyless, compact: true });
                     bubbleBeats.set(bubble, beat);
@@ -94,7 +99,7 @@ export function createTalk(ctx) {
         const state = view().state;
         if (pending || state.phase !== 'awaiting-choice') return null;
         const prevSaid = said;
-        said = words.label;
+        said = words.label || '';
         pending = words;
         ctx.cue('choose');
         ctx.refresh();
@@ -139,14 +144,11 @@ export function createTalk(ctx) {
         const entry = last.lines?.at(-1);
         const gone = last.reason === 'patience' && held?.npc === last.npc ? held : null;
         const reply = !writing() && entry?.reply;
-        const writeOn = Boolean(view().state?.table?.writeForPlayer || (view().state?.table?.personaMode && view().state.table.personaMode !== 'off'));
-        const isVerbatim = Boolean(/"[^"]{2,}"|\u201c[^\u201d]{2,}\u201d/.test(entry?.spoken || entry?.label || entry?.typed || ''));
-        const waitIntent = Boolean(entry && writeOn && !isVerbatim && entry.kind !== 'leave' && !ITEM_KINDS.has(entry.kind) && !entry.spoken);
         if (!reply) waited = closeKey(last);
         else if (waited === closeKey(last)) waited = ctx.say(reply);
         return h('div', { class: 'bk-talk', dataset: { bkEnded: last.reason || 'left' } }, [
             head(name, gone && pips(0, gone.max, { from: 0, to: Math.max(1, gone.patience) })),
-            entry && log(last.npc, { ...entry, spoken: entry.spoken || '', label: entry.label || entry.typed || said, reply }, { waitIntent }),
+            entry && log(last.npc, { ...entry, reply }),
             h('p', { class: 'bk-talk-end', role: 'status', text: endedLine(last.reason, name) }),
         ]);
     }
@@ -164,9 +166,6 @@ export function createTalk(ctx) {
         const locked = Boolean(pending);
         const wait = pending || writing();
         const reply = wait ? '' : last?.reply || '';
-        const writeOn = Boolean(state.table?.writeForPlayer || (state.table?.personaMode && state.table.personaMode !== 'off'));
-        const isVerbatim = Boolean(pending?.verbatim || /"[^"]{2,}"|\u201c[^\u201d]{2,}\u201d/.test(last?.spoken || last?.label || last?.typed || ''));
-        const waitIntent = Boolean(last && writeOn && !isVerbatim && last?.kind !== 'leave' && !ITEM_KINDS.has(last?.kind) && !last?.spoken);
         const replyExpr = wait ? '' : (talk.reply?.expression || last?.expression || '');
         const nextFocusKey = `${talk.npc}|${reply}|${replyExpr}`;
         if (focusKey !== nextFocusKey) {
@@ -177,7 +176,7 @@ export function createTalk(ctx) {
         }
         const node = h('div', { class: 'bk-talk', dataset: { bkPending: String(locked) } }, [
             head(name, pips(talk.patience, talk.max, lost?.exchange === talk.exchange && lost)),
-            last && log(talk.npc, { ...last, spoken: last.spoken || '', label: last.label || last.typed || said, reply }, { waitIntent }),
+            last && log(talk.npc, { ...last, reply }),
             wait && h('p', { class: 'bk-talk-wait', role: 'status' }, [
                 h('strong', { 'data-i18n-ignore': 'true', text: name }),
                 h('span', { text: 'Thinking' }),
@@ -215,15 +214,14 @@ export function createTalk(ctx) {
         }
         const body = { freeAction: cleaned };
         if (taken.spoken) body.say = taken.spoken;
-        const label = taken.spoken ? `${cleaned} "${taken.spoken}"` : cleaned;
-        const result = await send(body, { kind: 'typed', label, verbatim: Boolean(taken.spoken) });
+        const result = await send(body, { kind: 'typed', typed: cleaned, spoken: taken.spoken });
         return Boolean(result?.state);
     }
 
     async function speak(line) {
         const cleaned = String(line ?? '').trim();
         if (!cleaned) return false;
-        const result = await send({ say: cleaned }, { kind: 'typed', label: cleaned, verbatim: true });
+        const result = await send({ say: cleaned }, { kind: 'typed', spoken: cleaned });
         return Boolean(result?.state);
     }
 

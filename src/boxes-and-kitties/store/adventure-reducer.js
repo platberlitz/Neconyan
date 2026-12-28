@@ -249,6 +249,7 @@ export const ADVENTURE_HANDLERS = {
             reply: null,
             outcome: null,
             ...(text(data.typed) ? { typed: String(data.typed) } : {}),
+            ...(text(data.spoken) ? { spoken: String(data.spoken) } : {}),
         }];
         return state;
     },
