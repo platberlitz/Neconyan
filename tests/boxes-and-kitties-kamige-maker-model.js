@@ -96,6 +96,8 @@ function filled(prompt, polished = false) {
             value[key] = cap('Who held the cellar key when the nine o’clock bell rang?');
         } else if (key.endsWith('.want') || key.endsWith('.fear') || key.endsWith('.tell')) {
             value[key] = cap(polished ? 'Keeps one hand near the tablecloth whenever the lock is named.' : 'Watches the dining hall door whenever anyone mentions the cellar key.');
+        } else if (key.endsWith('.route-type')) {
+            value[key] = 'Slow Burn';
         } else if (key.endsWith('.epilogue') || key.includes('ending')) {
             value[key] = cap(polished ? 'Morning breaks over the wet gravel as the hall door unbolts at last.' : 'At first light the hall door swings open and the guests step into the cold rain.');
         } else {

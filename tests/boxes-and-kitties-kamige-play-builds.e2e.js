@@ -199,6 +199,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         test.setTimeout(400000);
         const { card, faults, gallery, model, page, reload, root, show, stored, tap } = await start(app, info);
         await gallery('surprise');
+        await page.locator('#bk-srk-focus').selectOption('both');
         await expect(page.locator('#bk-srk-length')).toHaveValue('short');
         await expect(page.locator('#bk-srk-script option:checked')).toHaveText('Written as you play');
         await expect(page.locator(GALLERY)).toContainText('Writing can take several minutes. You can leave this page and come back.');
@@ -216,6 +217,9 @@ for (const [size, viewport] of Object.entries(SIZES)) {
 
         const [id] = fs.readdirSync(path.join(root, 'builds')).filter(name => fs.existsSync(path.join(root, 'builds', name, 'build.json')));
         const { parts } = stored(id);
+        const routes = Object.entries(parts.bonds.value.people).filter(([npc]) => npc !== 'npc-gm-avatar');
+        expect(routes.length).toBeGreaterThan(0);
+        for (const [, person] of routes) expect(person.routeType).toBe('Slow Burn');
         const hidden = [parts.scenes.value.scenes.at(-1).title, parts.endings.value[0].title, parts.facts.value[0].text, parts.finale.value[0].text];
         const seen = async () => {
             const text = await page.locator(ROOT).innerText();
