@@ -141,7 +141,9 @@ const open = page => page.evaluate(() => {
         });
     return {
         kind: node.dataset.bkPageKind,
+        tag: bubble?.dataset.bkTag,
         who: bubble?.querySelector('.bk-bubble-head')?.textContent ?? '',
+        hasPortrait: Boolean(bubble?.querySelector('.bk-bubble-media')),
         text: bubble?.querySelector('.bk-bubble-text')?.textContent ?? '',
         over: Math.max(node.scrollHeight - node.clientHeight, box ? box.scrollHeight - box.clientHeight : 0),
         cut: bubble ? Math.max(0, bubble.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom) : 0,
@@ -203,6 +205,7 @@ async function readAll(page, id, phone, check = async () => {}) {
         const now = await open(page);
         await check(now);
         if (now.kind === 'choices') break;
+        if (now.tag === 'narrate') expect({ who: now.who, hasPortrait: now.hasPortrait }).toEqual({ who: '', hasPortrait: false });
         if (phone) expect({ over: now.over <= 1, cut: now.cut <= 1, oneRow: now.oneRow }, `${now.who}: ${now.text}`).toEqual({ over: true, cut: true, oneRow: true });
         if (now.text.includes('He was asleep on it.')) {
             expect(now.text).toContain('Kit folds his arms. "He was asleep on it."');

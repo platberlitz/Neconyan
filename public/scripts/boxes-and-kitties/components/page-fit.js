@@ -98,7 +98,9 @@ export function fitPages(pages, pager, room) {
         if (fits(text, kids)) return [page];
         const before = kids.slice(0, kids.indexOf(story[0]));
         const after = kids.slice(kids.indexOf(main) + 1);
-        main.querySelector('.bk-bubble-head')?.append(badge);
+        const head = main.querySelector('.bk-bubble-head');
+        if (head) head.append(badge);
+        else if (beat?.tag === 'narrate') line.before(badge);
         const split = lead => { const first = [...lead, ...story]; return splitToFit(text, (part, n) => fits(part, n || !lead.length ? story : first), page.live); };
         let lead = before;
         let parts = split(lead);

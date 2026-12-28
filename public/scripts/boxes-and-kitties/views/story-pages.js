@@ -171,7 +171,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 const body = aside ? renderAside(beat, main, { kittyless }) : [renderBubble(beat, { kittyless })];
                 if (!aside) main = beat;
                 const parts = [i === 0 && prefix, ...body, ...(i === list.length - 1 ? suffix : [])].filter(Boolean);
-                pages.push({ kind: 'beat', label: beat.speakerName, beat, node: h('div', props, parts) });
+                pages.push({ kind: 'beat', label: beat.tag === 'narrate' ? 'Narration' : beat.speakerName, beat, node: h('div', props, parts) });
             });
         }
         function addPending() {

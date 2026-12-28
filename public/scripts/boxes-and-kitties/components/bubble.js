@@ -126,7 +126,7 @@ export function renderBubble(beat, options = {}) {
     const showPortrait = Boolean(portraitUrl) && !(kittyless && isCatArt);
 
     let media;
-    if (showPortrait) {
+    if (tag !== 'narrate' && showPortrait) {
         const img = h('img', {
             class: 'bk-bubble-portrait',
             alt: '',
@@ -137,7 +137,7 @@ export function renderBubble(beat, options = {}) {
         setImageSource(img, portraitUrl);
         media = h('div', { class: 'bk-bubble-media', 'aria-hidden': 'true' }, [img]);
         if (isCatArt) import('./bust-fit.js').then(m => m.fitBattleBust(img, media, portraitUrl, FACE), () => {});
-    } else {
+    } else if (tag !== 'narrate') {
         media = h('div', { class: 'bk-bubble-media bk-bubble-media--mono', 'aria-hidden': 'true' }, [
             h('span', { class: 'bk-bubble-monogram', text: monogramOf(speakerName) }),
         ]);
@@ -146,7 +146,7 @@ export function renderBubble(beat, options = {}) {
     const expr = (tag === 'say' || tag === 'player' || tag === 'aside')
         ? expressionLabel(beat?.expression)
         : '';
-    const headChildren = [
+    const headChildren = tag === 'narrate' ? [] : [
         h('span', { class: 'bk-bubble-name', text: speakerName }),
     ];
     if (roleLabel && tag !== 'narrate') {
@@ -212,7 +212,7 @@ export function renderBubble(beat, options = {}) {
         cue,
         media,
         h('div', { class: 'bk-bubble-body' }, [
-            h('header', { class: 'bk-bubble-head' }, headChildren),
+            headChildren.length ? h('header', { class: 'bk-bubble-head' }, headChildren) : null,
             bodyNode,
         ]),
     ]);

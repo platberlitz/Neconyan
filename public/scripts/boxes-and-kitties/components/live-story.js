@@ -206,7 +206,7 @@ export function createLiveStoryController({ getView, kittyless = false, onChange
                 const body = aside ? renderAside(beat, main?.beat, { kittyless }, entry.node) : [entry.node];
                 if (aside && body[0]) main.copies.push(body[0]);
                 if (!aside) main = entry;
-                pages.push({ kind: 'beat', live: true, label: beat.speakerName, beat, node: h('div', props, [i === 0 ? firstPrefix : null, ...body].filter(Boolean)) });
+                pages.push({ kind: 'beat', live: true, label: beat.tag === 'narrate' ? 'Narration' : beat.speakerName, beat, node: h('div', props, [i === 0 ? firstPrefix : null, ...body].filter(Boolean)) });
             });
         };
         if (battle && state.phase === 'narrating') {
