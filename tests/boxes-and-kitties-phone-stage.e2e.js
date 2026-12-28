@@ -10,7 +10,7 @@ import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { LIVE_SETTINGS, PART_VALUES, openBuild, openTab } from './boxes-and-kitties-builder-e2e-fixture.js';
 import { ROOT, STAGE_BASELINE, beginCampaign, goToChoicesPage, goToSetupStep, openAccount, openMode, openSetupExtra, openStudioTab, openWebKitAccount, press, screenshot, settle, useOriginalStage } from './boxes-and-kitties-e2e-helpers.js';
-import { closeStageCard, follow, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { beginStory, closeStageCard, follow, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { applyIOSOnlyCss } from './ios-safari-emulation.js';
 
 // Who stands on the stage while a story is read, and whether every word of it can be read: with invited characters and a Persona who have sprites.
@@ -34,6 +34,51 @@ const ANSWER = `*Beau swivels an ear.* "I checked it just before nine, when the 
 Could somebody have come in that way? Yes; somebody could have left the same way, too. If you look beneath the third stair, not the fourth, you'll find a strip of blue cloth where a nail sticks out. That's why I didn't go after the footsteps. I wanted to see who'd come back to look for it."`;
 const ACTIVE = `${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`;
 const LAYOUTS = ['classic-adv', 'storybook-folio', 'cinema-dock', 'casebook-column', 'phantom-stage', 'standing-stage', 'pantheon-plaque', 'nvl-overlay', 'tactical-minimal'];
+
+test('keeps the first Twelve for Supper narration visible when a large-text phone turns sideways', async ({ app }, info) => {
+    test.setTimeout(180000);
+    const { page } = await openAccount(app, { phone: true });
+    await openKamige(page);
+    await beginStory(page, 'Twelve for Supper', true);
+    await closeStageCard(page, true);
+    const active = page.locator(ACTIVE);
+    const opening = 'The bus sets you down in Nether Wick and pulls away before you have both straps of your bag on. The driver does not look back. The road behind you is already empty.';
+    await expect(active).toContainText('The bus sets you down');
+    await expect(pager(page, 'prev')).toBeDisabled();
+    await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
+    await page.setViewportSize({ width: 852, height: 393 });
+
+    await expect(page.locator('#neconyan-workspace-rail')).toBeHidden();
+    await expect(pager(page, 'prev')).toBeDisabled();
+    await expect.poll(() => page.locator(ROOT).evaluate(root => {
+        const bounds = selector => root.querySelector(selector).getBoundingClientRect();
+        const title = bounds('.bk-stage-plate');
+        const portraits = bounds('.bk-stage-actors');
+        return {
+            fullWidth: root.clientWidth === window.innerWidth,
+            portraitsBelow: portraits.height > 0 && title.bottom <= portraits.top + 1,
+        };
+    })).toEqual({ fullWidth: true, portraitsBelow: true });
+
+    let read = '';
+    for (let part = 0; part < 10 && read.length < opening.length; part++) {
+        const text = active.locator('.bk-bubble-text');
+        await expect.poll(() => text.evaluate(line => {
+            const slide = line.closest('.bk-page');
+            const track = slide.parentElement.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(line);
+            const words = range.getBoundingClientRect();
+            return words.height > 0 && words.top >= track.top - 1 && words.bottom <= track.bottom + 1
+                && slide.scrollHeight <= slide.clientHeight + 1 && !slide.classList.contains('bk-page--full-content');
+        })).toBe(true);
+        if (!part) await screenshot(page, info, 'twelve-for-supper-sideways-large-page1');
+        read = `${read} ${(await text.innerText()).trim()}`.trim();
+        if (read.length < opening.length) await press(page, pager(page, 'next'), true);
+    }
+    expect(read).toBe(opening);
+    await pager(page, 'next').tap({ trial: true });
+});
 
 function storyParts([lead, other]) {
     const parts = structuredClone(Object.fromEntries(Object.entries(STORY.parts).map(([part, { value }]) => [part, value])));
