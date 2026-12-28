@@ -46,7 +46,8 @@ describe('Boxes & Kitties speaker and sprite identity', () => {
         expect(beat.speakerName).not.toBe('Gm');
         expect(stage.speakerId).toBe(id);
         const lit = [stage.primary, stage.secondary][focus.indexOf('speaking')];
-        expect(lit?.actorId ?? id).toBe(id);
+        if (line.tag === 'narrate') expect(lit).toBeUndefined();
+        else expect(lit?.actorId).toBe(id);
         const borrowed = stage.actors.filter(actor => (actor.actorId !== 'gm' && actor.portraitUrl === BEAU)
             || (actor.actorId !== 'c-nahida' && actor.portraitUrl === NAHIDA));
         expect(borrowed).toEqual([]);
@@ -57,6 +58,20 @@ describe('Boxes & Kitties speaker and sprite identity', () => {
         expect(stage.primary).toMatchObject({ actorId: 'cyno', name: 'Cyno', portraitUrl: '', state: 'active' });
         expect(stage.primary.monogram).toBeTruthy();
         expect(focus[0]).toBe('speaking');
+    });
+
+    test('scene narration puts pictured people who are here on stage with no speaker', () => {
+        const view = sumeruView();
+        const cyno = '/img/boxes-and-kitties/cyno.webp';
+        Object.assign(view.state.npcs[1], { portraitUrl: cyno });
+        const cast = ['tighnari', 'c-nahida', 'cyno'].map(speaker => speakerOf({ tag: 'say', speaker }, view));
+        const { beat } = stageFor({ tag: 'narrate', text: 'Leaves fall.' }, view);
+        const options = { gm: { name: 'Beau', portraitUrl: BEAU }, narrationCast: cast };
+        const stage = stageActorsForBeat(beat, options);
+        expect(stage.speakerId).toBeNull();
+        expect(stage.actors.map(actor => [actor.id, actor.portraitUrl])).toEqual([['c-nahida', NAHIDA], ['cyno', cyno]]);
+        expect(stageFocusFor(beat, 'beat', stage.actors)).toEqual(['rest', 'rest']);
+        expect(stageActorsForBeat(beat, { ...options, narrationCast: [] }).actors).toEqual([]);
     });
 
     test('a GM line with the GM sprite missing never promotes the previous speaker', () => {

@@ -170,10 +170,19 @@ async function painted(page, image) {
 }
 
 /** The person whose name is on the page stands there in his own picture, and Kris beside him. */
-async function rightPeople(page, { who, kind }, sprites, phone) {
+async function rightPeople(page, { who, kind, tag }, sprites, phone) {
     const speaker = ['Alhaitham', 'Kit', 'Bryony'].find(name => who.startsWith(name)) ?? 'Beau';
     const note = `${kind} page of ${who || 'the narrator'}`;
     const own = who => new RegExp(sprites[who].join('|'));
+    if (tag === 'narrate') {
+        const cast = page.locator(`${ROOT} .bk-stage-cast`);
+        await expect(cast.getByText('Bryony Sallow', { exact: true })).toBeVisible();
+        await expect(cast.getByText('Kit Arkwright', { exact: true })).toBeVisible();
+        await expect(cast).not.toContainText('Dr Orrin Peake');
+        await expect(slot(page, 'primary')).toHaveAttribute('src', own('Alhaitham'));
+        await expect(page.locator(`${ROOT} .bk-actor-primary`)).toHaveAttribute('data-bk-speaking', 'false');
+        return;
+    }
     if (sprites[speaker]) {
         await expect(slot(page, 'primary'), note).toHaveAttribute('src', own(speaker));
         await expect.poll(() => painted(page, slot(page, 'primary')), { message: `${note}: the speaker is seen` }).toBeGreaterThan(0.15);
@@ -320,6 +329,8 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         const { page, id, sprites } = await begin(app, phone);
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await readAll(page, id, phone, now => rightPeople(page, now, sprites, phone));
+        await turnTo(page, phone, 'The rain came down');
+        await screenshot(page, info, `phone-stage-narration-cast-${size}`);
         await turnTo(page, phone, 'You ask where I was');
         await screenshot(page, info, `phone-stage-speaker-${size}`);
 

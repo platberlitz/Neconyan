@@ -222,7 +222,7 @@ const beatSpeakerId = beat => beat.speakerId || (beat.role === 'player' ? 'pc' :
 export function stageFocusFor(beat, pageKind, actors = []) {
     let speaker = -1;
     if (pageKind === 'choices') speaker = actors.findIndex(a => a?.role === 'player');
-    else if (beat && pageKind !== 'empty') {
+    else if (beat && pageKind !== 'empty' && beat.tag !== 'narrate') {
         const id = beatSpeakerId(beat);
         speaker = actors.findIndex(a => a && (a.actorId || a.id) === id);
     }
@@ -232,12 +232,12 @@ export function stageFocusFor(beat, pageKind, actors = []) {
 /** Pure: the speaker's own art or crest, plus one dimmed companion; never another actor's image. */
 export function stageActorsForBeat(beat, {
     gm = null, persona = null, pageKind = 'beat',
-    kittyless = false, personaMode = 'auto', pictureless = false,
+    kittyless = false, personaMode = 'auto', pictureless = false, narrationCast = null,
 } = {}) {
     const actor = (actorId, name, role, url, extra = {}) => ({
         actorId, id: actorId, name, role, portraitUrl: url || '', monogram: monogramOf(name), isCatArt: false, isSpriteArt: false, expression: 'neutral', state: 'dimmed', ...extra,
     });
-    const speakerId = beat && pageKind !== 'choices' && pageKind !== 'empty'
+    const speakerId = !narrationCast && beat && pageKind !== 'choices' && pageKind !== 'empty'
         ? beatSpeakerId(beat)
         : null;
     if (pictureless) return { speakerId, actors: [], primary: null, secondary: null };
@@ -251,6 +251,11 @@ export function stageActorsForBeat(beat, {
         ? actor('pc', clean(persona?.name) || 'You', 'player', pcUrl, { isSpriteArt: Boolean(persona?.isSpriteArt), expression: clean(persona?.expression) || 'neutral' })
         : null;
     const done = (primary, secondary) => ({ speakerId, actors: [primary, secondary].filter(Boolean), primary: primary || null, secondary: secondary || null });
+    if (narrationCast) {
+        const cast = narrationCast.filter(person => person.portraitUrl && !(kittyless && person.isCatArt))
+            .slice(0, 2).map(person => actor(person.id, person.name, person.role, person.portraitUrl, { ...person, state: 'active' }));
+        return mode === 'always' && pcActor ? done(cast[0] || pcActor, cast[0] && pcActor) : done(cast[0], cast[1]);
+    }
     if (!speakerId) return gmActor ? done(gmActor, pcActor) : done(pcActor && { ...pcActor, state: 'active' }, null);
     const role = beat.role || 'gm';
     const beatUrl = safePortraitUrl(beat.portraitUrl);

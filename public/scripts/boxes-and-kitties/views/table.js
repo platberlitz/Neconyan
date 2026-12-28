@@ -3,7 +3,7 @@ import { followCampaign, isWaiting } from '../session.js';
 import { plaque } from '../components/plaque.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
 import { paintActor } from '../shared/actor-art.js';
-import { personaNameOf, personaPortraitOf, personaSpriteArtOf, stageActorsForBeat, stageFocusFor } from '../shared/beats.js';
+import { personaNameOf, personaPortraitOf, personaSpriteArtOf, speakerOf, stageActorsForBeat, stageFocusFor } from '../shared/beats.js';
 import { setImageSource } from '../../loaded-images.js';
 import { createStoryPages, latestTurn } from './story-pages.js';
 import {
@@ -285,6 +285,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const primaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
     const primaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-primary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [primaryActorImg]);
     const stageCrest = h('div', { class: 'bk-stage-crest', hidden: true });
+    const castNames = h('div', { class: 'bk-stage-cast', hidden: true });
     const stageActors = h('div', { class: 'bk-stage-actors', 'aria-hidden': 'true' }, [secondaryActorSlot, primaryActorSlot, stageCrest]);
     for (const img of [primaryActorImg, secondaryActorImg]) img.addEventListener('error', () => pictureFailed(img.getAttribute('src')));
     const stagePropDock = h('div', { class: 'bk-prop-dock', hidden: true });
@@ -296,7 +297,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const stagePlate = h('div', { class: 'bk-plate' }, [
         stageBg,
         h('div', { class: 'bk-stage-tint', 'aria-hidden': 'true' }),
-        h('div', { class: 'bk-stage-plate' }, [stageTitle, stageLocation]),
+        h('div', { class: 'bk-stage-plate' }, [stageTitle, stageLocation, castNames]),
     ]);
     const stage = h('section', { class: 'bk-stage', 'aria-label': 'Scene' }, [
         stagePlate,
@@ -1220,17 +1221,27 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const pcExpr = beat?.role === 'player' ? (beat.expression || 'neutral') : 'neutral';
         const pcSprite = personaSpriteArtOf(view, pcExpr);
         const pcUrl = pcSprite || personaPortraitOf(view);
+        const present = beat?.tag === 'narrate' && kind === 'beat' ? view.state.kamige?.scene?.present : null;
+        const narrationCast = present?.map(speaker => speakerOf({ tag: 'say', speaker }, view)) ?? null;
         const { primary: a, secondary: b } = stageActorsForBeat(beat, {
             gm: { name: gmName(gm), portraitUrl: gmUrl || '', isCatArt: gm.frame !== 'portrait', expression },
             persona: pcUrl ? { name: personaNameOf(view), portraitUrl: pcUrl, isSpriteArt: Boolean(pcSprite), expression: pcExpr } : null,
-            pageKind: kind, kittyless, personaMode, pictureless,
+            pageKind: kind, kittyless, personaMode, pictureless, narrationCast,
         });
         const focus = stageFocusFor(beat, kind, [a, b]);
         lastResolvedActors = { primary: a, secondary: b };
         const art = { view, broken, sprites, failed: pictureFailed, load: (url) => spritesLoading.then(() => !destroyed && sprites?.load(url)) };
         paintActor(primaryActorSlot, primaryActorImg, a, focus[0], art);
         paintActor(secondaryActorSlot, secondaryActorImg, b, focus[1], art);
-        const crest = a?.monogram && primaryActorSlot.hidden && (a.portraitUrl || !['gm', 'player'].includes(a.role)) ? a : null;
+        const pictured = [!primaryActorSlot.hidden && a?.id, !secondaryActorSlot.hidden && b?.id];
+        const names = narrationCast && !pictureless ? narrationCast.filter(person => !pictured.includes(person.id)).map(person => person.name) : [];
+        const castKey = names.join('\n');
+        castNames.hidden = !names.length;
+        if (castKey !== castNames.dataset.bkPeople) {
+            castNames.dataset.bkPeople = castKey;
+            castNames.replaceChildren(...names.map(name => h('span', { text: name })));
+        }
+        const crest = !narrationCast && a?.monogram && primaryActorSlot.hidden && (a.portraitUrl || !['gm', 'player'].includes(a.role)) ? a : null;
         stageCrest.hidden = !crest;
         const beside = Boolean(crest && b?.role === 'player' && bkRoot?.dataset.bkDevice === 'phone');
         stageActors.dataset.bkCrest = String(beside);
@@ -1241,7 +1252,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         const keepB = Boolean(b && (!a || (focus[1] === 'speaking' && !(kind === 'choices' && b.role === 'player'))));
         primaryActorSlot.dataset.bkSolo = keepB ? 'drop' : 'keep';
-        secondaryActorSlot.dataset.bkSolo = keepB ? 'keep' : 'drop';
+        secondaryActorSlot.dataset.bkSolo = keepB || narrationCast ? 'keep' : 'drop';
         stageActors.dataset.bkDuo = String(Boolean(a && b));
         Object.assign(stage.dataset, {
             bkHasPrimaryActor: String(Boolean(a)),

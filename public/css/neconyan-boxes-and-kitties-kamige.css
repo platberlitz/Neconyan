@@ -25,6 +25,8 @@
 
 #bk-root[data-bk-kind='kamige'] .bk-clock[data-bk-clock='objective'] { display: none; }
 #bk-root[data-bk-kind='kamige'] .bk-gm-tabs[hidden] { display: none; }
+#bk-root .bk-stage-cast:not([hidden]) { display: flex; flex-wrap: wrap; gap: .375rem; }
+#bk-root .bk-stage-cast > span { padding: .25rem .5rem; border-radius: var(--bk-radius-plaque); background: var(--bk-stage-dark); color: var(--bk-stage-dark-ink); }
 
 /* Keeps the edge of the page beside the open one out of sight when widths round. */
 #bk-root[data-bk-kind='kamige'][data-bk-flow='pages'] .bk-story-pager .bk-page { padding-inline: 1px; }
