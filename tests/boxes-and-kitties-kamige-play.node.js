@@ -71,7 +71,8 @@ describe('Bundled kamige through the server', () => {
         const id = await begin(server, story);
         const asked = server.model.requests.length;
         const ended = await playChapter(server, id, story, 1);
-        await ok(server, 'POST', `/campaigns/${id}/advance`, { seq: ended.state.seq, advanceId: 'hardy', rest: 0 });
+        assert.deepEqual(ended.state.advance.offers.map(offer => offer.id), ['train-most', 'train-two']);
+        await ok(server, 'POST', `/campaigns/${id}/advance`, { seq: ended.state.seq, advanceId: 'train-most', rest: 0 });
 
         const opened = await settledState(server, id);
         assert.equal(opened.act, 2);

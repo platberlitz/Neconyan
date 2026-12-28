@@ -46,9 +46,14 @@ describe('Saving and loading a kamige through the server', () => {
         const rolled = () => state.choices.offered.find(card => card.skill && !card.decision && Number.isInteger(card.target));
         for (let steps = 0; !rolled(); steps++) {
             assert.ok(steps < 200, 'a rolled action is offered');
-            state = state.phase === 'awaiting-advance'
-                ? await ok(server, 'POST', `/campaigns/${id}/advance`, { seq: state.seq, advanceId: 'hardy', rest: 0 }).then(() => settledState(server, id))
-                : await press(server, id, state, next(state));
+            if (state.phase !== 'awaiting-advance') {
+                state = await press(server, id, state, next(state));
+                continue;
+            }
+            const offer = state.advance.offers.find(entry => entry.id === 'train-most');
+            assert.ok(offer, 'a fight-free chapter still offers training');
+            await ok(server, 'POST', `/campaigns/${id}/advance`, { seq: state.seq, advanceId: offer.id, rest: 0 });
+            state = await settledState(server, id);
         }
         const card = rolled();
         assert.equal((await save(server, id, state, '1')).status, 201);
