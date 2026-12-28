@@ -80,7 +80,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         const box = slot.getBoundingClientRect();
         const [x, y, size] = HEAD_VARS.map(name => Number.parseFloat(slot.style.getPropertyValue(name)) || 0);
         const [wide, tall] = head?.guess ? [0.375, 1.25] : [0.3, 0.85];
-        return { left: box.left + x - size * wide, right: box.left + x + size * wide, top: box.top + y, bottom: box.top + y + size * tall, chin: box.top + y + size * (head?.chin ?? tall) };
+        return { left: box.left + x - size * wide, right: box.left + x + size * wide, top: box.top + y, bottom: box.top + y + size * tall, chin: box.top + y + size * (head?.chin ?? (head?.guess ? tall : 1)) };
     };
 
     /** Where the faces end, for a notice above the story. The lowest one counts for the whole scene, so the story's room does not change from page to page. */
@@ -93,7 +93,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         facesFor = key;
         const faces = active ? jobs.filter(({ slot }) => slot.dataset.bkFit === 'head' && getComputedStyle(slot).visibility !== 'hidden').map(faceOf) : [];
         const top = stage.getBoundingClientRect().top;
-        faceEnd = Math.min(stage.clientHeight / 2, Math.max(faceEnd, ...faces.map(face => Math.ceil(face.bottom - top))));
+        faceEnd = Math.min(stage.clientHeight / 2, Math.max(faceEnd, ...faces.map(face => Math.ceil(Math.max(face.bottom, face.chin) - top))));
         const value = faceEnd > 0 ? `${faceEnd}px` : '';
         if (style.getPropertyValue('--bk-face-end') !== value) {
             if (value) style.setProperty('--bk-face-end', value);
