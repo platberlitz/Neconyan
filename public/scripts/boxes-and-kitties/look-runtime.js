@@ -329,6 +329,7 @@ export function drawLookRuntime(state, writeUiVars) {
     });
     state.look.drawn = { preset: activePreset, device, values, capped, source: effective.source, ui };
     applyLook(state.root, values, activePreset);
+    state.root.dataset.bkSpriteSize = String(schema.spriteSize(values, activePreset));
     writeUiVars(state);
     writeLookCustomCss(state, ui);
     writeDialogueColoursCss(state, values, ui);

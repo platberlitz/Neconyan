@@ -10,7 +10,7 @@ import { write as writeCard } from '../src/character-card-parser.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { LIVE_SETTINGS, PART_VALUES, openBuild, openTab } from './boxes-and-kitties-builder-e2e-fixture.js';
-import { ROOT, STAGE_BASELINE, beginCampaign, goToChoice, goToChoicesPage, goToSetupStep, openAccount, openMode, openSetupExtra, openStudioTab, openWebKitAccount, press, screenshot, settle, useOriginalStage } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, STAGE_BASELINE, beginCampaign, goToChoice, goToChoicesPage, goToSetupStep, openAccount, openMode, openSetupExtra, openStudioTab, openWebKitAccount, press, screenshot, settle, showStudioPreview, useOriginalStage } from './boxes-and-kitties-e2e-helpers.js';
 import { beginStory, closeStageCard, follow, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { applyIOSOnlyCss } from './ios-safari-emulation.js';
 
@@ -988,23 +988,27 @@ async function eyesShowing(page, place, who) {
     }, [covered, bare]);
 }
 
+/** The layout as a player picks it, with its own character side; `scale` is the player's own Character size. */
+const setLook = (page, phone, layout, zoom, scale = null) => page.evaluate(async ([layout, zoom, device, scale]) => {
+    const { defaultUi, resolveUi, safeUi, spriteSize } = await import('/scripts/boxes-and-kitties/shared/ui-schema.js');
+    const { applyLook } = await import('/scripts/boxes-and-kitties/look-css.js');
+    const root = document.querySelector('#bk-root');
+    const values = resolveUi(safeUi({ ...defaultUi(), preset: layout, desktopPreset: layout, phonePreset: layout }), { device });
+    applyLook(root, values, layout);
+    if (scale) root.dataset.bkSpriteSize = spriteSize({ ...values, stage: { ...values.stage, spriteScale: scale } }, layout);
+    document.documentElement.style.fontSize = zoom;
+}, [layout, zoom, phone ? 'phone' : 'desktop', scale]);
+
 /**
  * On a choices page every face ends above the question: always on phones, and on desktop wherever there is room for it.
  * A desktop face taller than its room stands at the top of the stage with both eyes visible; its lower part may be covered.
  */
-async function choicesClearFaces(page, info, phone, label, people, { layouts = LAYOUTS, zooms = ['100%', '125%'], both = false } = {}) {
+async function choicesClearFaces(page, info, phone, label, people, { layouts = LAYOUTS, zooms = ['100%', '125%'], both = false, scale = null } = {}) {
     const table = page.locator(`${ROOT} .bk-table-view`);
     for (const layout of layouts) {
         for (const zoom of zooms) {
             const where = `${label}, ${layout} at ${zoom} text`;
-            // The layout as a player picks it, with its own character side.
-            await page.evaluate(async ([layout, zoom, device]) => {
-                const { defaultUi, resolveUi, safeUi } = await import('/scripts/boxes-and-kitties/shared/ui-schema.js');
-                const { applyLook } = await import('/scripts/boxes-and-kitties/look-css.js');
-                const ui = safeUi({ ...defaultUi(), preset: layout, desktopPreset: layout, phonePreset: layout });
-                applyLook(document.querySelector('#bk-root'), resolveUi(ui, { device }), layout);
-                document.documentElement.style.fontSize = zoom;
-            }, [layout, zoom, phone ? 'phone' : 'desktop']);
+            await setLook(page, phone, layout, zoom, scale);
             await settle(page);
             await goToChoicesPage(page, phone);
             await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', layout);
@@ -1029,6 +1033,108 @@ async function choicesClearFaces(page, info, phone, label, people, { layouts = L
         }
     }
 }
+
+const SIZES = [[80, 0.7, 0.95], [120, 1.02, 1.6]];
+for (const [size, phone] of [['phone', true], ['desktop', false]]) {
+    test(`Character size in Table Studio makes the Game Master smaller and larger on ${size}`, async ({ app }, info) => {
+        test.setTimeout(300000);
+        const page = await ordinaryStory(app, phone, { gm: 'mecha-kris' });
+        const range = page.locator(`${ROOT} [data-bk-field="stage.spriteScale"] input[type="range"]`);
+        const head = () => page.locator(`${ROOT} .bk-actor-primary`).evaluate(node => parseFloat(node.style.getPropertyValue('--bk-head-s')));
+        const preview = () => page.locator(`${ROOT} .bk-studio-preview [data-bk-fit="head"] img`).evaluate(img => img.getBoundingClientRect().width);
+        const toStudio = async () => {
+            await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
+            await press(page, page.locator(`${ROOT} .bk-menu .bk-studio-open`), phone);
+            await openStudioTab(page, 'stage-type', phone);
+            await showStudioPreview(page, phone);
+            await expect.poll(preview).toBeGreaterThan(0);
+        };
+        const toChoices = async () => {
+            await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+            await goToChoicesPage(page, phone);
+            await settle(page);
+        };
+        await settle(page);
+        const usual = await head();
+        await toStudio();
+        const usualPreview = await preview();
+        for (const [value, least, most] of SIZES) {
+            await range.evaluate((node, value) => {
+                node.value = String(value);
+                node.dispatchEvent(new Event('input', { bubbles: true }));
+                node.dispatchEvent(new Event('change', { bubbles: true }));
+            }, value);
+            await expect.poll(async () => JSON.stringify(await send(page, 'GET', '/settings')), { message: `${value} is saved` }).toContain(`"spriteScale":${value}`);
+            const inside = share => share > least && share < most;
+            await expect.poll(async () => inside(await preview() / usualPreview), { message: `the preview at ${value}` }).toBe(true);
+            await press(page, page.locator(`${ROOT} .bk-studio-back`), phone);
+            await toChoices();
+            await expect.poll(async () => await head() / usual, { message: `the table at ${value}` }).toBeGreaterThan(least);
+            expect(await head() / usual, `the table at ${value}`).toBeLessThan(most);
+            const chosen = await head();
+            console.log(`Character size on ${size}: ${value} gives ${chosen}, the default ${usual}`);
+            const covered = (await facesOverChoices(page, ['mecha-kris'])).filter(face => face.covered > 1 && (phone || face.room >= face.face + 8 || face.top > 2));
+            expect(covered, `the question lies over the face at ${value}`).toEqual([]);
+            await screenshot(page, info, `character-size-${size}-${value}`);
+
+            await page.reload();
+            await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 90000 });
+            await openMode(page);
+            await press(page, page.getByRole('button', { name: /^Continue / }).first(), phone);
+            await toChoices();
+            await expect.poll(async () => Math.abs(await head() - chosen), { message: `${value} survives a reload` }).toBeLessThan(1);
+            await toStudio();
+        }
+    });
+}
+
+// Character size at its largest, with two people on stage.
+const LARGEST = 120;
+for (const [size, phone, layouts] of [['phone', true, ['phantom-stage', 'standing-stage']], ['desktop', false, ['standing-stage', 'classic-adv', 'storybook-folio']]]) {
+    for (const [kind, gm, persona] of [['ordinary', 'mecha-kris', 'beau'], ['ordinary', 'beau', 'mecha-kris'], ['kamige', 'mecha-kris', 'beau']]) {
+        test(`Character size at its largest leaves two people their faces and names in an ${kind} story with ${gm} on ${size}`, async ({ app }, info) => {
+            test.setTimeout(300000);
+            const page = kind === 'ordinary'
+                ? await ordinaryStory(app, phone, { gm, pc: persona })
+                : (await begin(app, phone, { artwork: { gm: DRAWINGS[gm], speaker: DRAWINGS[gm], persona: DRAWINGS[persona] } })).page;
+            await page.emulateMedia({ reducedMotion: 'reduce' });
+            const label = `largest-${kind}-${gm}`;
+            for (const layout of layouts) {
+                const where = `${label}, ${layout} on ${size}`;
+                await setLook(page, phone, layout, '100%', LARGEST);
+                await settle(page);
+                if (kind === 'kamige') await turnTo(page, phone, 'The rain came down');
+                else await toFirst(page, phone);
+                await expect.poll(() => sharedFace(page), { message: `${where}: the faces on a story page`, timeout: 10000 }).toBeLessThanOrEqual(0.1);
+                await settleCssTransitions(page);
+                // Storybook Folio scrolls on a desktop, and the last press may have left the stage above the screen.
+                if (!phone) await page.locator(`${ROOT} .bk-stage-actors`).evaluate(node => node.scrollIntoView({ block: 'start' }));
+                await screenshot(page, info, `${label}-${size}-${layout}-story`);
+                const tops = (await facesOverChoices(page, [gm, persona])).map(face => face.top);
+                expect.soft(Math.min(...tops), `${where}: no head is cut at the top`).toBeGreaterThanOrEqual(0);
+                const names = page.locator(`${ROOT} .bk-stage-cast > span:visible`);
+                console.log(`Largest: ${where}: heads start at ${JSON.stringify(tops)}, names ${JSON.stringify(await names.allTextContents())}`);
+                if (await names.count()) {
+                    expect.soft(await namesOnFaces(page), `${where}: no name lies on a face`).toEqual([]);
+                    for (const [name, covered] of await coveredNames(page)) expect.soft(covered, `${where}: ${name} can be read`).toBeLessThan(0.02);
+                }
+
+                await choicesClearFaces(page, info, phone, label, [gm, persona], { layouts: [layout], zooms: ['100%'], scale: LARGEST });
+                const faces = await facesOverChoices(page, [gm, persona]);
+                console.log(`Largest: ${where}: ${faces.length} on the choices page`);
+                expect.soft(Math.min(...faces.map(face => face.top)), `${where}: no head is cut above the choices`).toBeGreaterThanOrEqual(0);
+                if (faces.length === 2) expect.soft(await sharedFace(page), `${where}: the faces on a choices page`).toBeLessThanOrEqual(0.1);
+                expect(Number(await page.locator(ROOT).getAttribute('data-bk-sprite-size')), `${where}: the size is still the largest`).toBeGreaterThan(1);
+            }
+        });
+    }
+}
+
+test('Character size at its largest leaves a Game Master who stands alone his eyes above a full list of choices on desktop', async ({ app }, info) => {
+    test.setTimeout(300000);
+    const page = await ordinaryStory(app, false, { gm: 'mecha-kris' });
+    await choicesClearFaces(page, info, false, 'largest-alone', ['mecha-kris', 'beau'], { layouts: ['standing-stage', 'classic-adv', 'pantheon-plaque'], zooms: ['100%'], scale: LARGEST });
+});
 
 /** The names of people that lie on somebody's face, from brow to chin. */
 const namesOnFaces = page => page.evaluate(() => {
