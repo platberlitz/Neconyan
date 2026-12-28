@@ -235,7 +235,7 @@ for (const [width, height] of [[852, 393], [360, 640]]) test(`at large text a ${
             const at = name => ['x', 'y'].map(axis => Math.round(host.querySelector(name).getBoundingClientRect()[axis]));
             return {
                 place: JSON.stringify([at('.bk-pager-prev'), at('.bk-pager-next')]),
-                oneRow: Math.max(...boxes.map(box => box.top)) - Math.min(...boxes.map(box => box.top)) <= 1,
+                oneRow: Math.max(...boxes.map(box => box.top + box.height / 2)) - Math.min(...boxes.map(box => box.top + box.height / 2)) <= 1,
                 large: boxes.every(box => box.width >= 43.5 && box.height >= 43.5),
                 above: Math.max(...boxes.map(box => box.bottom)) <= host.closest('.bk-table-view').querySelector('.bk-tabs').getBoundingClientRect().top + 1,
                 scrolled: host.closest('.bk-scroll').scrollTop,
@@ -300,9 +300,11 @@ async function typedMove(page, words) {
     await goToChoice(page, pill, true);
     await pill.tap();
     await page.locator('#bk-free-action-input').fill(words);
+    const meta = page.locator(`${ROOT} .bk-topbar-meta`);
+    const turn = Number((await meta.textContent()).match(/Turn (\d+)/)[1]);
     await page.locator('.bk-free-action-submit').tap();
     const table = page.locator(`${ROOT} .bk-table-view`);
-    await expect(table).not.toHaveAttribute('data-bk-phase', 'awaiting-choice', { timeout: 30000 });
+    await expect(meta).toContainText(`Turn ${turn + 1}`, { timeout: 60000 });
     await expect(table).toHaveAttribute('data-bk-phase', 'awaiting-choice', { timeout: 60000 });
 }
 
@@ -497,7 +499,7 @@ test('a Persona\'s initials and everyone\'s name keep clear of each other', asyn
     const figure = fs.readFileSync(new URL('./fixtures/bk-stage/tamsin-duarte-neutral.webp', import.meta.url)).toString('base64');
     await page.evaluate(async data => {
         const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
-        const api = createApi();
+        const api = createApi({ kind: () => 'kamige' });
         const [{ id }] = (await api.overview()).active;
         await api.uploadCampaignAsset(id, { kind: 'sprite', slot: 'cast:bryony-sallow', data, mime: 'image/webp', label: 'Bryony' });
     }, `data:image/webp;base64,${figure}`);
@@ -584,7 +586,7 @@ test('NVL Overlay on a phone shows every name, the portrait and the story apart,
     const figure = fs.readFileSync(new URL('./fixtures/bk-stage/viktor-novak-neutral.webp', import.meta.url)).toString('base64');
     await page.evaluate(async data => {
         const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
-        const api = createApi();
+        const api = createApi({ kind: () => 'kamige' });
         const [{ id }] = (await api.overview()).active;
         await api.uploadCampaignAsset(id, { kind: 'sprite', slot: 'pc:neutral', data, mime: 'image/webp', label: 'Viktor' });
     }, `data:image/webp;base64,${figure}`);

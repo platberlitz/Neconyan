@@ -121,18 +121,20 @@ for (const kind of ['kamige', 'campaign']) for (const noticed of [true, false]) 
         await goToChoice(page, pill, true);
         await pill.tap();
         await page.locator('#bk-free-action-input').fill('I wipe the rain from the glass and look for anyone moving inside.');
+        const meta = page.locator(`${ROOT} .bk-topbar-meta`);
+        const turn = Number((await meta.textContent()).match(/Turn (\d+)/)[1]);
         await page.locator('.bk-free-action-submit').tap();
         const table = page.locator(`${ROOT} .bk-table-view`);
-        await expect(table).not.toHaveAttribute('data-bk-phase', 'awaiting-choice', { timeout: 30000 });
+        await expect(meta).toContainText(`Turn ${turn + 1}`, { timeout: 60000 });
         await expect(table).toHaveAttribute('data-bk-phase', 'awaiting-choice', { timeout: 60000 });
 
         const figure = fs.readFileSync(new URL('./fixtures/bk-stage/viktor-novak-neutral.webp', import.meta.url)).toString('base64');
-        await page.evaluate(async data => {
+        await page.evaluate(async ({ data, kind }) => {
             const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
-            const api = createApi();
+            const api = createApi({ kind: () => (kind === 'kamige' ? kind : '') });
             const [{ id }] = (await api.overview()).active;
             await api.uploadCampaignAsset(id, { kind: 'sprite', slot: 'pc:neutral', data, mime: 'image/webp', label: 'Viktor' });
-        }, `data:image/webp;base64,${figure}`);
+        }, { data: `data:image/webp;base64,${figure}`, kind });
 
         // The finished turn is told by somebody with an expression, and its notice is kept or left out.
         await page.route(url => /\/campaigns\/[^/]+$/.test(url.pathname), async route => {
