@@ -24,7 +24,7 @@ import { worldgenInput } from '../worldgen/run.js';
 import { slotSkill } from '../worldgen/stock.js';
 import { buildSkeleton, compileBuild } from './compile.js';
 import { buildFromKamige } from './kamige-compile.js';
-import { castForFile, castMissingError, castMissingMessage, crowdedError, kamigeCast, publicMissing, verifyInvitedCast, withCardsMovedSince, withInvitedCast } from './kamige-cast.js';
+import { castForFile, castMissingError, castMissingMessage, kamigeCast, publicMissing, verifyInvitedCast, withCardsMovedSince, withInvitedCast } from './kamige-cast.js';
 import { conditionsOf } from './kamige-conditions.js';
 import { framedBrief, kamigeFrame } from './kamige-frame.js';
 import { withMeters, withPrices } from './kamige-meters.js';
@@ -811,9 +811,7 @@ async function convertBuild(root, source, { at, directories }) {
             parts,
         }, null, directories);
         const build = await store.createBuild(root, whole, { at });
-        const crowded = crowdedError(build, kamigeCast(root, build).invited);
         const notices = parts.places && !source.sealed ? [uiText('Each action on the World tab now names the skill your campaign tests for it, and you can change it there.')] : [];
-        if (crowded) notices.push(uiText('A kamige has room for fewer people than this campaign brings. Take some out on the Cast tab, or on the Brief tab under Bring along, before you play it.'));
         return { status: 201, body: await resolveAnswer(root, build, { directories, extras: notices.length ? { notices } : {} }) };
     } catch (error) {
         if (copied) deleteCastSelection(root, copied.id);

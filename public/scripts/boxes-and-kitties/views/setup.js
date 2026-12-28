@@ -1,4 +1,5 @@
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
+import { crowdNote } from '../shared/kamige-cast.js';
 import { lengthLabel, ordered, tierLabel, tierNote } from '../shared/labels.js';
 import { createGmPicker } from './gm-picker.js';
 import { createPersonaPicker } from './persona-picker.js';
@@ -457,6 +458,10 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     }
 
     function refreshTerms() {
+        const mains = (draft.castSelection?.starters || 0) + (draft.gmInStory ? 1 : 0);
+        const crowd = kamige ? crowdNote(draft.castSelection?.count) : mains > 3
+            ? `Large main cast (${mains} main characters): best with a state-of-the-art model and significantly raises prompt token cost. Three fight in battle while the rest wait at camp (swappable at act breaks).`
+            : '';
         terms.replaceChildren(...[
             h('li', { text: `Scenario: ${card?.title || 'None chosen'}` }),
             ...(Array.isArray(card?.startingAllies) && card.startingAllies.length > 0
@@ -485,10 +490,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                         ? 'Invited library cast: 1 guest (read-only snapshot; rotates in automatically).'
                         : `Invited library cast: ${draft.castSelection.count} guests (read-only snapshot; rotates in automatically, with one prioritised guest).`,
             }) : null,
-            ((draft.castSelection?.starters || 0) + (draft.gmInStory ? 1 : 0)) > 3 ? h('li', {
-                class: 'bk-setup-large-cast-warn',
-                text: `Large main cast (${(draft.castSelection?.starters || 0) + (draft.gmInStory ? 1 : 0)} main characters): best with a state-of-the-art model and significantly raises prompt token cost. Three fight in battle while the rest wait at camp (swappable at act breaks).`,
-            }) : null,
+            crowd ? h('li', { class: 'bk-setup-large-cast-warn', text: crowd }) : null,
             h('li', { text: kamige?.saves ?? 'You can save once. Load that save as often as you like, even after the adventure ends. A roll already made stays the same.' }),
             h('li', { text: kamige?.rolls ?? 'Every roll is final. Rerolls follow the difficulty you chose.' }),
             h('li', { text: kamige?.ending ?? 'The ending is permanent. Play again starts a separate copy from the beginning or your saved checkpoint.' }),
@@ -946,6 +948,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                     signal,
                     hasAuthoredCompanion: draft.gmInStory,
                     initialSelection: draft.castSelection?.id ?? null,
+                    novel: Boolean(kamige),
                     written: () => kamige && card?.source === 'bundled',
                     onChange: next => {
                         draft.castSelection = next;
