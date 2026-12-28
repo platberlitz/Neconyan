@@ -158,7 +158,6 @@ describe('parseNarration', () => {
 
         it.each([
             '"What will you do with the money?"',
-            '"What do you do, Pip?"',
             '"Did you take the logbook?"',
             '"She said it was your call."',
             'Well.',
@@ -171,7 +170,7 @@ describe('parseNarration', () => {
             expect(linesOf(page)).toEqual([['narrate', 'Rain on the glass.'], ['say', '"What do you do?"'], ['narrate', 'She means for a living.']]);
         });
 
-        it('keeps words narration quotes, and never empties the page', () => {
+        it('keeps words narration quotes and drops a narrator line that is only a cue', () => {
             for (const sign of [
                 'The sign reads "What do you do?" in red.',
                 'The card reads “You found the key. What do you do?” in fading ink.',
@@ -180,7 +179,8 @@ describe('parseNarration', () => {
                 'The words *You found the key. What now?* were barely legible.',
                 'The door is painted with *The rope holds. Your call.*',
             ]) expect(linesOf(`@narrate: ${sign}`)).toEqual([['narrate', sign]]);
-            expect(linesOf('@narrate: What do you do?')).toEqual([['narrate', 'What do you do?']]);
+            expect(linesOf('@narrate: What do you do?\n@say npc-mira: The lantern is lit. What do you do, Mara?'))
+                .toEqual([['say', 'The lantern is lit.']]);
         });
 
         it('cuts a trailing direction that asks the player to respond', () => {
@@ -234,7 +234,6 @@ describe('parseNarration', () => {
             it.each([
                 `The rope holds. ${FACE}`,
                 `Well. ${FACE}`,
-                `What do you do, Pip? ${FACE}`,
                 `She said it is your call. ${FACE}`,
                 `I rather think ${PROUD} it's your call. ${FACE}`,
                 `He asked, "Well?" ${FACE}`,
@@ -243,13 +242,13 @@ describe('parseNarration', () => {
                 expect(beauSays(words)).toEqual([words]);
             });
 
-            it('keeps real dialogue, quoted words, a page that goes on and the last narration', () => {
+            it('keeps real dialogue, quoted words and a page that goes on', () => {
                 expect(beauSays(`"What will you do with the money? ${FACE}"`)).toEqual([`"What will you do with the money? ${FACE}"`]);
                 for (const page of [
                     [['narrate', `The sign reads "What do you do? ${FACE}" in red.`]],
                     [['narrate', 'Rain.'], ['say', `"What do you do? ${FACE}"`], ['narrate', `He means for a living. ${PROUD}`]],
-                    [['narrate', `What do you do? ${FACE}`]],
                 ]) expect(beau(page.map(([tag, text]) => `@${tag === 'say' ? 'say gm-avatar' : tag}: ${text}`).join('\n'))).toEqual(page);
+                expect(beau(`@narrate: What do you do? ${FACE}`)).toEqual([]);
                 expect(beau(`@narrate: Rain.\n@say gm-avatar: "Hm. Your call."\n@aside: ${FACE}`)).toEqual([['narrate', 'Rain.'], ['say', '"Hm."'], ['aside', FACE]]);
             });
 

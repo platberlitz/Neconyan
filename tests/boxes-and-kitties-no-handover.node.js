@@ -219,7 +219,7 @@ test('Talk replies carry the rule for every speaker and with or without lines fo
 test('My party carries the rule when writing both voices and cleans their closing cues', () => {
     const context = { card: { name: 'Mina' }, history: [], player: 'Ask about the lantern', writeForPlayer: true };
     assertCarries('My party', partyReplyModule.buildMessages(context));
-    const output = '@player: I remember the green lantern. Your move.\n@say Mina (pleased): It shone all night. So, what now?';
+    const output = '@player: I remember the green lantern. Your move.\n@say Mina (pleased): It shone all night. What do you do, Mara?';
     assert.deepEqual(partyReplyModule.parse(output, context), {
         expression: 'pleased', text: 'It shone all night.', playerLine: 'I remember the green lantern.',
     });

@@ -96,7 +96,7 @@ describe('Writing a kamige', () => {
                         const reply = await answer(request);
                         const body = JSON.parse(reply.text);
                         for (const [key, lines] of Object.entries(body.value)) {
-                            if (key.endsWith('.lines')) lines.push({ tag: 'narrate', text: 'So, what now?' });
+                            if (key.endsWith('.lines')) lines.push({ tag: 'narrate', text: 'What do you do, Mara?' });
                         }
                         return { ...reply, text: JSON.stringify(body) };
                     });
@@ -110,7 +110,7 @@ describe('Writing a kamige', () => {
                     assert.ok(Object.keys(scenes).length);
                     for (const scene of Object.values(scenes)) {
                         assert.equal(scene.lines[0].text, 'The rain has not stopped.');
-                        assert.ok(scene.lines.every(line => line.text !== 'So, what now?'));
+                        assert.ok(scene.lines.every(line => !line.text.includes('What do you do')));
                     }
                     assert.ok(names.every(entry => !entry.includes('repair')));
                 }

@@ -162,15 +162,16 @@ const CHOICE_ITEM = /^\s*(?:[-*]\s*)?(?:\d{1,2}[.):]|\[\d{1,2}\]|option\s+\d)\s+
 const ASKS_PLAYER = 'what (?:(?:do|will) you do|(?:would you like|do you want) to do)|what(?: is|[\'\u2019]s) (?:your next move|the plan)|what now';
 const HANDOVER_WORDS = `${ASKS_PLAYER}|(?:it(?: is|['\u2019]s) )?your (?:call|move)|the choice is yours`;
 const CUE_LEAD = '(?:(?:so|now|and|well),?\\s+)?';
-const ADDRESS = '(?:,\\s*(?:captain|my (?:lord|lady|liege)))?';
+const ADDRESS_WORD = "[\\p{L}\\p{M}]+(?:[’'-][\\p{L}\\p{M}]+)*";
+const ADDRESS = `(?:,\\s*${ADDRESS_WORD}(?: +${ADDRESS_WORD}){0,2})?`;
 const NARRATED_WAIT = '(?:[\\p{L}]+|all eyes|the others) (?:waits? for (?:you|your (?:answer|response|decision|move)|the player)|looks? (?:at|to) (?:you|the player)(?: expectantly| for (?:an answer|a response))?)';
 // Each masked kaomoji is one private-use character.
 const FACE = '\\s*[\\uE000-\\uF8FF]';
 const CUE_END = `(?:(?:${FACE})*\\s*[.?!~\u2026]+|(?:${FACE})+)(?:${FACE})*`;
 const ASKED = `(?:(?:${FACE})*\\s*[?!]+(?:${FACE})*|(?:${FACE})+$)`;
-const INLINE_NARRATED_CUE = new RegExp(`\\b${CUE_LEAD}(?:${ASKS_PLAYER})(?: now| next)?${ADDRESS}${ASKED}`, 'gi');
+const INLINE_NARRATED_CUE = new RegExp(`\\b${CUE_LEAD}(?:${ASKS_PLAYER})(?: now| next)?${ADDRESS}${ASKED}`, 'giu');
 const WELL_QUESTION = `well(?:${FACE})*\\?+(?:${FACE})*`;
-const SPOKEN_CUE = new RegExp(`\\b(?:${CUE_LEAD}(?:${HANDOVER_WORDS})(?: now| next)?${ADDRESS}(?:${CUE_END})?|${WELL_QUESTION})$`, 'i');
+const SPOKEN_CUE = new RegExp(`\\b(?:${CUE_LEAD}(?:${HANDOVER_WORDS})(?: now| next)?${ADDRESS}(?:${CUE_END})?|${WELL_QUESTION})$`, 'iu');
 const NARRATED_CUE = new RegExp(`\\b(?:${CUE_LEAD}(?:(?:${HANDOVER_WORDS})(?: now| next)?${ADDRESS}|${NARRATED_WAIT})(?:${CUE_END})?|${WELL_QUESTION}|${CUE_LEAD}(?:${ASKS_PLAYER}) [^.!?"'“”‘’*_]+${ASKED})$`, 'iu');
 const NARRATIVE_QUOTES = /"[^"]*"|“[^”]*”|(?<![\p{L}\p{N}])'[^'\n]*(?:'(?=[\p{L}\p{N}])[^'\n]*)*'|‘[^’\n]*(?:’(?=[\p{L}\p{N}])[^’\n]*)*’|(\*{1,3}|_{1,3})[^\n]+?\1/gu;
 const SENTENCE_END = new RegExp(`(?:^|[.!?~\u2026]["\u201D'\u2019)\\]*_]*)(?:${FACE})*$`);
@@ -265,9 +266,8 @@ function maskFaces(text) {
 }
 
 /** Removes trailing handovers while keeping genuine questions earlier in the scene. */
-export function stripHandover(lines, { preserveNarration = false } = {}) {
+export function stripHandover(lines) {
     let closing = true;
-    const hasWords = text => /[\p{L}\p{N}]/u.test(maskFaces(text).masked);
     const out = lines.slice();
     for (let index = out.length - 1; index >= 0; index -= 1) {
         const line = out[index];
@@ -278,13 +278,11 @@ export function stripHandover(lines, { preserveNarration = false } = {}) {
             if (closing) text = cutClosingCue(line, text);
             if (line.tag === 'narrate') text = cutInlineNarratedCue(text);
         }
-        if (text !== masked) out[index] = hasWords(text) ? { ...line, text: restore(text) } : null;
+        if (text !== masked) out[index] = /[\p{L}\p{N}]/u.test(text) ? { ...line, text: restore(text) } : null;
         if (out[index] && line.tag !== 'aside') closing = false;
     }
     if (out.every((line, index) => line === lines[index])) return lines;
-    const kept = out.filter(Boolean);
-    const narrates = line => line.tag === 'narrate' && hasWords(line.text);
-    return preserveNarration && lines.some(narrates) && !kept.some(narrates) ? lines : kept;
+    return out.filter(Boolean);
 }
 
 export function stripHandoverText(text, tag = 'say') {
@@ -681,7 +679,7 @@ export function parseNarration(text, options = {}) {
         }
         break;
     }
-    const ended = stripHandover(fitted, { preserveNarration: true });
+    const ended = stripHandover(fitted);
     if (ended !== fitted) flags.push('what-next');
     total = ended.reduce((sum, line) => sum + line.text.length, 0);
     const ok = ended.some(line => line.tag === 'narrate');
