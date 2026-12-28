@@ -147,6 +147,14 @@ export function authoredWorld(input, words, { source = 'bundled', madeBy = { kin
         values.bestiary = absent('bestiary') ? null : checkedRows(worldBestiaryModule, words?.bestiary, skeleton.bestiary.length, entry => ({ look: entry?.look, weak: tagLine(entry?.weak), resist: tagLine(entry?.resist) }), skeleton, errors);
     }
     const parts = applyParts(skeleton, values);
+    for (const [index, act] of parts.acts.entries()) {
+        const arrival = words?.core?.acts?.[index]?.arrival;
+        if (arrival !== undefined) act.arrival = arrival;
+    }
+    for (const [index, location] of parts.locations.entries()) {
+        const worseExit = words?.places?.places?.[index]?.worseExit;
+        if (worseExit !== undefined) location.worseExit = parts.locations.find(place => place.name === worseExit)?.id ?? null;
+    }
     const start = authoredStart(words, parts, errors);
     const endings = authoredEndings(words, parts.endings, errors);
     const extraCast = words?.extraCast;

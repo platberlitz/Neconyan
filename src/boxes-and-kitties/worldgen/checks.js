@@ -234,6 +234,10 @@ export function checkWorld(world, { minCast = CAST_MIN } = {}) {
         else if (!graphConnected(actLocations, edges)) errors.push(`${where}:unreachable`);
         const pushOn = act.pushOn;
         if (!pushOn || affordanceErrors(pushOn, `${where}.push`, castIds).length || !list(pushOn.reward).includes('progress')) errors.push(`${where}:push_on`);
+        if (act.arrival !== undefined) {
+            if (index === 0 || !Array.isArray(act.arrival) || !act.arrival.length || act.arrival.length > 4) errors.push(`${where}:arrival`);
+            for (const line of list(act.arrival)) textOk(errors, `${where}.arrival`, line, TEXT_CAPS.long);
+        }
         for (const beat of list(act.beats)) textOk(errors, `${where}.beat`, beat, TEXT_CAPS.text);
         const loot = list(act.lootTable);
         if (loot.length < 3) errors.push(`${where}:loot`);

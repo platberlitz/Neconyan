@@ -20,7 +20,7 @@ import { isEmptyPartValue, requiredParts } from './model.js';
 const ERROR_PARTS = Object.freeze([
     [/^(premise|public)[.:]/, 'premise'],
     [/^location\.[^.:]+:(text|prompt_like|id)$/, 'core'],
-    [/^(core[.:]|digest$|acts:|act\.\d+(\.(title|goal|beat)|:(n|locations|unreachable|push_on))|locations:|flags:)/, 'core'],
+    [/^(core[.:]|digest$|acts:|act\.\d+(\.(title|goal|beat|arrival)|:(n|locations|unreachable|push_on|arrival))|locations:|flags:)/, 'core'],
     [/^(cast[.:]|flag\.)/, 'cast'],
     [/^(places[.:]|location\.|affordances:)/, 'places'],
     [/^(loot[.:]|act\.\d+(:loot|\.loot))/, 'loot'],
@@ -158,6 +158,19 @@ export function compileWords(build) {
         if (sealed?.start && words.core) {
             const index = sealed.locations.findIndex(place => place.id === sealed.start);
             words.core.start = words.core.places[index];
+        }
+        if (words.core && sealed.acts.some(act => act.arrival)) {
+            words.core.acts = words.core.acts.map((act, index) => {
+                const arrival = sealed.acts[index]?.arrival;
+                return arrival ? { ...act, arrival } : act;
+            });
+        }
+        if (words.core && words.places && entry.worseExits) {
+            for (const [index, location] of words.places.places.entries()) {
+                if (!entry.worseExits[index]) continue;
+                const exit = sealed.locations.findIndex(place => place.id === sealed.locations[index].worseExit);
+                location.worseExit = words.core.places[exit];
+            }
         }
         if (words.endings && sealed?.endings) {
             for (const [index, ending] of words.endings.endings.entries()) {

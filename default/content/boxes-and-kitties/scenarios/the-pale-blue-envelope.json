@@ -56,10 +56,14 @@
         {
           "title": "Favours",
           "goal": "Learn where the complaint came from, and what each person who could help wants for it.",
+          "arrival": [
+            "Halfway across the moss-bridge, Mecha-Kris puts one foot on the next plate. His left knee locks. 'Dr. Kovacs,' he says, like he's ordering a part. Kip runs. Mecha-Kris balances on the rail. 'Kris built me. Never did get that knee right. I told him so.'",
+            "Dr. Kovacs comes out along the cables with a rolled leather tool kit under his arm. He leans his shoulder into the joint and it gives. 'Twelve chits. Thirteen if there are stairs.' He wipes the grease on his cuff. 'I'll be in the back booth at the Archive all afternoon.'"
+          ],
           "beats": [
             "Kip wants snacks, Dr. Kovacs wants the true weight, and Berta wants her counter back in one piece.",
             "The Archive kept the carbon of the old complaint and a reel of her reading it: a floor that shook whenever a kettle boiled, forty years ago.",
-            "His left knee seizes on a Moss-Bridge, with a sweeper out hours early. He asks for Dr. Kovacs by name, and Kip runs for him."
+            "A sweeper is out on the Moss-Bridges hours early. Dr. Kovacs is at his back booth in the Archive and looks at the knee before he asks about the warrant."
           ]
         },
         {
@@ -110,6 +114,7 @@
     "places": {
       "places": [
         {
+          "worseExit": "The Fourth-Floor Landing",
           "actions": [
             "Watch who is buying the whole blue stamps, and what they pay for them",
             "Race the nets across the tarps for a strip that still has its stamp",

@@ -290,10 +290,13 @@ export function loadBundledFile(file, expectedId) {
     const scenario = { ...checked.scenario, prebuiltWorld: checked.scenario.id, spoilerSealed: false, basedOn: null };
     const built = authoredWorld(bundledWorldInput(scenario), raw.words, { noFights: raw.noFights });
     if (!built.ok) return { ok: false, errors: built.errors };
+    const places = raw.words?.places?.places;
+    const worseExits = Array.isArray(places) ? places.map(place => Boolean(place?.worseExit)) : [];
     return { ok: true, errors: [], scenario: deepFreeze(scenario), world: built.world,
         ...workroomEntry(raw),
         ...(raw.words?.extraCast?.length ? { extraCast: deepFreeze(raw.words.extraCast) } : {}),
         ...(raw.words?.encounterLocalFoes === true ? { encounterLocalFoes: true } : {}),
+        ...(worseExits.some(Boolean) ? { worseExits: deepFreeze(worseExits) } : {}),
     };
 }
 

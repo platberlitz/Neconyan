@@ -257,11 +257,12 @@ function choiceWords(state, game) {
     };
 }
 
-/** The words a written-ahead chapter opens with, as a story entry of their own. */
-function chapterWords(state, game) {
+/** The written words a new act or chapter opens with, as a story entry of their own. */
+function chapterWords(state, lines) {
+    if (!lines.length) return [];
     const told = event('turn.narrated', state.turn, { turn: state.turn, narration: '', nextTurn: state.turn + 1, nextPhase: 'awaiting-choice' });
-    asWritten(told, openingLines(state, game.world));
-    return told.data.source ? [told] : [];
+    asWritten(told, lines);
+    return [told];
 }
 
 export function openingEvents(state, game) {
@@ -988,7 +989,10 @@ export function advance(state, game, body = {}) {
         events.push(...authored);
         after = applyPreview(after, authored, game.at);
     }
-    const words = chapter.length ? chapterWords(after, game) : [];
+    const arrival = chapter.length
+        ? openingLines(after, game.world)
+        : (actFor(game.world, nextAct)?.arrival ?? []).map(text => ({ tag: 'narrate', text }));
+    const words = chapterWords(after, arrival);
     if (words.length) {
         events.push(...words);
         after = applyPreview(after, words, game.at);

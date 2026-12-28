@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { setConfigFilePath } from '../src/util.js';
 import {
+    advance,
     beginCampaign,
     beginDraft,
     copyScenario,
@@ -22,10 +23,12 @@ import {
     testing,
 } from '../src/boxes-and-kitties/service.js';
 import { BUNDLED_SCENARIO_IDS, IMPORT_MAX_BYTES, bundledEntry } from '../src/boxes-and-kitties/scenarios.js';
+import { advanceOffers } from '../src/boxes-and-kitties/rules/arc.js';
+import { advance as previewAdvance } from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { evaluateEnding } from '../src/boxes-and-kitties/rules/endings.js';
 import { OUTCOMES } from '../src/boxes-and-kitties/rules/outcome.js';
 import { GOAL_FLAG } from '../src/boxes-and-kitties/worldgen/stock.js';
-import { loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignDir, featureRoot, userScenarioPath } from '../src/boxes-and-kitties/store/paths.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
@@ -121,6 +124,41 @@ test('the Envelope starts on the landing with one written Mecha-Kris and four re
         }
         assert.equal(evaluateEnding({}, world, { finale: { outcome: OUTCOMES.FAILURE } }).title, 'Eleven Carriers');
     }
+});
+
+test('every Envelope advance offer tells the first bridge crossing before the next choice', async t => {
+    const { accountRoot, root } = setup(t);
+    const begun = await beginCampaign(accountRoot, { ...BEGIN, scenarioId: 'the-pale-blue-envelope' });
+    assert.equal(begun.status, 201);
+    await testing.idle();
+    const id = begun.body.campaignId;
+    const { campaign, state } = loadCampaign(root, id);
+    const world = readWorld(campaignDir(root, id));
+    assert.equal(world.sealed.locations.find(place => place.id === 'south-overpass-market').worseExit, 'the-fourth-floor-landing');
+    const offers = advanceOffers(state);
+    const atBreak = commitEvents(root, id, state, [
+        { type: 'effects.applied', turn: state.turn, data: { stage: 'outcome', effects: [{ type: 'objective', value: state.clocks.objective.max - state.clocks.objective.now }] } },
+        { type: 'act.completed', turn: state.turn, data: { act: 1, offers, settled: true } },
+    ], { campaign });
+    const enter = offer => ({ seq: atBreak.seq, advanceId: offer.id, rest: 0 });
+    for (const offer of offers) {
+        const game = { world, tierId: BEGIN.tier, lengthId: BEGIN.length, seed: 'bridge-test', campaignId: id };
+        const { events, after } = previewAdvance(atBreak, game, enter(offer));
+        const words = events.filter(entry => entry.type === 'turn.narrated');
+        assert.equal(words.length, 1, offer.id);
+        assert.equal(words[0].data.source, 'script');
+        assert.match(words[0].data.narration, /his left knee locks.*Dr\. Kovacs.*Kip runs/is);
+        assert.match(words[0].data.narration, /twelve chits.*thirteen if there are stairs.*back booth at the Archive/is);
+        assert.equal(events.at(-1).type, 'choices.offered');
+        assert.equal(after.scene.location, 'the-suspended-moss-bridges');
+        assert.equal(after.clocks.objective.now, 0);
+    }
+    assert.equal((await advance(accountRoot, id, enter(offers[0]))).status, 200);
+    await testing.idle();
+    const continued = loadCampaign(root, id).state;
+    assert.equal(continued.turns.filter(turn => turn.narration.includes('Thirteen if there are stairs')).length, 1);
+    assert.equal(continued.phase, 'awaiting-choice');
+    await rejects(advance(accountRoot, id, enter(offers[0])), 409, 'stale_seq');
 });
 
 test('bundled scenarios are read-only, and Customise copies one into Mine with its world', async t => {
