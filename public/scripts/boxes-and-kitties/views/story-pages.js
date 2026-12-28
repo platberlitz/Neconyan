@@ -134,7 +134,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             correctedTrack = false;
             correctedAssets.clear();
         }
-        render(lastRenderArgs);
+        // On a short sideways screen the live track already excludes both control rows.
+        // A temporary measuring page can change the layout; do not borrow that extra room.
+        const limit = shortLandscape.matches && slide.dataset.bkPageKind !== 'choices' && !slide.classList.contains('bk-page--full-content')
+            ? pager.track.clientHeight || undefined : undefined;
+        render(lastRenderArgs, limit);
     }
 
     function refitLoaded(asset) {
@@ -189,7 +193,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         return pager.current()?.kind === 'choices';
     }
 
-    function render(args) {
+    function render(args, limit) {
         const focus = pager.track.contains(document.activeElement) ? document.activeElement : null;
         const currentRuling = pager.current()?.node?.querySelector('.bk-ruling');
         restoreChoices();
@@ -330,7 +334,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         pages.forEach((page, i) => { page.at = [i, 0]; });
         const fitBox = boxOf();
         drawnFor = fitBox;
-        if (drawnFor && pageFit) ({ pages, measured } = pageFit.fitPages(pages, pager));
+        const stored = lastBaseKey ? null : lastRead();
+        const talkReading = phoneTalk?.transcript.length && (deferredTalk?.[0] === baseKey ? deferredTalk[1]
+            : stored?.[0] === baseKey && stored[3] ? stored[1]
+                : lastTalkKey === phoneTalk.key && baseKey === lastBaseKey ? reading : null);
+        if (drawnFor && pageFit) ({ pages, measured } = pageFit.fitPages(pages, pager, { reading: talkReading, limit }));
         else if (drawnFor) {
             drawnFor = '';
             import('../components/page-fit.js').then((m) => {
@@ -370,7 +378,6 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         drawn = next;
         keepLoadedImages([...pager.track.childNodes].filter(slide => !kept.includes(slide.firstChild)), pages.map(page => page.node).filter(node => !kept.includes(node)));
 
-        const stored = lastBaseKey ? null : lastRead();
         const resumed = Boolean(baseKey) && stored?.[0] === baseKey;
         if (resumed) {
             reading = stored[1];

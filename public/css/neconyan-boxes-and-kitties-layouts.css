@@ -332,18 +332,21 @@
   .bk-stage-actors { position: relative; inset: auto; grid-area: 2 / 1; }
   .bk-manuscript { grid-area: 1 / 2; position: relative; inset: auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; max-height: none; width: auto; margin: 0; padding: .375rem .5rem; overflow: hidden; }
   :is(.bk-story, .bk-pager) { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; gap: .3125rem; }
-  .bk-story-pager .bk-pages { flex: 1 1 0; min-height: 0; align-items: start; }
-  .bk-story-pager .bk-page[data-bk-active='true'] { max-height: 100%; }
+  .bk-story-pager .bk-pages { container-type: size; flex: 1 1 0; min-height: 0; align-items: start; }
+  .bk-story-pager .bk-page[data-bk-active='true'] { max-height: 100cqh; }
   :is(.bk-pager-bar, .bk-reader) { flex: 0 0 auto; }
   .bk-stage::before, :is(.bk-pager-dots, .bk-right) { display: none; }
   &:has(.bk-page--full-content[data-bk-active='true']) {
    > .bk-scroll, .bk-left { grid-template-rows: auto; }
    :is(.bk-story, .bk-pager, .bk-pages) { flex-basis: auto; }
+   .bk-story-pager .bk-pages { container-type: normal; }
   }
  }
  #bk-root:not([data-bk-mode='battle']) [data-bk-small-pages] > .bk-tabs { display: grid; }
 }
 
+/* Clipped, not hidden: focus must not scroll the scene under the top bar. */
+#bk-root:not([data-bk-mode='battle']) [data-bk-small-pages] .bk-left { overflow: clip; }
 /* Only an indivisible card taller than the available space grows the outer table. */
 #bk-root .bk-table-view[data-bk-small-pages] {
  .bk-story-pager .bk-page[data-bk-active='true'] { overflow-y: clip; }

@@ -130,23 +130,29 @@ export function createPager({
         active = clamped;
         syncUi(changed);
 
+        scrollToPage(clamped, instant);
+        if (changed && !silent) onChange?.(active, entries[active] ?? null);
+        return active;
+    }
+
+    function scrollToPage(index, instant) {
         const width = track.clientWidth;
         const behavior = instant || isReducedMotion() ? 'auto' : 'smooth';
         if (width > 0) {
+            // A late snap from the previous layout must not reuse an earlier swipe.
+            touched = -1e9;
             programmatic = true;
             if (settleTimer) clearTimeout(settleTimer);
             if (typeof track.scrollTo === 'function') {
-                track.scrollTo({ left: clamped * width, behavior });
+                track.scrollTo({ left: index * width, behavior });
             } else {
-                track.scrollLeft = clamped * width;
+                track.scrollLeft = index * width;
             }
             settleTimer = setTimeout(() => {
                 programmatic = false;
                 settleTimer = null;
             }, behavior === 'smooth' ? 420 : 60);
         }
-        if (changed && !silent) onChange?.(active, entries[active] ?? null);
-        return active;
     }
 
     function next() {
@@ -255,14 +261,7 @@ export function createPager({
         active = clamped;
         syncUi(false);
 
-        const width = track.clientWidth;
-        if (width > 0) {
-            if (typeof track.scrollTo === 'function') {
-                track.scrollTo({ left: clamped * width, behavior: instant ? 'auto' : 'smooth' });
-            } else {
-                track.scrollLeft = clamped * width;
-            }
-        }
+        scrollToPage(clamped, instant);
         if (!silent) onChange?.(active, entries[active] ?? null);
     }
 
