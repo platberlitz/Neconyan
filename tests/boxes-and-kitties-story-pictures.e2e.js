@@ -285,7 +285,7 @@ for (const phone of [true, false]) {
         await expect(page.locator(VIEWER)).toHaveCount(0);
     });
 
-    test(`a kamige plays without its missing drawings and keeps the others in the Album on ${size}`, async ({ app }, info) => {
+    test(`a kamige shows its pictures and its people, and keeps the pictures in the Album on ${size}`, async ({ app }, info) => {
         test.setTimeout(270000);
         for (const id of ['story-twelve-for-supper', 'covers-stories']) install(app.dataRoot, id);
         const { page } = await openAccount(app, { phone });
@@ -294,7 +294,18 @@ for (const phone of [true, false]) {
         await beginStory(page, SUPPER.scenario.title, phone);
         await settled(page);
         await closeStageCard(page, phone);
-        await expect(page.locator(`${ROOT} .bk-moment`)).toHaveCount(0);
+        await expect(page.locator(`${ROOT} .bk-moment`)).toBeVisible({ timeout: 30000 });
+        await show(page, info, 'kamige-moment');
+        await press(page, page.locator(`${ROOT} .bk-moment-back`), phone);
+        const person = page.locator(`${ROOT} .bk-stage-actors img[src*="sc-twelve-for-supper-"]`).first();
+        // The stage shows whoever speaks on the open page, so turn to a villager's first line.
+        const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+        for (let turned = 0; turned < 12 && !(await person.isVisible()) && await next.isEnabled(); turned++) {
+            await press(page, next, phone);
+            await settle(page);
+        }
+        await expect(person).toBeVisible();
+        await expect(person).toHaveJSProperty('complete', true);
         const place = page.locator(`${ROOT} img.bk-stage-bg`);
         expect(await address(place)).toContain('/art/asset/cb-');
         expect(await layoutProblems(page)).toEqual([]);

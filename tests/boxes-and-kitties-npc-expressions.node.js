@@ -61,11 +61,27 @@ describe('Boxes & Kitties prebuilt NPC expressions', () => {
         const people = [...cast.preservedCrownOfThistles8, ...cast.newScenario86];
         const installedChapters = new Set(ART_MANIFEST.chapters.map(chapter => chapter.id));
         assert.equal(people.length, 94);
-        assert.equal(getArtSearchIndex().scenarioExpressionsByBase.size, 94);
+        assert.equal(getArtSearchIndex().scenarioExpressionsByBase.size, 94 + 12, 'and the people of the two kamige');
         for (const { name, scenarioId } of people) {
             const hit = matchScenarioSprite({ actor: { name }, scenarioId, installedChapters });
             assert.deepEqual(Object.keys(hit.expressions ?? {}).sort(), EXPRESSIONS, `${scenarioId}: ${name}`);
             for (const [expression, url] of Object.entries(hit.expressions)) assert.equal(url, `${ASSET}${hit.assetId}-${expression}`);
+        }
+    });
+
+    it('finds the neutral picture and all 11 feelings of everyone in the two bundled kamige', () => {
+        const { people } = JSON.parse(fs.readFileSync(new URL('../scripts/boxes-and-kitties-pack-details.json', import.meta.url), 'utf8'));
+        const feelings = EXPRESSIONS.filter(name => !name.startsWith('combat-'));
+        assert.equal(Object.values(people).flat().length, 12);
+        for (const [scenarioId, cast] of Object.entries(people)) {
+            for (const { id, name, head } of cast) {
+                const hit = matchScenarioSprite({ actor: { name }, scenarioId, installedChapters: new Set([`story-${scenarioId}`]) });
+                assert.equal(hit.assetId, id);
+                assert.deepEqual(Object.keys(hit.expressions ?? {}).sort(), feelings, name);
+                const rows = ART_MANIFEST.assets.filter(asset => asset.id === id || asset.baseAssetId === id);
+                assert.ok(rows.every(row => row.head.top === head.top && row.head.h === head.h), `${name} keeps one size and place`);
+                assert.equal(matchScenarioSprite({ actor: { name }, scenarioId, installedChapters: new Set(['covers-stories']) }), null);
+            }
         }
     });
 

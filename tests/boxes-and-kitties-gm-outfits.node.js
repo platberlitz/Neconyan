@@ -54,7 +54,7 @@ describe('Boxes & Kitties GM genre outfits', () => {
         assert.equal(ART_MANIFEST.releaseTag, 'art-v1.0.0');
         assert.equal(ART_MANIFEST.catalogue?.revision, 5);
         assert.equal(ART_MANIFEST_ACTUAL_SHA256, ART_MANIFEST_SHA256);
-        assert.equal(ART_MANIFEST_SHA256, 'b7d4858fce97a9e7e6724798d7a6cc5c2f8a0adb9cba7460794e92717a29f37a');
+        assert.equal(ART_MANIFEST_SHA256, '068c0477c3d8aa084526e27dc568707c7b084706bd722c412b562f1587dc2d26');
 
         let outfitCount = 0;
         for (const genreId of GENRE_IDS) {

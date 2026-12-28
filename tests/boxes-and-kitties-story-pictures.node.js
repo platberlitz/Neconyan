@@ -5,8 +5,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { ART_MANIFEST } from '../src/boxes-and-kitties/art/manifest.js';
-import { matchCampaignArt } from '../src/boxes-and-kitties/art/match.js';
+import { buildStoryChapter } from '../scripts/boxes-and-kitties-story-packs.js';
+import { ART_MANIFEST, uprightUrlFor } from '../src/boxes-and-kitties/art/manifest.js';
+import { matchBackdrop, matchCampaignArt } from '../src/boxes-and-kitties/art/match.js';
 import { artTesting, chapterDir, listArtPacks, PACK_RECEIPT_FILE, resolveArtAsset } from '../src/boxes-and-kitties/art/packs.js';
 import { saveCampaignAsset } from '../src/boxes-and-kitties/art/store.js';
 import { currentStoryCg, seenStoryCgs, storyBackground, storyChapterId, storyIds } from '../src/boxes-and-kitties/art/story-art.js';
@@ -21,10 +22,11 @@ import { sealCampaign } from '../src/boxes-and-kitties/store/seal.js';
 import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
 import { begin, ok } from './boxes-and-kitties-kamige-server.js';
 import { openRun } from './boxes-and-kitties-kamige-stored.js';
-import { finish, requestId } from './boxes-and-kitties-kamige-tellings.js';
+import { finish, requestId, stop } from './boxes-and-kitties-kamige-tellings.js';
 
 const PICTURES = JSON.parse(fs.readFileSync(new URL('../src/boxes-and-kitties/art/story-pictures.json', import.meta.url), 'utf8')).stories;
 const CROWN = 'crown-of-thistles';
+const PEOPLE = JSON.parse(fs.readFileSync(new URL('../scripts/boxes-and-kitties-pack-details.json', import.meta.url), 'utf8')).people;
 const KNEADING = bundledKamige().entries['kneading-you'];
 const SUPPER = bundledKamige().entries['twelve-for-supper'];
 const DRAWN = new Set(ART_MANIFEST.assets.map(asset => asset.id));
@@ -390,9 +392,13 @@ describe('Story pictures', () => {
         const server = await startServer(t);
         const dataRoot = path.dirname(server.accountRoot);
         const played = [];
-        for (const [entry, ending] of [[SUPPER, 'a-place-laid-for-you'], [KNEADING, 'lease-expired-cat-retained']]) {
+        const lose = [
+            [SUPPER, (root, id) => finish(root, id, SUPPER, 'a-place-laid-for-you')],
+            [KNEADING, (root, id) => stop(root, id, 'health')],
+        ];
+        for (const [entry, end] of lose) {
             const id = await begin(server, entry);
-            finish(server.root, id, entry, ending);
+            end(server.root, id);
             played.push({ id, story: entry.scenario.id, dir: archiveDir(server.root, id) });
         }
         const album = async () => (await ok(server, 'GET', '/kamige/album')).kamige;
@@ -425,6 +431,23 @@ describe('Story pictures', () => {
         }
         assert.deepEqual(await reads(), [0, 0]);
     });
+
+    it('come with the people of a kamige, who keep standing in for themselves once the pack is there', async t => {
+        for (const [story, people] of Object.entries(PEOPLE)) {
+            const names = Object.values(worldOf(story).sealed.cast).map(person => person.name).sort();
+            assert.deepEqual(people.map(person => person.name).sort(), names, `${story} has a drawing for everyone in it`);
+        }
+        const server = await startServer(t);
+        const dataRoot = path.dirname(server.accountRoot);
+        const id = await begin(server, SUPPER);
+        const drawn = async () => Object.entries((await ok(server, 'GET', `/campaigns/${id}`)).art.actorSprites ?? {})
+            .filter(([, url]) => String(url).includes('sc-twelve-for-supper-'));
+        assert.deepEqual(await drawn(), []);
+        install(dataRoot, storyChapterId(SUPPER.scenario.id));
+        const found = await drawn();
+        assert.ok(found.some(([key]) => /^cast:[^:]+$/.test(key)), 'the neutral picture');
+        assert.ok(found.some(([key]) => /^cast:[^:]+:worried$/.test(key)), 'and the feelings');
+    });
 });
 
 describe('Story packs', () => {
@@ -436,8 +459,29 @@ describe('Story packs', () => {
         assert.equal(ART_MANIFEST.releaseTag, 'art-v1.0.0');
         assert.equal(ART_MANIFEST.catalogue.revision, 5);
         const added = ART_MANIFEST.chapters.slice(18);
-        assert.deepEqual(added.map(chapter => chapter.id).sort(), ['covers-stories', ...storyIds().map(storyChapterId)].sort());
+        assert.deepEqual(added.map(chapter => chapter.id).sort(), ['covers-stories', 'genre-romance', ...storyIds().map(storyChapterId)].sort());
         assert.ok(added.every(chapter => chapter.bytes < 48 * 1024 * 1024));
+    });
+
+    it('give a Romance place its own background in both shapes', () => {
+        const at = (locationName, chapters) => matchBackdrop({
+            descriptor: { id: 'romance', genre: 'romance', locationName, artCue: '' }, installedChapters: new Set(chapters), useArtPacks: true,
+        });
+        assert.equal(at('Night Market', ['genre-romance']).assetId, 'bg-ro-night-market');
+        assert.equal(at('Railway Platform', ['genre-romance']).assetId, 'bg-ro-railway-platform');
+        assert.ok(!String(at('Night Market', [])?.assetId).startsWith('bg-ro-'));
+        assert.match(uprightUrlFor('bg-ro-night-market'), /variant=phone-portrait/);
+    });
+
+    it('leave a person out while one of their drawings is missing', () => {
+        const [person] = PEOPLE['twelve-for-supper'];
+        const pack = buildStoryChapter({
+            id: 'story-twelve-for-supper', title: 'Twelve for Supper', scenario: { id: 'twelve-for-supper', genre: 'gothic-horror' },
+            pictures: [], people: [person], expressions: ['pleased', 'worried'],
+            findFile: name => (name === `${person.id}-worried.webp` ? null : name), baseUrl: 'https://example.invalid', version: '1.0.0',
+        });
+        assert.deepEqual(pack.missing, [person.id]);
+        assert.equal(pack.chapter, null);
     });
 
     it('tell their story and size, and not how many pictures are inside', async t => {
