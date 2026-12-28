@@ -31,6 +31,9 @@
 #bk-root .bk-party-chat-conversation, #bk-root .bk-party-chat-form { display: grid; gap: .5rem; min-width: 0; }
 #bk-root .bk-party-chat-form { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 #bk-root .bk-party-chat-form textarea { margin: 0; width: 100%; }
+/* Some layouts leave a speaker's picture to the stage, which this window covers. */
+#bk-root .bk-party-chat .bk-bubble.bk-bubble--compact { grid-template-columns: auto minmax(0, 1fr); }
+#bk-root .bk-party-chat .bk-bubble .bk-bubble-media { display: grid; }
 /* A dark accent alone would sink into the card, so the mark leans on the ink. */
 #bk-root { --bk-point: color-mix(in oklch, var(--neco-ginger) 40%, var(--neco-ink)); }
 #bk-root .bk-kamige-pointer { margin: 0; padding: 0.625rem 0.75rem; border: 1px solid var(--bk-point); border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); color: var(--bk-ink); }
