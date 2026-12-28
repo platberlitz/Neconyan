@@ -57,18 +57,17 @@ function mechanics(world) {
     };
 }
 
-// bundled-world-hashes.json holds the size and SHA-256 of JSON.stringify(world)
-// for every bundled scenario, recorded from loadBundledScenarios() before
-// worldgen/authored.js learnt campaign builds.
-test('bundled scenarios still compile byte for byte as before the change', () => {
+// The recorded worlds predate campaign builds. Keep their original bytes
+// pinned when new scenarios join the catalogue.
+test('the original bundled scenarios still compile byte for byte', () => {
     const { entries, rejected } = loadBundledScenarios();
     assert.deepEqual(rejected, []);
-    assert.deepEqual(Object.keys(entries).sort(), Object.keys(HASHES).sort());
-    for (const [id, entry] of Object.entries(entries)) {
-        const text = JSON.stringify(entry.world);
-        assert.equal(Buffer.byteLength(text), HASHES[id].bytes, `${id} size`);
-        assert.equal(crypto.createHash('sha256').update(text).digest('hex'), HASHES[id].sha256, `${id} bytes`);
-        assert.equal(entry.world.madeBy.kind, 'bundled');
+    assert.deepEqual(Object.keys(entries).sort(), [...Object.keys(HASHES), 'doors-at-six', 'the-pale-blue-envelope'].sort());
+    for (const { world } of Object.values(entries)) assert.equal(world.madeBy.kind, 'bundled');
+    for (const [id, { bytes, sha256 }] of Object.entries(HASHES)) {
+        const text = JSON.stringify(entries[id].world);
+        assert.equal(Buffer.byteLength(text), bytes, `${id} size`);
+        assert.equal(crypto.createHash('sha256').update(text).digest('hex'), sha256, `${id} bytes`);
     }
 });
 
