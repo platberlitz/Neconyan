@@ -8,6 +8,7 @@ import express from 'express';
 
 import * as bk from '../boxes-and-kitties/service.js';
 import * as builds from '../boxes-and-kitties/builder/commands.js';
+import { cardSheet, readCardSource } from '../boxes-and-kitties/builder/card-source.js';
 import { BUILD_KINDS, partIdsOf } from '../boxes-and-kitties/builder/model.js';
 import { BUILD_ACTIONS } from '../boxes-and-kitties/builder/run.js';
 import { INSTRUCTION_MAX, REVISE_CHIP_IDS } from '../boxes-and-kitties/modules/build-revise.js';
@@ -240,6 +241,15 @@ router.post('/import', route(async (request, response) => {
     sendResult(response, await builds.importBuild(root, request.body, { directories: request.user.directories }));
 }));
 
+// What a story could take from one character card. It reads the player's library and changes nothing.
+router.get('/card-source', route(async (request, response) => {
+    await featureRoot(request);
+    const { card, opening } = request.query;
+    if (typeof card !== 'string') throw new RequestError(400, 'bad_avatar', 'Choose a character from the list.');
+    if (opening !== undefined && !isText(40)(opening)) throw new RequestError(400, 'unknown_opening', 'Choose an opening from the list.');
+    response.json(cardSheet(await readCardSource(request.user.directories, card, { opening })));
+}, ['card', 'opening']));
+
 router.get('/:id', route(async (request, response) => {
     response.json(await builds.getBuildForView(await featureRoot(request), request.params.id, { directories: request.user.directories }));
 }));
@@ -367,6 +377,7 @@ export const BUILD_ROUTE_TABLE = Object.freeze([
     'POST /from-campaign/:campaignId',
     'POST /from-draft/:draftId',
     'POST /import',
+    'GET /card-source',
     'GET /:id',
     'PUT /:id',
     'DELETE /:id',

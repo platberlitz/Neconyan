@@ -94,7 +94,7 @@ export function capAtSentence(text, max) {
     return head.trim();
 }
 
-function normalise(text) {
+export function normalise(text) {
     return String(text ?? '')
         .normalize('NFC')
         .replace(/\r\n?/g, '\n')
