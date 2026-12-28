@@ -218,7 +218,7 @@ export function parseArgs(argv) {
     return options;
 }
 
-export async function runCli(argv = process.argv.slice(2), { env = process.env, fetchImpl = fetch, log = console.log, samples = SAMPLES, hold = waitForWord } = {}) {
+export async function runCli(argv = process.argv.slice(2), { env = process.env, fetchImpl = fetch, log = console.log, samples = SAMPLES, hold = waitForWord, onAsk = () => {} } = {}) {
     const options = parseArgs(argv);
     if (options.live) {
         if (!env.BK_EVAL_URL || !env.BK_EVAL_KEY) throw new Error('A live run needs BK_EVAL_URL and BK_EVAL_KEY.');
@@ -258,6 +258,7 @@ export async function runCli(argv = process.argv.slice(2), { env = process.env, 
             // One part that needs a second go must not keep the next part from its first.
             if (again) fault(`${moduleOf(request)} came back unusable`, current);
             else live.sample();
+            await onAsk(request, server);
             try {
                 return await live.generate({ ...request, role: 'writer' });
             } catch (error) {

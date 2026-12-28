@@ -6,7 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { APPROVED_URL, CANARY, CARD_LIMIT, JUDGE, SAMPLES, WRITER, guardedFetch, parseArgs, runCli } from '../scripts/boxes-and-kitties-eval-card.js';
-import { PART_VALUES } from './boxes-and-kitties-build-run-fixture.js';
+import { requireBuild } from '../src/boxes-and-kitties/store/builds.js';
+import { completeBuild } from './boxes-and-kitties-build-fixture.js';
+import { PART_VALUES, moduleOf } from './boxes-and-kitties-build-run-fixture.js';
+import { writeAnything } from './boxes-and-kitties-kamige-writer.js';
 
 const KEY = 'sk-card-check-0123456789abcdef';
 const env = { BK_EVAL_URL: APPROVED_URL, BK_EVAL_KEY: KEY };
@@ -44,6 +47,28 @@ function answerFor(body) {
     }
     const part = /You are writing one part of a Boxes & Kitties campaign build: (\w+)\./.exec(prompt)?.[1];
     return JSON.stringify({ value: PART_VALUES[part] ?? null, coverage: 'Written.', questions: [], characterChecks: [] });
+}
+
+/** Words that fit each build as its own seed lays it out, kept for the request that asks for them. */
+function fittingWords() {
+    const words = new Map();
+    const onAsk = async (request, server) => {
+        const pieces = String(request.stepNamespace).split(':');
+        const { build } = requireBuild(server.root, pieces[pieces.indexOf('bk-build') + 1]);
+        const part = moduleOf(request).slice('build-'.length);
+        let text;
+        if (build.kind === 'kamige') {
+            const answers = new Map();
+            writeAnything({ root: server.root, model: { answers } });
+            text = (await answers.get(`build-${part}`)(request)).text;
+        } else {
+            const { parts } = completeBuild({ genre: build.brief.genres[0], seed: build.seed, length: 'short' });
+            const value = ['puzzles', 'bible', 'opening', 'keepsakes'].includes(part) ? PART_VALUES[part] : parts[part].value;
+            text = JSON.stringify({ value: part === 'premise' ? { ...value, secondaryGenre: null, intensity: null } : value, coverage: 'Written.', questions: [], characterChecks: [] });
+        }
+        words.set(JSON.stringify(request.messages), text);
+    };
+    return { onAsk, reply: body => words.get(JSON.stringify(body.messages)) ?? answerFor(body) };
 }
 
 const sentSteps = report => report.requests.filter(entry => entry.sent).map(entry => entry.step);
@@ -86,9 +111,10 @@ describe('the live check of stories made from a card', () => {
     });
 
     it('writes, judges and reports inside its plan, with each model asked for its own work', async t => {
-        const { calls, fetchImpl } = provider(answerFor);
+        const { onAsk, reply } = fittingWords();
+        const { calls, fetchImpl } = provider(reply);
         const out = outFile(t);
-        const { report } = await runCli(['--live', `--out=${out}`], { ...quiet, fetchImpl });
+        const { report } = await runCli(['--live', `--out=${out}`], { ...quiet, fetchImpl, onAsk });
         assert.equal(report.stopped, null);
         assert.equal(calls.length, report.sent);
         assert.ok(report.sent <= report.planned);

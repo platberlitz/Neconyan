@@ -19,14 +19,14 @@ export function fit(list, n, make) {
  * A complete build, written as a model would write it: the Crown of Thistles
  * words for a style pack world, or the same story told as the player's own world.
  */
-export function completeBuild({ genre = 'high-fantasy', seed = 'fixture-seed', words = CROWN.words, id = ID } = {}) {
+export function completeBuild({ genre = 'high-fantasy', seed = 'fixture-seed', words = CROWN.words, id = ID, length = CROWN.scenario.length } = {}) {
     const scenario = CROWN.scenario;
     const parts = partsFromWords(words);
     delete parts.puzzles;
     parts.premise = {
         status: 'edited',
         value: {
-            title: scenario.title, pitch: scenario.pitch, genre, length: scenario.length, recommendedTier: scenario.recommendedTier,
+            title: scenario.title, pitch: scenario.pitch, genre, length, recommendedTier: scenario.recommendedTier,
             intensity: scenario.content.intensity, ...scenario.premise, notes: '',
         },
     };
