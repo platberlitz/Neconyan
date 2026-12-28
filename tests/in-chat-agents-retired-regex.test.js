@@ -135,15 +135,14 @@ describe('updateRetiredReplacements', () => {
 
 describe('Quest Log card', () => {
     const quest = bundles['tpl-quest-log'][0];
-    const retiredFind = String.raw`/\[QUEST\|([^\]\n\r|]+)\|([^\]\n\r|]+)\|([^\]\n\r|]+)\]\s*((?:(?!\[\/?(?:REP|SECRET|STATUS|EVENT|QUEST|SCENE|ACH|ITEM|TIME|METER|NPC|CHOICES|WORLD|PARALLEL|DIRECTIONS|USER_STATS|LEVEL_UP)\b)[\s\S])*?(?=\s*\[\/QUEST\])|[^\r\n\[]*)(?:\s*\[\/QUEST\])?/g`;
-    const previousFind = String.raw`/\[QUEST\|([^\]\n\r|]+)\|([^\]\n\r|]+)\|([^\]\n\r|]+)\]\s*((?:(?!\[\/?(?:REP|SECRET|STATUS|EVENT|QUEST|SCENE|ACH|ITEM|TIME|METER|NPC|CHOICES|WORLD|PARALLEL|DIRECTIONS|USER_STATS|LEVEL_UP)\b)[\s\S])*?(?=\s*\[\/QUEST\])|(?:\s*(?:goal|done|left|outcome)[ \t]*:[^\r\n\[]*)*(?:\s*[a-z]{1,7}(?![\s\S]))?)(?:\s*\[\/QUEST\])?/g`;
-    const previousCard = String.raw`<details style="margin:10px 0"><summary style="padding:10px 13px;background:linear-gradient(135deg,rgba(36,27,18,0.97),rgba(116,76,34,0.68));border-radius:12px;border:1px solid rgba(255,184,108,0.48);box-shadow:0 10px 24px rgba(0,0,0,0.28);color:#ffd9ae;font-family:monospace;font-size:11px;cursor:pointer">$1 $2 · $3</summary><div style="padding:13px;background:linear-gradient(180deg,rgba(20,22,28,0.97),rgba(34,37,46,0.96));border-radius:0 0 12px 12px;border:1px solid rgba(255,184,108,0.32);border-top:none;font-size:11px;line-height:1.68;color:#f8f8f2"><div style="padding:9px 11px;background:rgba(255,255,255,0.04);border-left:3px solid #ffb86c;border-radius:8px;white-space:pre-line;overflow-wrap:break-word">$4</div></div></details>`;
-    const retiredCard = previousCard.replace('white-space:pre-line;overflow-wrap:break-word', 'white-space:pre-line');
+    // Every card shipped so far, and two of them as Obsidian Ink drew them.
+    const earlier = JSON.parse(fs.readFileSync(new URL('./fixtures/quest-log-earlier-cards.json', import.meta.url), 'utf8'));
+    const { ribbon, wrapping } = earlier;
 
     test.each([
-        ['first', retiredFind, retiredCard],
-        ['wrapping', previousFind, previousCard],
-    ])('an unedited saved copy of the %s card takes the new pattern and card', (_name, findRegex, replaceString) => {
+        'first', 'wrapping', 'ribbon',
+    ])('an unedited saved copy of the %s card takes the new pattern and card', name => {
+        const { findRegex, replaceString } = earlier[name];
         const saved = [{ id: 'saved-copy', scriptName: 'Replace Quest Log', findRegex, replaceString }];
         const found = updateRetiredFindPatterns(saved, findBundledScript);
         const updated = updateRetiredReplacements(found, findBundledScript);
@@ -152,14 +151,23 @@ describe('Quest Log card', () => {
     });
 
     test('a copy with its own pattern keeps the card that pattern can fill', () => {
-        const edited = [{ id: quest.id, findRegex: previousFind.replace('QUEST', 'JOB'), replaceString: previousCard }];
+        const edited = [{ id: quest.id, findRegex: wrapping.findRegex.replace('QUEST', 'JOB'), replaceString: wrapping.replaceString }];
 
         expect(updateRetiredFindPatterns(edited, findBundledScript)).toBeNull();
         expect(updateRetiredReplacements(edited, findBundledScript)).toBeNull();
     });
 
+    test('a restyled ribbon card still gets each objective from its old slots', () => {
+        const restyled = [{ id: quest.id, findRegex: ribbon.findRegex, replaceString: '<b>$2</b>$5|$6|$7|$15|$16|$24' }];
+        const [updated] = updateRetiredFindPatterns(restyled, findBundledScript);
+
+        expect(updateRetiredReplacements([updated], findBundledScript)).toBeNull();
+        expect(render('[QUEST|📜 ACTIVE|Feed the cat|Kris]\ngoal: Bring a fish.\ndone: Found a net; Found a boat\nleft: Find a fish; Row back\noutcome: Kris rows.\n[/QUEST]', updated))
+            .toBe('<b>Feed the cat</b>Bring a fish.|Found a net|Found a boat|Find a fish|Row back|Kris rows.');
+    });
+
     test('a restyled copy keeps its card and still gets the whole block', () => {
-        const restyled = [{ id: quest.id, findRegex: previousFind, replaceString: '<b>$2</b><p>$4</p>' }];
+        const restyled = [{ id: quest.id, findRegex: wrapping.findRegex, replaceString: '<b>$2</b><p>$4</p>' }];
         const [updated] = updateRetiredFindPatterns(restyled, findBundledScript);
 
         expect(updateRetiredReplacements([updated], findBundledScript)).toBeNull();
@@ -173,7 +181,7 @@ describe('Quest Log card', () => {
     });
 
     test('an edited copy keeps its own', () => {
-        const edited = [{ id: quest.id, findRegex: `${retiredFind}i`, replaceString: retiredCard.replace('#ffb86c', '#00ffcc') }];
+        const edited = [{ id: quest.id, findRegex: `${earlier.first.findRegex}i`, replaceString: earlier.first.replaceString.replace('#ffb86c', '#00ffcc') }];
 
         expect(updateRetiredFindPatterns(edited, findBundledScript)).toBeNull();
         expect(updateRetiredReplacements(edited, findBundledScript)).toBeNull();

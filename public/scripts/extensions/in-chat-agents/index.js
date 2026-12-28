@@ -38,7 +38,7 @@ import { planMissingPlotCompassScripts } from './companion/plot-compass-regex-mi
 import { composeCatalogueRevision, markAgentLibraryStartupSettled } from './library-startup.js';
 import { prepareSavedAgentRegexDisplay } from './regex-display-ingress.js';
 import { syncEditorMultiPicker } from './editor-multi-picker.js';
-import { activateSendButtons, CLIENT_VERSION, chat, getChatGeneration, getCurrentChatId, getRequestHeaders, is_send_press, normalizeContentText, saveChatDebounced, saveSettings, saveSettingsDebounced, substituteParams } from '../../../script.js';
+import { activateSendButtons, CLIENT_VERSION, chat, getChatGeneration, getCurrentChatId, getRequestHeaders, is_send_press, normalizeContentText, saveChatDebounced, saveSettings, saveSettingsDebounced, substituteParams, settingsReady } from '../../../script.js';
 import { getCurrentUserHandle } from '../../user.js';
 import { eventSource, event_types } from '../../events.js';
 import { getCurrentLocale, localizeMessage, t, translate } from '../../i18n.js';
@@ -2223,6 +2223,7 @@ async function updateAgentFromSourceTemplate(agent) {
 
     await saveAgent(agent.id, { update: current => current ? buildUpdatedAgentFromTemplate(current, template) : null });
     renderAgentList();
+    notifyTaroGuide();
     toastr.success(`Updated "${template.name}" to v${templateVersion}.`);
 }
 
@@ -2270,6 +2271,7 @@ async function updateAllAgentsFromSourceTemplates() {
 
     syncToolAgentRegistrations();
     renderAgentList();
+    notifyTaroGuide();
     const locale = getCurrentLocale();
     const success = translate('Agents updated to their latest templates: ${0}.', 'scoped.ica.agents_updated', {
         fallbackKey: agentUpdateSuccessFallbackKey(changes.length, locale),
@@ -6301,6 +6303,7 @@ async function renderTemplateLibraryPanel({ force = false } = {}) {
                 await saveAgent(newAgent);
                 renderAgentList();
                 renderTemplateResults();
+                notifyTaroGuide();
                 toastr.success(`Added "${tpl.name}" to your agents.`);
             } catch (error) {
                 console.error('Failed to add agent template:', error);
@@ -6592,6 +6595,7 @@ async function handleImport(event) {
         const data = JSON.parse(text);
         const imported = await importAgents(data);
         renderAgentList();
+        notifyTaroGuide();
         toastr.success(`Imported ${imported.length} agent(s).`);
         const unresolved = getUnresolvedAgentReferences(imported);
         if (unresolved.length) toastr.warning(`Some imported links refer to unavailable agents: ${unresolved.join(', ')}`);
@@ -7997,6 +8001,12 @@ let diceRollerStart = null;
 // A new account's first start switches on Memory Shard and saves the Dice Roller's defaults.
 registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => { resolveAgentsFirstStart = resolve; }));
 
+/** Extensions start while the settings are still loading, and nothing can be saved until they are in. */
+function waitForSettingsReady() {
+    if (settingsReady) return Promise.resolve();
+    return new Promise(resolve => eventSource.once(event_types.SETTINGS_LOADED, resolve));
+}
+
 (async function () {
     const settingsHtml = await renderAgentSettingsTemplate();
     if (!settingsHtml) {
@@ -8166,6 +8176,8 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
             }
             agentLibraryReady = true;
         } else {
+            // Updating several agents at once saves the settings first.
+            await waitForSettingsReady();
             await finishAgentLibraryInitialization();
             if (catalogueRevision) {
                 accountStorage.setItem(BUNDLED_CATALOGUE_REVISION_KEY, catalogueRevision);

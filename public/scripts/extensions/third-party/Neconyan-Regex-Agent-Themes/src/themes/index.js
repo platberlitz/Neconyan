@@ -717,7 +717,7 @@ const TECH_TERMINAL = [
         },
         glyph: { section: '■', sectionAlt: '□', bullet: '·', sep: ' - ', chevron: '▼' },
         ornament: { headerAfter: '<span aria-hidden="true" style="float:right;padding:0 4px;border:2px outset #dfdfdf;background:#c0c0c0;color:#000;line-height:1">x</span>' },
-        extra: { body: 'border-style:inset' },
+        extra: { header: 'display:flow-root', body: 'border-style:inset' },
     },
     {
         slug: 'dos-cobalt',

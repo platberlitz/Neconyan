@@ -86,14 +86,14 @@ const SPEC_LIST = [
         templateId: 'tpl-quest-log',
         scriptId: 'cc9799b4-d028-4092-a340-062a62dd4292',
         scriptName: 'Replace Quest Log',
-        // Group 4 is the whole body; groups 5 to 25 are its parts, so a themed card shows only those.
-        key: 'quest', archetype: ARCHETYPES.PANEL, variant: 'quest', groups: 25, whole: 4, accent: 4,
+        // Group 4 is the whole body, 14 and 23 the raw tail of a long list. Their text is in the other groups, so a themed card leaves them out.
+        key: 'quest', archetype: ARCHETYPES.PANEL, variant: 'quest', groups: 59, repeated: [4, 14, 23], accent: 4,
         icon: null,
         head: [{ g: 1, glue: ' ' }, { g: 2 }, { g: 3 }],
         rows: [
             { label: 'Goal', g: 5 },
-            { label: 'Done', g: 6, to: 14, mark: 'done' },
-            { label: 'Left', g: 15, to: 23, mark: 'left' },
+            { label: 'Done', g: 6, spans: [[6, 13], [26, 42]], mark: 'done' },
+            { label: 'Left', g: 15, spans: [[15, 22], [43, 59]], mark: 'left' },
             { label: 'Outcome', g: 24 },
             { g: 25, pre: true },
         ],

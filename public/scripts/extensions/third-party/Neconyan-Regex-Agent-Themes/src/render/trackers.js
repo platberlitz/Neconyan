@@ -50,7 +50,7 @@ const QUEST_STYLE = '<style>'
 /** Quest Log: goal, a checklist each for done and left, the outcome, then any other line of the block. */
 function renderQuest(spec, tokens, options) {
     const rows = spec.rows.map((rowSpec, index) => {
-        const groups = Array.from({ length: (rowSpec.to ?? rowSpec.g) - rowSpec.g + 1 }, (_, i) => rowSpec.g + i);
+        const groups = (rowSpec.spans ?? [[rowSpec.g, rowSpec.g]]).flatMap(([from, to]) => Array.from({ length: to - from + 1 }, (_, i) => from + i));
         const mark = rowSpec.mark ? ` ratq-${rowSpec.mark}` : '';
         const values = groups.map(g => `<span class="ratq-text${mark}">$${g}</span>`).join('');
         const html = row(rowSpec, tokens, spec.accent, index).replace(`>$${rowSpec.g}</span>`, () => `>${values}</span>`);

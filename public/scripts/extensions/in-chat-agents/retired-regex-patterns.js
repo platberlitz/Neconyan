@@ -112,6 +112,11 @@ const RETIRED_FIND_PATTERNS = Object.freeze([
         scriptId: 'cc9799b4-d028-4092-a340-062a62dd4292',
         findRegex: String.raw`/\[QUEST\|([^\]\n\r|]+)\|([^\]\n\r|]+)\|([^\]\n\r|]+)\]\s*((?:(?!\[\/?(?:REP|SECRET|STATUS|EVENT|QUEST|SCENE|ACH|ITEM|TIME|METER|NPC|CHOICES|WORLD|PARALLEL|DIRECTIONS|USER_STATS|LEVEL_UP)\b)[\s\S])*?(?=\s*\[\/QUEST\])|(?:\s*(?:goal|done|left|outcome)[ \t]*:[^\r\n\[]*)*(?:\s*[a-z]{1,7}(?![\s\S]))?)(?:\s*\[\/QUEST\])?/g`,
     }),
+    // Replace Quest Log, before it read more than eight objectives of a list one by one.
+    Object.freeze({
+        scriptId: 'cc9799b4-d028-4092-a340-062a62dd4292',
+        findRegex: String.raw`/\[QUEST\|([^\]\n\r|]+)\|([^\]\n\r|]+)\|([^\]\n\r|]+)\]\s*((?:[Gg]oal[ \t]*:[ \t]*([^\r\n\[]*)(?=[ \t]*(?:[\r\n]|\[\/QUEST\]|(?![\s\S]))))?(?:\s*[Dd]one[ \t]*:[ \t]*(?:[Nn]one\.?(?=[ \t]*(?:[\r\n]|\[\/QUEST\]|(?![\s\S])))|(?=[^\s\[])([^;\s\[][^;\r\n\[]*)?(?:;[ \t]*([^;\s\[][^;\r\n\[]*)?)?(?:;[ \t]*([^;\s\[][^;\r\n\[]*)?)?(?:;[ \t]*([^;\s\[][^;\r\n\[]*)?)?(?:;[ \t]*([^;\s\[][^;\r\n\[]*)?)?(?:;[ \t]*([^;\s\[][^;\r\n\[]*)?)?(?:;[ \t]*([^;\s\[][^;\r\n\[]*)?)?(?:;[ \t]*([^;\s\[][^;\r\n\[]*)?)?(?:;[ \t]*([^\r\n\[]+))?(?=[ \t]*(?:[\r\n]|\[\/QUEST\]|(?![\s\S])))|(?=\s*(?:(?:[Ll]eft|[Oo]utcome)[ \t]*:|\[\/QUEST\]|(?![\s\S])))))?(?:\s*[Ll]eft[ \t]*:[ \t]*(?:[Nn]one\.?(?=[ \t]*(?:[\r\n]|\[\/QUEST\]|(?![\s\S])))|(?=[^\s\[])([^;\s\[][^;\r\n\[]*)?(?:;[ \t]*([^;\s\[][^;\r\n\[]*)?)?(?:;[ \t]*([^;\s\[][^;\r\n\[]*)?)?(?:;[ \t]*([^;\s\[][^;\r\n\[]*)?)?(?:;[ \t]*([^;\s\[][^;\r\n\[]*)?)?(?:;[ \t]*([^;\s\[][^;\r\n\[]*)?)?(?:;[ \t]*([^;\s\[][^;\r\n\[]*)?)?(?:;[ \t]*([^;\s\[][^;\r\n\[]*)?)?(?:;[ \t]*([^\r\n\[]+))?(?=[ \t]*(?:[\r\n]|\[\/QUEST\]|(?![\s\S])))|(?=\s*(?:(?:[Oo]utcome)[ \t]*:|\[\/QUEST\]|(?![\s\S])))))?(?:\s*[Oo]utcome[ \t]*:[ \t]*(?:[Pp]ending\.?(?=[ \t]*(?:[\r\n]|\[\/QUEST\]|(?![\s\S])))|([^\r\n\[]*)(?=[ \t]*(?:[\r\n]|\[\/QUEST\]|(?![\s\S])))))?(?:\s*((?=\S)(?:(?!\[\/?(?:REP|SECRET|STATUS|EVENT|QUEST|SCENE|ACH|ITEM|TIME|METER|NPC|CHOICES|WORLD|PARALLEL|DIRECTIONS|USER_STATS|LEVEL_UP)\b)[\s\S])+?(?=\s*\[\/QUEST\])|(?:\s*(?:goal|done|left|outcome)[ \t]*:[^\r\n\[]*)+))?(?:\s*[a-z]{1,7}(?![\s\S]))?)(?:\s*\[\/QUEST\])?/g`,
+    }),
 ]);
 
 /**
@@ -163,6 +168,13 @@ const RETIRED_REPLACEMENTS = Object.freeze([
         scriptId: 'cc9799b4-d028-4092-a340-062a62dd4292',
         hash: 2793826689397105,
         length: 740,
+        needsPattern: true,
+    }),
+    // Replace Quest Log, before its progress marks wrapped and its states showed in companion notes.
+    Object.freeze({
+        scriptId: 'cc9799b4-d028-4092-a340-062a62dd4292',
+        hash: 3151155644476216,
+        length: 7790,
         needsPattern: true,
     }),
 ]);

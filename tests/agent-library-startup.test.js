@@ -70,6 +70,12 @@ describe('agent library startup signal', () => {
         expect(await whenAgentLibraryStartupSettled()).toBe(true);
     });
 
+    test('startup migrations wait until the settings can be saved', () => {
+        const init = indexSource.slice(indexSource.indexOf('const catalogueRevision = composeCatalogueRevision('));
+        expect(init).toMatch(/await waitForSettingsReady\(\);\s+await finishAgentLibraryInitialization\(\);/);
+        expect(indexSource).toContain('eventSource.once(event_types.SETTINGS_LOADED, resolve)');
+    });
+
     test('initialisation settles after its startup migrations, including when they fail', () => {
         const init = indexSource.slice(indexSource.indexOf('const catalogueRevision = composeCatalogueRevision('));
         const finallyBlock = init.slice(init.indexOf('} finally {'), init.indexOf('// Initialize the pipeline runner'));
