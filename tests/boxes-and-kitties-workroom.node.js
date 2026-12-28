@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { isWorkroomPerson, workroomFace } from '../src/boxes-and-kitties/art/workroom-cast.js';
 import { proofSeen } from '../src/boxes-and-kitties/art/story-art.js';
+import { planPlayPuzzle } from '../src/boxes-and-kitties/modules/puzzle-draft.js';
 import { epilogueContext } from '../src/boxes-and-kitties/prompts/context.js';
 import { bundledKamige, bundledScenarios } from '../src/boxes-and-kitties/scenarios.js';
 import { evaluateCondition, evaluateEnding } from '../src/boxes-and-kitties/rules/endings.js';
@@ -87,6 +88,10 @@ test('Doors has no fights and selects its four gentle endings from play', () => 
     const { sealed } = world;
     assert.deepEqual(sealed.encounters, []);
     assert.equal(sealed.kamige, undefined);
+    assert.equal(sealed.puzzles.length, 3);
+    for (const act of [1, 2, 3]) {
+        assert.equal(planPlayPuzzle({ status: 'active', adventure: { puzzles: {} }, act }, { world }), null);
+    }
     for (const npc of ['miso', 'taro', 'nori']) {
         assert.equal(sealed.cast.filter(person => person.id === npc).length, 1);
     }
@@ -103,6 +108,17 @@ test('Doors has no fights and selects its four gentle endings from play', () => 
     const narration = epilogueContext({ world, state: { ending: ending(OUTCOMES.FAILURE) } });
     assert.ok(narration.ruling.mustShow.includes(tea.epilogueFacts.join('\n\n')));
     assert.equal(narration.bad, false);
+    assert.doesNotMatch(narration.ruling.mustShow.join(' '), /hatbox|Meowlcome/);
+    const fullRoom = epilogueContext({ world, state: {
+        ending: ending(OUTCOMES.SUCCESS), flags,
+        adventure: { pockets: [{ name: 'Osgood\'s First-day Card' }] },
+    } }).ruling.mustShow.join(' ');
+    assert.match(fullRoom, /Good evening, all/);
+    assert.match(fullRoom, /takes out the tram bell/);
+    const smallRoom = epilogueContext({ world, state: { ending: ending(OUTCOMES.SUCCESS, { flags: {} }) } }).ruling.mustShow.join(' ');
+    assert.match(smallRoom, /Meowlcome/);
+    assert.match(smallRoom, /one window of the paper street stays dark/);
+    assert.match(smallRoom, /unopened hatbox/);
     for (const change of [{ sheet: { health: { now: 0 } } }, { sheet: { resolve: { now: 0 } } }, { clocks: { doom: { now: 4, max: 4 } } }]) {
         const result = ending(null, change);
         assert.equal(result.title, 'Tea for Four');
