@@ -134,6 +134,12 @@ describe('parseNarration', () => {
             ['\u201cThe rope holds. What will you do next?\u201d', '\u201cThe rope holds.\u201d'],
             ['The rope holds. It\'s your call.', 'The rope holds.'],
             ['"Fine. Well? Your call."', '"Fine."'],
+            ['"The rope holds. So, what\'s the plan?"', '"The rope holds."'],
+            ['"The rope holds. So, what now?"', '"The rope holds."'],
+            ['"The rope holds. Your move."', '"The rope holds."'],
+            ['"The rope holds. Your call, captain."', '"The rope holds."'],
+            ['"The rope holds. What will you do, my lord?"', '"The rope holds."'],
+            ['"The rope holds. What do you want to do?"', '"The rope holds."'],
         ])('loses the cue and keeps the rest of the spoken line: %s', (words, kept) => {
             expect(said(words)).toEqual([['narrate', 'Rain on the glass.'], ['say', kept]]);
         });
@@ -145,12 +151,16 @@ describe('parseNarration', () => {
             expect(parseNarration('@narrate: Rain.\n@say npc-mira: "Well?"', { speakers: SPEAKERS }).flags).toContain('what-next');
         });
 
+        it('loses consecutive cue-only lines without removing the actual reply', () => {
+            expect(linesOf('@narrate: Rain on the glass.\n@say npc-mira: The door is open.\n@say npc-mira: Well?\n@narrate: Mira waits for your answer.'))
+                .toEqual([['narrate', 'Rain on the glass.'], ['say', 'The door is open.']]);
+        });
+
         it.each([
             '"What will you do with the money?"',
             '"What do you do, Pip?"',
             '"Did you take the ledger?"',
             '"She said it was your call."',
-            '"So, what\'s the plan?"',
             'Well.',
         ])('keeps a closing line with something of its own to say, or one it cannot be sure of: %s', words => {
             expect(said(words)).toEqual([['narrate', 'Rain on the glass.'], ['say', words]]);
@@ -162,9 +172,21 @@ describe('parseNarration', () => {
         });
 
         it('keeps words narration quotes, and never empties the page', () => {
-            const sign = 'The sign reads "What do you do?" in red.';
-            expect(linesOf(`@narrate: ${sign}`)).toEqual([['narrate', sign]]);
+            for (const sign of [
+                'The sign reads "What do you do?" in red.',
+                'The card reads “You found the key. What do you do?” in fading ink.',
+                "The card reads 'You found the key. So, what's the plan?' in fading ink.",
+                'The card reads ‘You found the key. So, what’s the plan?’ in fading ink.',
+                'The words *You found the key. What now?* were barely legible.',
+                'The door is painted with *The rope holds. Your call.*',
+            ]) expect(linesOf(`@narrate: ${sign}`)).toEqual([['narrate', sign]]);
             expect(linesOf('@narrate: What do you do?')).toEqual([['narrate', 'What do you do?']]);
+        });
+
+        it('cuts a trailing direction that asks the player to respond', () => {
+            for (const cue of ['Mira waits for your response.', 'Mira looks to you expectantly.', 'Everyone looks at the player.']) {
+                expect(linesOf(`@narrate: Rain on the glass. ${cue}`)).toEqual([['narrate', 'Rain on the glass.']]);
+            }
         });
 
         describe('with a kaomoji or closing marks after the cue', () => {
@@ -186,6 +208,7 @@ describe('parseNarration', () => {
                 [`The rope holds. ${PROUD} What do you do? ${FACE}`, `The rope holds. ${PROUD}`],
                 [`The rope holds ${PROUD} What do you do? ${FACE}`, `The rope holds ${PROUD}`],
                 [`Fine. ${PROUD} Well? ${FACE} Your call. ${FACE}`, `Fine. ${PROUD}`],
+                [`The rope holds. So, what's the plan? ${FACE}`, 'The rope holds.'],
             ])('loses the cue with its own kaomoji, in narration and in speech: %s', (words, kept) => {
                 expect(beau(`@narrate: ${words}`)).toEqual([['narrate', kept]]);
                 expect(beauSays(words)).toEqual([kept]);
@@ -214,7 +237,6 @@ describe('parseNarration', () => {
                 `What do you do, Pip? ${FACE}`,
                 `She said it is your call. ${FACE}`,
                 `I rather think ${PROUD} it's your call. ${FACE}`,
-                `So, what's the plan? ${FACE}`,
                 `He asked, "Well?" ${FACE}`,
             ])('keeps every other line and its kaomojis: %s', words => {
                 expect(beau(`@narrate: ${words}`)).toEqual([['narrate', words]]);

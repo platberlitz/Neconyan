@@ -159,18 +159,20 @@ const THINK_BLOCK = /<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi;
 const OPEN_THINK = /<(?:think|thinking|reasoning)>[\s\S]*$/i;
 const REASONING_LEAD = /^\s*(?:okay|ok|alright|so|hmm)[,.]?\s+(?:the user|let me|i need|i should|i will|i'll|we need|first)\b/i;
 const CHOICE_ITEM = /^\s*(?:[-*]\s*)?(?:\d{1,2}[.):]|\[\d{1,2}\]|option\s+\d)\s+\S/i;
-const ASKS_PLAYER = 'what (?:do|will) you do|what would you like to do|what(?: is|[\'\u2019]s) your next move';
-// While cues are cut, each kaomoji stands as one character from the private use area.
+const ASKS_PLAYER = 'what (?:(?:do|will) you do|(?:would you like|do you want) to do)|what(?: is|[\'\u2019]s) (?:your next move|the plan)|what now';
+const HANDOVER_WORDS = `${ASKS_PLAYER}|(?:it(?: is|['\u2019]s) )?your (?:call|move)|the choice is yours`;
+const CUE_LEAD = '(?:(?:so|now|and|well),?\\s+)?';
+const ADDRESS = '(?:,\\s*(?:captain|my (?:lord|lady|liege)))?';
+const NARRATED_WAIT = '(?:[\\p{L}]+|all eyes|the others) (?:waits? for (?:you|your (?:answer|response|decision|move)|the player)|looks? (?:at|to) (?:you|the player)(?: expectantly| for (?:an answer|a response))?)';
+// Each masked kaomoji is one private-use character.
 const FACE = '\\s*[\\uE000-\\uF8FF]';
-// How a cue may end: closing punctuation, a kaomoji, or both. The kaomoji belongs to the sentence it closes.
 const CUE_END = `(?:(?:${FACE})*\\s*[.?!~\u2026]+|(?:${FACE})+)(?:${FACE})*`;
 const ASKED = `(?:(?:${FACE})*\\s*[?!]+(?:${FACE})*|(?:${FACE})+$)`;
-const inBrackets = cue => `\\(\\s*${cue}\\s*\\)|\\[\\s*${cue}\\s*\\]|(\\*{1,3}|_{1,3})${cue}\\1|${cue}`;
-// Narration speaks to nobody but the player: the bare question is a cue anywhere, a longer one ('What will you do with it?') only as the last words.
-const NARRATED_CUE = new RegExp(inBrackets(`\\b(?:${ASKS_PLAYER})(?: now| next)?${ASKED}`), 'gi');
-const NARRATED_CLOSE = new RegExp(`(?:${inBrackets(`\\b(?:${ASKS_PLAYER})\\b[^.!?\\n"\u201D]*?(?:${CUE_END})?`)})$`, 'i');
-// Whole sentences that only pass the turn. A sentence with a name or anything else in it stays.
-const HANDOVER = new RegExp(`\\b(?:(?:(?:so|now|and|well),?\\s+)?(?:${ASKS_PLAYER}|(?:it(?: is|['\u2019]s) )?your call|the choice is yours)(?: now| next)?(?:${CUE_END})?|well(?:${FACE})*\\?+(?:${FACE})*)$`, 'i');
+const INLINE_NARRATED_CUE = new RegExp(`\\b${CUE_LEAD}(?:${ASKS_PLAYER})(?: now| next)?${ADDRESS}${ASKED}`, 'gi');
+const WELL_QUESTION = `well(?:${FACE})*\\?+(?:${FACE})*`;
+const SPOKEN_CUE = new RegExp(`\\b(?:${CUE_LEAD}(?:${HANDOVER_WORDS})(?: now| next)?${ADDRESS}(?:${CUE_END})?|${WELL_QUESTION})$`, 'i');
+const NARRATED_CUE = new RegExp(`\\b(?:${CUE_LEAD}(?:(?:${HANDOVER_WORDS})(?: now| next)?${ADDRESS}|${NARRATED_WAIT})(?:${CUE_END})?|${WELL_QUESTION}|${CUE_LEAD}(?:${ASKS_PLAYER}) [^.!?"'“”‘’*_]+${ASKED})$`, 'iu');
+const NARRATIVE_QUOTES = /"[^"]*"|“[^”]*”|(?<![\p{L}\p{N}])'[^'\n]*(?:'(?=[\p{L}\p{N}])[^'\n]*)*'|‘[^’\n]*(?:’(?=[\p{L}\p{N}])[^’\n]*)*’|(\*{1,3}|_{1,3})[^\n]+?\1/gu;
 const SENTENCE_END = new RegExp(`(?:^|[.!?~\u2026]["\u201D'\u2019)\\]*_]*)(?:${FACE})*$`);
 const FACE_LAST = new RegExp(`${FACE}$`);
 const PAIRS = { '"': '"', '\u201D': '\u201C', '\'': '\'', '\u2019': '\u2018', ')': '(', ']': '[', '*': '*', _: '_' };
@@ -218,14 +220,13 @@ function cutChoiceList(lines, flags) {
     return lines;
 }
 
-function cutNarratedCue(text, closing) {
-    const drop = (value, cue) => value.replace(cue, (match, ...rest) => {
-        const before = value.slice(0, rest.find(Number.isInteger));
-        const quoted = (before.match(/"/g) ?? []).length % 2 === 1
-            || (before.match(/\u201C/g) ?? []).length > (before.match(/\u201D/g) ?? []).length;
-        return quoted ? match : '';
+function cutInlineNarratedCue(text) {
+    const quotes = [...text.matchAll(NARRATIVE_QUOTES)];
+    const cut = text.replace(INLINE_NARRATED_CUE, (match, offset) => {
+        const before = text.slice(0, offset);
+        if (quotes.some(quote => quote.index <= offset && offset < quote.index + quote[0].length)) return match;
+        return SENTENCE_END.test(before.trimEnd()) ? '' : match;
     });
-    const cut = drop(closing ? drop(text, NARRATED_CLOSE) : text, NARRATED_CUE);
     return cut === text ? text : clean(cut).replace(/[\s,;:-]+$/, '.');
 }
 
@@ -234,8 +235,11 @@ function cutClosingCue(line, text) {
     const closers = line.tag === 'narrate' ? '[)\\]*_]' : '["\u201D\'\u2019)\\]*_]';
     let mark = new RegExp(`(?:\\s*${closers}(?:${FACE})*)+$`).exec(text)?.[0] ?? '';
     const words = text.slice(0, text.length - mark.length);
-    const cue = HANDOVER.exec(words);
+    const cue = (line.tag === 'narrate' ? NARRATED_CUE : SPOKEN_CUE).exec(words);
     if (!cue) return text;
+    if (line.tag === 'narrate' && [...text.matchAll(NARRATIVE_QUOTES)].some(quote => (
+        cue.index > quote.index + (quote[1]?.length ?? 1) && cue.index < quote.index + quote[0].length
+    ))) return text;
     let left = words.slice(0, cue.index);
     const before = left.replace(OPENERS, '');
     if (before && !/\s$/.test(before) && !FACE_LAST.test(before)) return text;
@@ -260,26 +264,31 @@ function maskFaces(text) {
     return { masked, restore: value => value.replace(/[\uE000-\uF8FF]/g, mark => faces[mark.charCodeAt(0) - 0xE000] ?? mark) };
 }
 
-/** Takes a bare handover cue off the closing beat. The page never loses its last narration to it. */
-function cutHandover(lines, flags) {
-    const closing = lines.findLastIndex(line => line.tag !== 'aside');
+/** Removes trailing handovers while keeping genuine questions earlier in the scene. */
+export function stripHandover(lines, { preserveNarration = false } = {}) {
+    let closing = true;
     const hasWords = text => /[\p{L}\p{N}]/u.test(maskFaces(text).masked);
-    const out = lines.map((line, index) => {
+    const out = lines.slice();
+    for (let index = out.length - 1; index >= 0; index -= 1) {
+        const line = out[index];
         const { masked, restore } = maskFaces(line.text);
         let text = masked;
         for (let before = null; before !== text;) {
             before = text;
-            if (index >= closing) text = cutClosingCue(line, text);
-            if (line.tag === 'narrate') text = cutNarratedCue(text, index >= closing);
+            if (closing) text = cutClosingCue(line, text);
+            if (line.tag === 'narrate') text = cutInlineNarratedCue(text);
         }
-        return text === masked ? line : { ...line, text: restore(text) };
-    });
+        if (text !== masked) out[index] = hasWords(text) ? { ...line, text: restore(text) } : null;
+        if (out[index] && line.tag !== 'aside') closing = false;
+    }
     if (out.every((line, index) => line === lines[index])) return lines;
-    const kept = out.filter((line, index) => line === lines[index] || hasWords(line.text));
+    const kept = out.filter(Boolean);
     const narrates = line => line.tag === 'narrate' && hasWords(line.text);
-    if (lines.some(narrates) && !kept.some(narrates)) return lines;
-    flags.push('what-next');
-    return kept;
+    return preserveNarration && lines.some(narrates) && !kept.some(narrates) ? lines : kept;
+}
+
+export function stripHandoverText(text, tag = 'say') {
+    return stripHandover([{ tag, text }])[0]?.text ?? '';
 }
 
 function dropNumberSentences(text, flags) {
@@ -672,7 +681,8 @@ export function parseNarration(text, options = {}) {
         }
         break;
     }
-    const ended = cutHandover(fitted, flags);
+    const ended = stripHandover(fitted, { preserveNarration: true });
+    if (ended !== fitted) flags.push('what-next');
     total = ended.reduce((sum, line) => sum + line.text.length, 0);
     const ok = ended.some(line => line.tag === 'narrate');
     return { lines: ended, epitaph, flags: [...new Set(flags)], ok, chars: total };

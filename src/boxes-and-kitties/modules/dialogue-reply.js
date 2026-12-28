@@ -5,7 +5,7 @@
 
 import { DEFAULT_ATTEMPT_TIMEOUT_MS } from '../jobs.js';
 import { BK_OUTPUT_FLOOR, visibleReply } from '../run-step.js';
-import { EXPRESSION_LIST_TEXT, normaliseExpression } from '../prompts/narration-format.js';
+import { EXPRESSION_LIST_TEXT, normaliseExpression, stripHandoverText } from '../prompts/narration-format.js';
 import { StepParseError } from './narrative.js';
 import { findInventedBond, findInventedContradiction } from '../narration-verify.js';
 import { NO_HANDOVER } from '../prompts/no-handover.js';
@@ -130,6 +130,7 @@ function cleanPlayerSpoken(raw, ctx = {}) {
         .replace(/\s+/g, ' ')
         .trim();
     if (/^["\u201c].*["\u201d]$/.test(value) && !/["\u201c\u201d]/.test(value.slice(1, -1))) value = value.slice(1, -1).trim();
+    value = stripHandoverText(value);
     if (!value || MECHANICS.test(value)) return null;
     // Never accept a verbatim echo of the raw meta-instruction as spoken dialogue.
     const normValue = normaliseCompare(value);
@@ -184,7 +185,7 @@ export function cleanReply(text, ctx = {}) {
         .replace(/\s+/g, ' ')
         .trim();
     if (/^["\u201c].*["\u201d]$/.test(value) && !/["\u201c\u201d]/.test(value.slice(1, -1))) value = value.slice(1, -1).trim();
-    return value;
+    return stripHandoverText(value);
 }
 
 /** Parses spoken text, normalised expression, and optional Write-for-me @player spoken line. */

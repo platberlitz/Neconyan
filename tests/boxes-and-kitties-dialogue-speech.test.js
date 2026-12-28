@@ -84,6 +84,14 @@ describe('dialogue puzzle speech-alone and free-action fidelity', () => {
         expect(result.dialogue.replyCtx.line).toBe('I tell it out loud "What do you think of Beau?"');
     });
 
+    test('Talk drops closing cues from generated replies and retains story questions', () => {
+        const reply = dialogueReplyModule.parse('(worried) The bell rings at dusk. Did you take the ledger? So, what now?\nYour call, captain.');
+        expect(dialogueReplyModule.validate(reply)).toEqual({
+            ok: true,
+            value: { expression: 'worried', text: 'The bell rings at dusk. Did you take the ledger?' },
+        });
+    });
+
     test('action alone ("I ask Father, out loud, to tease Beau, what he thinks of him") is never hijacked by a choice card, even offline', () => {
         const state = makeTalkState();
         const game = makeTalkGame(null);

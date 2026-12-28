@@ -299,11 +299,11 @@ describe('Standard prose craft, grounded prose, banned names and context-scaled 
         const compiled = compile('narration', {
             prose: { ...PROSE_DEFAULTS, styleBudget: 'full', groundedRules: 'on', extraBannedPhrases: ['shivers down your spine'] },
             tropeGuardText: '# Trope guard\nAvoid these tropes: chosen one.',
-            // 1400 before the rule against handover cues went into the recap, which is never left out (about 105 tokens).
-            budget: 1505,
+            // The recap adds about 73 tokens after replacing the previous ending instruction.
+            budget: 1473,
         });
         expect(compiled.messages[0].content.startsWith(RULES_CORE)).toBe(true);
-        expect(compiled.tokens).toBeLessThanOrEqual(1505);
+        expect(compiled.tokens).toBeLessThanOrEqual(1473);
         expect(compiled.messages[1].content).toContain(NO_HANDOVER);
         expect(compiled.trimmed.length).toBeGreaterThan(0);
     });
