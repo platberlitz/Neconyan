@@ -15,7 +15,8 @@ const EXTRA = {
     bible: [{ title: 'The Supper Pact', kind: 'rule', keys: ['supper', 'pact', 'twelve'], text: 'Twelve guests sit at nine; nobody leaves before the clock strikes midnight.' }],
 };
 const TAGS = ['honest', 'teasing', 'protective', 'blunt', 'playful', 'gentle', 'patient', 'bold'];
-export const ROUTE_TYPE = 'Friends, one cup of late tea at a time';
+// The original playtest mock cut this sentence to 40 characters before returning it.
+export const ROUTE_TYPE = 'The old clock says nine, though the soup has long gone cold.';
 const SCENE_TITLES = [
     'The Locked Dining Hall',
     'Footsteps on the Back Stair',
