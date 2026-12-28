@@ -512,6 +512,27 @@ describe('Kamige checks', () => {
         assert.deepEqual(errorsAfter(sealed => { lastHearing(sealed); }), []);
     });
 
+    it('only counts a final hearing loss when the player can actually show the wrong evidence', () => {
+        const last = keepSlip => sealed => {
+            const { scene, hearing, finale } = lastHearing(sealed);
+            sealed.kamige.lostHearing = 'answers';
+            const first = hearing.contradictions[0];
+            hearing.contradictions = hearing.statements.map(({ id }) => ({ ...first, statement: id, next: 'solved' }));
+            const route = ownRoute(sealed);
+            const [good, other] = endingsOf(sealed, route);
+            good.when = { all: [{ route: route.id }, { scene: finale.id }] };
+            other.when = { all: [{ route: route.id }, { not: { scene: finale.id } }] };
+            if (!keepSlip) sealed.kamige.talks[scene.id][0].effects.pop();
+        };
+        assert.deepEqual(errorsAfter(last(true)), []);
+        refuses(last(false), /ending\..+-other:unreachable/);
+    });
+
+    it('rejects a final hearing rule without an actual final hearing or supported value', () => {
+        refuses(sealed => { sealed.kamige.lostHearing = 'answers'; }, /^lost-hearing:no-final-hearing$/);
+        refuses(sealed => { sealed.kamige.lostHearing = null; }, /^lost-hearing:unknown$/);
+    });
+
     it('refuses a hearing or a question whose evidence nobody can hold by then', () => {
         refuses(sealed => {
             const { scene } = argued(sealed);
