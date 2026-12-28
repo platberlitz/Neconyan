@@ -6,7 +6,7 @@
 
 import { canonicalJson, sha256Hex } from '../rules/canonical.js';
 import { OPEN_TABLE_ID } from '../rules/open-table.js';
-import { sanitiseScenario, SCENARIO_SCHEMA } from '../scenarios.js';
+import { bundledEntry, bundledKamige, sanitiseScenario, SCENARIO_SCHEMA } from '../scenarios.js';
 import { authoredWorld } from '../worldgen/authored.js';
 import { actionsWithoutSkill, authoredKamige } from '../worldgen/kamige.js';
 import { applyCast, skeletonOf, worldgenInput } from '../worldgen/run.js';
@@ -142,6 +142,13 @@ export function compileWords(build) {
     for (const [part, toWords] of Object.entries(WORD_OF)) {
         if (part === 'ally' && isOwnWorld(build)) continue;
         if (filled(build, part)) words[part] = toWords(build.parts[part].value);
+    }
+    const bundledId = /^bundled\|([a-z0-9-]+)$/.exec(build.origin?.layout?.seed ?? '')?.[1];
+    if (bundledId) {
+        const entry = build.kind === 'kamige'
+            ? bundledKamige().entries[bundledId]
+            : bundledEntry(bundledId);
+        if (entry?.extraCast?.length) words.extraCast = entry.extraCast;
     }
     return words;
 }

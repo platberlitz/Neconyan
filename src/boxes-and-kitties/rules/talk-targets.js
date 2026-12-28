@@ -16,7 +16,7 @@ function isLivePartyMember(party, id, member) {
 
 // These people travel with the hero or sit at the table. They don't occupy
 // a local's scene slot, own a shop or have a local's disposition.
-export function talkPartners(state, { cast, gm } = {}) {
+export function talkPartners(state, { cast, gm, world } = {}) {
     if (!state?.adventure || state.status !== 'active' || state.choices?.finale
         || !['exploration', 'dialogue'].includes(state.mode ?? 'exploration')) return [];
     const people = new Map();
@@ -33,7 +33,7 @@ export function talkPartners(state, { cast, gm } = {}) {
         if (avatar?.alive && avatar.health?.now > 0) {
             people.set(avatar.id, { id: avatar.id, name: avatar.name, role: 'avatar' });
         }
-    } else if (gm?.displayName) {
+    } else if (gm?.displayName && !(world?.sealed?.cast ?? []).some(person => person.houseFace === gm.id)) {
         people.set(GM_TABLE_ID, { id: GM_TABLE_ID, name: gm.displayName, role: 'narrator' });
     }
     return [...people.values()];

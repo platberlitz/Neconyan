@@ -104,6 +104,20 @@ export function authoredWorld(input, words, { source = 'bundled', madeBy = { kin
         values.bestiary = absent('bestiary') ? null : checkedRows(worldBestiaryModule, words?.bestiary, skeleton.bestiary.length, entry => ({ look: entry?.look, weak: tagLine(entry?.weak), resist: tagLine(entry?.resist) }), skeleton, errors);
     }
     const parts = applyParts(skeleton, values);
+    const extraCast = words?.extraCast;
+    if (extraCast !== undefined) {
+        if (!Array.isArray(extraCast) || extraCast.length > 2 || extraCast.some(person => !person || typeof person !== 'object' || Array.isArray(person))) {
+            errors.push('extraCast:people');
+        } else {
+            for (const { id, name, role, location, disposition = 'neutral', health = 20, starter, recruitable, houseFace } of extraCast) {
+                cast.push({ id, name, role, location: location ?? parts.locations[0]?.id, disposition, health,
+                    ...(starter !== undefined ? { starter } : {}),
+                    ...(recruitable !== undefined ? { recruitable } : {}),
+                    ...(houseFace !== undefined ? { houseFace } : {}),
+                });
+            }
+        }
+    }
     const encounters = kamige && absent('encounters') ? [] : battle ? parts.encounters : authoredEncounters(ctx, parts.locations, words?.encounters, errors);
     // The player's own world keeps only the fact written from its setting unless the build wrote them all.
     const ownFacts = ownWorld && (words?.facts === undefined || isSettingFact(words.facts));

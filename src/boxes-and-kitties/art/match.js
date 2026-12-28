@@ -9,6 +9,7 @@ import {
 import { resolveGmAppearance } from './gm-appearance.js';
 import { lookKeyFor, ownLook } from '../genres.js';
 import { storyBackground } from './story-art.js';
+import { houseFaces } from '../rules/house-face.js';
 
 export function isArtPlaceholder(value) {
     return typeof value === 'string' && value.trim().startsWith('bk-art/');
@@ -1133,6 +1134,46 @@ export function matchCampaignArt({
                     actorFocus[`gm:${memberGm}:combat-ready`] = actorFocusEntry(memberAppearance.combatSprites.readyFocus);
                     actorSprites[`gm:${memberGm}:combat-struck`] = memberAppearance.combatSprites.struck;
                     actorFocus[`gm:${memberGm}:combat-struck`] = actorFocusEntry(memberAppearance.combatSprites.struckFocus);
+                }
+            }
+        }
+    }
+
+    const linked = houseFaces(world);
+    if (linked.length) {
+        const met = new Set([...(state?.met ?? []), ...(state?.scene?.npcsPresent ?? [])]);
+        const party = Object.values(state?.party?.members ?? {});
+        const fighters = (battle || state?.current?.battleClose?.snapshot)?.actors ?? {};
+        for (const person of linked) {
+            const members = party.filter(member => member.npcId === person.id || member.id === person.id);
+            if (!met.has(person.id) && !members.length) continue;
+            const appearance = campaign?.frozen?.gm?.id === person.houseFace ? resolvedGm : resolveGmAppearance({
+                gm: { id: person.houseFace, kind: 'bundled' },
+                genreKey: wardrobeGenre,
+                table: { matchGmOutfitToGenre: state?.table?.matchGmOutfitToGenre },
+                installedChapters,
+                useArtPacks,
+            });
+            const storySprite = useArtPacks && !own
+                ? matchScenarioSprite({ actor: person, scenarioId, installedChapters, index: artIndex ?? undefined })
+                : null;
+            const poses = appearance.source === 'core-base' ? {} : {
+                'combat-ready': appearance.combatSprites.ready,
+                'combat-struck': appearance.combatSprites.struck,
+            };
+            const expressions = { ...appearance.normalSprites, ...poses, ...storySprite?.expressions };
+            const neutral = storySprite?.url || expressions.neutral;
+            if (!neutral) continue;
+            for (const [slot, fighter] of [
+                [`cast:${person.id}`, null],
+                ...members.map(member => [`party:${member.id}`, fighters[member.id]]),
+            ]) {
+                actorSprites[slot] = combatFace(fighter, expressions) || neutral;
+                actorFocus[slot] = actorFocusEntry(storySprite?.focus);
+                for (const [expression, url] of Object.entries(expressions)) {
+                    if (!url || (expression.startsWith('combat-') && !fighter)) continue;
+                    actorSprites[`${slot}:${expression}`] = url;
+                    actorFocus[`${slot}:${expression}`] = actorFocus[slot];
                 }
             }
         }

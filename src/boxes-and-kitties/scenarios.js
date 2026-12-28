@@ -276,7 +276,9 @@ export function loadBundledFile(file, expectedId) {
     const scenario = { ...checked.scenario, prebuiltWorld: checked.scenario.id, spoilerSealed: false, basedOn: null };
     const built = authoredWorld(bundledWorldInput(scenario), raw.words);
     if (!built.ok) return { ok: false, errors: built.errors };
-    return { ok: true, errors: [], scenario: deepFreeze(scenario), world: built.world };
+    return { ok: true, errors: [], scenario: deepFreeze(scenario), world: built.world,
+        ...(raw.words?.extraCast?.length ? { extraCast: deepFreeze(raw.words.extraCast) } : {}),
+    };
 }
 
 /**
@@ -292,7 +294,10 @@ export function loadBundledScenarios(dir = SCENARIOS_DIR) {
             continue;
         }
         const loaded = loadBundledFile(`${dir}${dir.endsWith('/') ? '' : '/'}${id}.json`, id);
-        if (loaded.ok) entries[id] = Object.freeze({ scenario: loaded.scenario, world: loaded.world });
+        if (loaded.ok) {
+            const { ok: _ok, errors: _errors, ...entry } = loaded;
+            entries[id] = Object.freeze(entry);
+        }
         else rejected.push({ id, errors: loaded.errors });
     }
     return { entries: Object.freeze(entries), rejected: Object.freeze(rejected) };
@@ -336,7 +341,9 @@ export function loadKamigeFile(file, expectedId) {
     const scenario = { ...checked.scenario, prebuiltWorld: checked.scenario.id, spoilerSealed: false, basedOn: null };
     const built = authoredKamige(bundledWorldInput(scenario), raw.words, raw.kamige, { lengthId: scenario.length });
     if (!built.ok) return { ok: false, errors: built.errors };
-    return { ok: true, errors: [], scenario: deepFreeze(scenario), card: Object.freeze({ premise, description }), world: built.world, routes: built.routes };
+    return { ok: true, errors: [], scenario: deepFreeze(scenario), card: Object.freeze({ premise, description }), world: built.world, routes: built.routes,
+        ...(raw.words?.extraCast?.length ? { extraCast: deepFreeze(raw.words.extraCast) } : {}),
+    };
 }
 
 /** Loads both bundled kamige. One that fails its checks is not offered. */

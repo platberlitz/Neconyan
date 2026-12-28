@@ -11,6 +11,7 @@ import { isMemberId, MAX_STARTERS } from '../rules/party.js';
 import { ROLES } from '../rules/tables/battle-v1.js';
 import { checkPuzzle } from '../rules/puzzles.js';
 import { PUZZLES_MAX } from './puzzles.js';
+import { isHouseGmIdentity } from '../content/gm-wardrobe.js';
 
 export const CAST_MIN = 6;
 export const CAST_MAX = 8;
@@ -160,6 +161,7 @@ export function checkWorld(world, { minCast = CAST_MIN } = {}) {
 
     const cast = list(sealed.cast);
     const castIds = unique(errors, 'cast', cast.map(entry => entry.id));
+    unique(errors, 'cast.houseFace', cast.filter(entry => entry.houseFace !== undefined).map(entry => entry.houseFace));
     const locations = list(sealed.locations);
     const locationIds = unique(errors, 'locations', locations.map(entry => entry.id));
 
@@ -175,6 +177,7 @@ export function checkWorld(world, { minCast = CAST_MIN } = {}) {
         if (!Number.isInteger(entry.health) || entry.health < 4 || entry.health > 60) errors.push(`${where}:health`);
         if (!locationIds.has(entry.location)) errors.push(`${where}:home`);
         if (entry.starter !== undefined && typeof entry.starter !== 'boolean') errors.push(`${where}:starter`);
+        if (entry.houseFace !== undefined && (typeof entry.houseFace !== 'string' || !isHouseGmIdentity(entry.houseFace))) errors.push(`${where}:houseFace`);
         if (entry.recruitable !== undefined) {
             const terms = entry.recruitable;
             if (!terms || typeof terms !== 'object' || Array.isArray(terms)) errors.push(`${where}:recruitable`);

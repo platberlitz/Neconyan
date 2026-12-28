@@ -20,6 +20,8 @@ import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { BANDS, RISKS, SKILLS } from '../rules/tables/v1.js';
 import { authoredWorld } from './authored.js';
 import { checkWorld } from './checks.js';
+import { houseBond } from '../content/kamige-house-bonds.js';
+import { houseFaces } from '../rules/house-face.js';
 
 export { chartEnding };
 
@@ -1682,13 +1684,17 @@ export function authoredKamige(input, words, written, { lengthId, source = 'bund
         const people = (list(given.bonded).length ? given.bonded.map(named).filter(Boolean) : sealed.cast.slice(0, KAMIGE_TABLES.bonded.min)).map(({ id, name }) => ({ id, name }));
         story = { ...given, ...kamigeSkeleton({ lengthId, people, places: sealed.locations.map(location => location.id) }) };
     }
+    const linked = new Map(houseFaces(world).filter(person => list(story.bonded).includes(person.id))
+        .map(person => [person.id, houseBond(person.houseFace, { meters: list(story.meters), npcId: person.id })]));
     sealed.kamige = {
         schema: KAMIGE_SCHEMA,
         focus: given.focus ?? story.focus ?? 'both',
         script: story.script ?? 'live',
         meters: list(story.meters),
         bonded: list(story.bonded),
-        people: given.people ?? {},
+        people: linked.size
+            ? { ...given.people, ...Object.fromEntries([...linked].map(([id, sheet]) => [id, sheet.person])) }
+            : given.people ?? {},
         ...(gm ? { gm } : {}),
         systems: { fights: false, trading: false, calamities: false, levels: false, ...given.systems },
         chart: story.chart,
@@ -1699,6 +1705,14 @@ export function authoredKamige(input, words, written, { lengthId, source = 'bund
         ...(story.deductions ? { deductions: story.deductions } : {}),
         ...(story.earlyEndings ? { earlyEndings: story.earlyEndings } : {}),
     };
+    if (linked.size && sealed.kamige.routes) {
+        sealed.kamige.routes = {
+            ...sealed.kamige.routes,
+            routes: list(sealed.kamige.routes.routes).map(route => linked.has(route.npc)
+                ? { ...route, when: linked.get(route.npc).route.when }
+                : route),
+        };
+    }
     sealed.facts = [...list(sealed.facts), ...list(given.facts)];
     sealed.flags = [...list(sealed.flags), ...list(given.flags)];
     sealed.endings = list(story.endings);

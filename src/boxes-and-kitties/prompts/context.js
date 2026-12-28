@@ -11,7 +11,8 @@ import { bondContext, bondLines } from './kamige-bonds.js';
 import { normaliseStorySettings } from './story-controls.js';
 import { normaliseTropeGuardSettings, tropeGuardAvoidanceBlock } from './trope-guard.js';
 import { plainNarration } from './narration-format.js';
-import { houseCompanionVoice } from './house-voice.js';
+import { houseCompanionVoice, houseVoicePolicy } from './house-voice.js';
+import { houseFaces } from '../rules/house-face.js';
 import { selectPromptGuests } from '../store/cast.js';
 import { storyNames, storyTurnText } from '../store/story-so-far.js';
 import { isCustomWorld } from '../genres.js';
@@ -288,11 +289,17 @@ export function travellingAlliesFor(state, world, cast = null) {
             fromLibraryCast: Boolean(resolvedCastId && castMemberIds.has(resolvedCastId)),
             name: member.name,
             role: allyDef?.role || npcDef?.role || member.role || 'ally',
-            about: allyDef?.about || npcDef?.disposition || houseCompanionVoice(member.gm) || '',
+            about: allyDef?.about || linkedVoice(npcDef) || npcDef?.disposition || houseCompanionVoice(member.gm) || '',
             slot: activeSet.has(id) ? 'active' : 'camp',
         });
     }
     return out;
+}
+
+function linkedVoice(person) {
+    const face = person?.houseFace;
+    const voice = houseCompanionVoice(face);
+    return voice && houseVoicePolicy({ id: face })?.forbidKaomoji ? `${voice}; uses no kaomojis` : voice;
 }
 
 function sceneText(state, world, pcName = '', mains = [], cast = null, bonds = null) {
@@ -318,10 +325,11 @@ function sceneText(state, world, pcName = '', mains = [], cast = null, bonds = n
                 id,
                 name: person?.name ?? humanise(id),
                 role: person?.role ?? '',
+                voice: linkedVoice(person),
             };
         })
         .filter(person => !travellingNameSet.has(person.name.trim().toLowerCase()) && !mainNameSet.has(person.name.trim().toLowerCase()))
-        .map(person => `${person.name} (speaker id ${person.id}${person.role ? `, ${person.role}` : ''})`);
+        .map(person => `${person.name} (speaker id ${person.id}${person.role ? `, ${person.role}` : ''}${person.voice ? `; ${person.voice}` : ''})`);
     if (present.length) {
         lines.push(`Present: ${present.join('; ')}`);
     } else if (!travelling.length && !mains.length) {
@@ -605,6 +613,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
     if (!names.pc) {
         names.pc = pcName || 'You';
     }
+    const quietSpeakers = houseFaces(world).filter(person => houseVoicePolicy({ id: person.houseFace })?.forbidKaomoji).map(person => person.id);
     return {
         campaign,
         world: worldDigest(world),
@@ -623,6 +632,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
         newSpeakers: isCustomWorld(campaign?.frozen),
         speakers,
         names,
+        ...(quietSpeakers.length ? { quietSpeakers } : {}),
         deadNames: deadNamesFor(state, world),
         ...avatarInfo,
         speakerAliases: { ...mainAliases, ...personaAliases, ...(avatarInfo.speakerAliases ?? {}) },

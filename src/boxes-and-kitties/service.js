@@ -335,6 +335,7 @@ import {
     readGmSource,
     writeGmPack,
 } from './gms.js';
+import { houseFaces, homeHouseFace, sameHouseFace, storyHouseFaces } from './rules/house-face.js';
 import gmVoiceModule from './modules/gm-voice.js';
 import surpriseModule from './modules/surprise.js';
 import pcCardModule from './modules/pc-card.js';
@@ -829,6 +830,7 @@ function gameFor(loaded, world, at = now(), root = null) {
         signatureId: signatureIdFor(campaign),
         genreId: campaign.frozen.genre,
         world,
+        ...(houseFaces(world).length ? { gm: campaign.frozen.gm } : {}),
         at,
         ...(committedDraws ? { committedDraws } : {}),
     };
@@ -5241,7 +5243,10 @@ async function beginInputs(root, body, entry, powersDraftId = null, { fromBuild 
     }
     const { frozen: powers, saved: savedPowers } = powersForBegin(root, powersDraftId, tierId, entry.scenario.genre, body.powers);
     const gmPack = await gmPackFor(root, body.gm ?? DEFAULT_GM_ID);
-    const inStory = body.gmInStory === true;
+    const faces = houseFaces(entry.world);
+    const occupied = faces.some(person => sameHouseFace(person, { id: gmPack.id, name: gmPack.displayName || gmPack.name }, { byName: gmPack.kind === 'custom' }));
+    const inStory = body.gmInStory === true && !occupied;
+    if (faces.some(person => person.houseFace === companion)) companion = null;
     // A house GM in the story also fights beside you; its fall in battle is its death in the story.
     if (inStory && companion === null && GM_MEMBER_IDS.includes(gmPack.id)) companion = gmPack.id;
     const castSelectionRef = body.castSelection && typeof body.castSelection === 'object'
@@ -5267,9 +5272,15 @@ async function beginInputs(root, body, entry, powersDraftId = null, { fromBuild 
         const directories = directoriesFor(root);
         if (selection.items.length > 0 && directories) {
             try {
-                frozenCast = await buildFrozenCast(selection, directories, { at: now() });
+                frozenCast = await buildFrozenCast(selection, directories, {
+                    at: now(),
+                    checkIdentity: faces.length ? (card, name) => {
+                        const person = faces.find(face => sameHouseFace(face, { id: homeHouseFace(card), name }, { byName: true }));
+                        if (person) throw new StoreError(409, 'duplicate_house_face', `${person.name} is already in this story.`);
+                    } : undefined,
+                });
             } catch (error) {
-                if (!people || !(error instanceof StoreError)) throw error;
+                if (!people || !(error instanceof StoreError) || error.code === 'duplicate_house_face') throw error;
                 throw await unreadableCastError(people, selection.items, directories, entry.scenario.spoilerSealed === true);
             }
         }
@@ -5406,6 +5417,7 @@ function campaignNotes(build, worldInput, world, { sheet, frozenCast, gmSource =
             player: sheet.name,
             ally: (world.sealed?.allies ?? []).find(ally => Number(ally.joinsAct) === 1)?.name ?? null,
             members: frozenCast.manifest?.members,
+            linkedPeople: houseFaces(world),
             gm: world.sealed?.kamige?.gm ?? null,
             gmSource,
         }),
@@ -5516,11 +5528,11 @@ function ofKind(rows, kind) {
 
 /** The bundled stories of one kind, as cards. A kamige's genre and warnings travel with its card. */
 function bundledCards(kind, dataRoot, root = null) {
-    const cardOf = scenario => ({ ...scenarioCard(scenario), art: scenarioArt(scenario, { dataRoot }) });
-    if (kind !== 'kamige') return Object.values(bundledScenarios().entries).map(({ scenario }) => cardOf(scenario));
+    const cardOf = (scenario, world) => ({ ...scenarioCard(scenario), ...storyHouseFaces(world), art: scenarioArt(scenario, { dataRoot }) });
+    if (kind !== 'kamige') return Object.values(bundledScenarios().entries).map(({ scenario, world }) => cardOf(scenario, world));
     const finished = root ? finishedBefore(root) : new Set();
     return Object.values(bundledKamige().entries).map(({ scenario, card, world }) => ({
-        ...cardOf(scenario),
+        ...cardOf(scenario, world),
         ...(finished.has(scenario.id) ? { finished: true } : {}),
         kind: 'kamige',
         focus: world.sealed.kamige.focus,
@@ -6221,7 +6233,7 @@ function checkScenarioRoom(root) {
 
 function scenarioDetail(root, entry) {
     const { scenario } = entry;
-    const shown = scenario.spoilerSealed ? scenarioCard(scenario) : clone(scenario);
+    const shown = { ...(scenario.spoilerSealed ? scenarioCard(scenario) : clone(scenario)), ...storyHouseFaces(entry.world) };
     return { scenario: shown, worldReady: Boolean(entry.world), editable: scenario.source === 'user' && !scenario.spoilerSealed };
 }
 

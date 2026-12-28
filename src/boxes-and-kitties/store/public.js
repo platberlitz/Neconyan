@@ -312,7 +312,8 @@ function publicNpcs(state, world, art = null) {
         const member = cast.get(id) ?? {};
         const npc = state.npcs?.[id] ?? {};
         const override = assigned[`cast:${id}`];
-        const resolvedSprite = resolvedSprites[`cast:${id}`];
+        const expression = state.scene?.npcExpressions?.[id] ?? null;
+        const resolvedSprite = (member.houseFace ? resolvedSprites[`cast:${id}:${expression}`] : null) ?? resolvedSprites[`cast:${id}`];
         const memberSprite = isArtPlaceholder(member.sprite) ? null : (member.sprite || null);
         const entry = {
             id,
@@ -321,7 +322,7 @@ function publicNpcs(state, world, art = null) {
             sprite: (resolvedSprite && SPRITE_PATH.test(resolvedSprite) ? resolvedSprite : null)
                 ?? (override?.url && SPRITE_PATH.test(override.url) ? override.url : null)
                 ?? memberSprite,
-            expression: state.scene?.npcExpressions?.[id] ?? null,
+            expression,
             disposition: dispositionWord(npc.disposition ?? 0),
             alive: npc.alive !== false,
         };

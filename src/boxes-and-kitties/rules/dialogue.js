@@ -331,9 +331,12 @@ export function startPatience(state, npc, partner = null) {
 
 /** Whether the hero can open a conversation with this person now. */
 export function canTalkTo(state, world, npc) {
-    if (!state?.adventure || !castMember(world, npc)) return false;
+    const person = castMember(world, npc);
+    if (!state?.adventure || !person) return false;
     const record = state.npcs?.[npc];
-    if (!record || record.alive === false || !(state.scene?.npcsPresent ?? []).includes(npc)) return false;
+    const travelling = person.houseFace && state.party?.members?.[npc]?.health?.now > 0
+        && [...(state.party.active ?? []), ...(state.party.reserve ?? [])].includes(npc);
+    if (!record || record.alive === false || (!travelling && !(state.scene?.npcsPresent ?? []).includes(npc))) return false;
     return (Number(record.disposition) || 0) > DISPOSITION_MIN;
 }
 
@@ -374,13 +377,18 @@ function sealCtx(state, game, index) {
 export function talkCards(state, game, set = 0) {
     if (!state?.adventure || state.status !== 'active' || (state.mode && state.mode !== 'exploration')) return [];
     const cards = [];
-    for (const npc of state.scene?.npcsPresent ?? []) {
+    const local = state.scene?.npcsPresent ?? [];
+    const linked = list(game.world?.sealed?.cast).filter(person => person.houseFace).map(person => person.id);
+    for (const npc of new Set([...linked, ...local])) {
         if (cards.length >= TALK_ROW_MAX) break;
         // The Game Master's chip comes from offeredTalks, bonded or not.
         if (npc === GM_AVATAR_ID || !canTalkTo(state, game.world, npc)) continue;
         const topics = availableTopics(state, game.world, npc).filter(topic => topic.kind !== 'banter' || topic.scene);
-        if (!topics.length) continue;
-        cards.push(talkCard(`t${state.turn}s${set}k${cards.length}`, npc, state.kamige ? calledBy(npcName(game.world, npc)) : shortName(npcName(game.world, npc)), topics.some(topic => topic.kind === 'tell' || Boolean(topic.scene)), state));
+        const person = linked.includes(npc) ? castMember(game.world, npc) : null;
+        if (!topics.length && (!person || state.kamige)) continue;
+        const name = person?.name ?? (state.kamige ? calledBy(npcName(game.world, npc)) : shortName(npcName(game.world, npc)));
+        const label = person && person.houseFace === game.gm?.id ? `${name} (GM)` : name;
+        cards.push(talkCard(`t${state.turn}s${set}k${cards.length}`, npc, label, topics.some(topic => topic.kind === 'tell' || Boolean(topic.scene)), state));
     }
     return cards;
 }

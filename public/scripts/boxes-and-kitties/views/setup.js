@@ -189,6 +189,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         matchGmOutfitToGenre: draft.matchGmOutfitToGenre,
         onPick: (_gm, meta) => {
             renderGmOutfitHint();
+            refreshGmInStory();
             refreshTerms();
             advance.reveal([inStoryField, pagerNextButton], { origin: meta?.origin, key: 'gm:choice' });
         },
@@ -354,9 +355,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         renderArtPrompt();
         renderGmOutfitHint();
         renderRules();
+        refreshGmInStory();
         refreshTerms();
         refreshBegin();
-        castPicker?.setAuthoredCompanion(draft.gmInStory);
         if (card && meta?.origin === 'activate') {
             advance.reveal([useArtPacksRow, pagerNextButton], { origin: 'activate', key: 'story:scenario' });
         }
@@ -456,6 +457,20 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         ].filter(Boolean);
     }
 
+    const linkedGm = () => card?.houseFaces?.find(person => person.id === picker.current()?.id
+        || (picker.current()?.kind === 'custom' && person.name.toLowerCase() === picker.current()?.displayName?.trim().toLowerCase()));
+    const extraCompanion = () => draft.gmInStory && !linkedGm();
+
+    function refreshGmInStory() {
+        const linked = linkedGm();
+        inStory.disabled = Boolean(linked);
+        inStory.checked = Boolean(linked) || draft.gmInStory;
+        inStoryNote.textContent = linked?.id === 'mecha-kris'
+            ? 'Mecha-Kris is already in this story.'
+            : linked ? `${linked.name} is already in this story.` : gmStoryHelp;
+        castPicker?.setAuthoredCompanion(extraCompanion());
+    }
+
     function refreshTerms() {
         terms.replaceChildren(...[
             h('li', { text: `Scenario: ${card?.title || 'None chosen'}` }),
@@ -470,7 +485,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             h('li', { text: card?.picks?.gm
                 ? 'Game Master: chosen by the surprise'
                 : `Game Master: ${picker.current()?.displayName || 'the house Game Master'}` }),
-            draft.gmInStory ? h('li', { text: 'Your Game Master travels with you and can fall like anyone else.' }) : null,
+            extraCompanion() ? h('li', { text: 'Your Game Master travels with you and can fall like anyone else.' }) : null,
             draft.personaMode === 'brief' ? h('li', { text: 'Write for me: Brief reactions. The Game Master can write short spoken lines and reactions for your character (choices and rules stay locked).' }) : null,
             draft.personaMode === 'full' ? h('li', { text: 'Write for me: Full character. The Game Master writes your dialogue, actions and thoughts until your next choice (choices and rules stay locked).' }) : null,
             draft.openingArt ? h('li', { text: 'Draw the first scene: queued in the background with Quick Image Gen.' }) : null,
@@ -485,9 +500,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                         ? 'Invited library cast: 1 guest (read-only snapshot; rotates in automatically).'
                         : `Invited library cast: ${draft.castSelection.count} guests (read-only snapshot; rotates in automatically, with one prioritised guest).`,
             }) : null,
-            ((draft.castSelection?.starters || 0) + (draft.gmInStory ? 1 : 0)) > 3 ? h('li', {
+            ((draft.castSelection?.starters || 0) + (extraCompanion() ? 1 : 0)) > 3 ? h('li', {
                 class: 'bk-setup-large-cast-warn',
-                text: `Large main cast (${(draft.castSelection?.starters || 0) + (draft.gmInStory ? 1 : 0)} main characters): best with a state-of-the-art model and significantly raises prompt token cost. Three fight in battle while the rest wait at camp (swappable at act breaks).`,
+                text: `Large main cast (${(draft.castSelection?.starters || 0) + (extraCompanion() ? 1 : 0)} main characters): best with a state-of-the-art model and significantly raises prompt token cost. Three fight in battle while the rest wait at camp (swappable at act breaks).`,
             }) : null,
             h('li', { text: kamige?.saves ?? 'You can save once. Load that save as often as you like, even after the adventure ends. A roll already made stays the same.' }),
             h('li', { text: kamige?.rolls ?? 'Every roll is final. Rerolls follow the difficulty you chose.' }),
@@ -571,7 +586,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         class: 'bk-accept-box',
         onchange: event => {
             draft.gmInStory = event.target.checked;
-            castPicker?.setAuthoredCompanion(draft.gmInStory);
+            castPicker?.setAuthoredCompanion(extraCompanion());
             refreshTerms();
         },
     });
@@ -703,12 +718,14 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         ]))),
     ]);
 
+    const gmStoryHelp = 'They walk beside you and can lend a hand a few times. They get hurt, and they can die. They know only what you know.';
+    const inStoryNote = h('p', { class: 'bk-quiet bk-gm-story-note', text: gmStoryHelp });
     const inStoryField = h('div', { class: 'bk-gm-story' }, [
         h('label', { class: 'bk-accept', for: 'bk-setup-gm-story' }, [
             inStory,
             h('span', { text: 'Put your Game Master in the story' }),
         ]),
-        h('p', { class: 'bk-quiet bk-gm-story-note', text: 'They walk beside you and can lend a hand a few times. They get hurt, and they can die. They know only what you know.' }),
+        inStoryNote,
     ]);
 
     const writeForPlayerField = personaModeField({
@@ -944,7 +961,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 const pickerInstance = castPicker = mod.createCastPicker({
                     api,
                     signal,
-                    hasAuthoredCompanion: draft.gmInStory,
+                    hasAuthoredCompanion: extraCompanion(),
                     initialSelection: draft.castSelection?.id ?? null,
                     written: () => kamige && card?.source === 'bundled',
                     onChange: next => {
@@ -1218,7 +1235,6 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         draft.length = setup.length || scenario.length || draft.length;
         if (setup.gm) picker.select(setup.gm);
         inStory.checked = draft.gmInStory = setup.gmInStory === true;
-        castPicker?.setAuthoredCompanion(draft.gmInStory);
         if (setup.persona?.id) personaPicker.select(setup.persona.id, setup.persona.noteIds);
         const books = setup.lore?.books || [];
         draft.loreBooks = availableBooks.map(book => book.name).filter(name => books.includes(name)).slice(0, maxLorebooks);
