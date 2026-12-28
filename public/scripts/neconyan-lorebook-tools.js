@@ -637,8 +637,7 @@ export async function mountLorebookTools(root) {
             renderDiff(diff, changes);
         }
 
-        function updateDirty() {
-            const editor = getWorldInfoEditorSnapshot();
+        function updateDirty(editor = getWorldInfoEditorSnapshot()) {
             // The meters join the toolbar in the same task as the entry list. On phones they wrap
             // onto their own row, so revealing them after the debounced measurement grew the
             // toolbar 50px after the book had opened and pushed the entries down under the finger.
@@ -862,7 +861,7 @@ export async function mountLorebookTools(root) {
             download(JSON.stringify(exported, null, 2), `${name}${type === 'project' ? '.stproj' : type === 'character' ? '-lorebook.json' : '.json'}`, 'application/json');
         }));
 
-        const scheduleDirty = debounce(updateDirty, 150);
+        const scheduleDirty = debounce(() => updateDirty(), 150);
         root.addEventListener('input', event => {
             if (event.target.closest('.world_entry, .world_entry_edit')) scheduleDirty();
         });
@@ -901,7 +900,7 @@ export async function mountLorebookTools(root) {
                 panel.querySelector('.neco-lore-merge-list').replaceChildren();
                 panel.querySelector('[data-merge-preview]').disabled = true;
             }
-            updateDirty();
+            updateDirty(editor);
             if (!editor?.data || busy) return;
             try {
                 const result = await historyRequest(editor.name, { summary: true });

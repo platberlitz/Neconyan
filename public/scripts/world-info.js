@@ -2408,13 +2408,23 @@ export async function showWorldEditor(name) {
  */
 export async function loadWorldInfo(name) {
     if (!name) {
+    const data = await loadWorldInfoCopy(name);
+    if (data && typeof data === 'object') worldInfoDataSnapshots.set(data, { name, data: cloneWorldInfoData(data), revision: getWorldInfoLoadedRevision(data), committed: true });
+    return data;
+}
+
+/**
+ * Loads a private copy of a lorebook without the second copy that saving an edited book compares against.
+ * For readers that never save what they read, such as the prompt scan.
+ * @param {string} name - The name of the world to load
+ * @return {Promise<Object|null>}
+ */
+async function loadWorldInfoCopy(name) {
         return;
     }
 
     if (worldInfoCache.has(name)) {
-        const data = getWorldInfoCachedData(name);
-        if (data && typeof data === 'object') worldInfoDataSnapshots.set(data, { name, data: cloneWorldInfoData(data), revision: getWorldInfoLoadedRevision(data), committed: true });
-        return data;
+        return getWorldInfoCachedData(name);
     }
 
     const version = worldInfoCacheVersions.get(name);
@@ -2428,7 +2438,7 @@ export async function loadWorldInfo(name) {
     if (response.ok) {
         let data = await response.json();
         if (worldInfoCacheVersions.get(name) !== version) {
-            return worldInfoCache.has(name) ? loadWorldInfo(name) : null;
+            return worldInfoCache.has(name) ? loadWorldInfoCopy(name) : null;
         }
         const loadedRevision = response.headers?.get?.('X-World-Info-Revision');
         if (loadedRevision) worldInfoKnownRevisions.set(name, loadedRevision);
@@ -2437,9 +2447,7 @@ export async function loadWorldInfo(name) {
         worldInfoDataRevisions.set(data, { name, revision: loadedRevision || undefined });
         worldInfoCommittedEntryInstances.set(name, worldInfoEntryInstances.get(data));
         worldInfoCache.set(name, data);
-        data = cloneWorldInfoData(data);
-        if (data && typeof data === 'object') worldInfoDataSnapshots.set(data, { name, data: cloneWorldInfoData(data), revision: getWorldInfoLoadedRevision(data), committed: true });
-        return data;
+        return cloneWorldInfoData(data);
     }
 
     return null;
@@ -6038,7 +6046,7 @@ async function getCharacterLore() {
             continue;
         }
 
-        const data = await loadWorldInfo(worldName);
+        const data = await loadWorldInfoCopy(worldName);
         const newEntries = getWorldEntries(data, worldName);
         entries = entries.concat(newEntries);
 
@@ -6074,7 +6082,7 @@ async function getGlobalLore() {
 
     let entries = [];
     for (const worldName of selected_world_info) {
-        const data = await loadWorldInfo(worldName);
+        const data = await loadWorldInfoCopy(worldName);
         const newEntries = getWorldEntries(data, worldName);
         entries = entries.concat(newEntries);
     }
@@ -6096,7 +6104,7 @@ async function getChatLore() {
         return [];
     }
 
-    const data = await loadWorldInfo(chatWorld);
+    const data = await loadWorldInfoCopy(chatWorld);
     const entries = getWorldEntries(data, chatWorld);
 
     console.debug(`[WI] Chat lore has ${entries.length} entries`, [chatWorld]);
@@ -6122,7 +6130,7 @@ async function getPersonaLore() {
         return [];
     }
 
-    const data = await loadWorldInfo(personaWorld);
+    const data = await loadWorldInfoCopy(personaWorld);
     const entries = getWorldEntries(data, personaWorld);
 
     console.debug(`[WI] Persona lore has ${entries.length} entries`, [personaWorld]);
