@@ -124,7 +124,7 @@ for (const device of ['phone', 'desktop']) {
 
             await goToSetupStep(page, 'character', phone);
             await press(page, page.locator(`${ROOT} .bk-persona-option[data-bk-persona='${personaAvatar}']`), phone);
-            await page.locator('#bk-setup-name').fill('Wren Ashdown');
+            await expect(page.locator('#bk-setup-name')).toBeHidden();
             await goToSetupStep(page, 'terms', phone);
             await press(page, page.locator('#bk-setup-accept'), phone);
             await press(page, page.locator(`${ROOT} .bk-begin`), phone);
