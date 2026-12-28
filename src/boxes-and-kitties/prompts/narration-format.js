@@ -162,7 +162,7 @@ const CHOICE_ITEM = /^\s*(?:[-*]\s*)?(?:\d{1,2}[.):]|\[\d{1,2}\]|option\s+\d)\s+
 const ASKS_PLAYER = 'what (?:(?:do|will) you do|(?:would you like|do you want) to do)|what(?: is|[\'\u2019]s) (?:your next move|the plan)|what now';
 const HANDOVER_WORDS = `${ASKS_PLAYER}|(?:it(?: is|['\u2019]s) )?your (?:call|move)|the choice is yours`;
 const CUE_LEAD = '(?:(?:so|now|and|well),?\\s+)?';
-const ADDRESS_WORD = "[\\p{L}\\p{M}]+(?:[’'-][\\p{L}\\p{M}]+)*";
+const ADDRESS_WORD = '[\\p{L}\\p{M}]+(?:[’\'-][\\p{L}\\p{M}]+)*';
 const ADDRESS = `(?:,\\s*${ADDRESS_WORD}(?: +${ADDRESS_WORD}){0,2})?`;
 const NARRATED_WAIT = '(?:[\\p{L}]+|all eyes|the others) (?:waits? for (?:you|your (?:answer|response|decision|move)|the player)|looks? (?:at|to) (?:you|the player)(?: expectantly| for (?:an answer|a response))?)';
 // Each masked kaomoji is one private-use character.
