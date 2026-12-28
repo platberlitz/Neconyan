@@ -62,9 +62,8 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let reading = null;
     let drawnFor = '';
     let measured = 0;
-    let tried = '';
-    let triedChoices = '';
-    let triedRecovery = '';
+    let correctedTrack = false;
+    const correctedAssets = new Set();
     let recovering = false;
     let restoreControls;
     let heldFit = false;
@@ -102,7 +101,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     const shortLandscape = shortLandscapeMedia();
     const root = document.getElementById('bk-root');
     const boxOf = () => (pager.track.clientWidth && (root?.dataset.bkDevice === 'phone' || shortLandscape.matches)
-        ? `${pager.track.clientWidth}:${innerHeight}:${root?.dataset.bkLayout}:${getComputedStyle(document.documentElement).fontSize}:${getComputedStyle(pager.element).getPropertyValue('--bk-narration-size')}` : '');
+        ? `${root?.clientWidth}:${root?.clientHeight}:${innerWidth}:${innerHeight}:${root?.dataset.bkLayout}:${getComputedStyle(document.documentElement).fontSize}:${getComputedStyle(pager.element).getPropertyValue('--bk-narration-size')}` : '');
     function editingChoices() {
         const field = document.activeElement;
         return isOnChoicesPage() && field?.matches('textarea, input[type="text"], [contenteditable="true"]')
@@ -118,37 +117,30 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             return;
         }
         if (box === drawnFor) {
+            if (!drawnFor) return;
             if (live) {
                 const tail = pager.track.querySelector('.bk-live-caret')?.closest('.bk-page');
                 const overflow = tail && (tail.scrollHeight > measured + 1 || (tail === slide && pageFit.tooTall(slide)));
-                if (drawnFor && overflow) render(lastRenderArgs);
+                if (overflow) render(lastRenderArgs);
                 return;
             }
-            if (recovering && drawnFor) {
-                // The fitted pages and controls may have changed the available space since the probe.
-                const signature = `${box}:${pager.track.clientHeight}`;
-                if (signature !== triedRecovery) {
-                    triedRecovery = signature;
-                    render(lastRenderArgs);
-                    return;
-                }
-            }
-            if (!drawnFor || (!grown && !pageFit.tooTall(slide))) return;
-            // Again only with less height than measured, or more to show.
-            if (isOnChoicesPage()) {
-                const signature = `${slide.scrollHeight}:${slide.clientHeight}:${pager.track.clientHeight}:${slide.textContent}`;
-                if (signature === triedChoices) return;
-                triedChoices = signature;
-            } else {
-                const height = pager.track.clientHeight;
-                if (grown ? slide.innerHTML === tried : height >= measured) return;
-                tried = slide.innerHTML;
+            if (!grown) {
+                // A fit can itself resize the track. Correct it once for this view and viewport,
+                // without feeding each new content height back into another fit.
+                if (correctedTrack || (!recovering && !pageFit.tooTall(slide))) return;
+                correctedTrack = true;
             }
         } else {
-            triedChoices = '';
-            triedRecovery = '';
+            correctedTrack = false;
+            correctedAssets.clear();
         }
         render(lastRenderArgs);
+    }
+
+    function refitLoaded(asset) {
+        if (!drawnFor || correctedAssets.has(asset)) return;
+        correctedAssets.add(asset);
+        refit(true);
     }
 
     const logBtn = button('Log', {
@@ -201,6 +193,10 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const focus = pager.track.contains(document.activeElement) ? document.activeElement : null;
         const currentRuling = pager.current()?.node?.querySelector('.bk-ruling');
         restoreChoices();
+        if (args !== lastRenderArgs) {
+            correctedTrack = false;
+            correctedAssets.clear();
+        }
         lastRenderArgs = args;
         const { view, names, pendingRuling, rolledShown, setRolledShown, clearPending, isOpeningWaiting, hasChoices, battleView = null, workingNode = null, liveStory = null, phoneTalk = null } = args;
         const state = view.state;
@@ -437,7 +433,10 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     watch.observe(pager.track);
     const listening = new AbortController();
     globalThis.addEventListener('resize', () => refit(), listening);
-    document.fonts?.addEventListener('loadingdone', () => refit(true), listening);
+    document.fonts?.addEventListener('loadingdone', () => refitLoaded('fonts'), listening);
+    pager.track.addEventListener('load', event => {
+        if (event.target.matches('img') && event.target.closest('.bk-page[data-bk-page-index]')) refitLoaded('images');
+    }, { capture: true, signal: listening.signal });
     root?.addEventListener('focusout', () => {
         if (!heldFit) return;
         requestAnimationFrame(() => {
