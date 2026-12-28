@@ -311,6 +311,60 @@ test('NVL Overlay on a phone shows every name, the portrait and the story apart,
     await settleCssTransitions(page);
     await settle(page);
     expect(await blankButtons(page), 'sideways').toEqual([]);
+
+    // On a short screen the portrait takes the room of the names on the pages without them.
+    const figure = fs.readFileSync(new URL('./fixtures/bk-stage/viktor-novak-neutral.webp', import.meta.url)).toString('base64');
+    await page.evaluate(async data => {
+        const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
+        const api = createApi();
+        const [{ id }] = (await api.overview()).active;
+        await api.uploadCampaignAsset(id, { kind: 'sprite', slot: 'pc:neutral', data, mime: 'image/webp', label: 'Viktor' });
+    }, `data:image/webp;base64,${figure}`);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.reload();
+    await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 90000 });
+    await openKamige(page);
+    await press(page, page.getByRole('button', { name: /^Continue / }).first(), true);
+    await settled(page);
+    await closeStageCard(page, true);
+    await page.evaluate(() => {
+        document.querySelector('#bk-root').dataset.bkLayout = 'nvl-overlay';
+        document.documentElement.style.fontSize = '150%';
+    });
+    await settleCssTransitions(page);
+    await settle(page);
+    const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+    while (await previous.isEnabled()) await previous.tap();
+    await expect(page.locator(`${ROOT} .bk-stage-cast > span`).first()).toBeVisible();
+    let seen = false;
+    await walkPages(page, async () => {
+        await settle(page);
+        if (await page.locator(`${ROOT} .bk-stage-cast`).isVisible()) return;
+        seen = true;
+        await expect.poll(() => page.locator(`${ROOT} .bk-left`).evaluate(left => {
+            const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+            const shown = [...left.querySelectorAll('.bk-actor-slot')].filter(node => node.getClientRects().length && getComputedStyle(node).visibility === 'visible' && Number(getComputedStyle(node).opacity) > 0.99);
+            const picture = shown[0]?.querySelector('img')?.getBoundingClientRect();
+            if (shown.length !== 1 || !picture?.width) return { portraits: shown.length };
+            const frame = shown[0].getBoundingClientRect();
+            // Where the face is in this picture, from brow to chin, as measured on the file itself.
+            const face = { left: picture.left + picture.width * 0.43, right: picture.left + picture.width * 0.57, top: picture.top + picture.height * 0.09, bottom: picture.top + picture.height * 0.185 };
+            const [x, y] = [(face.left + face.right) / 2, (face.top + face.bottom) / 2];
+            const inFrame = ([px, py]) => Math.hypot((px - frame.left - frame.width / 2) / (frame.width / 2), (py - frame.top - frame.height / 2) / (frame.height / 2)) <= 1.02;
+            const title = document.createRange();
+            title.selectNodeContents(left.querySelector('.bk-scene-title'));
+            return {
+                portraits: 1,
+                round: getComputedStyle(shown[0]).borderRadius === '50%',
+                wholeFace: [[face.left, y], [face.right, y], [x, face.top], [x, face.bottom]].every(inFrame),
+                onTitle: [...title.getClientRects()].some(box => over(frame, box)),
+                onStory: [...left.querySelectorAll('.bk-page[data-bk-active="true"], .bk-pager-bar, .bk-reader')].some(node => over(frame, node.getBoundingClientRect())),
+            };
+        }), { message: 'the portrait on a page without the names' }).toEqual({ portraits: 1, round: true, wholeFace: true, onTitle: false, onStory: false });
+        await screenshot(page, info, 'nvl-small-portrait');
+        return false;
+    });
+    expect(seen, 'a page without the names was read').toBe(true);
 });
 
 test('an opened ruling is read page by page, and closing it returns to the same words', async ({ app }, info) => {
