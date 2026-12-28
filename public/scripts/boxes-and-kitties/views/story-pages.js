@@ -198,12 +198,12 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     /** A notice over a face takes less room, and the pages follow when the room below the faces changes. */
     function clearFaces(covers) {
         const notice = lastRenderArgs?.notice;
-        if (!drawnFor || !notice?.textContent || editingChoices()) return;
-        const end = notice.closest('.bk-left')?.style.getPropertyValue('--bk-face-end') || '';
-        if (!('bkTight' in notice.dataset)) {
-            if (!covers(notice)) return;
-            notice.dataset.bkTight = '';
-        } else if (end === facesEnd) return;
+        if (!drawnFor || editingChoices()) return;
+        const style = pager.element.closest('.bk-left')?.style;
+        const end = ['--bk-face-end', '--bk-plate-end', '--bk-names-end'].map(name => style?.getPropertyValue(name) || '').join('|');
+        const tight = Boolean(notice?.textContent) && 'bkTight' in notice.dataset;
+        if (notice?.textContent && !tight && covers(notice)) notice.dataset.bkTight = '';
+        else if (end === facesEnd || !(tight || recovering)) return;
         facesEnd = end;
         render(lastRenderArgs);
     }

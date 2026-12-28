@@ -61,10 +61,12 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         if (key !== namesFor) style.removeProperty('--bk-names-end');
         namesFor = key;
         if (!active) return void style.removeProperty('--bk-plate-end');
+        const before = style.getPropertyValue('--bk-plate-end') + style.getPropertyValue('--bk-names-end');
         const top = stage.getBoundingClientRect().top;
         const plateEnd = plateEl.getBoundingClientRect().bottom - top;
         set('--bk-plate-end', `${Math.ceil(plateEnd)}px`);
         if (shown(namesEl)) set('--bk-names-end', `${Math.ceil(Math.max(plateEnd, namesEl.getBoundingClientRect().bottom - top))}px`);
+        if (before !== style.getPropertyValue('--bk-plate-end') + style.getPropertyValue('--bk-names-end')) onFaces?.([]);
     };
 
     const bringNamesHome = () => {
@@ -218,7 +220,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         const phone = Boolean(phoneQuery?.matches);
         const layout = root?.dataset.bkLayout || '';
         bringNamesHome();
-        markPlate(phone && layout === 'nvl-overlay');
+        markPlate(layout === 'nvl-overlay');
         const bias = root?.dataset.bkSpriteBias || 'left';
         const size = Number.parseFloat(root?.style.getPropertyValue('--bk-actor-scale')) || 1;
         // A crest beside the Persona takes a figure's place.
