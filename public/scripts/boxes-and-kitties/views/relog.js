@@ -349,5 +349,6 @@ export function openRelog({
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', 'open');
     closeBtn.focus({ preventScroll: true });
+    if (openingBeats.length || turns.length) body.scrollTop = body.scrollHeight;
     return { dialog, close };
 }

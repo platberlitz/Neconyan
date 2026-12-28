@@ -97,6 +97,11 @@ for (const device of ['phone', 'desktop']) {
             await press(page, relogButton, phone);
             const dialog = page.locator(`${ROOT} dialog.popup.bk-relog`);
             await expect(dialog).toBeVisible();
+            const history = dialog.locator('.bk-relog-body');
+            const latest = history.locator('.bk-entry').last();
+            await expect(latest).toHaveAttribute('data-turn', String(await currentTurnNumber(page)));
+            await expect(latest.locator('.bk-bubble').last()).toBeInViewport();
+            expect(await history.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
             const summarySection = dialog.locator('.bk-relog-summary');
             await expect(summarySection).toBeVisible();
             await expect(summarySection).toContainText('Automatic summary is on. No extra model calls are made unless you ask.');
