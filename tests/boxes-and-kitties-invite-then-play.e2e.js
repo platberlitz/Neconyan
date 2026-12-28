@@ -163,6 +163,14 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             })).toBeLessThanOrEqual(1);
             await expect(page.locator(`${ROOT} .bk-more-below:visible`)).toHaveCount(0);
             await show('surprise-4-next-choices');
+            const leave = page.locator(`${ROOT} .bk-page[data-bk-active="true"] .bk-talk-leave`);
+            const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+            while (!await leave.count()) await tap(next);
+            await tap(page.getByRole('button', { name: 'Back to the Hall' }));
+            await tap(page.getByRole('button', { name: /^Continue / }).first());
+            await settled(page);
+            await closeStageCard(page, phone);
+            await expect(leave).toBeVisible();
         }
         await journal('Hazel Thorne');
         await show('surprise-5-journal');

@@ -61,7 +61,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let measured = 0;
     let tried = '';
 
-    /** The page last read in each story, kept in this browser: [turn, place], no place on the Choices page. */
+    /** The page last read in each story: [turn, place, choice group], kept in this browser. */
     function lastRead(place) {
         const id = lastRenderArgs?.view?.id;
         try {
@@ -119,7 +119,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             onBeatChange?.(item?.beat ?? null, item?.kind ?? 'beat', index - lastPage);
             lastPage = index;
             reading = item?.at || null;
-            lastRead([lastBaseKey, reading]);
+            lastRead([lastBaseKey, reading, item?.kind === 'choices' ? index - choicesPageIndex : 0]);
             refit();
         },
     });
@@ -300,11 +300,14 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const placeOf = ([i, from]) => Math.max(0, pages.findLastIndex(({ at }) => at && (at[0] < i || (at[0] === i && at[1] <= from))));
         let jumpTo = !sameTurn ? 0 : reading ? placeOf(reading) : prevIndex;
         if (sameTurn && choicesPageIndex >= 0 && (returnToChoices || wasOnChoices)) {
-            const oldGroup = drawnChoiceIndex < 0 ? 0 : Math.max(0, prevIndex - drawnChoiceIndex);
-            jumpTo = phoneTalk?.key === lastTalkKey ? Math.min(choicesPageIndex + oldGroup, pages.length - 1) : choicesPageIndex;
+            const oldGroup = resumed ? Math.max(0, Number(stored[2]) || 0) : Math.max(0, prevIndex - drawnChoiceIndex);
+            jumpTo = resumed || (drawnChoiceIndex >= 0 && phoneTalk?.key === lastTalkKey)
+                ? Math.min(choicesPageIndex + oldGroup, pages.length - 1) : choicesPageIndex;
             returnToChoices = false;
         }
-        if (sameTurn && phoneTalk?.transcript.length && phoneTalk.key !== lastTalkKey && (wasOnChoices || pager.current()?.kind === 'talk')) {
+        const newExchange = sameTurn && !resumed && phoneTalk?.transcript.length && phoneTalk.key !== lastTalkKey
+            && (wasOnChoices || pager.current()?.kind === 'talk');
+        if (newExchange) {
             jumpTo = placeOf([talkStart, 0]);
             reading = pages[jumpTo].at;
         }
@@ -319,6 +322,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         syncJumpButton();
         const current = pager.current();
         if (!sameTurn || !reading) reading = current?.at || null;
+        if (newExchange && current?.at) lastRead([baseKey, current.at, 0]);
         if (!sameContent && current?.kind === 'choices') topOfChoices();
         onBeatChange?.(current?.beat ?? null, current?.kind ?? 'beat');
     }

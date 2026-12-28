@@ -353,6 +353,11 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             await expect.poll(async () => (await open(page)).text).toContain(text.replace(/[‘’]/g, '').trim().slice(0, 12));
             await page.setViewportSize({ width: 393, height: 852 });
             await expect.poll(async () => (await open(page)).text).toBe(text);
+            await press(page, page.getByRole('button', { name: 'Back to the Hall' }), phone);
+            await press(page, page.getByRole('button', { name: /^Continue / }).first(), phone);
+            await settled(page);
+            await closeStageCard(page, phone);
+            expect((await open(page)).text).toBe(text);
             await comeBack(page, phone);
             expect((await open(page)).text).toBe(text);
 
