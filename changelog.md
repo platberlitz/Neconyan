@@ -238,6 +238,14 @@
 - In **Boxes & Kitties**, the characters in the ready-made campaigns now change their expression with the story and look the part in a fight, as long as you've downloaded that campaign's art pack.
 - Opening a chat from **Chat History** no longer shows another chat's messages under its name, which could replace the saved chat on your next edit or message; tapping two chats quickly or using the same character on two devices no longer mixes them up either, and a chat whose file is gone opens your latest chat under its own name.
 - Tapping a recent, sidebar or **Chats archive** chat now loads it once instead of twice, **Show more messages** keeps your place on phones and finishes much sooner, big lorebooks no longer send hundreds of token-count requests before a reply starts, and moving the open chat to the **Litterbox** no longer leaves its messages showing under another chat's name.
+- Fixed stray masculine pronouns in the female and neutral **Taro** assistant cards, and updated assistant help so **Conversation** regeneration is explained as replacing the reply in place rather than keeping **Roleplay** swipes.
+- Prompting Lab tests, scenes and comparisons without a chat now use a character's Character name (nickname) for {{char}} and speaker names instead of the card's Display name.
+- In **Macro Enhanced**'s **Reference** tab, unnamed slash-command arguments such as the text passed to **/me-eval** now show **text** instead of **=** as their argument name.
+- **Meower** now keeps generated posts and profiles when a reply places words straight after `</think>`, uses bare `</reasoning>` or `[/THINK]` tags, or follows valid JSON with a thinking tag and a braced note.
+- Replacing a **Quick Reply** set by importing a file now selects the new set straight away, so pressing **Delete** right after importing removes the new set instead of leaving it behind.
+- The **Regex Debugger** now handles `{{match}}`, `$0`, named capture groups, missing optional groups and trim strings the same way as the real regex engine, and previews in **Regex Agent Themes** and **Catelier** now apply trim strings too.
+- Turning on secret encryption in server configuration now saves and reads API keys on Node 24 without failing on the scrypt memory limit.
+- A streamed reply starting on a new browser connection is no longer mistaken for disconnected and cut short empty when the server checks a moments-old list of open connections.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -507,6 +515,15 @@
 - PR #1388 (2026-12-28) `chore: set staging version to 2.0.0`
 - PR #1391 (2026-12-28) `fix(chat): stop one chat being saved over another`
 - PR #1394 (2026-12-28) `perf: open chats, load history and start replies faster`
+- PR #1395 (2026-12-28) `fix(secrets): restore encrypted API key storage on Node 24`
+- PR #1396 (2026-12-28) `fix(streaming): recheck new connections before ending a reply`
+- PR #1397 (2026-12-28) `fix(labs): use the character's chat name in Prompting Lab`
+- PR #1398 (2026-12-28) `fix(assistants): correct Taro's pronouns and explain Conversation retries`
+- PR #1399 (2026-12-28) `fix(regex): align debugger replacements and preview trimming with chat`
+- PR #1400 (2026-12-28) `fix(quick-reply): honour Delete immediately after replacing a set`
+- PR #1401 (2026-12-28) `fix(meower): keep draft examples out of generated posts and profiles`
+- PR #1402 (2026-12-28) `fix(macro-enhanced): label unnamed slash command arguments as text`
+- PR #1403 (2026-12-28) `test(generation): run active connection checks independently`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

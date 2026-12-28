@@ -1,1 +1,0 @@
-- The **Regex Debugger** now handles `{{match}}`, `$0`, named capture groups, missing optional groups and trim strings the same way as the real regex engine, and previews in **Regex Agent Themes** and **Catelier** now apply trim strings too.
