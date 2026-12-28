@@ -31,7 +31,7 @@ const SAID = '"You ask where I was when the lamp went out, and I will tell you, 
 const QUESTION = 'Did anyone check the back door before the lamp went out?';
 const ANSWER = `*Beau swivels an ear.* "I checked it just before nine, when the cook was still humming, and it latched. The second time I tried it, the bolt turned under my paw without catching, without even making a sound.
 
-Could somebody have come in that way? Yes; somebody could have left the same way, too. If you look beneath the third stair, not the fourth, you'll find a strip of blue cloth where a nail sticks out. That's why I didn't go after the footsteps. I wanted to see who'd come back to look for it."`;
+Could somebody have come in that way? Yes; somebody could have left the same way, too. If you look beneath the third stair, not the fourth, you'll find a strip of blue cloth where a nail sticks out. That's why I didn't go after the footsteps. I wanted to see who'd come back to look for it." (・_・;)`;
 const ACTIVE = `${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`;
 const LAYOUTS = ['classic-adv', 'storybook-folio', 'cinema-dock', 'casebook-column', 'phantom-stage', 'standing-stage', 'pantheon-plaque', 'nvl-overlay', 'tactical-minimal'];
 
@@ -141,7 +141,7 @@ function storyParts([lead, other]) {
     parts.scenes.scenes[0].present.push(speaker);
     parts.script.scenes['the-bus-does-not-wait'].lines.splice(3, 0,
         { tag: 'narrate', text: TOLD },
-        { tag: 'say', speaker, expression: 'thinking', text: SAID },
+        { tag: 'say', speaker, expression: 'neutral', text: SAID },
         { tag: 'say', speaker: 'kit-arkwright', expression: 'neutral', text: '*Kit folds his arms.* "He was asleep on it."' },
         { tag: 'say', speaker, expression: 'neutral', text: 'Both can be true.' });
     if (other) parts.scenes.scenes[1].present.push(invitedPerson(other).id);
@@ -399,7 +399,7 @@ async function keepTypingInTalk(page, sheet) {
     await field.evaluate(node => {
         const track = document.querySelector('#bk-root .bk-story-pager .bk-pages');
         const draft = window.bkTyping = { field: node, redraws: 0 };
-        draft.watch = new MutationObserver(records => { draft.redraws += records.length; });
+        draft.watch = new window.MutationObserver(records => { draft.redraws += records.length; });
         draft.watch.observe(track, { subtree: true, attributes: true, attributeFilter: ['data-bk-active'] });
     });
     await page.setViewportSize({ width: 393, height: 470 });
@@ -633,11 +633,11 @@ async function compareOrdinaryStage(app, info, phone) {
         await expect(page.locator(`${ROOT} .bk-talk-lines`)).toHaveCount(0);
         const { text, kind } = await open(page);
         const words = text.trim().replace(/^['‘“"]|['’”"]$/g, '');
-        const speaker = await page.locator(`${ROOT} .bk-page[data-bk-active="true"] .bk-bubble-name`).textContent();
-        const role = await page.locator(`${ACTIVE} .bk-bubble-role`).textContent();
-        expect(speaker).toBe(TAMSIN.name);
+        const speaker = page.locator(`${ACTIVE} .bk-bubble-name`);
+        const role = page.locator(`${ACTIVE} .bk-bubble-role`);
+        await expect(speaker).toHaveText(TAMSIN.name);
         // This fixture disables combat; the old label exposed a combat role anyway.
-        expect(role).toBe(label === 'before' ? 'striker' : 'Party');
+        await expect(role).toHaveText(label === 'before' ? 'striker' : 'Party');
         expect(words).toBe('Both can be true.');
         const boxes = {};
         for (const [which, name] of [['primary', TAMSIN.name], ['secondary', 'Viktor']]) {
@@ -652,7 +652,7 @@ async function compareOrdinaryStage(app, info, phone) {
         }
         const pagerBar = await page.locator(`${ROOT} .bk-story-pager .bk-pager-bar`).boundingBox();
         await shot(label);
-        return { speaker, role, text: words, kind, boxes, narration, pagerBar };
+        return { speaker: await speaker.textContent(), role: await role.textContent(), text: words, kind, boxes, narration, pagerBar };
     }
     const after = await capture('after');
     const restoreStage = await useOriginalStage(page, info);
@@ -780,7 +780,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
                     pageFits: active.top >= track.top - 1 && active.bottom <= track.bottom + 1,
                     controlsFit: ['.bk-pager-next', '.bk-reader', '.bk-tabs'].every(selector => {
                         const control = bounds(selector);
-                        return control.height > 0 && control.bottom <= innerHeight + 1;
+                        return control.height > 0 && control.bottom <= window.innerHeight + 1;
                     }),
                 };
             })).toEqual({ separate: true, pageFits: true, controlsFit: true });
