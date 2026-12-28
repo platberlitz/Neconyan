@@ -275,7 +275,8 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await expect(pages).not.toContainText('What do you do, Wren?');
         const photo = pages.locator('.bk-bubble-portrait');
         await expect(photo).toBeVisible();
-        await expect(photo).toHaveAttribute('src', portraitUrl);
+        // The page asks for the picture from the site root.
+        await expect(photo).toHaveAttribute('src', `/${portraitUrl}`);
         await expect.poll(() => photo.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
         // The window covers the stage, so the picture stays beside the words in every table layout.
         const misplaced = await photo.evaluate((img, presets) => {
