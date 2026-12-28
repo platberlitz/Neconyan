@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 await jest.unstable_mockModule('../public/script.js', () => ({
     getRequestHeaders: jest.fn(() => ({})),
@@ -313,5 +313,65 @@ describe('Quick Reply set rename', () => {
             infoSpy.mockRestore();
             QuickReplySet.list.splice(QuickReplySet.list.indexOf(currentQrSet), 1);
         }
+    });
+});
+
+describe('Quick Reply set colour', () => {
+    // Like the real picker, reports every colour it is given, including ones set by the app.
+    function createPicker() {
+        const listeners = [];
+        const report = rgba => {
+            const detail = { rgba, rgb: rgba.replace(/^rgba\((.*), 1\)$/, 'rgb($1)') };
+            listeners.forEach(listener => listener({ detail }));
+        };
+        return {
+            addEventListener: (_type, listener) => listeners.push(listener),
+            set color(value) {
+                report(value === 'transparent' ? 'rgba(0, 0, 0, 0)' : value.replace(/^rgb\((.*)\)$/, 'rgba($1, 1)'));
+            },
+            pick: report,
+        };
+    }
+
+    function openEditor(color) {
+        const qrs = Object.assign(new QuickReplySet(), {
+            name: 'Coloured set', color, save: jest.fn(), updateColor: jest.fn(), renderSettings: jest.fn(),
+        });
+        QuickReplySet.list.push(qrs);
+        const picker = createPicker();
+        const elements = { '#qr--color': picker };
+        const ui = new SettingsUi({});
+        ui.dom = {
+            closest: () => ({}),
+            querySelector: selector => elements[selector] ??= { addEventListener: jest.fn(), append: jest.fn() },
+        };
+        elements['#qr--set'] = { value: qrs.name, addEventListener: jest.fn(), append: jest.fn() };
+        global.$ = () => ({ sortable: jest.fn() });
+        global.document = { createElement: () => ({ setAttribute: jest.fn() }) };
+        ui.prepareQrEditor();
+        // The picker reports its colour once more when it is attached to the page.
+        picker.color = color;
+        return { ui, qrs, picker };
+    }
+
+    afterEach(() => {
+        QuickReplySet.list.length = 0;
+        delete global.$;
+        delete global.document;
+    });
+
+    test.each(['rgba(108, 32, 32, 1)', 'rgb(108, 32, 32)', 'rgba(0, 0, 0, 0)'])('showing a set saved as %s does not save it again', color => {
+        const { ui, qrs } = openEditor(color);
+        ui.onQrSetChange();
+        expect(qrs.save).not.toHaveBeenCalled();
+        expect(qrs.color).toBe(color);
+    });
+
+    test('a newly picked colour is saved once', () => {
+        const { qrs, picker } = openEditor('rgba(108, 32, 32, 1)');
+        picker.pick('rgba(20, 120, 200, 1)');
+        expect(qrs.color).toBe('rgb(20, 120, 200)');
+        expect(qrs.save).toHaveBeenCalledTimes(1);
+        expect(qrs.updateColor).toHaveBeenCalledTimes(1);
     });
 });
