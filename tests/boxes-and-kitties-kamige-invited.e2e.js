@@ -84,5 +84,16 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await expect(page.locator(`${ROOT} .bk-page--choices .bk-talk-lines .bk-plaque`).first()).toBeVisible();
         await settle(page);
         await screenshot(page, info, `v12-invite-talk-${size}`);
+        await press(page, choices.getByRole('button', { name: 'Leave', exact: true }), phone);
+        await settled(page);
+        await goToChoicesPage(page, phone);
+        const move = choices.getByRole('group', { name: 'Move on', exact: true }).getByRole('button').first();
+        await press(page, move, phone);
+        await settled(page);
+        await expect.poll(async () => (await state()).kamige.scene?.title).not.toBe(scene.kamige.scene.title);
+        await closeStageCard(page, phone);
+        await goToChoicesPage(page, phone);
+        await expect(choices).toBeVisible();
+        await take('next-scene');
     });
 }

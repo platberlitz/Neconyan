@@ -3163,7 +3163,7 @@ function talkSnapshot(root, id, body) {
 }
 
 // Model work for a conversation runs outside the lock, cancelled with the campaign.
-async function talkModelStep(root, id, role, run, { attemptTimeoutMs = null, deadlineAt = null } = {}) {
+async function talkModelStep(root, id, role, run, { attemptTimeoutMs = null, deadlineAt = null, throwOnFailure = false } = {}) {
     if (isCampaignFenced(root, id)) return null;
     const { narrator } = await resolveNarrator(root, role);
     if (!narrator || isCampaignFenced(root, id)) return null;
@@ -3174,7 +3174,8 @@ async function talkModelStep(root, id, role, run, { attemptTimeoutMs = null, dea
             ? await stepContext(root, narrator, { signal: controller.signal, checkFence: () => isCampaignFenced(root, id), attemptTimeoutMs, deadlineAt })
             : await directStepContext(root, narrator, { signal: controller.signal, checkFence: () => isCampaignFenced(root, id) });
         return await run(jobContext, narrator);
-    } catch {
+    } catch (error) {
+        if (throwOnFailure) throw error;
         return null;
     } finally {
         controller.abort();
@@ -3250,7 +3251,7 @@ function writePartyReply(root, id, job) {
     const { entry, ctx } = job;
     const failed = { status: 'failed', reason: 'model_error' };
     // No automatic repair. A routed backup or an explicit retry is a separate attempt.
-    void talkModelStep(root, id, 'story', async (jobContext, narrator) => {
+    const work = talkModelStep(root, id, 'story', async (jobContext, narrator) => {
         const step = await runBkModelStep(jobContext, {
             module: partyReplyModule,
             ctx: { ...ctx, limits: narrator.limits },
@@ -3265,10 +3266,12 @@ function writePartyReply(root, id, job) {
         }
         const reason = fallbackReason(step.errors);
         return { status: ['context_too_small', 'no_connection'].includes(reason) ? 'quick' : 'failed', reason };
-    }, { attemptTimeoutMs: DIALOGUE_REPLY_TIMEOUT_MS, deadlineAt: Date.now() + DIALOGUE_REPLY_TIMEOUT_MS })
+    }, { attemptTimeoutMs: DIALOGUE_REPLY_TIMEOUT_MS, deadlineAt: Date.now() + DIALOGUE_REPLY_TIMEOUT_MS, throwOnFailure: true })
         .then(outcome => landPartyReply(root, id, job, outcome ?? { status: 'quick', reason: 'no_connection' }),
             () => landPartyReply(root, id, job, failed))
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .finally(() => talkReplyWork.delete(work));
+    talkReplyWork.add(work);
 }
 
 /** Side conversation writes deliberately bypass every turn, ordinary Talk, and family hook. */
@@ -9028,6 +9031,7 @@ export const testing = Object.freeze({
         // A restarted process holds no reply in flight: the committed gist stays.
         for (const job of talkReplies.values()) job.abandoned = true;
         talkReplies.clear();
+        partyReplies.clear();
         storytellerNotices.clear();
         sideNotices.clear();
         jobProgress.clear();
