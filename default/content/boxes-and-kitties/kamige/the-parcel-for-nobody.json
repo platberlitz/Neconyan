@@ -3761,11 +3761,11 @@
               "criticalFailure": "You wait so long that Taro asks whether you are feeling all right. Nori is delighted with you, and has told you nothing."
             }
           },
-        "costly": {
-          "text": "Say that you will just ring the tram depot and ask them",
-          "says": "You reach for the telephone. Nori stops being funny. 'You could have asked me nicely one more time,' Nori says, and then tells you all of it, quickly.",
-          "proofRewards": false,
-          "effects": [
+          "costly": {
+            "text": "Say that you will just ring the tram depot and ask them",
+            "says": "You reach for the telephone. Nori stops being funny. 'You could have asked me nicely one more time,' Nori says, and then tells you all of it, quickly.",
+            "proofRewards": false,
+            "effects": [
               {
                 "type": "meter.add",
                 "meter": "heart",

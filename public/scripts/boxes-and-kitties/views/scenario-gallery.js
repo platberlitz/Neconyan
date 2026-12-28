@@ -197,6 +197,7 @@ export function createScenarioGallery({ scenarios, initialScenario, genres = [],
             return setStatus('Surprise Me could not open. Try again.');
         }
         drawnHost.prepend(...form.kamigeSurpriseForm(body => void buildWork(async () => {
+            await srp.context?.();
             const { build } = await builder.create(body);
             await loadBuilds();
             await onBuild({ id: build.id, finish: true });

@@ -518,7 +518,16 @@ export function attachJobs(ctx, { root, bar }) {
         if (signal.aborted) return;
         discovering = lookupFailed = false;
         const list = view?.generations ?? [];
-        if (view?.job) return follow(list.find(item => item.jobId === view.job.jobId) ?? list[0], view.job);
+        if (view?.job) {
+            const current = list.find(item => item.jobId === view.job.jobId) ?? list[0];
+            if (current?.run?.finish && (cardRefusal || playNext)) {
+                cardRefusal = null;
+                playNext = true;
+                alert.textContent = '';
+                box.hidden = true;
+            }
+            return follow(current, view.job);
+        }
         if (playNext) return finishAndPlay();
         if (SETTLED.includes(list[0]?.status)) settle(list[0], false);
         else changed();
