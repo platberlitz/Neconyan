@@ -166,8 +166,9 @@ async function openTurn(app, kind, noticed) {
     }, { data: `data:image/webp;base64,${figure}`, kind });
 
     // The finished turn is told by somebody with an expression, and its notice is kept or left out.
-    await page.route(url => /\/campaigns\/[^/]+$/.test(url.pathname), async route => {
-        if (route.request().method() !== 'GET') return route.fallback();
+    // Opening a Talk answers with the whole story too: it must tell the same turn, or the pages change under the reader.
+    await page.route(url => /\/campaigns\/[^/]+(?:\/choose)?$/.test(url.pathname), async route => {
+        if (route.request().method() !== (route.request().url().endsWith('/choose') ? 'POST' : 'GET')) return route.fallback();
         const response = await route.fetch();
         const json = await response.json();
         const turn = json.state?.turns?.at(-1);
@@ -244,7 +245,7 @@ for (const kind of ['kamige', 'campaign']) for (const noticed of [true, false]) 
         await goToChoice(page, chip, true);
         await chip.tap();
         await expect(page.locator(`${ROOT} .bk-story-pager .bk-talk-line`).first()).toBeAttached({ timeout: 30000 });
-        await walk(page, 'Talk at 360x640 and 150%', faces, told);
+        expect(await walk(page, 'Talk at 360x640 and 150%', faces, told)).toContain(told);
         await screenshot(page, info, `walk-${kind}-${noticed ? 'notice' : 'plain'}-talk`);
     });
 }
