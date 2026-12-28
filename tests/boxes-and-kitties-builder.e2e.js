@@ -161,8 +161,12 @@ for (const device of ['phone', 'desktop']) {
         await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready'));
         // The mode switch is only honoured once the app has started, as the fixture waits on first open.
         await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 60000 });
-        await openMode(page);
-        await openMine(page, phone);
+        // The builder was closed, so the reload comes back to the set-up it was opened from, not to the Hall.
+        await page.evaluate(() => window.NeconyanShell.activateMode('boxes-and-kitties'));
+        await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible({ timeout: 30000 });
+        await expect(page.locator(`${ROOT} .bk-hall`)).toBeHidden();
+        await page.waitForFunction(() => Boolean(document.querySelector('#bk-stylesheet')?.sheet && document.querySelector('#bk-layouts-stylesheet')?.sheet));
+        await press(page, page.locator(`${GALLERY} [data-bk-scn-tab='mine']`), phone);
         await press(page, buildCard(page, `The Salt Road ${device}`).locator('[data-bk-build-edit]'), phone);
         await expect(page.locator(BUILDER)).toBeVisible();
         await expect(page.locator(`${BUILDER} [data-bk-bld-field='brief']`)).toHaveValue(brief);
