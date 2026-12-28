@@ -121,6 +121,9 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await invite('hazel.png', 'Main character');
         await show('surprise-1-invited');
         await terms('1 character (1 main from turn 1, 0 guests');
+        await goToSetupStep(page, 'story', phone);
+        await tap(page.locator(`${GALLERY} button`).filter({ hasText: 'Twelve for Supper' }).first());
+        await terms('1 character (1 main from turn 1, 0 guests');
         await play(id);
         await terms('1 character (1 main from turn 1, 0 guests');
         await show('surprise-2-terms');
