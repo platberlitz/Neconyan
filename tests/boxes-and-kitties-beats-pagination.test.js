@@ -6,9 +6,9 @@ import { h } from '../public/scripts/boxes-and-kitties/ui.js';
 import { installFakeDom } from './boxes-and-kitties-fake-dom.js';
 
 /** A deterministic substitute for browser layout: measure only the story and its attachments. */
-function measurePages(beats, attachment, contextBeat, prefix) {
+function measurePages(beats, attachment, contextBeat, prefix, height = 140, prefixIndex = 0) {
     const doc = installFakeDom();
-    global.getComputedStyle = () => ({ maxHeight: '140px' });
+    global.getComputedStyle = () => ({ maxHeight: `${height}px` });
     const create = doc.createElement;
     doc.createElement = tag => {
         const node = create(tag);
@@ -17,7 +17,7 @@ function measurePages(beats, attachment, contextBeat, prefix) {
             get: () => node.querySelectorAll('.bk-bubble-text, .attachment')
                 .reduce((length, item) => length + item.textContent.length, node.querySelector('.bk-live-caret') ? 16 : 0),
         });
-        node.clientHeight = 140;
+        node.clientHeight = height;
         node.offsetWidth = 360;
         return node;
     };
@@ -32,13 +32,13 @@ function measurePages(beats, attachment, contextBeat, prefix) {
         return {
             at: [i, 0], beat, contextBeat, live: beat.live,
             node: h('div', { class: 'bk-page-inner' }, [
-                i === 0 ? prefix?.() : null,
+                i === prefixIndex ? prefix?.() : null,
                 ...bubbles,
                 i === beats.length - 1 ? attachment?.() : null,
             ]),
         };
     });
-    return fitPages(pages, { track, element, index: () => 0 }, 140).pages;
+    return fitPages(pages, { track, element, index: () => 0 }).pages;
 }
 
 describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () => {
@@ -135,6 +135,19 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(pages[1].node.querySelector('.bk-live-caret')).not.toBeNull();
     });
 
+    test('preserves pages before a ruling when longer speech moves onto its own pages', () => {
+        const preceding = ['The fog rolls in.', 'Footsteps echo down the passage.'];
+        const speech = 'The lantern on the far side flickers twice before dropping in the grass.';
+        const pages = measurePages([
+            ...preceding.map(text => ({ tag: 'narrate', text })),
+            { tag: 'say', text: speech, role: 'npc', speakerName: 'Harbour Guard' },
+        ], null, null, () => h('p', { class: 'attachment', text: 'R'.repeat(140) }), 140, 2);
+        expect(pages.map(page => page.at)).toEqual([[0, 0], [1, 0], [2, -1], [2, 0]]);
+        expect(pages.slice(0, 2).map(page => page.beat.text)).toEqual(preceding);
+        expect(pages[2].node.querySelector('.attachment')).not.toBeNull();
+        expect(pages[3].beat.text).toBe(speech);
+    });
+
     test('keeps an empty live speech below a ruling when there is room for it', () => {
         const beat = { kind: 'spoken', tag: 'say', text: '', role: 'npc', speakerId: 'guard', speakerName: 'Harbour Guard', live: true };
         const ruling = 'R'.repeat(120);
@@ -143,6 +156,14 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(pages[0].node.querySelector('.attachment').textContent).toBe(ruling);
         expect(pages[0].node.querySelector('.bk-spoken-line').textContent).toBe('');
         expect(pages[0].node.querySelector('.bk-live-caret')).not.toBeNull();
+    });
+
+    test('keeps the full line together when the available space is less than a word', () => {
+        const text = 'Lanterns shudder in the wind as rain fills the courtyard.';
+        const pages = measurePages([{ tag: 'narrate', text }], null, null, null, 1);
+        expect(pages).toHaveLength(1);
+        expect(pages[0].node.querySelector('.bk-bubble-text').textContent).toBe(text);
+        expect(pages[0].className).toContain('bk-page--full-content');
     });
 
     test('fits the aside and its spoken context on separate pages when they cannot fit together', () => {

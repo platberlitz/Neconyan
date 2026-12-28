@@ -7,7 +7,7 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { MODEL, test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, chooseBest, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices,
+    ROOT, chooseBest, goToChoice, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
 // Proves both Boxes & Kitties upgrades end-to-end:
@@ -54,23 +54,29 @@ async function startCrownCampaign(page, { phone, name = 'Pippa Briar' }) {
     await settleCssTransitions(page);
 }
 
-for (const device of ['phone', 'desktop']) {
-    test(`live VN bubble + stage sprite mid-stream and NPC aside on ${device}`, async ({ app }, info) => {
+for (const { device, stayOnRuling, caseName } of [
+    { device: 'phone', stayOnRuling: true, caseName: 'keeps the ruling in place through every chunk and fits the completed turn' },
+    { device: 'phone', caseName: 'live VN bubble + stage sprite mid-stream and NPC aside' },
+    { device: 'desktop', caseName: 'live VN bubble + stage sprite mid-stream and NPC aside' },
+]) {
+    test(`${caseName} on ${device}`, async ({ app }, info) => {
         test.setTimeout(180000);
         const phone = device === 'phone';
         let activeNpc = { id: 'wil-harrow', name: 'Wil Harrow' };
         let streamHeld = false;
         let sawProofreader = false;
         let finishNarrationStream = null;
-        const liveLine = [
-            'The moonlit hedge-gate groans as the brass latch catches in the rain.',
-            ...(phone ? [
-                'The thin wire strains until the wet stones ring against one another.',
-                'A lantern on the far side flickers twice before dropping into the grass.',
-                'Beyond it the steward knocks three times and the whole court falls silent.',
-                'A closed window rattles above the passage and water runs down its sill.',
-                'No one reaches for the latch again while the steps echo on the other side.',
-            ] : []),
+        const firstSentence = 'The moonlit hedge-gate groans as the brass latch catches in the rain.';
+        const chunks = phone ? [
+            firstSentence,
+            'The thin wire strains until the wet stones ring against one another. A lantern on the far side flickers twice before dropping into the grass.',
+            'Beyond it the steward knocks three times and the whole court falls silent. A closed window rattles above the passage and water runs down its sill. No one reaches for the latch again while the steps echo on the other side.',
+        ] : [firstSentence];
+        const liveLine = chunks.join(' ');
+        const narration = [
+            'Cold rain sweeps across the lantern stones while the iron gate shifts on its hinges.',
+            'Beyond the gate the lane bends down to a ditch, where a length of blue cloth hangs from the thorn bushes.',
+            'The watchman leaves the cloth undisturbed and points instead to the tracks below the hedge.',
         ].join(' ');
 
         app.provider.mode.streamReply = body => {
@@ -79,7 +85,7 @@ for (const device of ['phone', 'desktop']) {
                 streamHeld = true;
                 return {
                     first: `@say ${activeNpc.id} (grim):${phone ? '' : ` ${liveLine}`}`,
-                    rest: `\n@narrate: Cold rain sweeps across the lantern stones while the iron gate shifts on its hinges.\n@aside ${activeNpc.id} (smug): Still thinks the rusted bolt will hold.\n@aside: Beau watches the rain pool along the flagstones with polite alarm (´・ω・\`)`,
+                    rest: `\n@narrate: ${narration}\n@aside ${activeNpc.id} (smug): Still thinks the rusted bolt will hold.\n@aside: Beau watches the rain pool along the flagstones with polite alarm (´・ω・\`)`,
                 };
             }
             // The opening brings in the scenario's main character, or it earns a rewrite request.
@@ -99,7 +105,7 @@ for (const device of ['phone', 'desktop']) {
                 sawProofreader = true;
                 content = [
                     `@say ${activeNpc.id} (grim): The moonlit hedge-gate creaks as the wet brass latch bites in the rain.`,
-                    '@narrate: Cold rain sweeps across the lantern stones while the iron gate shifts on its hinges.',
+                    `@narrate: ${narration}`,
                     `@aside ${activeNpc.id} (smug): Still thinks the rusted bolt will hold.`,
                     '@aside: Beau watches the rain pool along the flagstones with polite alarm (´・ω・`)',
                 ].join('\n');
@@ -192,7 +198,13 @@ for (const device of ['phone', 'desktop']) {
         // Start a turn: on the phone the provider pauses after the speaker header, before the first word.
         app.provider.mode.finishStream = null;
         streamHeld = false;
-        await chooseBest(page, phone);
+        if (stayOnRuling) {
+            const crossing = page.locator(`${ROOT} .bk-plaque`).filter({ hasText: /Cross the bog by the old peat-cutters['’] marker stones/ });
+            await goToChoice(page, crossing, phone);
+            await press(page, crossing, phone);
+        } else {
+            await chooseBest(page, phone);
+        }
 
         // Wait until the provider has flushed its first chunk and is paused mid-stream.
         await expect.poll(() => Boolean(streamHeld && typeof app.provider.mode.finishStream === 'function'), {
@@ -213,6 +225,14 @@ for (const device of ['phone', 'desktop']) {
         const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
         const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
         const ruling = slides.locator('[aria-label="Ruling"]');
+        const activeRuling = activeSlide.getByLabel('Ruling', { exact: true });
+        const expectPageFits = () => expect.poll(() => activeSlide.evaluate(slide => {
+            const track = slide.parentElement.getBoundingClientRect();
+            const bounds = slide.getBoundingClientRect();
+            return slide.scrollHeight - slide.clientHeight <= 1
+                && bounds.top >= track.top - 1 && bounds.bottom <= track.bottom + 1
+                && !slide.classList.contains('bk-page--full-content');
+        })).toBe(true);
         const turnTo = async target => {
             const first = Number(await target.evaluate(node => node.closest('.bk-page').dataset.bkPageIndex));
             const current = Number(await activeSlide.getAttribute('data-bk-page-index'));
@@ -223,42 +243,47 @@ for (const device of ['phone', 'desktop']) {
             }
             await expect(activeSlide).toHaveAttribute('data-bk-page-index', String(first));
         };
+        let originalRoll;
         if (phone) {
             expect(page.viewportSize()).toEqual({ width: 393, height: 852 });
             // The speaker header must not turn the page on someone who has just made a choice.
-            await expect(activeSlide.getByLabel('Ruling', { exact: true })).toBeVisible();
-            await turnTo(allLive.locator('.bk-live-caret'));
-            await expect(liveBubble.locator('.bk-live-caret')).toBeVisible();
-            await expect(liveBubble.locator('.bk-bubble-text')).toHaveText('');
-            await turnTo(ruling);
-            await expect(activeSlide.getByLabel('Ruling', { exact: true })).toBeVisible();
-            app.provider.mode.writeStream(` ${liveLine}`);
-            await expect(allLive.locator('.bk-bubble-text').filter({ hasText: /other side\./ })).toBeAttached();
-            await expect(activeSlide.getByLabel('Ruling', { exact: true })).toBeVisible();
+            await expect(activeRuling).toBeVisible();
+            originalRoll = await activeRuling.locator('.bk-die').innerText();
+            if (!stayOnRuling) {
+                await turnTo(allLive.locator('.bk-live-caret'));
+                await expect(liveBubble.locator('.bk-live-caret')).toBeVisible();
+                await expect(liveBubble.locator('.bk-bubble-text')).toHaveText('');
+                await turnTo(ruling);
+            } else {
+                await expect(allLive.locator('.bk-bubble-text')).toHaveText('');
+            }
+            for (const chunk of chunks) {
+                app.provider.mode.writeStream(` ${chunk} `);
+                const lastWord = chunk.split(' ').at(-1);
+                await expect(allLive.locator('.bk-bubble-text').filter({ has: page.locator('.bk-live-caret') })).toContainText(lastWord);
+                await expect(activeRuling).toBeVisible();
+                await expect(activeRuling.locator('.bk-die')).toHaveText(originalRoll);
+            }
         }
-        const firstLive = allLive.filter({ hasText: 'brass latch catches in the rain' });
+        const firstLive = allLive.first();
         await expect(firstLive).toBeAttached({ timeout: 15000 });
-        if (phone) await turnTo(firstLive);
-        await expect(liveBubble).toBeVisible({ timeout: 15000 });
-        await expect(liveBubble.locator('.bk-bubble-name')).toHaveText(activeNpc.name);
-        await expect(liveBubble.locator('.bk-bubble-expr')).toHaveText('Grim');
-        await expect(liveBubble.locator('.bk-bubble-body')).toContainText('brass latch catches in the rain');
-        await expect(liveBubble).toHaveAttribute('data-bk-speaker-key', /^npc:/);
+        if (phone && !stayOnRuling) await turnTo(firstLive);
+        const checkedBubble = stayOnRuling ? firstLive : liveBubble;
+        if (!stayOnRuling) await expect(checkedBubble).toBeVisible({ timeout: 15000 });
+        await expect(checkedBubble.locator('.bk-bubble-name')).toHaveText(activeNpc.name);
+        await expect(checkedBubble.locator('.bk-bubble-expr')).toHaveText('Grim');
+        await expect(checkedBubble.locator('.bk-bubble-text')).toContainText('The moonlit hedge-gate');
+        await expect(checkedBubble).toHaveAttribute('data-bk-speaker-key', /^npc:/);
 
         // Compact status dock is visible without yanking into a prose-free full working page.
         const dock = page.locator(`${ROOT} .bk-working-dock:not([hidden])`);
         await expect(dock.locator('[data-bk-compact=true]')).toBeVisible();
-        if (phone) {
+        if (phone && !stayOnRuling) {
             const pageCount = await slides.count();
             expect(pageCount).toBeGreaterThan(1);
             const words = [];
             for (let i = 0; i < pageCount; i += 1) {
-                await expect.poll(() => activeSlide.evaluate(slide => {
-                    const track = slide.parentElement.getBoundingClientRect();
-                    const page = slide.getBoundingClientRect();
-                    return slide.scrollHeight - slide.clientHeight <= 1
-                        && page.top >= track.top - 1 && page.bottom <= track.bottom + 1;
-                })).toBe(true);
+                await expectPageFits();
                 await expect(liveBubble.locator('.bk-bubble-name')).toHaveText(activeNpc.name);
                 await expect(liveBubble.locator('.bk-bubble-expr')).toHaveText('Grim');
                 words.push((await liveBubble.locator('.bk-bubble-text').innerText()).replace(/^‘|’$/g, ''));
@@ -273,13 +298,14 @@ for (const device of ['phone', 'desktop']) {
             await expect(next).toBeEnabled();
             await press(page, next, phone);
         }
-        await expect(liveBubble.locator('.bk-live-caret')).toBeVisible();
-
-        // Stage actor sprite updates in real time to the speaking NPC BEFORE the turn seals!
-        const stageActor = page.locator(`${ROOT} .bk-stage-actors [data-bk-speaker='${activeNpc.id}']`);
-        await expect(stageActor).toBeVisible({ timeout: 10000 });
-        await expect(stageActor).toHaveAttribute('data-bk-role', 'npc');
-        await expect(page.locator(`${ROOT} .bk-stage`)).toHaveAttribute('data-bk-actor-role', 'npc');
+        if (!stayOnRuling) {
+            await expect(liveBubble.locator('.bk-live-caret')).toBeVisible();
+            // The stage updates to the speaking NPC before the turn seals.
+            const stageActor = page.locator(`${ROOT} .bk-stage-actors [data-bk-speaker='${activeNpc.id}']`);
+            await expect(stageActor).toBeVisible({ timeout: 10000 });
+            await expect(stageActor).toHaveAttribute('data-bk-role', 'npc');
+            await expect(page.locator(`${ROOT} .bk-stage`)).toHaveAttribute('data-bk-actor-role', 'npc');
+        }
 
         // Confirm the provider stream is STILL open while we captured all live assertions.
         expect(typeof finishNarrationStream).toBe('function');
@@ -291,9 +317,27 @@ for (const device of ['phone', 'desktop']) {
         await waitForChoices(page);
         await settleCssTransitions(page);
         expect(sawProofreader).toBe(true);
+        if (phone) {
+            expect(await slides.count()).toBeLessThan(20);
+            if (stayOnRuling) {
+                await expect(activeRuling).toBeVisible();
+                await expect(activeRuling.locator('.bk-die')).toHaveText(originalRoll);
+                await expectPageFits();
+                await screenshot(page, info, 'ruling-after-completed-turn-phone');
+            }
+            const storyPages = slides.filter({ has: page.locator('.bk-bubble[data-bk-tag="narrate"] .bk-bubble-text') });
+            const words = [];
+            for (const slide of await storyPages.all()) {
+                await turnTo(slide);
+                await expectPageFits();
+                words.push(await slide.locator('.bk-bubble[data-bk-tag="narrate"] .bk-bubble-text').innerText());
+            }
+            expect(words.join(' ').replace(/\s+/g, ' ')).toBe(narration);
+        }
 
         // Live -> sealed reconciliation: page 0 shows the Proofreader-polished beat 0 cleanly (no caret left behind).
         const sealedSay = page.locator(`${ROOT} .bk-bubble[data-bk-tag='say'][data-bk-speaker='${activeNpc.id}']`).first();
+        if (phone) await turnTo(sealedSay);
         await expect(sealedSay).toBeVisible({ timeout: 15000 });
         await expect(sealedSay.locator('.bk-bubble-body')).toContainText('wet brass latch bites in the rain');
         await expect(sealedSay.locator('.bk-live-caret')).toHaveCount(0);

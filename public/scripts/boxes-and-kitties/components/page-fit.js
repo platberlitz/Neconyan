@@ -59,7 +59,7 @@ export function heightOf(slide) {
 }
 
 /** Lays out pages that never scroll: a longer one goes on over further pages. */
-export function fitPages(pages, pager, room) {
+export function fitPages(pages, pager) {
     const slide = h('div', { class: 'bk-page', style: 'visibility:hidden', dataset: { bkActive: 'true', bkPageKind: 'beat' } });
     // The Choices page may stand taller; it must not lend its height to the words.
     const open = pager.track.children[pager.index()];
@@ -69,11 +69,9 @@ export function fitPages(pages, pager, room) {
     if (table) table.dataset.bkPageKind = 'beat';
     if (open) open.dataset.bkActive = 'false';
     pager.track.append(slide);
-    // A battle page has no height of its own to keep to; any other is as tall as it gets when overfull.
-    let height = getComputedStyle(slide).maxHeight === 'none' && Math.max(slide.clientHeight, innerHeight * 0.35);
+    // Fill the lane before measuring it. The previous page's height only describes its contents.
     slide.append(h('div', { style: 'height:200vh' }));
-    const available = heightOf(slide);
-    height = Math.max(1, Math.min(height || available, available, room));
+    const height = Math.max(1, heightOf(slide));
     // Cut off from the page around it, a try costs a fraction of a millisecond instead of a new layout of the whole table.
     slide.style.cssText = `visibility:hidden;position:absolute;inset:0 auto auto 0;box-sizing:border-box;width:${slide.offsetWidth}px;height:${height}px;min-height:0;max-height:none;contain:strict`;
     let placed = null;
@@ -126,10 +124,11 @@ export function fitPages(pages, pager, room) {
         const head = main.querySelector('.bk-bubble-head');
         if (head) head.append(badge);
         else if (beat?.tag === 'narrate') line.before(badge);
-        if (text && !fits([...text][0], story)) {
+        const sample = [...(text.match(/^\S+/)?.[0] || '')].slice(0, 8).join('');
+        if (sample && !fits(sample, story)) {
             slide.classList.add('bk-page--tight');
-            if (!fits([...text][0], story)) {
-                // An indivisible card can grow the reading column without covering the stage.
+            if (!fits(sample, story)) {
+                // If even the first word cannot fit, do not make a page for every character.
                 badge.remove();
                 fits(text, kids);
                 return [{ ...page, className: 'bk-page--tight bk-page--full-content' }];

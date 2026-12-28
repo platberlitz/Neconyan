@@ -2,7 +2,7 @@
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { layoutProblems, openAccount, openMode, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
-import { BUILDER, LIVE_SETTINGS, build, buildFile, gate, importBuild, openBuild, openTab, scripted } from './boxes-and-kitties-builder-e2e-fixture.js';
+import { BUILDER, LIVE_SETTINGS, build, buildFile, editBuildInSetup, gate, importBuild, openBuild, openTab, scripted } from './boxes-and-kitties-builder-e2e-fixture.js';
 
 // The Game Master asks the builder's questions (milestones M6a and M6b) with a mocked provider. Beau,
 // picked on the Brief tab, asks a round: his name and portrait head it, his greeting carries a kaomoji,
@@ -146,8 +146,9 @@ for (const device of ['phone', 'desktop']) {
         await page.reload();
         await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 60000 });
         await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
-        await openMode(page);
-        await openBuild(page, plainTitle, phone);
+        await openMode(page, 'setup');
+        await expect(page.locator(BUILDER)).toHaveCount(0);
+        await editBuildInSetup(page, plainTitle, phone);
         await press(page, primary, phone);
         await expect(primary).toHaveText('Write the campaign', { timeout: 60000 });
         await openTab(page, 'questions', phone);

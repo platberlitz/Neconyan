@@ -115,6 +115,12 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         const rejectCast = request => request.request().method() === 'PUT'
             ? request.fulfill({ status: 503, json: { error: 'fixture_cast_save_failed', message } })
             : request.continue();
+        const blockedWrites = [];
+        page.on('request', request => {
+            if (request.method() === 'POST' && /\/boxes-and-kitties\/(?:builds|drafts)$/.test(new URL(request.url()).pathname)) {
+                blockedWrites.push(request.url());
+            }
+        });
 
         await gallery('mine');
         await goToSetupStep(page, 'character', phone);
@@ -134,6 +140,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await expect(status).toHaveText(message);
         await expect(status).toBeInViewport();
         await expect(page.locator(`${ROOT} .bk-wizard-step[data-bk-setup-step="story"]`)).toHaveAttribute('aria-current', 'step');
+        expect(blockedWrites).toEqual([]);
 
         await page.unroute(route, rejectCast);
         await goToSetupStep(page, 'character', phone);
@@ -410,11 +417,11 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         } finally {
             rejectCastWrite();
         }
-        await expect(page.locator(`${GALLERY} .bk-scn-status`)).toContainText('Your character selection was not saved.');
+        await expect(page.locator(`${GALLERY} .bk-scn-status`)).toHaveText('The test character write failed.');
         await page.unroute('**/api/boxes-and-kitties/cast-selections/*');
         await hazel();
         await expect(guest).toHaveText('Main character');
-        await tap(guest);
+        await tap(page.locator(DRAWER).getByRole('button', { name: 'Retry', exact: true }));
         await expect(guest).toHaveText('Guest');
         for (const id of [second, first]) {
             await play(id);
