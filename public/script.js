@@ -401,7 +401,6 @@ import { StreamingThinkingIndicator } from './scripts/streaming-thinking.js';
 import { accountStorage } from './scripts/util/AccountStorage.js';
 import { getAssistantIconSrc } from './scripts/neconyan-assistant-art.js';
 import { initWelcomeScreen, openPermanentAssistantChat, openPermanentAssistantCard, getPermanentAssistantAvatar } from './scripts/welcome-screen.js';
-import { initDataMaid } from './scripts/data-maid.js';
 import { initMewmory, prepareMewmoryGeneration, validateMewmoryGeneration, updatePreparedMewmoryPresentation, syncMewmoryMacroUse } from './scripts/mewmory/index.js';
 import { cleanMewmoryCountView, finaliseMewmoryContext } from './scripts/mewmory/prompt-proof.js';
 import { ensureMewmoryMessageIds } from './scripts/mewmory/message-identity.js';
@@ -16473,6 +16472,24 @@ async function promptSettingsConflictReload() {
     } finally {
         settingsConflictPromptOpen = false;
     }
+}
+
+/** The clean-up dialog is rarely opened, so its code loads on the first press rather than at startup. */
+function initDataMaid() {
+    let opening = false;
+    document.getElementById('data_maid_button')?.addEventListener('click', async () => {
+        if (opening) return;
+        opening = true;
+        try {
+            const { openDataMaid } = await import('./scripts/data-maid.js');
+            void openDataMaid();
+        } catch (error) {
+            console.error('Could not load the clean-up dialog', error);
+            toastr.error(t`Could not open Clean-Up. Try again.`);
+        } finally {
+            opening = false;
+        }
+    });
 }
 
 //MARK: getSettings()

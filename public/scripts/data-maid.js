@@ -411,12 +411,6 @@ class DataMaidDialog {
     }
 }
 
-export function initDataMaid() {
-    const dataMaidButton = document.getElementById('data_maid_button');
-    if (!dataMaidButton) {
-        console.warn('Data Maid button not found');
-        return;
-    }
-
-    dataMaidButton.addEventListener('click', () => new DataMaidDialog().open());
+export function openDataMaid() {
+    return new DataMaidDialog().open();
 }
