@@ -7,6 +7,7 @@ import { houseBond } from '../src/boxes-and-kitties/content/kamige-house-bonds.j
 import { enforceHouseVoiceOnLines, hasKaomoji } from '../src/boxes-and-kitties/prompts/house-voice.js';
 import { beginEvents } from '../src/boxes-and-kitties/rules/battle-flow.js';
 import { homeHouseFace, houseFaces, sameHouseFace, storyHouseFaces } from '../src/boxes-and-kitties/rules/house-face.js';
+import { GM_TABLE_ID, talkPartners } from '../src/boxes-and-kitties/rules/talk-targets.js';
 import { bundledEntry, bundledWorldInput, SCENARIOS_DIR } from '../src/boxes-and-kitties/scenarios.js';
 import { authoredWorld } from '../src/boxes-and-kitties/worldgen/authored.js';
 
@@ -49,6 +50,15 @@ test('a Home card identity or equivalent name recognises the written person', ()
     assert.equal(sameHouseFace(PERSON, { id: identity, name: 'Renamed card' }, { byName: true }), true);
     assert.equal(sameHouseFace(PERSON, { name: '  MECHA-KRIS ' }, { byName: true }), true);
     assert.equal(sameHouseFace(PERSON, { id: 'bella', name: 'Bella' }, { byName: true }), false);
+});
+
+test('a custom GM named after the written person does not get a second talk target', () => {
+    const written = authoredWorld(input, { ...words, extraCast: [PERSON] }).world;
+    const state = { adventure: {}, status: 'active' };
+    const gm = { id: 'custom-kris', kind: 'custom', displayName: '  ＭＥＣＨＡ-ＫＲＩＳ  ' };
+    assert.deepEqual(talkPartners(state, { gm, world: written }), []);
+    assert.deepEqual(talkPartners(state, { gm, world }).map(person => person.id), [GM_TABLE_ID]);
+    assert.deepEqual(talkPartners(state, { gm: { ...gm, displayName: 'Kris Bell' }, world: written }).map(person => person.id), [GM_TABLE_ID]);
 });
 
 test('Beau keeps his narration style and written Mecha-Kris keeps his own speech', () => {

@@ -16,6 +16,12 @@ export function sameHouseFace(person, identity, { byName = false } = {}) {
         || (byName && comparableName(person.name) === comparableName(identity.name));
 }
 
+export function gmIsStoryFace(world, gm) {
+    if (!gm) return false;
+    const identity = { id: gm.id, name: gm.displayName || gm.name };
+    return houseFaces(world).some(person => sameHouseFace(person, identity, { byName: gm.kind === 'custom' }));
+}
+
 /** Only the Home character's identity travels, never its extension data. */
 export function homeHouseFace(card) {
     return [card?.data?.extensions, card?.extensions]

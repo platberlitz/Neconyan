@@ -337,7 +337,7 @@ import {
     readGmSource,
     writeGmPack,
 } from './gms.js';
-import { houseFaces, homeHouseFace, sameHouseFace, storyHouseFaces } from './rules/house-face.js';
+import { gmIsStoryFace, houseFaces, homeHouseFace, sameHouseFace, storyHouseFaces } from './rules/house-face.js';
 import gmVoiceModule from './modules/gm-voice.js';
 import surpriseModule from './modules/surprise.js';
 import pcCardModule from './modules/pc-card.js';
@@ -5247,7 +5247,7 @@ async function beginInputs(root, body, entry, powersDraftId = null, { fromBuild 
     const { frozen: powers, saved: savedPowers } = powersForBegin(root, powersDraftId, tierId, entry.scenario.genre, body.powers);
     const gmPack = await gmPackFor(root, body.gm ?? DEFAULT_GM_ID);
     const faces = houseFaces(entry.world);
-    const occupied = faces.some(person => sameHouseFace(person, { id: gmPack.id, name: gmPack.displayName || gmPack.name }, { byName: gmPack.kind === 'custom' }));
+    const occupied = gmIsStoryFace(entry.world, gmPack);
     const inStory = body.gmInStory === true && !occupied;
     if (faces.some(person => person.houseFace === companion)) companion = null;
     // A house GM in the story also fights beside you; its fall in battle is its death in the story.

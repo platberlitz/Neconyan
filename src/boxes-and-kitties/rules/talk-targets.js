@@ -1,4 +1,5 @@
 import { resolvePartyCastLink } from '../party-cast-link.js';
+import { gmIsStoryFace } from './house-face.js';
 
 export const GM_TABLE_ID = 'gm:table';
 
@@ -33,7 +34,7 @@ export function talkPartners(state, { cast, gm, world } = {}) {
         if (avatar?.alive && avatar.health?.now > 0) {
             people.set(avatar.id, { id: avatar.id, name: avatar.name, role: 'avatar' });
         }
-    } else if (gm?.displayName && !(world?.sealed?.cast ?? []).some(person => person.houseFace === gm.id)) {
+    } else if (gm?.displayName && !gmIsStoryFace(world, gm)) {
         people.set(GM_TABLE_ID, { id: GM_TABLE_ID, name: gm.displayName, role: 'narrator' });
     }
     return [...people.values()];
