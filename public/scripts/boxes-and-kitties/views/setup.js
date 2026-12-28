@@ -739,6 +739,16 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             refreshBegin();
             return;
         }
+        let castSelection;
+        try {
+            castSelection = await invitedCast();
+        } catch (failure) {
+            error.textContent = failure.message;
+            error.hidden = false;
+            beginning = false;
+            refreshBegin();
+            return;
+        }
         const chosen = personaPicker.current();
         const body = {
             tier: draft.tier,
@@ -758,7 +768,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ...(draft.autoArt ? { autoArt: { backgrounds: true, sprites: true, limit: 4 } } : {}),
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId(), powersRevision: powersPanel.revision() } : {}),
             ...(sheetEditor ? await sheetEditor.forBegin() : {}),
-            castSelection: await invitedCast(),
+            castSelection,
             ...(draft.loreBooks.length ? { lore: { books: [...draft.loreBooks], pathfinder: draft.lorePathfinder } } : {}),
             webSearch: draft.webSearch,
             customPrompt: draft.customPrompt,

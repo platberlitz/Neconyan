@@ -106,6 +106,44 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         };
     }
 
+    test(`Play and Surprise wait for a failed invitation to save on ${size}`, async ({ app }, info) => {
+        test.setTimeout(180000);
+        const { gallery, page, play, pressPlay, root, row, tap, terms } = await start(app, info);
+        const { body } = await createBuild(root, { kind: 'kamige', scenarioId: 'twelve-for-supper', sealed: false });
+        const message = 'Could not save this invitation. Try again.';
+        const route = '**/api/boxes-and-kitties/cast-selections/*';
+        const rejectCast = request => request.request().method() === 'PUT'
+            ? request.fulfill({ status: 503, json: { error: 'fixture_cast_save_failed', message } })
+            : request.continue();
+
+        await gallery('mine');
+        await goToSetupStep(page, 'character', phone);
+        await openSetupExtra(page, 'cast', phone);
+        await page.route(route, rejectCast);
+        await tap(row('hazel.png').locator('.bk-cast-picker-option'));
+        const retry = page.locator(DRAWER).getByRole('button', { name: 'Retry', exact: true });
+        await expect(retry).toBeEnabled();
+        await expect(page.locator(`${DRAWER} .bk-cast-picker-feedback`)).toHaveText(message);
+
+        await pressPlay(body.build.id);
+        const status = page.locator(`${GALLERY} .bk-scn-status`);
+        await expect(status).toHaveText(message);
+        await expect(status).toBeInViewport();
+        await tap(page.locator(`${GALLERY} [data-bk-scn-tab="surprise"]`));
+        await tap(page.locator(`${GALLERY} .bk-srp-draw`));
+        await expect(status).toHaveText(message);
+        await expect(status).toBeInViewport();
+        await expect(page.locator(`${ROOT} .bk-wizard-step[data-bk-setup-step="story"]`)).toHaveAttribute('aria-current', 'step');
+
+        await page.unroute(route, rejectCast);
+        await goToSetupStep(page, 'character', phone);
+        await openSetupExtra(page, 'cast', phone);
+        await tap(retry);
+        await expect(row('hazel.png').locator('input')).toBeChecked();
+        await play(body.build.id);
+        await terms('1 character');
+    });
+
     test(`takes a character invited before Play on a finished surprise into the game on ${size}`, async ({ app }, info) => {
         test.setTimeout(300000);
         const { begin, gallery, invite, journal, page, play, prompts, reload, root, row, show, tap, terms } = await start(app, info);

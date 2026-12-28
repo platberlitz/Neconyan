@@ -70,7 +70,7 @@ function summarizeSelection(doc) {
     };
 }
 
-export function createCastSelection(root, { items = [] } = {}) {
+export function createCastSelection(root, { items = [], setup } = {}) {
     const id = newId();
     const map = new Map();
     for (const raw of Array.isArray(items) ? items : []) {
@@ -85,6 +85,7 @@ export function createCastSelection(root, { items = [] } = {}) {
         revision: 1,
         manifestHash: computeManifestHash(list),
         items: list,
+        ...(setup ? { setup } : {}),
         undoSnapshot: null,
         createdAt: now,
         updatedAt: now,
@@ -93,10 +94,29 @@ export function createCastSelection(root, { items = [] } = {}) {
     return summarizeSelection(doc);
 }
 
-export function getCastSelection(root, id) {
+export function getCastSelection(root, id, { withSetup = false } = {}) {
     const doc = readJson(castSelectionPath(root, id), CAST_SELECTION_SCHEMA, { optional: true });
     if (!doc) throw new StoreError(404, 'unknown_cast_selection', 'That cast selection was not found.');
-    return summarizeSelection(doc);
+    return { ...summarizeSelection(doc), ...(withSetup && doc.setup ? { setup: doc.setup } : {}) };
+}
+
+/** Migrate a list still held by Setup before its old draft is replaced or pruned. */
+export function preserveSetupCast(root, id, castFrom) {
+    const file = castSelectionPath(root, id);
+    const doc = readJson(file, CAST_SELECTION_SCHEMA, { optional: true });
+    if (!doc) return;
+    doc.setup ??= setupCastEdits(doc.items, castFrom);
+    writeJsonAtomic(file, doc);
+}
+
+/** An older Play only recorded the roles that came from its story, in the draft. */
+export function setupCastEdits(items, castFrom) {
+    const roles = new Map(items.map(item => [item.key, item.role]));
+    const lent = castFrom.filter(person => !person.own);
+    return {
+        lent: lent.map(person => person.key),
+        overrides: castFrom.flatMap(({ key, role }) => roles.get(key) === role ? [] : [[key, roles.get(key) ?? null]]),
+    };
 }
 
 export function deleteCastSelection(root, id) {
@@ -205,9 +225,26 @@ export async function updateCastSelection(root, id, body, directories) {
 
     if (saveUndo) {
         doc.undoSnapshot = prevItems;
+        if (doc.setup) doc.undoSetup = doc.setup;
     } else if (op !== 'undo') {
         // Undo only ever reverses the latest change, never edits made after it.
         doc.undoSnapshot = null;
+        delete doc.undoSetup;
+    }
+    if (doc.setup) {
+        if (op === 'undo' && doc.undoSetup) {
+            doc.setup = doc.undoSetup;
+            delete doc.undoSetup;
+        } else {
+            const before = new Map(prevItems.map(item => [item.key, item.role]));
+            const lent = new Set(doc.setup.lent);
+            const overrides = new Map(doc.setup.overrides);
+            for (const key of new Set([...before.keys(), ...map.keys()])) {
+                const role = map.get(key)?.role;
+                if (role !== before.get(key) && (lent.has(key) || before.has(key) || overrides.has(key))) overrides.set(key, role ?? null);
+            }
+            doc.setup = { lent: [...lent], overrides: [...overrides] };
+        }
     }
     doc.items = nextItems;
     doc.revision = (doc.revision ?? 0) + 1;

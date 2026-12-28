@@ -222,8 +222,9 @@ export function createSurprisePanel({ genres = [], api, onCard, setStatus, descr
     async function picked(stock) {
         const base = { genres: [...ticked], gm: options.gm, tier: options.tier, ironcat: options.tier && options.ironcat, profileId: null };
         const instructions = brief.value.trim();
+        const setup = await context?.() || {};
         if (!instructions) return base;
-        return { ...base, instructions, random: mode.value === 'random', stock: Boolean(stock), setup: await context?.() || {} };
+        return { ...base, instructions, random: mode.value === 'random', stock: Boolean(stock), setup };
     }
 
     function card() {

@@ -3505,7 +3505,7 @@ export async function choose(accountRoot, id, body) {
     }
     if (!result.duplicate) {
         // A free action the house rules judged after a failed model call says why on the table.
-        if (judgeFailure) sideNotices.set(streamKey(root, id), { step: 'action', ...judgeFailure });
+        if (judgeFailure) noteSideNotice(root, id, { step: 'action', seq: view.state.seq, ...judgeFailure });
         else sideNotices.delete(streamKey(root, id));
         if (judgeFailure) extra.judgement = { source: 'code', ...judgeFailure };
     }
@@ -5649,7 +5649,7 @@ function makeRoomForDraft(root, at = Date.now()) {
     if (idle.length < surplus) {
         throw new StoreError(409, 'too_many_drafts', `You have ${MAX_DRAFTS} setups open. Begin or delete one first; only untouched quick-start shells left idle for six hours are cleared automatically.`);
     }
-    for (const draft of idle.slice(0, surplus)) removeDraft(root, draft.id);
+    for (const draft of idle.slice(0, surplus)) removeDraft(root, draft.id, { keepForSetup: true });
 }
 
 // A Surprise Me draft: code draws the ingredients now, and one job names the
@@ -5767,9 +5767,9 @@ async function createBuildDraft(root, buildId, invitedId = null) {
             job.abandoned = true;
             runner.abort(job.key, 'replaced');
         }
-        for (const draft of extra) removeDraft(root, draft.id);
+        for (const draft of extra) removeDraft(root, draft.id, { keepForSetup: true });
         if (kept) {
-            dropPlayCast(root, kept);
+            dropPlayCast(root, kept, true);
             dropDraftWorld(root, kept.id);
         } else {
             makeRoomForDraft(root);
