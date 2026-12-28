@@ -50,6 +50,7 @@ import { applyPreview, event } from './preview.js';
 import { neglectEffects } from './bonds.js';
 import { currentScene, heartEvents, openChapter, openNextScene, sceneCardEffects, sceneNarration, sceneOffer, sceneTopics, settleScene, skippableLines, systemOn } from './kamige.js';
 import { hearingTurnEvents, presentEvidence, pressStatement, readTyped, runningHearing, startHearing, unsettledIn, yielded } from './testimony.js';
+import { shortText } from './short-text.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { publicFreeAction } from '../store/public.js';
 
@@ -630,7 +631,7 @@ export function choose(state, game, body = {}) {
                 id: freeActionChoiceId(state.turn),
                 origin: 'free-action',
                 kind: 'callout',
-                text: rawFree.slice(0, 140),
+                text: shortText(rawFree),
                 rawText: rawFree,
                 skill: null,
                 band: null,
@@ -649,7 +650,7 @@ export function choose(state, game, body = {}) {
             });
         }
 
-        const choice = sealFreeAction(adjudicated.draft, {
+        const choice = sealFreeAction({ ...adjudicated.draft, rawText: rawFree }, {
             ...choiceCtx(state, game, 0),
             state,
             world: game.world,
