@@ -975,14 +975,22 @@ async function choicesClearFaces(page, info, phone, label, people) {
     for (const layout of LAYOUTS) {
         for (const zoom of ['100%', '125%']) {
             const where = `${label}, ${layout} at ${zoom} text`;
-            await page.evaluate(([layout, zoom]) => {
-                document.querySelector('#bk-root').dataset.bkLayout = layout;
+            // The layout as a player picks it, with its own character side and size.
+            await page.evaluate(async ([layout, zoom, device]) => {
+                const { defaultUi, resolveUi, safeUi } = await import('/scripts/boxes-and-kitties/shared/ui-schema.js');
+                const { applyLook } = await import('/scripts/boxes-and-kitties/look-css.js');
+                const ui = safeUi({ ...defaultUi(), preset: layout, desktopPreset: layout, phonePreset: layout });
+                const root = document.querySelector('#bk-root');
+                applyLook(root, resolveUi(ui, { device }), layout);
                 document.documentElement.style.fontSize = zoom;
-            }, [layout, zoom]);
+            }, [layout, zoom, phone ? 'phone' : 'desktop']);
             await settle(page);
             await goToChoicesPage(page, phone);
+            const look = await page.locator(ROOT).evaluate(root => [root.dataset.bkLayout, root.dataset.bkSpriteBias, getComputedStyle(root).getPropertyValue('--bk-actor-scale').trim()]);
+            console.log(`Look: ${label} ${phone ? 'phone' : 'desktop'} ${JSON.stringify(look)}`);
+            expect(look[0], where).toBe(layout);
             await expect(table).toHaveAttribute('data-bk-page-kind', 'choices');
-            await expect.poll(async () => (await facesOverChoices(page, people)).filter(face => face.covered > 1 && (phone || face.room >= face.face + 8 || face.top > 2)), { message: `${where}: the question lies over a face`, timeout: 10000 }).toEqual([]);
+            await expect.configure({ soft: true }).poll(async () => (await facesOverChoices(page, people)).filter(face => face.covered > 1 && (phone || face.room >= face.face + 8 || face.top > 2)), { message: `${where}: the question lies over a face`, timeout: 10000 }).toEqual([]);
             const faces = await facesOverChoices(page, people);
             expect(faces.length, where).toBeGreaterThan(0);
             for (const face of faces) if (face.foot !== null) expect(face.foot, `${where}: the drawing ends behind the box`).toBeGreaterThan(20);
