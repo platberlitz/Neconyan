@@ -72,8 +72,12 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let fittedNotice = '';
     let restoreControls;
     let heldFit = false;
+    let passages = [];
+    let resizing = null;
+    let measuredAhead = false;
     let deferredTalk = null;
     let choiceAnchor;
+    let turned = null;
 
     function rememberChoice() {
         const current = pager.current();
@@ -83,6 +87,20 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             || current.node.querySelector('.bk-act-speak-pill:not([hidden])')
             || current.node.querySelector('button:not([hidden], [disabled])');
         if (button) choiceAnchor = button;
+    }
+
+    const lengthOf = nodes => nodes.reduce((sum, node) => sum + node.textContent.replace(/\s+/g, '').length, 0);
+
+    /** The page with this control, or with the one drawn in its place. */
+    function pageOfControl(pages, control) {
+        const find = test => pages.findIndex(page => page.kind === 'choices' && test(page.node));
+        const held = find(node => node.contains(control));
+        if (held >= 0) return held;
+        const writing = '.bk-act-speak-pill, .bk-free-action-pill, .bk-say-pill, .bk-say-edit, .bk-say-clear';
+        const { choiceId } = control.dataset;
+        const alike = control.matches(writing) ? node => node.matches(writing)
+            : node => (choiceId ? node.dataset.choiceId === choiceId : node.textContent === control.textContent);
+        return find(node => [...node.querySelectorAll('button:not([hidden])')].some(alike));
     }
 
     function restoreChoices() {
@@ -103,10 +121,14 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     }
 
     // Phones, upright or sideways: a page never scrolls, a longer one goes on over further pages.
+    // A notice can arrive without changing the pages' own room.
+    const watch = new ResizeObserver(() => refit());
+    const watched = new WeakSet();
     const shortLandscape = shortLandscapeMedia();
     const root = document.getElementById('bk-root');
     const boxOf = () => (pager.track.clientWidth && (root?.dataset.bkDevice === 'phone' || shortLandscape.matches)
         ? `${root?.clientWidth}:${root?.clientHeight}:${innerWidth}:${innerHeight}:${root?.dataset.bkLayout}:${getComputedStyle(document.documentElement).fontSize}:${getComputedStyle(pager.element).getPropertyValue('--bk-narration-size')}` : '');
+    const textSize = box => box.split(':').slice(-2).join();
     function editingChoices() {
         const field = document.activeElement;
         return isOnChoicesPage() && field?.matches('textarea, input[type="text"], [contenteditable="true"]')
@@ -152,6 +174,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 correctedPages.add(page);
             }
         } else {
+            if (resizing) return;
+            if (!measuredAhead && pageFit && box && drawnFor && textSize(box) !== textSize(drawnFor)) {
+                resizing = requestAnimationFrame(() => { resizing = setTimeout(measureAhead, 0, passages); });
+                return;
+            }
             correctedTrack = null;
             correctedPages.clear();
             correctedAssets.clear();
@@ -163,9 +190,24 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         render(lastRenderArgs, limit);
     }
 
+    /** After a new text size the passages are measured one at a time, so the page answers in between; then they are laid out. */
+    function measureAhead([passage, ...rest]) {
+        if (listening.signal.aborted) return;
+        if (passage && !editingChoices()) {
+            pageFit.fitPages([{ ...passage, node: passage.node.cloneNode(true), beat: passage.beat && { ...passage.beat } }], pager);
+            resizing = setTimeout(measureAhead, 0, rest);
+            return;
+        }
+        resizing = null;
+        measuredAhead = true;
+        refit();
+        measuredAhead = false;
+    }
+
     function refitLoaded(asset) {
         if (!drawnFor || correctedAssets.has(asset)) return;
         correctedAssets.add(asset);
+        if (asset === 'fonts') pageFit?.forgetMeasured(pager);
         refit(true);
     }
 
@@ -200,7 +242,13 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             wordsSeen = false;
             noteWords();
             lastRead([lastBaseKey, reading, item?.kind === 'choices' ? index - choicesPageIndex : 0, item?.kind === 'talk']);
-            refit();
+            // Laying out a page just turned to must not carry the reader past anything it began with.
+            turned = { from: item?.kind === 'choices' ? lengthOf([...pager.track.children].slice(choicesPageIndex, index)) : -1 };
+            try {
+                refit();
+            } finally {
+                turned = null;
+            }
         },
     });
 
@@ -229,7 +277,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             correctedAssets.clear();
         }
         lastRenderArgs = args;
-        const { view, names, pendingRuling, rolledShown, setRolledShown, clearPending, isOpeningWaiting, hasChoices, battleView = null, workingNode = null, liveStory = null, phoneTalk = null, notice = null } = args;
+        const { view, names, pendingRuling, rolledShown, setRolledShown, clearPending, isOpeningWaiting, hasChoices, battleView = null, workingNode = null, liveStory = null, phoneTalk = null, notice = null, placeNotice = null } = args;
         const state = view.state;
         const turns = Array.isArray(state.turns) ? state.turns : [];
         const battle = state?.mode === 'battle' && state.battle ? state.battle : null;
@@ -361,6 +409,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         pages.forEach((page, i) => { page.at = [i, 0]; });
         const fitBox = boxOf();
         if (dockWorking && !squeezed && (fitBox !== drawnFor || baseKey !== lastBaseKey)) delete workingNode.dataset.bkTight;
+        placeNotice?.();
+        if (notice && !watched.has(notice)) {
+            watched.add(notice);
+            watch.observe(notice);
+        }
         const noticeText = notice?.textContent || '';
         if (notice && !squeezed && (fitBox !== drawnFor || baseKey !== lastBaseKey || noticeText !== fittedNotice)) delete notice.dataset.bkTight;
         fittedNotice = noticeText;
@@ -369,7 +422,10 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const talkReading = phoneTalk?.transcript.length && (deferredTalk?.[0] === baseKey ? deferredTalk[1]
             : stored?.[0] === baseKey && stored[3] ? stored[1]
                 : lastTalkKey === phoneTalk.key && baseKey === lastBaseKey ? reading : null);
-        if (drawnFor && pageFit) ({ pages, measured } = pageFit.fitPages(pages, pager, { reading: talkReading, limit }));
+        const canGive = box => Boolean(box) && !('bkTight' in box.dataset);
+        const draft = canGive(dockWorking && workingNode) || canGive(noticeText && notice);
+        passages = pages.map(page => ({ ...page, node: page.node.cloneNode(true) }));
+        if (drawnFor && pageFit) ({ pages, measured } = pageFit.fitPages(pages, pager, { reading: talkReading, limit, draft }));
         else if (drawnFor) {
             drawnFor = '';
             import('../components/page-fit.js').then((m) => {
@@ -380,7 +436,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const cramped = () => Boolean(drawnFor && pages.some(page => page.className?.includes('bk-page--full-content')));
         // Without room for a line or a choice, the waiting card and then a notice give way before the pages do.
         const giveWay = box => {
-            if (!box || 'bkTight' in box.dataset) return false;
+            if (!canGive(box)) return false;
             box.dataset.bkTight = '';
             return true;
         };
@@ -411,9 +467,9 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         onFaces?.(collectPortraitUrls(allBeats, view));
         const prevIndex = pager.index();
         const sameContent = contentKey === lastContentKey;
-        // A late piece redraws the same story: a page that comes out alike stays.
         // How this ruling was laid out: a page kept below may already have been opened or closed by hand.
         rulingOpen = Boolean(pages[rulingIndex]?.node.querySelector('.bk-roll-strip')?.open);
+        // A late piece redraws the same story: a page that comes out alike stays.
         const next = pages.map(({ kind, node }) => ({ node, html: (kind === 'talk' || (kind === 'beat' && !liveBuilt)) && node.outerHTML }));
         const kept = [choicesPage, ...(phoneTalk?.controls || []).map(page => page.node)];
         if (sameContent) {
@@ -448,7 +504,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const placeOf = ([i, from]) => Math.max(0, pages.findLastIndex(({ at }) => at && (at[0] < i || (at[0] === i && at[1] <= from))));
         let jumpTo = !sameTurn ? 0 : reading ? placeOf(reading) : prevIndex;
         if (!sameTurn) wordsSeen = false;
-        if (sameTurn && currentRuling && rulingIndex >= 0) {
+        if (sameTurn && currentRuling && rulingIndex >= 0 && !turned) {
             // Words already read beside the ruling are followed; a ruling still waiting for them stays.
             reading = [pages[rulingIndex].at[0], wordsSeen ? 0 : -1];
             jumpTo = placeOf(reading);
@@ -466,12 +522,14 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             reading = pages[jumpTo].at;
         }
         // Regrouping can move the same controls to a different page number.
-        const anchor = phoneTalk?.key === lastTalkKey ? choiceAnchor || focus : focus;
-        const anchoredPage = anchor ? pages.findIndex(page => page.kind === 'choices' && (
-            page.node.contains(anchor) || (anchor.matches('.bk-act-speak-pill') && page.node.querySelector('.bk-act-speak-pill:not([hidden])'))
-        )) : -1;
+        const anchor = (phoneTalk?.key || '') === lastTalkKey ? choiceAnchor || focus : focus;
+        const anchoredPage = anchor ? pageOfControl(pages, anchor) : -1;
         choiceAnchor = null;
         if (sameTurn && wasOnChoices && !newExchange && anchoredPage >= 0) jumpTo = anchoredPage;
+        if (sameTurn && turned?.from >= 0 && choicesPageIndex >= 0) {
+            jumpTo = choicesPageIndex;
+            while (jumpTo + 1 < pages.length && lengthOf(pages.slice(choicesPageIndex, jumpTo + 1).map(page => page.node)) <= turned.from) jumpTo += 1;
+        }
         lastContentKey = contentKey;
         lastBaseKey = baseKey;
         lastTalkKey = phoneTalk?.key || '';
@@ -490,7 +548,6 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         onBeatChange?.(current?.beat ?? null, current?.kind ?? 'beat');
     }
 
-    const watch = new ResizeObserver(() => refit());
     watch.observe(pager.track);
     const listening = new AbortController();
     globalThis.addEventListener('resize', () => refit(), listening);

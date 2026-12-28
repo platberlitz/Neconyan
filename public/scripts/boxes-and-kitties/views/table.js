@@ -801,6 +801,26 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     const isStoryWaiting = (t = view) => Boolean(t?.state && (isOpeningWaiting(t) || t.state.phase === 'narrating' || t.state.status === 'ending' || t.state.phase === 'ending'));
 
+    let livePart = false;
+    let liveTimer = 0;
+    let liveRest = 0;
+
+    /** Words can arrive faster than a long turn is laid out: the table rests as long as the last layout took. */
+    function drawLive() {
+        const structural = livePart;
+        livePart = false;
+        liveTimer = 0;
+        if (destroyed || !isStoryWaiting()) return;
+        const began = performance.now();
+        if (structural) renderStory();
+        else {
+            if (activeBeat?.live && inBattle(view.state)) battleView?.setSpeaker(activeBeat);
+            storyPages.refit(true, true);
+        }
+        const ended = performance.now();
+        liveRest = ended - began > 30 ? ended * 2 - began : 0;
+    }
+
     function pushLiveStoryEvent(event) {
         if (destroyed || !event) return;
         if (!isStoryWaiting() && event.type === 'story-snapshot' && !event.beats?.length) return;
@@ -815,12 +835,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                         getView: () => view,
                         kittyless,
                         onChange: ({ structural }) => {
-                            if (destroyed || !isStoryWaiting()) return;
-                            if (structural) renderStory();
-                            else {
-                                if (activeBeat?.live && inBattle(view.state)) battleView?.setSpeaker(activeBeat);
-                                storyPages.refit(true, true);
-                            }
+                            livePart ||= structural;
+                            if (liveTimer) return;
+                            const wait = liveRest - performance.now();
+                            if (wait > 0) liveTimer = setTimeout(drawLive, wait);
+                            else drawLive();
                         },
                         onProp: nextProp => { if (!destroyed) { liveProp = nextProp || null; renderStageProp(); } },
                     });
@@ -854,6 +873,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function renderStory() {
+        unfitted = false;
         const turns = Array.isArray(view.state.turns) ? view.state.turns : [];
         if (pendingRuling && turns.some(turn => turn.n === pendingRuling.n)) pendingRuling = null;
         // A check from the server alone (a reload, another device), never for our own choice.
@@ -878,6 +898,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             isOpeningWaiting: isOpeningWaiting(),
             workingNode: syncWorkingCard(),
             notice: noticeHost,
+            placeNotice: () => sideController?.placeNotice(),
             liveStory: !held && isStoryWaiting() && liveStory?.hasBeats() ? liveStory : null,
         };
         if ((shortLandscape.matches || bkRoot?.dataset.bkDevice === 'phone') && (currentFlow === 'pages' || phoneTalk)) element.dataset.bkSmallPages = '';
@@ -899,6 +920,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     // A late piece of the table redraws the same choices, once a press under way lands.
     let pressed = false;
     let owed = false;
+    let unfitted = false;
     manuscript.addEventListener('pointerdown', event => {
         if (!event.target.closest?.('.bk-choices')) return;
         pressed = true;
@@ -913,7 +935,15 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, land, { signal: done.signal });
     });
 
+    /** Redrawn choices are laid out over their pages again, unless the caller draws the story itself. */
     function renderChoices() {
+        drawChoices();
+        if (owed || unfitted || !('bkSmallPages' in element.dataset)) return;
+        unfitted = true;
+        queueMicrotask(() => { if (unfitted && !destroyed) renderStory(); });
+    }
+
+    function drawChoices() {
         const state = view.state;
         const offered = state.phase === 'awaiting-choice' ? (state.choices?.offered || []) : [];
         // A kamige scene may offer only people to talk to, or only a question.
@@ -1468,12 +1498,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (layout) element.dataset.bkLayout = layout;
         if (device) element.dataset.bkDevice = device;
         syncSafeLookControl();
-        if (deviceChanged && (phoneTalk || view.state.mode === 'dialogue' || view.state.adventure?.lastTalk)) renderChoices();
+        if (deviceChanged) renderChoices();
         renderStory();
         renderGm();
     }
     const onShortLandscape = () => {
-        if (phoneTalk || view.state.mode === 'dialogue' || view.state.adventure?.lastTalk) renderChoices();
+        renderChoices();
         renderStory();
     };
     shortLandscape.addEventListener?.('change', onShortLandscape);

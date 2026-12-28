@@ -645,6 +645,34 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
                 }
                 await expect(choices).toHaveCount(expectedChoices);
             }
+            // Every sentence is met once and in order with Next alone, however little room its heading leaves.
+            const bare = text => text.replace(/[‘’]/g, '').replace(/\s+/g, ' ').trim();
+            for (const { zoom, width, height } of [{ zoom: '125%', width: 393, height: 852 }, { zoom: '150%', width: 852, height: 393 }]) {
+                await page.setViewportSize({ width, height });
+                await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+                await settleCssTransitions(page);
+                for (const opened of [false, true]) {
+                    await turnTo(ruling);
+                    const strip = activeSlide.locator('.bk-roll-strip').first();
+                    if (await strip.evaluate(node => node.open) !== opened) await strip.locator('summary').tap();
+                    await expect.poll(() => strip.evaluate(node => node.open)).toBe(opened);
+                    const read = [];
+                    const total = await slides.count();
+                    for (let i = 0; i < total; i += 1) {
+                        await turnTo(slides.nth(i));
+                        if (await activeSlide.getAttribute('data-bk-page-kind') === 'choices') break;
+                        await expectPageFits();
+                        // The reminder above an aside only stands beside the aside, and dimmed.
+                        const reminder = activeSlide.locator('.bk-bubble[data-bk-context]');
+                        if (await reminder.count()) await expect(activeSlide.locator('.bk-aside-box')).toBeVisible();
+                        read.push(...await activeSlide.locator('.bk-bubble:not([data-bk-context]) .bk-bubble-text').allInnerTexts());
+                    }
+                    expect(bare(read.join(' ')), `${width}x${height} at ${zoom}, ruling ${opened ? 'open' : 'closed'}`)
+                        .toBe(bare(`${liveLine} ${narration} They know we can hear them now.`));
+                }
+                await turnTo(ruling);
+                await activeSlide.locator('.bk-roll-strip summary').first().tap();
+            }
             return;
         }
 

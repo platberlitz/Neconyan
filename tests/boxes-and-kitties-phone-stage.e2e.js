@@ -1058,11 +1058,9 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
                 // NVL Overlay has room for one person beside its page.
                 if (layout === 'nvl-overlay') await expect(page.locator(`${ROOT} .bk-stage-actors .bk-actor-slot:visible`)).toHaveCount(1);
                 await expect(page.locator(`${ROOT} .bk-stage-cast > span`)).toHaveText(['Alhaitham', 'Kris', 'Bryony Sallow', 'Kit Arkwright']);
-                if (phone || layout === 'nvl-overlay') {
-                    await settleCssTransitions(page);
-                    if (phone) expect(await namesOnFaces(page), `${layout} at ${zoom} text: no name lies on a face`).toEqual([]);
-                    for (const [name, covered] of await coveredNames(page)) expect(covered, `${layout} at ${zoom} text: ${name} can be read`).toBeLessThan(0.02);
-                }
+                await settleCssTransitions(page);
+                expect(await namesOnFaces(page), `${layout} at ${zoom} text: no name lies on a face`).toEqual([]);
+                for (const [name, covered] of await coveredNames(page)) expect(covered, `${layout} at ${zoom} text: ${name} can be read`).toBeLessThan(0.02);
                 await expect(page.locator('#bk-root'), 'the layout under test is still the one in use').toHaveAttribute('data-bk-layout', layout);
                 await screenshot(page, info, `two-faces-${size}-${layout}-${zoom.slice(0, -1)}`);
             }

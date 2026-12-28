@@ -65,27 +65,41 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
         if (shown(namesEl)) set('--bk-names-end', `${Math.ceil(Math.max(plateEnd, namesEl.getBoundingClientRect().bottom - top))}px`);
     };
 
-    /** Names a figure would cover on a phone move below the faces; the figures stay where they are. */
+    /** Names a figure would cover move clear of the faces and of a Persona's initials; the figures stay where they are. */
     const clearNames = jobs => {
         if (!namesEl || !namesHome) return;
         if (namesEl.parentElement !== namesHome) namesHome.append(namesEl);
-        for (const edge of ['top', 'left']) namesEl.style.removeProperty(edge);
-        if (!jobs[0]?.phone || jobs[0].layout === 'nvl-overlay' || !shown(namesEl)) return;
-        const top = stage.getBoundingClientRect().top;
-        const names = [...namesEl.children].map(name => name.getBoundingClientRect());
+        for (const edge of ['top', 'left', 'right']) namesEl.style.removeProperty(edge);
+        if (root?.dataset.bkLayout === 'nvl-overlay' || !shown(namesEl) || slots.every(slot => getComputedStyle(slot).visibility === 'hidden')) return;
+        const room = stage.getBoundingClientRect();
+        const boxes = () => [...namesEl.children].map(name => name.getBoundingClientRect());
+        const meet = (one, other) => one.left < other.right && one.right > other.left && one.top < other.bottom && one.bottom > other.top;
+        const names = boxes();
         const faces = [];
         let covered = false;
         let below = 0;
-        for (const { slot, rows } of jobs) {
+        for (const slot of slots) {
+            const job = jobs.find(entry => entry.slot === slot);
+            const initials = slot.dataset.bkFit === 'initials' && shown(slot);
+            if (!job && !initials) continue;
             const box = slot.getBoundingClientRect();
             const px = name => Number.parseFloat(slot.style.getPropertyValue(name)) || 0;
             const [x, y, w, h] = VARS.map(px);
-            below = Math.max(below, box.top - top + px(HEAD_VARS[1]) + px(HEAD_VARS[2]));
-            if (!w || !h) continue;
             const [headX, headY, headS] = HEAD_VARS.map(px);
-            faces.push({ left: box.left + headX - headS * 0.3, right: box.left + headX + headS * 0.3, top: box.top + headY, bottom: box.top + headY + headS * 0.85 });
+            below = Math.max(below, box.top - room.top + headY + headS);
+            if (initials) {
+                const badge = { left: box.left + headX - headS / 2, right: box.left + headX + headS / 2, top: box.top + headY, bottom: box.top + headY + headS };
+                faces.push(badge);
+                covered ||= names.some(name => meet(name, badge));
+                continue;
+            }
+            if (!w || !h) continue;
+            // A head estimated from the drawing's outline ends well above the real chin.
+            const [wide, tall] = job.head?.guess ? [0.375, 1.25] : [0.3, 0.85];
+            faces.push({ left: box.left + headX - headS * wide, right: box.left + headX + headS * wide, top: box.top + headY, bottom: box.top + headY + headS * tall });
+            below = Math.max(below, box.top - room.top + headY + headS * tall);
             const left = box.left + x;
-            const cutout = slot.dataset.bkCutout === 'true' && rows?.length ? rows : [[0, 1]];
+            const cutout = slot.dataset.bkCutout === 'true' && job.rows?.length ? job.rows : [[0, 1]];
             covered ||= names.some(name => {
                 const row = edge => Math.floor((edge - box.top - y) / h * cutout.length);
                 return cutout.slice(Math.max(0, row(name.top)), Math.max(0, row(name.bottom) + 1))
@@ -94,17 +108,55 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
         }
         if (!covered) return;
         stage.append(namesEl);
-        const page = stage.parentElement?.querySelector('.bk-manuscript')?.getBoundingClientRect();
-        const party = stage.querySelector('.bk-party-pips')?.getBoundingClientRect();
-        const floorOver = boxes => Math.min(stage.clientHeight, ...boxes.map(box => box?.height ? box.top - top : Infinity)) - namesEl.offsetHeight - 4;
-        const place = boxes => { namesEl.style.top = `${Math.round(Math.min(below + 8, floorOver(boxes)))}px`; };
-        const onFace = () => [...namesEl.children].map(name => name.getBoundingClientRect())
-            .some(name => faces.some(face => name.left < face.right && name.right > face.left && name.top < face.bottom && name.bottom > face.top));
-        place([page, party]);
-        if (!party?.height || !onFace()) return;
-        // The party's pictures push the row up onto a face: the names stand beside those instead.
-        namesEl.style.left = `${Math.round(party.right - stage.getBoundingClientRect().left + 6)}px`;
-        place([page]);
+        const seen = node => { const box = node && shown(node) && getComputedStyle(node).opacity !== '0' ? node.getBoundingClientRect() : null; return box?.height ? box : null; };
+        const beside = box => box && box.left < room.right && box.right > room.left;
+        const story = seen(stage.parentElement?.querySelector('.bk-manuscript'));
+        const page = beside(story) && story.top > room.top ? story : null;
+        const party = seen(stage.querySelector('.bk-party-pips'));
+        const taken = [...faces, page, party, ...(jobs[0]?.phone ? [] : [...stage.querySelectorAll('.bk-crest, .bk-caption')].map(seen))].filter(Boolean);
+        const floorOver = blocks => Math.min(stage.clientHeight, ...blocks.map(box => box ? box.top - room.top : Infinity)) - namesEl.offsetHeight - 4;
+        const place = top => { namesEl.style.top = `${Math.round(top)}px`; };
+        const wanted = Math.min(below + 8, floorOver([page, party]));
+        const blocked = (blocks, by = 0) => boxes().some(name => blocks.some(block => meet({ left: name.left, right: name.right, top: name.top + by, bottom: name.bottom + by }, block)));
+        place(wanted);
+        if (!blocked(jobs[0]?.phone ? faces : taken)) return;
+        const widest = Math.max(...boxes().map(name => name.width));
+        const frame = (left, right) => {
+            namesEl.style.left = `${Math.round(left - room.left)}px`;
+            namesEl.style.right = `${Math.round(room.right - right)}px`;
+        };
+        const edges = [room.left + 8, room.right - 8];
+        if (party) {
+            // The party's pictures push the row up onto a face: the names stand beside those instead.
+            frame(party.right + 6, edges[1]);
+            place(Math.min(below + 8, floorOver([page])));
+            if (!blocked(faces)) return;
+        }
+        // The nearest clear place: the whole width first, then a column beside the faces.
+        const sides = [edges, [edges[0], Math.min(...faces.map(face => face.left)) - 4], [Math.max(...faces.map(face => face.right)) + 4, edges[1]]];
+        for (const [left, right] of sides) {
+            if (right - left < widest) continue;
+            frame(left, right);
+            place(wanted);
+            const [low, high] = [4, floorOver([page])];
+            for (let away = 0; away <= stage.clientHeight; away += 4) {
+                const top = [wanted + away, wanted - away].find(at => at >= low && at <= high && !blocked([...taken, titleBox()].filter(Boolean), at - wanted));
+                if (top !== undefined) return void place(top);
+            }
+        }
+        for (const edge of ['left', 'right']) namesEl.style.removeProperty(edge);
+        place(wanted);
+        // With no clear place left, the initials move up instead.
+        const badge = slots.find(slot => slot.dataset.bkFit === 'initials' && shown(slot));
+        if (!badge) return;
+        const size = Number.parseFloat(badge.style.getPropertyValue(HEAD_VARS[2])) || 0;
+        const top = Math.min(...boxes().map(name => name.top)) - badge.getBoundingClientRect().top - size - 4;
+        if (top >= 4) badge.style.setProperty(HEAD_VARS[1], `${Math.round(top)}px`);
+    };
+
+    const titleBox = () => {
+        const title = plateEl?.querySelector('.bk-scene-title');
+        return title && shown(title) ? title.getBoundingClientRect() : null;
     };
 
     /** Initials stand where the face would: beside a partner, level with it and clear of the title. */

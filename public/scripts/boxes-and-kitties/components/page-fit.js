@@ -1,11 +1,15 @@
 import { h } from '../ui.js';
-import { renderBubble, speechText } from './bubble.js';
+import { speechText } from './bubble.js';
 
 const BREAKS = [/(?<!\b(?:Mrs?|Ms|Dr|St))[.!?…]['’”")]*\s+(?![a-z])|\n+/g, /[,;:]['’”"]?\s+|\s*[\u2013\u2014]\s*|\s-\s/g, /(?<!\b(?:Mrs?|Ms|Dr|St)\.)\s+/g, /./gsu];
 
-/** The fewest parts `fits(part, index)` takes: cut at a sentence end, else a pause or a space, whichever fills the page. */
-export function splitToFit(text, fits, live = false, wholeWords = false) {
+/**
+ * The fewest parts `fits(part, index)` takes: cut at a sentence end, else a pause or a space, whichever fills the page.
+ * `guess()` may tell how many characters of the text just tried have room; every cut is still tested.
+ */
+export function splitToFit(text, fits, live = false, wholeWords = false, guess = null) {
     const parts = [];
+    let near = 0;
     const endsOf = (words, mark) => [...words.matchAll(mark)].map(m => m.index + m[0].length)
         .filter(at => at < words.length && (!wholeWords || /\s/.test(words[at - 1] + words[at])) && words.slice(0, at).trim());
     for (let from = 0; from < text.length;) {
@@ -14,20 +18,29 @@ export function splitToFit(text, fits, live = false, wholeWords = false) {
             const ends = endsOf(rest, mark);
             let low = 0;
             let high = ends.length;
+            // Start beside the likely cut and widen the search from there.
+            let step = 1;
+            let at = near ? Math.max(0, ends.filter(end => end <= near).length - 1) : high >> 1;
             while (low < high) {
-                const mid = (low + high) >> 1;
-                if (fits(rest.slice(0, ends[mid]).trim(), parts.length)) low = mid + 1;
-                else high = mid;
+                const room = fits(rest.slice(0, ends[at]).trim(), parts.length);
+                if (room) low = at + 1;
+                else high = at;
+                at += room ? step : -step;
+                step *= 2;
+                if (!near || at < low || at >= high) at = (low + high) >> 1;
             }
             return ends[low - 1] || 0;
         };
         let end = rest.length;
         if (!fits(rest.trim(), parts.length)) {
+            near = guess?.() || near;
             const firstCharacter = rest.match(/^\s*./su)?.[0].length || rest.length;
             const words = furthest(BREAKS[2]);
             if (wholeWords && !words) return [];
             const full = words || furthest(BREAKS[3]) || firstCharacter;
-            end = [furthest(BREAKS[0]), furthest(BREAKS[1])].find(at => at > full / 2) || full;
+            // Whatever ends before the furthest word has room too.
+            end = BREAKS.slice(0, 2).map(mark => endsOf(rest, mark).findLast(at => at <= full)).find(at => at > full / 2) || full;
+            near = full;
         }
         parts.push({ from, text: rest.slice(0, end).trim() });
         from += end;
@@ -50,6 +63,75 @@ export function splitToFit(text, fits, live = false, wholeWords = false) {
 }
 
 const hasOverflow = slide => [slide, ...slide.querySelectorAll('.bk-aside-box')].some(box => box.scrollHeight - box.clientHeight > 1);
+
+/** What was measured for each pager: reading a height lays the page out, and most of a turn has not changed since the last time. */
+const MEASURED = new WeakMap();
+let known = new Map();
+
+/** Everything outside the page itself that can change how tall its contents are. */
+function useMeasured(pager) {
+    const table = pager.element.closest('.bk-table-view');
+    const root = table?.closest('#bk-root');
+    const boxes = [document.documentElement, document.body, root, table, pager.element].map(node => node?.cloneNode?.(false).outerHTML);
+    const tight = table ? [...table.querySelectorAll('[data-bk-tight]')].map(node => node.className) : [];
+    // The page count, the music and the turn's phase change all the time and style nothing.
+    const around = [...boxes, ...tight, globalThis.innerWidth, globalThis.innerHeight, document.styleSheets?.length].join('|')
+        .replace(/ data-bk-(?:pages|audio[\w-]*|voice|phase|parked)="[^"]*"/g, '');
+    if (!MEASURED.has(pager.track)) MEASURED.set(pager.track, new Map());
+    const all = MEASURED.get(pager.track);
+    known = all.get(around) ?? new Map();
+    all.delete(around);
+    all.set(around, known);
+    if (all.size > 6) all.delete(all.keys().next().value);
+    if (known.size > 1500) known.clear();
+}
+
+/** New fonts change every height. */
+export const forgetMeasured = pager => MEASURED.delete(pager.track);
+
+const keyOf = probe => `${probe.outerHTML}${[...probe.querySelectorAll('img')].map(img => `${img.naturalWidth}x${img.naturalHeight}`)}`;
+
+function measured(probe) {
+    if (typeof probe.outerHTML !== 'string') return { over: hasOverflow(probe) };
+    const key = keyOf(probe);
+    let entry = known.get(key);
+    if (!entry) known.set(key, entry = { over: hasOverflow(probe) });
+    return entry;
+}
+
+const overflows = probe => measured(probe).over;
+
+/** Draws several versions of a page side by side: one layout answers for all of them. */
+function measureTogether(probe, versions) {
+    if (typeof probe.outerHTML !== 'string') return;
+    const copies = versions().filter(copy => !known.has(keyOf(copy)));
+    probe.after(...copies);
+    copies.forEach(measured);
+    copies.forEach(copy => copy.remove());
+}
+
+/** How many characters of an overflowing line have room, read from where its words were drawn. */
+function roomFor(probe, words) {
+    const entry = measured(probe);
+    if (entry.room !== undefined || !document.createRange) return entry.room;
+    const range = document.createRange();
+    const bottom = at => {
+        range.setStart(words, at);
+        range.setEnd(words, at + 1);
+        return range.getBoundingClientRect?.().bottom;
+    };
+    const length = words.nodeValue.length;
+    const over = Math.max(...[probe, ...probe.querySelectorAll('.bk-aside-box')].map(box => box.scrollHeight - box.clientHeight));
+    const limit = length ? bottom(length - 1) - over + 1 : NaN;
+    let low = 0;
+    let high = length;
+    while (low < high) {
+        const mid = (low + high) >> 1;
+        if (bottom(mid) <= limit) low = mid + 1;
+        else high = mid;
+    }
+    return entry.room = low;
+}
 
 /** Measures a page at rest: a bubble or choice still sliding in reaches past the page's edge. */
 export function atRest(slide, measure) {
@@ -91,7 +173,7 @@ function splitRuling(ruling, inner, slide) {
         return own;
     };
     show(ruling);
-    if (!hasOverflow(slide)) return [];
+    if (!overflows(slide)) return [];
     const items = [];
     const collect = (node, path) => {
         if (node !== ruling && !node.matches(RULING_PARTS)) return void items.push({ node, path });
@@ -140,18 +222,18 @@ function splitRuling(ruling, inner, slide) {
     begin();
     for (const item of items) {
         let undo = add(item);
-        if (!hasOverflow(slide)) continue;
+        if (!overflows(slide)) continue;
         if (made.at(-1).count > 1) {
             undo();
             begin();
             undo = add(item);
-            if (!hasOverflow(slide)) continue;
+            if (!overflows(slide)) continue;
         }
         const { node, path } = item;
         const text = node.childNodes.length === 1 && node.firstChild.nodeType === 3 ? node.textContent : '';
         const parts = text ? splitToFit(text, part => {
             node.firstChild.nodeValue = part;
-            return !hasOverflow(slide);
+            return !overflows(slide);
         }, false, true) : [];
         if (parts.length < 2) {
             if (text) node.firstChild.nodeValue = text;
@@ -169,8 +251,8 @@ function splitRuling(ruling, inner, slide) {
     return made;
 }
 
-/** Lays out pages that never scroll: a longer one goes on over further pages. */
-export function fitPages(pages, pager, { reading, limit } = {}) {
+/** Lays out pages that never scroll: a longer one goes on over further pages. `draft` stops at the first page without room. */
+export function fitPages(pages, pager, { reading, limit, draft = false } = {}) {
     const slide = h('div', { class: 'bk-page', style: 'visibility:hidden', dataset: { bkActive: 'true', bkPageKind: 'beat', bkMeasure: '' } });
     // The Choices page may stand taller; it must not lend its height to the words.
     const open = pager.track.children[pager.index()];
@@ -181,9 +263,10 @@ export function fitPages(pages, pager, { reading, limit } = {}) {
     if (open) open.dataset.bkActive = 'false';
     pager.track.append(slide);
     const height = Math.max(1, sizeProbe(slide, limit));
+    useMeasured(pager);
     let placed = null;
     function fit(page) {
-        slide.classList.remove('bk-page--tight');
+        slide.classList.remove('bk-page--tight', 'bk-page--bare');
         const { node, beat, at: [i, offset] } = page;
         const ruling = [...node.children].find(kid => kid.matches('.bk-ruling'));
         if (ruling?.querySelector('.bk-roll-strip[open], .bk-callout-plaque')) {
@@ -202,19 +285,23 @@ export function fitPages(pages, pager, { reading, limit } = {}) {
         const line = main?.querySelector('.bk-spoken-line, .bk-talk-act > span, .bk-bubble-report-what, .bk-bubble-report-detail') || main?.querySelector('.bk-bubble-text');
         if (!line?.firstChild) {
             slide.replaceChildren(node);
-            return [hasOverflow(slide) ? { ...page, className: 'bk-page--full-content' } : page];
+            return [overflows(slide) ? { ...page, className: 'bk-page--full-content' } : page];
         }
         // A line still being written may show only its last part here; the beat holds all of it.
         const speech = !page.verbatim && (beat?.kind === 'spoken' || beat?.tag === 'say' || beat?.tag === 'player');
         const { text, wrap } = speech ? speechText(beat.text) : { text: page.live ? beat.text : line.textContent };
         const badge = h('span', { class: 'bk-bubble-part bk-num', text: '1/2' });
-        const fits = (part, list) => {
+        const put = (part, list) => {
             line.firstChild.nodeValue = wrap && part ? `‘${part}’` : part;
             if (placed !== list) node.replaceChildren(...list);
             if (slide.firstChild !== node) slide.replaceChildren(node);
             placed = list;
-            return !hasOverflow(slide);
         };
+        const fits = (part, list) => {
+            put(part, list);
+            return !overflows(slide);
+        };
+        const room = () => (roomFor(slide, line.firstChild) || 0) - (wrap ? 1 : 0);
         main.querySelector('.bk-bubble-part')?.remove();
         if (beat) beat.from = 0;
         const keepFrom = page.kind === 'talk' && reading?.[0] === i ? reading[1] - offset : 0;
@@ -222,14 +309,9 @@ export function fitPages(pages, pager, { reading, limit } = {}) {
         if (fits(text, kids) && !keepBreak) return [page];
         const context = main.matches('.bk-aside-box') && story.find(kid => kid.matches('.bk-bubble--context'));
         if (context) {
-            const contextBeat = { ...page.contextBeat };
+            // The line it answers has had its own page: the reminder shows only where there is room for both.
             context.remove();
-            const contextBubble = renderBubble(contextBeat, { kittyless: page.kittyless });
-            contextBubble.dataset.bkContext = 'true';
-            const next = h('div', { class: 'bk-page-inner bk-entry', 'data-i18n-ignore': 'true' }, [
-                contextBubble, ...kids.slice(kids.indexOf(main) + 1),
-            ]);
-            return [...fit(page), ...fit({ ...page, beat: contextBeat, live: false, node: next, at: [i, offset + text.length + 1] })];
+            return fit(page);
         }
         const report = main.querySelector('.bk-bubble-report');
         const detail = report?.querySelector('.bk-bubble-report-detail');
@@ -249,18 +331,24 @@ export function fitPages(pages, pager, { reading, limit } = {}) {
         else if (beat?.tag === 'narrate') line.before(badge);
         const sample = [...(text.match(/^\S+/)?.[0] || '')].slice(0, 8).join('');
         if (sample && !fits(sample, story)) {
-            slide.classList.add('bk-page--tight');
+            let className = 'bk-page--tight';
+            slide.classList.add(className);
+            // The words come before the role and the mood, which screen readers still hear.
+            if (head && !fits(sample, story)) {
+                className += ' bk-page--bare';
+                slide.classList.add('bk-page--bare');
+            }
             if (!fits(sample, story)) {
                 // If even the first word cannot fit, do not make a page for every character.
                 badge.remove();
-                fits(text, kids);
-                return [{ ...page, className: 'bk-page--tight bk-page--full-content' }];
+                put(text, kids);
+                return [{ ...page, className: `${className} bk-page--full-content` }];
             }
-            page = { ...page, className: 'bk-page--tight' };
+            page = { ...page, className };
         }
         const split = lead => {
             const first = [...lead, ...story];
-            const divide = (value, start = 0) => splitToFit(value, (part, n) => fits(part, start || n || !lead.length ? story : first), page.live);
+            const divide = (value, start = 0) => splitToFit(value, (part, n) => fits(part, start || n || !lead.length ? story : first), page.live, false, room);
             if (!keepBreak) return divide(text);
             return [...divide(text.slice(0, keepFrom)), ...divide(text.slice(keepFrom), keepFrom)
                 .map(part => ({ ...part, from: part.from + keepFrom }))];
@@ -277,11 +365,11 @@ export function fitPages(pages, pager, { reading, limit } = {}) {
             const own = node.cloneNode(false);
             own.append(...list);
             slide.replaceChildren(own);
-            return [{ ...page, at: [i, offset + from], node: own, ...(hasOverflow(slide) ? { className: 'bk-page--full-content' } : {}) }];
+            return [{ ...page, at: [i, offset + from], node: own, ...(overflows(slide) ? { className: 'bk-page--full-content' } : {}) }];
         };
         const made = parts.map((part, n) => {
             badge.textContent = `${n + 1}/${parts.length}`;
-            fits(part.text, story);
+            put(part.text, story);
             placed = null;
             const own = part === last ? node : node.cloneNode(true);
             if (own !== node) own.querySelector('.bk-live-caret')?.remove();
@@ -292,7 +380,12 @@ export function fitPages(pages, pager, { reading, limit } = {}) {
         return [...(lead === before ? [] : extra(before, -1)), ...made, ...(tail === after ? [] : extra(after, text.length))];
     }
     try {
-        return { pages: pages.flatMap(fit), measured: height };
+        const made = [];
+        for (const page of pages) {
+            made.push(...fit(page));
+            if (draft && made.some(part => part.className?.includes('bk-page--full-content'))) break;
+        }
+        return { pages: made, measured: height };
     } finally {
         slide.remove();
         if (table) table.dataset.bkPageKind = kind;
@@ -313,14 +406,16 @@ export function fitControls(pages, pager) {
     if (open) open.dataset.bkActive = 'false';
     pager.track.append(probe);
     sizeProbe(probe);
+    useMeasured(pager);
     const undo = [];
     const branches = '.bk-page-choices, .bk-choices, .bk-talk, .bk-talk-lines, .bk-talk-actions, .bk-plaques, .bk-talk-row, .bk-lead-routes, .bk-encounter, .bk-reroll-row, .bk-scene-choices';
+    const settled = node => {
+        for (const choice of node.querySelectorAll('.bk-choices[data-bk-fresh]')) choice.removeAttribute('data-bk-fresh');
+        return node;
+    };
     const fits = node => {
-        if (probe.firstChild !== node) {
-            for (const choice of node.querySelectorAll('.bk-choices[data-bk-fresh]')) choice.removeAttribute('data-bk-fresh');
-            probe.replaceChildren(node);
-        }
-        return !hasOverflow(probe);
+        if (probe.firstChild !== node) probe.replaceChildren(settled(node));
+        return !overflows(probe);
     };
     function paginate(page) {
         if (fits(page.node.cloneNode(true))) return [page];
@@ -354,6 +449,18 @@ export function fitControls(pages, pager) {
             return copies.get(page.node);
         }
         if (!pieces[0]?.path.length) return [{ ...page, className: `${page.className} bk-page--full-content` }];
+        // A page rarely holds more than four of these, so every likely page is measured in one go.
+        probe.replaceChildren();
+        const version = (group, tight) => {
+            const copy = probe.cloneNode(false);
+            copy.classList.toggle('bk-page--tight', tight);
+            copy.append(settled(build(group, false)));
+            return copy;
+        };
+        measureTogether(probe, () => pieces.flatMap((piece, at) => [
+            ...[1, 2, 3, 4].filter(count => at + count <= pieces.length).map(count => version(pieces.slice(at, at + count), false)),
+            version([piece], true),
+        ]));
         const groups = [];
         const tight = new Set();
         let group = [];
@@ -381,7 +488,7 @@ export function fitControls(pages, pager) {
             const divide = () => splitToFit(text, part => {
                 copyLabel.firstChild.nodeValue = part;
                 return fits(copy);
-            }, false, true);
+            }, false, true, () => roomFor(probe, copyLabel.firstChild));
             let parts = divide();
             // The odds and costs of a choice take a page of their own when they leave its words no room.
             const meta = parts.length < 2 && !plain ? piece.node.querySelector('.bk-plaque-meta') : null;

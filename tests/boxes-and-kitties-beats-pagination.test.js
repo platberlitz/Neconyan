@@ -225,17 +225,14 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(fight.querySelector('.bk-plaque-text').textContent).toBe(caption);
     });
 
-    test('fits the aside and its spoken context on separate pages when they cannot fit together', () => {
+    test('leaves out the reminder above an aside when both cannot fit, and never gives it a page', () => {
         const spoken = { tag: 'say', text: 'We can go back when the watch returns. I left the light on by the stairs.', speakerName: 'Ada' };
         const aside = { tag: 'aside', text: 'She means the stairs next to the pantry. The other stairs were bricked up when the foundations slipped.', speakerName: 'Ada' };
         const pages = measurePages([aside], null, spoken);
-        expect(pages).toHaveLength(2);
+        expect(pages).toHaveLength(1);
         expect(pages[0].node.querySelector('.bk-bubble-text').textContent).toBe(aside.text);
         expect(pages[0].node.querySelector('.bk-bubble--context')).toBeNull();
-        expect(pages[1].node.querySelector('.bk-bubble-text').textContent).toBe(quoteSpeech(spoken.text));
-        expect(pages[1].node.querySelector('.bk-bubble--context')).toBeNull();
-        expect(pages[1].beat).toMatchObject({ tag: 'say', speakerName: 'Ada' });
-        expect(pages[1].node.querySelector('.bk-aside-box')).toBeNull();
+        expect(pages[0].node.textContent).not.toContain('the watch returns');
         expect(pages.every(page => page.className !== 'bk-page--full-content')).toBe(true);
     });
 
