@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { event_types } from '../public/scripts/events.js';
+import { createWorldInfoTokenBudget } from '../public/scripts/world-info-token-budget.js';
 
 const source = readFileSync(new URL('../public/scripts/world-info.js', import.meta.url), 'utf8');
 
@@ -67,6 +68,8 @@ function installContext(entries, matchesWorldInfoEntry, { natural = normalizeNat
         DEFAULT_DEPTH: 4, shouldWIAddPrompt: false,
         getSortedEntries: async () => entries,
         getTokenCountAsync: async text => text.length,
+        createWorldInfoTokenBudget,
+        main_api: 'openai',
         filterByInclusionGroups: () => {},
         passesWorldInfoProbability: probability,
         matchesWorldInfoEntry,

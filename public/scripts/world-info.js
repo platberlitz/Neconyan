@@ -1,6 +1,6 @@
 import { Fuse, lodash } from '../lib.js';
 
-import { saveSettings, saveSettingsDebounced as saveSettingsLater, substituteParams, getRequestHeaders, chat_metadata, this_chid, characters, saveCharacterDebounced, menu_type, eventSource, event_types, getExtensionPromptByName, saveMetadata, getCurrentChatId, extension_prompt_roles, create_save, createOrEditCharacter, name1, getEntitiesList } from '../script.js';
+import { saveSettings, saveSettingsDebounced as saveSettingsLater, substituteParams, getRequestHeaders, chat_metadata, this_chid, characters, saveCharacterDebounced, menu_type, eventSource, event_types, getExtensionPromptByName, saveMetadata, getCurrentChatId, extension_prompt_roles, create_save, createOrEditCharacter, name1, getEntitiesList, main_api } from '../script.js';
 import { download, debounce, initScrollHeight, resetScrollHeight, parseJsonFile, extractDataFromPng, getFileBuffer, getCharaFilename, getSortableDelay, escapeRegex, PAGINATION_TEMPLATE, navigation_option, waitUntilCondition, isTrueBoolean, setValueByPath, flashHighlight, select2ModifyOptions, getSelect2OptionId, dynamicSelect2DataViaAjax, highlightRegex, select2ChoiceClickSubscribe, isFalseBoolean, getSanitizedFilename, checkOverwriteExistingData, parseStringArray, cancelDebounce, findChar, onlyUnique, equalsIgnoreCaseAndAccents, uuidv4, normalizeArray, getUniqueName, logSlashCommandWarn, addLongPressEvent, escapeHtml } from './utils.js';
 import { extension_settings, getContext } from './extensions.js';
 import { NOTE_MODULE_NAME, getAuthorsNoteDepth, getAuthorsNotePosition, getAuthorsNoteRole, shouldWIAddPrompt } from './authors-note.js';
@@ -13,6 +13,7 @@ import { debounce_timeout } from './constants.js';
 import { newWorldInfoEntryDefinition, newWorldInfoEntryTemplate } from './world-info-entry.js';
 export { newWorldInfoEntryDefinition, newWorldInfoEntryTemplate } from './world-info-entry.js';
 import { composeKeywordActivationPolicies, isEntryRetrievedElsewhere, isKeywordActivationSuppressed } from './world-info-policy.js';
+import { createWorldInfoTokenBudget } from './world-info-token-budget.js';
 import { createWorldInfoCardContext, getWorldInfoScanRejection, worldInfoEntryIdentityKey } from './world-info-eligibility.js';
 import { CARD_ENTRY_EXCLUSIONS_KEY, getCardExcludedEntryKeys, getEntryTitle, isEntryInExclusions, normalizeCardEntryExclusions, removeCardFromExclusions, removeEntryFromExclusions, renameCardInExclusions, updateEntryTitleInExclusions } from './world-info-card-exclusions.js';
 import { moveEntryInCardExclusions } from './world-info-natural-ui-core.js';
@@ -2407,7 +2408,6 @@ export async function showWorldEditor(name) {
  * @return {Promise<Object|null>} A promise that resolves to the loaded world information, or null if the request fails.
  */
 export async function loadWorldInfo(name) {
-    if (!name) {
     const data = await loadWorldInfoCopy(name);
     if (data && typeof data === 'object') worldInfoDataSnapshots.set(data, { name, data: cloneWorldInfoData(data), revision: getWorldInfoLoadedRevision(data), committed: true });
     return data;
@@ -2420,6 +2420,7 @@ export async function loadWorldInfo(name) {
  * @return {Promise<Object|null>}
  */
 async function loadWorldInfoCopy(name) {
+    if (!name) {
         return;
     }
 
@@ -6462,9 +6463,14 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
             newEntries = [...activatedNow];
         }
 
-        let acceptedContent = '';
         const successfulNewEntries = [];
         const textToScanTokens = await getTokenCountAsync(allActivatedText);
+        const acceptedText = createWorldInfoTokenBudget({
+            countTokens: getTokenCountAsync,
+            budget: budget - textToScanTokens,
+            // Chat completion counts always come from the bundled tokenisers.
+            canEstimate: main_api === 'openai',
+        });
 
         filterByInclusionGroups(newEntries, allActivatedEntries, buffer, scanState, timedEffects);
 
@@ -6501,9 +6507,8 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
 
             // Substitute macros inline, for both this checking and also future processing
             entry.content = globalScanData.expandPrompt ? globalScanData.expandPrompt(() => substituteParams(entry.content)) : substituteParams(entry.content);
-            const nextContent = `${acceptedContent}${entry.content}\n`;
 
-            if (!entry.ignoreBudget && (textToScanTokens + (await getTokenCountAsync(nextContent))) >= budget) {
+            if (!await acceptedText.add(`${entry.content}\n`, { ignoreBudget: entry.ignoreBudget })) {
                 if (!token_budget_overflowed) {
                     console.debug('[WI] --- BUDGET OVERFLOW CHECK ---');
                     if (world_info_overflow_alert) {
@@ -6522,15 +6527,14 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
                 continue;
             }
 
-            acceptedContent = nextContent;
             successfulNewEntries.push(entry);
             allActivatedEntries.add(entry);
             console.debug(`[WI] Entry ${entry.uid} activation successful, adding to prompt`, entry);
         }
 
         const successfulNewEntriesForRecursion = successfulNewEntries.filter(x => !x.preventRecursion);
-        if (acceptedContent) {
-            allActivatedText = acceptedContent + allActivatedText;
+        if (acceptedText.content) {
+            allActivatedText = acceptedText.content + allActivatedText;
         }
 
         console.debug(`[WI] --- LOOP #${count} RESULT ---`);

@@ -4,6 +4,7 @@ import test from 'node:test';
 import { scanWorldInfo } from '../src/generation/world-info-scan.js';
 import { traceLorebooks } from '../public/scripts/scratchpad/checks/lorebook-trace.js';
 import { prepareWorldInfoEntries } from '../public/scripts/world-info-scan-core.js';
+import { createWorldInfoTokenBudget } from '../public/scripts/world-info-token-budget.js';
 import { createRng } from '../public/scripts/extensions/third-party/Neconyan-WorldInfo-Lab/src/simulator/matching.js';
 
 function makeEntry(uid, overrides = {}) {
@@ -175,7 +176,7 @@ function browserCheckWorldInfo(entries, naturalSettings) {
         world_info_case_sensitive: false, world_info_match_whole_words: false, world_info_use_group_scoring: false,
         world_info_position: { before: 0, after: 1, EMTop: 2, EMBottom: 3, ANTop: 4, ANBottom: 5, atDepth: 6, outlet: 7 },
         wi_anchor_position: { before: 0, after: 1 }, regex_placement: {}, extension_prompt_roles: { SYSTEM: 0 }, DEFAULT_DEPTH: 4, shouldWIAddPrompt: false,
-        getSortedEntries: async () => entries, getTokenCountAsync: async text => countTokens(text), filterByInclusionGroups: () => {},
+        getSortedEntries: async () => entries, getTokenCountAsync: async text => countTokens(text), createWorldInfoTokenBudget, main_api: 'openai', filterByInclusionGroups: () => {},
         passesWorldInfoProbability: () => true, matchesWorldInfoEntry, substituteParams: value => value, getRegexedString: content => content,
         sortFn: (a, b) => (b.order ?? 0) - (a.order ?? 0), defaultGlobalScanData: { trigger: 'normal' },
         event_types: { WORLD_INFO_ACTIVATED: 'wi' }, eventSource: { emit: async () => {} }, toastr: { warning: () => {} },
