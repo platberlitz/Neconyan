@@ -35,7 +35,7 @@ const NETSTAT_TCP_STATES = new Set([
  * @property {number} remotePort Remote socket port
  */
 
-/** @type {{ platform: string, expiresAt: number, promise: Promise<Set<string> | null> } | null} */
+/** @type {{ platform: string, expiresAt: number, pending: boolean, promise: Promise<Set<string> | null> } | null} */
 let connectionTableCache = null;
 let linuxProcTableAvailable = true;
 
@@ -309,28 +309,61 @@ function getSocketAddress(socket) {
     };
 }
 
-async function getCachedConnectionTable(platform = os.platform()) {
-    const now = Date.now();
+function tableHasAddress(table, address) {
+    const key = connectionKey(address.localAddress, address.localPort, address.remoteAddress, address.remotePort);
+    const reverseKey = reverseConnectionKey(address.localAddress, address.localPort, address.remoteAddress, address.remotePort);
 
-    if (connectionTableCache && connectionTableCache.platform === platform && connectionTableCache.expiresAt > now) {
+    return table.has(key) || table.has(reverseKey);
+}
+
+function createConnectionTableCacheEntry(platform) {
+    const entry = {
+        platform,
+        expiresAt: Date.now() + CONNECTION_TABLE_CACHE_MS,
+        pending: true,
+        promise: null,
+    };
+
+    entry.promise = getConnectionTable(platform).then(
+        table => {
+            entry.pending = false;
+            return table;
+        },
+        error => {
+            entry.pending = false;
+            if (connectionTableCache === entry) {
+                connectionTableCache = null;
+            }
+            throw error;
+        },
+    );
+
+    return entry;
+}
+
+function getCachedConnectionTableEntry(platform = os.platform()) {
+    if (connectionTableCache && connectionTableCache.platform === platform && connectionTableCache.expiresAt > Date.now()) {
+        return { entry: connectionTableCache, fromCache: true };
+    }
+
+    const entry = createConnectionTableCacheEntry(platform);
+    connectionTableCache = entry;
+    return { entry, fromCache: false };
+}
+
+function refreshConnectionTable(platform, staleEntry) {
+    if (
+        connectionTableCache
+        && connectionTableCache.platform === platform
+        && connectionTableCache !== staleEntry
+        && (connectionTableCache.pending || connectionTableCache.expiresAt > Date.now())
+    ) {
         return connectionTableCache.promise;
     }
 
-    const promise = getConnectionTable(platform);
-    connectionTableCache = {
-        platform,
-        expiresAt: now + CONNECTION_TABLE_CACHE_MS,
-        promise,
-    };
-
-    try {
-        return await promise;
-    } catch (error) {
-        if (connectionTableCache?.promise === promise) {
-            connectionTableCache = null;
-        }
-        throw error;
-    }
+    const entry = createConnectionTableCacheEntry(platform);
+    connectionTableCache = entry;
+    return entry.promise;
 }
 
 /**
@@ -367,22 +400,34 @@ export async function isSocketAddressConnected(address) {
         return true;
     }
 
-    let table;
+    const platform = os.platform();
+
     try {
-        table = await getCachedConnectionTable();
+        const { entry, fromCache } = getCachedConnectionTableEntry(platform);
+        let table = await entry.promise;
+
+        if (!table) {
+            return true;
+        }
+
+        if (tableHasAddress(table, address)) {
+            return true;
+        }
+
+        if (!fromCache) {
+            return false;
+        }
+
+        table = await refreshConnectionTable(platform, entry);
+        if (!table) {
+            return true;
+        }
+
+        return tableHasAddress(table, address);
     } catch (error) {
         console.debug('Unable to read client socket connection table:', error?.message ?? error);
         return true;
     }
-
-    if (!table) {
-        return true;
-    }
-
-    const key = connectionKey(address.localAddress, address.localPort, address.remoteAddress, address.remotePort);
-    const reverseKey = reverseConnectionKey(address.localAddress, address.localPort, address.remoteAddress, address.remotePort);
-
-    return table.has(key) || table.has(reverseKey);
 }
 
 /**
