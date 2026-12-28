@@ -1986,7 +1986,7 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
         setCharacterId(id);
         chat_metadata = {};
         const generation = chatGeneration;
-        const loaded = await getChat({ switchMenu });
+        const loaded = await getChat({ switchMenu, openRecorded: true });
         if (loaded === false) {
             // Neconyan: getChat claims one generation. A further bump while this character is still selected means
             // later work owns the chat (another open, a new chat or a reload, or a swipe once it shows), so leave it be.
@@ -2435,7 +2435,7 @@ function readCharacterName(card) {
     return display;
 }
 
-export async function getOneCharacter(avatarUrl, { isCurrent = () => true, allowInsert = false } = {}) {
+export async function getOneCharacter(avatarUrl, { isCurrent = () => true, allowInsert = false, useRecordedChat = () => false } = {}) {
     if (!isCurrent()) return false;
     const response = await fetch('/api/characters/get', {
         method: 'POST',
@@ -2458,7 +2458,7 @@ export async function getOneCharacter(avatarUrl, { isCurrent = () => true, allow
             const isOpenCharacter = !selected_group && this_chid !== undefined && String(this_chid) === String(indexOf);
             const previous = characters[indexOf];
             // The answer names the last recorded chat, which can be older than the one now on screen.
-            if (isOpenCharacter && !previous.shallow && previous.chat) getData.chat = previous.chat;
+            if (isOpenCharacter && previous.chat && !useRecordedChat()) getData.chat = previous.chat;
             characters[indexOf] = getData;
             if (isOpenCharacter) {
                 setCharacterName(getCharacterChatName(getData));
@@ -2550,6 +2550,7 @@ export async function getCharacters() {
     if (response.ok) {
         const getData = await response.json();
         const previousAvatar = this_chid !== undefined ? characters[this_chid]?.avatar : null;
+        const openChatName = previousAvatar && !selected_group ? characters[this_chid].chat : '';
         characters.splice(0, characters.length);
         for (let i = 0; i < getData.length; i++) {
             characters[i] = getData[i];
@@ -2560,6 +2561,8 @@ export async function getCharacters() {
         if (previousAvatar) {
             const newCharacterId = characters.findIndex(x => x.avatar === previousAvatar);
             if (newCharacterId >= 0) {
+                // The list names the last recorded chat; the one on screen keeps its own name.
+                if (openChatName) characters[newCharacterId].chat = openChatName;
                 setCharacterId(newCharacterId);
                 // A list refresh inside a save must neither await that save nor replace newer form input.
                 if (pendingCharacterSaveTimer === null && queuedCharacterSaveRevision === null) {
@@ -2640,6 +2643,11 @@ async function resolveCharacterChatForLoad(characterId, { allowCreate = false, a
     }
 
     const existingChats = await getExistingCharacterChats(characterId, persistedChat);
+    const current = characters[characterId];
+    if (current?.avatar !== character.avatar || normalizeCharacterChatName(current.chat) !== persistedChat) {
+        // Another chat was opened during the lookup; its name stays, and this load gives up on its own.
+        return { chatName: persistedChat, created: false };
+    }
     // Neconyan: avoid recreating stale character.chat filenames as new files.
     const resolvedChat = resolveCharacterChatNameForLoad({
         persistedChat,
@@ -2652,7 +2660,7 @@ async function resolveCharacterChatForLoad(characterId, { allowCreate = false, a
     if (nextChatName && nextChatName !== persistedChat) {
         await updateRemoteChatName(characterId, nextChatName);
     } else {
-        character.chat = nextChatName;
+        current.chat = nextChatName;
     }
 
     return {
@@ -15880,9 +15888,11 @@ export function buildAvatarList(block, entities, { templateId = 'inline_avatar_t
 /**
  * Loads all the data of a shallow character.
  * @param {string|undefined} characterId Array index
+ * @param {object} [options]
+ * @param {() => boolean} [options.useRecordedChat] Whether the open character takes the chat recorded on the server
  * @returns {Promise<void>} Promise that resolves when the character is unshallowed
  */
-export async function unshallowCharacter(characterId) {
+export async function unshallowCharacter(characterId, { useRecordedChat = () => false } = {}) {
     if (characterId === undefined) {
         console.debug('Undefined character cannot be unshallowed');
         return;
@@ -15906,16 +15916,16 @@ export async function unshallowCharacter(characterId) {
         return;
     }
 
-    await getOneCharacter(avatar);
+    await getOneCharacter(avatar, { useRecordedChat });
 }
 
-export async function getChat({ allowMissingPersisted = false, switchMenu = true, listedChat = '', exactChat = '', navigationGuard = () => true, expectedSourceId = '', verifyTarget = () => true } = {}) {
+export async function getChat({ allowMissingPersisted = false, switchMenu = true, openRecorded = false, listedChat = '', exactChat = '', navigationGuard = () => true, expectedSourceId = '', verifyTarget = () => true } = {}) {
     try {
         incrementChatGeneration();
         const generation = chatGeneration;
         const characterId = this_chid;
         const account = getCurrentUserHandle();
-        await unshallowCharacter(characterId);
+        await unshallowCharacter(characterId, { useRecordedChat: () => openRecorded && chatGeneration === generation });
         if (!navigationGuard()) return false;
         if (listedChat) {
             // Loading the full card replaces the list's summary, and with it the chat that was tapped.
@@ -22371,10 +22381,14 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
         characters[this_chid].chat = newChatName;
         $('#selected_chat_pole').val(newChatName);
         if (!await getChat({ allowMissingPersisted: true })) {
-            characters[this_chid].chat = previousChatName;
-            $('#selected_chat_pole').val(previousChatName);
+            // A chat opened meanwhile keeps its own name.
+            if (characters[this_chid]?.chat === newChatName) {
+                characters[this_chid].chat = previousChatName;
+                $('#selected_chat_pole').val(previousChatName);
+            }
             return;
         }
+        if (characters[this_chid]?.chat !== newChatName) return;
         await updateRemoteChatName(this_chid, newChatName);
         if (deleteCurrentChat) await delChat(chat_file_for_del + '.jsonl');
     }
@@ -22634,20 +22648,23 @@ export async function updateRemoteChatName(characterId, newName) {
     if (!character) {
         throw new Error(`Character not found for ID: ${characterId}`);
     }
+    const { avatar, chat: previousName } = character;
     // Neconyan: the last opened chat lives in a sidecar, not the card, so
     // switching chats no longer rewrites the character file.
     const response = await fetch('/api/characters/last-chat', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({
-            avatar: character.avatar,
+            avatar,
             chat: newName,
         }),
     });
     if (!response.ok) {
         throw new Error(`Failed to save character chat name: ${response.statusText}`);
     }
-    character.chat = newName;
+    // The list may have been reloaded meanwhile, and a chat opened meanwhile keeps its own name.
+    const current = characters.includes(character) ? character : characters.find(row => row.avatar === avatar);
+    if (current?.chat === previousName) current.chat = newName;
 }
 
 
