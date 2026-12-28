@@ -271,11 +271,15 @@ describe('Bundled kamige', () => {
 
     it('says for everybody bonded what they want, what they guard and what might move them', () => {
         for (const id of BUNDLED_KAMIGE_IDS) {
-            const { kamige } = entry(id).world.sealed;
+            const { cast, kamige } = entry(id).world.sealed;
             for (const npc of kamige.bonded) {
                 const { words, clues } = kamige.people[npc];
                 assert.ok(words.want && words.guard, npc);
-                assert.deepEqual(Object.keys(clues), ['noticed', 'acquaintance', 'familiar', 'friendly', 'close'], npc);
+                const milestones = ['noticed', 'acquaintance', 'familiar', 'friendly', 'close'];
+                if (cast.some(person => person.id === npc && person.houseFace)) {
+                    milestones.push('confidant', 'intimate', 'devoted');
+                }
+                assert.deepEqual(Object.keys(clues), milestones, npc);
             }
         }
     });

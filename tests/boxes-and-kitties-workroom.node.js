@@ -187,7 +187,10 @@ test('Doors has no fights and selects its four gentle endings from play', () => 
     } }).ruling.mustShow.join(' ');
     assert.match(fullRoom, /Good evening, all/);
     assert.match(fullRoom, /takes out the tram bell/);
-    const smallRoom = epilogueContext({ world, state: { ending: ending(OUTCOMES.SUCCESS, { flags: {} }) } }).ruling.mustShow.join(' ');
+    const smallFlags = { goal_won: true };
+    const smallEnding = ending(OUTCOMES.SUCCESS, { flags: smallFlags });
+    assert.equal(smallEnding.title, 'Small but Warm');
+    const smallRoom = epilogueContext({ world, state: { ending: smallEnding, flags: smallFlags } }).ruling.mustShow.join(' ');
     assert.match(smallRoom, /Meowlcome/);
     assert.match(smallRoom, /one window of the paper street stays dark/);
     assert.match(smallRoom, /unopened hatbox/);
