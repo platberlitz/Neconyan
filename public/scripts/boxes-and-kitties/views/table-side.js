@@ -235,7 +235,7 @@ export function createTableSide({
         const notice = view.storyteller?.notice ?? null;
         const allowRetry = canRetryOpening();
         const busyRetry = Boolean(isRetryBusy());
-        const dismissible = notice?.reason === 'checks_failed' && !allowRetry && !busyRetry;
+        const dismissible = (notice?.step === 'action' || notice?.reason === 'checks_failed') && !allowRetry && !busyRetry;
         const key = notice ? `${notice.step}:${notice.reason}:${notice.detail}:${allowRetry}:${busyRetry}:${dismissible ? view.state?.seq : ''}` : '';
         if (key === noticeKey) return;
         noticeKey = key;
@@ -248,7 +248,16 @@ export function createTableSide({
         noticeCard = storytellerMod.storytellerNotice(notice, {
             onSettings: actions?.studio ? () => actions.studio('storyteller') : null,
             onRetry: (allowRetry || busyRetry) ? () => onRetryOpening() : null,
-            onDismiss: dismissible ? () => noticeCard.remove() : null,
+            onDismiss: dismissible ? () => {
+                const focused = noticeCard.contains(document.activeElement);
+                noticeCard.remove();
+                if (focused) {
+                    const table = noticeOverlay.closest('.bk-table-view');
+                    const reading = table?.querySelector('.bk-story-pager .bk-pager-next:not([disabled])')
+                        ?? table?.querySelector('.bk-story-pager .bk-pages, .bk-choices button:not([disabled])');
+                    reading?.focus({ preventScroll: true });
+                }
+            } : null,
             retryBusy: busyRetry,
         });
         if (noticeCard) (dismissible ? noticeOverlay : noticeHost).append(noticeCard);

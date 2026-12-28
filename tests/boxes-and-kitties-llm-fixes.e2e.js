@@ -204,6 +204,8 @@ for (const device of ['phone', 'desktop']) {
             await expect(notice).toBeVisible({ timeout: 30000 });
             await expect(notice).toHaveAttribute('data-bk-notice', 'model_error');
             await expect(notice).toContainText(`The model returned an error (HTTP 429: ${RATE_LIMIT}), so the house template told this part.`);
+            await expect(notice.getByRole('button', { name: 'Retry' })).toBeVisible();
+            await expect(notice.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
             await expect(notice).not.toContainText('did not answer');
             const fits = await notice.evaluate(node => {
                 const text = node.querySelector('.bk-storyteller-notice-text');
@@ -224,10 +226,18 @@ for (const device of ['phone', 'desktop']) {
         const phone = device === 'phone';
         const story = storyReply([], 'Lanterns sway above the thistle court while the steward waits for your word.');
         let checks = 0;
+        const isActionCheck = body => (body.messages || []).some(message => /Reply with valid JSON only\.|Return a single JSON object with classification/.test(String(message?.content || '')));
+        // Use the real provider-error path on the phone, and format rejection on desktop.
+        if (phone) {
+            app.provider.mode.httpError = body => {
+                if (!isActionCheck(body)) return null;
+                checks += 1;
+                return { status: 429, body: { error: { message: RATE_LIMIT, type: 'rate_limit' } } };
+            };
+        }
         app.provider.mode.reply = body => {
             const reply = story(body);
-            const prompt = (body.messages || []).map(message => String(message?.content || '')).join('\n');
-            if (/Reply with valid JSON only\.|Return a single JSON object with classification/.test(prompt)) {
+            if (isActionCheck(body)) {
                 checks += 1;
                 reply.choices[0].message.content = 'Dusk settles over the hedge gate while the lamps come up one by one.';
             }
@@ -246,7 +256,9 @@ for (const device of ['phone', 'desktop']) {
             await expect(notice).toBeVisible({ timeout: 45000 });
             await expect(notice.locator('.bk-storyteller-notice-step')).toHaveText('This action check');
             await expect(notice.locator('.bk-storyteller-notice-text > span'))
-                .toHaveText('The reply did not follow the table rules. Tried: Current chat connection. The house rules judged your action.');
+                .toHaveText(phone
+                    ? `The model returned an error (HTTP 429: ${RATE_LIMIT}), so the house rules judged your action.`
+                    : 'The reply did not follow the table rules. Tried: Current chat connection. The house rules judged your action.');
             expect(checks).toBeGreaterThan(0);
             await expect(page.locator(`${ROOT} .bk-story`)).toContainText('The garden lanterns dip toward the flagstones', { timeout: 45000 });
             const told = await page.evaluate(async () => {
@@ -255,20 +267,26 @@ for (const device of ['phone', 'desktop']) {
                 const overview = await api.overview();
                 return (await api.campaign(overview.active[0].id)).storyteller?.notice;
             });
-            expect(told).toMatchObject({ step: 'action', reason: 'checks_failed' });
+            expect(told).toMatchObject({ step: 'action', reason: phone ? 'model_error' : 'checks_failed' });
             await waitForChoices(page);
             await expect(notice).toBeVisible();
             const pager = page.locator(`${ROOT} .bk-story-pager`);
             const withNotice = await pager.boundingBox();
             expect(await layoutProblems(page)).toEqual([]);
+            const dismiss = notice.getByRole('button', { name: 'Dismiss' });
+            await expect(dismiss).toBeInViewport({ ratio: 1 });
+            await expect(notice.getByRole('button', { name: 'Retry' })).toHaveCount(0);
             await shot(page, `action-check-${device}`);
-            await press(page, notice.getByRole('button', { name: 'Dismiss' }), phone);
+            await dismiss.focus();
+            await dismiss.press('Enter');
             await expect(notice).toHaveCount(0);
+            await expect(pager.locator(':focus')).toHaveCount(1);
             expect(await pager.boundingBox()).toEqual(withNotice);
             await goToChoicesPage(page, phone);
             await waitForChoices(page);
             await expect(notice).toHaveCount(0);
         } finally {
+            app.provider.mode.httpError = null;
             app.provider.mode.reply = null;
         }
     });

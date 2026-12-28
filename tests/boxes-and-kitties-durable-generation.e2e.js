@@ -136,6 +136,44 @@ const VARIANTS = [
 ];
 
 for (const { engine, phone, label } of VARIANTS) {
+    test(`a stopped opening offers Retry until the model tells it (${label})`, async ({ app }, info) => {
+        test.setTimeout(240000);
+        const providerOrigin = app.provider.url.replace(/\/v1$/, '');
+        const release = () => fetch(`${providerOrigin}/fixture/release`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const originalReply = app.provider.mode.reply;
+        app.provider.mode.reply = storyReply({ opening: 0, turn: 0, lastRoles: [] });
+        const { page, close } = await openLive(app, { phone, engine });
+        try {
+            await startCampaign(page, phone);
+            app.provider.mode.hold = ['mewmory-writer', MODEL];
+            await press(page, page.locator(`${ROOT} .bk-begin`), phone);
+            await expect.poll(() => liveTicket(page, 'begin').then(ticket => ticket?.campaignId || null), { timeout: 15000 }).not.toBeNull();
+            const opening = await liveTicket(page, 'begin');
+            const stopped = await page.evaluate(async id => {
+                const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
+                return (await createApi().call('POST', `/generations/${id}/stop`, {})).generation;
+            }, opening.operationId);
+            expect(stopped).toMatchObject({ status: 'cancelled', reason: 'stopped', retryable: true });
+            const notice = page.locator(`${ROOT} .bk-table-notice .bk-storyteller-notice`);
+            await expect(notice).toContainText('The opening', { timeout: 30000 });
+            const retry = notice.getByRole('button', { name: 'Retry' });
+            await expect(retry).toBeInViewport({ ratio: 1 });
+            await expect(notice.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
+            await screenshot(page, info, `${label}-opening-retry`);
+            app.provider.mode.hold = '';
+            await release();
+            await press(page, retry, phone);
+            await expect(page.locator(`${ROOT} .bk-story`)).toContainText(OPENING_LINE, { timeout: 30000 });
+            await waitForChoices(page);
+            await expect(notice).toHaveCount(0);
+        } finally {
+            app.provider.mode.hold = '';
+            app.provider.mode.reply = originalReply;
+            await release().catch(() => {});
+            await close();
+        }
+    });
+
     test(`story requests survive reloads, backgrounding and Stop (${label})`, async ({ app }, info) => {
         test.setTimeout(300000);
         const providerOrigin = app.provider.url.replace(/\/v1$/, '');

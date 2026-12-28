@@ -81,9 +81,10 @@ export async function createMewmoryProvider(port = 0) {
         }
         call.completedAt = Date.now();
         if (mode.disconnect) return response.destroy();
-        if (mode.httpError) {
-            response.statusCode = mode.httpError.status;
-            return response.end(JSON.stringify(mode.httpError.body));
+        const httpError = typeof mode.httpError === 'function' ? mode.httpError(body) : mode.httpError;
+        if (httpError) {
+            response.statusCode = httpError.status;
+            return response.end(JSON.stringify(httpError.body));
         }
         if (mode.redirect) {
             response.writeHead(mode.redirectStatus || 307, { Location: mode.redirect });
