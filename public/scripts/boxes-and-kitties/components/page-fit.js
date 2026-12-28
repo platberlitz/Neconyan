@@ -266,7 +266,7 @@ export function fitPages(pages, pager, { reading, limit, draft = false } = {}) {
     useMeasured(pager);
     let placed = null;
     function fit(page) {
-        slide.classList.remove('bk-page--tight', 'bk-page--bare');
+        slide.classList.remove('bk-page--tight', 'bk-page--bare', 'bk-page--low');
         const { node, beat, at: [i, offset] } = page;
         const ruling = [...node.children].find(kid => kid.matches('.bk-ruling'));
         if (ruling?.querySelector('.bk-roll-strip[open], .bk-callout-plaque')) {
@@ -334,10 +334,11 @@ export function fitPages(pages, pager, { reading, limit, draft = false } = {}) {
         if (sample && !fits(sample, story)) {
             let className = 'bk-page--tight';
             slide.classList.add(className);
-            // The words come before the role and the mood, which screen readers still hear.
-            if (head && !fits(sample, story)) {
-                className += ' bk-page--bare';
-                slide.classList.add('bk-page--bare');
+            // The words come before the role and the mood, which screen readers still hear, and then before the room around the name.
+            for (const step of head ? ['bk-page--bare', 'bk-page--low'] : []) {
+                if (fits(sample, story)) break;
+                className += ` ${step}`;
+                slide.classList.add(step);
             }
             if (!fits(sample, story)) {
                 // If even the first word cannot fit, do not make a page for every character.
