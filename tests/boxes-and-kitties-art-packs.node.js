@@ -266,16 +266,16 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
         fs.rmSync(tempDataRoot, { recursive: true, force: true });
     });
 
-    it('bundles the verified art-v1.0.0 manifest with 39 chapters, 3528 files, and 19 core WebPs on disk', () => {
+    it('bundles the verified art-v1.0.0 manifest with 39 chapters, 3529 files, and 19 core WebPs on disk', () => {
         assert.equal(ART_MANIFEST.schema, 'bk.art-manifest/1');
         assert.equal(ART_MANIFEST.artVersion, '1.0.0');
         assert.equal(ART_MANIFEST.releaseTag, 'art-v1.0.0');
         assert.equal(ART_MANIFEST.catalogue?.revision, 5);
         assert.equal(ART_MANIFEST_ACTUAL_SHA256, ART_MANIFEST_SHA256);
-        assert.equal(ART_MANIFEST_SHA256, 'c74a660a86a0a5c0acd01af441c5e9afd5b9519672b8e3e2009986300f146c80');
+        assert.equal(ART_MANIFEST_SHA256, '4eed6e8b459c221efda435c674cc967aa1d168496fa105dc7b7faaf5b10b6e83');
         assert.equal(ART_MANIFEST.chapters.length, 39);
-        assert.equal(ART_MANIFEST.counts.chapterFiles, 3528);
-        assert.equal(ART_MANIFEST.counts.phonePortraitRenditions, 399);
+        assert.equal(ART_MANIFEST.counts.chapterFiles, 3529);
+        assert.equal(ART_MANIFEST.counts.phonePortraitRenditions, 400);
 
         for (const chapter of ART_MANIFEST.chapters) {
             assert.equal(Number.isInteger(chapter.bytes) && chapter.bytes > 0, true, `Invalid bytes on ${chapter.id}`);
@@ -293,7 +293,7 @@ describe('Boxes & Kitties downloadable art packs (M4.1)', () => {
         }
 
         const totalFiles = ART_MANIFEST.chapters.reduce((sum, chapter) => sum + chapter.files.length, 0);
-        assert.equal(totalFiles, 3528);
+        assert.equal(totalFiles, 3529);
 
         const coreFiles = ART_MANIFEST.assets.filter(asset => asset.coreFile).map(asset => asset.coreFile);
         assert.equal(coreFiles.length, 19);

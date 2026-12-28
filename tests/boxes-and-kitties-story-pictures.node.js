@@ -111,7 +111,7 @@ describe('Story pictures', () => {
         assert.deepEqual(seenStoryCgs(failed, 'twelve-for-supper'), []);
     });
 
-    it('opens one Stall Goes Dark picture from each route and uses the wide Fryer picture on phones', () => {
+    it('opens one Stall Goes Dark picture from each route and has an upright Fryer picture for phones', () => {
         const story = 'noon-at-midnight';
         for (const suffix of ['-mecha-kris', '-soraia', '-kovacs', '']) {
             const proof = `ending:the-stall-goes-dark${suffix}`;
@@ -119,7 +119,7 @@ describe('Story pictures', () => {
         }
         const fryer = cgOf(story, 'scene:under-the-fryer');
         assert.ok(DRAWN.has(fryer.id));
-        assert.equal(uprightUrlFor(fryer.id), null);
+        assert.match(uprightUrlFor(fryer.id), /variant=phone-portrait/);
     });
 
     it('follow the place, and a solved puzzle changes it', () => {

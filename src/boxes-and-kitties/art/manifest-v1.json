@@ -16,8 +16,8 @@
     "coreOnlyAssets": 3,
     "chapters": 39,
     "chapterAssets": 3129,
-    "chapterFiles": 3528,
-    "phonePortraitRenditions": 399,
+    "chapterFiles": 3529,
+    "phonePortraitRenditions": 400,
     "byKind": {
       "archetype-sprite": 64,
       "background": 102,
@@ -27924,10 +27924,10 @@
       "archive": "bk-art-story-noon-at-midnight-v1.0.0.zip",
       "url": "https://github.com/platberlitz/neconyan-bk-art/releases/download/art-v1.0.0/bk-art-story-noon-at-midnight-v1.0.0.zip",
       "format": "zip",
-      "bytes": 23292680,
-      "sha256": "d43e83c4bceb90a6e76563dd6c152ec94f0b450d43f81d4741d4b8c45e693e64",
+      "bytes": 23497340,
+      "sha256": "21775887ce56da0d0134b7601015c311e81a4e442d69ac797e4febaf0a8923ec",
       "assetCount": 113,
-      "fileCount": 153,
+      "fileCount": 154,
       "files": [
         {
           "file": "cb-0378fb5ba5-720x1280.webp",
@@ -28360,6 +28360,15 @@
           "h": 900,
           "bytes": 191838,
           "sha256": "9096cb521ba9d3889873c19b2fdc97dc8b72d36d363dacb62c212869cb5ba008"
+        },
+        {
+          "file": "cg-68f9466aa0-900x1600.webp",
+          "id": "cg-68f9466aa0",
+          "variant": "phone-portrait",
+          "w": 900,
+          "h": 1600,
+          "bytes": 204530,
+          "sha256": "9c6137578dbc1adf63a0692756db744e7d1766b55a3bb0d92281b443a8f8c7af"
         },
         {
           "file": "cg-68f9466aa0.webp",
@@ -29307,10 +29316,10 @@
           "sha256": "8cb35481fb40978da48cae6536feb5b9bbd4ac84ad91b447b035f6e418c94fcf"
         }
       ],
-      "zipBytes": 23292680,
-      "zipSha256": "d43e83c4bceb90a6e76563dd6c152ec94f0b450d43f81d4741d4b8c45e693e64",
-      "uncompressedBytes": 23270554,
-      "totalBytes": 23292680
+      "zipBytes": 23497340,
+      "zipSha256": "21775887ce56da0d0134b7601015c311e81a4e442d69ac797e4febaf0a8923ec",
+      "uncompressedBytes": 23475084,
+      "totalBytes": 23497340
     },
     {
       "id": "story-doors-at-six",
@@ -168906,7 +168915,22 @@
       "genre": null,
       "chapter": "story-noon-at-midnight",
       "file": "cg-68f9466aa0.webp",
-      "renditions": [],
+      "renditions": [
+        {
+          "variant": "phone-portrait",
+          "size": "900x1600",
+          "chapter": "story-noon-at-midnight",
+          "file": "cg-68f9466aa0-900x1600.webp",
+          "w": 900,
+          "h": 1600,
+          "bytes": 204530,
+          "sha256": "9c6137578dbc1adf63a0692756db744e7d1766b55a3bb0d92281b443a8f8c7af",
+          "focus": {
+            "x": 0.5,
+            "y": 0.4
+          }
+        }
+      ],
       "w": 1600,
       "h": 900,
       "bytes": 193766,
