@@ -1,0 +1,1 @@
+- A streamed reply starting on a new browser connection is no longer mistaken for disconnected and cut short empty when the server checks a moments-old list of open connections.
