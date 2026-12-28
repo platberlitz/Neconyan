@@ -363,8 +363,9 @@
    .bk-pager-bar > .bk-more-below { order: 2; margin-inline: 0; }
    .bk-pager-bar > .bk-pager-extras { order: 3; flex: 0 0 auto; flex-direction: row-reverse; margin: 0; }
    .bk-pager-bar > .bk-pager-next { order: 5; }
-   .bk-story-pager.bk-story-pager :is(.bk-pager-bar, .bk-reader) button.menu_button:not([hidden]) { flex: 0 0 44px; gap: 0; width: 44px; min-width: 44px; height: 44px; min-height: 44px; margin-block: 0; padding: 0; }
-   .bk-story-pager :is(.bk-pager-bar, .bk-reader) button > span { font-size: 0; }
+   .bk-story-pager.bk-story-pager .bk-reader > button:has(> .bk-reader-speed):not([hidden]) { flex: 0 0 auto; width: min-content; min-width: 44px; padding-inline: .25rem; overflow-wrap: normal; > i { display: none; } }
+   .bk-reader-speed { font-size: .75rem; line-height: 1.1; }
+   .bk-story-pager :is(.bk-pager-bar, .bk-reader) button > span:not(.bk-reader-speed) { font-size: 0; }
   }
   /* Set by the page fit: a notice that leaves no room for a line or a choice lies on the scene. */
   .bk-manuscript.bk-manuscript:has(> .bk-table-notice[data-bk-tight]:not(:empty)) { overflow: visible; }
@@ -444,19 +445,27 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
   .bk-pages { flex: 0 1 auto; min-height: 0; }
   :is(.bk-pager-bar, .bk-reader) { flex: 0 0 auto; }
  }
- /* A short screen with large text has no room for the portrait. */
- @media (max-height: 700px) {
-  @container bk-reading (width <= 18rem) {
-   #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle']) [data-bk-small-pages] {
-    :is(.bk-stage-actors, .bk-stage-cast-space) { display: none; }
+ /* Large text: the buttons take one row each, so the names, the portrait and the story all fit. */
+ @container bk-reading (width <= 18rem) {
+  #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle']) [data-bk-small-pages] {
+    .bk-stage-cast-space { display: none; }
     .bk-stage-cast { position: static; }
     .bk-stage-plate { gap: 0; padding-block: .125rem; }
-    .bk-scene-title { font-size: 1.25rem; }
-    .bk-left > .bk-manuscript { top: calc(max(var(--bk-plate-end, 2.5rem), var(--bk-names-end, 0px)) + .25rem); padding-block: .25rem; }
     .bk-story-pager { gap: .25rem; }
     .bk-story-pager .bk-pager-bar.bk-pager-bar { flex-wrap: nowrap; gap: .25rem; > .bk-pager-status { flex: 1 1 auto; } > .bk-pager-extras { flex-direction: row-reverse; } > .bk-pager-next { order: 5; } }
     .bk-story-pager .bk-pager-bar.bk-pager-bar button { gap: 0; min-width: 44px; padding-inline: .25rem; }
-    .bk-story-pager :is(.bk-pager-bar, .bk-reader) button > span { font-size: 0; }
+    .bk-story-pager :is(.bk-pager-bar, .bk-reader) button > span:not(.bk-reader-speed) { font-size: 0; }
+  }
+ }
+ /* On a short screen a small portrait takes the names' place while no names show. */
+ @media (max-height: 700px) {
+  @container bk-reading (width <= 18rem) {
+   #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle']) [data-bk-small-pages] {
+    .bk-scene-title { font-size: 1.25rem; }
+    .bk-left > .bk-manuscript { top: calc(max(var(--bk-plate-end, 2.5rem), var(--bk-names-end, 0px)) + .25rem); padding-block: .25rem; }
+    .bk-left:is(:not([style*='--bk-names-end']), :has(.bk-stage-cast-wrap:not([hidden]))) .bk-stage-actors { display: none; }
+    .bk-left[style*='--bk-names-end'] .bk-actor-slot[data-bk-fit] { --bk-room: calc(var(--bk-names-end) - var(--bk-plate-end, 2.5rem) - .125rem); top: calc(var(--bk-plate-end, 2.5rem) + .125rem); width: var(--bk-room); height: var(--bk-room); }
+    .bk-actor-slot[data-bk-fit='initials'] { visibility: hidden; }
    }
   }
  }
@@ -491,7 +500,7 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
   > .bk-table-notice { position: relative; order: -1; flex: 0 0 auto; inset: auto; margin: 0 0 .25rem; }
   .bk-story-pager .bk-pager-bar.bk-pager-bar { flex-wrap: nowrap; gap: .25rem; > .bk-pager-status { flex: 1 1 auto; } > .bk-pager-extras { flex-direction: row-reverse; } > .bk-pager-next { order: 5; } }
   .bk-story-pager .bk-pager-bar.bk-pager-bar button { gap: 0; min-width: 44px; padding-inline: .25rem; }
-  .bk-story-pager :is(.bk-pager-bar, .bk-reader) button > span { font-size: 0; }
+  .bk-story-pager :is(.bk-pager-bar, .bk-reader) button > span:not(.bk-reader-speed) { font-size: 0; }
  }
  #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv']):not([data-bk-mode='battle']) [data-bk-small-pages] .bk-manuscript:has(> .bk-table-notice[data-bk-tight]:not(:empty)):not(:has(.bk-page--full-content[data-bk-active='true'], .bk-act-break)) { max-height: min(66%, 34rem); }
 }

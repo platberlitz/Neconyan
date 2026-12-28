@@ -837,6 +837,7 @@ async function personaAcrossLayouts(page, initials) {
     for (const layout of LAYOUTS) {
         await page.evaluate(value => { document.querySelector('#bk-root').dataset.bkLayout = value; }, layout);
         await settle(page);
+        await expect(page.locator('#bk-root'), 'the layout under test is the one in use').toHaveAttribute('data-bk-layout', layout);
         // NVL Overlay shows one person during narration, and it may be the other one.
         if (layout === 'nvl-overlay' && await page.locator(`${ROOT} .bk-stage-actors .bk-actor-slot:visible:not([data-bk-actor-id="pc"])`).count()) {
             await expect(actor).toBeHidden();
@@ -892,6 +893,20 @@ const sharedFace = page => page.evaluate(() => {
     const wide = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left);
     const high = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top);
     return Math.max(0, wide) * Math.max(0, high) / Math.min(a.width * a.height, b.width * b.height);
+});
+
+/** The names of people that lie on somebody's face, from brow to chin. */
+const namesOnFaces = page => page.evaluate(() => {
+    const faces = [...document.querySelectorAll('#bk-root .bk-stage-actors .bk-actor-slot[data-bk-fit="head"]')].filter(slot => slot.getClientRects().length).map(slot => {
+        const at = name => parseFloat(slot.style.getPropertyValue(`--bk-head-${name}`));
+        const { left, top } = slot.getBoundingClientRect();
+        const size = at('s');
+        return { left: left + at('x') - 0.3 * size, right: left + at('x') + 0.3 * size, top: top + at('y'), bottom: top + at('y') + 0.85 * size };
+    });
+    return [...document.querySelectorAll('#bk-root .bk-stage-cast > span')].filter(name => {
+        const box = name.getBoundingClientRect();
+        return faces.some(face => box.left < face.right && box.right > face.left && box.top < face.bottom && box.bottom > face.top);
+    }).map(name => name.textContent);
 });
 
 async function compareOrdinaryStage(app, info, phone) {
@@ -1045,8 +1060,10 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
                 await expect(page.locator(`${ROOT} .bk-stage-cast > span`)).toHaveText(['Alhaitham', 'Kris', 'Bryony Sallow', 'Kit Arkwright']);
                 if (phone || layout === 'nvl-overlay') {
                     await settleCssTransitions(page);
+                    if (phone) expect(await namesOnFaces(page), `${layout} at ${zoom} text: no name lies on a face`).toEqual([]);
                     for (const [name, covered] of await coveredNames(page)) expect(covered, `${layout} at ${zoom} text: ${name} can be read`).toBeLessThan(0.02);
                 }
+                await expect(page.locator('#bk-root'), 'the layout under test is still the one in use').toHaveAttribute('data-bk-layout', layout);
                 await screenshot(page, info, `two-faces-${size}-${layout}-${zoom.slice(0, -1)}`);
             }
         }

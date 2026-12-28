@@ -262,6 +262,13 @@ async function walkPages(page, onPage = async () => {}) {
     return words;
 }
 
+/** Reading and page buttons that show neither an icon nor a word. */
+const blankButtons = page => page.locator(`${ROOT} .bk-story-pager`).evaluate(pager => [...pager.querySelectorAll('.bk-pager-bar button, .bk-reader button')]
+    .filter(node => node.getClientRects().length)
+    .filter(node => ![...node.querySelectorAll('i, svg')].some(icon => icon.getBoundingClientRect().width > 1)
+        && ![...node.querySelectorAll('span')].some(span => span.textContent.trim() && parseFloat(getComputedStyle(span).fontSize) > 1 && span.getBoundingClientRect().width > 1))
+    .map(node => node.getAttribute('aria-label') || node.textContent));
+
 test('NVL Overlay on a phone shows every name, the portrait and the story apart, and every page whole', async ({ app }, info) => {
     test.setTimeout(240000);
     const { page } = await openAccount(app, { phone: true });
@@ -269,7 +276,8 @@ test('NVL Overlay on a phone shows every name, the portrait and the story apart,
     await beginStory(page, 'Twelve for Supper', true);
     await closeStageCard(page, true);
     await page.evaluate(() => { document.querySelector('#bk-root').dataset.bkLayout = 'nvl-overlay'; });
-    for (const [width, height, zoom] of [[393, 852, '100%'], [393, 852, '125%'], [393, 852, '150%'], [360, 640, '150%']]) {
+    // The largest text comes first, as if opened there, and again after the short screen.
+    for (const [width, height, zoom] of [[393, 852, '150%'], [393, 852, '100%'], [393, 852, '125%'], [360, 640, '150%'], [393, 852, '150%'], [360, 640, '150%']]) {
         await page.setViewportSize({ width, height });
         await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
         await settleCssTransitions(page);
@@ -284,9 +292,14 @@ test('NVL Overlay on a phone shows every name, the portrait and the story apart,
                 named: names.length > 0 && story.length === 3,
                 nameCovered: names.some(name => [...people, ...story].some(box => over(name, box))),
                 portraitOnStory: people.some(person => story.some(box => over(person, box))),
-                people: people.length <= 1,
+                people: people.length === (innerHeight > 700 ? 1 : 0),
+                // Nothing was swiped: the round portrait, the words and the buttons are on screen as they are.
+                onScreen: [...names, ...people, ...story].every(box => box.top >= stage.getBoundingClientRect().top - 1 && box.bottom <= document.querySelector('#bk-root .bk-tabs').getBoundingClientRect().top + 1),
+                short: Boolean(document.querySelector('#bk-root .bk-page--full-content')),
             };
-        }), { message: `${width}x${height} at ${zoom}` }).toEqual({ named: true, nameCovered: false, portraitOnStory: false, people: true });
+        }), { message: `${width}x${height} at ${zoom}` }).toEqual({ named: true, nameCovered: false, portraitOnStory: false, people: true, onScreen: true, short: false });
+        expect(await blankButtons(page), `${width}x${height} at ${zoom}`).toEqual([]);
+        await expect(page.locator(`${ROOT} .bk-reader-speed`)).toContainText('Normal');
         await screenshot(page, info, `nvl-names-${width}-${parseInt(zoom)}`);
     }
     expect((await walkPages(page)).length).toBeGreaterThan(2);
@@ -294,6 +307,10 @@ test('NVL Overlay on a phone shows every name, the portrait and the story apart,
     await expect(last).toBeInViewport({ ratio: 0.99 });
     await last.tap({ trial: true });
     await screenshot(page, info, 'nvl-small-last-page');
+    await page.setViewportSize({ width: 852, height: 393 });
+    await settleCssTransitions(page);
+    await settle(page);
+    expect(await blankButtons(page), 'sideways').toEqual([]);
 });
 
 test('an opened ruling is read page by page, and closing it returns to the same words', async ({ app }, info) => {

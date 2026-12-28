@@ -69,10 +69,11 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
     const clearNames = jobs => {
         if (!namesEl || !namesHome) return;
         if (namesEl.parentElement !== namesHome) namesHome.append(namesEl);
-        namesEl.style.removeProperty('top');
+        for (const edge of ['top', 'left']) namesEl.style.removeProperty(edge);
         if (!jobs[0]?.phone || jobs[0].layout === 'nvl-overlay' || !shown(namesEl)) return;
         const top = stage.getBoundingClientRect().top;
         const names = [...namesEl.children].map(name => name.getBoundingClientRect());
+        const faces = [];
         let covered = false;
         let below = 0;
         for (const { slot, rows } of jobs) {
@@ -81,6 +82,8 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             const [x, y, w, h] = VARS.map(px);
             below = Math.max(below, box.top - top + px(HEAD_VARS[1]) + px(HEAD_VARS[2]));
             if (!w || !h) continue;
+            const [headX, headY, headS] = HEAD_VARS.map(px);
+            faces.push({ left: box.left + headX - headS * 0.3, right: box.left + headX + headS * 0.3, top: box.top + headY, bottom: box.top + headY + headS * 0.85 });
             const left = box.left + x;
             const cutout = slot.dataset.bkCutout === 'true' && rows?.length ? rows : [[0, 1]];
             covered ||= names.some(name => {
@@ -93,8 +96,15 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
         stage.append(namesEl);
         const page = stage.parentElement?.querySelector('.bk-manuscript')?.getBoundingClientRect();
         const party = stage.querySelector('.bk-party-pips')?.getBoundingClientRect();
-        const floor = Math.min(stage.clientHeight, ...[page, party].map(box => box?.height ? box.top - top : Infinity)) - namesEl.offsetHeight - 4;
-        namesEl.style.top = `${Math.round(Math.min(below + 8, floor))}px`;
+        const floorOver = boxes => Math.min(stage.clientHeight, ...boxes.map(box => box?.height ? box.top - top : Infinity)) - namesEl.offsetHeight - 4;
+        const place = boxes => { namesEl.style.top = `${Math.round(Math.min(below + 8, floorOver(boxes)))}px`; };
+        const onFace = () => [...namesEl.children].map(name => name.getBoundingClientRect())
+            .some(name => faces.some(face => name.left < face.right && name.right > face.left && name.top < face.bottom && name.bottom > face.top));
+        place([page, party]);
+        if (!party?.height || !onFace()) return;
+        // The party's pictures push the row up onto a face: the names stand beside those instead.
+        namesEl.style.left = `${Math.round(party.right - stage.getBoundingClientRect().left + 6)}px`;
+        place([page]);
     };
 
     /** Initials stand where the face would: beside a partner, level with it and clear of the title. */
