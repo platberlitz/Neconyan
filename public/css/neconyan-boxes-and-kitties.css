@@ -858,7 +858,15 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
 #bk-root .bk-working-template, #bk-root .bk-working-cancel, #bk-root .bk-working-retry { min-height: 44px; }
 /* Short of room: the face goes, and the note is only spoken. */
 #bk-root [data-bk-tight] .bk-working-face, #bk-root .bk-pager:has([data-bk-tight]) .bk-page--tight :is(.bk-bubble-role, .bk-bubble-expr) { display: none; }
-#bk-root [data-bk-tight] .bk-working-cue { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#bk-root [data-bk-tight] .bk-working-cue, #bk-root [data-bk-tight='row'] .bk-working-detail { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* Still short of room: the card takes one row, and its buttons are icons that keep their spoken names. */
+#bk-root .bk-working[data-bk-tight='row'] { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: .125rem .375rem .125rem .5rem; }
+#bk-root [data-bk-tight='row'] .bk-working-row { gap: .375rem; }
+#bk-root [data-bk-tight='row'] .bk-working-label { font-size: .75rem; line-height: 1.2; }
+#bk-root [data-bk-tight='row'] .bk-working-actions { flex-wrap: nowrap; gap: .25rem; }
+#bk-root [data-bk-tight='row'] .bk-working-actions > button { gap: 0; min-width: 44px; padding: 0; }
+#bk-root [data-bk-tight='row'] .bk-working-actions > button > span { font-size: 0; }
+#bk-root .bk-working:not([data-bk-tight='row']) .bk-working-cancel > i { display: none; }
 #bk-root .bk-setup-persona-voice { display: grid; gap: .125rem; margin-top: .5rem; }
 /* Shared segments */
 #bk-root .bk-studio-field { display: grid; gap: .375rem; min-width: 0; }
@@ -1035,9 +1043,9 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-aside-box { width: 100%; max-height: none; }
 #bk-root [data-bk-small-pages] .bk-page--bare :is(.bk-bubble-role, .bk-bubble-expr) { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble-body { grid-column: 1 / -1; }
-#bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble { padding-block: 0 .125rem; &, > .bk-bubble-body { row-gap: 0; } }
-#bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble-head { flex-wrap: nowrap; margin-block-end: 0; padding: 0 .5rem; line-height: 1.2; }
-#bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble-text { line-height: 1.3; }
+#bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble { padding-block: 0 .125rem; row-gap: 0; }
+#bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble-head { flex-wrap: nowrap; padding: 0 .5rem; line-height: 1.2; }
+#bk-root#bk-root [data-bk-small-pages] .bk-page--least { .bk-bubble-body { row-gap: 0; } .bk-bubble-head { margin-block-end: 0; } .bk-bubble-text { line-height: 1.3; } }
 #bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble-name { min-width: 0; overflow: hidden; font-size: .75rem; letter-spacing: 0; text-overflow: ellipsis; white-space: nowrap; }
 #bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble-part { flex: none; }
 /* Narration has no name tab to leave room for, and its part number stands beside the words. */

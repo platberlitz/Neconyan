@@ -73,7 +73,7 @@ function useMeasured(pager) {
     const table = pager.element.closest('.bk-table-view');
     const root = table?.closest('#bk-root');
     const boxes = [document.documentElement, document.body, root, table, pager.element].map(node => node?.cloneNode?.(false).outerHTML);
-    const tight = table ? [...table.querySelectorAll('[data-bk-tight]')].map(node => node.className) : [];
+    const tight = table ? [...table.querySelectorAll('[data-bk-tight]')].map(node => `${node.className}:${node.dataset.bkTight}`) : [];
     // The page count, the music and the turn's phase change all the time and style nothing.
     const around = [...boxes, ...tight, globalThis.innerWidth, globalThis.innerHeight, document.styleSheets?.length].join('|')
         .replace(/ data-bk-(?:pages|audio[\w-]*|voice|phase|parked)="[^"]*"/g, '');
@@ -266,7 +266,7 @@ export function fitPages(pages, pager, { reading, limit, draft = false } = {}) {
     useMeasured(pager);
     let placed = null;
     function fit(page) {
-        slide.classList.remove('bk-page--tight', 'bk-page--bare', 'bk-page--low');
+        slide.classList.remove('bk-page--tight', 'bk-page--bare', 'bk-page--low', 'bk-page--least');
         const { node, beat, at: [i, offset] } = page;
         const ruling = [...node.children].find(kid => kid.matches('.bk-ruling'));
         if (ruling?.querySelector('.bk-roll-strip[open], .bk-callout-plaque')) {
@@ -335,7 +335,7 @@ export function fitPages(pages, pager, { reading, limit, draft = false } = {}) {
             let className = 'bk-page--tight';
             slide.classList.add(className);
             // The words come before the role and the mood, which screen readers still hear, and then before the room around the name.
-            for (const step of head ? ['bk-page--bare', 'bk-page--low'] : []) {
+            for (const step of head ? ['bk-page--bare', 'bk-page--low', 'bk-page--least'] : []) {
                 if (fits(sample, story)) break;
                 className += ` ${step}`;
                 slide.classList.add(step);

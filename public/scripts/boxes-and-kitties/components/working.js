@@ -63,7 +63,7 @@ export function createWorkingCard({
     const cueEl = h('p', { class: 'bk-quiet bk-working-cue', hidden: true });
 
     const templateBtn = onTemplate ? button('Use the house template', { variant: 'quiet', iconName: 'fa-feather', className: 'bk-working-template', onclick: () => void runAction(onTemplate) }) : null;
-    const cancelBtn = onCancel ? button('Cancel', { variant: 'quiet', className: 'bk-working-cancel', onclick: () => void runAction(onCancel) }) : null;
+    const cancelBtn = onCancel ? button('Cancel', { variant: 'quiet', iconName: 'fa-xmark', className: 'bk-working-cancel', onclick: () => void runAction(onCancel) }) : null;
     const retryBtn = onRetry ? button('Retry', { variant: 'quiet', iconName: 'fa-rotate-right', className: 'bk-working-retry', onclick: () => void runAction(onRetry) }) : null;
     const actionsRow = h('div', { class: 'bk-working-actions', hidden: true });
 

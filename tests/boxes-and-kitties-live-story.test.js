@@ -235,7 +235,7 @@ describe('P1-32 the page being read owns the stage speaker', () => {
         }
     });
 
-    test('the waiting card gives way before a phone page does, and a long live line keeps its first words', async () => {
+    test.each([['once', ''], ['twice, down to one row', 'row']])('the waiting card gives way %s before a phone page does, and a long live line keeps its first words', async (_times, given) => {
         const { innerWidth, innerHeight, getComputedStyle } = globalThis;
         Object.assign(globalThis, {
             innerWidth: 393,
@@ -245,11 +245,11 @@ describe('P1-32 the page being read owns the stage speaker', () => {
         document.getElementById('bk-root').dataset.bkDevice = 'phone';
         await import('../public/scripts/boxes-and-kitties/components/page-fit.js');
         const card = ui.h('div', { class: 'bk-working' });
-        // The tall card leaves room for five characters, the short one for forty.
+        // The card leaves room for five characters until it has given way as far as needed, and then for forty.
         const create = document.createElement;
         document.createElement = tag => {
             const node = create(tag);
-            Object.defineProperty(node, 'clientHeight', { get: () => ('bkTight' in card.dataset ? 40 : 5) });
+            Object.defineProperty(node, 'clientHeight', { get: () => (card.dataset.bkTight === given ? 40 : 5) });
             Object.defineProperty(node, 'scrollHeight', {
                 get: () => node.querySelectorAll('.bk-bubble-text').reduce((length, line) => length + line.textContent.length, 0),
             });
@@ -269,7 +269,7 @@ describe('P1-32 the page being read owns the stage speaker', () => {
             streamLine(ctrl, 0, { tag: 'narrate' }, line);
             render();
             await flush();
-            expect('bkTight' in card.dataset).toBe(true);
+            expect(card.dataset.bkTight).toBe(given);
             expect(story.pager.count()).toBeGreaterThan(1);
             expect([...story.pager.track.children].some(slide => slide.className.includes('full-content'))).toBe(false);
             expect(shown()).toBe(line);

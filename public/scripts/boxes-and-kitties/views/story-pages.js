@@ -466,7 +466,8 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             : stored?.[0] === baseKey && stored[3] ? stored[1]
                 : lastTalkKey === phoneTalk.key && baseKey === lastBaseKey ? reading : null);
         const canGive = box => Boolean(box) && !('bkTight' in box.dataset);
-        const draft = canGive(dockWorking && workingNode) || canGive(noticeText && notice);
+        const canRow = () => Boolean(dockWorking) && workingNode.dataset.bkTight === '';
+        const draft = canGive(dockWorking && workingNode) || canGive(noticeText && notice) || canRow();
         passages = pages.map(page => ({ ...page, node: page.node.cloneNode(true) }));
         if (drawnFor && pageFit && hasChoices && choicesPageIndex < 0 && slowest > 120 && passages.length > 1 && !measuredAhead) {
             finishing = setTimeout(finishAhead, 0, passages);
@@ -490,8 +491,14 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             box.dataset.bkTight = '';
             return true;
         };
+        // The card gives way twice: last of all it shrinks to a single row.
+        const giveRow = () => {
+            if (!canRow()) return false;
+            workingNode.dataset.bkTight = 'row';
+            return true;
+        };
         recovering = cramped();
-        if (recovering && (giveWay(dockWorking && workingNode) || giveWay(noticeText && notice))) {
+        if (recovering && (giveWay(dockWorking && workingNode) || giveWay(noticeText && notice) || giveRow())) {
             return render(args, limit && pager.track.clientHeight, { focus });
         }
         // A combined ruling and first line may become two pages as the reply grows or seals.
