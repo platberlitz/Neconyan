@@ -78,12 +78,12 @@ export function fitPages(pages, pager, room) {
     const fitted = pages.flatMap((page) => {
         const { node, beat, at: [i] } = page;
         const kids = [...node.children];
-        const story = kids.filter(kid => kid.matches('.bk-bubble, .bk-aside-box'));
+        const story = kids.filter(kid => kid.matches('.bk-bubble, .bk-aside-box, .bk-talk-act'));
         const main = story.at(-1);
-        const line = beat && beat.kind !== 'report' && (main?.querySelector('.bk-spoken-line') || main?.querySelector('.bk-bubble-text'));
+        const line = main?.querySelector('.bk-spoken-line, .bk-talk-act > span') || (beat?.kind !== 'report' && main?.querySelector('.bk-bubble-text'));
         if (!line?.firstChild) return [page];
-        const speech = beat.kind === 'spoken' || beat.tag === 'say' || beat.tag === 'player';
-        const text = speech ? bareSpeech(beat.text) : beat.text;
+        const speech = !page.verbatim && (beat?.kind === 'spoken' || beat?.tag === 'say' || beat?.tag === 'player');
+        const text = speech ? bareSpeech(beat.text) : page.verbatim || !beat ? line.textContent : beat.text;
         const badge = h('span', { class: 'bk-bubble-part bk-num', text: '1/2' });
         const fits = (part, list) => {
             line.firstChild.nodeValue = speech ? `‘${part}’` : part;
@@ -94,11 +94,11 @@ export function fitPages(pages, pager, room) {
             return (list === story && part.length < 16) || !tooTall(slide);
         };
         main.querySelector('.bk-bubble-part')?.remove();
-        beat.from = 0;
+        if (beat) beat.from = 0;
         if (fits(text, kids)) return [page];
         const before = kids.slice(0, kids.indexOf(story[0]));
         const after = kids.slice(kids.indexOf(main) + 1);
-        main.querySelector('.bk-bubble-head').append(badge);
+        main.querySelector('.bk-bubble-head')?.append(badge);
         const split = lead => { const first = [...lead, ...story]; return splitToFit(text, (part, n) => fits(part, n || !lead.length ? story : first), page.live); };
         let lead = before;
         let parts = split(lead);
@@ -116,7 +116,7 @@ export function fitPages(pages, pager, room) {
             if (own !== node) own.querySelector('.bk-live-caret')?.remove();
             if (!n) own.prepend(...lead);
             if (part === last) own.append(...tail);
-            return { ...page, at: [i, part.from], node: own, beat: page.live && own === node ? Object.assign(beat, { from: part.from }) : { ...beat, text: part.text } };
+            return { ...page, at: [i, part.from], node: own, beat: beat && (page.live && own === node ? Object.assign(beat, { from: part.from }) : { ...beat, text: part.text }) };
         });
         return [...(lead === before ? [] : extra(before, -1)), ...made, ...(tail === after ? [] : extra(after, text.length))];
     });

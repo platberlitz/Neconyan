@@ -50,6 +50,7 @@ export function latestTurn(view) {
 export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, onFaces, onOpenLog } = {}) {
     let lastContentKey = '';
     let lastBaseKey = '';
+    let lastTalkKey = '';
     let drawn = [];
     let returnToChoices = false;
     let choicesPageIndex = -1;
@@ -80,7 +81,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         // The keyboard changes the height too: the Choices page is left alone until the page is turned.
         if (!lastRenderArgs || !slide || isOnChoicesPage()) return;
         if (boxOf() === drawnFor) {
-            if (!drawnFor || !pager.current().beat || !pageFit.tooTall(slide)) return;
+            if (!drawnFor || !pager.current().at || !pageFit.tooTall(slide)) return;
             // Again only with less height than measured, or more to show.
             const height = Math.max(pageFit.heightOf(slide), 96);
             if (grown ? slide.innerHTML === tried : height >= measured) return;
@@ -138,7 +139,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
 
     function render(args) {
         lastRenderArgs = args;
-        const { view, names, pendingRuling, rolledShown, setRolledShown, clearPending, isOpeningWaiting, hasChoices, battleView = null, workingNode = null, liveStory = null } = args;
+        const { view, names, pendingRuling, rolledShown, setRolledShown, clearPending, isOpeningWaiting, hasChoices, battleView = null, workingNode = null, liveStory = null, phoneTalk = null } = args;
         const state = view.state;
         const turns = Array.isArray(state.turns) ? state.turns : [];
         const battle = state?.mode === 'battle' && state.battle ? state.battle : null;
@@ -146,6 +147,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         let pages = [];
         const allBeats = [];
         let wasOnChoices = isOnChoicesPage();
+        const drawnChoiceIndex = choicesPageIndex;
         const place = pager.track.children[pager.index()]?.scrollTop;
         let contentKey = '';
         let baseKey = '';
@@ -243,6 +245,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         }
         pager.setDock(dockWorking ? workingNode : null);
         if (baseKey !== lastBaseKey) room = Infinity;
+        const talkStart = pages.length;
+        if (phoneTalk) {
+            pages.push(...phoneTalk.transcript.map(page => ({ ...page, node: page.node.cloneNode(true) })));
+            contentKey += `:talk:${phoneTalk.key}`;
+        }
         pages.forEach((page, i) => { page.at = [i, 0]; });
         drawnFor = boxOf();
         if (drawnFor && pageFit) ({ pages, measured } = pageFit.fitPages(pages, pager, room));
@@ -258,14 +265,15 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             choicesPageIndex = pages.length;
             if (choicesBox.parentNode !== choicesPage) choicesPage.append(choicesBox);
             pages.push({ kind: 'choices', label: battle ? 'Your move' : 'Choices', className: 'bk-page--choices', node: choicesPage });
+            pages.push(...(phoneTalk?.controls || []));
         }
 
         onFaces?.(collectPortraitUrls(allBeats, view));
         const prevIndex = pager.index();
         const sameContent = contentKey === lastContentKey;
         // A late piece redraws the same story: a page that comes out alike stays.
-        const next = pages.map(({ kind, node }) => ({ node, html: kind === 'beat' && !liveBuilt && node.outerHTML }));
-        const kept = [choicesPage];
+        const next = pages.map(({ kind, node }) => ({ node, html: (kind === 'talk' || (kind === 'beat' && !liveBuilt)) && node.outerHTML }));
+        const kept = [choicesPage, ...(phoneTalk?.controls || []).map(page => page.node)];
         if (sameContent) {
             next.forEach((page, i) => {
                 if (!page.html || page.html !== drawn[i]?.html) return;
@@ -292,11 +300,17 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const placeOf = ([i, from]) => Math.max(0, pages.findLastIndex(({ at }) => at && (at[0] < i || (at[0] === i && at[1] <= from))));
         let jumpTo = !sameTurn ? 0 : reading ? placeOf(reading) : prevIndex;
         if (sameTurn && choicesPageIndex >= 0 && (returnToChoices || wasOnChoices)) {
-            jumpTo = choicesPageIndex;
+            const oldGroup = drawnChoiceIndex < 0 ? 0 : Math.max(0, prevIndex - drawnChoiceIndex);
+            jumpTo = phoneTalk?.key === lastTalkKey ? Math.min(choicesPageIndex + oldGroup, pages.length - 1) : choicesPageIndex;
             returnToChoices = false;
+        }
+        if (sameTurn && phoneTalk?.transcript.length && phoneTalk.key !== lastTalkKey && (wasOnChoices || pager.current()?.kind === 'talk')) {
+            jumpTo = placeOf([talkStart, 0]);
+            reading = pages[jumpTo].at;
         }
         lastContentKey = contentKey;
         lastBaseKey = baseKey;
+        lastTalkKey = phoneTalk?.key || '';
         logBtn.hidden = !turns.length && !beatsForOpening(view).length;
 
         pager.setPages(pages, { jumpTo, instant: true, silent: true });

@@ -290,6 +290,11 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             await goToChoicesPage(page, phone);
             const leave = page.locator(`${ROOT} .bk-page--choices .bk-talk-leave:not([disabled])`);
             if (await leave.count()) {
+                while (!await leave.evaluate(node => node.closest('.bk-page').dataset.bkActive === 'true')) {
+                    const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+                    await expect(next).toBeEnabled();
+                    await press(page, next, phone);
+                }
                 await follow(page, () => press(page, leave.first(), phone));
                 await settled(page);
                 await goToChoicesPage(page, phone);

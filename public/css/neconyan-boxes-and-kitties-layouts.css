@@ -243,7 +243,7 @@
  #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv'],[data-bk-layout='nvl-overlay']) .bk-table-view .bk-stage { position: absolute; inset: 0; height: 100%; z-index: 0; }
  #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv'],[data-bk-layout='nvl-overlay']) .bk-table-view .bk-plate { align-items: flex-start; }
  #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv']) .bk-table-view .bk-manuscript { position: absolute; inset-inline: 0; inset-block-end: 0; z-index: 3; max-height: max(min(48%, 24rem), min(68%, 19rem)); }
- #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv']) .bk-table-view[data-bk-page-kind='choices'] .bk-manuscript { max-height: min(72%, 34rem); }
+ #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv']) .bk-table-view[data-bk-page-kind='choices']:not([data-bk-paged-talk]) .bk-manuscript { max-height: min(72%, 34rem); }
 
  /* 1. Phantom Stage (Phone) */
  #bk-root[data-bk-layout='phantom-stage'] .bk-stage-plate { width: fit-content; max-width: 78%; margin: .625rem; padding: .375rem .6875rem; border-inline-start: 4px solid var(--neco-ginger); border-radius: 3px; background: color-mix(in oklch, var(--bk-stage-dark) 90%, transparent); transform: rotate(-1.2deg); }

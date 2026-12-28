@@ -91,6 +91,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let talk = null;
     let talkLoading = null;
     let talkBeat = null;
+    let phoneTalk = null;
     const talkFocus = beat => { if (talkBeat !== beat) { talkBeat = beat; renderGm(); } };
     let reader = null;
     // The card a typed line was pointed to, until the next one is said.
@@ -98,7 +99,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const ensureTalk = () => (talkLoading ??= Promise.all([import('./table-talk.js'), actions?.ensurePlayStyles?.()]).then(([{ createTalk }]) => {
         if (destroyed) return;
         talk = createTalk({
-            getView: () => view, kittyless, say, cue, focus: talkFocus, refresh: renderChoices,
+            getView: () => view, kittyless, say, cue, focus: talkFocus, refresh: () => {
+                renderChoices();
+                if (phoneTalk) renderStory();
+            },
             composer: () => composer,
             send: async body => {
                 pointed = null;
@@ -871,7 +875,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             clear(story);
             story.append(storyPages.element);
         }
-        storyPages.render({ ...shared, hasChoices: choicesBox.childNodes.length > 0 });
+        storyPages.render({ ...shared, hasChoices: choicesBox.childNodes.length > 0, phoneTalk });
     }
 
     // A late piece of the table redraws the same choices, once a press under way lands.
@@ -903,6 +907,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (!dealt && lastSetKey) lastSetKey = '-';
         owed = pressed && sameSet;
         if (owed) return;
+        phoneTalk = null;
+        delete element.dataset.bkPagedTalk;
         const was = sameSet && choicesBox.contains(document.activeElement) ? document.activeElement : null;
         const sayFocused = document.activeElement?.id === 'bk-say-input';
         const freeFocused = document.activeElement?.id === 'bk-free-action-input';
@@ -939,7 +945,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const battle = inBattle(state);
         if (state.mode === 'dialogue' || (!any && state.adventure?.lastTalk)) {
             if (!talk) return void ensureTalk();
-            append(choicesBox, talk.render(freeFocused));
+            const conversation = talk.render(freeFocused);
+            append(choicesBox, conversation);
+            if (scene && currentFlow === 'pages' && bkRoot?.dataset.bkDevice === 'phone') {
+                phoneTalk = talk.pages(conversation);
+                if (phoneTalk) element.dataset.bkPagedTalk = 'true';
+            }
             if (pointed) scene?.pointTo(choicesBox, pointed);
             return;
         }
@@ -1202,7 +1213,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function renderStageActors(gmUrl, expression) {
-        const talk = (activePageKind === 'choices' || currentFlow === 'scroll') && talkBeat;
+        const talk = (activePageKind === 'choices' || activePageKind === 'talk' || currentFlow === 'scroll') && talkBeat;
         const beat = talk || activeBeat, kind = talk ? 'beat' : activePageKind;
         const personaMode = bkRoot?.dataset.bkPersona || 'auto';
         const pictureless = bkRoot?.dataset.bkPictureless === 'true';
@@ -1416,9 +1427,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function setLayout({ layout, device } = {}) {
+        const deviceChanged = device && device !== element.dataset.bkDevice;
         if (layout) element.dataset.bkLayout = layout;
         if (device) element.dataset.bkDevice = device;
         syncSafeLookControl();
+        if (deviceChanged && scene && (phoneTalk || view.state.mode === 'dialogue')) renderChoices();
         renderStory();
         renderGm();
     }

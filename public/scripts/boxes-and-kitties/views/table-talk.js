@@ -15,6 +15,7 @@ const talkTo = (name, chip) => [
 
 // A talk at the table: a picked line shows at once, its reply pending.
 export function createTalk(ctx) {
+    const bubbleBeats = new WeakMap();
     let pending = null;
     let said = '';
     let held = null;
@@ -61,7 +62,11 @@ export function createTalk(ctx) {
             item && raw ? h('p', { class: 'bk-talk-act' }, [icon('fa-box-open'), h('span', { text: raw })]) : null,
             !item && waitIntent && raw ? h('p', { class: 'bk-talk-act' }, [icon('fa-comment-dots'), h('span', { text: raw })]) : null,
             ...beatsForLines(reply ? [{ tag: 'say', speaker: npc, text: reply }] : [], '', view(), { spoken: (item || waitIntent) ? '' : raw })
-                .map(beat => renderBubble(beat, { kittyless: ctx.kittyless, compact: true })),
+                .map(beat => {
+                    const bubble = renderBubble(beat, { kittyless: ctx.kittyless, compact: true });
+                    bubbleBeats.set(bubble, beat);
+                    return bubble;
+                }),
         ]);
         // A reply mixes words and their own quotes, so it reads as written.
         const quote = box.querySelector('.bk-say');
@@ -222,9 +227,53 @@ export function createTalk(ctx) {
         return Boolean(result?.state);
     }
 
+    function pages(node) {
+        if (!node) return null;
+        const transcript = [...(node.querySelector('.bk-talk-log')?.children || [])].map(part => {
+            const beat = bubbleBeats.get(part);
+            return {
+                kind: 'talk',
+                label: beat?.speakerName || 'Conversation',
+                beat,
+                verbatim: beat?.role !== 'player',
+                node: h('div', { class: 'bk-page-inner bk-talk-log', 'data-i18n-ignore': 'true' }, [part]),
+            };
+        });
+        node.querySelector('.bk-talk-log')?.remove();
+        const lines = node.querySelector('.bk-talk-lines');
+        const wait = node.querySelector('.bk-talk-wait');
+        const actions = node.querySelector('.bk-talk-actions');
+        const own = node.querySelector('.bk-talk-own');
+        const offers = [...(lines?.querySelectorAll(':scope > .bk-talk-line') || [])];
+        const controls = [];
+        if (offers.length) {
+            // A pair of choices leaves room for the face and the page controls.
+            const header = node.querySelector('.bk-talk-head');
+            for (let i = 2; i < offers.length; i += 2) {
+                const next = lines.cloneNode(false);
+                next.append(...offers.slice(i, i + 2));
+                controls.push(h('div', { class: 'bk-talk' }, [header.cloneNode(true), next]));
+            }
+            const tail = h('div', { class: 'bk-talk' }, [header.cloneNode(true), actions, own].filter(Boolean));
+            controls.push(tail);
+        }
+        if (wait) transcript.push({ kind: 'talk', label: 'Thinking', node: h('div', { class: 'bk-page-inner' }, [wait]) });
+        const key = JSON.stringify(transcript.map(page => page.node.textContent));
+        return {
+            transcript, key,
+            controls: controls.map(control => ({
+                kind: 'choices',
+                label: 'Choices',
+                className: 'bk-page--choices',
+                node: h('div', { class: 'bk-page-inner bk-page-choices' }, [h('section', { class: 'bk-choices', 'aria-label': 'Choices' }, [control])]),
+            })),
+        };
+    }
+
     return {
         row,
         render,
+        pages,
         typed,
         speak,
     };

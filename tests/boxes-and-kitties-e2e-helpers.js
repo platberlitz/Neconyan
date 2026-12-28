@@ -143,7 +143,8 @@ export async function goToChoicesPage(page, phone) {
     if (!isPages) return;
     const hasChoicesPage = await page.locator(`${ROOT} .bk-page--choices`).count();
     if (!hasChoicesPage) return;
-    const onChoices = await page.locator(`${ROOT} .bk-page--choices[data-bk-active='true']`).count();
+    const active = `${ROOT} .bk-page--choices[data-bk-active='true']`;
+    const onChoices = await page.locator(active).count();
     if (!onChoices) {
         const jump = page.locator(`${ROOT} .bk-to-choices-btn`);
         if (await jump.isVisible().catch(() => false)) {
@@ -151,20 +152,19 @@ export async function goToChoicesPage(page, phone) {
         } else {
             // Fall back to stepping forward with Next until the Choices page is active.
             for (let i = 0; i < 16; i += 1) {
-                if (await page.locator(`${ROOT} .bk-page--choices[data-bk-active='true']`).count()) break;
+                if (await page.locator(active).count()) break;
                 const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
                 if (await next.isDisabled()) break;
                 await press(page, next, phone);
             }
         }
     }
-    await expect(page.locator(`${ROOT} .bk-page--choices`)).toHaveAttribute('data-bk-active', 'true', { timeout: 10000 });
-    await expect.poll(() => page.evaluate(() => {
+    await expect(page.locator(active)).toBeVisible({ timeout: 10000 });
+    await expect.poll(() => page.evaluate(selector => {
         const track = document.querySelector('#bk-root .bk-story-pager .bk-pages');
-        const target = document.querySelector('#bk-root .bk-page--choices');
-        if (!track || !target) return true;
-        return Math.abs(target.getBoundingClientRect().left - track.getBoundingClientRect().left) <= 4;
-    }), { timeout: 10000 }).toBe(true);
+        const target = document.querySelector(selector);
+        return Boolean(track && target && Math.abs(target.getBoundingClientRect().left - track.getBoundingClientRect().left) <= 4);
+    }, active), { timeout: 10000 }).toBe(true);
 }
 
 export function currentTurnNumber(page) {

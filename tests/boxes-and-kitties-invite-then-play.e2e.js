@@ -140,14 +140,30 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await tap(talk);
         await settled(page);
         await goToChoicesPage(page, phone);
-        const line = page.locator(`${ROOT} .bk-page--choices .bk-talk-lines .bk-plaque`).first();
+        const active = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`);
+        const line = active.locator('.bk-talk-lines .bk-plaque').first();
         await expect(line).toBeVisible();
         const sent = prompts.length;
         await tap(line);
         await expect.poll(() => prompts.length, { timeout: 30000 }).toBeGreaterThan(sent);
         await settled(page);
         expect(prompts.slice(sent).join('\n')).toContain('Hazel Thorne');
+        if (phone) {
+            await expect(active).toHaveAttribute('data-bk-page-kind', 'talk');
+            await expect(page.locator(`${ROOT} .bk-more-below:visible`)).toHaveCount(0);
+            await expect.poll(() => active.evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+        }
         await show('surprise-4-talking');
+        if (phone) {
+            await goToChoicesPage(page, phone);
+            await expect(line).toBeEnabled();
+            await expect.poll(() => active.evaluate(node => {
+                const last = node.querySelector('.bk-talk-lines .bk-plaque:last-child');
+                return last?.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom;
+            })).toBeLessThanOrEqual(1);
+            await expect(page.locator(`${ROOT} .bk-more-below:visible`)).toHaveCount(0);
+            await show('surprise-4-next-choices');
+        }
         await journal('Hazel Thorne');
         await show('surprise-5-journal');
     });
