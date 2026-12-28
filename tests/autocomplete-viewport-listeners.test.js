@@ -42,17 +42,19 @@ function createInput() {
 /** Opens the list the way show() does once it has found something to offer. */
 function open(ac) {
     ac.isActive = true;
-    ac.followViewport(true);
+    ac.followPage(true);
 }
 
 beforeEach(() => {
     globalThis.document = { createElement: element, body: element() };
+    globalThis.MutationObserver = class { observe() {} disconnect() {} };
     globalThis.window = Object.assign(countedTarget(), { visualViewport: countedTarget() });
 });
 
 afterEach(() => {
     delete globalThis.document;
     delete globalThis.window;
+    delete globalThis.MutationObserver;
 });
 
 const listeners = () => [...window.live, ...[...window.visualViewport.live].map(type => `viewport ${type}`)];
