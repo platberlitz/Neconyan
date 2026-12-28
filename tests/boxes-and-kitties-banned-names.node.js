@@ -106,7 +106,6 @@ describe('Boxes & Kitties banned-name lexicon and permanent CI guard', () => {
             .map(name => path.join(SCENARIOS_DIR, name));
         files.push(path.join(KAMIGE_DIR, 'noon-at-midnight.json'));
         for (const full of files) {
-            if (path.dirname(full) === KAMIGE_DIR && !fs.existsSync(full)) continue;
             const data = JSON.parse(fs.readFileSync(full, 'utf8'));
             scanJsonNode(data, '', hits, path.relative(ROOT, full));
         }

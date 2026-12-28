@@ -136,6 +136,11 @@ function leadWords(lead) {
     return words;
 }
 
+function bundledOrigin(build) {
+    const id = /^bundled\|([a-z0-9-]+)$/.exec(build.origin?.layout?.seed ?? '')?.[1];
+    return id ? (build.kind === 'kamige' ? bundledKamige().entries[id] : bundledEntry(id)) : null;
+}
+
 /** The words of every written world part, in the shape authoredWorld reads. */
 export function compileWords(build) {
     const words = {};
@@ -143,14 +148,11 @@ export function compileWords(build) {
         if (part === 'ally' && isOwnWorld(build)) continue;
         if (filled(build, part)) words[part] = toWords(build.parts[part].value);
     }
-    const bundledId = /^bundled\|([a-z0-9-]+)$/.exec(build.origin?.layout?.seed ?? '')?.[1];
-    if (bundledId) {
-        const entry = build.kind === 'kamige'
-            ? bundledKamige().entries[bundledId]
-            : bundledEntry(bundledId);
-        if (entry?.extraCast?.length) words.extraCast = entry.extraCast;
-        if (entry?.encounterLocalFoes) words.encounterLocalFoes = true;
-        const sealed = entry?.world?.sealed;
+    const entry = bundledOrigin(build);
+    if (entry) {
+        if (entry.extraCast?.length) words.extraCast = entry.extraCast;
+        if (entry.encounterLocalFoes) words.encounterLocalFoes = true;
+        const sealed = entry.world.sealed;
         if (sealed?.start && words.core) {
             const index = sealed.locations.findIndex(place => place.id === sealed.start);
             words.core.start = words.core.places[index];
@@ -213,6 +215,17 @@ function compileKamige(build, scenario, base, options = {}) {
     const input = compileInput(build, scenario);
     const words = kamigeWords(compileWords(build));
     const { written, errors } = kamigeWritten(build, { gm: options.gm ?? null, invited: options.invited ?? [] });
+    const guest = bundledOrigin(build)?.world.sealed.kamige?.scripts?.guest;
+    if (guest && written.scripts) {
+        const endingIds = new Set([
+            ...written.endings.map(ending => ending.id),
+            ...Object.keys(written.earlyEndings ?? {}).map(id => `early-${id}`),
+        ]);
+        written.scripts.guest = {
+            scenes: Object.fromEntries(Object.entries(guest.scenes).filter(([id]) => Object.hasOwn(written.scripts.scenes, id))),
+            endings: Object.fromEntries(Object.entries(guest.endings).filter(([id]) => endingIds.has(id))),
+        };
+    }
     const more = { input, words, inputHash: input.hash, wordsHash: sha256Hex(canonicalJson({ words, written })) };
     const refused = [...errors, ...actionsWithoutSkill(words)];
     if (refused.length) return failed(refused, more);

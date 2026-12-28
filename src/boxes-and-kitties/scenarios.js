@@ -24,7 +24,7 @@ export const SCENARIOS_DIR = fileURLToPath(new URL('../../default/content/boxes-
 export const KAMIGE_FILE_SCHEMA = 'bk.bundled-kamige/1';
 export const KAMIGE_DIR = fileURLToPath(new URL('../../default/content/boxes-and-kitties/kamige/', import.meta.url));
 /** The bundled kamige. They have a list of their own, so no campaign list shows them. */
-export const BUNDLED_KAMIGE_IDS = Object.freeze(['kneading-you', 'twelve-for-supper']);
+export const BUNDLED_KAMIGE_IDS = Object.freeze(['kneading-you', 'twelve-for-supper', 'noon-at-midnight']);
 export const IMPORT_MAX_BYTES = 512 * 1024;
 export const MAX_USER_SCENARIOS = 100;
 export const SEED_LOCATIONS_MAX = 6;
@@ -345,7 +345,7 @@ export function loadKamigeFile(file, expectedId) {
     };
 }
 
-/** Loads both bundled kamige. One that fails its checks is not offered. */
+/** Loads the bundled kamige. One that fails its checks is not offered. */
 export function loadBundledKamige(dir = KAMIGE_DIR) {
     const entries = {};
     const rejected = [];
