@@ -676,13 +676,18 @@ function replyContext(state, game, topic, { outcome = null, won = true } = {}) {
     const talk = state.adventure.talk;
     const member = castMember(game.world, talk.npc);
     const name = talk.partner?.name ?? npcName(game.world, talk.npc);
-    const companion = talk.partner?.role === 'companion' && game.cast?.members?.find(card => card.id === talk.npc);
     const gm = speakingGm(talk, game);
+    const travelling = talk.partner?.role === 'companion';
+    const local = state.kamige && member && state.npcs?.[talk.npc];
+    const card = !gm && (travelling || local)
+        ? game.cast?.members?.find(entry => entry.id === talk.npc && (entry.role === 'starter' || entry.role === 'guest'))
+        : null;
+    const profile = card && [card.description, card.personality, card.voiceSample].filter(Boolean).join('\n');
     return {
         npc: talk.npc,
         name,
         role: talk.partner?.role ?? String(member?.role ?? ''),
-        ...(companion ? { companion: [companion.description, companion.personality, companion.voiceSample].filter(Boolean).join('\n') } : {}),
+        ...(profile ? travelling ? { companion: profile } : { invited: profile } : {}),
         ...(gm ? { gm } : {}),
         disposition: state.npcs?.[talk.npc]
             ? (Number(state.npcs[talk.npc].disposition) || 0)
