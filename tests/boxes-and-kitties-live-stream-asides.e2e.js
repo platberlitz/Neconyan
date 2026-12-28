@@ -293,7 +293,7 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
         const liveBubble = activeSlide.locator(live);
         const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
         const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
-        const ruling = slides.locator('[aria-label="Ruling"]');
+        const ruling = slides.locator('.bk-ruling');
         const activeRuling = activeSlide.getByLabel('Ruling', { exact: true });
         /** The story words on the open page; empty while it shows only a ruling or a speaker's name. */
         const openWords = () => activeSlide.evaluate(slide => {

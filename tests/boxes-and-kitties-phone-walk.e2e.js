@@ -12,6 +12,8 @@ const VIEWS = [[360, 640, '150%'], [852, 393, '150%'], [393, 852, '100%'], [393,
 const LAYOUTS = ['classic-adv', 'phantom-stage', 'nvl-overlay', 'cinema-dock', 'casebook-column', 'pantheon-plaque', 'standing-stage', 'storybook-folio', 'tactical-minimal'];
 const TOLD = 'The rain has not let up. Somewhere behind the wall a door closes, slowly, and nobody in the room admits to hearing it.';
 const SAID = 'You took your time. I counted every minute of it on that clock, and the clock has been stopped since the spring, so you may imagine how long it felt to me.';
+// Long enough for a page count of two figures, which takes more room beside the speaker's name.
+const MORE = 'I saw the van as well. It was white, it had no plates, and it stood by the pump with its lights off for the whole of supper. The man inside never looked up, not even when the bell rang, and that is what I keep thinking about.';
 const ASKED = 'Did you bring the lamp, or are we to stand about in the dark until the morning comes?';
 
 const plain = text => text.replace(/["'\u2018\u2019\u201C\u201D]/g, '').replace(/\s+/g, ' ').trim();
@@ -39,6 +41,9 @@ const readPage = page => page.evaluate(() => {
         if (!node.textContent.trim() && !node.getAttribute('aria-label')) problems.push('a page of speech without words');
         if (boxes.some(box => box.top < lane.top - 2 || box.bottom > lane.bottom + 2 || box.left < -1 || box.right > innerWidth + 1)) problems.push(`cut: ${node.textContent.trim().slice(0, 40)}`);
     }
+    for (const name of slide.querySelectorAll('.bk-bubble-name')) {
+        if (seen(name) && name.scrollWidth > name.clientWidth) problems.push(`the name ${name.textContent} is cut`);
+    }
     for (const bubble of slide.querySelectorAll('.bk-bubble')) {
         if (!lines(bubble.querySelector('.bk-bubble-text') ?? bubble).length) problems.push('a page of speech without words');
     }
@@ -64,12 +69,26 @@ const readPage = page => page.evaluate(() => {
     const title = root.querySelector('.bk-scene-title');
     const spot = root.querySelector('.bk-scene-location');
     const heading = [title, spot].filter(seen).flatMap(lines);
+    // Some title cards are tilted. The title and the names on one card are compared as that card has them, before the tilt.
+    const card = title?.closest('.bk-stage-plate');
+    const level = card && [...root.querySelectorAll('.bk-stage-cast > span')].every(node => card.contains(node));
+    const flat = (() => {
+        if (!level) return null;
+        const { transform, transition } = card.style;
+        card.style.transition = 'none';
+        card.style.transform = 'none';
+        const read = { heading: [title, spot].filter(seen).flatMap(lines), names: [...card.querySelectorAll('.bk-stage-cast > span')].filter(seen).flatMap(lines) };
+        card.style.transform = transform;
+        void card.offsetWidth;
+        card.style.transition = transition;
+        return read;
+    })();
     const notice = [...root.querySelectorAll('.bk-table-notice .bk-storyteller-notice')].filter(seen).map(node => node.getBoundingClientRect());
     const names = [...root.querySelectorAll('.bk-stage-cast > span')].filter(seen).flatMap(lines);
     if (notice.some(box => faces.some(face => over(box, face)))) problems.push('the notice covers a face');
     if (notice.some(box => heading.some(line => over(box, line)))) problems.push('the notice covers the place title');
     if (names.some(box => faces.some(face => over(box, face)))) problems.push('a name covers a face');
-    if (names.some(box => heading.some(line => over(box, line)))) problems.push('a name covers the place title');
+    if ((flat?.names ?? names).some(box => (flat?.heading ?? heading).some(line => over(box, line)))) problems.push('a name covers the place title');
     return {
         problems, place, faces: faces.length, kind: slide.dataset.bkPageKind,
         index: Number(slide.dataset.bkPageIndex), counter: root.querySelector('.bk-story-pager .bk-pager-counter').textContent,
@@ -78,7 +97,7 @@ const readPage = page => page.evaluate(() => {
 });
 
 /** Reads every page with Next alone and returns the story words in the order they were met. */
-async function walk(page, view, faces) {
+async function walk(page, view, faces, told) {
     const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
     const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
     await expect(async () => {
@@ -87,13 +106,20 @@ async function walk(page, view, faces) {
     }).toPass({ timeout: 60000 });
     const words = [];
     let place;
-    for (let index = 0; index < 90; index++) {
+    let last;
+    for (let turned = 0; turned < 90; turned++) {
         await settle(page);
         let read;
         await expect.poll(async () => {
             read = await readPage(page);
-            return { index: read.index, problems: read.problems };
-        }, { message: `${view}, page ${index + 1}` }).toEqual({ index, problems: [] });
+            // A page turn may lay a story out anew. Next then opens the page that starts with the words after the last ones read.
+            const anew = last && read.counter.split('/')[1] !== last.counter.split('/')[1] && last.kind === 'beat' && read.words && read.index > 0;
+            const goesOn = anew && told.startsWith(plain([...words, read.words].join(' ')));
+            return { follows: read.index === (last ? last.index + 1 : 0) || Boolean(goesOn), problems: read.problems };
+        }, { message: `${view}, page ${turned + 1}` }).toEqual({ follows: true, problems: [] });
+        const [before, after] = [last, read].map(one => one?.counter.split('/')[1].trim());
+        if (last && before !== after) console.log(`page count changed: ${view}, from ${last.counter} to ${read.counter}`);
+        last = read;
         place ??= read.place;
         for (const [button, [x, y]] of read.place.entries()) {
             expect(Math.abs(x - place[button][0]) <= 1 && Math.abs(y - place[button][1]) <= 1, `${view}, ${read.counter}: ${button ? 'Next' : 'Previous'} stays in its place`).toBe(true);
@@ -108,6 +134,8 @@ async function walk(page, view, faces) {
 
 /** Opens a story with one finished turn, told by somebody with an expression, directly on the smallest screen. */
 async function openTurn(app, kind, noticed) {
+    const said = noticed === 'checks' ? `${SAID} ${MORE}` : SAID;
+    const told = plain([TOLD, said, ASKED].join(' '));
     const { page } = await openAccount(app, { phone: true });
     const open = kind === 'kamige' ? () => openKamige(page) : () => openMode(page);
     await open();
@@ -148,11 +176,15 @@ async function openTurn(app, kind, noticed) {
             if (kind !== 'kamige') (json.state.npcs ??= []).push({ id: speaker, name: 'Ambrose Bellamy', role: 'Vicar of Fenwick' });
             turn.lines = [
                 { tag: 'narrate', text: TOLD },
-                { tag: 'say', speaker, expression: 'wince', text: SAID },
+                { tag: 'say', speaker, expression: 'wince', text: said },
                 { tag: 'say', speaker, text: ASKED },
             ];
         }
         if (!noticed && json.storyteller) json.storyteller.notice = null;
+        if (turn && noticed === 'checks') {
+            json.storyteller = { ...json.storyteller, notice: { step: 'action', reason: 'checks_failed', detail: '', route: { attempts: [{ label: 'Current chat connection', reason: 'checks_failed' }] } } };
+            Object.assign(json.state.scene, { title: 'The thirteenth fork', locationName: 'Bus Stop Shop' });
+        }
         await route.fulfill({ response, json });
     });
     // The live stream would send the turn as it was saved.
@@ -181,21 +213,30 @@ async function openTurn(app, kind, noticed) {
         await settle(page);
         await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', layout);
     };
-    return { page, show };
+    return { page, show, told };
 }
 
 for (const kind of ['kamige', 'campaign']) for (const noticed of [true, false]) {
     test(`every page of a phone story is whole and clear with Next alone: ${kind}, ${noticed ? 'with the connection notice' : 'without a notice'}`, async ({ app }, info) => {
         test.setTimeout(600000);
-        const { page, show } = await openTurn(app, kind, noticed);
-        const told = plain([TOLD, SAID, ASKED].join(' '));
+        const { page, show, told } = await openTurn(app, kind, noticed);
         const faces = { count: 0 };
         for (const [w, h, text] of VIEWS) {
             await show(w, h, text);
-            expect(await walk(page, `${w}x${h} at ${text}`, faces)).toContain(told);
+            expect(await walk(page, `${w}x${h} at ${text}`, faces, told)).toContain(told);
             await screenshot(page, info, `walk-${kind}-${noticed ? 'notice' : 'plain'}-${w}x${h}-${parseInt(text)}`);
         }
         expect(faces.count, 'faces were on the stage to be measured').toBeGreaterThan(0);
+
+        // Here Choices needs a second row at ordinary text. The buttons keep their words, and their row when Choices goes.
+        await show(360, 800, '100%');
+        expect(await walk(page, '360x800 at 100%', faces, told)).toContain(told);
+        // The compact notice still turns them into icons.
+        for (const [name, words] of noticed ? [] : [['prev', 'Previous'], ['next', 'Next']]) {
+            const label = page.locator(`${ROOT} .bk-story-pager .bk-pager-${name}`);
+            await expect(label).toContainText(words);
+            expect(await label.evaluate(node => Math.min(...[node, ...node.querySelectorAll('span')].map(part => parseFloat(getComputedStyle(part).fontSize)))), `${words} is written out`).toBeGreaterThan(8);
+        }
 
         // Talking to somebody changes the choices; the same rules hold.
         await show(360, 640, '150%');
@@ -203,7 +244,7 @@ for (const kind of ['kamige', 'campaign']) for (const noticed of [true, false]) 
         await goToChoice(page, chip, true);
         await chip.tap();
         await expect(page.locator(`${ROOT} .bk-story-pager .bk-talk-line`).first()).toBeAttached({ timeout: 30000 });
-        await walk(page, 'Talk at 360x640 and 150%', faces);
+        await walk(page, 'Talk at 360x640 and 150%', faces, told);
         await screenshot(page, info, `walk-${kind}-${noticed ? 'notice' : 'plain'}-talk`);
     });
 }
@@ -211,12 +252,36 @@ for (const kind of ['kamige', 'campaign']) for (const noticed of [true, false]) 
 for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(0, 5), LAYOUTS.slice(5)]) {
     test(`a small phone with large text and a notice shows every page whole: ${kind}, ${layouts.join(', ')}`, async ({ app }, info) => {
         test.setTimeout(600000);
-        const { page, show } = await openTurn(app, kind, true);
-        const told = plain([TOLD, SAID, ASKED].join(' '));
+        const { page, show, told } = await openTurn(app, kind, true);
         for (const layout of layouts) {
             await show(360, 640, '150%', layout);
-            expect(await walk(page, layout, { count: 0 })).toContain(told);
+            expect(await walk(page, layout, { count: 0 }, told)).toContain(told);
             await screenshot(page, info, `walk-${kind}-${layout}`);
+        }
+        if (kind !== 'kamige') return;
+        // Sideways, three names without pictures must leave the face its room above the notice.
+        for (const layout of layouts) for (const [w, h] of [[852, 393], [780, 420]]) {
+            const faces = { count: 0 };
+            await show(w, h, '150%', layout);
+            expect(await walk(page, `${layout} at ${w}x${h}`, faces, told)).toContain(told);
+            expect(faces.count, `${layout} at ${w}x${h}: faces were measured`).toBeGreaterThan(0);
+            await screenshot(page, info, `walk-${kind}-${layout}-${w}x${h}`);
+        }
+    });
+}
+
+for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(0, 5), LAYOUTS.slice(5)]) {
+    test(`a small phone shows a long speech whole under the action check notice: ${kind}, ${layouts.join(', ')}`, async ({ app }, info) => {
+        test.setTimeout(600000);
+        const { page, show, told } = await openTurn(app, kind, 'checks');
+        for (const layout of layouts) {
+            await show(360, 640, '150%', layout);
+            const actions = page.locator(`${ROOT} .bk-table-notice .bk-storyteller-notice-actions button:visible`);
+            await expect(actions).toHaveText(['Storyteller model', 'Connections', 'Dismiss']);
+            await expect(page.locator(`${ROOT} .bk-scene-title`)).toHaveText('The thirteenth fork');
+            await expect(page.locator(`${ROOT} .bk-scene-location`)).toHaveText('Bus Stop Shop');
+            expect(await walk(page, layout, { count: 0 }, told)).toContain(told);
+            await screenshot(page, info, `walk-checks-${kind}-${layout}`);
         }
     });
 }

@@ -313,6 +313,8 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         expect(stored(id).parts).toEqual(parts);
 
         // Playing it also keeps it, so this comes after Keep.
+        await tap(page.locator(`${ROOT} .bk-back:visible`));
+        await expect(page.locator(BUILDER)).toBeHidden();
         await reload();
         await gallery('surprise');
         await tap(card(id).locator('[data-bk-build-play]'));

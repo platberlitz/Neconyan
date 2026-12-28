@@ -610,6 +610,8 @@ test('NVL Overlay on a phone shows every name, the portrait and the story apart,
     await walkPages(page, async () => {
         await settle(page);
         if (await page.locator(`${ROOT} .bk-stage-cast`).isVisible()) return;
+        // Somebody without a picture speaks from an initials badge.
+        if (await page.locator(`${ROOT} .bk-stage-crest`).isVisible()) return;
         seen = true;
         await expect.poll(() => page.locator(`${ROOT} .bk-left`).evaluate(left => {
             const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
@@ -938,6 +940,8 @@ for (const layouts of [LAYOUTS.slice(0, 3), LAYOUTS.slice(3, 6), LAYOUTS.slice(6
         const jump = page.locator(`${ROOT} .bk-story-pager .bk-to-choices-btn`);
         const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
         const plan = 'Ask the keeper what she saw after the last bell, compare her story with the marks on the window, and read the notebook without letting the others know which names you recognise. If the back steps are still wet, follow the marks down to the landing, get a good look at the boat that left them, and come back inside before anyone starts counting who has gone. Leave the book where she will find it and put the key back in the drawer so she can still lock up.';
+        // The live stream would send the saved choices again.
+        await page.route(url => /\/campaigns\/[^/]+\/stream$/.test(url.pathname), route => route.abort());
         await page.route(url => /\/campaigns\/[^/]+$/.test(url.pathname), async route => {
             if (route.request().method() !== 'GET') return route.fallback();
             const response = await route.fetch();
