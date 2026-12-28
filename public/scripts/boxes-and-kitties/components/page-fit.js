@@ -92,7 +92,7 @@ export function fitPages(pages, pager, room) {
         const { text, wrap } = speech ? speechText(beat.text) : { text: line.textContent };
         const badge = h('span', { class: 'bk-bubble-part bk-num', text: '1/2' });
         const fits = (part, list) => {
-            line.firstChild.nodeValue = wrap ? `‘${part}’` : part;
+            line.firstChild.nodeValue = wrap && part ? `‘${part}’` : part;
             if (placed !== list) node.replaceChildren(...list);
             if (slide.firstChild !== node) slide.replaceChildren(node);
             placed = list;

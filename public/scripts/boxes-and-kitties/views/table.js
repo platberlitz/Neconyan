@@ -807,7 +807,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                             if (structural) renderStory();
                             else {
                                 if (activeBeat?.live && inBattle(view.state)) battleView?.setSpeaker(activeBeat);
-                                storyPages.refit(true);
+                                storyPages.refit(true, true);
                             }
                         },
                         onProp: nextProp => { if (!destroyed) { liveProp = nextProp || null; renderStageProp(); } },
