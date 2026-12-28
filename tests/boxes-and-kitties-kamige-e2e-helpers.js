@@ -80,17 +80,17 @@ export async function playOne(page, phone, turn) {
 }
 
 /** Makes one press and waits for both the saved turn and the new page. */
-export async function follow(page, act) {
+export async function follow(page, act, campaignId = null) {
     const choices = page.locator(`${ROOT} .bk-page--choices`);
     const markup = () => choices.evaluateAll(pages => pages.map(card => card.innerHTML));
     const saved = id => page.evaluate(async id => {
         const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
-        const api = createApi();
+        const api = createApi({ kind: () => 'kamige' });
         const campaignId = id || (await api.overview()).active[0].id;
         const { state } = await api.campaign(campaignId);
         return { campaignId, seq: state.seq, turn: state.turn, phase: state.phase };
     }, id);
-    const turn = await saved(null);
+    const turn = await saved(campaignId);
     const before = JSON.stringify(await markup());
     await act();
     await expect.poll(async () => {
@@ -197,9 +197,14 @@ export async function beginStory(page, title, phone) {
     await page.locator('#bk-setup-name').fill('Wren Ashdown');
     await goToSetupStep(page, 'terms', phone);
     await press(page, page.locator('#bk-setup-accept'), phone);
-    await press(page, page.locator(`${ROOT} .bk-begin`), phone);
+    const [begun] = await Promise.all([
+        page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/boxes-and-kitties/begin'),
+        press(page, page.locator(`${ROOT} .bk-begin`), phone),
+    ]);
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
     await settled(page);
+    const { campaignId } = await begun.json();
+    return campaignId;
 }
 
 /** Where the narrator's face is, as the top of the standing picture, and what is laid over the story now. */
