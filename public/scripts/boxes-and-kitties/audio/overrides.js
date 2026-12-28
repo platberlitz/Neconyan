@@ -8,7 +8,7 @@ let spotifyModule = null;
  * is dropped here, so the default music or sound effect takes its place.
  * A mood linked to Spotify hands its music to audio/spotify.js, which only loads then.
  */
-export function createOverrides(resolved = {}, state = null) {
+function createOverrides(resolved = {}, state = null) {
     const music = { ...(resolved?.music || {}) };
     const sfx = { ...(resolved?.sfx || {}) };
     let spotifyFailed = false;
@@ -46,7 +46,7 @@ export function createOverrides(resolved = {}, state = null) {
     };
 }
 
-export async function loadOverrides(campaign, signal, state = null) {
+async function loadOverrides(campaign, signal, state = null) {
     const query = campaign ? `?campaign=${encodeURIComponent(campaign)}` : '';
     const response = await fetch(`${ASSIGNMENTS_URL}${query}`, { credentials: 'same-origin', cache: 'no-store', signal });
     if (!response.ok && campaign) return loadOverrides('', signal, state);

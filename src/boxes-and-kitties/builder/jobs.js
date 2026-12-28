@@ -4,6 +4,8 @@
 // from the build on disk. The play service hands in its runner and the few
 // internals a job needs; it keeps wiring only.
 
+import { uiText } from '../../../public/scripts/ui-text.js';
+import { formatLocaleSlots } from '../../../public/scripts/localization-format.js';
 import { GENRES } from '../content/genres.js';
 import { setGenerationOutcome } from '../generation-jobs.js';
 import { normaliseBuilderSettings } from '../model-routing.js';
@@ -11,9 +13,25 @@ import { proseFor } from '../prompts/context.js';
 import { OPEN_TABLE_ID } from '../rules/open-table.js';
 import * as store from '../store/builds.js';
 import { StoreError } from '../store/paths.js';
+import { PART_LABELS, namesList } from './begin.js';
+import { emptyParts, unfinishedParts } from './kamige-run.js';
+import { BUILD_LIMITS, partIdsOf } from './model.js';
 import { BUILD_ACTIONS, BUSY_MESSAGE, executeBuildJob, planBuildRun } from './run.js';
 
 export const KNOWN_GENRES = Object.freeze([...new Set([...Object.keys(GENRES), OPEN_TABLE_ID])]);
+const BEFORE_FINISH = 'Before Play wrote the missing parts';
+
+/** Whether the last version was kept for the same writing, and nothing but that writing has changed the build since. */
+function keptBefore(root, id, build) {
+    const last = store.listBuildVersions(root, id).at(-1);
+    if (last?.name !== BEFORE_FINISH || last.readOnly) return false;
+    const before = store.readBuildVersion(root, id, last.n).build;
+    return partIdsOf(build.kind).every(part => {
+        const [then, now] = [before.parts[part], build.parts[part]];
+        return JSON.stringify(then.value) === JSON.stringify(now.value) || (then.status === 'empty' && now.by?.kind === 'model');
+    });
+}
+
 const STOPPED = Object.freeze({ state: 'cancelled', reason: 'stopped', retryable: true });
 
 export function buildJobKey(root, id) {
@@ -37,6 +55,30 @@ export function buildJobView(job) {
 }
 
 /**
+ * The parts Play has written before a kamige can begin: the required ones. A surprise has nobody to
+ * write the rest later, so all of it is written.
+ */
+function partsToFinish(build) {
+    if (build.kind !== 'kamige') throw new StoreError(400, 'bad_action', 'Only a kamige is written to its end before it is played.');
+    const parts = unfinishedParts(build);
+    const locked = emptyParts(build).filter(part => build.parts[part].locked);
+    if (locked.length) {
+        throw new StoreError(409, 'part_locked', formatLocaleSlots(uiText('Locked and still empty: ${0}. Unlock what is listed in Kamige Maker, then press Play again.'), namesList(locked.map(part => PART_LABELS[part]))));
+    }
+    return parts.length && build.origin.kind === 'surprise' && build.sealed ? null : parts;
+}
+
+/** Keeps what the build holds before Play writes into it. A full list of versions says so with the button that was pressed. */
+async function versionBefore(root, id) {
+    try {
+        await store.saveBuildVersion(root, id, { name: BEFORE_FINISH });
+    } catch (error) {
+        if (error?.code !== 'version_limit') throw error;
+        throw new StoreError(409, 'version_limit', formatLocaleSlots(uiText('Play saves a version before it writes, and this kamige already keeps ${0}. Delete one you no longer need, then press Play again.'), BUILD_LIMITS.versions));
+    }
+}
+
+/**
  * @param {object} host
  * @param {object} host.runner the story runner (jobs.js)
  * @param {(accountRoot: string) => Promise<string>} host.ready the feature root after recovery
@@ -53,11 +95,13 @@ export function createBuildJobs(host) {
         const values = host.readValues(root) ?? {};
         return planBuildRun(build, {
             action: body.action,
-            parts: body.parts ?? null,
+            parts: body.finish ? partsToFinish(build) : body.parts ?? null,
             thinking: normaliseBuilderSettings(values.builder).thinking,
             knownGenres: KNOWN_GENRES,
             instruction: body.instruction ?? '',
             chip: body.chip ?? null,
+            finish: body.finish === true,
+            root,
         });
     }
 
@@ -83,6 +127,8 @@ export function createBuildJobs(host) {
     function joins(live, body) {
         if (live.action !== body.action) return false;
         if (body.action === 'questions' || body.action === 'review' || body.action === 'sample-opening') return true;
+        // The player waits for the whole kamige: a run that is already writing it brings that nearer.
+        if (body.finish) return true;
         if (body.action === 'revise' && ((live.instruction ?? '') !== (body.instruction ?? '') || (live.askedChip ?? null) !== (body.chip ?? null))) return false;
         return sameParts(live.askedParts ?? [], body.parts ?? []);
     }
@@ -91,10 +137,11 @@ export function createBuildJobs(host) {
      * Starts a job, or joins the live one when it was asked for the same thing.
      * @param {{revision?: number, action: string, parts?: string[], instruction?: string, chip?: string}} body
      */
-    async function start(accountRoot, id, body, { retry = false } = {}) {
+    async function start(accountRoot, id, body, { retry = false, doneBefore = 0 } = {}) {
         const root = await host.ready(accountRoot);
-        const build = writableBuild(root, id, retry ? undefined : body.revision);
         const live = liveJob(root, id);
+        // A run that is already writing moves the revision along, which is no reason to turn Play away.
+        let build = writableBuild(root, id, retry || (live && body.finish) ? undefined : body.revision);
         if (live) {
             if (joins(live, body)) return { status: 202, body: { joined: true, job: buildJobView(live), plan: live.plan } };
             throw new StoreError(409, 'build_busy', BUSY_MESSAGE, { job: buildJobView(live) });
@@ -104,8 +151,15 @@ export function createBuildJobs(host) {
             plan = planFor(root, build, body);
         } catch (error) {
             // Retry after everything asked for was written: nothing is left to do.
-            if (retry && error?.code === 'nothing_to_write') return { status: 200, body: { joined: false, job: null, plan: null } };
+            if ((retry || body.finish) && error?.code === 'nothing_to_write') return { status: 200, body: { joined: false, job: null, plan: null } };
             throw error;
+        }
+        // Play writes into the build itself, so what it holds now is kept as a version first.
+        if (body.finish && !retry && partIdsOf(build.kind).some(part => build.parts[part].status !== 'empty') && !keptBefore(root, id, build)) {
+            await versionBefore(root, id);
+            if (liveJob(root, id)) return start(accountRoot, id, body, { retry, doneBefore });
+            build = writableBuild(root, id);
+            plan = planFor(root, build, body);
         }
         const values = host.readValues(root) ?? {};
         const job = runner.accept({
@@ -114,12 +168,15 @@ export function createBuildJobs(host) {
             root,
             buildId: id,
             action: plan.action,
+            resumed: Boolean(retry),
+            doneBefore,
             parts: plan.parts,
             askedParts: body.parts ?? [],
             // A revision carries what the player asked for; the chip is the one the plan settled on.
             instruction: body.instruction ?? '',
             askedChip: body.chip ?? null,
             chip: plan.chip ?? null,
+            finish: body.finish === true,
             plan,
             // The settings the job runs on, read once now: a model changed mid-job affects the next job.
             snapshot: JSON.parse(JSON.stringify(values)),
@@ -163,7 +220,11 @@ export function createBuildJobs(host) {
         const body = { action: run.action, parts: run.parts ?? null };
         if (typeof run.instruction === 'string') body.instruction = run.instruction;
         if (typeof run.chip === 'string') body.chip = run.chip;
-        return start(accountRoot, ticket.buildId, body, { retry: true });
+        if (run.finish) body.finish = true;
+        // The stopped job's count goes on from where it was, while the server still remembers that job.
+        const before = ticket.jobId ? runner.get(ticket.jobId) : null;
+        const same = before?.kind === 'build' && before.buildId === ticket.buildId && before.action === run.action;
+        return start(accountRoot, ticket.buildId, body, { retry: true, doneBefore: same ? before.progress?.done ?? 0 : 0 });
     }
 
     async function execute(job) {

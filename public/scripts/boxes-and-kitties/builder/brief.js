@@ -5,14 +5,14 @@
 
 import { createLorebookPicker } from '../components/lore-picker.js';
 import { button, h, icon, sectionTitle } from '../ui.js';
-import { checkField, textField } from './fields.js';
+import { checkField, missingNote, note, textField } from './fields.js';
 import { changeButton, fallbacks, jobLines, modelChoice, settingsLink, writerLabel } from './models.js';
 import { BRIEF_MAX } from './state.js';
 
 export { writerLabel };
 
-export const BRIEF_HINT = 'A setting, a fandom, a mood, a single scene. A few words is enough.';
-export const BRIEF_LIMIT = 'The brief holds up to 8,000 characters. Shorten it to add more.';
+const BRIEF_HINT = 'A setting, a fandom, a mood, a single scene. A few words is enough.';
+const BRIEF_LIMIT = 'The brief holds up to 8,000 characters. Shorten it to add more.';
 
 function drawer(title, key, open, dataset = { bkBldBring: key }) {
     const body = h('div', { class: 'bk-setup-extra-body' });
@@ -28,10 +28,6 @@ function drawer(title, key, open, dataset = { bkBldBring: key }) {
         },
     }, [h('summary', { class: 'bk-setup-extra-summary' }, [h('span', { text: title }), badge, icon('fa-chevron-down')]), body]);
     return node;
-}
-
-function failed(host) {
-    host.replaceChildren(h('p', { class: 'bk-error', role: 'alert', text: 'This did not load. Close it and open it again.' }));
 }
 
 const sameRef = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -55,6 +51,12 @@ function loreDrawer(state, lorebooks) {
 export function renderBrief(ctx) {
     const { state, api, signal } = ctx;
     const setup = state.setup();
+    // Drawn again with each change.
+    const live = [];
+    const dispose = state.subscribe?.(() => live.forEach(draw => draw()));
+    /** Fills a place with what is loaded for it, or says that it did not load. */
+    const fill = (host, loading, make) => loading.then(module => signal?.aborted || host.replaceChildren(...[make(module)].flat()))
+        .catch(() => host.replaceChildren(h('p', { class: 'bk-error', role: 'alert', text: 'This did not load. Close it and open it again.' })));
     const brief = textField({
         name: 'brief',
         label: 'What do you want to play?',
@@ -71,61 +73,64 @@ export function renderBrief(ctx) {
     const limit = h('p', { class: 'bk-quiet bk-bld-limit', role: 'status', text: BRIEF_LIMIT, hidden: brief.control.value.length < BRIEF_MAX });
 
     const gmHost = h('div', { class: 'bk-bld-gm' }, [h('p', { class: 'bk-quiet', text: 'Opening the Game Masters.' })]);
-    import('../views/gm-picker.js').then(({ createGmPicker }) => {
-        if (signal?.aborted) return;
-        const picker = createGmPicker({
-            gms: ctx.gms,
-            api,
-            compact: true,
-            selected: setup.gm || '',
-            onPick: gm => {
-                if ((gm?.id ?? null) !== (state.setup().gm ?? null)) state.editSetup({ gm: gm?.id ?? null });
-            },
-        });
-        gmHost.replaceChildren(picker.element);
+    fill(gmHost, import('../views/gm-picker.js'), ({ createGmPicker }) => createGmPicker({
+        gms: ctx.gms,
+        api,
+        compact: true,
+        selected: setup.gm || '',
+        onPick: gm => {
+            if ((gm?.id ?? null) !== (state.setup().gm ?? null)) state.editSetup({ gm: gm?.id ?? null });
+        },
+    }).element).then(() => {
         // 'Pick a Game Master' on the Questions tab lands here.
-        if (ctx.focusGm) {
-            ctx.focusGm = false;
-            gmHost.scrollIntoView?.({ block: 'center' });
-            gmHost.querySelector('.bk-gm-card')?.focus({ preventScroll: true });
-        }
-    }).catch(() => failed(gmHost));
+        if (!ctx.focusGm || signal?.aborted) return;
+        ctx.focusGm = false;
+        gmHost.scrollIntoView?.({ block: 'center' });
+        gmHost.querySelector('.bk-gm-card')?.focus({ preventScroll: true });
+    });
 
     const cast = drawer('Invite characters from your library (optional)', 'cast', (body, badge) => {
-        body.append(h('p', { class: 'bk-quiet', text: 'Opening your library.' }));
-        import('../components/cast-picker.js').then(({ createCastPicker }) => {
-            if (signal?.aborted) return;
+        // Kept above the picker, in the server's words, where the person is invited again.
+        const missing = h('p', { class: 'bk-error', role: 'alert', 'data-i18n-ignore': 'true' });
+        const tell = () => {
+            const text = missingNote(ctx) ?? '';
+            if (text !== missing.textContent) missing.textContent = text;
+            missing.hidden = !text;
+        };
+        live.push(tell);
+        body.append(missing, h('p', { class: 'bk-quiet', text: 'Opening your library.' }));
+        tell();
+        fill(body, import('../components/cast-picker.js'), ({ createCastPicker }) => {
             const picker = createCastPicker({
                 api,
                 signal,
                 hasAuthoredCompanion: state.setup().gmInStory === true,
                 initialSelection: state.setup().castSelection?.id ?? null,
+                kamige: Boolean(ctx.shell),
                 onChange: next => {
                     badge.textContent = next?.count ? `${next.count} selected` : '';
                     const ref = next?.selection ?? null;
-                    if (!sameRef(ref, state.setup().castSelection)) state.editSetup({ castSelection: ref });
+                    const now = state.setup().castSelection;
+                    if (ref?.id !== now?.id || ref?.revision !== now?.revision) state.editSetup({ castSelection: ref });
                 },
             });
-            body.replaceChildren(picker.element);
-        }).catch(() => failed(body));
+            live.push(() => picker.follow(state.build.setup?.castSelection));
+            return [missing, picker.element];
+        });
     });
 
     const persona = drawer('Who are you playing?', 'persona', body => {
-        import('../views/persona-picker.js').then(({ createPersonaPicker }) => {
-            if (signal?.aborted) return;
-            const picker = createPersonaPicker({
-                personas: ctx.personas,
-                notes: ctx.notes,
-                api,
-                lite: true,
-                initial: state.setup().persona ?? null,
-                onChange: chosen => {
-                    const next = { id: chosen?.id ?? null, noteIds: chosen?.noteIds ?? [] };
-                    if (!sameRef(next, state.setup().persona)) state.editSetup({ persona: next });
-                },
-            });
-            body.replaceChildren(picker.element);
-        }).catch(() => failed(body));
+        fill(body, import('../views/persona-picker.js'), ({ createPersonaPicker }) => createPersonaPicker({
+            personas: ctx.personas,
+            notes: ctx.notes,
+            api,
+            lite: true,
+            initial: state.setup().persona ?? null,
+            onChange: chosen => {
+                const next = { id: chosen?.id ?? null, noteIds: chosen?.noteIds ?? [] };
+                if (!sameRef(next, state.setup().persona)) state.editSetup({ persona: next });
+            },
+        }).element);
     });
 
     let tuning = null;
@@ -140,29 +145,39 @@ export function renderBrief(ctx) {
         writer.replaceChildren(...[
             sectionTitle('Written by'),
             h('div', { class: 'bk-bld-writer-row' }, [h('p', { class: 'bk-bld-writer-name', 'data-i18n-ignore': 'true', text: writerLabel(snap) }), change]),
-            ...jobLines(snap).map(text => h('p', { class: 'bk-quiet bk-bld-note', 'data-i18n-ignore': 'true', text })),
-            snap?.values?.builder?.primary ? null : h('p', { class: 'bk-quiet bk-bld-note', text: 'Same as scenario prep model.' }),
+            ...jobLines(snap, ctx.shell?.models(state).jobs).map(text => h('p', { class: 'bk-quiet bk-bld-note', 'data-i18n-ignore': 'true', text })),
+            snap?.values?.builder?.primary ? null : note('Same as scenario prep model.'),
         ].filter(Boolean));
     }
     const fine = drawer('Fine-tuning', '', body => {
-        tuning = modelChoice({ api, link, onFallbacks: fallbacks(api, link) });
+        const check = ctx.shell?.SAY.review || 'Check the campaign';
+        tuning = modelChoice({ api, link, onFallbacks: fallbacks(api, link), extra: ctx.shell?.models(state) });
         const versions = h('div', { class: 'bk-bld-section', dataset: { bkSimpleHide: 'true' } });
+        const review = button(check, { iconName: 'fa-list-check', className: 'bk-bld-review', onclick: () => void ctx.jobs?.run('review') });
+        // A press while another job still ends would be lost.
+        const wait = () => { review.disabled = Boolean(ctx.shell && ctx.jobs?.busy); };
+        const unwatch = ctx.jobs?.watch(wait);
+        signal?.addEventListener('abort', () => unwatch?.());
+        wait();
         body.append(tuning.element, h('div', { class: 'bk-bld-section' }, [
-            sectionTitle('Check the campaign'),
-            h('p', { class: 'bk-quiet bk-bld-note', text: 'Reads every written part and lists what does not fit together. It changes nothing by itself.' }),
-            button('Check the campaign', { iconName: 'fa-list-check', className: 'bk-bld-review', onclick: () => void ctx.jobs?.run('review') }),
+            sectionTitle(check),
+            note('Reads every written part and lists what does not fit together. It changes nothing by itself.'),
+            review,
         ]), versions);
-        import('./versions.js').then(({ renderVersions }) => {
-            if (!signal?.aborted) versions.replaceChildren(renderVersions(ctx));
-        }).catch(() => failed(versions));
+        fill(versions, import('./versions.js'), ({ renderVersions }) => renderVersions(ctx));
     }, { bkBldFine: '' });
     const askFirst = checkField({ name: 'askFirst', label: 'Ask me questions first', checked: ctx.askFirst !== false, onChange: on => ctx.jobs?.setAskFirst(on) });
 
+    // A kamige has choices of its own here.
+    const own = h('div');
+    if (ctx.shell) fill(own, import('./kamige-brief.js'), ({ kamigeBrief }) => kamigeBrief(ctx, live));
+
     const element = h('div', { class: 'bk-bld-brief' }, [
         h('div', { class: 'bk-bld-section' }, [brief.element, limit]),
+        ctx.shell ? own : null,
         h('div', { class: 'bk-bld-section' }, [
             sectionTitle('Who runs the table?'),
-            h('p', { class: 'bk-quiet bk-bld-note', text: 'Optional. Your pick is filled in when you play, and you can still change it then.' }),
+            note('Optional. Your pick is filled in when you play, and you can still change it then.'),
             gmHost,
         ]),
         h('div', { class: 'bk-bld-section' }, [
@@ -176,7 +191,7 @@ export function renderBrief(ctx) {
         h('div', { class: 'bk-bld-section' }, [fine]),
     ]);
     drawWriter();
-    return { element };
+    return { element, dispose };
 }
 
 export const renderTab = (_id, ctx) => renderBrief(ctx);

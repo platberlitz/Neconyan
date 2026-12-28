@@ -24,7 +24,7 @@ const keyOf = name => String(name ?? '').toLowerCase().replace(/^no\.?\s*/, '');
 export function loadRoomStyles() {
     const base = document.getElementById('bk-stylesheet');
     if (!base?.href) return Promise.resolve();
-    // The room's sheet goes before the play sheet, which the table keeps last; a link already in place is never moved,
+    // The room's sheet goes before the play sheet, which stays last; a link in place is never moved,
     // because moving one loads it again.
     return Promise.all([['play', 'bk-ui-vars'], ['chatroom', 'bk-play-stylesheet']].map(([key, next]) => {
         const id = `bk-${key}-stylesheet`;
@@ -52,7 +52,7 @@ function eventRow(item, look, attrs) {
 }
 
 /** One row. `vote` makes a poll's options buttons; without it they are only read. */
-export function roomRow(item, look = 'in-world', vote = null) {
+function roomRow(item, look = 'in-world', vote = null) {
     const id = lookOf(look);
     const rule = LOOKS[id];
     const attrs = { dataset: { bkRow: item.kind, ...(item.tone ? { bkTone: item.tone } : {}), ...(/\bfine print\b/i.test(item.label ?? '') ? { bkFine: 'true' } : {}) } };

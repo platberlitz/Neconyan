@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { KAMIGE_MAKER_NAME } from '../public/scripts/kamige-name.js';
 import { formatLocaleSlots } from '../public/scripts/localization-format.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -467,13 +468,14 @@ describe('Neconyan workspace rail behavior', () => {
     });
 
     test('allowlists mode requests and keeps mode state separate from Advanced state', () => {
-        const modeIds = ['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties'];
+        const modeIds = ['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties', 'kamige-maker'];
         const normalizeSource = tabsSource.match(/^function normalizeNeconyanMode\([\s\S]*?^}/m)[0];
         const context = vm.createContext({ NECONYAN_MODE_IDS: new Set(modeIds) });
         vm.runInContext(normalizeSource, context);
         expect(context.normalizeNeconyanMode('story-mode')).toBe('story');
         expect(context.normalizeNeconyanMode('conversation')).toBe('conversation');
         expect(context.normalizeNeconyanMode('boxes-and-kitties')).toBe('boxes-and-kitties');
+        expect(context.normalizeNeconyanMode('kamige-maker')).toBe('kamige-maker');
         expect(context.normalizeNeconyanMode('advanced')).toBe('');
         expect(context.normalizeNeconyanMode('')).toBe('');
         expect(tabsSource).toContain('document.querySelectorAll(\'button[data-neconyan-chat-mode]\')');
@@ -485,14 +487,15 @@ describe('Neconyan workspace rail behavior', () => {
         const tabsModesSource = tabsSource.match(/^const NECONYAN_MODE_DEFINITIONS = [\s\S]*?^\]\);/m)?.[0] ?? '';
         expect(welcomeModesSource).not.toBe('');
         expect(tabsModesSource).not.toBe('');
-        const context = vm.createContext({});
+        const context = vm.createContext({ KAMIGE_MAKER_NAME });
         vm.runInContext(`${welcomeModesSource}\n${tabsModesSource}\nthis.home = NECONYAN_WORKSPACE_MODES; this.shell = NECONYAN_MODE_DEFINITIONS;`, context);
         const pick = list => list.map(({ id, label, icon }) => ({ id, label, icon }));
         expect(pick(context.home)).toEqual(pick(context.shell));
-        expect(context.home.map(mode => mode.id)).toEqual(['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties']);
+        expect(pick(context.home).at(-1)).toEqual({ id: 'kamige-maker', label: 'Kamige™ Maker', icon: 'fa-book-open-reader' });
+        expect(context.home.map(mode => mode.id)).toEqual(['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties', 'kamige-maker']);
         expect(getWelcomeFunctionSource('createNeconyanRailModeButton')).toContain('NECONYAN_WORKSPACE_MODES');
         expect(welcomeSource).toContain('for (const { id } of NECONYAN_WORKSPACE_MODES)');
-        expect(welcomeSource).toMatch(/^const NECONYAN_HOME_NEW_MODE = 'boxes-and-kitties';$/m);
+        expect(welcomeSource).toMatch(/^const NECONYAN_HOME_NEW_MODE = 'kamige-maker';$/m);
     });
 
     test('tutorial keeps its step on failed save, rejects duplicate clicks and allows retry', async () => {

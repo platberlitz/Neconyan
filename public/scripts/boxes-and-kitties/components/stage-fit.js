@@ -28,9 +28,8 @@ function figureOf(slot, img, url, art) {
     const core = coreHeadFor(url);
     const bounds = info.failed ? core?.bounds : info.bounds;
     const manual = savedHead(art, img.getAttribute('src'));
-    if (manual) return { info, head: manual, bounds };
     // Home bust fallback when gm pack is absent.
-    if (core === CORE_HEADS['mecha-kris'] && info.lowerFill > 0.55) return { info, head: { top: 0.026, h: 0.323, cx: 0.49 }, bounds };
+    if (!manual && core === CORE_HEADS['mecha-kris'] && info.lowerFill > 0.55) return { info, head: { top: 0.026, h: 0.323, cx: 0.49 }, bounds };
     const key = `${slot.dataset.bkSpeaker}|${outfitKey(url)}`;
     let figure = HEADS.get(key);
     if (!figure) {
@@ -38,7 +37,7 @@ function figureOf(slot, img, url, art) {
         if (HEADS.size >= 64) HEADS.delete(HEADS.keys().next().value);
         HEADS.set(key, figure);
     }
-    return { info, ...figure };
+    return { info, ...figure, head: manual || figure.head };
 }
 
 /** New art stays hidden until its fit is written. */
@@ -62,7 +61,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
         const bias = root?.dataset.bkSpriteBias || 'left';
         const size = Number.parseFloat(root?.style.getPropertyValue('--bk-actor-scale')) || 1;
         const duo = present.length > 1;
-        // A pair shares one head size: a placed figure holds still while its partner's picture loads.
+        // A pair shares one head size: a placed figure waits while its partner's picture loads.
         const waiting = duo && present.some(slot => !ready(slot.querySelector('img')));
         const jobs = [];
         for (const slot of slots) {
@@ -75,7 +74,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             const url = img.src;
             const speaker = d.bkSpeaker || '';
             if (!ready(img)) {
-                // The last picture stays painted until the next one arrives, so the same character keeps their place.
+                // The last picture stays until the next arrives.
                 const placed = d.bkFit === 'head' && d.bkFitSig?.startsWith(`${layout}|${phone}|`) && d.bkFitSig.includes(`|${speaker}|`);
                 if (!placed) d.bkFit = 'pending';
                 continue;
@@ -93,7 +92,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             if (!fit) return;
             const { slot, url, speaker, index, stageW, stageH, head, plate } = jobs[i];
             const d = slot.dataset;
-            // The pair's shared head size rides on the duo flag: it changes only when a partner comes, goes or differs.
+            // The pair's shared head size changes only when a partner comes, goes or differs.
             const sig = [layout, phone, fit.pair ? `${duo}@${fit.pair}` : duo, index, bias, size, Math.round(stageW), Math.round(stageH), url, speaker, plate && Object.values(plate).map(Math.round)].join('|');
             if (d.bkFitSig === sig && d.bkFit === 'head') return;
             if (d.bkFit === 'head' && d.bkFitSig?.endsWith(`|${speaker}`)) d.bkFitGlide = '';

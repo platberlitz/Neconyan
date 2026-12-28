@@ -1,12 +1,13 @@
 import { setImageSource } from '../../loaded-images.js';
-import { button, h, heading, icon, sectionTitle } from '../ui.js';
+import { button, h, heading, icon, inKamige, sectionTitle } from '../ui.js';
+import { pictureButton } from '../components/picture-view.js';
 import { tray } from '../components/tray.js';
 import { createPager } from '../components/pager.js';
 import { renderAside, renderBubble } from '../components/bubble.js';
 import { beatsForLines } from '../shared/beats.js';
 import { paragraphs } from '../shared/narration-format.js';
 import { bandLabel, battleResultLabel, chosenChoice, endingClassLabel, frameLabel, roleLabel, tierDisplayLabel } from '../shared/labels.js';
-import { colophon, namesFor } from './ending.js';
+import { colophon, namesFor, storyLine } from './ending.js';
 
 function tally(summary = {}, turns = []) {
     const callouts = Number.isFinite(Number(summary.calloutsTotal))
@@ -173,7 +174,7 @@ function battlePages(chronicle) {
     return out;
 }
 
-export function renderChronicle({ result, campaignId, api, kittyless = false, signal, actions }) {
+export function renderChronicle({ result, campaignId, api, kittyless = false, chapters = false, signal, actions }) {
     const chronicle = result?.chronicle || {};
     const turns = Array.isArray(chronicle.turns) ? chronicle.turns : [];
     const names = namesFor(chronicle);
@@ -219,17 +220,15 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
             frozenSceneImg.style.objectPosition = `${Math.round(Number(frozenScene.focal.x) || 50)}% ${Math.round(Number(frozenScene.focal.y) || 50)}%`;
         }
     }
-    const frozenGalleryEntries = Object.entries(frozenAssets)
-        .filter(([slot, item]) => slot !== 'scene' && item?.url);
-    const frozenGallery = frozenGalleryEntries.length ? page('Campaign artwork', 'bk-chronicle-artwork', [
-        h('div', { class: 'bk-chronicle-art-grid' }, frozenGalleryEntries.map(([slot, item]) => {
-            const img = h('img', { class: 'bk-chronicle-art-thumb', alt: item.label || slot, decoding: 'async', draggable: 'false' });
-            setImageSource(img, item.url);
-            return h('figure', { class: 'bk-chronicle-art-card', dataset: { bkSlot: slot } }, [
-                img,
-                h('figcaption', { class: 'bk-quiet', text: item.label || slot }),
-            ]);
-        })),
+    const pictures = Object.entries(frozenAssets)
+        .filter(([slot, item]) => slot !== 'scene' && item?.url)
+        .map(([slot, item]) => ({ ...item, label: item.label || slot }))
+        .concat(result?.storyPictures ?? []);
+    const frozenGallery = pictures.length ? page('Campaign artwork', 'bk-chronicle-artwork', [
+        h('div', { class: 'bk-chronicle-art-grid' }, pictures.map(picture => h('figure', { class: 'bk-chronicle-art-card' }, [
+            pictureButton(picture, `bk-chronicle-art-thumb${picture.uprightUrl ? ' bk-chronicle-art-wide' : ''}`),
+            h('figcaption', { class: 'bk-quiet', text: picture.caption || picture.label }),
+        ]))),
     ]) : null;
 
     const viewShape = chronicleViewShape(chronicle);
@@ -272,9 +271,9 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
         const actChanged = turn.act !== currentAct;
         if (actChanged) {
             currentAct = turn.act;
-            jumpTargets.push({ index: bookPages.length, label: `Act ${currentAct}` });
+            jumpTargets.push({ index: bookPages.length, label: chapters ? `Chapter ${currentAct}` : `Act ${currentAct}` });
         }
-        const actHeading = actChanged ? `Act ${currentAct}` : null;
+        const actHeading = actChanged ? (chapters ? `Chapter ${currentAct}` : `Act ${currentAct}`) : null;
         bookPages.push({
             key: `turn:${turn.n}`,
             kind: 'turn',
@@ -292,8 +291,9 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
         label: 'Ending',
         render: () => h('div', { class: 'bk-chronicle-body' }, [
             h('div', { class: 'bk-chronicle-ending', dataset: { bkEnding: ending.class || 'none', i18nIgnore: '' } }, [
-                h('h2', { class: 'bk-heading bk-chapter-title', text: ending.title || endingClassLabel(ending.class) }),
-                ending.class ? h('span', { class: 'bk-ending-class', text: endingClassLabel(ending.class) }) : null,
+                h('h2', { class: 'bk-heading bk-chapter-title', text: ending.title || endingClassLabel(ending.class, inKamige()) }),
+                ending.class ? h('span', { class: 'bk-ending-class', text: endingClassLabel(ending.class, inKamige()) }) : null,
+                storyLine(ending.story),
                 (epilogue.length || (Array.isArray(chronicle.epilogue?.lines) && chronicle.epilogue.lines.length))
                     ? (renderLinesOrProse(chronicle.epilogue?.lines, chronicle.epilogue?.text, viewShape, kittyless)
                         || h('div', { class: 'bk-narration bk-epilogue' }, epilogue.map(text => h('p', { text }))))
@@ -363,7 +363,7 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
         })
         : null;
 
-    // 'Keep as a build' (plan 2.7): the scenario, the world and the opening become an open campaign build in Mine.
+    // 'Keep as a build': the scenario, world and opening become an open campaign build in Mine.
     const keepBtn = api.call ? button('Keep as a build', {
         iconName: 'fa-cubes-stacked',
         className: 'bk-chronicle-keep',

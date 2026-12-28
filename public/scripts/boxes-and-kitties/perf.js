@@ -27,7 +27,7 @@ function safeStorage(storage) {
     }
 }
 
-export function storedPerfChoice(storage) {
+function storedPerfChoice(storage) {
     const store = safeStorage(storage);
     if (!store) return 'auto';
     try {
@@ -152,10 +152,6 @@ export function describePerf(env = {}) {
         lowMemoryReason: memory.reason,
         reducedMotion,
     };
-}
-
-export function resolvePerf(env = {}) {
-    return describePerf(env).resolved;
 }
 
 export function setPerfChoice(choice, { storage, win = globalThis.window } = {}) {

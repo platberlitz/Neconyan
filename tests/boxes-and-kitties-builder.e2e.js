@@ -1,7 +1,7 @@
 /* global document, localStorage, window */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, contrastProblems, layoutProblems, openAccount, openMode, press, screenshot, settle, useAccent, useStyle, useTheme } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, contrastProblems, layoutProblems, openAccount, openBuilderTab as openTab, openMode, press, screenshot, settle, useAccent, useStyle, useTheme } from './boxes-and-kitties-e2e-helpers.js';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 
 // The Campaign Builder by hand (milestone M4): 'Build a campaign' and 'Build out' open the builder,
@@ -25,15 +25,19 @@ async function openMine(page, phone) {
 }
 
 // Four card actions sit in two rows of two equal halves, each a 44 px target. A build card leads with
-// 'Play' across the whole row (milestone M8), above the same four.
+// 'Play' across the whole row (milestone M8), above the same four, and gives 'Make a kamige from this'
+// a whole row between them.
 async function actionGrid(card, { play = false } = {}) {
     const all = await card.locator('.bk-scn-actions > *').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).map(box => ({ x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height) })));
-    expect(all).toHaveLength(play ? 5 : 4);
-    const boxes = play ? all.slice(1) : all;
+    expect(all).toHaveLength(play ? 6 : 4);
+    const boxes = play ? all.filter((_, index) => index !== 0 && index !== 3) : all;
     if (play) {
         expect(all[0].y).toBeLessThan(Math.min(...boxes.map(box => box.y)));
-        expect(all[0].w).toBeGreaterThan(boxes[0].w * 2 - 1);
-        expect(all[0].h).toBeGreaterThanOrEqual(44);
+        for (const whole of [all[0], all[3]]) {
+            expect(whole.w).toBeGreaterThan(boxes[0].w * 2 - 1);
+            expect(whole.h).toBeGreaterThanOrEqual(44);
+        }
+        expect(all.filter(box => box.y === all[3].y)).toHaveLength(1);
     }
     expect(boxes).toHaveLength(4);
     expect(new Set(boxes.map(box => box.y)).size).toBe(2);
@@ -44,12 +48,6 @@ async function actionGrid(card, { play = false } = {}) {
 async function saved(page) {
     // A refused save names its reason in the alert line; show it when this fails.
     await expect.poll(async () => [await page.locator(`${BUILDER} .bk-bld-save`).textContent(), await page.locator(`${BUILDER} .bk-bld-alert`).textContent()].join(' | '), { timeout: 15000 }).toBe('Saved | ');
-}
-
-async function openTab(page, id, phone) {
-    await press(page, page.locator(`${BUILDER} .bk-bld-tab[data-bk-bld-tab='${id}']`), phone);
-    await expect(page.locator(`${BUILDER} .bk-bld-panel`)).toHaveAttribute('data-bk-bld-tab', id);
-    await expect(page.locator(`${BUILDER} .bk-bld-panel > *`)).toHaveCount(1);
 }
 
 async function openCard(page, id, phone) {
@@ -239,7 +237,7 @@ for (const device of ['phone', 'desktop']) {
         await expect(second.locator(`${GALLERY} .bk-scn-status`)).toHaveText(`The Salt Road ${device} (copy) is in Mine.`);
         const exportHref = await original.locator('[data-bk-build-export]').getAttribute('href');
         const file = await (await second.request.get(exportHref)).json();
-        expect(file.schema).toBe('bk.build-file/1');
+        expect(file.schema).toBe('bk.build-file/2');
         expect(JSON.stringify(file)).not.toMatch(/Current Neconyan connection|profileId/);
         file.title = `Imported Road ${device}`;
         await second.locator(`${GALLERY} input.bk-scn-file`).setInputFiles({ name: 'salt.bk-build.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });

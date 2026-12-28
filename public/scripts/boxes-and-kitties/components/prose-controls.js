@@ -1,4 +1,5 @@
 import { button, h, icon } from '../ui.js';
+import { rebase } from './settings-patch.js';
 
 function parseList(text, { splitComma = true, maxItems = 100, maxChars = 40 } = {}) {
     const seen = new Set(), out = [];
@@ -24,22 +25,7 @@ function normaliseLangUi(input) {
     return { mode, custom: mode === 'custom' ? custom : '' };
 }
 
-function normaliseGlobalAllow(list) {
-    if (!Array.isArray(list)) return [];
-    const seen = new Set();
-    const out = [];
-    for (const entry of list) {
-        if (typeof entry !== 'string') continue;
-        const clean = entry.trim();
-        if (!clean) continue;
-        const key = clean.toLowerCase();
-        if (seen.has(key)) continue;
-        seen.add(key);
-        out.push(clean);
-        if (out.length >= 90) break;
-    }
-    return out;
-}
+const normaliseGlobalAllow = list => parseList(Array.isArray(list) ? list.join('\n') : '', { splitComma: false, maxItems: 90 });
 
 export function normaliseProseUi(input) {
     const s = (input && typeof input === 'object' && !Array.isArray(input)) ? input : {};
@@ -63,7 +49,7 @@ const polishFlagsFor = (m, orch = 'swift') => {
     return { proofreader: r === 'proofreader' || r === 'both', dialogue: r === 'dialogue' || r === 'both', isAuto: m === 'auto' };
 };
 const polishModeFromFlags = (p, d) => (p && d ? 'both' : p ? 'proofreader' : d ? 'dialogue' : 'off');
-const snap = v => ({ ...v, extraBannedNames: [...v.extraBannedNames], allowNames: [...v.allowNames], extraBannedPhrases: [...v.extraBannedPhrases] });
+const snap = v => structuredClone(v);
 
 export function createProseControls({
     initial = null,
@@ -80,6 +66,12 @@ export function createProseControls({
     onSaveGlobal = null,
 } = {}) {
     let value = normaliseProseUi(initial);
+    let saved = value;
+    let queue = Promise.resolve();
+    let failed = [];
+    let running = 0;
+    // What came in from outside while a save was running.
+    let waiting = null;
     let savedLang = normaliseLangUi(storyLanguage);
     let draftLangMode = savedLang.mode;
     let draftLangCustom = savedLang.custom;
@@ -102,37 +94,84 @@ export function createProseControls({
     const status = h('p', { class: 'bk-quiet bk-studio-note', role: 'status', 'aria-live': 'polite' });
     const notify = () => onChange?.(snap(value));
 
+    // One save after another; the next carries what a failed one could not save.
     async function persist(next, notice = '') {
-        const previous = value;
-        value = normaliseProseUi(next);
-        syncUi();
-        notify();
-        if (typeof onSave !== 'function') return true;
-        status.textContent = 'Saving...';
-        try {
-            status.textContent = (await onSave(snap(value))) || notice || 'Prose settings saved.';
-            return true;
-        } catch (err) {
-            value = previous;
+        const previous = value, sent = normaliseProseUi(next);
+        value = sent;
+        // An error on the page holds up no save.
+        const safely = work => {
+            try { work(); } catch (error) { console.error(error); }
+        };
+        const draw = () => safely(() => {
             syncUi();
             notify();
-            status.textContent = err?.message || 'Prose settings could not be saved.';
-            return false;
+        });
+        if (!onSave) {
+            draw();
+            return true;
         }
+        status.textContent = 'Saving...';
+        running += 1;
+        const turn = queue = queue.then(async () => {
+            let ok = true, said;
+            try {
+                said = (await onSave(snap(sent), saved)) || notice || 'Prose settings saved.';
+                saved = sent;
+                failed = [];
+            } catch (err) {
+                ok = false;
+                said = err?.message || 'Prose settings could not be saved.';
+                failed.unshift([sent, previous]);
+            }
+            running -= 1;
+            if (running) return ok;
+            status.textContent = said;
+            for (const [from, to] of failed) value = rebase(from, to, value);
+            failed = [];
+            if (waiting) safely(() => set(...waiting));
+            if (!ok) draw();
+            return ok;
+        }).catch(console.error);
+        draw();
+        return await turn || queue;
     }
 
-    async function persistGlobal(patch, message = '') {
-        if (typeof onSaveGlobal !== 'function') return null;
-        return onSaveGlobal(patch, message);
+    /** Shows what is saved now. Typed text that is not saved stays. */
+    function set(next, { storyLanguage: lang, globalAllowNames: allowed } = {}) {
+        waiting = running ? [next, { storyLanguage: lang, globalAllowNames: allowed }] : null;
+        if (running) return;
+        const fresh = normaliseProseUi(next), base = saved, mine = value;
+        saved = { ...fresh };
+        value = { ...rebase(base, mine, fresh) };
+        // A list being typed in keeps its words, and what they were changed from.
+        for (const [input, key] of lists) {
+            if (document.activeElement === input) [saved[key], value[key]] = [base[key], mine[key]];
+        }
+        if (lang && !langSaving && draftLangMode === savedLang.mode && langCustomInput.value === savedLang.custom) {
+            savedLang = normaliseLangUi(lang);
+            draftLangMode = savedLang.mode;
+            draftLangCustom = savedLang.custom;
+        }
+        if (allowed) globalAllowed = normaliseGlobalAllow(allowed);
+        syncUi();
     }
+
+    const act = (text, kind, key, onclick, disabled = readOnly) => h('button', {
+        type: 'button', class: `bk-btn bk-btn-${kind} bk-prose-action-btn`, dataset: { [key]: 'true' }, disabled, onclick,
+    }, [h('span', { text })]);
 
     const toggle = (id, key, onclick) => h('button', {
         type: 'button', class: 'bk-studio-flag bk-story-flag', role: 'switch', id: `${idPrefix}-${id}`,
         dataset: { bkProseToggle: key }, disabled: readOnly, onclick,
     }, [h('span', { class: 'bk-studio-flag-knob', 'aria-hidden': 'true' }), h('span', { class: 'bk-story-flag-state' })]);
 
-    const proofBtn = toggle('proofreader', 'proofreader', () => { const f = polishFlagsFor(value.polishMode, orchestration); void persist({ ...value, polishMode: polishModeFromFlags(!f.proofreader, f.dialogue) }); });
-    const dialogueBtn = toggle('dialogue', 'dialogue', () => { const f = polishFlagsFor(value.polishMode, orchestration); void persist({ ...value, polishMode: polishModeFromFlags(f.proofreader, !f.dialogue) }); });
+    const polishBtn = key => toggle(key, key, () => {
+        const flags = polishFlagsFor(value.polishMode, orchestration);
+        flags[key] = !flags[key];
+        void persist({ ...value, polishMode: polishModeFromFlags(flags.proofreader, flags.dialogue) });
+    });
+    const proofBtn = polishBtn('proofreader');
+    const dialogueBtn = polishBtn('dialogue');
     const groundedInlineBtn = toggle('grounded-inline', 'groundedInline', () => void persist({ ...value, groundedInline: !value.groundedInline }));
 
     const groundedError = h('p', { class: 'bk-error bk-prose-inline-error', role: 'alert', hidden: true, dataset: { bkProseGroundedError: 'true' } });
@@ -187,66 +226,37 @@ export function createProseControls({
         },
     }, [icon('fa-pen-to-square'), h('span', { text: 'Edit' })]);
 
-    const groundedSaveBtn = h('button', {
-        type: 'button',
-        class: 'bk-btn bk-btn-primary bk-prose-action-btn',
-        dataset: { bkProseGroundedSave: 'true' },
-        disabled: readOnly,
-        onclick: async () => {
-            if (readOnly || groundedSaving) return;
-            const raw = groundedTextarea.value;
-            if (raw.length > groundedMax) {
-                groundedError.textContent = `Grounded Prose instructions must be ${groundedMax} characters or fewer (currently ${raw.length}). Nothing was clipped or saved.`;
-                groundedError.hidden = false;
-                return;
-            }
-            const trimmed = raw.trim();
-            const nextText = (!trimmed || trimmed === defaultGroundedText.trim()) ? '' : trimmed;
-            groundedSaving = true;
-            syncGroundedEditor();
-            const ok = await persist({ ...value, groundedInlineText: nextText }, nextText ? 'Custom Grounded Prose instructions saved.' : 'Default Grounded Prose instructions restored.');
-            groundedSaving = false;
-            if (ok) {
-                groundedStatus.textContent = nextText ? 'Custom instructions saved.' : 'Using default instructions.';
-                closeGroundedEditor();
-            } else {
-                groundedError.textContent = status.textContent || 'Could not save Grounded Prose instructions.';
-                groundedError.hidden = false;
-                syncGroundedEditor();
-            }
-        },
-    }, [h('span', { text: 'Save' })]);
+    async function saveGrounded(text, said, failed, close) {
+        groundedSaving = true;
+        syncGroundedEditor();
+        const ok = await persist({ ...value, groundedInlineText: text }, text ? 'Custom Grounded Prose instructions saved.' : 'Default Grounded Prose instructions restored.');
+        groundedSaving = false;
+        if (ok) groundedStatus.textContent = said;
+        else {
+            groundedError.textContent = status.textContent || failed;
+            groundedError.hidden = false;
+        }
+        if (ok && close) closeGroundedEditor();
+        else syncGroundedEditor();
+    }
 
-    const groundedCancelBtn = h('button', {
-        type: 'button',
-        class: 'bk-btn bk-btn-ghost bk-prose-action-btn',
-        dataset: { bkProseGroundedCancel: 'true' },
-        onclick: () => closeGroundedEditor(),
-    }, [h('span', { text: 'Cancel' })]);
-
-    const groundedRestoreBtn = h('button', {
-        type: 'button',
-        class: 'bk-btn bk-btn-ghost bk-prose-action-btn',
-        dataset: { bkProseGroundedRestore: 'true' },
-        disabled: readOnly,
-        onclick: async () => {
-            if (readOnly || groundedSaving) return;
-            groundedTextarea.value = defaultGroundedText;
-            groundedError.hidden = true;
-            updateGroundedCounter();
-            groundedSaving = true;
-            syncGroundedEditor();
-            const ok = await persist({ ...value, groundedInlineText: '' }, 'Default Grounded Prose instructions restored.');
-            groundedSaving = false;
-            if (ok) {
-                groundedStatus.textContent = 'Default instructions restored.';
-            } else {
-                groundedError.textContent = status.textContent || 'Could not restore default instructions.';
-                groundedError.hidden = false;
-            }
-            syncGroundedEditor();
-        },
-    }, [h('span', { text: 'Restore default' })]);
+    const groundedSaveBtn = act('Save', 'primary', 'bkProseGroundedSave', () => {
+        const raw = groundedTextarea.value;
+        if (raw.length > groundedMax) {
+            groundedError.textContent = `Grounded Prose instructions must be ${groundedMax} characters or fewer (currently ${raw.length}). Nothing was clipped or saved.`;
+            groundedError.hidden = false;
+            return;
+        }
+        const text = raw.trim() === defaultGroundedText.trim() ? '' : raw.trim();
+        void saveGrounded(text, text ? 'Custom instructions saved.' : 'Using default instructions.', 'Could not save Grounded Prose instructions.', true);
+    });
+    const groundedCancelBtn = act('Cancel', 'ghost', 'bkProseGroundedCancel', () => closeGroundedEditor(), false);
+    const groundedRestoreBtn = act('Restore default', 'ghost', 'bkProseGroundedRestore', () => {
+        groundedTextarea.value = defaultGroundedText;
+        groundedError.hidden = true;
+        updateGroundedCounter();
+        void saveGrounded('', 'Default instructions restored.', 'Could not restore default instructions.');
+    });
 
     const groundedEditor = h('div', {
         id: `${idPrefix}-grounded-editor`,
@@ -326,13 +336,7 @@ export function createProseControls({
         },
     });
 
-    const langSaveBtn = h('button', {
-        type: 'button',
-        class: 'bk-btn bk-btn-primary bk-prose-action-btn',
-        disabled: readOnly,
-        dataset: { bkStoryLanguageSave: 'true' },
-        onclick: () => void saveLanguage('custom', langCustomInput.value),
-    }, [h('span', { text: 'Save language' })]);
+    const langSaveBtn = act('Save language', 'primary', 'bkStoryLanguageSave', () => void saveLanguage('custom', langCustomInput.value));
 
     const langCustomRow = h('div', { class: 'bk-prose-lang-custom-row', hidden: true, dataset: { bkStoryLanguageCustomRow: 'true' } }, [
         langCustomInput,
@@ -367,9 +371,7 @@ export function createProseControls({
         langStatus.textContent = 'Saving...';
         syncLanguageUi();
         try {
-            if (typeof onSaveGlobal === 'function') {
-                await persistGlobal({ storyLanguage: nextLang });
-            }
+            await onSaveGlobal?.({ storyLanguage: nextLang });
             savedLang = nextLang;
             draftLangMode = nextLang.mode;
             draftLangCustom = nextLang.custom;
@@ -441,11 +443,11 @@ export function createProseControls({
         globalAllowed = next;
         renderBannedList();
         try {
-            if (typeof onSaveGlobal === 'function') {
-                await persistGlobal({ globalAllowNames: next });
-            }
+            const stored = await onSaveGlobal?.(values => ({ globalAllowNames: rebase(prev, next, values.globalAllowNames ?? []) }));
+            if (stored?.values) globalAllowed = normaliseGlobalAllow(stored.values.globalAllowNames);
+            renderBannedList();
         } catch (err) {
-            globalAllowed = prev;
+            globalAllowed = rebase(next, prev, globalAllowed);
             renderBannedList();
             bannedError.textContent = err?.message || 'Could not update global banned name list.';
             bannedError.hidden = false;
@@ -455,10 +457,7 @@ export function createProseControls({
     function countGlobalBans() {
         const total = defaultBannedNames.length;
         const allowedSet = new Set(globalAllowed.map(n => n.toLowerCase()));
-        let allowedDefault = 0;
-        for (const name of defaultBannedNames) {
-            if (allowedSet.has(name.toLowerCase())) allowedDefault += 1;
-        }
+        const allowedDefault = defaultBannedNames.filter(name => allowedSet.has(name.toLowerCase())).length;
         return { total, allowedDefault, banned: Math.max(0, total - allowedDefault) };
     }
 
@@ -507,6 +506,8 @@ export function createProseControls({
     const allowNamesInput = area('allow-names', 'Campaign exceptions to keep even if on a ban list (your character and cast are always allowed)', 'allowNames', { splitComma: true, maxItems: 50, maxChars: 40 });
     const extraPhrasesInput = area('extra-phrases', 'One banned phrase per line', 'extraBannedPhrases', { splitComma: false, maxItems: 40, maxChars: 80 });
 
+    const lists = [[extraNamesInput, 'extraBannedNames'], [allowNamesInput, 'allowNames'], [extraPhrasesInput, 'extraBannedPhrases']];
+
     const saveListsBtn = typeof onSave === 'function' && !readOnly
         ? button(saveLabel || 'Save prose and ban lists', { variant: 'menu', iconName: 'fa-floppy-disk', className: 'bk-prose-save', onclick: () => void persist(value, 'Prose and ban lists saved.') })
         : null;
@@ -534,14 +535,12 @@ export function createProseControls({
         renderBannedList();
     }
 
-    const modeCard = (id, label, ctrl, note = '', bkField = '') => h('div', { class: 'bk-studio-field bk-story-mode-field', ...(bkField ? { dataset: { bkField } } : {}) }, [
+    const card = (className, id, label, ctrl, note = '', bkField = '') => h('div', { class: `bk-studio-field ${className}`, ...(bkField ? { dataset: { bkField } } : {}) }, [
         h('label', { class: 'bk-studio-label', for: `${idPrefix}-${id}`, text: label }), ctrl,
         note ? h('p', { class: 'bk-quiet bk-studio-note', text: note }) : null,
     ]);
-    const listField = (id, label, ctrl, note = '') => h('div', { class: 'bk-studio-field bk-prose-list-field' }, [
-        h('label', { class: 'bk-studio-label', for: `${idPrefix}-${id}`, text: label }), ctrl,
-        note ? h('p', { class: 'bk-quiet bk-studio-note', text: note }) : null,
-    ]);
+    const modeCard = (...args) => card('bk-story-mode-field', ...args);
+    const listField = (...args) => card('bk-prose-list-field', ...args);
 
     const groundedRow = h('div', { class: 'bk-prose-switch-row' }, [groundedInlineBtn, groundedEditBtn]);
     const groundedCard = modeCard('grounded-inline', 'Grounded Prose (inline)', groundedRow, 'Sent in the prompt on the first draft (no extra pass). Can run with Proofreader.', 'prose.groundedInline');
@@ -600,20 +599,6 @@ export function createProseControls({
         value: () => snap(value),
         storyLanguage: () => ({ ...savedLang }),
         globalAllowNames: () => [...globalAllowed],
-        set(next) {
-            value = normaliseProseUi(next);
-            syncUi();
-        },
-        setGlobal({ storyLanguage: nextLang, globalAllowNames: nextAllow } = {}) {
-            if (nextLang !== undefined) {
-                savedLang = normaliseLangUi(nextLang);
-                draftLangMode = savedLang.mode;
-                draftLangCustom = savedLang.custom;
-            }
-            if (nextAllow !== undefined) {
-                globalAllowed = normaliseGlobalAllow(nextAllow);
-            }
-            syncUi();
-        },
+        set,
     };
 }

@@ -23,7 +23,7 @@ function leftText(value) {
     return left === 1 ? '1 left' : `${left} left`;
 }
 
-// Outside Talk, Enter stores a spoken draft for the next plaque tap. In Talk, directSend sends it straight to the NPC.
+// Outside Talk, Enter keeps a spoken draft for the next plaque tap. In Talk, directSend sends it at once.
 export function speechField({ value, onDone, onCancel, onState, directSend = false, disabled = false }) {
     const input = h('input', {
         type: 'text',
@@ -94,12 +94,11 @@ export function speechField({ value, onDone, onCancel, onState, directSend = fal
     return { input, result, parts: [row, help, reason, actions] };
 }
 
-export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = null, isTalk = () => false, onSendSpeech = null }) {
+export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet, isTalk = () => false, onSendSpeech = null }) {
     let draft = '';
     let typed = null;
     let open = false;
     let barField = null;
-    let dialog = null;
     let nudge = null;
     let asked = 0;
 
@@ -156,58 +155,9 @@ export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = 
         ]);
     }
 
-    function closeSheet({ refocus = true } = {}) {
-        const sheet = dialog;
-        dialog = null;
-        if (!sheet) return;
-        if (sheet.open) sheet.close();
-        sheet.remove();
-        if (refocus) root?.querySelector('.bk-say-pill, .bk-say-edit')?.focus();
-    }
-
-    function openSheet() {
-        closeSheet({ refocus: false });
-        const direct = Boolean(isTalk() && typeof onSendSpeech === 'function');
-        const field = speechField({
-            value: draft,
-            directSend: direct,
-            onDone: value => {
-                if (direct) {
-                    draft = value;
-                    typed = value;
-                    closeSheet({ refocus: false });
-                    void onSendSpeech(value);
-                    return;
-                }
-                closeSheet({ refocus: false });
-                setDraft(value);
-                root?.querySelector(value ? '.bk-say-edit' : '.bk-say-pill')?.focus();
-            },
-            onCancel: () => closeSheet(),
-        });
-        const sheet = h('dialog', { class: 'popup bk-say-sheet', 'aria-labelledby': 'bk-say-title' }, [
-            h('div', { class: 'popup-body bk-say-sheet-body' }, [
-                h('h2', { id: 'bk-say-title', class: 'bk-say-title', text: PILL_LABEL }),
-                ...field.parts,
-            ]),
-        ]);
-        sheet.addEventListener('cancel', event => {
-            event.preventDefault();
-            closeSheet();
-        });
-        root.append(sheet);
-        dialog = sheet;
-        sheet.showModal();
-        field.input.focus();
-    }
-
     function startEditing() {
         if (phone()) {
-            if (typeof onOpenPhoneSheet === 'function') {
-                onOpenPhoneSheet('say');
-                return;
-            }
-            openSheet();
+            onOpenPhoneSheet();
             return;
         }
         open = true;
@@ -307,9 +257,6 @@ export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet = 
             typed = null;
             open = false;
             barField = null;
-        },
-        close() {
-            closeSheet({ refocus: false });
         },
     };
 }

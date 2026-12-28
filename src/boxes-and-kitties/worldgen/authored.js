@@ -25,6 +25,7 @@ import {
     stockBestiary,
     stockCast,
     stockContext,
+    stockDigest,
     stockEncounters,
 } from './stock.js';
 
@@ -67,11 +68,13 @@ function stockBattleWords(ctx, locations, words) {
  * @param {boolean} [options.keptWorld] the words of a world that was already played or drawn: its people may share a name
  * @param {boolean} [options.stockFoes] the kept world's battles kept their stock foes battle by battle: while the
  *   battle words are still those stock ones, the battles are laid out the same way again
+ * @param {boolean} [options.kamige] the world of a kamige (worldgen/kamige.js): a part left out keeps its stock
+ *   words, but no stock ally, fact, lead or battle joins a story somebody wrote
  * @returns {{ok: boolean, errors: string[], dropped: string[], world: object|null}}
  */
-export function authoredWorld(input, words, { source = 'bundled', madeBy = { kind: 'bundled' }, partial = false, castSeeds = null, keptWorld = false, stockFoes = false } = {}) {
+export function authoredWorld(input, words, { source = 'bundled', madeBy = { kind: 'bundled' }, partial = false, castSeeds = null, keptWorld = false, stockFoes = false, kamige = false } = {}) {
     const errors = [];
-    const absent = part => partial && words?.[part] === undefined;
+    const absent = part => (partial || kamige) && words?.[part] === undefined;
     const ownWorld = input?.genreId === OPEN_TABLE_ID;
     // Foe names and a bestiary are battle words; the player's own world needs them, having no stock.
     const battleWords = ownWorld || partial || words?.bestiary !== undefined
@@ -101,14 +104,14 @@ export function authoredWorld(input, words, { source = 'bundled', madeBy = { kin
         values.bestiary = absent('bestiary') ? null : checkedRows(worldBestiaryModule, words?.bestiary, skeleton.bestiary.length, entry => ({ look: entry?.look, weak: tagLine(entry?.weak), resist: tagLine(entry?.resist) }), skeleton, errors);
     }
     const parts = applyParts(skeleton, values);
-    const encounters = battle ? parts.encounters : authoredEncounters(ctx, parts.locations, words?.encounters, errors);
+    const encounters = kamige && absent('encounters') ? [] : battle ? parts.encounters : authoredEncounters(ctx, parts.locations, words?.encounters, errors);
     // The player's own world keeps only the fact written from its setting unless the build wrote them all.
     const ownFacts = ownWorld && (words?.facts === undefined || isSettingFact(words.facts));
     const facts = ownFacts ? settingFact(ctx, cast, words?.facts, errors) : absent('facts') ? [] : authoredFacts(ctx, cast, words?.facts, errors);
     const allies = ownWorld ? [] : absent('ally') ? [] : authoredAllies(ctx, words?.ally, errors);
     if (partial) return { ok: errors.length === 0, errors, dropped: [], world: null };
     const world = assembleWorld({
-        core: { public: skeleton.public, digest: core?.digest ?? '', flags: skeleton.flags.list },
+        core: { public: skeleton.public, digest: core?.digest ?? (kamige ? stockDigest(ctx) : ''), flags: skeleton.flags.list },
         cast,
         locations: parts.locations,
         acts: parts.acts,
@@ -125,7 +128,7 @@ export function authoredWorld(input, words, { source = 'bundled', madeBy = { kin
         allies,
         endings: parts.endings,
         // The player's own world has no stock leads, only the ones it wrote.
-        ...(ownWorld && words?.puzzles === undefined ? { puzzles: [] } : {}),
+        ...((ownWorld || kamige) && words?.puzzles === undefined ? { puzzles: [] } : {}),
     }, { source, stockUsed: [], madeBy });
     world.checks.inputHash = named.hash;
     if (words?.puzzles !== undefined) {

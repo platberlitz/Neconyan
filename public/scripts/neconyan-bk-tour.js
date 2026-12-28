@@ -281,6 +281,8 @@ function observeTableMenu(root) {
 }
 
 function syncTableMenuControl(root) {
+    // A link can open a kamige after the tour mounted.
+    if (root.dataset.bkKind) return false;
     const menu = root.querySelector('.bk-table-view .bk-menu');
     if (!(menu instanceof HTMLElement)) return false;
     if (menu.children.length === 0) {
@@ -319,7 +321,7 @@ function syncTourToLiveDom() {
         return;
     }
 
-    if (root.dataset?.bkView === 'hall' || root.querySelector(':scope > .bk-hall')) {
+    if (!root.dataset.bkKind && (root.dataset?.bkView === 'hall' || root.querySelector(':scope > .bk-hall'))) {
         syncHallControls(root);
     }
 

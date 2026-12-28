@@ -51,6 +51,8 @@ function factsTaught(state) {
  */
 export function planPlayPuzzle(state, game) {
     if (!state?.adventure || state.status !== 'active' || game?.genreId === OPEN_TABLE_ID) return null;
+    // A kamige written ahead is whole: nobody adds a lead of their own to it.
+    if (state.kamige?.script === 'ahead') return null;
     const sealed = game?.world?.sealed;
     const act = state.act;
     const count = playLeads(state, act).length;

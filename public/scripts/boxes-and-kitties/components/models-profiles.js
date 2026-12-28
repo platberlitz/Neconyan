@@ -3,7 +3,7 @@ import { h } from '../ui.js';
 import { fillProfileSelect, storytellerField } from './storyteller.js';
 import { decisionPickerField } from './decision-picker.js';
 import { createStoryControls, campaignLengthState } from './story-controls.js';
-import { putSettingsPatch } from './settings-patch.js';
+import { putSettingsPatch, putTable } from './settings-patch.js';
 import { surpriseChoice, surpriseValue } from '../shared/surprise-adopt.js';
 
 const bkRoot = () => document.getElementById('bk-root');
@@ -55,21 +55,12 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
 
     const storyLengthSection = liveView?.id && liveView?.state && api.putTable ? (() => {
         const campaignId = liveView.id;
-        // Saving the table answers { seq, state, campaign }; only the full campaign view carries the art.
+        // Of { seq, state, campaign }, only the full campaign view carries the art.
         const adoptCampaign = next => {
             const fresh = next?.campaign?.state ? next.campaign : next;
-            if (fresh?.state && fresh.id === campaignId) { liveView = fresh; onViewUpdate?.(fresh); }
+            if (fresh?.state && fresh.id === campaignId) { liveView = fresh; sc.setStory(fresh.state.table?.story, campaignLengthState(fresh)); onViewUpdate?.(fresh); }
         };
-        const putTable = async patch => {
-            const send = async () => adoptCampaign(await api.putTable(campaignId, { seq: liveView.state.seq, ...patch }));
-            try {
-                await send();
-            } catch (e) {
-                if (e?.code !== 'stale_seq') throw e;
-                adoptCampaign(await api.campaign(campaignId));
-                await send();
-            }
-        };
+        const save = change => putTable(api, campaignId, () => liveView.state, adoptCampaign, change);
         const sc = createStoryControls({
             catalog: rules?.story ?? null,
             initial: liveView.state?.table?.story,
@@ -80,18 +71,17 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
             campaignLength: {
                 ...campaignLengthState(liveView),
                 onSave: async next => {
-                    await putTable({ length: next });
+                    await save({ length: next });
                     say?.('Campaign length updated.');
                     return campaignLengthState(liveView);
                 },
             },
-            onSaveCampaign: async next => {
-                await putTable({ story: next });
-                say?.('Story settings saved for this campaign.');
-                return 'Saved for this campaign; applies from the next turn.';
+            onSaveCampaign: async change => {
+                await save(table => ({ story: change(table.story) }));
+                say?.('Story settings saved.');
             },
         });
-        return sec('Story length', 'Campaign, turn and dialogue length for this campaign. Also in Table Studio.', [sc.element], 'story-length');
+        return sec('Story length', 'Campaign, turn and dialogue length for this story. Also in Table Studio.', [sc.element], 'story-length');
     })() : null;
 
     const polishSelect = h('select', { id: 'bk-mp-polish-mode', class: 'text_pole bk-input' },
@@ -102,7 +92,7 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
         polishSelect.disabled = true;
         polishMsg.textContent = '';
         try {
-            await patchGlobal({ prose: { ...(read()?.values?.prose || {}), polishMode: polishSelect.value } });
+            await patchGlobal(() => ({ prose: { polishMode: polishSelect.value } }));
             polishMsg.textContent = 'Saved global Proofreader and Dialogue Humaniser setting.';
         } catch (err) {
             polishSelect.value = read()?.values?.prose?.polishMode || 'auto';
@@ -163,7 +153,7 @@ export async function openModelsProfiles({ api, getView = null, onViewUpdate = n
         surpriseSelect,
         surpriseMsg,
     ], 'surprise');
-    // The Campaign Builder's own controls, loaded with this popup; Simple Mode leaves the section out.
+    // The Campaign Builder's own controls, loaded with this popup; not in Simple Mode.
     const builderSection = document.documentElement.classList.contains('neconyan-simple-mode') ? null
         : sec('Campaign Builder', 'The models that write campaign builds. Each has the scenario prep fallbacks above behind it.', [], 'builder');
     if (builderSection) {

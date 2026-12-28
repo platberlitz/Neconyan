@@ -79,7 +79,7 @@ test('a missing builds folder reads as an empty list', t => {
 test('a new build reserves the sheet, levelling and chatroom keys exactly', t => {
     const { build, errors } = newBuild({ id: 'abcdefghijklmnopqrst', seed: 'seed1', at: AT });
     assert.deepEqual(errors, []);
-    assert.equal(build.schema, 'bk.build/1');
+    assert.equal(build.schema, 'bk.build/2');
     assert.equal(build.setup.sheet, null);
     assert.deepEqual(build.setup.levels, { enabled: true, startLevel: 1, pace: 'standard' });
     assert.deepEqual(build.setup.chatroom, { enabled: false, style: 'in-world', extraCards: [] });
@@ -243,7 +243,7 @@ test('at 20 versions the player is asked to delete one, for a save and for a res
 test('a build from a newer version is listed read-only and never changed or deleted', async t => {
     const root = makeRoot(t);
     const id = 'mnopqrstuvwxyzabcdef';
-    const future = { schema: 'bk.build/2', id, title: 'From the future', updatedAt: AT, parts: { premise: { value: { title: 'x' }, newThing: true } } };
+    const future = { schema: 'bk.build/3', id, title: 'From the future', updatedAt: AT, parts: { premise: { value: { title: 'x' }, newThing: true } } };
     fs.mkdirSync(buildDir(root, id), { recursive: true });
     const text = `${JSON.stringify(future)}\n`;
     fs.writeFileSync(buildPath(root, id), text);
@@ -288,7 +288,8 @@ test('migrateBuild has a route for every older version and reads the /1 fixture'
     assert.equal(migrated.ok, true);
     assert.equal(migrated.from, 1);
     const build = migrated.build;
-    assert.equal(build.schema, 'bk.build/1');
+    assert.equal(build.schema, 'bk.build/2');
+    assert.equal(build.kind, 'campaign');
     assert.equal(build.revision, 7);
     assert.equal(build.title, 'The Salt Road');
     // Words come back exactly as written.

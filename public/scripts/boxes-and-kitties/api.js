@@ -89,7 +89,9 @@ function queryString(params = {}) {
     return `?${entries.map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`).join('&')}`;
 }
 
-export function createApi({ signal } = {}) {
+export function createApi({ signal, kind } = {}) {
+    // Lists hold one kind of game: campaigns, or kamige when that mode is open.
+    const ofKind = mark => (kind?.() ? `${mark}kind=${kind()}` : '');
     async function send(method, path, body, refresh = false, base = BASE, stop, extra = {}) {
         const token = await csrfToken(refresh);
         const file = body instanceof Blob;
@@ -119,6 +121,11 @@ export function createApi({ signal } = {}) {
             }
         }
         if (!response.ok) {
+            // One sentence to a line, so that each can be said in the page's language.
+            if (data?.error === 'cast_selection_missing') {
+                const { localizeMessage } = await import('../i18n.js');
+                data.message = data.message.split('\n').map(line => localizeMessage(line)).join(' ');
+            }
             throw new BkRequestError(response.status, data?.error, data?.message, data || {});
         }
         if (parseError) {
@@ -133,7 +140,7 @@ export function createApi({ signal } = {}) {
 
     const api = Object.freeze({
         call: (method, path, body, stop, extra) => request(method, path, body, BASE, stop, extra),
-        overview: () => request('GET', '/overview'),
+        overview: () => request('GET', `/overview${ofKind('?')}`),
         rules: () => request('GET', '/rules'),
         settings: () => request('GET', '/settings'),
         putSettings: (revision, patch) => request('PUT', '/settings', { revision, patch }),
@@ -153,7 +160,7 @@ export function createApi({ signal } = {}) {
         putCampaignColours: (id, body) => request('PUT', campaignPath(id, '/colours'), body),
         begin: body => long('/begin', body),
         genres: () => request('GET', '/genres'),
-        scenarios: () => request('GET', '/scenarios'),
+        scenarios: () => request('GET', `/scenarios${ofKind('?')}`),
         scenario: id => request('GET', scenarioPath(id)),
         createScenario: scenario => request('POST', '/scenarios', { scenario }),
         putScenario: (id, revision, scenario) => request('PUT', scenarioPath(id), { revision, scenario }),
@@ -195,7 +202,6 @@ export function createApi({ signal } = {}) {
         castSelection: id => request('GET', castSelectionPath(id)),
         updateCastSelection: (id, body) => request('PUT', castSelectionPath(id), body),
         deleteCastSelection: id => request('DELETE', castSelectionPath(id)),
-        freezeCastSelection: (id, body = {}) => request('POST', castSelectionPath(id, '/freeze'), body),
         campaignCast: (id, params = {}) => request('GET', campaignPath(id, `/cast${queryString(params)}`)),
         setCampaignCastPriority: (id, body) => request('PUT', campaignPath(id, '/cast/priority'), body),
         avatarThumbnailUrl: avatar => `${BASE}/avatar-thumbnail/${encodeURIComponent(String(avatar || ''))}?preset=mobile`,
@@ -218,13 +224,12 @@ export function createApi({ signal } = {}) {
                 .map(card => ({ avatar: card.avatar, name: String(card.name || card.data?.name || card.avatar) }))
                 .sort((a, b) => a.name.localeCompare(b.name));
         },
-        archive: (cursor = 0) => request('GET', `/archive?limit=50&cursor=${cursor}`),
+        archive: (cursor = 0) => request('GET', `/archive?limit=50&cursor=${cursor}${ofKind('&')}`),
         chronicle: id => request('GET', archivePath(id)),
         restartArchivedCampaign: (id, body) => request('POST', archivePath(id, '/restart'), body),
         artPacks: () => request('GET', '/art/packs'),
         downloadArtPack: chapter => request('POST', `/art/packs/${encodeURIComponent(String(chapter))}/download`, {}),
         deleteArtPack: chapter => request('DELETE', `/art/packs/${encodeURIComponent(String(chapter))}`),
-        qigStatus: () => request('GET', '/art/qig/status'),
         campaignAssets: id => request('GET', campaignPath(id, '/assets')),
         campaignArtJobs: id => request('GET', campaignPath(id, '/assets/jobs')),
         cancelCampaignArtJob: (id, jobId) => request('POST', campaignPath(id, `/assets/jobs/${encodeURIComponent(String(jobId))}/cancel`), {}),

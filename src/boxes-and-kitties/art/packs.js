@@ -335,6 +335,8 @@ export function installedChaptersSet(dataRoot = globalThis.DATA_ROOT) {
     return installed;
 }
 
+const isStoryChapter = id => String(id).startsWith('story-');
+
 function packSummary(chapter, dataRoot) {
     const effective = chapterSpecFor(chapter.id) || chapter;
     const installed = isChapterInstalled(effective.id, dataRoot);
@@ -345,8 +347,8 @@ function packSummary(chapter, dataRoot) {
         genre: genreFromChapterId(effective.id),
         archive: effective.archive,
         bytes: effective.bytes,
-        assetCount: effective.assetCount,
-        fileCount: effective.fileCount,
+        // How many pictures a story holds would hint at moments nobody has reached yet.
+        ...(isStoryChapter(effective.id) ? {} : { assetCount: effective.assetCount, fileCount: effective.fileCount }),
         installed,
         installedAt: receipt?.installedAt || null,
         installedBytes: installed ? effective.bytes : 0,
@@ -704,7 +706,7 @@ function intactPackFile(packsDir, chapterId, file, dataRoot) {
     return null;
 }
 
-export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalThis.DATA_ROOT } = {}) {
+export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalThis.DATA_ROOT, storyPicture = false } = {}) {
     const cleanId = String(assetId || '');
     if (!ASSET_ID_PATTERN.test(cleanId)) {
         return { error: 'unknown_asset' };
@@ -712,6 +714,8 @@ export function resolveArtAsset(assetId, { variant = 'full', dataRoot = globalTh
 
     const packsDir = dataRoot ? artPacksRoot(dataRoot) : null;
     const asset = ASSET_MAP.get(cleanId);
+    // A story picture is handed out only by the routes that check the save first.
+    if (asset?.kind === 'story-cg' && !storyPicture) return { error: 'unknown_asset' };
 
     // Typed manifest assets run BEFORE base Mecha-Kris/Beau/Bella fallbacks so
     // genre-outfit IDs (gm-<gmId>-<genre>-<expr>) are never intercepted or

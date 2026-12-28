@@ -1,7 +1,5 @@
 import {
     BUBBLE_THEMES,
-    BUBBLE_TONES,
-    classifyBubbleTone,
     classifyBubbleToneDetail,
     isAutoComicEnabled,
     normalizeAutoComic,
@@ -18,6 +16,8 @@ import {
     defaultUi,
     resolveUi,
 } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
+
+const classifyBubbleTone = line => classifyBubbleToneDetail(line).tone;
 
 const MOCK_VIEW = {
     gm: { id: 'beau', name: 'Beau', sprite: 'img/boxes-and-kitties/core/gm-beau-neutral.webp' },
@@ -72,8 +72,6 @@ describe('Boxes & Kitties bubble themes and automatic comic speech cues', () => 
     });
 
     test('classifies exclaim, question, whisper, thought, callout, and normal lines accurately', () => {
-        expect(BUBBLE_TONES).toEqual(['normal', 'exclaim', 'question', 'whisper', 'thought', 'callout']);
-
         expect(classifyBubbleTone({ tag: 'say', role: 'npc', text: 'Watch the lantern rope!' })).toBe('exclaim');
         expect(classifyBubbleTone({ tag: 'say', role: 'npc', text: '"Drop the crate right now!!"' })).toBe('exclaim');
         expect(classifyBubbleTone({ tag: 'say', role: 'gm', text: 'Incoming squall！' })).toBe('exclaim');

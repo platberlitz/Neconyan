@@ -209,7 +209,7 @@ test('repository drift guards: paths exist, test files avoid .node.js, package s
     const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
     assert.equal(
         pkg.scripts['test:bk-balance'],
-        'node --test --test-concurrency=1 tests/boxes-and-kitties-balance.sim.js tests/boxes-and-kitties-battle-balance.sim.js',
+        'node --test --test-concurrency=1 tests/boxes-and-kitties-balance.sim.js tests/boxes-and-kitties-battle-balance.sim.js tests/boxes-and-kitties-kamige-balance.sim.js',
     );
 
     const workflow = YAML.parse(fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'pr-checks.yml'), 'utf8'));

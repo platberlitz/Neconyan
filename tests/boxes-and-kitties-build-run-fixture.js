@@ -134,6 +134,8 @@ export async function startServer(t) {
     const server = await new Promise(resolve => {
         const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
     });
+    // A test can play a whole story without a pause, longer than Node keeps an idle connection.
+    server.keepAliveTimeout = 0;
     const url = `http://127.0.0.1:${server.address().port}/api/boxes-and-kitties`;
     t.after(async () => {
         model.releaseAll();

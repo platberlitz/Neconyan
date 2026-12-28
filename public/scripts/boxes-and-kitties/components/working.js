@@ -3,7 +3,7 @@ import { isCatArtUrl } from '../shared/beats.js';
 import { spriteFor } from '../shared/gm-face.js';
 import { button, h } from '../ui.js';
 
-export const WORKING_ESCAPE_MS = 10_000;
+const WORKING_ESCAPE_MS = 10_000;
 export const WORKING_SLOW_MS = 20_000;
 export const WORKING_TEMPLATE_MS = 60_000;
 export const WORKING_STALL_MS = 300_000;

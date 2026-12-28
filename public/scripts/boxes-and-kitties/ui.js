@@ -46,6 +46,9 @@ export function button(label, { variant = 'quiet', iconName = '', onclick, disab
     }, [iconName ? icon(iconName) : null, h('span', { text: label })]);
 }
 
+/** A kamige has words of its own. */
+export const inKamige = () => Boolean(document.getElementById('bk-root')?.dataset.bkKind);
+
 export function heading(text, level = 2, className = 'bk-heading') {
     return h(`h${level === 1 ? 1 : 2}`, { class: className, text });
 }

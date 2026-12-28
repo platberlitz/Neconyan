@@ -556,6 +556,53 @@ describe('Mid-turn table.changed concurrency safety & per-tone default persisten
         assert.ok(narrSys.includes('Scene focus (Straight-faced farce):'));
     });
 
+    it('takes only the settings that were changed, refuses an out-of-date screen, and still takes a full set', async t => {
+        const accountRoot = makeTempAccount(t);
+        const { body: { campaignId: id } } = await beginCampaign(accountRoot, {
+            scenarioId: 'the-lantern-below',
+            tier: 'alley-cat',
+            length: 'short',
+            character: { name: 'Avery', archetype: 'scout' },
+            accept: true,
+        });
+        await testing.idle();
+        const read = async () => (await getCampaign(accountRoot, id)).state;
+        const put = async (story, seq) => (await setTable(accountRoot, id, { seq: seq ?? (await read()).seq, story })).body.state.table.story;
+        const full = {
+            nsfwMode: true, goonerMode: true, focus: 'farce', switches: { friction: true, warningSigns: true, callbacks: false },
+            tones: ['comedy', 'angst'], toneInstructions: { comedy: 'Custom comedy.', angst: 'Custom angst.' },
+            note: 'more puns', targetWords: 500, minExchanges: 12, styledObjects: false, dialogueReplies: 'quick',
+        };
+        assert.deepEqual(await put(full), full);
+
+        let expected = full;
+        for (const [patch, change] of [
+            [{ nsfwMode: false }],
+            [{ focus: 'quiet' }],
+            [{ switches: { callbacks: true } }, { switches: { ...full.switches, callbacks: true } }],
+            [{ tones: ['angst'] }],
+            [{ toneInstructions: { comedy: null } }, { toneInstructions: { angst: 'Custom angst.' } }],
+            [{ toneInstructions: { grit: 'Mud.' } }, { toneInstructions: { angst: 'Custom angst.', grit: 'Mud.' } }],
+            [{ note: '' }],
+            [{ targetWords: null }],
+            [{ minExchanges: 0 }],
+            [{ styledObjects: true }],
+            [{ dialogueReplies: 'written' }],
+            [{}],
+        ]) {
+            const before = (await read()).seq;
+            expected = { ...expected, ...(change ?? patch) };
+            assert.deepEqual(await put(patch), expected, JSON.stringify(patch));
+            await assert.rejects(put({ goonerMode: false }, before - 1), { code: 'stale_seq' });
+        }
+
+        const dir = campaignDir(featureRoot(accountRoot), id);
+        fs.rmSync(statePath(dir), { force: true });
+        assert.deepEqual(loadState(dir, id, { repair: false }).state.table.story, expected);
+        // An older page still sends everything it holds.
+        assert.deepEqual(await put({ ...full, toneInstructions: { ...Object.fromEntries(TONES.map(tone => [tone.id, null])), ...full.toneInstructions } }), full);
+    });
+
     it('resets one edited tone through the service and log replay while a second custom tone survives', async t => {
         const accountRoot = makeTempAccount(t);
         testing.setNarrator({

@@ -48,6 +48,10 @@ export function createCastPicker({
     onChange = null,
     initialSelection = null,
     hint = '',
+    // A kamige has little room, and everybody invited stays on its list, card or no card.
+    kamige = false,
+    // Is it a kamige written ahead? An invited guest would be in no scene of it.
+    written = () => false,
 }) {
     const root = el('div', { className: 'bk-cast-picker', attrs: { 'data-bk-cast-picker': 'true' } });
     const backingSelect = el('select', {
@@ -86,7 +90,7 @@ export function createCastPicker({
         text: 'Undo',
         attrs: { type: 'button', hidden: 'hidden' },
     });
-    // With a hint of its own the list is a plain pick: no roles, and nobody added by the hundred.
+    // With a hint of its own the list is a plain pick: no roles, no 'Add all'.
     actionsRow.append(...[selectedOnlyBtn, hint ? null : addAllBtn, clearBtn, undoBtn].filter(Boolean));
     header.append(statusPill, actionsRow);
 
@@ -111,7 +115,6 @@ export function createCastPicker({
     const tagRail = el('div', { className: 'bk-cast-picker-tags', attrs: { hidden: 'hidden' } });
     const roleHint = el('p', {
         className: 'bk-cast-picker-hint',
-        text: hint || 'Invite as many library characters as you like. Any number of main characters can travel in the story from turn 1; in battle, 3 fight alongside you while the rest wait at camp (swappable at act breaks).',
     });
     const largeWarn = el('p', {
         className: 'bk-cast-large-warn',
@@ -274,13 +277,13 @@ export function createCastPicker({
     }
 
     function visibleRows() {
-        if (!selectedOnly) return items;
+        if (!selectedOnly && (!kamige || query || activeTag)) return items;
         const known = new Map(items.map(item => [item.key, item]));
         const out = [];
         for (const [key, entry] of selectedMap.entries()) {
             const match = known.get(key);
             if (match) {
-                out.push(match);
+                if (selectedOnly) out.push(match);
             } else {
                 out.push({
                     key,
@@ -291,7 +294,7 @@ export function createCastPicker({
                 });
             }
         }
-        return out;
+        return selectedOnly ? out : out.concat(items);
     }
 
     function syncBackingSelect(rows) {
@@ -308,6 +311,9 @@ export function createCastPicker({
 
     function renderRows() {
         renderHeader();
+        roleHint.textContent = hint || (kamige && 'A kamige has room for two invited characters, or one when your Game Master is somebody to bond with.') || (written()
+            ? 'Main characters come along from turn 1 and can be talked to. They have no scenes of their own here, and you cannot bond with them. Guests only turn up if the Game Master mentions them.'
+            : 'Invite as many library characters as you like. Any number of main characters can travel in the story from turn 1; in battle, 3 fight alongside you while the rest wait at camp (swappable at act breaks).');
         const rows = visibleRows();
         syncBackingSelect(rows);
         clear(list);
@@ -402,7 +408,7 @@ export function createCastPicker({
                         'aria-pressed': role === 'starter' ? 'true' : 'false',
                         title: role === 'starter'
                             ? 'In your story party from turn 1 (tap to make a guest)'
-                            : 'Rotating guest (tap to make a main character)',
+                            : written() ? 'Tap to make a main character' : 'Rotating guest (tap to make a main character)',
                     },
                 });
                 roleBtn.disabled = busy;
@@ -446,10 +452,12 @@ export function createCastPicker({
         return mutationTail;
     }
 
+    const newRole = () => written() ? 'starter' : 'guest';
+
     async function toggleItem(item, checked) {
         await mutate({
             op: checked ? 'add' : 'remove',
-            items: [{ key: item.key, role: 'guest' }],
+            items: [{ key: item.key, role: newRole() }],
         });
     }
 
@@ -506,7 +514,7 @@ export function createCastPicker({
     });
 
     addAllBtn.addEventListener('click', () => {
-        mutate({ op: 'all', q: query, tag: activeTag });
+        mutate({ op: 'all', role: newRole(), q: query, tag: activeTag });
     });
 
     clearBtn.addEventListener('click', () => {
@@ -528,13 +536,18 @@ export function createCastPicker({
         }, { once: true });
     }
 
+    const load = id => api.castSelection(id).then(doc => {
+        if (doc?.id === selectionId && doc.revision < selectionRevision) return;
+        applyServerSelection(doc);
+        renderHeader();
+        renderRows();
+    });
+
     // A campaign build reopens with the selection it saved.
     if (initialSelection) {
-        api.castSelection(initialSelection).then(doc => {
-            applyServerSelection(doc);
-            renderHeader();
-            renderRows();
-        }).catch(() => {});
+        load(initialSelection).catch(error => {
+            if (kamige) setFeedback(error?.message || 'Could not load your character library.');
+        });
     }
     loadLibrary({ append: false });
 
@@ -544,6 +557,10 @@ export function createCastPicker({
         setAuthoredCompanion(present) {
             authoredCompanion = Boolean(present);
             renderRows();
+        },
+        /** The account may have put a name or role right while saving: the list shows it as it is now. */
+        follow(ref) {
+            if (ref?.id === selectionId && ref.revision > selectionRevision) load(ref.id).catch(() => {});
         },
         getSelection() {
             if (!selectionId || selectedMap.size === 0) return null;

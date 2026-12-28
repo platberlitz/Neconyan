@@ -2,10 +2,12 @@
 // nothing. Only what is on screen or already revealed reaches a prompt;
 // sealed facts and cast the hero has not met stay out.
 
+import { turnHearing } from '../rules/testimony.js';
 import { GM_AVATAR_ALIAS, avatarKnows } from '../rules/gm-avatar.js';
 import { OUTCOMES } from '../rules/outcome.js';
 import { ARCHETYPES, SKILLS, STATUSES } from '../rules/tables/v1.js';
 import { nameTokensFrom, normaliseProseSettings, POLISH_MODES } from './banned-names.js';
+import { bondContext, bondLines } from './kamige-bonds.js';
 import { normaliseStorySettings } from './story-controls.js';
 import { normaliseTropeGuardSettings, tropeGuardAvoidanceBlock } from './trope-guard.js';
 import { plainNarration } from './narration-format.js';
@@ -293,7 +295,7 @@ export function travellingAlliesFor(state, world, cast = null) {
     return out;
 }
 
-function sceneText(state, world, pcName = '', mains = [], cast = null) {
+function sceneText(state, world, pcName = '', mains = [], cast = null, bonds = null) {
     const worldCast = castById(world);
     const lines = [];
     if (state?.scene?.location) lines.push(`Location: ${locationName(world, state.scene.location)}`);
@@ -336,6 +338,7 @@ function sceneText(state, world, pcName = '', mains = [], cast = null) {
     if (leads) lines.push(leads);
     const avatar = avatarText(state, world);
     if (avatar) lines.push(avatar);
+    lines.push(...bondLines(bonds));
     return lines.join('\n');
 }
 
@@ -572,7 +575,8 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
     const tropeGuard = tropeGuardFor(state);
     const pcName = resolvedPersona?.name || state?.sheet?.name || '';
     const sceneCast = resolveSceneCast({ state, cast });
-    const sceneLine = sceneText(state, world, pcName, sceneCast.required, cast);
+    const bonds = bondContext(state, world, gm);
+    const sceneLine = sceneText(state, world, pcName, sceneCast.required, cast, bonds);
     const recent = recentTurns(state, { ...names, pc: pcName || 'You' });
     const recentText = recent.map(entry => (typeof entry === 'string' ? entry : `${entry.text} ${entry.spoken || ''}`)).join('\n');
     const guests = cast?.members?.length
@@ -623,6 +627,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
         ...avatarInfo,
         speakerAliases: { ...mainAliases, ...personaAliases, ...(avatarInfo.speakerAliases ?? {}) },
         sceneCast,
+        ...(bonds ? { bonds } : {}),
         history: {
             summary: storySoFar(state, names),
             journal: (state?.journal ?? []).map(String).filter(line => line.trim()),
@@ -649,6 +654,7 @@ export function turnContext(loaded, ruling, template) {
     const base = baseContext(loaded);
     const { state, world } = loaded;
     const death = isDeath(state);
+    const hearing = state?.kamige ? turnHearing(state, world, ruling?.outcome) : null;
     return {
         ...base,
         kind: 'turn',
@@ -663,7 +669,7 @@ export function turnContext(loaded, ruling, template) {
             roll: Number.isFinite(ruling?.roll) ? ruling.roll : null,
             target: Number.isFinite(ruling?.target) ? ruling.target : null,
             skillLabel: SKILLS[ruling?.skill]?.label ?? null,
-            mustShow: [...mustShowFor(state, world), death ? '' : mainsLine(base.sceneCast), death ? '' : growthShown(state)].filter(Boolean),
+            mustShow: [...mustShowFor(state, world), hearing?.show, death ? '' : mainsLine(base.sceneCast), death ? '' : growthShown(state)].filter(Boolean),
             sheet: sheetSummary(state),
             ...(sheetAtWorkLine(state?.current?.check?.modifiers) ? { note: sheetAtWorkLine(state.current.check.modifiers) } : {}),
         },
@@ -675,6 +681,7 @@ export function turnContext(loaded, ruling, template) {
         lastWords: death,
         template,
         ...(leadsNet(state) ? { leads: leadsNet(state) } : {}),
+        ...(hearing ? { hearing: { result: hearing.result, statement: hearing.statement } } : {}),
     };
 }
 

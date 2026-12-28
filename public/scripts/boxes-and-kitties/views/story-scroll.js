@@ -5,7 +5,7 @@ import { renderAside, renderBubble } from '../components/bubble.js';
 import { beatsForLines, beatsForOpening, beatsForTurn } from '../shared/beats.js';
 import { paragraphs } from '../shared/narration-format.js';
 
-export function narrationBlock(text, className = 'bk-narration') {
+function narrationBlock(text, className = 'bk-narration') {
     const parts = paragraphs(text);
     if (!parts.length) return null;
     return h('div', { class: className, 'data-i18n-ignore': 'true' }, parts.map(part => h('p', { text: part })));

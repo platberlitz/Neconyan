@@ -19,6 +19,7 @@ const { router } = await import('../src/endpoints/boxes-and-kitties.js');
 const bk = await import('../src/boxes-and-kitties/service.js');
 const {
     BUILDER_JOB_IDS,
+    KAMIGE_JOB_IDS,
     DEFAULT_BUILDER,
     builderConnection,
     mergeBuilderSettings,
@@ -27,7 +28,7 @@ const {
     roleForModuleId,
     validateBuilderSettings,
 } = await import('../src/boxes-and-kitties/model-routing.js');
-const { BIBLE_FACTION_JOB, BUILDER_JOBS, PART_JOBS, PART_MODULES, jobForModule, stepRouting } = await import('../src/boxes-and-kitties/builder/plan.js');
+const { BIBLE_FACTION_JOB, BUILDER_JOBS, KAMIGE_PART_JOBS, PART_JOBS, PART_MODULES, jobForModule, stepRouting } = await import('../src/boxes-and-kitties/builder/plan.js');
 const { PART_IDS } = await import('../src/boxes-and-kitties/builder/model.js');
 const { BK_OUTPUT_FLOOR, createStepContext, runBkModelStep } = await import('../src/boxes-and-kitties/run-step.js');
 
@@ -176,6 +177,22 @@ describe('Campaign Builder: one model or several', () => {
         assert.deepEqual(order(routeFor(noPrimary, 'build-cast').route), ['prep', 'alt'], 'no job model and no one model: the prep chain');
         const back = { ...values, builder: { ...values.builder, mode: 'one' } };
         assert.equal(order(routeFor(back, 'build-cast').route)[0], 'kimi', 'one model ignores the per-job choices but keeps them');
+    });
+
+    it('a kamige adds four jobs, each "Same as above" until it is chosen', () => {
+        assert.deepEqual([...KAMIGE_JOB_IDS], ['scenes', 'testimony', 'routes', 'script']);
+        const primary = { kind: 'profile', profileId: 'kimi' };
+        for (const job of KAMIGE_JOB_IDS) {
+            const saved = normaliseBuilderSettings({ mode: 'several', primary, steps: { [job]: { kind: 'profile', profileId: 'flat' } } });
+            assert.deepEqual(saved.steps[job], { kind: 'profile', profileId: 'flat' }, 'the choice is kept');
+            for (const [part, own] of Object.entries(KAMIGE_PART_JOBS)) {
+                const first = own === job ? 'flat' : 'kimi';
+                assert.equal(order(routeFor({ ...CHAIN, builder: saved }, `build-${part}`).route)[0], first, `${part} with ${job} chosen`);
+                assert.equal(order(routeFor({ ...CHAIN, builder: saved }, 'build-revise', part).route)[0], first, `a revision of ${part}`);
+                assert.equal(order(routeFor({ ...CHAIN, builder: { ...saved, mode: 'one' } }, `build-${part}`).route)[0], 'kimi', `${part} with one model`);
+            }
+        }
+        assert.equal(validateBuilderSettings({ steps: { script: { kind: 'active' } } }).ok, true);
     });
 
     it('steps outside the builder keep their own chain whatever the builder chose', () => {

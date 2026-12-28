@@ -209,6 +209,7 @@ function installFakeDom() {
         createElement: tag => new FakeElement(tag),
         createElementNS: (_namespace, tag) => new FakeElement(tag),
         createTextNode: text => new FakeText(text),
+        getElementById: () => null,
     };
 }
 

@@ -1,13 +1,13 @@
 // Save, Load and parking dialogs, loaded lazily.
 
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../popup.js';
-import { h } from '../ui.js';
+import { h, inKamige } from '../ui.js';
 import { tierDisplayLabel } from '../shared/labels.js';
 
 const IGNORE = 'true';
 let requestCounter = 0;
 
-function makeRequestId(prefix) {
+export function makeRequestId(prefix) {
     return `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${(requestCounter += 1).toString(36)}`}`;
 }
 
@@ -16,7 +16,7 @@ function restoreTriggerFocus(trigger) {
 }
 
 // Cancel is the default and takes focus, so Enter or Escape never commits by accident.
-async function ask(wrap, okButton, trigger) {
+export async function ask(wrap, okButton, trigger) {
     const popup = new Popup(wrap, POPUP_TYPE.CONFIRM, '', {
         okButton,
         cancelButton: 'Cancel',
@@ -59,14 +59,16 @@ function radioGroup({ className = 'bk-park-chooser', legend, note, name, options
 
 function buildParkChooser(activeCampaigns, selectedId, onSelect) {
     return radioGroup({
-        legend: 'Which adventure should wait?',
-        note: 'All active slots are full. Pick one adventure to park in Waiting; its turns stay safe and you can resume it later.',
+        legend: inKamige() ? 'Which game should wait?' : 'Which adventure should wait?',
+        note: inKamige()
+            ? 'All active slots are full. Pick one game to park in Waiting; its turns stay safe and you can resume it later.'
+            : 'All active slots are full. Pick one adventure to park in Waiting; its turns stay safe and you can resume it later.',
         name: 'bk-park-choice',
         options: activeCampaigns.map(row => ({
             value: row.id,
             title: row.title || 'Untitled adventure',
             ignore: IGNORE,
-            meta: `Act ${row.act ?? 1} · Turn ${row.turn ?? 0}`,
+            meta: inKamige() ? `Chapter ${row.act ?? 1} · Turn ${row.turn ?? 0}` : `Act ${row.act ?? 1} · Turn ${row.turn ?? 0}`,
         })),
         selected: selectedId,
         onSelect,
@@ -78,7 +80,7 @@ function titleRef(title) {
 }
 
 // Asks, sends, and when the Hall filled up meanwhile asks once more with the park list.
-async function withParking({ parkList, needsPark, trigger, build, send }) {
+export async function withParking({ parkList, needsPark, trigger, build, send }) {
     for (let attempt = 0; attempt < 2; attempt += 1) {
         const pick = { id: needsPark ? (parkList[0]?.id || null) : null };
         const park = needsPark && parkList.length > 0
@@ -102,7 +104,7 @@ async function withParking({ parkList, needsPark, trigger, build, send }) {
     return { cancelled: true };
 }
 
-function activeList(activeCampaigns, ...exclude) {
+export function activeList(activeCampaigns, ...exclude) {
     return Array.isArray(activeCampaigns) ? activeCampaigns.filter(row => row?.id && !exclude.includes(row.id)) : [];
 }
 
@@ -185,6 +187,7 @@ export async function confirmLoadSave({
 
 export async function confirmRestart({ api, campaignId, title = '', restart = null, activeCampaigns = [], maxActive = 12, trigger = null }) {
     let point = 'beginning';
+    const kamige = inKamige();
     const parkList = activeList(activeCampaigns);
     const requestId = makeRequestId('restart');
     const outcome = await withParking({
@@ -193,13 +196,13 @@ export async function confirmRestart({ api, campaignId, title = '', restart = nu
         trigger,
         build: (park, needsPark) => ({
             wrap: h('div', { id: 'bk-restart-confirm', class: 'bk-restart-confirm' }, [
-                h('h3', { class: 'bk-load-confirm-title', text: 'Play this adventure again?' }),
+                h('h3', { class: 'bk-load-confirm-title', text: kamige ? 'Play this kamige again?' : 'Play this adventure again?' }),
                 h('p', {
                     class: 'bk-load-confirm-lead',
-                    text: 'Starts a separate copy with fresh dice and its own one-time save. This record stays sealed in the Hall of Records, and its ending and save do not change.',
+                    text: kamige ? 'Starts a new telling from the beginning, with its own saves. The one you finished stays in the Hall of Records.' : 'Starts a separate copy with fresh dice and its own one-time save. This record stays sealed in the Hall of Records, and its ending and save do not change.',
                 }),
                 titleRef(title),
-                radioGroup({
+                kamige ? null : radioGroup({
                     className: 'bk-park-chooser bk-restart-points',
                     legend: 'Start from',
                     name: 'bk-restart-point',
@@ -208,7 +211,9 @@ export async function confirmRestart({ api, campaignId, title = '', restart = nu
                         {
                             value: 'save',
                             title: 'Saved checkpoint',
-                            meta: Number.isInteger(restart?.savedTurn) ? `Act ${restart.savedAct ?? 1} · Turn ${restart.savedTurn}` : 'No checkpoint was saved',
+                            meta: Number.isInteger(restart?.savedTurn)
+                                ? `Act ${restart.savedAct ?? 1} · Turn ${restart.savedTurn}`
+                                : 'No checkpoint was saved',
                             disabled: restart?.fromSave !== true,
                         },
                     ],
@@ -217,7 +222,9 @@ export async function confirmRestart({ api, campaignId, title = '', restart = nu
                 }),
                 park,
             ]),
-            okButton: needsPark ? 'Park & start copy' : 'Start copy',
+            okButton: kamige
+                ? (needsPark ? 'Park & start a new telling' : 'Start a new telling')
+                : (needsPark ? 'Park & start copy' : 'Start copy'),
         }),
         send: park => api.restartArchivedCampaign(campaignId, { from: point, requestId, confirm: true, ...park }),
     });

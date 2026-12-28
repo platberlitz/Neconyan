@@ -28,6 +28,7 @@ import {
     TIERS,
 } from './tables/v1.js';
 import { ADVENTURE_LOOT, ADVENTURE_LOOT_CHANCE } from './tables/adventure-v1.js';
+import { KAMIGE_TABLES } from './tables/kamige-v1.js';
 
 const RISK_INDEX = Object.fromEntries(RISKS.map((risk, index) => [risk, index]));
 const BAND_INDEX = Object.fromEntries(Object.keys(BANDS).map((band, index) => [band, index]));
@@ -70,6 +71,13 @@ export function harmAmount(risk, critical, tierId, sheetDelta = 0) {
     return Math.ceil(value * TIERS[tierId].harmMultiplier);
 }
 
+// A long kamige has more scenes between two rests and no levels to gain, so each failure there hurts less.
+function harmOf(choice, critical, ctx) {
+    const amount = harmAmount(choice.risk, critical, ctx.tierId, sheetDeltas(choice, ctx).harm);
+    const scenes = ctx.state?.kamige ? KAMIGE_TABLES.harmSharedByScenes[ctx.lengthId] : null;
+    return scenes ? Math.ceil(amount * KAMIGE_TABLES.harmSharedByScenes.standard / scenes) : amount;
+}
+
 // What the persona sheet changes on this choice's harm and Resolve costs; 0 for a sheet without entries.
 function sheetDeltas(choice, ctx) {
     const sheet = ctx.state?.sheet;
@@ -96,10 +104,10 @@ function locationById(world, id) {
  * Failure (or critical failure) cost of one stake, as concrete effects.
  */
 export function stakeCost(stake, choice, critical, ctx) {
-    const { state, world, tierId } = ctx;
+    const { state, world } = ctx;
     switch (stake) {
         case 'harm':
-            return [{ type: 'health', value: -harmAmount(choice.risk, critical, tierId, sheetDeltas(choice, ctx).harm), source: 'physical' }];
+            return [{ type: 'health', value: -harmOf(choice, critical, ctx), source: 'physical' }];
         case 'nerve':
             return [{ type: 'resolve', value: -nerveCost(choice, critical, ctx), source: 'nerve' }];
         case 'resource':
@@ -133,7 +141,7 @@ export function stakeCost(stake, choice, critical, ctx) {
 function partialStakeCost(stake, choice, ctx) {
     switch (stake) {
         case 'harm':
-            return [{ type: 'health', value: -Math.ceil(harmAmount(choice.risk, false, ctx.tierId, sheetDeltas(choice, ctx).harm) / 2), source: 'physical' }];
+            return [{ type: 'health', value: -Math.ceil(harmOf(choice, false, ctx) / 2), source: 'physical' }];
         case 'nerve': {
             const delta = sheetDeltas(choice, ctx).nerve;
             return [{ type: 'resolve', value: -(delta ? Math.max(1, 1 + delta) : 1), source: 'nerve' }];

@@ -3,14 +3,14 @@
 // parts only. A refused save keeps the device copy. While a job writes, a save
 // refused as stale reads the build again once and goes again (state.recover).
 
-export const DEVICE_COPY_MS = 150;
+const DEVICE_COPY_MS = 150;
 export const SAVE_DELAY_MS = 500;
 export const SAVE_MAX_WAIT_MS = 5000;
 export const BRIEF_MAX = 8000;
 export const BUILD_CHANGED = 'This build changed on another screen. Reload it and try again.';
-export const BRIEF_TOO_LONG = 'The brief is longer than 8,000 characters. Shorten it, then save again.';
+const BRIEF_TOO_LONG = 'The brief is longer than 8,000 characters. Shorten it, then save again.';
 export const SAVE_FAILED = 'This build could not be saved to your account. Try again in a moment.';
-export const SAVE_TEXT = Object.freeze({ saved: 'Saved', saving: 'Saving...', device: 'Saved on this device only' });
+const SAVE_TEXT = Object.freeze({ saved: 'Saved', saving: 'Saving...', device: 'Saved on this device only' });
 export const CHIP_TEXT = Object.freeze({ empty: 'Empty', drafted: 'Drafted', edited: 'Edited by you', locked: 'Locked', stale: 'Needs another look' });
 export const copyKey = id => `neconyan:boxes-and-kitties:build-copy:v1:${id || 'new'}`;
 
@@ -72,11 +72,7 @@ export function copyDiffers(copy, build) {
 }
 
 function localStore() {
-    try {
-        return globalThis.localStorage ?? null;
-    } catch {
-        return null;
-    }
+    try { return globalThis.localStorage ?? null; } catch { return null; }
 }
 
 export function createBuildState({ build, api, storage = localStore(), timers = globalThis, now = () => Date.now(), origin = 'mine', readOnly = false }) {
@@ -93,25 +89,25 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
     let again = false;
     const listeners = new Set();
     const view = () => merge(sending, pending);
-    const newer = answer => (answer?.build?.revision >= server.revision ? answer.build : server);
+    const newer = answer => {
+        if (answer?.build) [state.answer, state.names] = [answer, answer.names ?? state.names];
+        return answer?.build?.revision >= server.revision ? answer.build : server;
+    };
     // Answers ride over the newest rounds (questions.js sets rebase), so a round a job added survives.
     const answers = change => (change?.interview && state.rebase ? { ...change, interview: state.rebase(server.interview, change.interview) } : change);
     const own = (change, key) => Boolean(change) && Object.hasOwn(change, key);
     const notify = () => [...listeners].forEach(listener => listener(state));
-    const store = (fn) => {
-        try {
-            fn();
-        } catch { /* Private browsing can refuse storage; the account save still runs. */ }
+    const store = fn => {
+        try { fn(); } catch { /* Private browsing can refuse storage; the account save still runs. */ }
     };
 
     function writeCopy() {
         timers.clearTimeout(copyTimer);
         copyTimer = null;
-        const { saveId, ...all } = view();
-        void saveId;
+        const all = view();
         store(() => (hasAny(all)
-            ? storage?.setItem(copyKey(server.id), JSON.stringify({ v: 1, id: server.id, revision: server.revision, at: now(), pending: all }))
-            : storage?.removeItem(copyKey(server.id))));
+            ? storage?.setItem(copyKey(server.id || server.draft), JSON.stringify({ v: 1, id: server.id, revision: server.revision, at: now(), pending: all }))
+            : storage?.removeItem(copyKey(server.id || server.draft))));
     }
 
     function schedule(delay = null) {
@@ -123,7 +119,7 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
     }
 
     function createBody(change) {
-        const body = { origin };
+        const body = { origin, kind: server.kind };
         for (const key of ['title', 'brief', 'setup']) if (change[key] !== undefined) body[key] = change[key];
         return body;
     }
@@ -169,20 +165,22 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
             try {
                 if (server.id) {
                     const { saveId, ...body } = sent;
-                    server = newer(await api.save(server.id, { revision: server.revision, saveId, ...wire(answers(body)) }));
+                    const answer = await api.save(server.id, { revision: server.revision, saveId, ...wire(answers(body)) });
+                    server = newer(answer);
+                    // A new name changes ids that waiting words may use.
+                    if (answer.renamed) pending = state.follow?.(pending, answer.renamed) ?? pending;
                 } else {
+                    const { draft } = server;
                     server = newer(await api.create(createBody(sent)));
-                    store(() => storage?.removeItem(copyKey(null)));
+                    store(() => storage?.removeItem(copyKey(draft)));
                     // A new build takes its parts and answers in the save that follows.
                     pending = merge({ ...(sent.parts && { parts: sent.parts }), ...(sent.interview && { interview: sent.interview }) }, pending);
                 }
                 sending = null;
                 again = false;
-                if (hasAny(pending)) {
-                    writeCopy();
-                    schedule(0);
-                } else {
-                    writeCopy();
+                writeCopy();
+                if (hasAny(pending)) schedule(0);
+                else {
                     status = 'saved';
                     message = '';
                 }
@@ -249,19 +247,18 @@ export function createBuildState({ build, api, storage = localStore(), timers = 
         /** The page is going away: keep the copy and let the browser finish one last save. */
         sendOnExit() {
             writeCopy();
-            const { saveId, ...all } = view();
-            void saveId;
+            const all = view();
             if (conflict || readOnly || !hasAny(all)) return false;
             if (!server.id) return api.keepalive('POST', '/builds', createBody(all));
             return api.keepalive('PUT', `/builds/${server.id}`, { revision: server.revision, saveId: newSaveId(), ...wire(answers(all)) });
         },
         /** A newer copy from the account (a job's checkpoint, a suggestion used); typing still waiting stays on top. */
-        adopt(fresh) {
-            server = newer({ build: fresh });
+        adopt(fresh, answer) {
+            server = newer({ ...answer, build: fresh });
             notify();
         },
         restore: copy => copy?.pending && edit(copy.pending),
-        discardCopy: () => store(() => storage?.removeItem(copyKey(server.id))),
+        discardCopy: () => store(() => storage?.removeItem(copyKey(server.id || server.draft))),
         subscribe(listener) {
             listeners.add(listener);
             return () => listeners.delete(listener);

@@ -41,7 +41,7 @@ function ask(host, { title, text, ok, cancel }) {
 
 /**
  * Opens the editor over the table or the builder.
- * @param {object} options current: the style in use; useLabel and onUse(id): the 'use' button; onChange(): the account's styles changed
+ * @param {object} options current: the style in use; useLabel, onUse(id): the 'use' button; onChange(): styles changed
  */
 export async function openRoomStyles({ api, trigger, current = '', useLabel = 'Use this style', onUse, onChange = () => {} }) {
     await loadRoomStyles();
@@ -83,7 +83,7 @@ export async function openRoomStyles({ api, trigger, current = '', useLabel = 'U
     };
     const platformOf = id => library.platforms.find(item => item.id === id);
     const styleOf = id => library.styles.find(item => item.id === id);
-    // A key the account does not have is a style still to be added: a new one, or one deleted on another screen.
+    // A key the account lacks is a style still to be added: new, or deleted on another screen.
     const saved = key => styleOf(key) ?? platformOf(key) ?? { name: '', prompt: '', look: 'mixed' };
     const value = key => ({ ...saved(key), ...drafts.get(key) });
     const lookLabel = id => platformOf(id)?.label ?? id;
@@ -169,7 +169,7 @@ export async function openRoomStyles({ api, trigger, current = '', useLabel = 'U
             if (!drafts.has(platform)) return;
             const id = platform;
             const { prompt } = value(id);
-            // What is typed is dropped only once the account has it; anything typed meanwhile is kept.
+            // What is typed is dropped once the account has it; typing meanwhile is kept.
             const sent = drafts.get(id);
             if (await send('PUT', '/platforms', { platform: id, prompt }, `Saved. ${item.label} uses your prompt from the next feed.`) && drafts.get(id) === sent) { drafts.delete(id); draw(); }
         };
@@ -299,7 +299,7 @@ export async function openRoomStyles({ api, trigger, current = '', useLabel = 'U
             tab.setAttribute('tabindex', on ? '0' : '-1');
         }
         body.setAttribute('aria-labelledby', `${title}-${part}`);
-        // A redraw leaves the keyboard where it was, or on the open tab when the pressed button is gone.
+        // A redraw leaves the keyboard where it was, or on the open tab.
         const held = body.contains(document.activeElement) ? document.activeElement.id || `${title}-${part}` : null;
         const nodes = part === 'platforms' ? drawPlatforms() : editing ? drawForm() : drawList();
         body.replaceChildren(...[library.notice ? h('p', { class: 'bk-error', text: library.notice }) : null, ...nodes].filter(Boolean));

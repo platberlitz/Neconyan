@@ -1,6 +1,6 @@
 import { h } from '../ui.js';
 import { classifyBubbleToneDetail } from '../shared/bubble-tone.js';
-import { speakerOf } from '../shared/beats.js';
+import { speakerBeat, speakerOf } from '../shared/beats.js';
 import { pendingPage } from '../views/story-pages.js';
 import { quoteSpeech, renderAside, renderBubble } from './bubble.js';
 
@@ -11,28 +11,9 @@ function makeBeat(raw, view) {
     const tag = raw.tag || 'narrate';
     const text = typeof raw.text === 'string' ? raw.text : '';
     const speaker = speakerOf({ tag, speaker: raw.speaker || '', expression: raw.expression || 'neutral', text }, view || {});
-    const isGm = speaker.role === 'gm';
-    const detail = classifyBubbleToneDetail({ tag, role: speaker.role, expression: speaker.expression, text });
-    return {
-        kind: 'line',
-        tag,
-        role: speaker.role,
-        speakerId: speaker.id,
-        speakerKey: speaker.speakerKey,
-        speakerName: (!isGm && clean(raw.speakerName)) || speaker.name,
-        roleLabel: speaker.roleLabel,
-        expression: speaker.expression,
-        portraitUrl: speaker.portraitUrl,
-        isSpriteArt: Boolean(speaker.isSpriteArt),
-        isCatArt: speaker.isCatArt,
-        text,
-        tone: detail.tone,
-        toneMixed: detail.mixed,
-        badge: tag === 'player' ? 'Written by the Game Master' : (tag === 'aside' && !isGm ? 'Aside' : ''),
-        badgeTone: tag === 'player' ? 'gm-voice' : (tag === 'aside' && !isGm ? 'aside' : ''),
-        source: 'live',
-        live: true,
-    };
+    const beat = { ...speakerBeat({ tag, text }, speaker), source: 'live', live: true };
+    if (speaker.role !== 'gm') beat.speakerName = clean(raw.speakerName) || speaker.name;
+    return beat;
 }
 
 function syncTextInPlace(entry, text, kittyless) {

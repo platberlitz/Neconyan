@@ -108,6 +108,9 @@ describe('Boxes & Kitties talk labels', () => {
         expect(labels.patienceLabel(2, 3)).toBe('Patience: 2 of 3');
         expect(labels.chipName({ text: 'Talk: Ada Marsh', npc: 'ada' })).toBe('Ada Marsh');
         expect(labels.chipName({ text: '', npc: 'ada' })).toBe('ada');
+        expect(labels.talkVerb({ text: 'Talk: Ada Marsh' })).toBe('Talk');
+        expect(labels.chipName({ text: 'Talk to Dr Peake', npc: 'peake' })).toBe('Dr Peake');
+        expect(labels.talkVerb({ text: 'Talk to Dr Peake' })).toBe('Talk to');
         expect(labels.endedLine('patience', 'Ada')).toBe('Ada has had enough of talking.');
         expect(labels.endedLine('solved', 'Ada')).toBe('That settles it with Ada.');
         expect(labels.endedLine('left', 'Ada')).toBe('You say goodbye to Ada.');

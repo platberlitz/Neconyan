@@ -13,7 +13,8 @@ import {
     compileLookCss,
     resolveEffectiveLook,
 } from '../public/scripts/boxes-and-kitties/shared/look-css.js';
-import { checkUi, checkUiProfileFile, defaultUi } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
+import { checkUi, defaultUi } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
+import { checkUiProfileFile } from '../src/boxes-and-kitties/ui-profile-file.js';
 
 async function startMultiAccountServer(t) {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-bk-looks-'));

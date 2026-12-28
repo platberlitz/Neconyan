@@ -2,6 +2,8 @@ import fs from 'node:fs';
 
 import { canonicalJson, clone, sha256Hex } from '../rules/canonical.js';
 import { pairedRoll, rollFor, seedCommitFor } from '../rules/dice.js';
+import { authoredEnding, writtenEnding } from '../rules/endings.js';
+import { routeStory } from '../rules/routes.js';
 import { RULES_HASH, RULES_VERSION } from '../rules/version.js';
 import { commitEvents, frozenHash, loadCampaign, readWorld, syncRegisterRow } from './campaign-store.js';
 import { crashPoint } from './crash-points.js';
@@ -32,13 +34,14 @@ function fileHash(dir, name) {
  * The plain epilogue used when no narrator is available. The turn machine
  * passes its own builder; this one only needs the ending and the sheet.
  */
-export function defaultEpilogue(state) {
+export function defaultEpilogue(state, world) {
     const name = state.sheet?.name || 'The cat';
     const ending = state.ending ?? {};
     const title = ending.title || 'The end';
+    const written = writtenEnding(state, world);
     return {
-        text: `${name}'s story ends here: ${title}.${ending.cause ? ` ${ending.cause}.` : ''}`,
-        source: 'template',
+        text: written ?? authoredEnding(state, world) ?? `${name}'s story ends here: ${title}.${ending.cause ? ` ${ending.cause}.` : ''}`,
+        source: written ? 'script' : 'template',
         epitaph: `${name}, turn ${ending.turn ?? state.turn}.`,
     };
 }
@@ -109,7 +112,7 @@ export function buildChronicle({ campaign, world, records, seedReveal, persona =
         if (record.type === 'campaign.begun') {
             if (Array.isArray(record.data?.prefixTurns)) {
                 for (const prefixTurn of record.data.prefixTurns) {
-                    const pt = publicTurn(prefixTurn);
+                    const pt = publicTurn(prefixTurn, record.data.state);
                     turns.push(pt);
                     if (pt.writeForPlayer) sawPersonaVoiceOn = true;
                     else sawPersonaVoiceOff = true;
@@ -118,7 +121,7 @@ export function buildChronicle({ campaign, world, records, seedReveal, persona =
         }
         state = reduce(state, record);
         if (record.type === 'turn.narrated' && state.turns?.length) {
-            const narratedTurn = publicTurn(state.turns[state.turns.length - 1]);
+            const narratedTurn = publicTurn(state.turns[state.turns.length - 1], state);
             turns.push(narratedTurn);
             if (narratedTurn.writeForPlayer) sawPersonaVoiceOn = true;
             else sawPersonaVoiceOff = true;
@@ -138,6 +141,7 @@ export function buildChronicle({ campaign, world, records, seedReveal, persona =
         title: String(persona?.title ?? '').trim(),
         pronouns: String(persona?.pronouns ?? '').trim(),
     } : null;
+    const story = routeStory(state, world);
     const effectiveLength = state.lengthOverride ?? state.lengthId ?? frozen.length ?? null;
     return {
         schema: CHRONICLE_SCHEMA,
@@ -163,6 +167,7 @@ export function buildChronicle({ campaign, world, records, seedReveal, persona =
             title: ending.title ?? '',
             cause: ending.cause ?? '',
             turn: ending.turn ?? null,
+            ...(story ? { story } : {}),
         },
         // Every completed turn counts once, rolled or not, inherited prefix included.
         summary: summaryFor(state, turns.length),

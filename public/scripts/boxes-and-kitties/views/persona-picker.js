@@ -4,7 +4,7 @@ import { createWorkingCard } from '../components/working.js';
 import { reasonClause } from '../components/storyteller.js';
 
 const NEW_ID = 'new';
-const FROZEN_COPY = 'This is a copy for this campaign. Changing the persona later will not change this story.';
+const FROZEN_COPY = 'This is a copy for this story. Changing the persona later will not change it.';
 // A cap of null or 0 means no limit (the server keeps campaign notes whole).
 const DEFAULT_CAPS = Object.freeze({ campaignNotes: null });
 const PRESET_NAME_MAX = 60;
@@ -20,7 +20,7 @@ function thumbnail(persona) {
 }
 
 // The first ticked note with a portrait, else the persona's avatar.
-export function previewPortrait(persona, noteIds) {
+function previewPortrait(persona, noteIds) {
     const ticked = new Set(noteIds || []);
     const note = (persona?.notes || []).find(item => ticked.has(item.id) && item.portraitUrl);
     return note ? { from: 'note', url: note.portraitUrl } : { from: 'persona', url: thumbnail(persona) };
@@ -275,7 +275,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
                 clearBtn.hidden = true;
                 activePresetId = '';
                 presetDraftName = '';
-                lastStatus = 'Cleared campaign notes.';
+                lastStatus = 'Cleared the notes.';
                 renderDetail();
                 onChange?.(current());
             },
@@ -331,7 +331,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
                     try {
                         await api?.deleteNote(oldId);
                     } catch {
-                        // Replacement is already safely saved; keep user informed if cleanup failed.
+                        // The replacement is saved; say if the cleanup failed.
                     }
                 }
                 lastStatus = oldId ? `Updated "${name}".` : `Saved "${name}".`;
@@ -421,7 +421,7 @@ export function createPersonaPicker({ personas = null, notes = null, api = null,
             ...(lite ? [] : [
                 h('p', { class: 'bk-persona-frozen', text: FROZEN_COPY }),
                 h('label', { class: 'bk-field', for: 'bk-setup-campaign-notes' }, [
-                    h('span', { class: 'bk-field-label', text: 'Notes for this campaign' }),
+                    h('span', { class: 'bk-field-label', text: 'Notes for this story' }),
                     textarea,
                     h('div', { class: 'bk-notes-meta' }, [clearBtn, counter]),
                 ]),

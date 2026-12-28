@@ -282,6 +282,11 @@ export function stockCast(ctx) {
     });
 }
 
+/** The skill a campaign tests for the action in this position of this place, or null where it uses none. */
+export function slotSkill(place, at) {
+    return LOCATION_SKELETON[place]?.affordances[at]?.skill ?? null;
+}
+
 /** Six places in the measured graph; the slot index stands in for each exit. */
 export function stockLocations(ctx, cast, flags) {
     const ids = stockPlaceIds(ctx);

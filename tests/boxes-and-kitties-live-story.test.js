@@ -542,15 +542,18 @@ describe('P1-28 and P1-29 tone instruction saves', () => {
     function mount({ failCampaign = () => false } = {}) {
         const campaignSaves = [];
         const defaultSaves = [];
+        let story = { tones: ['comedy'], toneInstructions: { comedy: 'Old comedy.', angst: 'Keep angst.' } };
         const panel = controls.createStoryControls({
-            initial: { tones: ['comedy'], toneInstructions: { comedy: 'Old comedy.', angst: 'Keep angst.' } },
+            initial: story,
             mode: 'campaign',
             idPrefix: 'bk-test',
-            onSaveCampaign: async (story) => {
-                campaignSaves.push(story);
+            onSaveCampaign: async change => {
+                const patch = change(story);
+                campaignSaves.push(patch);
                 await flush();
                 if (failCampaign()) throw new Error('The campaign is busy.');
-                return '';
+                story = { ...story, toneInstructions: { ...story.toneInstructions, ...patch.toneInstructions } };
+                panel.setStory(story);
             },
             onSaveToneDefault: (id, text) => new Promise(resolve => defaultSaves.push({ id, text, resolve })),
         });
@@ -570,10 +573,7 @@ describe('P1-28 and P1-29 tone instruction saves', () => {
         ui0.press('reset-tone');
         await flush();
         await flush();
-        const sent = ui0.campaignSaves.at(-1).toneInstructions;
-        expect(sent.comedy).toBeNull();
-        expect(sent.angst).toBe('Keep angst.');
-        expect(Object.keys(sent).sort()).toEqual(['angst', 'comedy', 'darkHumour', 'dryWit', 'fluff', 'grit', 'melodrama', 'romance', 'whimsy']);
+        expect(ui0.campaignSaves).toEqual([{ toneInstructions: { comedy: null } }]);
         expect(ui0.panel.value().toneInstructions).toEqual({ angst: 'Keep angst.' });
     });
 
@@ -591,10 +591,11 @@ describe('P1-28 and P1-29 tone instruction saves', () => {
         await flush();
         await flush();
         expect(ui0.defaultSaves[0]).toMatchObject({ id: 'comedy', text: 'New comedy.' });
-        expect(ui0.campaignSaves.at(-1).toneInstructions).toMatchObject({ comedy: 'New comedy.', angst: 'Keep angst.', grit: null });
+        expect(ui0.campaignSaves).toEqual([{ toneInstructions: { comedy: 'New comedy.' } }]);
+        expect(ui0.panel.value().toneInstructions).toEqual({ comedy: 'New comedy.', angst: 'Keep angst.' });
         expect(ui0.select.disabled).toBe(false);
         expect(ui0.text.disabled).toBe(false);
-        expect(ui0.status.textContent).toBe('comedy saved as your default for future campaigns.');
+        expect(ui0.status.textContent).toBe('comedy saved as your default for future stories.');
     });
 
     test('a failed campaign write keeps the saved default, restores the campaign value and says which write failed', async () => {
@@ -606,7 +607,7 @@ describe('P1-28 and P1-29 tone instruction saves', () => {
         await flush();
         await flush();
         expect(ui0.panel.value().toneInstructions).toEqual({ comedy: 'Old comedy.', angst: 'Keep angst.' });
-        expect(ui0.status.textContent).toBe('comedy saved as your default, but this campaign could not be updated.');
+        expect(ui0.status.textContent).toBe('comedy saved as your default, but this story could not be updated.');
         expect(ui0.select.disabled).toBe(false);
     });
 });
@@ -670,7 +671,13 @@ describe('P1-19, P1-21 and P2-23 the pending ruling and the roll strip', () => {
         expect(note.classList.contains('bk-story-length-warn')).toBe(true);
         expect(note.textContent).toContain('16-turn cap');
 
-        panel.setCampaignLength({ current: 'short', starting: 'standard', canEdit: false, pastTurnCap: true, turn: 18, turnCap: 16 });
+        // Changed by another save or another device: the menu follows, and locks when it has to.
+        panel.setStory({}, { current: 'long', starting: 'standard', canEdit: true, pastTurnCap: false, turn: 18, turnCap: 48 });
+        expect(sel.value).toBe('long');
+        expect(sel.disabled).toBe(false);
+        expect(note.textContent).toContain('48-turn cap');
+        panel.setStory({}, { current: 'short', starting: 'standard', canEdit: false, pastTurnCap: true, turn: 18, turnCap: 16 });
+        expect(sel.value).toBe('short');
         expect(sel.disabled).toBe(true);
 
         const sealedPanel = controls.createStoryControls({

@@ -3,12 +3,12 @@
 // on or off and choosing its style are global Boxes & Kitties settings.
 
 import { button, h } from '../ui.js';
-import { createCastPicker } from '../components/cast-picker.js';
+import { createCastPicker } from './cast-picker.js';
+import { note } from '../builder/fields.js';
 
-export const MAX_EXTRAS = 12;
-const note = text => h('p', { class: 'bk-quiet bk-bld-note', text });
+const MAX_EXTRAS = 12;
 
-/** The cast picker's selection calls, answered from the build itself: nothing is saved on the server until the build is. */
+/** The cast picker's selection calls, answered from the unsaved build. */
 export function localSelection(api, { read, write }) {
     const names = new Map();
     let undo = null;

@@ -4,14 +4,20 @@
 // ids and times. Text is kept as typed (capped, control characters removed);
 // compiling and importing run the stricter cleaning.
 
+import { uiText } from '../../../public/scripts/ui-text.js';
 import { canonicalJson, clone, sha256Hex } from '../rules/canonical.js';
 import { DISPOSITIONS, LENGTHS, TIERS } from '../rules/tables/v1.js';
 import { ID_PATTERN, StoreError, isCustomStyleId } from '../store/paths.js';
+import { KAMIGE_PART_IDS, kamigeAction, kamigeEnding, kamigeFact, kamigePartValue, kamigeSettings, sanitiseKamigeBrief } from './kamige-parts.js';
+import { kamigeReasons } from './kamige-reasons.js';
 import { NAMED_OWNER } from './notes.js';
+import { isPublicRound, isSealedKamige } from './sealed.js';
 
-export const BUILD_SCHEMA = 'bk.build/1';
+export const BUILD_SCHEMA = 'bk.build/2';
 export const BUILD_SCHEMA_NAME = 'bk.build';
-export const BUILD_SCHEMA_MAJOR = 1;
+export const BUILD_SCHEMA_MAJOR = 2;
+/** What a build makes: a campaign, or a kamige (a visual novel). Fixed when the build is made. */
+export const BUILD_KINDS = Object.freeze(['campaign', 'kamige']);
 export const BUILD_VERSION_SCHEMA = 'bk.build-version/1';
 
 export const BUILD_LIMITS = Object.freeze({
@@ -23,6 +29,8 @@ export const BUILD_LIMITS = Object.freeze({
 
 export const NEWER_BUILD_NOTICE = 'Made by a newer version of Neconyan';
 export const BUILD_CHANGED_MESSAGE = 'This build changed on another screen. Reload it and try again.';
+/** A proposal 'before' hash that matches no value: something the suggestion was written from moved, not its part. */
+export const STALE_BEFORE = '0'.repeat(64);
 export const LOCKED_PART_MESSAGE = 'Unlock this part before accepting changes';
 
 export const PART_IDS = Object.freeze([
@@ -35,6 +43,9 @@ export const REQUIRED_PARTS = Object.freeze([
     'facts', 'ally', 'encounters', 'bestiary',
 ]);
 export const OPEN_TABLE_GENRE = 'open-table';
+const KAMIGE_IDS = Object.freeze([...PART_IDS, ...KAMIGE_PART_IDS]);
+/** The parts a build of this kind has. A campaign has only its own sixteen. */
+export const partIdsOf = kind => (kind === 'kamige' ? KAMIGE_IDS : PART_IDS);
 
 export const PART_STATUSES = Object.freeze(['empty', 'drafted', 'edited', 'stale']);
 export const ORIGIN_KINDS = Object.freeze(['mine', 'surprise', 'scenario', 'campaign', 'import']);
@@ -99,9 +110,13 @@ const CAPS = Object.freeze({
     lootName: 40, cardTitle: 60, mustDepict: 200, finale: 140, endingTitle: 60, epilogue: 200,
     fact: 200, allyAbout: 200, encounterTitle: 60, encounterPrompt: 200, foe: 48, look: 160, tag: 24,
     puzzleText: 400, bibleTitle: 80, bibleKey: 48, direction: 2000, opening: 8000,
-    keepsakeName: 60, keepsakeAbout: 200, coverage: 2000, question: 400, suggestion: 120, answer: 2000,
+    keepsakeName: 60, keepsakeAbout: 200, coverage: 2000, question: 400, suggestion: 120, description: 2000, answer: 2000,
     greeting: 400, reason: 300, trait: 2000, displayName: 80, label: 120, castFit: 1200, error: 160,
 });
+
+const KAMIGE_FACTS_MAX = 40;
+// Two for every route: five people's and the player's own.
+const KAMIGE_ENDINGS_MAX = 16;
 
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g; // eslint-disable-line no-control-regex
 const SLUG = /^[a-z0-9][a-z0-9-]{0,47}$/;
@@ -109,6 +124,8 @@ const SMALL_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const HASH = /^[a-f0-9]{64}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const CARD_KEY = /^[^/\\\0]{1,200}\.png$/i;
+const CAST_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const INVITED_ID = /^c-[0-9a-f]{20}$/;
 // Fields a keepsake may never carry: it is a story note, never a dice bonus.
 const KEEPSAKE_MECHANICS = new Set(['bonus', 'value', 'effect', 'effects', 'uses', 'consumable', 'skill', 'tags']);
 
@@ -349,7 +366,7 @@ const PART_SHAPES = {
         }
         return { direction: text(ctx, v.direction, CAPS.direction, `${where}.direction`), pinned };
     },
-    keepsakes(ctx, value, where) {
+    keepsakes(ctx, value, where, castIds = false) {
         const perOwner = new Map();
         const out = [];
         for (const [i, item] of list(ctx, value, BUILD_COUNTS.keepsakesMax, where).entries()) {
@@ -361,7 +378,7 @@ const PART_SHAPES = {
                 }
             }
             // An invited character is held by card key, or by name in a build imported from a file (plan 2.6).
-            const owner = item?.owner === 'player' || item?.owner === 'ally' || (typeof item?.owner === 'string' && (CARD_KEY.test(item.owner) || NAMED_OWNER.test(item.owner))) ? item.owner : 'player';
+            const owner = item?.owner === 'player' || item?.owner === 'ally' || (typeof item?.owner === 'string' && (CARD_KEY.test(item.owner) || (castIds && CAST_ID.test(item.owner)) || NAMED_OWNER.test(item.owner))) ? item.owner : 'player';
             const count = (perOwner.get(owner) ?? 0) + 1;
             perOwner.set(owner, count);
             if (count > BUILD_COUNTS.keepsakesPerOwner) {
@@ -374,25 +391,74 @@ const PART_SHAPES = {
     },
 };
 
+/** A list whose entries hold rules: too many are refused, never cut. */
+function whole(ctx, value, max, where) {
+    if (Array.isArray(value) && value.length > max) ctx.errors.push(`${where}:too-many`);
+    return list(ctx, value, max, where);
+}
+
+// What a kamige keeps besides the words of a campaign: an action names its skill, a fact and an ending have a name.
+const KAMIGE_VARIANTS = {
+    // What a player reads before starting, with the story's content warnings. Older builds have none.
+    premise(ctx, value, where) {
+        const { description, ...rest } = isObject(value) ? value : {};
+        const about = text(ctx, description, CAPS.description, `${where}.description`);
+        return { ...PART_SHAPES.premise(ctx, rest, where), ...(about.trim() ? { description: about } : {}) };
+    },
+    places(ctx, value, where) {
+        return whole(ctx, value, 6, where).map((place, i) => {
+            known(ctx, place, ['about', 'actions'], `${where}.${i}`);
+            return {
+                about: text(ctx, place?.about, CAPS.about, `${where}.${i}.about`),
+                actions: whole(ctx, place?.actions, BUILD_COUNTS.actionsPerPlace, `${where}.${i}.actions`).map((action, at) => kamigeAction(ctx, action ?? '', `${where}.${i}.actions.${at}`) ?? ''),
+            };
+        });
+    },
+    // The key says who somebody is when their name changes.
+    cast(ctx, value, where) {
+        const people = Array.isArray(value) ? value : [];
+        const plain = people.map(person => (isObject(person) ? Object.fromEntries(Object.entries(person).filter(([name]) => name !== 'key')) : person));
+        return PART_SHAPES.cast(ctx, Array.isArray(value) ? plain : value, where).map((person, i) => (/^[a-z0-9-]{1,40}$/.test(people[i]?.key ?? '') ? { key: people[i].key, ...person } : person));
+    },
+    // A kamige's people are also known by their id in the story.
+    keepsakes: (ctx, value, where) => PART_SHAPES.keepsakes(ctx, value, where, true),
+    finale: (ctx, value, where) => whole(ctx, value, BUILD_COUNTS.finale, where).map((action, i) => kamigeAction(ctx, action ?? '', `${where}.${i}`) ?? ''),
+    endings(ctx, value, where) {
+        return whole(ctx, value, KAMIGE_ENDINGS_MAX, where).map((ending, i) => {
+            const { title, epilogue, ...rules } = isObject(ending) ? ending : {};
+            return {
+                title: line(ctx, title, CAPS.endingTitle, `${where}.${i}.title`),
+                epilogue: text(ctx, epilogue, CAPS.epilogue, `${where}.${i}.epilogue`),
+                ...kamigeEnding(ctx, rules, `${where}.${i}`),
+            };
+        });
+    },
+    facts: (ctx, value, where) => whole(ctx, value, KAMIGE_FACTS_MAX, where).map((fact, i) => (isObject(fact) ? kamigeFact(ctx, fact, `${where}.${i}`) : text(ctx, fact, CAPS.fact, `${where}.${i}`))),
+};
+
+function shapeOf(part, kind) {
+    if (!partIdsOf(kind).includes(part)) throw new RangeError(`Unknown build part: ${part}`);
+    if (KAMIGE_PART_IDS.includes(part)) return (ctx, value, where) => kamigePartValue(ctx, part, value, where);
+    return (kind === 'kamige' && KAMIGE_VARIANTS[part]) || PART_SHAPES[part];
+}
+
 /** The value of a part nobody has written yet. */
-export function emptyPartValue(part) {
-    if (!Object.hasOwn(PART_SHAPES, part)) throw new RangeError(`Unknown build part: ${part}`);
-    return PART_SHAPES[part](context(), undefined, part);
+export function emptyPartValue(part, kind = 'campaign') {
+    return shapeOf(part, kind)(context(), undefined, part);
 }
 
 /** Cleans one part's value (as typed, capped, known fields only). */
-export function sanitisePartValue(part, value, ctx = context(), where = part) {
-    if (!Object.hasOwn(PART_SHAPES, part)) throw new RangeError(`Unknown build part: ${part}`);
-    return PART_SHAPES[part](ctx, value, where);
+export function sanitisePartValue(part, value, ctx = context(), where = part, kind = 'campaign') {
+    return shapeOf(part, kind)(ctx, value, where);
 }
 
-const EMPTY_IGNORES = { premise: ['length', 'recommendedTier', 'intensity', 'secondaryGenre'], opening: [] };
+const EMPTY_IGNORES = { premise: ['length', 'recommendedTier', 'intensity', 'secondaryGenre'], opening: [], cast: ['key'], places: ['key'] };
 
 function blank(value, ignore = []) {
     if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'number') return true;
     if (typeof value === 'string') return value.trim() === '';
-    if (Array.isArray(value)) return value.every(item => blank(item));
-    return Object.keys(value).filter(key => !ignore.includes(key)).every(key => blank(value[key]));
+    if (Array.isArray(value)) return value.every(item => blank(item, ignore));
+    return Object.keys(value).filter(key => !ignore.includes(key)).every(key => blank(value[key], ignore));
 }
 
 /** True when a part holds nothing the player or a model wrote. */
@@ -405,10 +471,11 @@ export function valueHash(value) {
     return sha256Hex(canonicalJson(value ?? null));
 }
 
-function sanitisePart(ctx, part, raw, where) {
-    known(ctx, raw, ['value', 'status', 'locked', 'by', 'at', 'basis'], where);
+function sanitisePart(ctx, part, raw, where, kind) {
+    const byScene = kind === 'kamige' && part === 'script';
+    known(ctx, raw, ['value', 'status', 'locked', 'by', 'at', 'basis', ...(byScene ? ['sceneBasis'] : [])], where);
     const r = isObject(raw) ? raw : {};
-    const value = sanitisePartValue(part, r.value, ctx, `${where}.value`);
+    const value = sanitisePartValue(part, r.value, ctx, kind === 'kamige' ? part : `${where}.value`, kind);
     let status = oneOf(r.status, PART_STATUSES, 'empty');
     if (isEmptyPartValue(part, value)) status = 'empty';
     else if (status === 'empty') status = 'edited';
@@ -419,6 +486,8 @@ function sanitisePart(ctx, part, raw, where) {
         by: writer(ctx, r.by, `${where}.by`),
         at: iso(r.at),
         basis: hash(r.basis),
+        // What each scene of a script was written against, so that one changed scene is one scene to look at.
+        ...(byScene && isObject(r.sceneBasis) ? { sceneBasis: Object.fromEntries(Object.entries(r.sceneBasis).filter(([id, basis]) => Object.hasOwn(value.scenes, id) && hash(basis))) } : {}),
     };
 }
 
@@ -440,28 +509,32 @@ export function layoutOf(raw) {
 }
 
 function sanitiseOrigin(ctx, raw) {
-    known(ctx, raw, ['kind', 'scenarioId', 'campaignId', 'buildId', 'layout'], 'origin');
+    known(ctx, raw, ['kind', 'scenarioId', 'campaignId', 'buildId', 'layout', 'kept'], 'origin');
     const r = isObject(raw) ? raw : {};
     const out = { kind: oneOf(r.kind, ORIGIN_KINDS, 'mine') };
     if (typeof r.scenarioId === 'string' && (ID_PATTERN.test(r.scenarioId) || SLUG.test(r.scenarioId))) out.scenarioId = r.scenarioId;
     if (typeof r.campaignId === 'string' && ID_PATTERN.test(r.campaignId)) out.campaignId = r.campaignId;
     if (typeof r.buildId === 'string' && ID_PATTERN.test(r.buildId)) out.buildId = r.buildId;
+    // 'Keep this surprise' on a kamige: the next draw leaves it alone.
+    if (r.kept === true) out.kept = true;
     const layout = layoutOf(r.layout);
     if (layout) out.layout = layout;
     else if (r.layout !== undefined) ctx.advisories.push('origin.layout:dropped');
     return out;
 }
 
-function sanitiseBrief(ctx, raw) {
-    known(ctx, raw, ['text', 'genres', 'mode'], 'brief');
+function sanitiseBrief(ctx, raw, kind) {
+    known(ctx, raw, ['text', 'genres', 'mode', ...(kind === 'kamige' ? ['kamige'] : [])], 'brief');
     const r = isObject(raw) ? raw : {};
     const body = typeof r.text === 'string' ? r.text.replace(/\r\n?/g, '\n').replace(CONTROL, '') : '';
     // The brief is never trimmed: a longer one is refused so the player can shorten it.
     if (body.length > BUILD_LIMITS.brief) ctx.errors.push('brief:too_long');
+    const kamige = kind === 'kamige' && r.kamige !== undefined ? sanitiseKamigeBrief(ctx, r.kamige) : null;
     return {
         text: body,
         genres: [...new Set(list(ctx, r.genres, 16, 'brief.genres').map(slug).filter(Boolean))],
         mode: oneOf(r.mode, BRIEF_MODES, 'auto'),
+        ...(kamige ? { kamige } : {}),
     };
 }
 
@@ -478,72 +551,115 @@ function sanitiseAskedBy(ctx, raw, where) {
     };
 }
 
-function sanitiseInterview(ctx, raw) {
+/** A sealed build's private old rounds have room of their own, so they never push out one the player can see. */
+function sealedRounds(ctx, rounds) {
+    const used = { open: 0, hidden: 0 };
+    const kept = (Array.isArray(rounds) ? rounds : []).filter(round => (used[isPublicRound(round) ? 'open' : 'hidden'] += 1) <= BUILD_COUNTS.rounds);
+    if (kept.length < (rounds?.length ?? 0)) ctx.advisories.push('interview.rounds:trimmed');
+    return kept;
+}
+
+function sanitiseCheck(ctx, check, i, where, kamige) {
+    known(ctx, check, ['id', 'subject', 'trait', 'asWritten', ...(kamige ? ['passages'] : []), 'proposed', 'decision'], where);
+    const subject = isObject(check?.subject) ? check.subject : {};
+    // The separate stretches a quote is made of, kept only when there is more than one.
+    const passages = kamige && Array.isArray(check?.passages) ? check.passages.slice(0, CAPS.trait).map((item, n) => text(ctx, item, CAPS.trait, `${where}.passages.${n}`)).filter(Boolean) : [];
+    known(ctx, check?.subject, ['kind', 'key', 'cardHash'], `${where}.subject`);
+    return {
+        id: smallId(check?.id) ?? `check-${i + 1}`,
+        subject: {
+            kind: oneOf(subject.kind, ['card', 'persona', 'gm'], 'card'),
+            key: line(ctx, subject.key, 200, `${where}.subject.key`),
+            cardHash: hash(subject.cardHash),
+        },
+        trait: oneOf(check?.trait, CHECK_TRAITS, 'personality'),
+        asWritten: text(ctx, check?.asWritten, CAPS.trait, `${where}.asWritten`),
+        ...(passages.length > 1 ? { passages } : {}),
+        proposed: text(ctx, check?.proposed, CAPS.trait, `${where}.proposed`),
+        decision: oneOf(check?.decision, CHECK_DECISIONS, null),
+    };
+}
+
+function sanitiseInterview(ctx, raw, build) {
+    const kamige = build.kind === 'kamige';
+    const sealed = isSealedKamige(build);
     known(ctx, raw, ['rounds', 'characterChecks'], 'interview');
     const r = isObject(raw) ? raw : {};
-    const rounds = list(ctx, r.rounds, BUILD_COUNTS.rounds, 'interview.rounds').map((round, i) => {
+    const kept = sealed ? sealedRounds(ctx, r.rounds) : r.rounds;
+    const rounds = list(ctx, kept, BUILD_COUNTS.rounds * (sealed ? 2 : 1), 'interview.rounds').map((round, i) => {
         const where = `interview.rounds.${i}`;
-        known(ctx, round, ['id', 'step', 'askedBy', 'greeting', 'voiceFailed', 'questions'], where);
+        known(ctx, round, ['id', 'step', 'askedBy', 'greeting', 'voiceFailed', ...(kamige ? ['imported'] : []), 'questions'], where);
         return {
             id: smallId(round?.id) ?? `round-${i + 1}`,
             step: smallId(round?.step) ?? 'questions',
             askedBy: sanitiseAskedBy(ctx, round?.askedBy, `${where}.askedBy`),
             greeting: text(ctx, round?.greeting, CAPS.greeting, `${where}.greeting`),
             voiceFailed: typeof round?.voiceFailed === 'string' && round.voiceFailed ? line(ctx, round.voiceFailed, CAPS.reason, `${where}.voiceFailed`) : null,
+            ...(kamige && round?.imported === true ? { imported: true } : {}),
             questions: list(ctx, round?.questions, BUILD_COUNTS.questionsPerRound, `${where}.questions`).map((question, at) => {
                 const q = `${where}.questions.${at}`;
-                known(ctx, question, ['id', 'plain', 'voiced', 'suggestions', 'answer', 'skipped'], q);
+                known(ctx, question, ['id', 'plain', 'voiced', 'suggestions', 'answer', ...(kamige ? ['answerBy', 'open'] : []), 'skipped'], q);
                 return {
                     id: smallId(question?.id) ?? `q-${at + 1}`,
                     plain: text(ctx, question?.plain, CAPS.question, `${q}.plain`),
                     voiced: typeof question?.voiced === 'string' && question.voiced ? text(ctx, question.voiced, CAPS.question, `${q}.voiced`) : null,
                     suggestions: list(ctx, question?.suggestions, BUILD_COUNTS.suggestions, `${q}.suggestions`).map((chip, n) => line(ctx, chip, CAPS.suggestion, `${q}.suggestions.${n}`)).filter(Boolean),
                     answer: text(ctx, question?.answer, CAPS.answer, `${q}.answer`),
+                    ...(kamige && question?.answerBy === 'player' ? { answerBy: 'player' } : {}),
+                    // Set by the server alone: this question was written from public inputs.
+                    ...(sealed && question?.open === true && round.imported !== true ? { open: true } : {}),
                     skipped: question?.skipped === true,
                 };
             }),
         };
     });
-    const characterChecks = list(ctx, r.characterChecks, BUILD_COUNTS.characterChecks, 'interview.characterChecks').map((check, i) => {
-        const where = `interview.characterChecks.${i}`;
-        known(ctx, check, ['id', 'subject', 'trait', 'asWritten', 'proposed', 'decision'], where);
-        const subject = isObject(check?.subject) ? check.subject : {};
-        known(ctx, check?.subject, ['kind', 'key', 'cardHash'], `${where}.subject`);
-        return {
-            id: smallId(check?.id) ?? `check-${i + 1}`,
-            subject: {
-                kind: oneOf(subject.kind, ['card', 'persona'], 'card'),
-                key: line(ctx, subject.key, 200, `${where}.subject.key`),
-                cardHash: hash(subject.cardHash),
-            },
-            trait: oneOf(check?.trait, CHECK_TRAITS, 'personality'),
-            asWritten: text(ctx, check?.asWritten, CAPS.trait, `${where}.asWritten`),
-            proposed: text(ctx, check?.proposed, CAPS.trait, `${where}.proposed`),
-            decision: oneOf(check?.decision, CHECK_DECISIONS, null),
-        };
-    });
+    const characterChecks = list(ctx, r.characterChecks, BUILD_COUNTS.characterChecks, 'interview.characterChecks').map((check, i) => sanitiseCheck(ctx, check, i, `interview.characterChecks.${i}`, kamige));
     return { rounds, characterChecks };
 }
 
-function sanitiseProposals(ctx, raw) {
+function sanitiseProposalOnly(ctx, raw, part, where) {
+    if (raw == null) return null;
+    if (!isObject(raw)) {
+        ctx.advisories.push(`${where}:ignored`);
+        return null;
+    }
+    if (part !== 'script') return null;
+    known(ctx, raw, ['scenes', 'earlyEndings', 'hearts'], where);
+    const pick = (items, max, label) => [...new Set(list(ctx, items, max, label)
+        .map((entry, n) => line(ctx, entry, CAPS.id, `${label}.${n}`).trim()).filter(Boolean))];
+    const scenes = pick(raw.scenes, 64, `${where}.scenes`);
+    const earlyEndings = pick(raw.earlyEndings, 8, `${where}.earlyEndings`);
+    const hearts = pick(raw.hearts, 72, `${where}.hearts`);
+    return scenes.length || earlyEndings.length || hearts.length ? { scenes, earlyEndings, hearts } : null;
+}
+
+function sanitiseProposals(ctx, raw, kind) {
     return list(ctx, raw, BUILD_COUNTS.proposals, 'proposals').flatMap((item, i) => {
         const where = `proposals.${i}`;
-        known(ctx, item, ['id', 'part', 'before', 'after', 'coverage', 'questions', 'by', 'at', 'jobId', 'stale'], where);
-        if (!PART_IDS.includes(item?.part) || !smallId(item?.id)) {
+        known(ctx, item, ['id', 'part', 'before', 'after', 'coverage', 'questions', 'by', 'at', 'jobId', 'stale', 'only', 'basis', 'sceneBasis'], where);
+        if (!partIdsOf(kind).includes(item?.part) || !smallId(item?.id)) {
             ctx.advisories.push(`${where}:dropped`);
             return [];
         }
+        const only = sanitiseProposalOnly(ctx, item.only, item.part, `${where}.only`);
+        const basis = hash(item.basis);
+        const sceneBasis = item.part === 'script' && isObject(item.sceneBasis)
+            ? Object.fromEntries(Object.entries(item.sceneBasis).filter(([key, value]) => smallId(key) && hash(value)).slice(0, 80))
+            : null;
         return [{
             id: item.id,
             part: item.part,
             before: hash(item.before),
-            after: sanitisePartValue(item.part, item.after, ctx, `${where}.after`),
+            after: sanitisePartValue(item.part, item.after, ctx, `${where}.after`, kind),
             coverage: text(ctx, item.coverage, CAPS.coverage, `${where}.coverage`),
             questions: list(ctx, item.questions, BUILD_COUNTS.questionsPerRound, `${where}.questions`).map((q, n) => line(ctx, q, CAPS.question, `${where}.questions.${n}`)).filter(Boolean),
             by: writer(ctx, item.by, `${where}.by`),
             at: iso(item.at),
             jobId: typeof item.jobId === 'string' && /^[A-Za-z0-9:_-]{1,80}$/.test(item.jobId) ? item.jobId : null,
             stale: item.stale === true,
+            ...(only ? { only } : {}),
+            ...(basis ? { basis } : {}),
+            ...(sceneBasis && Object.keys(sceneBasis).length ? { sceneBasis } : {}),
         }];
     });
 }
@@ -562,9 +678,10 @@ const SETUP_KEYS = ['gm', 'gmInStory', 'persona', 'powers', 'castSelection', 'ca
 /**
  * Reads setup.invited: characters an imported file named, as a name, a role
  * and a card fingerprint only, waiting for the player to pick a card of their
- * own or to play without them (plan 2.6). Never a card's text.
+ * own or to play without them (plan 2.6). Never a card's text. A kamige also
+ * keeps the id its story knows them by, which already stands in its parts.
  */
-export function invitedOf(raw, ctx = context()) {
+export function invitedOf(raw, ctx = context(), kind = null) {
     const seen = new Set();
     return list(ctx, raw, BUILD_COUNTS.invited, 'setup.invited').flatMap((item, i) => {
         const where = `setup.invited.${i}`;
@@ -572,17 +689,18 @@ export function invitedOf(raw, ctx = context()) {
             ctx.advisories.push(`${where}:dropped`);
             return [];
         }
-        known(ctx, item, ['name', 'role', 'fingerprint', 'fit'], where);
+        known(ctx, item, [...(kind === 'kamige' ? ['id'] : []), 'name', 'role', 'fingerprint', 'fit'], where);
+        const id = kind === 'kamige' && INVITED_ID.test(item.id) ? item.id : null;
         const name = line(ctx, item.name, 100, `${where}.name`).trim();
         const role = oneOf(item.role, INVITED_ROLES, 'guest');
         const fingerprint = hash(item.fingerprint);
-        const key = `${role}|${name.toLowerCase()}|${fingerprint ?? ''}`;
+        const key = id ?? `${role}|${name.toLowerCase()}|${fingerprint ?? ''}`;
         if (!name || seen.has(key)) {
             ctx.advisories.push(`${where}:dropped`);
             return [];
         }
         seen.add(key);
-        return [{ name, role, fingerprint, fit: text(ctx, item.fit, CAPS.castFit, `${where}.fit`) }];
+        return [{ ...(id ? { id } : {}), name, role, fingerprint, fit: text(ctx, item.fit, CAPS.castFit, `${where}.fit`) }];
     });
 }
 
@@ -628,13 +746,32 @@ function sanitiseSheet(ctx, raw) {
     };
 }
 
-function sanitiseSetup(ctx, raw) {
+function sanitiseSetup(ctx, raw, kind) {
     known(ctx, raw, SETUP_KEYS, 'setup');
     const r = isObject(raw) ? raw : {};
     const persona = isObject(r.persona) ? r.persona : {};
     known(ctx, r.persona, ['id', 'noteIds'], 'setup.persona');
     const cast = isObject(r.castSelection) && typeof r.castSelection.id === 'string' && ID_PATTERN.test(r.castSelection.id) ? r.castSelection : null;
-    if (cast) known(ctx, cast, ['id', 'revision', 'manifestHash'], 'setup.castSelection');
+    if (cast) known(ctx, cast, ['id', 'revision', 'manifestHash', ...(kind === 'kamige' ? ['people'] : [])], 'setup.castSelection');
+    // Who a kamige's player invited, as the server last saw the selection and the cards: the build knows them by it once either is gone.
+    const people = kind === 'kamige' && cast && Array.isArray(cast.people) ? cast.people
+        .filter(person => isObject(person) && typeof person.id === 'string' && CAST_ID.test(person.id))
+        .slice(0, 100)
+        .map(person => ({
+            id: person.id,
+            name: line(ctx, person.name, 100, 'setup.castSelection.people.name'),
+            role: person.role === 'starter' ? 'starter' : 'guest',
+            ...(CARD_KEY.test(person.key ?? '') ? { key: person.key } : {}),
+            ...(hash(person.cardHash) ? { cardHash: person.cardHash } : {}),
+            // Cards this person had before, oldest first, with what the player allowed on each.
+            ...(Array.isArray(person.was) && person.was.length ? { was: person.was.slice(-20).filter(entry => isObject(entry) && hash(entry.cardHash)).map(({ cardHash, checks }) => ({
+                cardHash,
+                ...(Array.isArray(checks) && checks.length ? { checks: checks.slice(0, BUILD_COUNTS.characterChecks).map((check, i) => sanitiseCheck(ctx, check, i, `setup.castSelection.people.was.${i}`, true)) } : {}),
+            })) } : {}),
+            // Not invited at the moment: taken out by the player, or lost with their card or the selection.
+            ...(['left', 'gone'].includes(person.away) ? { away: person.away } : {}),
+        }))
+        .filter(person => person.name) : [];
     const castFit = {};
     if (isObject(r.castFit)) {
         for (const [key, note] of Object.entries(r.castFit).slice(0, 16)) {
@@ -656,6 +793,7 @@ function sanitiseSetup(ctx, raw) {
             id: cast.id,
             revision: int(cast.revision, 0, Number.MAX_SAFE_INTEGER, null),
             manifestHash: hash(cast.manifestHash),
+            ...(people.length ? { people } : {}),
         } : null,
         castFit,
         lore: {
@@ -672,7 +810,7 @@ function sanitiseSetup(ctx, raw) {
         // Reserved for levelling (plan 9.8) and the Chatroom page (plan 10.9).
         levels: levelsOf(r.levels),
         chatroom: chatroomOf(r.chatroom, ctx),
-        invited: invitedOf(r.invited, ctx),
+        invited: invitedOf(r.invited, ctx, kind),
     };
 }
 
@@ -695,12 +833,90 @@ function sanitisePlays(ctx, raw) {
     });
 }
 
-const TOP_KEYS = ['schema', 'id', 'revision', 'saveId', 'createdAt', 'updatedAt', 'title', 'origin', 'sealed', 'seed', 'brief', 'interview', 'parts', 'proposals', 'setup', 'compiled', 'plays'];
+function sanitisePolish(ctx, raw, kind) {
+    if (raw === null || raw === undefined) return null;
+    if (kind !== 'kamige' || !isObject(raw)) {
+        ctx.advisories.push('polish:dropped');
+        return null;
+    }
+    known(ctx, raw, ['parts', 'done'], 'polish');
+    const allowed = new Set(partIdsOf(kind));
+    const parts = {};
+    if (isObject(raw.parts)) {
+        for (const [part, entry] of Object.entries(raw.parts).slice(0, 16)) {
+            if (!allowed.has(part) || !isObject(entry)) {
+                ctx.advisories.push(`polish.parts.${part}:dropped`);
+                continue;
+            }
+            known(ctx, entry, ['hash', 'basis', 'proposalId', 'sceneBasis'], `polish.parts.${part}`);
+            const value = hash(entry.hash);
+            const proposalId = smallId(entry.proposalId);
+            if (!value || !proposalId) {
+                ctx.advisories.push(`polish.parts.${part}:dropped`);
+                continue;
+            }
+            const sceneBasis = isObject(entry.sceneBasis)
+                ? Object.fromEntries(Object.entries(entry.sceneBasis).flatMap(([sceneId, sceneHash]) => (smallId(sceneId) && hash(sceneHash) ? [[sceneId, sceneHash]] : [])))
+                : null;
+            parts[part] = {
+                hash: value,
+                basis: hash(entry.basis),
+                proposalId,
+                ...(sceneBasis && Object.keys(sceneBasis).length ? { sceneBasis } : {}),
+            };
+        }
+    }
+    const done = [...new Set(list(ctx, raw.done, 400, 'polish.done').map((item, i) => line(ctx, item, 160, `polish.done.${i}`)).filter(Boolean))];
+    return Object.keys(parts).length ? { parts, done } : null;
+}
+
+function sanitiseRevisionRun(ctx, raw, kind) {
+    if (raw === null || raw === undefined) return null;
+    if (kind !== 'kamige' || !isObject(raw)) {
+        ctx.advisories.push('revisionRun:dropped');
+        return null;
+    }
+    known(ctx, raw, ['part', 'instruction', 'chip', 'proposalId', 'before', 'basis', 'sceneBasis', 'done', 'coverage', 'questions'], 'revisionRun');
+    const part = oneOf(raw.part, partIdsOf(kind), null);
+    const proposalId = smallId(raw.proposalId);
+    const before = hash(raw.before);
+    if (!part || !proposalId || !before) {
+        ctx.advisories.push('revisionRun:dropped');
+        return null;
+    }
+    const sceneBasis = isObject(raw.sceneBasis)
+        ? Object.fromEntries(Object.entries(raw.sceneBasis).flatMap(([sceneId, sceneHash]) => (smallId(sceneId) && hash(sceneHash) ? [[sceneId, sceneHash]] : [])))
+        : null;
+    const questions = list(ctx, raw.questions, 40, 'revisionRun.questions').flatMap((item, i) => {
+        if (!isObject(item)) return [];
+        const plain = line(ctx, item.plain, CAPS.question, `revisionRun.questions.${i}.plain`);
+        if (!plain) return [];
+        const suggestions = list(ctx, item.suggestions, 4, `revisionRun.questions.${i}.suggestions`)
+            .map((word, j) => line(ctx, word, CAPS.suggestion, `revisionRun.questions.${i}.suggestions.${j}`))
+            .filter(Boolean);
+        return [{ plain, suggestions }];
+    });
+    return {
+        part,
+        instruction: text(ctx, raw.instruction, 2000, 'revisionRun.instruction'),
+        chip: raw.chip ? line(ctx, raw.chip, 80, 'revisionRun.chip') : null,
+        proposalId,
+        before,
+        basis: hash(raw.basis),
+        ...(sceneBasis && Object.keys(sceneBasis).length ? { sceneBasis } : {}),
+        done: [...new Set(list(ctx, raw.done, 400, 'revisionRun.done').map((item, i) => line(ctx, item, 160, `revisionRun.done.${i}`)).filter(Boolean))],
+        coverage: list(ctx, raw.coverage, 200, 'revisionRun.coverage').map((item, i) => line(ctx, item, CAPS.coverage, `revisionRun.coverage.${i}`)).filter(Boolean),
+        ...(questions.length ? { questions } : {}),
+    };
+}
+
+const TOP_KEYS = ['schema', 'kind', 'id', 'revision', 'saveId', 'createdAt', 'updatedAt', 'title', 'origin', 'sealed', 'seed', 'brief', 'interview', 'parts', 'proposals', 'setup', 'compiled', 'plays', 'polish', 'revisionRun'];
 
 /**
- * Cleans a build record into the bk.build/1 shape: known fields only, text
+ * Cleans a build record into the bk.build/2 shape: known fields only, text
  * capped, counts bounded, defaults filled. Errors are things that must be
- * refused rather than trimmed (an over-long brief, a keepsake with a bonus).
+ * refused rather than trimmed (an over-long brief, a keepsake with a bonus,
+ * a missing or unknown kind).
  * @returns {{build: object, advisories: string[], errors: string[]}}
  */
 export function sanitiseBuild(raw) {
@@ -708,9 +924,14 @@ export function sanitiseBuild(raw) {
     if (!isObject(raw)) return { build: null, advisories: [], errors: ['build:type'] };
     known(ctx, raw, TOP_KEYS, 'build');
     const partsRaw = isObject(raw.parts) ? raw.parts : {};
-    known(ctx, partsRaw, PART_IDS, 'parts');
+    known(ctx, partsRaw, partIdsOf(raw.kind), 'parts');
+    // A build that does not say what it makes is never guessed to be a campaign.
+    if (!BUILD_KINDS.includes(raw.kind)) ctx.errors.push('kind');
+    const polish = sanitisePolish(ctx, raw.polish, raw.kind);
+    const revisionRun = sanitiseRevisionRun(ctx, raw.revisionRun, raw.kind);
     const build = {
         schema: BUILD_SCHEMA,
+        kind: oneOf(raw.kind, BUILD_KINDS, null),
         id: typeof raw.id === 'string' && ID_PATTERN.test(raw.id) ? raw.id : null,
         revision: int(raw.revision, 1, Number.MAX_SAFE_INTEGER, 1),
         saveId: typeof raw.saveId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.saveId) ? raw.saveId : null,
@@ -720,13 +941,15 @@ export function sanitiseBuild(raw) {
         origin: sanitiseOrigin(ctx, raw.origin),
         sealed: raw.sealed === true,
         seed: typeof raw.seed === 'string' && /^[A-Za-z0-9|:_-]{1,64}$/.test(raw.seed) ? raw.seed : '',
-        brief: sanitiseBrief(ctx, raw.brief),
-        interview: sanitiseInterview(ctx, raw.interview),
-        parts: Object.fromEntries(PART_IDS.map(part => [part, sanitisePart(ctx, part, partsRaw[part], `parts.${part}`)])),
-        proposals: sanitiseProposals(ctx, raw.proposals),
-        setup: sanitiseSetup(ctx, raw.setup),
+        brief: sanitiseBrief(ctx, raw.brief, raw.kind),
+        interview: sanitiseInterview(ctx, raw.interview, raw),
+        parts: Object.fromEntries(partIdsOf(raw.kind).map(part => [part, sanitisePart(ctx, part, partsRaw[part], `parts.${part}`, raw.kind)])),
+        proposals: sanitiseProposals(ctx, raw.proposals, raw.kind),
+        setup: sanitiseSetup(ctx, raw.setup, raw.kind),
         compiled: sanitiseCompiled(ctx, raw.compiled),
         plays: sanitisePlays(ctx, raw.plays),
+        ...(polish ? { polish } : {}),
+        ...(revisionRun ? { revisionRun } : {}),
     };
     return { build, advisories: [...new Set(ctx.advisories)], errors: [...new Set(ctx.errors)] };
 }
@@ -739,11 +962,12 @@ export function validateBuild(build) {
     const errors = [];
     if (!isObject(build)) return ['build:type'];
     if (build.schema !== BUILD_SCHEMA) errors.push('schema');
+    if (!BUILD_KINDS.includes(build.kind)) errors.push('kind');
     if (typeof build.id !== 'string' || !ID_PATTERN.test(build.id)) errors.push('id');
     if (!Number.isInteger(build.revision) || build.revision < 1) errors.push('revision');
     if (typeof build.seed !== 'string' || !build.seed) errors.push('seed');
     if (typeof build.brief?.text !== 'string' || build.brief.text.length > BUILD_LIMITS.brief) errors.push('brief:too_long');
-    for (const part of PART_IDS) {
+    for (const part of partIdsOf(build.kind)) {
         const record = build.parts?.[part];
         if (!isObject(record) || !PART_STATUSES.includes(record.status) || typeof record.locked !== 'boolean') errors.push(`parts.${part}`);
     }
@@ -757,11 +981,12 @@ export function validateBuild(build) {
 
 /**
  * A new, empty build. The store supplies the id, seed and time.
- * @param {{id: string, seed: string, at: string, title?: string, origin?: object, sealed?: boolean, brief?: object, interview?: object, setup?: object, parts?: object}} init
+ * @param {{id: string, seed: string, at: string, kind?: 'campaign'|'kamige', title?: string, origin?: object, sealed?: boolean, brief?: object, interview?: object, setup?: object, parts?: object}} init
  */
-export function newBuild({ id, seed, at, title = '', origin = { kind: 'mine' }, sealed = false, brief = {}, interview = {}, setup = {}, parts = {} } = {}) {
+export function newBuild({ id, seed, at, kind = 'campaign', title = '', origin = { kind: 'mine' }, sealed = false, brief = {}, interview = {}, setup = {}, parts = {} } = {}) {
     const { build, errors } = sanitiseBuild({
         schema: BUILD_SCHEMA,
+        kind,
         id,
         revision: 1,
         createdAt: at,
@@ -785,10 +1010,12 @@ export function newBuild({ id, seed, at, title = '', origin = { kind: 'mine' }, 
 
 /**
  * Routes from one schema major to the next: MIGRATIONS[n] turns a bk.build/n
- * record into bk.build/(n+1). Empty while /1 is the only version; a /2 adds
- * MIGRATIONS[1] here and a fixture test of its own.
+ * record into bk.build/(n+1). /2 gives every build a kind; a build from
+ * before that is a campaign, and nothing else in it changes.
  */
-export const BUILD_MIGRATIONS = Object.freeze({});
+export const BUILD_MIGRATIONS = Object.freeze({
+    1: record => ({ ...record, schema: 'bk.build/2', kind: 'campaign' }),
+});
 
 /**
  * Reads any stored build. Runs on read; the file is rewritten only on the
@@ -807,14 +1034,17 @@ export function migrateBuild(raw) {
         if (typeof step !== 'function') return { ok: false, readOnly: false, reason: 'no_route' };
         value = step(value);
     }
+    if (!BUILD_KINDS.includes(value.kind)) return { ok: false, readOnly: false, reason: 'bad_kind' };
     const { build, advisories } = sanitiseBuild(value);
     return { ok: true, build, from, advisories };
 }
 
 // ---------------------------------------------------------------- status, locks, writes
 
-function requirePart(part) {
-    if (!PART_IDS.includes(part)) throw new StoreError(400, 'bad_part', 'That part of the build does not exist.');
+const refusal = (build, errors, otherwise) => new StoreError(400, 'bad_part_value', build.kind === 'kamige' ? kamigeReasons(errors) : otherwise, { errors });
+
+function requirePart(build, part) {
+    if (!partIdsOf(build.kind).includes(part)) throw new StoreError(400, 'bad_part', 'That part of the build does not exist.');
 }
 
 function lockedError() {
@@ -843,12 +1073,12 @@ export function partChip(record) {
  * it was written against (builder/plan.js basisFor).
  */
 export function setPart(build, part, value, { by = { kind: 'player', label: '' }, at = null, basis = null, status } = {}) {
-    requirePart(part);
+    requirePart(build, part);
     const record = build.parts[part];
     if (record.locked) throw lockedError();
     const ctx = context();
-    const clean = sanitisePartValue(part, value, ctx);
-    if (ctx.errors.length) throw new StoreError(400, 'bad_part_value', 'That part holds something the game cannot keep.', { errors: ctx.errors });
+    const clean = sanitisePartValue(part, value, ctx, part, build.kind);
+    if (ctx.errors.length) throw refusal(build, ctx.errors, 'That part holds something the game cannot keep.');
     const empty = isEmptyPartValue(part, clean);
     const kind = by?.kind === 'player' ? 'edited' : 'drafted';
     const next = clone(build);
@@ -864,16 +1094,19 @@ export function setPart(build, part, value, { by = { kind: 'player', label: '' }
 }
 
 export function setLock(build, part, locked) {
-    requirePart(part);
+    requirePart(build, part);
     const next = clone(build);
     next.parts[part].locked = locked === true;
     return next;
 }
 
+/** Whether the part itself changed since a suggestion was asked for. */
+export const partMoved = (build, { part, before }) => before !== null && before !== STALE_BEFORE && before !== valueHash(build.parts[part].value);
+
 /** Marks waiting suggestions whose part changed since they were asked for. */
 export function refreshProposals(build) {
     const next = clone(build);
-    next.proposals = next.proposals.map(item => ({ ...item, stale: item.before !== null && item.before !== valueHash(next.parts[item.part].value) }));
+    next.proposals = next.proposals.map(item => ({ ...item, stale: item.stale === true || (item.before !== null && item.before !== valueHash(next.parts[item.part].value)) }));
     return next;
 }
 
@@ -882,23 +1115,57 @@ export function refreshProposals(build) {
  * player accepts it. `before` is the part's value hash when the job read it;
  * if the player edited the part meanwhile the suggestion arrives stale.
  */
-export function makeProposal(build, { id, part, after, coverage = '', questions = [], by = null, at = null, jobId = null, before }) {
-    requirePart(part);
+export function makeProposal(build, { id, part, after, coverage = '', questions = [], by = null, at = null, jobId = null, before, late = false, only = null, basis = null, sceneBasis = null }) {
+    requirePart(build, part);
     if (!smallId(id)) throw new StoreError(400, 'bad_proposal', 'That suggestion id is not valid.');
-    if (build.parts[part].locked) throw lockedError();
+    // Words that were already on their way when the part was locked may still wait beside it.
+    if (build.parts[part].locked && !late) throw lockedError();
     if (build.proposals.length >= BUILD_COUNTS.proposals) {
         throw new StoreError(409, 'too_many_suggestions', `This build has ${BUILD_COUNTS.proposals} suggestions waiting. Use or discard some, then try again.`);
     }
     if (build.proposals.some(item => item.id === id)) throw new StoreError(409, 'duplicate_proposal', 'That suggestion is already waiting.');
     const ctx = context();
-    const clean = sanitisePartValue(part, after, ctx, 'after');
-    if (ctx.errors.length) throw new StoreError(400, 'bad_part_value', 'That suggestion holds something the game cannot keep.', { errors: ctx.errors });
+    const clean = sanitisePartValue(part, after, ctx, 'after', build.kind);
+    if (ctx.errors.length) throw refusal(build, ctx.errors, 'That suggestion holds something the game cannot keep.');
     const next = clone(build);
     next.proposals.push(...sanitiseProposals(context(), [{
         id, part, after: clean, coverage, questions, by, at, jobId,
         before: before === undefined ? valueHash(build.parts[part].value) : before,
-    }]));
+        ...(only ? { only } : {}),
+        ...(basis ? { basis } : {}),
+        ...(sceneBasis ? { sceneBasis } : {}),
+    }], build.kind));
     return refreshProposals(next);
+}
+
+function hasEarlyEndingWords(earlyEndings) {
+    return Object.values(earlyEndings ?? {}).some(entry => Boolean(entry?.title?.trim() || entry?.lines?.length));
+}
+
+function mergeProposalAfter(part, current, after, only) {
+    if (part !== 'script' || !isObject(current) || !isObject(after)) return after;
+    const merged = {
+        scenes: clone(current.scenes ?? {}),
+        hearts: clone(current.hearts ?? {}),
+        earlyEndings: clone(current.earlyEndings ?? {}),
+    };
+    if (only) {
+        for (const id of only.scenes ?? []) {
+            if (Object.hasOwn(after.scenes ?? {}, id)) merged.scenes[id] = clone(after.scenes[id]);
+        }
+        for (const how of only.earlyEndings ?? []) {
+            if (Object.hasOwn(after.earlyEndings ?? {}, how)) merged.earlyEndings[how] = clone(after.earlyEndings[how]);
+        }
+        for (const id of only.hearts ?? []) {
+            if (Object.hasOwn(after.hearts ?? {}, id)) merged.hearts[id] = clone(after.hearts[id]);
+        }
+        return merged;
+    }
+    return {
+        scenes: clone(after.scenes ?? {}),
+        hearts: Object.keys(after.hearts ?? {}).length ? clone(after.hearts) : merged.hearts,
+        earlyEndings: hasEarlyEndingWords(after.earlyEndings) ? clone(after.earlyEndings) : merged.earlyEndings,
+    };
 }
 
 /**
@@ -910,18 +1177,24 @@ export function acceptProposal(build, proposalId, { at = null, confirmStale = fa
     const proposal = build.proposals.find(item => item.id === proposalId);
     if (!proposal) throw new StoreError(404, 'unknown_proposal', 'That suggestion is no longer waiting.');
     if (build.parts[proposal.part].locked) throw lockedError();
-    const current = valueHash(build.parts[proposal.part].value);
-    if (proposal.before !== null && proposal.before !== current && !confirmStale) {
-        throw new StoreError(409, 'suggestion_stale', 'You changed this part while it was being written. Check the suggestion, then use it again.');
+    const changed = partMoved(build, proposal);
+    if ((proposal.stale === true || changed) && !confirmStale) {
+        const message = changed
+            ? uiText('You changed this part while it was being written. Check the suggestion, then use it again.')
+            : uiText('Something this suggestion was written from has changed. Check the suggestion, then use it again.');
+        throw new StoreError(409, 'suggestion_stale', message);
     }
-    const next = setPart(build, proposal.part, proposal.after, { by: proposal.by ?? { kind: 'model', label: '' }, at, basis, status: 'drafted' });
+    const value = mergeProposalAfter(proposal.part, build.parts[proposal.part].value, proposal.after, proposal.only);
+    const next = setPart(build, proposal.part, value, { by: proposal.by ?? { kind: 'model', label: '' }, at, basis, status: 'drafted' });
     next.proposals = next.proposals.filter(item => item.id !== proposalId);
+    if (next.revisionRun?.proposalId === proposalId) delete next.revisionRun;
     return next;
 }
 
 export function discardProposal(build, proposalId) {
     const next = clone(build);
     next.proposals = next.proposals.filter(item => item.id !== proposalId);
+    if (next.revisionRun?.proposalId === proposalId) delete next.revisionRun;
     return next;
 }
 
@@ -940,12 +1213,13 @@ export function versionRecord(build, { n, name = '', at }) {
 
 /**
  * The build after restoring a snapshot: the snapshot's words, answers and
- * choices, with this build's id, revision, play history and origin kept.
+ * choices, with this build's id, kind, revision, play history and origin kept.
  */
 export function restoredBuild(current, snapshot, { at }) {
     const { build } = sanitiseBuild({
         ...clone(snapshot),
         id: current.id,
+        kind: current.kind,
         revision: current.revision,
         saveId: null,
         createdAt: current.createdAt,
@@ -961,6 +1235,15 @@ export function restoredBuild(current, snapshot, { at }) {
 
 /** Parts this build needs before it can be compiled without writing anything. */
 export function requiredParts(build) {
+    if (build?.kind === 'kamige') {
+        const { focus, bonds, script } = kamigeSettings(build);
+        return [
+            'premise', 'core', 'cast', 'places', 'finale', 'endings', 'facts', 'scenes',
+            ...(focus === 'romance' ? [] : ['loot', 'testimonies']),
+            ...(bonds ? ['bonds', 'routes'] : []),
+            ...(script === 'ahead' ? ['script'] : []),
+        ];
+    }
     const ownWorld = build?.parts?.premise?.value?.genre === OPEN_TABLE_GENRE;
     return REQUIRED_PARTS.filter(part => !(ownWorld && part === 'ally'));
 }
@@ -969,7 +1252,7 @@ export function requiredParts(build) {
 export function buildProgress(build) {
     const needed = requiredParts(build);
     const done = needed.filter(part => build.parts[part].status !== 'empty').length;
-    const anything = PART_IDS.some(part => build.parts[part].status !== 'empty');
+    const anything = partIdsOf(build.kind).some(part => build.parts[part].status !== 'empty');
     const label = !anything ? 'Brief only' : done === needed.length ? 'Ready to play' : `In progress: ${done} of ${needed.length} parts`;
     return { done, total: needed.length, label };
 }
@@ -989,8 +1272,15 @@ export function buildCard(build) {
         origin: build.origin.kind,
         updatedAt: build.updatedAt,
         plays: build.plays.length,
-        // 'Play' needs the premise; the rest can be written at Begin.
-        playable: build.parts.premise.status !== 'empty',
+        // 'Play' needs the premise; the rest can be written at Begin. A sealed surprise is drawn, so even its premise can be.
+        playable: build.parts.premise.status !== 'empty' || (build.kind === 'kamige' && build.sealed && build.origin?.kind === 'surprise'),
         readOnly: false,
+        ...(premise.description ? { description: premise.description } : {}),
+        ...(build.kind === 'kamige' ? { kind: 'kamige', ...(isLooseSurprise(build) ? { loose: true } : {}) } : {}),
     };
+}
+
+/** A surprise kamige nobody kept or played yet. The next one drawn takes its place. */
+export function isLooseSurprise(build) {
+    return build.kind === 'kamige' && build.sealed && build.origin.kind === 'surprise' && !build.origin.kept && !build.origin.buildId && !build.plays.length;
 }

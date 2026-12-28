@@ -5,12 +5,14 @@
 import { button, h, sectionTitle } from '../ui.js';
 import { reasonClause } from '../components/storyteller.js';
 import { spriteUrl } from '../shared/gm-face.js';
+import { note } from './fields.js';
 
-export const NO_GM = 'Pick a Game Master and they will ask the questions.';
-export const TRAITS = Object.freeze({ name: 'Name', looks: 'Looks', personality: 'Personality', history: 'History', relationships: 'Relationships', speech: 'How they talk', abilities: 'Abilities' });
+const NO_GM = 'Pick a Game Master and they will ask the questions.';
+const TRAITS = Object.freeze({ name: 'Name', looks: 'Looks', personality: 'Personality', history: 'History', relationships: 'Relationships', speech: 'How they talk', abilities: 'Abilities' });
 const byId = (list, id) => list?.find(item => item.id === id);
-const note = text => h('p', { class: 'bk-quiet bk-bld-note', text });
 const ignored = (tag, text, extra = {}) => h(tag, { ...extra, 'data-i18n-ignore': 'true', text });
+
+const checkKey = c => c && JSON.stringify([c.id, c.subject?.kind, c.subject?.key, c.subject?.cardHash ?? null, c.trait, c.asWritten, c.proposed]);
 
 /** The player's answers and decisions over newer rounds and checks, so a round a job added is never lost. */
 export function answersOver(fresh, mine) {
@@ -21,7 +23,10 @@ export function answersOver(fresh, mine) {
             const own = byId(byId(mine.rounds, round.id)?.questions, question.id);
             return own ? { ...question, answer: own.answer, skipped: own.skipped } : question;
         }) })),
-        characterChecks: fresh.characterChecks.map(check => ({ ...check, decision: byId(mine.characterChecks, check.id)?.decision ?? check.decision })),
+        characterChecks: fresh.characterChecks.map(check => {
+            const own = byId(mine.characterChecks, check.id);
+            return { ...check, decision: checkKey(check) === checkKey(own) ? own.decision ?? check.decision : check.decision };
+        }),
     };
 }
 
@@ -74,7 +79,7 @@ export function renderTab(_id, ctx) {
             src ? h('img', { class: 'bk-bld-asker-portrait', src, alt: '', decoding: 'async' }) : null,
             h('div', { class: 'bk-bld-asker-text' }, [
                 h('p', { class: 'bk-bld-item-title' }, round.askedBy ? ['Asked by ', ignored('span', round.askedBy.displayName)] : ['In plain words']),
-                round.step === 'questions' ? null : note('Raised while the campaign was being written.'),
+                round.step === 'questions' ? null : note(ctx.shell?.SAY.raised || 'Raised while the campaign was being written.'),
                 round.greeting ? ignored('p', round.greeting, { class: 'bk-bld-greeting' }) : null,
                 round.voiceFailed ? note(voiceNote(round)) : null,
             ]),
@@ -82,7 +87,7 @@ export function renderTab(_id, ctx) {
     }
 
     function checkCard(check) {
-        const choices = [['keep', 'Keep as written'], ['allow', 'Allow for this campaign']].map(([value, text]) => h('button', {
+        const choices = [['keep', 'Keep as written'], ['allow', ctx.shell?.SAY.allow || 'Allow for this campaign']].map(([value, text]) => h('button', {
             type: 'button', class: 'bk-studio-segment', 'aria-pressed': String((check.decision ?? 'keep') === value), dataset: { bkDecision: value }, text, onclick: () => {
                 for (const node of choices) node.setAttribute('aria-pressed', String(node.dataset.bkDecision === value));
                 change(next => Object.assign(byId(next.characterChecks, check.id) ?? {}, { decision: value }));
@@ -98,9 +103,12 @@ export function renderTab(_id, ctx) {
     }
 
     function draw() {
-        const { rounds = [], characterChecks = [] } = state.interview() ?? {};
+        const { rounds = [], characterChecks: every = [] } = state.interview() ?? {};
+        // A kamige asks about its Game Master only while they can be bonded with.
+        const gmBonded = !ctx.shell || (state.setup()?.gmInStory && state.brief().kamige?.bonded?.includes('npc-gm-avatar'));
+        const characterChecks = every.filter(check => gmBonded || check.subject?.kind !== 'gm');
         const [failure, busy] = [ctx.jobs?.failure('questions'), Boolean(ctx.jobs?.busy)];
-        const next = JSON.stringify([rounds.map(round => [round.id, round.greeting, round.voiceFailed, round.questions.map(question => question.voiced)]), characterChecks.map(check => check.id), state.setup()?.gm, failure, busy]);
+        const next = JSON.stringify([rounds.map(r => [r.id, r.greeting, r.voiceFailed, r.questions.map(q => q.voiced)]), characterChecks.map(c => [checkKey(c), c.decision]), state.setup()?.gm, failure, busy]);
         if (next === shape) return;
         shape = next;
         const focused = globalThis.document?.activeElement?.closest?.('[data-bk-question]')?.dataset.bkQuestion;
@@ -121,8 +129,8 @@ export function renderTab(_id, ctx) {
             characterChecks.length ? h('section', { class: 'bk-bld-section' }, [sectionTitle('Character checks'), note('Always in plain words. Your library card is never changed.'), ...characterChecks.map(checkCard)]) : null,
             ...open,
             done.length ? h('details', { class: 'bk-setup-extra bk-bld-answered' }, [h('summary', { class: 'bk-setup-extra-summary' }, [h('span', { text: 'Answered' }), h('span', { class: 'bk-setup-cast-badge', text: String(done.length) })]), h('div', { class: 'bk-setup-extra-body' }, done)]) : null,
-            rounds.length || characterChecks.length ? null : note('No questions yet. Answers are optional: you can write the campaign at any time.'),
-            failure ? h('p', { class: 'bk-error', text: ctx.jobs.failText(failure) }) : null,
+            rounds.length || characterChecks.length ? null : note(ctx.shell?.SAY.noQuestions || 'No questions yet. Answers are optional: you can write the campaign at any time.'),
+            failure ? h('p', { class: 'bk-error' }, ctx.jobs.failText(failure)) : null,
             h('div', { class: 'bk-bld-list-foot' }, [button(rounds.length ? 'Ask more questions' : 'Ask me questions', { iconName: 'fa-comments', className: 'bk-bld-ask', disabled: busy, onclick: () => void ctx.jobs?.run('questions') })]),
         ].filter(Boolean));
         if (focused) element.querySelector(`[data-bk-question='${focused}'] textarea`)?.focus({ preventScroll: true });

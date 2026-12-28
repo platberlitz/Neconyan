@@ -23,10 +23,37 @@ function publicPremise(premise) {
     return `# What the build already says\n${dataBlock('premise', fields.map(([label, value]) => `${label}: ${sanitiseText(value, { max: 400 })}`).join('\n'))}`;
 }
 
-function task(ctx) {
+/** The Relationship Tracker's kinds of route, offered as answers. */
+const ROUTE_KINDS = ['Slow Burn', 'Friends to Lovers', 'Rivals to Lovers', 'Enemies to Lovers', 'Forbidden Love', 'Second Chance', 'Secret Admirer', 'Fake Dating', 'Bodyguard', 'Found Family', 'Platonic Soulmates', 'Tragic'];
+
+const FOCUS_WORDS = { romance: 'romance', mystery: 'mystery', both: 'mystery and romance' };
+
+/** What a kamige leaves open is not what a campaign leaves open (plan 2.4). */
+function kamigeLines({ focus, bonds, meters, loops }) {
+    const topics = [
+        'who the story is about and where it happens',
+        bonds ? 'which adults the player can grow close to or romance' : '',
+        bonds ? `what kind of route each of them has (suggested answers come from this list: ${ROUTE_KINDS.join(', ')})` : '',
+        meters.length ? 'whether the meters below suit the story and what they should be called' : 'which one or two meters the story should keep and what they are called',
+        focus === 'romance' ? '' : 'how hard the testimony should be to break',
+        'how dark the bad endings may go',
+        'what must never happen',
+        loops ? 'whether there is a true ending that only opens in a later telling' : '',
+    ].filter(Boolean);
     return [
-        'You are preparing a Boxes & Kitties campaign with the player before any of it is written. Decide what to ask them so the campaign fits what they want.',
-        `Ask at most ${MAX_QUESTIONS} short questions in plain words about what the brief leaves open and what would change the campaign: the setting, who they play, the tone, how dark or light it runs, what they hope happens, who they want to meet. Leave out anything the brief or the earlier answers already settle and anything the player skipped.`,
+        'You are preparing a Boxes & Kitties kamige, a short visual novel told in scenes with several endings, with the player before any of it is written. Decide what to ask them so the kamige fits what they want.',
+        `Its focus is ${FOCUS_WORDS[focus]}. Ask at most ${MAX_QUESTIONS} short questions in plain words about what the brief leaves open and what would change the story: ${topics.join('; ')}. Leave out anything the brief or the earlier answers already settle and anything the player skipped.`,
+        meters.length ? `# Its meters\n${dataBlock('meters', meters.map(meter => sanitiseText(meter.name || meter.id, { max: 40 })).join('\n'))}` : '',
+    ];
+}
+
+function task(ctx) {
+    const kamige = ctx.material?.kamige;
+    return [
+        ...(kamige ? kamigeLines(kamige) : [
+            'You are preparing a Boxes & Kitties campaign with the player before any of it is written. Decide what to ask them so the campaign fits what they want.',
+            `Ask at most ${MAX_QUESTIONS} short questions in plain words about what the brief leaves open and what would change the campaign: the setting, who they play, the tone, how dark or light it runs, what they hope happens, who they want to meet. Leave out anything the brief or the earlier answers already settle and anything the player skipped.`,
+        ]),
         `Each question may carry up to ${MAX_SUGGESTIONS} short suggested answers in plain words. When nothing is left worth asking, return an empty list.`,
         ...canonLines(ctx.material),
         briefBlocks(ctx.material),

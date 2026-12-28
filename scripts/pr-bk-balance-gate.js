@@ -6,6 +6,7 @@ import { inlineCode } from './release-e2e-summary.js';
 export const BALANCE_TEST_FILES = Object.freeze([
     'tests/boxes-and-kitties-balance.sim.js',
     'tests/boxes-and-kitties-battle-balance.sim.js',
+    'tests/boxes-and-kitties-kamige-balance.sim.js',
 ]);
 
 export const BALANCE_PATH_PREFIXES = Object.freeze([
@@ -22,6 +23,8 @@ export const BALANCE_EXACT_PATHS = Object.freeze([
     'tests/boxes-and-kitties-balance-worker.js',
     'tests/boxes-and-kitties-battle-balance.sim.js',
     'tests/boxes-and-kitties-battle-balance-worker.js',
+    'tests/boxes-and-kitties-kamige-balance.sim.js',
+    'tests/boxes-and-kitties-kamige-fixture.js',
     'scripts/pr-bk-balance-gate.js',
 ]);
 

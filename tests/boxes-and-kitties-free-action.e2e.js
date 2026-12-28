@@ -414,7 +414,7 @@ test('desktop Table Studio toggles pill and bar without hiding free actions, pas
         const autoBgCheck = page.locator(`${ROOT} .bk-as-check`, { hasText: 'Fill missing scene backgrounds automatically' }).locator('input[type="checkbox"]');
         await expect(autoBgCheck).toBeVisible();
         await autoBgCheck.check();
-        await expect(page.locator(`${ROOT} .bk-asset-studio p.bk-announce[role="status"]`)).toContainText('capped at 4 per campaign');
+        await expect(page.locator(`${ROOT} .bk-asset-studio p.bk-announce[role="status"]`)).toContainText('capped at 4 per story');
         const assetPair = await measurePairSymmetry(page, '#bk-root .bk-as-actions[data-bk-pair]');
         expect(assetPair.count, 'Asset Studio Generate action pair').toBe(2);
         expect(assetPair.heightDiff).toBeLessThanOrEqual(1.5);

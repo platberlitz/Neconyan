@@ -4,6 +4,7 @@ import path from 'node:path';
 import { clearCheckpoint, listCheckpointIds, reconcileCheckpoint } from './checkpoints.js';
 import { CREATING_PREFIX, listLiveCampaignIds, loadCampaign } from './campaign-store.js';
 import { replayPendingDeletions } from './delete.js';
+import { reconcileKamigeLoads } from './save-slots.js';
 import { reconcilePendingLoads } from './continuations.js';
 import { accountLockKey, withLock } from './lock.js';
 import { campaignsDir } from './paths.js';
@@ -43,6 +44,7 @@ export function recoverAccount(root, { at, shadowDir, epilogueFor = defaultEpilo
     actions.push(...replayPendingDeletions(root, { at, shadowDir }));
     actions.push(...reconcilePendingSaves(root, { shadowDir }));
     actions.push(...reconcilePendingLoads(root, { shadowDir }));
+    actions.push(...reconcileKamigeLoads(root, { shadowDir }));
     removeStaging(root, actions);
 
     const liveIds = new Set(listLiveCampaignIds(root));

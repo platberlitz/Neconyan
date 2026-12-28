@@ -31,7 +31,6 @@ export const UI_SCHEMA = 'bk.ui/1';
 export const UI_PROFILE_SCHEMA = 'bk.ui-profile/1';
 export const UI_PROFILE_LIMIT = 12;
 export const UI_PROFILE_NAME_MAX = 40;
-export const UI_PROFILE_IMPORT_MAX_BYTES = 16 * 1024;
 export const DEFAULT_DESKTOP_PRESET = 'storybook-folio';
 export const DEFAULT_PHONE_PRESET = 'phantom-stage';
 export const UI_PRESETS = Object.freeze([
@@ -264,15 +263,15 @@ export class UiSchemaError extends Error {
     }
 }
 
-function isPlainObject(value) {
+export function isPlainObject(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function unknown(path) {
+export function unknown(path) {
     return new UiSchemaError('unknown_field', `'${path}' is not a Table Studio setting.`, path);
 }
 
-function badValue(path, message = `'${path}' is not a value Table Studio allows.`) {
+export function badValue(path, message = `'${path}' is not a value Table Studio allows.`) {
     return new UiSchemaError('bad_ui_value', message, path);
 }
 
@@ -514,28 +513,6 @@ export function checkProfileName(value) {
 }
 
 // An exported look file. The same closed check as the `ui` block.
-export function checkUiProfileFile(value) {
-    try {
-        if (!isPlainObject(value)) throw unknown('file');
-        for (const key of Object.keys(value)) {
-            if (!['schema', 'name', 'ui', 'exportedAt'].includes(key)) throw unknown(key);
-        }
-        if (value.schema !== UI_PROFILE_SCHEMA) throw badValue('schema');
-        if (value.exportedAt !== undefined && (typeof value.exportedAt !== 'string' || value.exportedAt.length > 40)) throw badValue('exportedAt');
-        const ui = checkUi(value.ui);
-        const importedUi = { ...ui, profileId: null };
-        if (importedUi.style) {
-            importedUi.style = { enabled: false, css: importedUi.style.css };
-            if (!importedUi.style.css) delete importedUi.style;
-        }
-        return { name: checkProfileName(value.name), ui: importedUi };
-    } catch (error) {
-        if (error instanceof UiSchemaError) {
-            throw new UiSchemaError('bad_ui_profile', `That file is not a Table Studio look: ${error.message}`, error.path);
-        }
-        throw error;
-    }
-}
 
 // Device performance caps, never saved.
 const DICE_ORDER = ['instant', 'crisp-stamp', 'quick-die', 'grand-roll'];

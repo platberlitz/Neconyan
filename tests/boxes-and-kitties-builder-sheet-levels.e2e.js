@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, settle, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, goToSetupStep, layoutProblems, openAccount, openBuilderTab, openMode, press, screenshot, settle, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 import { BUILDER, buildFile, importBuild, openBuild } from './boxes-and-kitties-builder-e2e-fixture.js';
 
 // Character sheets and levelling in campaign builds and older campaigns (plan 8.4, 8.9, 9.8, 9.9, P7) at
@@ -57,7 +57,7 @@ const api = (page, method, url, body) => page.evaluate(async ([m, u, b]) => {
 }, [method, url, body]);
 
 async function openPartyCard(page, id, phone) {
-    await press(page, page.locator(`${BUILDER} .bk-bld-tab[data-bk-bld-tab='party']`), phone);
+    await openBuilderTab(page, 'party', phone);
     const opener = page.locator(`${BUILDER} [data-bk-bld-card='${id}'] .bk-bld-open`);
     if (await opener.getAttribute('aria-expanded') !== 'true') await press(page, opener, phone);
     await expect(opener).toHaveAttribute('aria-expanded', 'true');
@@ -122,7 +122,7 @@ for (const device of ['phone', 'desktop']) {
         // In a build the other choice is 'Draft it when I play', not an archetype.
         await expect(builder.getByRole('button', { name: 'Use an archetype instead' })).toHaveCount(0);
         await press(page, builder.getByRole('button', { name: 'Keep this sheet in the build' }), phone);
-        await expect(builder.getByText('Kept: every campaign from this build starts with it while your persona stays the same.')).toBeVisible();
+        await expect(builder.getByText('Kept: every story from this build starts with it while your persona stays the same.')).toBeVisible();
         await expect(sheet.locator('.bk-bld-summary').first()).toHaveText('Kept in this build');
         await settle(page);
         expect(await layoutProblems(page)).toEqual([]);
@@ -179,7 +179,7 @@ for (const device of ['phone', 'desktop']) {
         await importBuild(page, file);
         await page.evaluate(() => document.documentElement.classList.add('neconyan-simple-mode'));
         await openBuild(page, title, phone);
-        await press(page, page.locator(`${BUILDER} .bk-bld-tab[data-bk-bld-tab='party']`), phone);
+        await openBuilderTab(page, 'party', phone);
         await expect(page.locator(`${BUILDER} [data-bk-bld-card='sheet']`)).toBeVisible();
         await expect(page.locator(`${BUILDER} [data-bk-bld-card='levels']`)).toHaveCount(0);
         await settle(page);

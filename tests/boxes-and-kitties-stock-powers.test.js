@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { BUNDLED_GENRE_IDS } from '../src/boxes-and-kitties/genres.js';
+import { BUNDLED_GENRE_IDS, KAMIGE_GENRE_IDS } from '../src/boxes-and-kitties/genres.js';
 import { powerUsable } from '../src/boxes-and-kitties/rules/battle-ai.js';
 import { framesFor } from '../src/boxes-and-kitties/rules/frames.js';
 import {
@@ -16,6 +16,7 @@ import { TIER_ORDER } from '../src/boxes-and-kitties/rules/tables/v1.js';
 
 const COSMIC = new Set(stockPowers('cosmic-horror').map((card) => card.name));
 const OWN_SET_GENRES = BUNDLED_GENRE_IDS.filter((genreId) => !['cosmic-horror', 'cosy-mystery'].includes(genreId));
+const EVERY_GENRE = [...BUNDLED_GENRE_IDS, ...KAMIGE_GENRE_IDS];
 const ROOMY = { count: 5, points: 40, heavyMax: 1 };
 const BANNED = new RegExp(`${['led', 'ger'].join('')}|[\\u2013\\u2014]`, 'i');
 
@@ -27,7 +28,7 @@ describe('powers: every bundled genre has its own stock powers', () => {
 
     it('never shares a stock power name between two genres', () => {
         const seen = new Map();
-        for (const genreId of BUNDLED_GENRE_IDS) {
+        for (const genreId of EVERY_GENRE) {
             for (const card of stockPowers(genreId)) {
                 expect(seen.get(card.name) ?? genreId).toBe(genreId);
                 seen.set(card.name, genreId);
@@ -47,7 +48,7 @@ describe('powers: every bundled genre has its own stock powers', () => {
         expect(new Set(stock.map((card) => card.kind)).size).toBeGreaterThanOrEqual(6);
     });
 
-    it.each(BUNDLED_GENRE_IDS)('%s stock powers pass the clamp untouched, in the genre frames', (genreId) => {
+    it.each(EVERY_GENRE)('%s stock powers pass the clamp untouched, in the genre frames', (genreId) => {
         for (const card of stockOptions(genreId)) {
             const draft = { ...card, domain: card.tags.domain, drawback: card.drawback.kind };
             const result = clampPowerSheet({ mode: 'custom', cards: [draft] }, ROOMY, { genreId });
@@ -59,7 +60,7 @@ describe('powers: every bundled genre has its own stock powers', () => {
         }
     });
 
-    it.each(BUNDLED_GENRE_IDS)('%s fits every tier and the party member budget from its own stock', (genreId) => {
+    it.each(EVERY_GENRE)('%s fits every tier and the party member budget from its own stock', (genreId) => {
         const names = new Set(stockPowers(genreId).map((card) => card.name));
         const budgets = [...TIER_ORDER.map((tierId) => budgetFor(tierId)), budgetFor('alley-cat', { member: true })];
         for (const budget of budgets) {

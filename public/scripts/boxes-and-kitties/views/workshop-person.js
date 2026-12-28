@@ -307,7 +307,7 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
     const ask = async (title, text, okButton) => await callGenericPopup(h('div', { class: 'bk-confirm' }, [h('h3', { text: title }), h('p', { text })]),
         POPUP_TYPE.CONFIRM, '', { okButton, cancelButton: 'Cancel' }) === POPUP_RESULT.AFFIRMATIVE;
 
-    // Lists are checked again at click time, so a stale selection only acts on what is still there.
+    // Lists are checked again at click time: a stale selection acts on what is still there.
     async function clearFaces(list) {
         const todo = list.filter(f => clearable(f) || drawing(f));
         if (!todo.length) return say('Nothing to clear here.');

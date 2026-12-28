@@ -196,12 +196,24 @@ for (const device of ['phone', 'desktop']) {
             // Independent NSFW Mode & Gooner Mode toggles.
             await expect(nsfwToggle).toHaveAttribute('aria-checked', 'false');
             await expect(goonerToggle).toHaveAttribute('aria-checked', 'false');
+            // The first save is held back, so the second press always comes while it is on its way.
+            let answerSave;
+            const answered = new Promise(resolve => { answerSave = resolve; });
+            await page.route(url => url.pathname.endsWith('/table'), async route => {
+                await answered;
+                await route.continue();
+            }, { times: 1 });
+            const firstSave = page.waitForRequest(r => r.url().includes('/table') && r.method() === 'PUT');
             await press(page, nsfwToggle, phone);
+            await firstSave;
             await expect(nsfwToggle).toHaveAttribute('aria-checked', 'true');
             await expect(goonerToggle).toHaveAttribute('aria-checked', 'false');
+            const secondSave = page.waitForRequest(r => r.url().includes('/table') && r.method() === 'PUT');
             await press(page, goonerToggle, phone);
             await expect(nsfwToggle).toHaveAttribute('aria-checked', 'true');
             await expect(goonerToggle).toHaveAttribute('aria-checked', 'true');
+            answerSave();
+            expect((await secondSave).postDataJSON().story).toEqual({ goonerMode: true });
             await press(page, nsfwToggle, phone);
             await expect(nsfwToggle).toHaveAttribute('aria-checked', 'false');
             await expect(goonerToggle).toHaveAttribute('aria-checked', 'true');
@@ -224,10 +236,10 @@ for (const device of ['phone', 'desktop']) {
             await expect(paceNote).toHaveText('The Game Master sets the length of each turn.');
             const lengthSave = page.waitForRequest(r => r.url().includes('/table') && r.method() === 'PUT');
             await lengthSelect.selectOption('long');
-            expect((await lengthSave).postDataJSON().story).toMatchObject({ targetWords: 500, minExchanges: 0 });
+            expect((await lengthSave).postDataJSON().story).toEqual({ targetWords: 500 });
             const depthSave = page.waitForRequest(r => r.url().includes('/table') && r.method() === 'PUT');
             await depthSelect.selectOption('extended');
-            expect((await depthSave).postDataJSON().story).toMatchObject({ targetWords: 500, minExchanges: 20 });
+            expect((await depthSave).postDataJSON().story).toEqual({ minExchanges: 20 });
             await expect(paceNote).toHaveText('About 500 words. At least 20 exchanges means 40 spoken lines.');
             await lengthSelect.selectOption('custom');
             const customWords = studioStory.locator('[data-bk-story-pace="targetWords-custom"]');
@@ -235,7 +247,7 @@ for (const device of ['phone', 'desktop']) {
             const customSave = page.waitForRequest(r => r.url().includes('/table') && r.method() === 'PUT');
             await customWords.fill('300');
             await customWords.blur();
-            expect((await customSave).postDataJSON().story).toMatchObject({ targetWords: 300, minExchanges: 20 });
+            expect((await customSave).postDataJSON().story).toEqual({ targetWords: 300 });
             await expect(paceNote).toHaveText('About 400 words. Raised to fit the exchanges. At least 20 exchanges means 40 spoken lines.');
             await expect(lengthSelect).toHaveValue('custom');
             await settle(page);
@@ -284,7 +296,7 @@ for (const device of ['phone', 'desktop']) {
             await expect(fluffChip).toHaveAttribute('aria-pressed', 'false');
             await expect(studioStory.locator('.bk-story-status')).toContainText('Two tones are on. Turn one off to choose another.');
 
-            // Open Tone instructions editor drawer -> Edit Comedy -> Save for this campaign ONLY.
+            // Open Tone instructions editor drawer -> Edit Comedy -> Save for this story ONLY.
             const editorDrawer = studioStory.locator('[data-bk-story-editor]');
             await press(page, editorDrawer.locator('> summary'), phone);
             const editToneSelect = editorDrawer.locator('[data-bk-story-edit-tone]');
@@ -294,7 +306,7 @@ for (const device of ['phone', 'desktop']) {
             const campaignOnlyInstruction = `Keep ${device} comedy crisp with dry tavern timing.`;
             await toneTextarea.fill(campaignOnlyInstruction);
             await press(page, editorDrawer.locator('[data-bk-story-action="save-campaign"]'), phone);
-            await expect(studioStory.locator('.bk-story-status')).toContainText('Saved for this campaign; applies from the next turn.');
+            await expect(studioStory.locator('.bk-story-status')).toContainText('Saved for this story; applies from the next turn.');
 
             const afterCampaignSave = await fetchBkSettings(page);
             expect(afterCampaignSave.values?.toneInstructionDefaults?.comedy).toBeUndefined();
@@ -307,7 +319,7 @@ for (const device of ['phone', 'desktop']) {
             await settle(page);
             await saveShot(page, `${device}-tones-editor`);
             await press(page, editorDrawer.locator('[data-bk-story-action="save-default"]'), phone);
-            await expect(studioStory.locator('.bk-story-status')).toContainText('Angst saved as your default for future campaigns.');
+            await expect(studioStory.locator('.bk-story-status')).toContainText('Angst saved as your default for future stories.');
 
             const afterDefaultSave = await fetchBkSettings(page);
             expect(afterDefaultSave.values?.toneInstructionDefaults?.angst).toBe(accountDefaultInstruction);

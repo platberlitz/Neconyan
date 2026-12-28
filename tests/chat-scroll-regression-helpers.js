@@ -751,7 +751,9 @@ export function trackNavigationErrors(page) {
             && /Neconyan-Time-Machine\/src\/(?:store|api)\.js/.test(message);
         const cancelledChatListFetch = /Fetch API cannot load .*\/api\/characters\/chats due to access control checks\./.test(message)
             && /fetchCharacterChatFiles.*neconyan-tabs\.js/.test(message);
-        if (!navigating || !(cancelledHistoryFetch || cancelledChatListFetch)) errors.push(message);
+        const cancelledVoicesFetch = /Fetch API cannot load .*\/api\/boxes-and-kitties\/voices\?campaign=\w+ due to access control checks\./.test(message)
+            && /call.*boxes-and-kitties\/audio\/voice\.js/.test(message);
+        if (!navigating || !(cancelledHistoryFetch || cancelledChatListFetch || cancelledVoicesFetch)) errors.push(message);
     });
     return {
         errors,

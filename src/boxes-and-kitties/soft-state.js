@@ -270,7 +270,9 @@ export function eligibleNpcs(state, world, location) {
 export function validateSoftDiff(raw, { state, world }) {
     const value = { schema: SOFT_SCHEMA };
     const dropped = [];
-    const input = raw && typeof raw === 'object' ? raw : {};
+    const input = raw && typeof raw === 'object' ? { ...raw } : {};
+    // In a kamige the scene chart alone decides the place and who is there.
+    if (state?.kamige) for (const key of ['location', 'npcsPresent']) delete input[key];
     const text = (key, max) => {
         if (input[key] === undefined) return;
         const clean = modelText(String(input[key] ?? ''), { max });
@@ -355,11 +357,12 @@ export function softScenePatch(soft, state, world) {
     const scene = state?.scene ?? {};
     const patch = {};
     if (soft.sceneTitle) patch.title = soft.sceneTitle;
-    if (soft.location && soft.location !== scene.location) {
+    const charted = Boolean(state?.kamige);
+    if (!charted && soft.location && soft.location !== scene.location) {
         patch.location = soft.location;
         if (!Array.isArray(soft.npcsPresent)) patch.npcsPresent = [...eligibleNpcs(state, world, soft.location)].slice(0, SOFT_LIMITS.npcsPresent);
     }
-    if (Array.isArray(soft.npcsPresent)) patch.npcsPresent = [...soft.npcsPresent];
+    if (!charted && Array.isArray(soft.npcsPresent)) patch.npcsPresent = [...soft.npcsPresent];
     if (Array.isArray(soft.npcExpressions) && soft.npcExpressions.length) {
         const present = new Set(patch.npcsPresent ?? scene.npcsPresent ?? []);
         const map = Object.fromEntries(Object.entries(scene.npcExpressions ?? {}).filter(([id]) => present.has(id)));

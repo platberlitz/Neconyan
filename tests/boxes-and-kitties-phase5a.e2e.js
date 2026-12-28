@@ -113,7 +113,7 @@ for (const phone of [true, false]) {
 
         const saveBtn = promptGroup.locator('.bk-custom-prompt-save');
         await press(page, saveBtn, phone);
-        await expect(promptGroup.locator('.bk-custom-prompt-status')).toContainText('Campaign narrator notes saved.');
+        await expect(promptGroup.locator('.bk-custom-prompt-status')).toContainText('Narrator notes saved.');
 
         await promptGroup.scrollIntoViewIfNeeded();
         await settleCssTransitions(page);

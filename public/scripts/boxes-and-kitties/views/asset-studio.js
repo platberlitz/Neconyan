@@ -102,17 +102,19 @@ export function fileInput(onFile) {
 }
 
 export async function patchTable(api, campaignId, data, patch) {
-    const readSeq = async () => { const v = await api.campaign(campaignId); return v?.state?.seq ?? v?.seq; };
-    let res;
+    const seqOf = view => view?.state?.seq ?? view?.seq;
+    const put = async stale => {
+        if (stale || !Number.isInteger(data.seq)) data.seq = seqOf(await api.campaign(campaignId));
+        const res = await api.putTable(campaignId, { seq: data.seq, ...patch });
+        data.seq = seqOf(res) ?? data.seq;
+        return res;
+    };
     try {
-        res = await api.putTable(campaignId, { seq: Number.isInteger(data.seq) ? data.seq : await readSeq(), ...patch });
+        return await put();
     } catch (error) {
         if (error?.status !== 409 && error?.code !== 'stale_seq') throw error;
-        res = await api.putTable(campaignId, { seq: await readSeq(), ...patch });
+        return put(true);
     }
-    const seq = res?.state?.seq ?? res?.seq;
-    if (Number.isInteger(seq)) data.seq = seq;
-    return res;
 }
 
 export function renderAssetStudio({ campaignId = '', initial = null, initialSlot = '', initialTab = '', api, actions = {} }) {

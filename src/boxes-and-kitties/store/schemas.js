@@ -15,3 +15,6 @@ export const CAST_SCHEMA = 'bk.cast/1';
 export const CAST_SELECTION_SCHEMA = 'bk.cast-selection/1';
 export const CHATROOM_SCHEMA = 'bk.chatroom/1';
 export const CHATROOM_STYLES_SCHEMA = 'bk.chatroom-styles/1';
+export const SLOTS_SCHEMA = 'bk.slots/1';
+export const READ_SCHEMA = 'bk.read/1';
+export const CARRY_SCHEMA = 'bk.carry/1';

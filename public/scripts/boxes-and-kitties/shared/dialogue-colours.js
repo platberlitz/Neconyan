@@ -2,12 +2,11 @@
 
 export const DIALOGUE_MODES = Object.freeze(['off', 'names', 'speech', 'both']);
 export const DIALOGUE_THEME_MODES = Object.freeze(['auto', 'light', 'dark']);
-export const DIALOGUE_MIN_CONTRAST = 4.5;
-export const DIALOGUE_HIGHLIGHT_ALPHA = 0x26 / 255;
-export const DIALOGUE_MIN_DELTA_E = 3.5;
-export const DIALOGUE_HUE_THRESHOLD = 12;
-export const DIALOGUE_LIGHTNESS_THRESHOLD = 8;
-export const DIALOGUE_MAX_CHANGES = 64;
+const DIALOGUE_MIN_CONTRAST = 4.5;
+const DIALOGUE_HIGHLIGHT_ALPHA = 0x26 / 255;
+const DIALOGUE_MIN_DELTA_E = 3.5;
+const DIALOGUE_HUE_THRESHOLD = 12;
+const DIALOGUE_LIGHTNESS_THRESHOLD = 8;
 export const DIALOGUE_CUSTOM_LIMIT = 8;
 
 export const MECHA_KRIS_SPEAKER_KEY = 'gm:mecha-kris';
@@ -50,7 +49,7 @@ export function isValidSpeakerKey(key) {
     return typeof key === 'string' && SPEAKER_KEY_RE.test(key);
 }
 
-export function slugSpeakerId(raw) {
+function slugSpeakerId(raw) {
     const cleaned = String(raw || '')
         .toLowerCase()
         .replace(/[^a-z0-9._-]+/g, '-')
@@ -150,7 +149,7 @@ export function contrastRatio(hexA, hexB) {
     return (hi + 0.05) / (lo + 0.05);
 }
 
-export function compositeAlphaHex(fgHex, alpha, bgHex) {
+function compositeAlphaHex(fgHex, alpha, bgHex) {
     const [fr, fg, fb] = hexToRgb(fgHex);
     const [br, bg, bb] = hexToRgb(bgHex);
     const a = Math.max(0, Math.min(1, alpha));
@@ -161,7 +160,7 @@ export function compositeAlphaHex(fgHex, alpha, bgHex) {
     );
 }
 
-export function hexToOklab(hex) {
+function hexToOklab(hex) {
     const [r0, g0, b0] = hexToRgb(hex);
     const r = srgbToLinear(r0);
     const g = srgbToLinear(g0);
@@ -182,7 +181,7 @@ export function oklabDistance(hexA, hexB) {
     return Math.hypot(l1 - l2, a1 - a2, b1 - b2) * 100;
 }
 
-export function coloursConflict(hexA, hexB) {
+function coloursConflict(hexA, hexB) {
     const a = normalizeHexColour(hexA);
     const b = normalizeHexColour(hexB);
     if (!a || !b) return false;
@@ -194,11 +193,11 @@ export function coloursConflict(hexA, hexB) {
     return hDiff < DIALOGUE_HUE_THRESHOLD && Math.abs(l1 - l2) < DIALOGUE_LIGHTNESS_THRESHOLD;
 }
 
-export function shiftPaletteTripleForTheme([h, s, l], isDark) {
+function shiftPaletteTripleForTheme([h, s, l], isDark) {
     return [h, s, isDark ? Math.min(l + 15, 85) : Math.max(l - 15, 35)];
 }
 
-export function applyBrightnessShift(hex, brightness = 0, isDark = true) {
+function applyBrightnessShift(hex, brightness = 0, isDark = true) {
     const clean = normalizeHexColour(hex, '#888888');
     const b = Math.max(-100, Math.min(100, Math.round(Number(brightness) || 0)));
     if (b === 0) return clean;
@@ -248,7 +247,7 @@ export function enforceContrast(hex, surfaceHex, minRatio = DIALOGUE_MIN_CONTRAS
     return { colour: best, adjusted: best !== base, ratio: Number(bestRatio.toFixed(2)) };
 }
 
-export function parseCssSurfaceToHex(value, fallbackDark = true) {
+function parseCssSurfaceToHex(value, fallbackDark = true) {
     if (typeof value === 'string') {
         const direct = normalizeHexColour(value);
         if (direct) return direct;
@@ -258,11 +257,11 @@ export function parseCssSurfaceToHex(value, fallbackDark = true) {
     return fallbackDark ? '#1e1b18' : '#f7f3ec';
 }
 
-export function isSurfaceDark(surfaceHex) {
+function isSurfaceDark(surfaceHex) {
     return relativeLuminance(normalizeHexColour(surfaceHex, '#1e1b18')) < 0.35;
 }
 
-export function paletteHexesFor(theme = 'pastel', { isDark = true, custom = [] } = {}) {
+function paletteHexesFor(theme = 'pastel', { isDark = true, custom = [] } = {}) {
     if (theme === 'custom') {
         const cleaned = (Array.isArray(custom) ? custom : [])
             .map((c) => normalizeHexColour(c))
@@ -320,7 +319,7 @@ function separateCandidate(seedHex, usedHexes, key) {
     return best;
 }
 
-export function normalizeDialogueConfig(raw = {}) {
+function normalizeDialogueConfig(raw = {}) {
     const src = raw && typeof raw === 'object' ? raw : {};
     const mode = DIALOGUE_MODES.includes(src.mode) ? src.mode : 'off';
     const theme = DIALOGUE_THEME_NAMES.includes(src.theme) ? src.theme : 'pastel';
@@ -346,39 +345,6 @@ export function normalizeDialogueConfig(raw = {}) {
         narrator: { enabled: narratorEnabled, baseColour: narratorColour },
         custom,
     };
-}
-
-export function checkColourChangeList(changes) {
-    if (!Array.isArray(changes)) return { ok: false, code: 'bad_colour_changes', detail: 'Changes must be an array.' };
-    if (changes.length > DIALOGUE_MAX_CHANGES) {
-        return { ok: false, code: 'bad_colour_changes', detail: `At most ${DIALOGUE_MAX_CHANGES} colour changes per save.` };
-    }
-    const clean = [];
-    for (const item of changes) {
-        if (!item || typeof item !== 'object' || Array.isArray(item)) {
-            return { ok: false, code: 'bad_colour_changes', detail: 'Each colour change must be an object.' };
-        }
-        if (!isValidSpeakerKey(item.key)) {
-            return { ok: false, code: 'bad_colour_key', detail: `Unknown speaker key: ${String(item.key || '')}` };
-        }
-        if (item.baseColour === null) {
-            clean.push({ key: item.key, reset: true });
-            continue;
-        }
-        const entry = { key: item.key };
-        if (item.baseColour !== undefined) {
-            const hex = normalizeHexColour(item.baseColour);
-            if (!hex) return { ok: false, code: 'bad_colour_value', detail: `Invalid colour for ${item.key}.` };
-            entry.baseColour = hex;
-        }
-        if (item.keep !== undefined) entry.keep = Boolean(item.keep);
-        if (item.locked !== undefined) entry.locked = Boolean(item.locked);
-        if (item.name !== undefined && typeof item.name === 'string') {
-            entry.name = item.name.trim().slice(0, 80);
-        }
-        clean.push(entry);
-    }
-    return { ok: true, changes: clean };
 }
 
 // Stored picks stay untouched, so theme flips never drift.

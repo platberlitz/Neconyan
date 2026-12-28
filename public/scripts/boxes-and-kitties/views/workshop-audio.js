@@ -7,7 +7,7 @@ const ACCEPT = 'audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/wav,audio/x-wav
 const MAX_BYTES = { music: 20 * 1048576, sfx: 2 * 1048576 };
 const UNPLAYABLE = 'This file cannot be played on this device.';
 
-export const audioErr = (error, fallback) => String(error?.message || '').trim() || fallback;
+const audioErr = (error, fallback) => String(error?.message || '').trim() || fallback;
 const megabytes = bytes => `${(Number(bytes || 0) / 1048576).toFixed(1)} MB`;
 const sourceLabel = item => item?.source === 'ai' ? 'AI-made' : 'My audio';
 const same = (a, b) => a?.type === b?.type && (a?.id || '') === (b?.id || '');

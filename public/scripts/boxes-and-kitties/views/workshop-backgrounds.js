@@ -1,5 +1,6 @@
 import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
+import { pictureButton } from '../components/picture-view.js';
 import { createWorkingCard } from '../components/working.js';
 import { errText, exportArt, fileInput, keepFocus, patchTable, readImage } from './asset-studio.js';
 
@@ -223,13 +224,13 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
         const toggle = (key, label) => {
             const input = h('input', { type: 'checkbox', checked: Boolean(auto[key]), disabled: busy || !canMutate() });
             input.addEventListener('change', () => run('Updating automatic art...', async () => {
-                const next = { ...auto, [key]: input.checked, limit: 4 };
-                const res = await patchTable(api, campaignId, data, { autoArt: next });
-                data.autoArt = res?.campaign?.table?.autoArt || next;
+                const change = { [key]: input.checked, limit: 4 };
+                const res = await patchTable(api, campaignId, data, { autoArt: change });
+                const next = data.autoArt = res?.campaign?.state?.table?.autoArt || { ...auto, ...change };
                 await refresh();
                 say(next.backgrounds || next.sprites
-                    ? 'Automatic Quick Image Gen updated (backgrounds capped at 4 per campaign; missing sprite expressions reuse your Library first and draw up to 3 new images per turn via your image provider).'
-                    : 'Automatic Quick Image Gen turned off for this campaign.');
+                    ? 'Automatic Quick Image Gen updated (backgrounds capped at 4 per story; missing sprite expressions reuse your Library first and draw up to 3 new images per turn via your image provider).'
+                    : 'Automatic Quick Image Gen turned off for this story.');
             }));
             return h('label', { class: 'bk-as-check' }, [input, h('span', { text: label })]);
         };
@@ -238,7 +239,7 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
                 h('strong', { text: 'Auto-generate missing art as you play' }),
                 h('span', { class: 'bk-badge', text: `${usage.autoUsed ?? 0} / ${usage.autoLimit ?? 4} backgrounds` }),
             ]),
-            toggle('backgrounds', 'Fill missing scene backgrounds automatically (up to 4 per campaign)'),
+            toggle('backgrounds', 'Fill missing scene backgrounds automatically (up to 4 per story)'),
             toggle('sprites', 'Fill missing character sprites automatically (reuses Library first; up to 3 new expressions per turn, uses your Quick Image Gen provider)'),
             momentToggle(),
             downloadedArtSwitch(auto),
@@ -269,11 +270,11 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
                     className: 'bk-as-use-downloaded',
                     disabled: busy || !canMutate(),
                     onclick: () => run('Switching to downloaded art...', async () => {
-                        const next = { ...auto, backgrounds: false, sprites: false };
-                        const res = await patchTable(api, campaignId, data, { useArtPacks: true, autoArt: next });
-                        data.autoArt = res?.campaign?.table?.autoArt || next;
+                        const change = { backgrounds: false, sprites: false };
+                        const res = await patchTable(api, campaignId, data, { useArtPacks: true, autoArt: change });
+                        data.autoArt = res?.campaign?.state?.table?.autoArt || { ...auto, ...change };
                         await refresh();
-                        say('Switched to downloaded art. Automatic drawing is off for this campaign.');
+                        say('Switched to downloaded art. Automatic drawing is off for this story.');
                     }),
                 }),
             ]),
@@ -289,12 +290,12 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
             data.moments = res?.campaign?.state?.table?.moments ?? input.checked;
             await refresh();
             say(data.moments
-                ? `Moment pictures are on: up to ${limit} per campaign, each one image from your Quick Image Gen provider.`
-                : 'Moment pictures are off for this campaign.');
+                ? `Moment pictures are on: up to ${limit} per story, each one image from your Quick Image Gen provider.`
+                : 'Moment pictures are off for this story.');
         }));
         return h('label', { class: 'bk-as-check bk-as-moments' }, [
             input,
-            h('span', { text: `Draw special moments, like a hug or a farewell, as a full-scene picture (up to ${limit} per campaign; each one uses one image from your Quick Image Gen provider)` }),
+            h('span', { text: `Draw special moments, like a hug or a farewell, as a full-scene picture (up to ${limit} per story; each one uses one image from your Quick Image Gen provider)` }),
         ]);
     }
 
@@ -369,6 +370,12 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
         const old = [...gallery.children];
         clear(gallery);
         const saved = (data.assets || []).filter(asset => asset.kind === 'background');
+        if (data.storyPictures?.length) {
+            gallery.append(sectionTitle('Story pictures'), h('div', { class: 'bk-as-lib-grid' }, data.storyPictures.map(picture => h('figure', { class: 'bk-as-card' }, [
+                pictureButton(picture),
+                h('figcaption', { class: 'bk-as-card-meta', text: picture.caption }),
+            ]))));
+        }
         gallery.append(sectionTitle('Saved campaign backgrounds'));
         if (saved.length) gallery.append(h('div', { class: 'bk-as-actions bk-ws-export' }, [button('Export all backgrounds', { iconName: 'fa-file-zipper', className: 'bk-ws-export-backgrounds', onclick: () => exportArt(api, say, { campaign: campaignId, part: 'backgrounds' }) })]));
         if (!saved.length) {

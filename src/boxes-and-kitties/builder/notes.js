@@ -32,7 +32,7 @@ export function cardSays(member) {
  * @param {{owner: string, name: string, about: string}[]} keepsakes
  * @param {{player: string, ally?: string|null, members?: {key?: string, avatar?: string, name?: string}[]}} carriers
  */
-export function campaignKeepsakes(keepsakes, { player, ally = null, members = [] }) {
+export function campaignKeepsakes(keepsakes, { player, ally = null, members = [], gm = null, gmSource = null }) {
     return (Array.isArray(keepsakes) ? keepsakes : []).flatMap(item => {
         const name = typeof item?.name === 'string' ? item.name.trim() : '';
         if (!name) return [];
@@ -40,10 +40,15 @@ export function campaignKeepsakes(keepsakes, { player, ally = null, members = []
             const owner = item.owner === 'player' ? player : ally;
             return owner ? [{ owner, mine: item.owner === 'player', name, about: item.about ?? '' }] : [];
         }
+        if (item.owner === 'npc-gm-avatar' || item.owner === gm?.id) {
+            const source = gmSource?.fields ?? gmSource ?? {};
+            const text = [source.description, source.personality, source.scenario, source.first_mes, source.mes_example, source.creator_notes].filter(Boolean).join('\n\n').toLowerCase();
+            return gm?.name && text.includes(name.toLowerCase()) ? [{ owner: gm.name, mine: false, name, about: item.about ?? '' }] : [];
+        }
         const named = NAMED.exec(String(item.owner ?? ''))?.[1]?.trim().toLowerCase();
         const member = (members ?? []).find(entry => (named
             ? String(entry?.name ?? '').trim().toLowerCase() === named
-            : entry?.key === item.owner || entry?.avatar === item.owner));
+            : entry?.id === item.owner || entry?.key === item.owner || entry?.avatar === item.owner));
         if (!member?.name || !cardSays(member).toLowerCase().includes(name.toLowerCase())) return [];
         return [{ owner: member.name, mine: false, name, about: item.about ?? '' }];
     });

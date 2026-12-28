@@ -145,30 +145,36 @@ function splitFallbackParagraphs(text) {
         .map(part => ({ tag: 'narrate', text: part }));
 }
 
+/** What a bubble needs to show one line by this speaker. */
+export function speakerBeat({ kind = 'line', tag, text, callout = false }, speaker) {
+    const detail = classifyBubbleToneDetail({ kind, tag, role: speaker.role, expression: speaker.expression, callout, text });
+    const aside = tag === 'aside' && speaker.role !== 'gm';
+    return {
+        kind,
+        tag,
+        role: speaker.role,
+        speakerId: speaker.id,
+        speakerKey: speaker.speakerKey,
+        speakerName: speaker.name,
+        roleLabel: speaker.roleLabel,
+        expression: speaker.expression,
+        portraitUrl: speaker.portraitUrl,
+        isSpriteArt: Boolean(speaker.isSpriteArt),
+        isCatArt: speaker.isCatArt,
+        text,
+        tone: detail.tone,
+        toneMixed: detail.mixed,
+        badge: tag === 'player' ? 'Written by the Game Master' : (aside ? 'Aside' : ''),
+        badgeTone: tag === 'player' ? 'gm-voice' : (aside ? 'aside' : ''),
+    };
+}
+
 export function beatsForLines(lines, fallbackText, view, { spoken = '', source = '' } = {}) {
     const beats = [];
     const spokenText = clean(spoken);
     if (spokenText) {
-        const pc = speakerOf({ tag: 'player' }, view);
-        const spokenDetail = classifyBubbleToneDetail({ kind: 'spoken', tag: 'player', role: 'player', text: spokenText });
-        beats.push({
-            kind: 'spoken',
-            tag: 'player',
-            role: 'player',
-            speakerId: pc.id,
-            speakerKey: pc.speakerKey,
-            speakerName: pc.name,
-            roleLabel: pc.roleLabel,
-            expression: 'neutral',
-            portraitUrl: pc.portraitUrl,
-            isSpriteArt: Boolean(pc.isSpriteArt),
-            isCatArt: false,
-            text: spokenText,
-            tone: spokenDetail.tone,
-            toneMixed: spokenDetail.mixed,
-            badge: 'You said',
-            badgeTone: 'player',
-        });
+        const pc = { ...speakerOf({ tag: 'player' }, view), role: 'player', expression: 'neutral', isCatArt: false };
+        beats.push({ ...speakerBeat({ kind: 'spoken', tag: 'player', text: spokenText }, pc), badge: 'You said', badgeTone: 'player' });
     }
 
     const list = Array.isArray(lines) && lines.length ? lines : splitFallbackParagraphs(fallbackText);
@@ -176,38 +182,7 @@ export function beatsForLines(lines, fallbackText, view, { spoken = '', source =
         const text = clean(entry?.text);
         if (!text) continue;
         const tag = entry.tag || 'narrate';
-        const speaker = speakerOf(entry, view);
-        const detail = classifyBubbleToneDetail({
-            kind: entry.kind || 'line',
-            tag,
-            role: speaker.role,
-            expression: speaker.expression,
-            callout: entry.callout === true,
-            text,
-        });
-        beats.push({
-            kind: entry.kind || 'line',
-            tag,
-            role: speaker.role,
-            speakerId: speaker.id,
-            speakerKey: speaker.speakerKey,
-            speakerName: speaker.name,
-            roleLabel: speaker.roleLabel,
-            expression: speaker.expression,
-            portraitUrl: speaker.portraitUrl,
-            isSpriteArt: Boolean(speaker.isSpriteArt),
-            isCatArt: speaker.isCatArt,
-            text,
-            tone: detail.tone,
-            toneMixed: detail.mixed,
-            badge: tag === 'player'
-                ? 'Written by the Game Master'
-                : (tag === 'aside' && speaker.role !== 'gm' ? 'Aside' : ''),
-            badgeTone: tag === 'player'
-                ? 'gm-voice'
-                : (tag === 'aside' && speaker.role !== 'gm' ? 'aside' : ''),
-            source,
-        });
+        beats.push({ ...speakerBeat({ kind: entry.kind || 'line', tag, text, callout: entry.callout === true }, speakerOf(entry, view)), source });
     }
     return beats;
 }
@@ -238,7 +213,7 @@ export function collectPortraitUrls(beats, view) {
     return [...urls];
 }
 
-export const PHONE_CHAR_LIMITS = Object.freeze({
+const PHONE_CHAR_LIMITS = Object.freeze({
     'phantom-stage': 220, 'cinema-dock': 220, 'standing-stage': 220,
     'casebook-column': 0, 'pantheon-plaque': 240, 'classic-adv': 220,
     'nvl-overlay': 520, 'storybook-folio': 260, 'tactical-minimal': 260,

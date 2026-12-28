@@ -8,7 +8,7 @@ import express from 'express';
 
 import * as bk from '../boxes-and-kitties/service.js';
 import * as builds from '../boxes-and-kitties/builder/commands.js';
-import { PART_IDS } from '../boxes-and-kitties/builder/model.js';
+import { BUILD_KINDS, partIdsOf } from '../boxes-and-kitties/builder/model.js';
 import { BUILD_ACTIONS } from '../boxes-and-kitties/builder/run.js';
 import { INSTRUCTION_MAX, REVISE_CHIP_IDS } from '../boxes-and-kitties/modules/build-revise.js';
 import * as generations from '../boxes-and-kitties/generation-jobs.js';
@@ -59,12 +59,13 @@ function closed(shape) {
     return validate;
 }
 
-const isPartList = value => Array.isArray(value) && value.length > 0 && value.length <= PART_IDS.length
-    && value.every(part => PART_IDS.includes(part)) && new Set(value).size === value.length;
+const ALL_PARTS = partIdsOf('kamige');
+const isPartList = value => Array.isArray(value) && value.length > 0 && value.length <= ALL_PARTS.length
+    && value.every(part => ALL_PARTS.includes(part)) && new Set(value).size === value.length;
 
 function isPartChanges(value) {
     if (!isPlainObject(value)) return false;
-    return Object.entries(value).every(([part, change]) => PART_IDS.includes(part)
+    return Object.entries(value).every(([part, change]) => partIdsOf('kamige').includes(part)
         && isPlainObject(change)
         && Object.keys(change).length > 0
         && Object.keys(change).every(key => key === 'value' || key === 'locked')
@@ -73,6 +74,7 @@ function isPartChanges(value) {
 
 export const SCHEMAS = Object.freeze({
     create: closed({
+        kind: { check: value => BUILD_KINDS.includes(value), code: 'bad_kind' },
         title: { check: isText(200), code: 'bad_title' },
         brief: { check: isPlainObject, code: 'bad_brief' },
         setup: { check: isPlainObject, code: 'bad_setup' },
@@ -91,6 +93,17 @@ export const SCHEMAS = Object.freeze({
         parts: { check: isPartChanges, code: 'bad_part' },
     }),
     empty: closed({}),
+    // 'Make a kamige from this' on a campaign build; 'Build it with me' on a sealed kamige.
+    copy: closed({
+        as: { check: value => value === 'kamige', code: 'bad_kind' },
+        open: { check: value => value === true, code: 'bad_request' },
+    }),
+    frame: closed({
+        revision: { required: true, check: value => Number.isInteger(value) && value >= 1, code: 'bad_revision' },
+        clear: { check: value => typeof value === 'boolean', code: 'bad_request' },
+    }),
+    // What becomes of a kamige's Album when its build is deleted.
+    remove: closed({ album: { check: value => value === 'keep' || value === 'forget', code: 'bad_album' } }),
     version: closed({ name: { check: isText(80), code: 'bad_name' } }),
     restore: closed({ revision: { required: true, check: isRevision, code: 'bad_revision' } }),
     // 'instruction' and 'chip' belong to 'revise'; 'sample-opening' writes the first scene as a suggestion.
@@ -100,6 +113,8 @@ export const SCHEMAS = Object.freeze({
         parts: { check: isPartList, code: 'bad_part' },
         instruction: { check: isText(INSTRUCTION_MAX), code: 'bad_instruction' },
         chip: { check: value => REVISE_CHIP_IDS.includes(value), code: 'bad_chip' },
+        // Play on a kamige with parts missing: keep a version, then write what it still needs.
+        finish: { check: value => value === true, code: 'bad_request' },
     }),
     estimate: closed({
         action: { required: true, check: value => BUILD_ACTIONS.includes(value), code: 'bad_action' },
@@ -145,10 +160,10 @@ function sendError(response, error) {
     if (!response.headersSent) response.status(status).json(body);
 }
 
-function route(handler) {
+function route(handler, queries = []) {
     return async (request, response) => {
         try {
-            const [query] = Object.keys(request.query ?? {});
+            const query = Object.keys(request.query ?? {}).find(name => !queries.includes(name));
             if (query !== undefined) throw new RequestError(400, 'unknown_field', `'${query}' is not a query this route accepts.`);
             await handler(request, response);
         } catch (error) {
@@ -187,8 +202,10 @@ router.param('n', (request, response, next, n) => {
 });
 
 router.get('/', route(async (request, response) => {
-    response.json(builds.listBuilds(await featureRoot(request)));
-}));
+    const { kind = 'campaign' } = request.query;
+    if (!BUILD_KINDS.includes(kind)) throw new RequestError(400, 'bad_kind', '\'kind\' is not valid.');
+    response.json(builds.listBuilds(await featureRoot(request), { kind }));
+}, ['kind']));
 
 router.post('/', route(async (request, response) => {
     const body = SCHEMAS.create(request.body);
@@ -198,7 +215,11 @@ router.post('/', route(async (request, response) => {
     if (body.sealed !== undefined && body.origin !== 'surprise' && body.scenarioId === undefined) {
         throw new RequestError(400, 'bad_sealed', 'Only a build from Surprise Me or from a scenario can start sealed.');
     }
-    sendResult(response, await builds.createBuild(await featureRoot(request), body));
+    const root = await featureRoot(request);
+    sendResult(response, await builds.createBuild(root, body, {
+        directories: request.user.directories,
+        replace: id => bk.builds.dropSurprise(accountRoot(request), id),
+    }));
 }));
 
 // 'Keep this surprise' (plan 2.2): the drawn surprise, kept as a sealed build.
@@ -220,24 +241,37 @@ router.post('/import', route(async (request, response) => {
 }));
 
 router.get('/:id', route(async (request, response) => {
-    response.json(builds.getBuild(await featureRoot(request), request.params.id));
+    response.json(await builds.getBuildForView(await featureRoot(request), request.params.id, { directories: request.user.directories }));
 }));
 
 router.put('/:id', route(async (request, response) => {
     const body = SCHEMAS.put(request.body);
-    response.json(await builds.putBuild(await featureRoot(request), request.params.id, body));
+    response.json(await builds.putBuild(await featureRoot(request), request.params.id, body, { directories: request.user.directories }));
 }));
 
 router.delete('/:id', route(async (request, response) => {
     const root = await featureRoot(request);
+    const choice = SCHEMAS.remove(request.body ?? {});
     // A job still writing this build stops first, with the reason 'deleted'.
     await bk.builds.stop(accountRoot(request), request.params.id, 'deleted');
-    response.json(await builds.deleteBuild(root, request.params.id));
+    response.json(await builds.deleteBuild(root, request.params.id, choice));
+}));
+
+// The chapters of a kamige laid out for writing by hand.
+router.post('/:id/frame', route(async (request, response) => {
+    const body = SCHEMAS.frame(request.body ?? {});
+    response.json(await builds.layFrame(await featureRoot(request), request.params.id, body, { directories: request.user.directories }));
 }));
 
 router.post('/:id/copy', route(async (request, response) => {
+    const body = SCHEMAS.copy(request.body ?? {});
+    sendResult(response, await builds.duplicateBuild(await featureRoot(request), request.params.id, { ...body, directories: request.user.directories }));
+}));
+
+// 'Keep this surprise' on a kamige.
+router.post('/:id/keep', route(async (request, response) => {
     SCHEMAS.empty(request.body ?? {});
-    sendResult(response, await builds.duplicateBuild(await featureRoot(request), request.params.id));
+    response.json(await builds.keepKamigeSurprise(await featureRoot(request), request.params.id));
 }));
 
 router.get('/:id/export', route(async (request, response) => {
@@ -258,7 +292,7 @@ router.post('/:id/versions', route(async (request, response) => {
 
 router.post('/:id/versions/:n/restore', route(async (request, response) => {
     const body = SCHEMAS.restore(request.body);
-    response.json(await builds.restoreVersion(await featureRoot(request), request.params.id, Number(request.params.n), body));
+    response.json(await builds.restoreVersion(await featureRoot(request), request.params.id, Number(request.params.n), body, { directories: request.user.directories }));
 }));
 
 router.delete('/:id/versions/:n', route(async (request, response) => {
@@ -269,11 +303,11 @@ router.delete('/:id/versions/:n', route(async (request, response) => {
 // a suggestion written while the player changed the part needs confirmStale.
 router.post('/:id/proposals/:proposalId/accept', route(async (request, response) => {
     const body = SCHEMAS.accept(request.body ?? {});
-    response.json(await builds.acceptSuggestion(await featureRoot(request), request.params.id, request.params.proposalId, body));
+    response.json(await builds.acceptSuggestion(await featureRoot(request), request.params.id, request.params.proposalId, body, { directories: request.user.directories }));
 }));
 
 router.delete('/:id/proposals/:proposalId', route(async (request, response) => {
-    response.json(await builds.discardSuggestion(await featureRoot(request), request.params.id, request.params.proposalId));
+    response.json(await builds.discardSuggestion(await featureRoot(request), request.params.id, request.params.proposalId, { directories: request.user.directories }));
 }));
 
 // Writing with a model (plan 3.6, 3.7). The request returns once the job is
@@ -281,10 +315,12 @@ router.delete('/:id/proposals/:proposalId', route(async (request, response) => {
 // X-BK-Submission returns that ticket instead of starting the work again.
 router.post('/:id/run', route(async (request, response) => {
     const body = SCHEMAS.run(request.body);
+    if (body.finish && body.action !== 'write') throw new RequestError(400, 'bad_action', '\'finish\' belongs to \'write\'.');
     const id = request.params.id;
     const submission = request.get('X-BK-Submission') ?? null;
     if (submission !== null && !SUBMISSION.test(submission)) throw new RequestError(400, 'bad_submission', 'That submission key is not valid.');
-    await featureRoot(request);
+    const { job } = await bk.builds.view(accountRoot(request), id);
+    const kind = await builds.assertModelWork(await featureRoot(request), id, body, { directories: request.user.directories, writing: Boolean(job) });
     const context = generationContext(request);
     const outcome = await generations.runGeneration({
         ...context,
@@ -293,30 +329,35 @@ router.post('/:id/run', route(async (request, response) => {
         buildRun: {
             action: body.action,
             parts: body.parts ?? null,
+            ...(body.finish ? { finish: true } : {}),
             ...(body.action === 'revise' ? { instruction: body.instruction ?? '', chip: body.chip ?? null } : {}),
         },
         submission,
         request: { kind: 'build', id, body },
-        label: 'Boxes & Kitties: campaign build',
+        label: `Boxes & Kitties: ${kind} build`,
     }, () => bk.builds.start(context.root, id, body));
     if (outcome.replay) {
         response.status(202).json({ replay: true, generation: outcome.ticket });
         return;
     }
     const { status, body: result } = outcome.result;
-    response.status(status).json({ ...result, generation: outcome.ticket });
+    const safeJob = result?.job ? await builds.publicJobView(await featureRoot(request), id, result.job, { directories: request.user.directories }) : result?.job;
+    response.status(status).json({ ...result, ...(result?.job ? { job: safeJob } : {}), plan: builds.publicPlan(await featureRoot(request), id, result?.plan), generation: outcome.ticket });
 }));
 
 router.post('/:id/estimate', route(async (request, response) => {
     const body = SCHEMAS.estimate(request.body);
-    response.json(await bk.builds.estimate(accountRoot(request), request.params.id, body));
+    await builds.assertModelWork(await featureRoot(request), request.params.id, body, { directories: request.user.directories });
+    const { plan } = await bk.builds.estimate(accountRoot(request), request.params.id, body);
+    response.json({ plan: builds.publicPlan(await featureRoot(request), request.params.id, plan) });
 }));
 
 router.get('/:id/job', route(async (request, response) => {
     const id = request.params.id;
     const { job } = await bk.builds.view(accountRoot(request), id);
+    const safeJob = await builds.publicJobView(await featureRoot(request), id, job, { directories: request.user.directories });
     const tickets = generations.listGenerations({ ...generationContext(request), buildId: id }).slice(0, 10);
-    response.json({ job, generations: tickets });
+    response.json({ job: safeJob, generations: tickets });
 }));
 
 // Every route a body can reach. The builds API test compares this with the router itself.
@@ -330,6 +371,7 @@ export const BUILD_ROUTE_TABLE = Object.freeze([
     'PUT /:id',
     'DELETE /:id',
     'POST /:id/copy',
+    'POST /:id/keep',
     'GET /:id/export',
     'GET /:id/versions',
     'POST /:id/versions',
@@ -339,5 +381,6 @@ export const BUILD_ROUTE_TABLE = Object.freeze([
     'DELETE /:id/proposals/:proposalId',
     'POST /:id/run',
     'POST /:id/estimate',
+    'POST /:id/frame',
     'GET /:id/job',
 ]);

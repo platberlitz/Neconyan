@@ -47,7 +47,7 @@ import { createStepContext, isTerminalStepError, optionalStepContext, runBkModel
 import { failureDetail } from './llm-dispatch.js';
 import { checkNarration, narrationHint, reviewChoices } from './decision-sites.js';
 import { checkedRegisterEvents, implicitIntroductions } from './rules/register.js';
-import { GENRES, isCustomWorld } from './genres.js';
+import { isCustomWorld, knownGenre } from './genres.js';
 import { shortfallOf } from './narrative-policy.js';
 import { participationFor } from './scene-cast.js';
 
@@ -108,7 +108,8 @@ export function gmVoiceFor(campaign, packs = null, { wardrobe = null } = {}) {
 
 function narratable(state, data) {
     const current = state.current;
-    if (!current || current.battle || !current.choiceId) return false;
+    // Written-ahead words are shown as they were written.
+    if (data.source === 'script' || !current || current.battle || !current.choiceId) return false;
     return current.turn === data.turn;
 }
 
@@ -958,9 +959,9 @@ async function offerChoices(jobContext, options, state, data) {
     return { ...data, choices: diff.choices, source: diff.source };
 }
 
-// An ordinary set: not a battle deck, dialogue offer or the finale, which stay code-made.
+// An ordinary set: not a battle deck, dialogue offer, the finale or a kamige scene's own cards, which stay code-made.
 function modelOffer(data) {
-    return Boolean(data) && !data.finale && data.source !== 'battle' && data.source !== 'dialogue' && !data.battleDeck;
+    return Boolean(data) && !data.finale && !['battle', 'dialogue', 'scene'].includes(data.source) && !data.battleDeck;
 }
 
 function offersFollow(events, index) {
@@ -1145,7 +1146,7 @@ async function perkWords(jobContext, settings, perk) {
     const ctx = {
         perk,
         name: loaded.persona?.name ?? sheet.name ?? '',
-        genreLabel: GENRES[loaded.campaign?.frozen?.genre]?.label ?? '',
+        genreLabel: knownGenre(loaded.campaign?.frozen?.genre)?.label ?? '',
         skillLabels: sheet.skillLabels ?? {},
         limits: jobContext.limits ?? null,
     };
@@ -1279,9 +1280,9 @@ export async function narrateJobEvents(options) {
             next = { ...item, data: await narrateBattleClose(jobContext, settings, state, clone(item.data)) };
         } else if (item.type === 'battle.narrated') {
             next = { ...item, data: await narrateBattle(jobContext, settings, state, clone(item.data)) };
-        } else if (item.type === 'epilogue.narrated') {
+        } else if (item.type === 'epilogue.narrated' && item.data.source !== 'script') {
             next = { ...item, data: await narrateEpilogue(jobContext, settings, state, clone(item.data)) };
-        } else if (item.type === 'opening.narrated') {
+        } else if (item.type === 'opening.narrated' && item.data.source !== 'script') {
             next = { ...item, data: await narrateOpening(jobContext, settings, state, clone(item.data)) };
             if (ownWorld) register = implicitIntroductions(next.data.lines, state.register);
         }

@@ -5,26 +5,46 @@
 // is in run.js and jobs.js, playing a build in begin.js; 'Keep this surprise'
 // and 'Keep as a build' read their world through keep.js.
 
-import { listAllMatchingKeys } from '../cast-library.js';
-import { readCard } from '../gms.js';
+import { uiText } from '../../../public/scripts/ui-text.js';
+import { listAllMatchingKeys, readSafeCastCard } from '../cast-library.js';
+import { readCard, readGmSource } from '../gms.js';
 import { listAvailableLorebooks } from '../lore.js';
 import { clone } from '../rules/canonical.js';
-import { bundledEntry, bundledWorldInput, worldShape } from '../scenarios.js';
+import { bundledEntry, bundledWorldInput, readKamigeFile, worldShape } from '../scenarios.js';
 import * as store from '../store/builds.js';
+import { playPlanFor } from './begin.js';
+import { forgetTellings, syncCarry } from '../store/carry.js';
 import { createCastSelection, deleteCastSelection, getCastSelection } from '../store/cast.js';
 import { readRoom } from '../store/chatroom.js';
 import { readStyles, resolveStyle } from '../store/chatroom-styles.js';
-import { StoreError, archiveDir, campaignDir, isCampaignId } from '../store/paths.js';
+import { StoreError, archiveDir, campaignDir, isCampaignId, newId } from '../store/paths.js';
 import { readUserScenario } from '../store/user-scenarios.js';
+import { kamigeSurprise } from '../surprise.js';
 import { worldgenInput } from '../worldgen/run.js';
-import { compileBuild } from './compile.js';
+import { slotSkill } from '../worldgen/stock.js';
+import { buildSkeleton, compileBuild } from './compile.js';
+import { buildFromKamige } from './kamige-compile.js';
+import { castForFile, castMissingError, castMissingMessage, crowdedError, kamigeCast, publicMissing, verifyInvitedCast, withCardsMovedSince, withInvitedCast } from './kamige-cast.js';
+import { conditionsOf } from './kamige-conditions.js';
+import { framedBrief, kamigeFrame } from './kamige-frame.js';
+import { withMeters, withPrices } from './kamige-meters.js';
+import { namesOf, renamedSince, withKeys, withRenames } from './kamige-names.js';
+import { checkSignature } from './kamige-parts.js';
+import { planKamigeWrite } from './kamige-run.js';
+import { hasSealedSecret, isSealedKamige, mergeSealedSetup, patchSealedInterview, publicInterview, publicSealedReport, publicSetup, sealedSecrets } from './sealed.js';
 import {
+    emptyPartValue,
     BUILD_LIMITS,
-    PART_IDS,
+    LOCKED_PART_MESSAGE,
     acceptProposal,
+    buildCard,
     buildProgress,
     discardProposal,
+    isLooseSurprise,
     newBuild,
+    PART_IDS,
+    partIdsOf,
+    partMoved,
     sanitiseBuild,
     sanitisePartValue,
     setLock,
@@ -32,12 +52,13 @@ import {
     valueHash,
 } from './model.js';
 import { keptBuild, keptPremise } from './keep.js';
-import { basisFor, markStale, stepOrder } from './plan.js';
-import { buildFileName, exportBuildFile, readBuildFile } from './transfer.js';
+import { basisFor, markStale, staleScenes, stepOrder, withSceneBasis } from './plan.js';
+import { assertShallow, buildFileName, exportBuildFile, readBuildFile } from './transfer.js';
 
-export const COPY_SUFFIX = ' (copy)';
+export const CARRIED_PARTS = ['premise', 'core', 'places', 'cast', 'bible'];
+const COPY_SUFFIX = ' (copy)';
 export const SEALED_BUILD_MESSAGE = 'This build keeps its secrets sealed. Only the brief, the answers and the setup choices can change.';
-const PUBLIC_PREMISE = ['title', 'pitch', 'genre', 'length'];
+const PUBLIC_PREMISE = ['title', 'pitch', 'genre', 'length', 'description'];
 
 function nowIso() {
     return new Date().toISOString();
@@ -48,13 +69,131 @@ function sealedError() {
 }
 
 /**
+ * Refuses an automatic adjustment (renames, meter shifts or price changes) when
+ * it would alter any locked part. The whole save or acceptance is rejected.
+ */
+function assertLockedUnchanged(before, after) {
+    for (const part of partIdsOf(after.kind)) {
+        if (!after.parts[part]?.locked) continue;
+        if (valueHash(before.parts[part].value) !== valueHash(after.parts[part].value)) {
+            throw new StoreError(409, 'part_locked', LOCKED_PART_MESSAGE, { part });
+        }
+    }
+}
+
+/**
  * What a screen may see of a build. A sealed build shows its title, pitch,
  * genre and length, the brief, the answers and the setup choices, and each
- * part's status, never a part's words.
+ * part's status, never a part's words. A sealed kamige also leaves out hidden
+ * cast details, character checks and secret-bearing interview text.
  */
-export function buildView(build) {
+function syncSealedExtra(root, build) {
+    let selection = null;
+    const selectionId = build?.setup?.castSelection?.id;
+    if (selectionId) {
+        try {
+            selection = getCastSelection(root, selectionId);
+        } catch (error) {
+            if (!(error instanceof StoreError) || error.status !== 404) throw error;
+        }
+    }
+    let gm = null;
+    const gmId = build?.setup?.gm;
+    if (gmId) {
+        let source = null;
+        try {
+            source = readGmSource(root, gmId);
+        } catch {
+            source = null;
+        }
+        if (source) gm = { source };
+    }
+    return { selection, gm };
+}
+
+async function loadSealedExtra(root, build, directories = null) {
+    const extra = syncSealedExtra(root, build);
+    if (!directories || !isSealedKamige(build)) return extra;
+    const keys = new Set([
+        ...(extra.selection?.items ?? []).map(item => item?.key || item?.avatar),
+        ...(build.setup?.castSelection?.people ?? []).map(person => person?.key || person?.avatar),
+        ...Object.keys(build.setup?.castFit ?? {}),
+        ...(build.setup?.chatroom?.extraCards ?? []).map(card => card?.key),
+    ].filter(Boolean));
+    const invitedPrints = new Set((build.setup?.invited ?? []).map(item => item?.fingerprint).filter(Boolean));
+    if (invitedPrints.size) {
+        const library = (await listAllMatchingKeys(directories).catch(() => ({ items: [] }))).items ?? [];
+        for (const item of library) {
+            if (item?.key && item?.fingerprint && invitedPrints.has(item.fingerprint)) keys.add(item.key);
+        }
+    }
+    const cards = [];
+    for (const key of keys) {
+        const card = await readSafeCastCard(directories, key).catch(() => null);
+        if (card) cards.push(card);
+    }
+    return { ...extra, cards };
+}
+
+/** Single explicit sealed public view for any build response, including extras, notices, advisories and cards. */
+function sealedPublicResponse(root, build, extra = {}, extras = {}, verified = null) {
+    const base = answerOf(root, build, extra, verified);
+    if (!isSealedKamige(build)) return { ...base, ...extras };
+    const secrets = sealedSecrets(build, extra);
+    const safeNotices = Array.isArray(extras.notices)
+        ? extras.notices.filter(notice => typeof notice === 'string' && !hasSealedSecret(notice, secrets))
+        : undefined;
+    const safeAdvisories = Array.isArray(extras.advisories)
+        ? extras.advisories.filter(item => typeof item === 'string'
+            && !/^(?:setup\.(?:castFit|invited|castSelection|chatroom\.extraCards)|parts\.(?!premise\.(?:genre|length|pitch|title)\b)|interview\.characterChecks)/.test(item)
+            && !hasSealedSecret(item, secrets))
+        : undefined;
+    const safeRenamed = extras.renamed && !hasSealedSecret(JSON.stringify(extras.renamed), secrets) ? extras.renamed : undefined;
+    return {
+        ...base,
+        ...(extras.snapshot !== undefined ? { snapshot: extras.snapshot } : {}),
+        ...(safeNotices !== undefined ? { notices: safeNotices } : {}),
+        ...(safeAdvisories !== undefined ? { advisories: safeAdvisories } : {}),
+        ...(extras.invalid !== undefined ? { invalid: extras.invalid } : {}),
+        ...(extras.cards !== undefined ? { cards: [] } : {}),
+        ...(extras.missingBooks !== undefined ? { missingBooks: extras.missingBooks } : {}),
+        ...(safeRenamed ? { renamed: safeRenamed } : {}),
+    };
+}
+
+export async function resolveAnswer(root, build, { directories = null, extras = {} } = {}) {
+    const extra = isSealedKamige(build) ? await loadSealedExtra(root, build, directories) : {};
+    return sealedPublicResponse(root, build, extra, extras, build.kind === 'kamige' ? await verifyInvitedCast(root, build, directories) : null);
+}
+
+/** Scrub a job object for a sealed kamige so job reads never expose secret details or errors. */
+export async function publicJobView(root, id, job, { directories = null } = {}) {
+    if (!job || typeof job !== 'object') return job;
+    const found = store.readBuild(root, id);
+    if (!found || found.readOnly || !isSealedKamige(found.build)) return job;
+    const extra = await loadSealedExtra(root, found.build, directories);
+    const secrets = sealedSecrets(found.build, extra);
+    return {
+        ...job,
+        ...(job.report ? { report: publicSealedReport(job.report, secrets) } : {}),
+        ...(job.error && hasSealedSecret(String(job.error), secrets) ? { error: 'This sealed build could not finish that step.' } : {}),
+    };
+}
+
+// A kamige waits to be written, laid out or played until everybody it invited is there on their own card.
+async function assertCastPresent(root, build, directories) {
+    const { problems } = await verifyInvitedCast(root, build, directories);
+    if (problems.length) throw castMissingError(problems, { sealed: build.sealed });
+}
+
+export function buildView(build, extra = {}) {
     if (!build.sealed) return clone(build);
     const premise = build.parts.premise.value;
+    const brief = clone(build.brief);
+    // Who can be bonded with names people of the sealed cast.
+    delete brief.kamige?.bonded;
+    const hides = isSealedKamige(build);
+    const secrets = hides && build.interview?.rounds?.length ? sealedSecrets(build, extra) : null;
     return {
         schema: build.schema,
         id: build.id,
@@ -64,25 +203,49 @@ export function buildView(build) {
         title: build.title,
         origin: { kind: build.origin.kind },
         sealed: true,
-        brief: clone(build.brief),
-        interview: clone(build.interview),
-        parts: Object.fromEntries(PART_IDS.map(part => {
+        ...(build.kind === 'kamige' ? { kind: 'kamige' } : {}),
+        brief,
+        // A check names who was invited and quotes their card, and a sealed kamige's
+        // round may never leak hidden identities, filenames, fit notes or spoilers.
+        interview: hides ? publicInterview(build.interview, secrets) : clone(build.interview),
+        parts: Object.fromEntries(partIdsOf(build.kind).map(part => {
             const record = build.parts[part];
             const shown = { status: record.status, locked: record.locked };
-            if (part === 'premise') shown.value = Object.fromEntries(PUBLIC_PREMISE.map(key => [key, premise[key]]));
+            if (part === 'premise') shown.value = Object.fromEntries(PUBLIC_PREMISE.filter(key => key in premise).map(key => [key, premise[key]]));
             return [part, shown];
         })),
         proposals: [],
-        setup: clone(build.setup),
+        setup: hides ? publicSetup(build.setup) : clone(build.setup),
         plays: clone(build.plays),
     };
 }
 
-function answerOf(root, build) {
+/** How many actions each place takes and how many items there are: the genre and the length decide. */
+function slotsOf(build) {
+    const skeleton = buildSkeleton(build);
+    return skeleton && { places: skeleton.places.map(place => place.actions.length), loot: skeleton.loot.length };
+}
+
+/** Says which outdated suggestions are so because something they were written from changed, not their own part. */
+const withMoved = (build, view) => ({
+    ...view,
+    proposals: view.proposals.map(proposal => (proposal.stale && !partMoved(build, proposal) ? { ...proposal, moved: true } : proposal)),
+});
+
+function answerOf(root, build, extra = null, verified = null) {
+    const cast = build.kind === 'kamige' ? { ...kamigeCast(root, build, build.sealed ? { gm: null } : {}), ...verified } : { gm: null, invited: [], missing: [], problems: [] };
+    const castMissing = publicMissing(build, cast);
+    const viewExtra = isSealedKamige(build) ? (extra ?? syncSealedExtra(root, build)) : null;
     return {
-        build: buildView(build),
+        build: withMoved(build, buildView(build.sealed ? build : withKeys(build), viewExtra ?? {})),
         progress: buildProgress(build),
         readOnly: false,
+        ...(!build.sealed && staleScenes(build).length ? { staleScenes: staleScenes(build) } : {}),
+        // The ids the scenes, bonds and routes name people and places by.
+        ...(!build.sealed && build.kind === 'kamige' ? { names: namesOf(build, cast), slots: slotsOf(build), conditions: conditionsOf(build, cast), toWrite: planKamigeWrite(build, null, cast.gm, cast.invited).parts } : {}),
+        // Who was invited and can no longer be found, and the words the maker shows for it.
+        // A sealed build says that somebody is missing, never who.
+        ...(build.kind === 'kamige' ? { castMissing, ...(castMissing.length ? { castMissingNote: castMissingMessage(cast.problems, { sealed: build.sealed }) } : {}) } : {}),
         // The build keeps the id of a Chatroom style this account no longer has, and runs on In-World until another is picked.
         ...(resolveStyle(readStyles(root), build.setup.chatroom.style).missing ? { chatroomStyleMissing: true } : {}),
     };
@@ -103,13 +266,20 @@ function requireWritableBuild(root, id) {
     return found.build;
 }
 
-export function listBuilds(root) {
-    return { builds: store.listBuilds(root), limits: { ...BUILD_LIMITS } };
+export function listBuilds(root, { kind = 'campaign' } = {}) {
+    return { builds: store.listBuilds(root, { kind }), limits: { ...BUILD_LIMITS } };
 }
 
 export function getBuild(root, id) {
     const found = store.requireBuild(root, id);
     return found.readOnly ? newerAnswer(found) : answerOf(root, found.build);
+}
+
+/** Async read for HTTP routes so sealed builds check original card text on disk through one public view. */
+export async function getBuildForView(root, id, { directories = null } = {}) {
+    const found = store.requireBuild(root, id);
+    if (found.readOnly) return newerAnswer(found);
+    return resolveAnswer(root, found.build, { directories });
 }
 
 /** A premise part from one of the player's scenarios or a bundled one ('Build out'). */
@@ -140,9 +310,10 @@ function premiseFromScenario(root, scenarioId) {
  * Makes a build: empty, from the Surprise Me inputs (a brief, genres,
  * lorebooks and a cast selection; sealed when the player chose 'Keep the
  * secrets sealed') or from a scenario's premise.
- * @param {{title?: string, brief?: object, setup?: object, origin?: 'mine'|'surprise', scenarioId?: string, sealed?: boolean}} body
+ * @param {{kind?: 'campaign'|'kamige', title?: string, brief?: object, setup?: object, origin?: 'mine'|'surprise', scenarioId?: string, sealed?: boolean}} body
  */
-export async function createBuild(root, body = {}, { at = nowIso() } = {}) {
+export async function createBuild(root, body = {}, { at = nowIso(), directories = null, replace = id => deleteBuild(root, id, { only: isLooseSurprise }) } = {}) {
+    if (body.kind === 'kamige') return createKamige(root, body, at, directories, replace);
     const init = { title: body.title ?? '', brief: body.brief ?? {}, setup: { ...body.setup }, origin: { kind: body.origin ?? 'mine' } };
     let notices = [];
     if (body.scenarioId !== undefined) {
@@ -167,7 +338,85 @@ export async function createBuild(root, body = {}, { at = nowIso() } = {}) {
         // The build keeps its own copy of the main characters, so starting the drawn surprise never takes them away.
         init.setup.castSelection = copiedSelection(root, body.setup?.castSelection);
     }
-    return { status: 201, body: { ...answerOf(root, await createOwned(root, init, { at })), ...(notices.length ? { notices } : {}) } };
+    const created = await createOwned(root, init, { at });
+    return { status: 201, body: await resolveAnswer(root, created, { directories, extras: notices.length ? { notices } : {} }) };
+}
+
+/** An empty kamige build, or one of the bundled stories built out whole, sealed unless the player asked to see its secrets. */
+async function createKamige(root, body, at, directories, replace) {
+    if (body.origin === 'surprise') return createSurprise(root, body, at, directories, replace);
+    let init = { kind: 'kamige', brief: {}, origin: { kind: 'mine' } };
+    if (body.scenarioId !== undefined) {
+        const story = readKamigeFile(body.scenarioId);
+        if (!story) throw new StoreError(404, 'unknown_scenario', 'No kamige has that id.');
+        init = buildFromKamige(story);
+        for (const part of Object.values(init.parts)) part.at = at;
+        init.sealed = body.sealed !== false;
+    }
+    const brief = { ...init.brief, ...body.brief };
+    // Off until somebody asks for it. A build saved without a choice still counts as on.
+    brief.kamige = { decisive: false, ...brief.kamige };
+    const made = { ...init, title: body.title || init.title || '', brief, setup: { ...body.setup } };
+    const whole = await withInvitedCast(root, made, null, directories);
+    return { status: 201, body: await resolveAnswer(root, await store.createBuild(root, whole, { at }), { directories }) };
+}
+
+/**
+ * 'Surprise Me' for a kamige: a sealed build with a drawn genre and focus, still empty. Play's own run
+ * writes it. The surprise it replaces, never kept and never played, goes once the new one is there.
+ */
+async function createSurprise(root, body, at, directories, replace) {
+    const seed = newId();
+    const asked = body.brief ?? {};
+    const drawn = kamigeSurprise(seed, asked.genres);
+    const init = {
+        kind: 'kamige',
+        sealed: true,
+        origin: { kind: 'surprise' },
+        brief: {
+            ...asked,
+            genres: asked.genres?.length || asked.text?.trim() ? asked.genres ?? [] : [drawn.genre],
+            kamige: { decisive: false, ...asked.kamige, focus: asked.kamige?.focus ?? drawn.focus },
+        },
+        setup: { length: 'short', ...body.setup },
+    };
+    init.setup.castSelection = copiedSelection(root, body.setup?.castSelection);
+    try {
+        const whole = await withInvitedCast(root, init, null, directories);
+        const replaced = looseSurprises(root);
+        const build = await store.createBuild(root, whole, { at, seed, replacing: replaced.length });
+        for (const id of replaced) {
+            try {
+                await replace(id);
+            } catch (error) {
+                console.warn('[Boxes & Kitties] The surprise before this one could not be cleared away. The next draw tries again.', error);
+            }
+        }
+        return { status: 201, body: await resolveAnswer(root, build, { directories }) };
+    } catch (error) {
+        if (init.setup.castSelection) deleteCastSelection(root, init.setup.castSelection.id);
+        throw error;
+    }
+}
+
+/** The surprise kamige the next draw replaces. */
+export function looseSurprises(root) {
+    return store.listBuilds(root, { kind: 'kamige' }).filter(card => card.loose).map(card => card.id);
+}
+
+/** 'Keep this surprise' on a kamige, which is a sealed build from the start. */
+export async function keepKamigeSurprise(root, id, { at = nowIso() } = {}) {
+    const found = requireWritableBuild(root, id);
+    if (!isSealedKamige(found) || found.origin.kind !== 'surprise') throw new StoreError(409, 'not_a_surprise', 'That is not a surprise that can be kept.');
+    const build = found.origin.kept ? found : await store.updateBuild(root, id, { at }, current => ({ ...current, origin: { ...current.origin, kept: true } }));
+    return { build: buildCard(build) };
+}
+
+/** What a run is going to do, for its answer. A sealed kamige tells how much work it is, not which steps. */
+export function publicPlan(root, id, plan) {
+    if (!plan || !isSealedKamige(store.requireBuild(root, id).build)) return plan;
+    const { action, parts, voice, requests, thinking } = plan;
+    return { action, parts, voice, requests, thinking };
 }
 
 /** The world a scenario comes with, and the input it was laid out over; null for a world written at Begin. */
@@ -230,7 +479,8 @@ function campaignInput(root, campaign, world) {
  * @param {{campaign: object, world: object, opening: string|null, ended: boolean, campaignId?: string}} beginning from
  *   store/restart.js readBeginning, with the id of the campaign that was asked for
  */
-export async function keepCampaign(root, { campaign, world, opening, ended, campaignId = campaign.id }, { at = nowIso() } = {}) {
+export async function keepCampaign(root, { campaign, world, opening, ended, campaignId = campaign.id }, { at = nowIso(), directories = null } = {}) {
+    if (world?.sealed?.kamige) throw new StoreError(409, 'kamige_not_kept', 'A kamige cannot be kept as a build yet. Start a new telling of it instead.');
     const frozen = campaign.frozen ?? {};
     const input = campaignInput(root, campaign, world);
     const base = input ?? { genreId: frozen.genre, secondaryId: frozen.secondaryGenre ?? null, intensity: frozen.content?.intensity ?? null, premise: {} };
@@ -261,7 +511,7 @@ export async function keepCampaign(root, { campaign, world, opening, ended, camp
         },
         parts: kept.parts,
     };
-    return { status: 201, body: { ...answerOf(root, await store.createBuild(root, init, { at })), notices: kept.notices } };
+    return { status: 201, body: await resolveAnswer(root, await store.createBuild(root, init, { at }), { directories, extras: { notices: kept.notices } }) };
 }
 
 /**
@@ -271,7 +521,7 @@ export async function keepCampaign(root, { campaign, world, opening, ended, camp
  * written, laid out as the draw laid it, and otherwise is written at Play.
  * @param {{draft: object, world: object|null, input: object}} source the draft, its world and its worldgen input
  */
-export async function keepSurprise(root, { draft, world, input }, { at = nowIso() } = {}) {
+export async function keepSurprise(root, { draft, world, input }, { at = nowIso(), directories = null } = {}) {
     const surprise = draft.surprise ?? {};
     const options = surprise.options ?? {};
     const draws = surprise.draws ?? {};
@@ -300,29 +550,74 @@ export async function keepSurprise(root, { draft, world, input }, { at = nowIso(
         },
         parts: kept.parts,
     };
-    return { status: 201, body: { ...answerOf(root, await createOwned(root, init, { at })), notices: kept.notices } };
+    return { status: 201, body: await resolveAnswer(root, await createOwned(root, init, { at }), { directories, extras: { notices: kept.notices } }) };
 }
 
-/** Lays the screen's changes over a sealed build: the brief, the answers and the setup choices only. */
-function sealedPatch(current, body) {
-    if (body.title !== undefined || body.parts !== undefined) throw sealedError();
-    const next = clone(current);
-    if (body.brief !== undefined) next.brief = body.brief;
+/** A sealed campaign takes its setup as sent, and an answer for any question by its round and id. */
+function sealedCampaignPatch(next, body) {
     if (body.setup !== undefined) next.setup = body.setup;
-    if (body.interview !== undefined) {
-        const rounds = Array.isArray(body.interview?.rounds) ? body.interview.rounds : [];
-        for (const round of next.interview.rounds) {
-            const sent = rounds.find(item => item?.id === round.id);
-            if (!sent) continue;
-            for (const question of round.questions) {
-                const answer = Array.isArray(sent.questions) ? sent.questions.find(item => item?.id === question.id) : null;
-                if (!answer) continue;
-                if (typeof answer.answer === 'string') question.answer = answer.answer;
-                if (typeof answer.skipped === 'boolean') question.skipped = answer.skipped;
-            }
+    const rounds = Array.isArray(body.interview?.rounds) ? body.interview.rounds : [];
+    for (const round of next.interview.rounds) {
+        const sent = rounds.find(item => item?.id === round.id);
+        if (!sent) continue;
+        for (const question of round.questions) {
+            const answer = Array.isArray(sent.questions) ? sent.questions.find(item => item?.id === question.id) : null;
+            if (!answer) continue;
+            if (typeof answer.answer === 'string') question.answer = answer.answer;
+            if (typeof answer.skipped === 'boolean') question.skipped = answer.skipped;
         }
     }
     return next;
+}
+
+/** Lays the screen's changes over a sealed build: the brief, the answers and the setup choices only. */
+function sealedPatch(current, body, extra = {}) {
+    if (body.title !== undefined || body.parts !== undefined) throw sealedError();
+    const next = clone(current);
+    if (body.brief !== undefined) {
+        const settings = current.brief.kamige;
+        next.brief = settings ? { ...body.brief, kamige: { ...body.brief.kamige, ...(settings.bonded ? { bonded: settings.bonded } : {}) } } : body.brief;
+    }
+    if (!isSealedKamige(current)) return sealedCampaignPatch(next, body);
+    if (body.setup !== undefined) next.setup = mergeSealedSetup(current.setup, body.setup);
+    if (body.interview !== undefined) {
+        const secrets = sealedSecrets(current, extra);
+        next.interview = patchSealedInterview(current.interview, body.interview, secrets);
+    }
+    return next;
+}
+
+/** A pending decision only applies when the saved check still names the same subject, card version, trait and words. */
+function sameCheckIdentity(a, b) {
+    if (!a || !b || a.id !== b.id) return false;
+    return a.trait === b.trait
+        && a.asWritten === b.asWritten
+        && a.proposed === b.proposed
+        && a.subject?.kind === b.subject?.kind
+        && a.subject?.key === b.subject?.key
+        && (a.subject?.cardHash ?? null) === (b.subject?.cardHash ?? null);
+}
+
+/**
+ * Applies player answers from a save onto the server's interview: rounds come
+ * from the save, while character checks keep their server-authored subject,
+ * card hash and wording, taking a player decision only for the exact same check.
+ */
+function patchInterview(current, incoming) {
+    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return incoming;
+    const savedChecks = Array.isArray(current.interview?.characterChecks) ? current.interview.characterChecks : [];
+    const sentChecks = Array.isArray(incoming.characterChecks) ? incoming.characterChecks : [];
+    const characterChecks = savedChecks.map((check) => {
+        const match = sentChecks.find(item => item?.id === check.id);
+        if (!sameCheckIdentity(check, match)) return check;
+        if (match.decision !== 'keep' && match.decision !== 'allow') return check;
+        return { ...check, decision: match.decision };
+    });
+    return {
+        ...incoming,
+        rounds: incoming.rounds === undefined ? current.interview?.rounds ?? [] : incoming.rounds,
+        characterChecks,
+    };
 }
 
 /**
@@ -330,22 +625,27 @@ function sealedPatch(current, body) {
  * other: unlocks first, then words (each recorded against the parts upstream
  * of it), then locks. A part left as it was keeps its status.
  */
-function openPatch(current, body, at) {
+function openPatch(saved, body, at, notices = [], castOf = undefined) {
+    const current = withKeys(withSceneBasis(saved));
     let next = clone(current);
     if (body.title !== undefined) next.title = body.title;
     if (body.brief !== undefined) next.brief = body.brief;
-    if (body.interview !== undefined) next.interview = body.interview;
+    if (body.interview !== undefined) next.interview = current.kind === 'kamige' ? patchInterview(current, body.interview) : body.interview;
     if (body.setup !== undefined) next.setup = body.setup;
     const changes = body.parts ?? {};
-    for (const part of PART_IDS) if (changes[part]?.locked === false) next = setLock(next, part, false);
-    for (const part of stepOrder(Object.keys(changes)).flat()) {
+    const partIds = partIdsOf(current.kind);
+    if (!Object.keys(changes).every(part => partIds.includes(part))) throw new StoreError(400, 'bad_part', '\'parts\' is not valid.');
+    for (const part of partIds) if (changes[part]?.locked === false) next = setLock(next, part, false);
+    for (const part of stepOrder(Object.keys(changes), current.kind).flat()) {
         const change = changes[part];
         if (change.value === undefined) continue;
-        if (valueHash(sanitisePartValue(part, change.value)) === valueHash(next.parts[part].value)) continue;
+        if (valueHash(sanitisePartValue(part, change.value, undefined, part, current.kind)) === valueHash(next.parts[part].value)) continue;
         next = setPart(next, part, change.value, { by: { kind: 'player', label: '' }, at, basis: basisFor(next, part) });
     }
-    for (const part of PART_IDS) if (changes[part]?.locked === true) next = setLock(next, part, true);
-    return markStale(next);
+    for (const part of partIds) if (changes[part]?.locked === true) next = setLock(next, part, true);
+    const adjusted = current.kind === 'kamige' ? withMeters(withRenames(withKeys(next, current), current), current, notices, castOf) : next;
+    assertLockedUnchanged(next, adjusted);
+    return markStale(withSceneBasis(adjusted, current));
 }
 
 /**
@@ -354,37 +654,169 @@ function openPatch(current, body, at) {
  * @param {{revision: number, saveId?: string, title?: string, brief?: object, interview?: object, setup?: object,
  *   parts?: Record<string, {value?: unknown, locked?: boolean}>}} body
  */
-export async function putBuild(root, id, body, { at = nowIso() } = {}) {
+/** Lays out the chapters of a kamige with every word left blank. No model is asked. */
+const CLEARED = ['scenes', 'talks', 'script', 'routes', 'endings'];
+
+/** Empties the chapters. What stood there is kept as a version first. */
+async function clearFrame(root, id, revision, at, directories) {
+    const parts = Object.fromEntries(CLEARED.map(part => [part, { value: emptyPartValue(part, 'kamige') }]));
+    const cleared = current => {
+        if (current.kind !== 'kamige' || current.sealed) throw new StoreError(409, 'no_frame', 'Only an open kamige has chapters to clear.');
+        return openPatch(current, { parts }, at);
+    };
+    // A refusal, such as a locked part, comes before the version is written.
+    const current = requireWritableBuild(root, id);
+    cleared(current);
+    if (current.revision === revision) await saveVersion(root, id, { name: 'Before clearing the chapters' }, { at });
+    return resolveAnswer(root, await store.updateBuild(root, id, { revision, at }, cleared), { directories });
+}
+
+export async function layFrame(root, id, body, { at = nowIso(), directories = null } = {}) {
+    if (!Number.isInteger(body?.revision)) throw new StoreError(400, 'bad_revision', 'A save needs the revision it was made against.');
+    if (body.clear) return clearFrame(root, id, body.revision, at, directories);
+    let notices = [];
+    const saved = await store.updateBuild(root, id, { revision: body.revision, at }, async current => {
+        notices = [];
+        if (current.kind !== 'kamige' || current.sealed) throw new StoreError(409, 'no_frame', 'Only an open kamige has chapters to lay out.');
+        await assertCastPresent(root, current, directories);
+        const cast = kamigeCast(root, current);
+        const { parts, brief } = kamigeFrame(current, cast);
+        let next = clone(current);
+        next.brief.kamige = framedBrief(current, brief);
+        for (const part of ['scenes', 'endings', 'routes'].filter(name => parts[name])) {
+            next = setPart(next, part, parts[part], { by: { kind: 'player', label: '' }, at, basis: basisFor(next, part) });
+        }
+        const priced = withPrices(next, notices, () => cast);
+        assertLockedUnchanged(next, priced);
+        return markStale(withSceneBasis(priced, current));
+    });
+    return resolveAnswer(root, saved, { directories, extras: notices.length ? { notices } : {} });
+}
+
+export async function putBuild(root, id, body, { at = nowIso(), directories = null } = {}) {
     if (!Number.isInteger(body?.revision)) throw new StoreError(400, 'bad_revision', 'A save needs the revision it was made against.');
     let advisories = [];
-    const saved = await store.updateBuild(root, id, { revision: body.revision, at, saveId: body.saveId ?? null }, current => {
-        const next = current.sealed ? sealedPatch(current, body) : openPatch(current, body, at);
+    let renamed = null;
+    let notices = [];
+    const existing = store.readBuild(root, id);
+    const sealedExtra = existing && !existing.readOnly && isSealedKamige(existing.build)
+        ? await loadSealedExtra(root, existing.build, directories)
+        : null;
+    const saved = await store.updateBuild(root, id, { revision: body.revision, at, saveId: body.saveId ?? null }, async current => {
+        notices = [];
+        let next = current.sealed
+            ? sealedPatch(current, body, isSealedKamige(current) ? sealedExtra ?? syncSealedExtra(root, current) : {})
+            : openPatch(current, body, at, notices, () => {
+                const now = kamigeCast(root, { ...current, setup: { ...current.setup, ...body.setup } });
+                // Somebody taken out by this very save can still be named by it: the build remembers who was invited.
+                return { gm: now.gm ?? kamigeCast(root, current).gm, invited: [...now.invited, ...(current.setup?.castSelection?.people ?? [])] };
+            });
+        if (next.kind === 'kamige') next = await withInvitedCast(root, next, current, directories);
+        // A card that was edited, came back or moved is asked about again.
+        const castChanged = JSON.stringify(next.setup?.castSelection ?? null) !== JSON.stringify(current.setup?.castSelection ?? null);
+        // Making somebody bondable raises the plan's relationship check at
+        // once, whenever that choice is made, and turning the Game Master out
+        // of the story takes theirs away. Any save newly allowing a check also
+        // revalidates against the current cards on disk before consent lands.
+        const allowedChanged = body.interview !== undefined && (next.interview?.characterChecks ?? []).some((check) => {
+            const before = (current.interview?.characterChecks ?? []).find(item => item.id === check.id);
+            return check.decision === 'allow' && before?.decision !== 'allow';
+        });
+        if (directories && next.kind === 'kamige' && (castChanged || checkSignature(next) !== checkSignature(current) || allowedChanged)) {
+            // Loaded here rather than beside the other imports: the job
+            // runner's own imports read the server config as they load, which
+            // a test of these commands has not set.
+            // Read from the checked build: a save may hold only the setup
+            // fields it changed, and the checks need the whole setup.
+            const { reconcileRelationshipChecks } = await import('./run.js');
+            const checked = await reconcileRelationshipChecks(root, sanitiseBuild(next).build, directories, { at });
+            if (checked.added) next = { ...next, interview: checked.build.interview };
+        }
+        renamed = current.sealed ? null : renamedSince(next, withKeys(current));
         advisories = sanitiseBuild(next).advisories;
         return next;
     });
-    return { ...answerOf(root, saved), advisories };
+    return resolveAnswer(root, saved, {
+        directories,
+        extras: { advisories, ...(renamed ? { renamed } : {}), ...(notices.length ? { notices } : {}) },
+    });
 }
 
 /** 'Duplicate': '<title> (copy)', a new id, the same seed and parts, no versions and no play history. */
-export async function duplicateBuild(root, id, { at = nowIso() } = {}) {
-    const source = requireWritableBuild(root, id);
-    const title = source.title || source.parts.premise.value.title || 'Campaign build';
+export async function duplicateBuild(root, id, { at = nowIso(), directories = null, as = null, open = false } = {}) {
+    const found = requireWritableBuild(root, id);
+    if (as === 'kamige') return convertBuild(root, found, { at, directories });
+    if (open && !isSealedKamige(found)) throw new StoreError(409, 'not_sealed', 'This kamige is open already. Duplicate it to change a copy.');
+    // 'Build it with me': the copy is open and the sealed one stays as it is.
+    const source = open ? { ...found, sealed: false, origin: { kind: 'mine' }, interview: openInterview(found) } : found;
+    const title = source.title || source.parts.premise.value.title || (source.kind === 'kamige' ? 'Kamige build' : 'Campaign build');
     const setup = clone(source.setup);
     // The copy gets its own cast selection, so changing one build's cast never changes the other's.
-    setup.castSelection = copiedSelection(root, source.setup.castSelection);
+    const copied = copiedSelection(root, source.setup.castSelection);
+    // A kamige whose invitation is gone still points at it, so its copy says who is missing too.
+    if (copied || source.kind !== 'kamige') setup.castSelection = copied;
     try {
+        const whole = source.kind === 'kamige' ? await withInvitedCast(root, { ...source, setup }, source, directories, { copy: true }) : { ...source, setup };
         const build = await store.createBuild(root, {
+            kind: source.kind,
             title: `${title.slice(0, 80 - COPY_SUFFIX.length).trimEnd()}${COPY_SUFFIX}`,
             origin: { ...clone(source.origin), buildId: source.id },
             sealed: source.sealed,
             brief: clone(source.brief),
-            interview: clone(source.interview),
-            setup,
-            parts: clone(source.parts),
+            interview: clone(whole.interview),
+            setup: whole.setup,
+            parts: clone(whole.parts),
         }, { at, seed: source.seed });
-        return { status: 201, body: answerOf(root, build) };
+        return { status: 201, body: await resolveAnswer(root, build, { directories }) };
     } catch (error) {
-        if (setup.castSelection) deleteCastSelection(root, setup.castSelection.id);
+        if (copied) deleteCastSelection(root, copied.id);
+        throw error;
+    }
+}
+
+/** The question rounds a sealed kamige showed, for its open copy. The ones it never showed stay behind. */
+function openInterview(build) {
+    const { rounds } = publicInterview(build.interview, sealedSecrets(build));
+    return {
+        rounds: rounds.map(round => ({ ...round, questions: round.questions.map(question => ({ ...question, ...(question.answer ? { answerBy: 'player' } : {}) })) })),
+        characterChecks: [],
+    };
+}
+
+/** A campaign knows by its position which skill an action tests; a kamige action names it. The sentences stay as written. */
+function withSkills(places) {
+    return places.map((place, index) => ({ ...place, actions: place.actions.map((text, at) => ({ skill: slotSkill(index, at) ?? 'notice', text })) }));
+}
+
+/**
+ * 'Make a kamige from this' on a campaign build: a new kamige with its premise, goals, places, people, Bible
+ * and invited characters. Everything a kamige tells in its own way starts empty. The campaign build is only read.
+ */
+async function convertBuild(root, source, { at, directories }) {
+    if (source.kind === 'kamige') throw new StoreError(409, 'already_kamige', 'This is a kamige already. Duplicate it to change a copy.');
+    const { gm, gmInStory, persona, lore, length, castSelection } = clone(source.setup);
+    const copied = copiedSelection(root, castSelection);
+    const parts = Object.fromEntries(CARRIED_PARTS.filter(part => source.parts[part].status !== 'empty').map(part => {
+        const { value, status, locked, by, at: when } = clone(source.parts[part]);
+        return [part, { value: part === 'places' ? withSkills(value) : value, status, locked, by, at: when }];
+    }));
+    try {
+        const whole = await withInvitedCast(root, {
+            kind: 'kamige',
+            title: source.title,
+            origin: { kind: 'mine', buildId: source.id },
+            sealed: source.sealed,
+            brief: { mode: source.brief.mode, genres: source.brief.genres, kamige: { decisive: false } },
+            setup: { gm, gmInStory, persona, lore, length: length ?? source.parts.premise.value.length, castSelection: copied },
+            parts,
+        }, null, directories);
+        const build = await store.createBuild(root, whole, { at });
+        const crowded = crowdedError(build, kamigeCast(root, build).invited);
+        const notices = parts.places && !source.sealed ? [uiText('Each action on the World tab now names the skill your campaign tests for it, and you can change it there.')] : [];
+        if (crowded) notices.push(uiText('A kamige has room for fewer people than this campaign brings. Take some out on the Cast tab, or on the Brief tab under Bring along, before you play it.'));
+        return { status: 201, body: await resolveAnswer(root, build, { directories, extras: notices.length ? { notices } : {} }) };
+    } catch (error) {
+        if (copied) deleteCastSelection(root, copied.id);
         throw error;
     }
 }
@@ -402,8 +834,42 @@ function copiedSelection(root, ref) {
 }
 
 /** Deletes a build and its versions. Campaigns started from it keep their own copy of the world. */
-export async function deleteBuild(root, id) {
-    return store.removeBuild(root, id);
+export async function deleteBuild(root, id, { album = null, only = null, onRemoved = null } = {}) {
+    const carry = isKamige(root, id) ? syncCarry(root).get(id) : null;
+    const holds = Boolean(carry) && Object.keys(carry.runs).length + Object.keys(carry.pictures).length > 0;
+    if (holds && !album) {
+        throw new StoreError(409, 'album_choice', 'Forget its Album too? If you keep it, the endings you found stay in your Album. If you forget it, they go with the kamige.');
+    }
+    // Forgetting comes first: it can refuse, and then nothing has changed.
+    if (album === 'forget' && (holds || carry?.damaged)) forgetTellings(root, id);
+    return store.removeBuild(root, id, { only, onRemoved });
+}
+
+/** Whether a build is a kamige. A damaged file is neither, and can still be deleted. */
+function isKamige(root, id) {
+    try {
+        return store.readBuild(root, id)?.build.kind === 'kamige';
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Refuses work a model cannot do for this kind of build, and parts the build does not have. Play's own run
+ * is refused like Play itself when writing the rest would not make the kamige playable.
+ */
+export async function assertModelWork(root, id, { action, parts = null, finish = false }, { directories = null, writing = false } = {}) {
+    const kamige = isKamige(root, id);
+    if (!kamige && parts?.some(part => !PART_IDS.includes(part))) throw new StoreError(400, 'bad_part', uiText('A campaign does not have that part.'));
+    if (kamige) await assertCastPresent(root, store.requireBuild(root, id).build, directories);
+    if (kamige && finish && !writing) {
+        try {
+            await playPlanFor(root, id, directories);
+        } catch (error) {
+            if (!error?.unfinished) throw error;
+        }
+    }
+    return kamige ? 'kamige' : 'campaign';
 }
 
 export function listVersions(root, id) {
@@ -416,9 +882,18 @@ export async function saveVersion(root, id, { name = '' } = {}, { at = nowIso() 
 }
 
 /** Restore saves the current state as a version first, so it can be undone. */
-export async function restoreVersion(root, id, n, { revision } = {}, { at = nowIso() } = {}) {
-    const { build, snapshot } = await store.restoreBuildVersion(root, id, n, { revision, at });
-    return { ...answerOf(root, build), snapshot };
+export async function restoreVersion(root, id, n, { revision } = {}, { at = nowIso(), directories = null } = {}) {
+    // A version remembers the cards as they were then, so its people are looked for again as on a save.
+    const settle = async (version, current) => {
+        if (version.kind !== 'kamige' || !directories) return version;
+        const restored = await withCardsMovedSince(version, current, directories);
+        const next = await withInvitedCast(root, restored, restored, directories);
+        const { reconcileRelationshipChecks } = await import('./run.js');
+        const checked = await reconcileRelationshipChecks(root, sanitiseBuild(next).build, directories, { at });
+        return checked.added ? { ...next, interview: checked.build.interview } : next;
+    };
+    const { build, snapshot } = await store.restoreBuildVersion(root, id, n, { revision, at, settle });
+    return resolveAnswer(root, build, { directories, extras: { snapshot } });
 }
 
 export async function deleteVersion(root, id, n) {
@@ -433,23 +908,31 @@ export async function deleteVersion(root, id, n) {
  * suggestion written while the player changed the part needs confirmStale.
  * @param {{revision?: number, confirmStale?: boolean}} body
  */
-export async function acceptSuggestion(root, id, proposalId, { revision, confirmStale = false } = {}, { at = nowIso() } = {}) {
+export async function acceptSuggestion(root, id, proposalId, { revision, confirmStale = false } = {}, { at = nowIso(), directories = null } = {}) {
     const saved = await store.updateBuild(root, id, { revision, at }, current => {
         if (current.sealed) throw sealedError();
         const proposal = current.proposals.find(item => item.id === proposalId);
-        const basis = proposal && PART_IDS.includes(proposal.part) ? basisFor(current, proposal.part) : null;
-        return markStale(acceptProposal(current, proposalId, { at, confirmStale, basis }));
+        const basis = proposal && partIdsOf(current.kind).includes(proposal.part) ? basisFor(current, proposal.part) : null;
+        const from = withSceneBasis(current);
+        const next = acceptProposal(from, proposalId, { at, confirmStale, basis });
+        if (current.kind !== 'kamige') return markStale(withSceneBasis(next, from));
+        // New names in a suggestion are followed everywhere, as names typed by hand are.
+        const fromKeyed = withKeys(from);
+        const keyed = withKeys(next, fromKeyed);
+        const adjusted = withRenames(keyed, fromKeyed);
+        assertLockedUnchanged(keyed, adjusted);
+        return markStale(withSceneBasis(adjusted, from));
     });
-    return answerOf(root, saved);
+    return resolveAnswer(root, saved, { directories });
 }
 
 /** 'Discard': the suggestion goes; the part is left as it is. */
-export async function discardSuggestion(root, id, proposalId, { at = nowIso() } = {}) {
+export async function discardSuggestion(root, id, proposalId, { at = nowIso(), directories = null } = {}) {
     const saved = await store.updateBuild(root, id, { at }, current => {
         if (!current.proposals.some(item => item.id === proposalId)) throw new StoreError(404, 'unknown_proposal', 'That suggestion is no longer waiting.');
         return discardProposal(current, proposalId);
     });
-    return answerOf(root, saved);
+    return resolveAnswer(root, saved, { directories });
 }
 
 async function fingerprintOf(directories, key) {
@@ -467,7 +950,18 @@ async function fingerprintOf(directories, key) {
 async function fileCards(root, build, directories) {
     const cards = [];
     const names = new Map();
-    if (build.setup.castSelection) {
+    const owners = new Map();
+    let waiting = build.setup.invited;
+    if (build.kind === 'kamige') {
+        const cast = await castForFile(root, build, directories);
+        for (const { id, key, name, role, fingerprint, owner } of cast.people) {
+            names.set(key, name);
+            if (owner) owners.set(key, owner);
+            const listed = build.setup.invited.find(card => (card.id ? card.id === id : card.name === name));
+            cards.push({ id, name, role, fingerprint, fit: build.setup.castFit[key] ?? listed?.fit ?? '' });
+        }
+        waiting = [...cast.waiting, ...waiting.filter(card => card.role === 'chatroom')];
+    } else if (build.setup.castSelection) {
         let selection = null;
         try {
             selection = getCastSelection(root, build.setup.castSelection.id);
@@ -486,8 +980,8 @@ async function fileCards(root, build, directories) {
     }
     for (const card of build.setup.chatroom.extraCards) cards.push({ name: card.name || card.key.replace(/\.png$/i, ''), role: 'chatroom', fingerprint: await fingerprintOf(directories, card.key) ?? card.cardHash });
     // Names an earlier import brought in that are still waiting for a card.
-    cards.push(...build.setup.invited);
-    return { cards, names };
+    cards.push(...waiting);
+    return { cards, names, owners };
 }
 
 /** The export file. A sealed build's file can be read in a text editor; the export dialog says so. */
@@ -523,8 +1017,10 @@ async function matchedRoom(setup, directories) {
  * as 'Needs another look'. Lorebooks this account does not have are listed.
  */
 export async function importBuild(root, raw, { directories = null, at = nowIso() } = {}) {
+    // First of all: writing a file out to weigh it would itself fail on one nested without end.
+    assertShallow(raw);
     if (Buffer.byteLength(JSON.stringify(raw ?? null), 'utf8') > BUILD_LIMITS.bytes) {
-        throw new StoreError(413, 'build_file_too_large', 'That file is larger than 2 MiB, the most one campaign build can hold.');
+        throw new StoreError(413, 'build_file_too_large', `That file is larger than 2 MiB, the most one ${raw?.kind === 'kamige' ? 'kamige' : 'campaign'} build can hold.`);
     }
     const read = readBuildFile(raw);
     const setup = await matchedRoom(read.init.setup, directories);
@@ -532,13 +1028,15 @@ export async function importBuild(root, raw, { directories = null, at = nowIso()
     const available = directories ? new Set((await listAvailableLorebooks(directories)).books.map(book => book.name)) : new Set();
     return {
         status: 201,
-        body: {
-            ...answerOf(root, build),
-            notices: read.notices,
-            advisories: read.advisories,
-            invalid: read.invalid,
-            cards: setup.invited,
-            missingBooks: read.books.filter(book => !available.has(book)),
-        },
+        body: await resolveAnswer(root, build, {
+            directories,
+            extras: {
+                notices: read.notices,
+                advisories: read.advisories,
+                invalid: read.invalid,
+                cards: setup.invited,
+                missingBooks: read.books.filter(book => !available.has(book)),
+            },
+        }),
     };
 }

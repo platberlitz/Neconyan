@@ -106,7 +106,7 @@ function fakeServer(start, routes = {}) {
     return server;
 }
 
-async function open(server, { settings = null, gms = { house: [BEAU], custom: [] } } = {}) {
+async function open(server, { settings = null, gms = { house: [BEAU], custom: [] }, onPlay, ...rest } = {}) {
     installPage();
     const view = await builder.openBuilder({
         api: server.api,
@@ -119,6 +119,8 @@ async function open(server, { settings = null, gms = { house: [BEAU], custom: []
         rules: {},
         lorebooks: { books: [] },
         settings: () => settings,
+        onPlay,
+        ...rest,
         onClose() {},
     });
     views.push(view);
@@ -205,6 +207,28 @@ describe('The Game Master\'s questions', () => {
         expect(skip.getAttribute('aria-pressed')).toBe('false');
     });
 
+    test('a kamige shows a check about its Game Master only while they are in the story to be bonded with', async () => {
+        installPage();
+        const { renderTab } = await import('../public/scripts/boxes-and-kitties/builder/questions.js');
+        const about = (id, kind) => ({ id, subject: { kind, key: id }, trait: 'relationships', asWritten: 'Keeps to himself.', proposed: 'Falls for a guest.', decision: 'keep' });
+        const shown = ({ gmInStory, bonded, shell = { SAY: {} } }) => {
+            const view = renderTab('questions', {
+                shell,
+                state: {
+                    interview: () => ({ rounds: [], characterChecks: [about('beau', 'gm'), about('mira.png', 'card')] }),
+                    setup: () => ({ gm: 'beau', gmInStory }), brief: () => ({ kamige: { bonded } }), subscribe: () => () => {},
+                },
+            });
+            const ids = [...view.element.querySelectorAll('[data-bk-check]')].map(node => node.dataset.bkCheck);
+            view.dispose();
+            return ids;
+        };
+        expect(shown({ gmInStory: true, bonded: ['npc-gm-avatar'] })).toEqual(['beau', 'mira.png']);
+        expect(shown({ gmInStory: false, bonded: ['npc-gm-avatar'] })).toEqual(['mira.png']);
+        expect(shown({ gmInStory: true, bonded: [] })).toEqual(['mira.png']);
+        expect(shown({ gmInStory: false, bonded: [], shell: null })).toEqual(['beau', 'mira.png']);
+    });
+
     test('character checks are plain, default to \'Keep as written\' and save the choice', async () => {
         const check = { id: 'check-1', subject: { kind: 'card', key: 'Mira.png', cardHash: 'h' }, trait: 'looks', asWritten: 'Silver hair, never lies.', proposed: 'Dyes her hair black for the heist.', decision: 'keep' };
         const server = fakeServer(build({ interview: { rounds: [], characterChecks: [check] } }));
@@ -230,6 +254,74 @@ describe('The Game Master\'s questions', () => {
         expect(merged.rounds[0].questions[0].answer).toBe('Grim');
         expect(merged.rounds[0].questions[0].voiced).toBe('So, how grim are we going tonight?');
         expect(merged.characterChecks.map(item => item.decision)).toEqual(['allow', 'keep']);
+    });
+
+    test('pending Allow never applies to a replacement check with the same id or a new card hash', () => {
+        const base = {
+            id: 'check-1',
+            subject: { kind: 'card', key: 'mira.png', cardHash: 'a'.repeat(64) },
+            trait: 'relationships',
+            asWritten: 'She is betrothed to Rowan.',
+            proposed: 'Mira may bond in this kamige.',
+            decision: 'keep',
+        };
+        const mine = { rounds: [], characterChecks: [{ ...base, decision: 'allow' }] };
+        // Identical check keeps pending Allow.
+        expect(questions.answersOver({ rounds: [], characterChecks: [base] }, mine).characterChecks[0].decision).toBe('allow');
+        // Any change in proposal, quote, trait, subject, cardHash, or id drops the stale Allow.
+        for (const changed of [
+            { ...base, proposed: 'Mira ends her betrothal to Rowan.' },
+            { ...base, asWritten: 'She is betrothed to Rowan. That story is false.' },
+            { ...base, trait: 'personality' },
+            { ...base, subject: { ...base.subject, key: 'other.png' } },
+            { ...base, subject: { ...base.subject, cardHash: 'b'.repeat(64) } },
+            { ...base, id: 'check-2' },
+        ]) {
+            const merged = questions.answersOver({ rounds: [], characterChecks: [changed] }, mine);
+            expect(merged.characterChecks[0].decision).toBe('keep');
+        }
+    });
+
+    test('pending Allow race across 409 conflict drops stale consent and redraws Keep as written', async () => {
+        const initialCheck = {
+            id: 'check-1',
+            subject: { kind: 'card', key: 'mira.png', cardHash: 'a'.repeat(64) },
+            trait: 'relationships',
+            asWritten: 'She is betrothed to Rowan.',
+            proposed: 'Mira may bond in this kamige.',
+            decision: 'keep',
+        };
+        const replacedCheck = {
+            ...initialCheck,
+            subject: { ...initialCheck.subject, cardHash: 'b'.repeat(64) },
+            proposed: 'Mira breaks off her betrothal to Rowan.',
+        };
+        const server = fakeServer(build({ revision: 1, interview: { rounds: [], characterChecks: [initialCheck] } }));
+        let conflicted = false;
+        server.builderApi.save = async (_id, body) => {
+            server.saves.push(body);
+            if (!conflicted) {
+                conflicted = true;
+                server.build = { ...server.build, revision: 2, interview: { rounds: [], characterChecks: [replacedCheck] } };
+                const err = new Error('Changed');
+                err.status = 409;
+                err.code = 'build_changed';
+                throw err;
+            }
+            server.build = { ...server.build, revision: server.build.revision + 1, interview: body.interview ?? server.build.interview };
+            return { build: server.build };
+        };
+        const view = await open(server);
+        // Mirrors job.js while a background job is active: a 409 triggers recover -> adopt -> retry.
+        view.bkBuilder.state.recover = async () => (await server.builderApi.read()).build;
+        await openQuestions(view);
+        const choices = () => view.querySelectorAll('[data-bk-check=\'check-1\'] [data-bk-decision]');
+        choices()[1].click();
+        expect(choices()[1].getAttribute('aria-pressed')).toBe('true');
+        await view.bkBuilder.state.flush();
+        await waitFor(() => server.saves.length >= 2);
+        expect(server.saves.at(-1).interview.characterChecks[0].decision).toBe('keep');
+        expect(choices().map(node => node.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
     });
 });
 
@@ -321,5 +413,143 @@ describe('Asking for questions', () => {
         const view = await open(server, { settings });
         expect(view.querySelector('.bk-bld-primary').textContent).toBe('Connect a model first');
         expect(server.calls.some(call => call.path.endsWith('/estimate'))).toBe(false);
+    });
+});
+
+describe('What the server changed by itself', () => {
+    test('is said once above the kamige, until it is pressed away', async () => {
+        const server = fakeServer(build({ kind: 'kamige' }));
+        const save = server.builderApi.save;
+        const notices = ['3 points were taken off.', 'Look at them on the Scenes tab.'];
+        server.builderApi.save = async (id, body) => ({ ...await save(id, body), notices });
+        const view = await open(server, { localizeMessage: text => `[${text}]` });
+        const { state } = view.bkBuilder;
+        const told = () => view.querySelectorAll('[data-bk-bld-told]');
+        await waitFor(() => view.querySelector('.bk-bld-primary'));
+        expect(told()).toHaveLength(0);
+
+        state.editTitle('One');
+        await state.flush();
+        expect(told()).toHaveLength(1);
+        expect(told()[0].getAttribute('role')).toBe('alert');
+        // Each is translated whole before it is shown; the names in it are not looked up again.
+        const lines = [...told()[0].querySelectorAll('p')];
+        expect(lines.map(line => line.textContent)).toEqual(notices.map(text => `[${text}]`));
+        expect(lines.every(line => line.hasAttribute('data-i18n-ignore'))).toBe(true);
+
+        server.builderApi.save = save;
+        state.editTitle('Two');
+        await state.flush();
+        expect(told()).toHaveLength(1);
+        told()[0].querySelector('button').click();
+        expect(told()).toHaveLength(0);
+
+        // The answer to laying out the chapters is kept whole.
+        state.adopt(server.build, { build: server.build, slots: { loot: 3 }, notices: [...notices] });
+        expect(state.answer.slots).toEqual({ loot: 3 });
+        expect(told()).toHaveLength(1);
+    });
+});
+
+describe('Play after a save that failed', () => {
+    for (const kind of ['campaign', 'kamige']) {
+        test(`starts nothing in a ${kind}, keeps the words, and plays once they are saved`, async () => {
+            const whole = build({ kind });
+            const extra = kind === 'kamige' ? ['scenes', 'talks', 'script', 'testimonies', 'bonds', 'routes', 'loops'] : [];
+            for (const part of [...Object.keys(whole.parts), ...extra]) whole.parts[part] = { value: {}, ...whole.parts[part], status: 'edited' };
+            const server = fakeServer(whole);
+            const save = server.builderApi.save;
+            server.builderApi.save = async () => { throw Object.assign(new Error('offline'), { status: 500 }); };
+            const played = [];
+            const view = await open(server, { onPlay: async id => { played.push(id); } });
+            const { state } = view.bkBuilder;
+            const primary = view.querySelector('.bk-bld-primary');
+            await waitFor(() => primary.dataset.bkMode === 'play');
+            state.editTitle('The Salt Road Again');
+
+            primary.click();
+            await waitFor(() => !primary.disabled);
+            expect(played).toEqual([]);
+            expect(view.querySelector('.bk-bld-job-alert').textContent).toBe('Your last changes are not saved yet, so the story did not start. Try again in a moment.');
+            expect(state.title()).toBe('The Salt Road Again');
+
+            server.builderApi.save = save;
+            primary.click();
+            await waitFor(() => played.length);
+            expect(played).toEqual([ID]);
+            expect(server.saves.at(-1).title).toBe('The Salt Road Again');
+            expect(view.querySelector('.bk-bld-job-alert').textContent).toBe('');
+        });
+    }
+});
+
+describe('The model tools of a kamige', () => {
+    const OWN = ['scenes', 'talks', 'script', 'testimonies', 'bonds', 'routes', 'loops'];
+    const kamige = () => {
+        const whole = build({ kind: 'kamige' });
+        for (const part of OWN) whole.parts[part] = { value: {}, status: 'empty', locked: false };
+        return whole;
+    };
+    const tell = (view, server, toWrite) => view.bkBuilder.state.adopt(server.build, { build: server.build, toWrite });
+
+    test('ask, write, then play, by what the account says is still blank', async () => {
+        const server = fakeServer(kamige());
+        const view = await open(server, { onPlay: async () => {} });
+        const primary = view.querySelector('.bk-bld-primary');
+        expect([...view.querySelectorAll('[role=\'tab\']')].map(tab => tab.dataset.bkBldTab)).toEqual(['brief', 'questions', 'premise', 'world', 'cast', 'scenes', 'puzzles', 'routes', 'story', 'opening', 'party']);
+        await waitFor(() => primary.textContent === 'Ask me questions');
+        view.bkBuilder.state.adopt({ ...server.build, interview: { rounds: [round()] } }, { build: server.build, toWrite: ['scenes', 'loops'] });
+        await waitFor(() => primary.textContent === 'Write the kamige');
+        // Later tellings and other extras never hold the story back.
+        tell(view, server, ['loops', 'keepsakes']);
+        await waitFor(() => primary.textContent === 'Play');
+    });
+
+    test('leave Play in place when nothing is connected', async () => {
+        const server = fakeServer(kamige());
+        const view = await open(server, { settings: { values: {}, storyteller: { active: null, profiles: [] } } });
+        expect(view.querySelector('.bk-bld-primary').textContent).toBe('Play');
+    });
+
+    test('say what is running and what came back in a kamige\'s own words', async () => {
+        const shell = await import('../public/scripts/boxes-and-kitties/builder/kamige-shell.js');
+        const at = (action, running, extra) => job.progressLine({ action, parts: ['talks'], progress: { running, done: 3, total: 20, ...extra } }, 'Beau', shell);
+        expect(at('write', ['talks', 'talks', 'routes'])).toBe('Writing the lines and the routes: 3 of 20 steps done');
+        expect(at('write', ['scenes'], { thinking: true })).toBe('Thinking about the scenes: 3 of 20 steps done');
+        expect(at('review', ['review'])).toBe('Checking the kamige: 3 of 20 questions answered');
+        expect(at('revise', ['talks'])).toBe('Writing a suggestion for the lines...');
+        expect(at('sample-opening', ['opening'])).toBe('Writing a sample scene...');
+        expect(shell.words({ scenes: [{ id: 'c1s1', title: 'The lamp', goal: 'Find it' }] }, { scenes: [{ id: 'c1s1', title: 'A door', goal: 'Find it' }] })).toBe('The lamp');
+    });
+
+    test('take no press on the check until the job before it has ended', async () => {
+        const ticket = { operationId: 'op1', status: 'running', run: { action: 'sample-opening' } };
+        let running = true;
+        const server = fakeServer(kamige(), { 'GET /job': () => (running
+            ? { job: { action: 'sample-opening', parts: ['opening'], progress: { running: ['opening'], done: 0, total: 1 } }, generations: [ticket] }
+            : { job: null, generations: [{ ...ticket, status: 'completed', result: {} }] }) });
+        const view = await open(server);
+        await waitFor(() => view.querySelector('.bk-bld-primary').textContent === 'Stop');
+        const fine = view.querySelector('[data-bk-bld-fine]');
+        fine.open = true;
+        fine.dispatchEvent(new globalThis.Event('toggle'));
+        await waitFor(() => view.querySelector('.bk-bld-review'));
+        const check = view.querySelector('.bk-bld-review');
+        expect(check.disabled).toBe(true);
+        running = false;
+        await waitFor(() => !check.disabled, 5000);
+    });
+
+    test('lead from what the game found to its place, and ask for a change to the rest', async () => {
+        const findings = [{ id: 'finding-1', part: 'premise', issue: 'The premise has no title.', suggestion: '', exact: true }, { id: 'finding-2', part: 'bonds', issue: 'The clue is wrong.', suggestion: 'Change it.' }];
+        const server = fakeServer(kamige(), { 'GET /job': { job: null, generations: [{ operationId: 'op1', status: 'completed', run: { action: 'review' }, result: { findings, failed: [], reviewedRevision: 3 } }] } });
+        const view = await open(server);
+        await waitFor(() => view.querySelectorAll('.bk-bld-finding').length === 2);
+        const [own, asked] = view.querySelectorAll('.bk-bld-finding');
+        expect(own.querySelector('button').textContent).toBe('Open it');
+        expect(asked.querySelector('.bk-bld-item-title').textContent).toBe('The bonds');
+        expect(asked.querySelector('button').textContent).toBe('Ask for this change');
+        own.querySelector('button').click();
+        await waitFor(() => view.querySelector('.bk-bld-panel').dataset.bkBldTab === 'premise');
     });
 });

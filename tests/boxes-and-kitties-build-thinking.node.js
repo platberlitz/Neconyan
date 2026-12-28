@@ -72,8 +72,8 @@ const sendsReasoningOff = (request, binding) => (binding.kind === 'active'
 const sendsNoOverride = request => request.rawOptions?.reasoningEffort === undefined && request.overridePayload?.reasoning_effort === undefined;
 
 describe('Campaign Builder thinking: the request', () => {
-    it('lists exactly the three planning steps', () => {
-        assert.deepEqual([...THINKING_MODULES], ['build-questions', 'build-core', 'build-review']);
+    it('lists exactly the four planning steps', () => {
+        assert.deepEqual([...THINKING_MODULES], ['build-questions', 'build-core', 'build-scenes', 'build-review']);
     });
 
     it('reasoningOptions keeps reasoning off unless the step may think', () => {
@@ -99,7 +99,7 @@ describe('Campaign Builder thinking: the request', () => {
             }
         });
 
-        it(`with the switch on only the three planning steps go without the override (${kind} connection)`, async () => {
+        it(`with the switch on only the four planning steps go without the override (${kind} connection)`, async () => {
             const values = { builder: { thinking: true } };
             for (const moduleId of BUILD_MODULE_IDS) {
                 const { think, request } = await requestFor(values, moduleId, binding);

@@ -39,7 +39,7 @@ function freeActionField({ value, multiline = false, disabled = false, submitLab
     const inputAttrs = {
         id: 'bk-free-action-input',
         class: multiline ? 'bk-free-action-input bk-free-action-textarea' : 'bk-free-action-input',
-        // No maxlength: a browser cuts pasted text silently; the count and reason say when it is too long.
+        // No maxlength: it cuts pasted text silently; the count says when it is too long.
         autocomplete: 'off',
         spellcheck: 'true',
         'aria-label': 'Write your own action',
@@ -429,7 +429,6 @@ export function createTableComposer({ root, api, getView, onSubmitFreeAction, on
             composer.sent();
         },
         close() {
-            speech.close();
             composer.close();
         },
     };

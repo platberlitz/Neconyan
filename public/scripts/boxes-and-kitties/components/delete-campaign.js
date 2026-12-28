@@ -11,20 +11,21 @@ export async function confirmAndRemoveCampaign({ api, campaign, trigger = null }
     const isArchived = campaign?.status === 'archived';
     const save = await api.campaignSave(id).catch(() => null) || campaign?.save || {};
     const baseCopy = isArchived
-        ? 'This permanently removes the archived Chronicle and any artwork made just for this campaign. This cannot be undone.'
+        ? 'This permanently removes the archived Chronicle and any artwork made just for this story. This cannot be undone.'
         : 'This stops any active job and permanently removes the campaign along with any artwork made just for it. This cannot be undone.';
     // Name every part the server removes.
     const others = Number(save.chronicles) - (isArchived ? 1 : 0);
     const scope = [
         save.liveId && save.liveId !== id && `the ${save.liveParked ? 'waiting' : 'current'} run at turn ${save.liveTurn ?? 0}`,
         others > 0 && `${others} other Chronicle${others === 1 ? '' : 's'}`,
-        save.used && 'your only save',
+        save.slots ? 'all its saves' : save.used && 'your only save',
     ].filter(Boolean);
     const warningCopy = scope.length
         ? `${baseCopy} This also removes ${scope.join(', ')}.`
         : baseCopy;
 
     const body = h('div', {}, [
+        isArchived && save.slots ? h('p', { text: 'This deletes the finished game. Its endings stay in your Album.' }) : null,
         h('p', { text: warningCopy }),
         h('p', {}, [
             document.createTextNode('Type '),

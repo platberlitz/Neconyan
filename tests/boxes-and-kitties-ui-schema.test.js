@@ -16,7 +16,6 @@ import {
     applyPerfCaps,
     checkProfileName,
     checkUi,
-    checkUiProfileFile,
     defaultUi,
     isCustomised,
     normalizePreset,
@@ -28,6 +27,7 @@ import {
     resolveUi,
     safeUi,
 } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
+import { checkUiProfileFile } from '../src/boxes-and-kitties/ui-profile-file.js';
 
 function codeOf(task) {
     try {

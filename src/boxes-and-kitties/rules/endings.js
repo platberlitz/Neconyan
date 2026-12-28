@@ -1,3 +1,4 @@
+import { kamigeLeaf } from './kamige-conditions.js';
 import { OUTCOMES } from './outcome.js';
 import { SKILLS } from './tables/v1.js';
 import { signatureFor } from './signature.js';
@@ -75,6 +76,10 @@ export function evaluateCondition(condition, state) {
     if (typeof condition.flag === 'string') {
         return state.flags?.[condition.flag] === true;
     }
+    if (state.kamige) {
+        const asked = kamigeLeaf(condition, state, compare);
+        if (asked !== undefined) return asked;
+    }
     if (typeof condition.npc === 'string') {
         const npc = state.npcs?.[condition.npc];
         if (!npc) {
@@ -135,6 +140,45 @@ export function pickEnding(world, endingClass, state) {
         return { class: endingClass, id: chosen.id, title: chosen.title };
     }
     return { class: endingClass, id: endingClass, title: GENERIC_ENDINGS[endingClass] };
+}
+
+/** The route an ending belongs to: a route condition that must hold for it, not buried any deeper. */
+export function endingRoute(ending) {
+    const when = ending.when ?? {};
+    return [when, ...(Array.isArray(when.all) ? when.all : [])].find(part => typeof part?.route === 'string')?.route ?? null;
+}
+
+/** The ending a kamige's chart gives: the first of the route by priority whose conditions hold, whatever its class. */
+export function chartEnding(sealed, state) {
+    return (sealed?.endings ?? [])
+        .filter(ending => endingRoute(ending) === (state.kamige.route ?? null) && (!ending.when || evaluateCondition(ending.when, state)))
+        .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || (a.id < b.id ? -1 : 1))[0] ?? null;
+}
+
+/** The ending of a story written ahead, one paragraph to a line, or null when it has no words of its own. */
+export function writtenEnding(state, world) {
+    return state?.kamige?.script === 'ahead' ? authoredEnding(state, world) : null;
+}
+
+/** The words a kamige's author gave its ending. In a story written as you play a model may write over them. */
+export function authoredEnding(state, world) {
+    if (!state?.kamige) return null;
+    const { id = '' } = state.ending ?? {};
+    const lines = String(id).startsWith('early-')
+        ? world?.sealed?.kamige?.earlyEndings?.[id.slice(6)]?.lines
+        : (world?.sealed?.endings ?? []).find(ending => ending.id === id)?.epilogueFacts;
+    return lines?.length ? lines.join('\n\n') : null;
+}
+
+/**
+ * How a game that stops before its finale is titled. A kamige's written endings belong
+ * to its routes and are reached through the finale, so an early stop never takes one.
+ * @param {'health'|'resolve'|'doom'|'forfeit'} how
+ */
+export function earlyEnding(world, endingClass, how, state) {
+    if (!state.kamige) return pickEnding(world, endingClass, state);
+    const own = world?.sealed?.kamige?.earlyEndings?.[how];
+    return { class: endingClass, id: own ? `early-${how}` : endingClass, title: own?.title ?? GENERIC_ENDINGS[endingClass] };
 }
 
 function keyAllyDead(state, world) {
@@ -204,24 +248,34 @@ export function causeText(endingClass, { state, world, source, check }) {
 export function evaluateEnding(state, world, { signatureId = 'none', killedBy = null, forfeit = false, finale = null, check = null } = {}) {
     const signature = signatureFor(signatureId);
     let endingClass = null;
+    let how = null;
     let source = killedBy;
     if ((state.sheet?.health?.now ?? 1) <= 0) {
         endingClass = signature.healthZeroEnding;
+        how = 'health';
         source = killedBy ?? 'physical';
     } else if ((state.sheet?.resolve?.now ?? 1) <= 0) {
         endingClass = 'broken';
+        how = 'resolve';
         source = 'resolve';
     } else if ((state.clocks?.doom?.now ?? 0) >= (state.clocks?.doom?.max ?? Infinity)) {
         endingClass = 'defeat';
+        how = 'doom';
     } else if (forfeit) {
         endingClass = 'forfeit';
+        how = 'forfeit';
     } else if (finale) {
+        // In a kamige the route's own conditions decide; the dice of the finale never overrule them.
+        const own = state.kamige ? chartEnding(world?.sealed, state) : null;
+        if (own) {
+            return { class: own.class, id: own.id, title: own.title, cause: causeText('victory', { state, world }), turn: state.turn };
+        }
         endingClass = finaleClass(finale.outcome, state, world);
     }
     if (!endingClass) {
         return null;
     }
-    const picked = pickEnding(world, endingClass, state);
+    const picked = how ? earlyEnding(world, endingClass, how, state) : pickEnding(world, endingClass, state);
     return {
         ...picked,
         cause: causeText(endingClass, { state, world, source, check: check ? { ...check, finale: Boolean(finale) } : null }),

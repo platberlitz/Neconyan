@@ -3,6 +3,7 @@
 
 import { button, h, sectionTitle } from '../ui.js';
 import { buildPath } from './api-builder.js';
+import { pair } from './fields.js';
 
 export function renderVersions(ctx) {
     const { state } = ctx;
@@ -25,7 +26,7 @@ export function renderVersions(ctx) {
                 .catch(fail('That version could not be restored. Try again.')) });
             return h('li', { class: 'bk-bld-version-row', dataset: { bkVersion: String(version.n) } }, [
                 h('p', { class: 'bk-bld-item-title', 'data-i18n-ignore': 'true', text: version.name || version.notice }),
-                h('div', { class: 'bk-bld-pair', dataset: { bkPair: 'true' } }, [remove, restore]),
+                pair([remove, restore]),
             ]);
         }));
     }, fail('The versions did not load. Try again.'));

@@ -5,6 +5,9 @@
 // the premise and the twist stay on the server: the browser only ever sees
 // the title, the pitch, the genre, the length and the cover.
 
+import crypto from 'node:crypto';
+
+import { KAMIGE_FOCUS } from './builder/kamige-parts.js';
 import { BUNDLED_GENRE_IDS, GENRES, genreFor } from './genres.js';
 import { OPEN_TABLE_ID } from './rules/open-table.js';
 import { pickIndex, rollFor } from './rules/dice.js';
@@ -287,6 +290,29 @@ export function templateSurprise(draws) {
         playerRole: cap(sentence(fill(frame.role, draws)), SURPRISE_CAPS.playerRole),
         objective: cap(sentence(fill(frame.objective, draws)), SURPRISE_CAPS.objective),
         threat: cap(`${sentence(foeLine)} ${sentence(fill(twist.text, draws))}`, SURPRISE_CAPS.threat),
+    };
+}
+
+/**
+ * What a surprise kamige starts from, drawn from its build's own seed: a genre,
+ * a focus, and an idea only the model that writes it reads. Pure.
+ */
+export function kamigeSurprise(buildSeed, genres = []) {
+    const seed = crypto.createHash('sha256').update(`surprise|${buildSeed}`).digest('hex');
+    const draws = drawSurprise({ seed, draftId: 'kamige', options: { genres } });
+    const words = templateSurprise(draws);
+    const [first, second] = draws.cast;
+    return {
+        genre: draws.genre,
+        focus: KAMIGE_FOCUS[pickIndex(rollFor(seed, 'kamige', 1, 'surprise:1'), KAMIGE_FOCUS.length)],
+        idea: [
+            'Write a story nobody has seen before from these ingredients. Change whatever a better story needs.',
+            `Setting: ${words.setting}`,
+            `The player: ${words.playerRole}`,
+            `What they are after: ${words.objective}`,
+            `What stands in the way: ${words.threat}`,
+            `People who may appear: ${first.name} and ${second.name}.`,
+        ].join('\n'),
     };
 }
 

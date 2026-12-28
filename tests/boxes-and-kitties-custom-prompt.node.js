@@ -150,6 +150,8 @@ test('adversarial custom prompt never alters server rules, reroll caps, free act
     assert.equal(rulesRes.status, 200);
     assert.equal(rulesRes.data.customPromptMaxChars, CUSTOM_PROMPT_MAX_CHARS);
     assert.equal(rulesRes.data.hardRules.length, HARD_RULES_SUMMARY.length);
+    const named = rulesRes.data.hardRules.filter(rule => rule.kamigeTitle).map(rule => [rule.title, rule.kamigeTitle]);
+    assert.deepEqual(named, [['Permanent critical failures', 'Rolls keep their result'], ['Permadeath and broken archive lock', 'When your story ends']]);
 
     // Reject oversized custom prompt cleanly.
     const settingsRes = await call(server.url, 'GET', '/settings');

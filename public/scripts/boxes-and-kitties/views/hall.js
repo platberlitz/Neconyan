@@ -1,8 +1,14 @@
 import { setImageSource } from '../../loaded-images.js';
-import { button, h, heading, icon, sectionTitle } from '../ui.js';
+import { button, h, heading, icon, inKamige, sectionTitle } from '../ui.js';
 import { endingClassLabel, formatDate, lengthLabel, tierDisplayLabel } from '../shared/hall-labels.js';
 
 const IGNORE = { 'data-i18n-ignore': 'true' };
+const CAMPAIGN_WORDS = Object.freeze({
+    icon: 'fa-dice-d20',
+    title: 'Boxes & Kitties',
+    subtitle: 'Dice-driven stories with real stakes. Every roll is final.',
+    newGame: 'New game',
+});
 
 function rowControls(card, row, kind, ended, { onLoadSave, onRemove }, extra = []) {
     const controls = [card, ...extra];
@@ -12,7 +18,7 @@ function rowControls(card, row, kind, ended, { onLoadSave, onRemove }, extra = [
             class: `menu_button bk-icon-btn bk-${kind}-load-save`,
             dataset: { loadSaveCampaignId: row.id },
             'aria-label': `Load save for ${row.title}`,
-            title: `Load save (Turn ${row.save.turn ?? 0})`,
+            title: row.save.slots ? 'Load save' : `Load save (Turn ${row.save.turn ?? 0})`,
             onclick: event => onLoadSave({ id: row.id, title: row.title, tier: row.tier, save: row.save, isEnded: ended }, event.currentTarget),
         }, [icon('fa-rotate-left')]));
     }
@@ -36,7 +42,7 @@ function rowControls(card, row, kind, ended, { onLoadSave, onRemove }, extra = [
     return controls.length === 1 ? card : h('div', { class: ended ? 'bk-spine-wrap' : 'bk-card-row' }, controls);
 }
 
-function campaignCard(row, { kittyless, parked = false, onOpen, onActivate, ...actions }) {
+function campaignCard(row, { kittyless, words, parked = false, onOpen, onActivate, ...actions }) {
     const turn = Number.isInteger(row.turn) ? `Turn ${row.turn}` : '';
     const tierText = tierDisplayLabel(row.tier, { kittyless, continuedFromSave: Boolean(row.continuedFromSave) });
     const meta = [tierText, lengthLabel(row.length), turn, parked ? 'Waiting' : ''].filter(Boolean).join(' · ');
@@ -44,7 +50,9 @@ function campaignCard(row, { kittyless, parked = false, onOpen, onActivate, ...a
         type: 'button',
         class: parked ? 'bk-card bk-card-parked' : 'bk-card',
         dataset: { campaignId: row.id, bkParked: parked ? 'true' : 'false' },
-        'aria-label': parked ? `Inspect waiting campaign ${row.title}` : `Continue ${row.title}`,
+        'aria-label': parked
+            ? (words.kamige ? `Inspect waiting kamige ${row.title}` : `Inspect waiting campaign ${row.title}`)
+            : `Continue ${row.title}`,
         onclick: () => onOpen(row.id),
     }, [
         h('span', { class: 'bk-card-icon' }, [icon(parked ? 'fa-hourglass-half' : 'fa-box-open')]),
@@ -63,8 +71,15 @@ function campaignCard(row, { kittyless, parked = false, onOpen, onActivate, ...a
     }, [icon('fa-play'), h('span', { text: 'Resume' })])] : []);
 }
 
-function spine(item, { kittyless, onOpen, ...actions }) {
-    const ending = item.ending?.class ? endingClassLabel(item.ending.class) : '';
+/** The endings found in all tellings of a kamige, on its one row. */
+function foundLine(found) {
+    if (!found?.length) return null;
+    const names = found.map(title => title ?? 'An ending from an earlier version').join(', ');
+    return h('span', { class: 'bk-spine-meta bk-spine-found', text: found.length === 1 ? `1 ending found: ${names}` : `${found.length} endings found: ${names}` });
+}
+
+function spine(item, { kittyless, onOpen, onAlbum = null, ...actions }) {
+    const ending = item.ending?.class ? endingClassLabel(item.ending.class, inKamige()) : '';
     const tierNote = (item.tier === 'ironcat' && item.continuedFromSave)
         ? tierDisplayLabel(item.tier, { kittyless, continuedFromSave: true })
         : '';
@@ -78,17 +93,21 @@ function spine(item, { kittyless, onOpen, ...actions }) {
     }, [
         h('span', { class: 'bk-spine-title', text: item.title, ...IGNORE }),
         h('span', { class: 'bk-spine-meta', text: [ending, tierNote, date].filter(Boolean).join(' · ') }),
+        foundLine(item.found),
     ]);
-    return rowControls(card, item, 'spine', true, actions);
+    return rowControls(card, item, 'spine', true, actions, item.kamigeId && onAlbum
+        ? [button('Open its Album', { iconName: 'fa-images', className: 'bk-spine-album', onclick: () => onAlbum(item.kamigeId) })] : []);
 }
 
-export function renderHall({ overview, archive, kittyless = false, actions }) {
+export function renderHall({ overview, archive, kittyless = false, words = CAMPAIGN_WORDS, actions }) {
     const active = Array.isArray(overview?.active) ? overview.active : [];
     const parked = Array.isArray(overview?.parked) ? overview.parked : [];
     const items = Array.isArray(archive?.items) ? archive.items : [];
     const limit = overview?.limits?.maxActiveCampaigns ?? 12;
-    const full = active.length >= limit;
-    const spineOf = item => spine(item, { kittyless, onOpen: actions.openChronicle, onLoadSave: actions.loadSave, onRemove: actions.removeCampaign });
+    // The limit counts both kinds of game; this Hall lists one of them.
+    const others = overview?.othersActive ?? 0;
+    const full = active.length + others >= limit;
+    const spineOf = item => spine(item, { kittyless, onOpen: actions.openChronicle, onAlbum: actions.album, onLoadSave: actions.loadSave, onRemove: actions.removeCampaign });
     const rail = h('div', { class: 'bk-rail', role: 'group', 'aria-label': 'Hall of Records' }, items.map(spineOf));
     let cursor = archive?.cursor;
     const failed = h('p', { class: 'bk-quiet', role: 'status', text: 'Could not load older games. Try again.' });
@@ -111,7 +130,7 @@ export function renderHall({ overview, archive, kittyless = false, actions }) {
         },
     }) : null;
 
-    const newGame = button('New game', {
+    const newGame = button(words.newGame, {
         variant: 'primary',
         iconName: 'fa-plus',
         className: 'bk-new-game',
@@ -129,34 +148,41 @@ export function renderHall({ overview, archive, kittyless = false, actions }) {
     }
 
     return h('section', { class: 'bk-hall', 'aria-label': 'Hall' }, [
-        h('header', { class: 'bk-hall-head', dataset: { bkHasArt: heroImg ? 'true' : 'false' } }, [
+        // With one button more, the title of the kamige Hall keeps a width of its own and the buttons wrap.
+        h('header', { class: 'bk-hall-head', style: actions.make ? '--bk-t: 16rem' : null, dataset: { bkHasArt: heroImg ? 'true' : 'false' } }, [
             heroImg,
-            h('span', { class: 'bk-hall-mark' }, [icon('fa-dice-d20')]),
+            h('span', { class: 'bk-hall-mark' }, [icon(words.icon)]),
             h('div', { class: 'bk-hall-titles' }, [
-                heading('Boxes & Kitties', 1, 'bk-heading bk-hall-title'),
-                h('p', { class: 'bk-quiet', text: 'Dice-driven stories with real stakes. Every roll is final.' }),
+                heading(words.title, 1, 'bk-heading bk-hall-title'),
+                h('p', { class: 'bk-quiet', text: words.subtitle }),
             ]),
             h('div', { class: 'bk-hall-actions' }, [
                 newGame,
+                actions.make ? button('Make a kamige', { iconName: 'fa-pen', className: 'bk-make-kamige', onclick: () => actions.make() }) : null,
+                actions.album ? button('Album', { iconName: 'fa-images', className: 'bk-album-open', onclick: () => actions.album() }) : null,
                 actions.workshop ? button('Workshop', { iconName: 'fa-wand-magic-sparkles', className: 'bk-workshop-open', onclick: () => actions.workshop() }) : null,
                 actions.studio ? button('Table Studio', { iconName: 'fa-palette', className: 'bk-studio-open', onclick: () => actions.studio() }) : null,
                 button('Close', { iconName: 'fa-xmark', className: 'bk-close', onclick: () => actions.close() }),
             ]),
         ]),
-        full ? h('p', { class: 'bk-quiet bk-limit', text: `You have ${limit} campaigns in progress. Finish one to start another.` }) : null,
+        full ? h('p', { class: 'bk-quiet bk-limit', text: others
+            ? `You have ${limit} games in progress. Finish one to start another.`
+            : (words.kamige ? `You have ${limit} kamige in progress. Finish one to start another.` : `You have ${limit} campaigns in progress. Finish one to start another.`) }) : null,
         sectionTitle('Continue'),
         active.length
             ? h('div', { class: 'bk-cards' }, active.map(row => campaignCard(row, {
                 kittyless,
+                words,
                 onOpen: actions.openCampaign,
                 onLoadSave: actions.loadSave,
                 onRemove: actions.removeCampaign,
             })))
-            : h('p', { class: 'bk-quiet bk-empty', text: 'No campaigns in progress.' }),
+            : h('p', { class: 'bk-quiet bk-empty', text: words.kamige ? 'No kamige in progress.' : 'No campaigns in progress.' }),
         parked.length ? sectionTitle('Waiting') : null,
         parked.length
             ? h('div', { class: 'bk-cards bk-cards-parked' }, parked.map(row => campaignCard(row, {
                 kittyless,
+                words,
                 parked: true,
                 onOpen: actions.openCampaign,
                 onActivate: actions.activateCampaign,

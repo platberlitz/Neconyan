@@ -340,6 +340,9 @@ export function withRoleConnection(role, values, connection) {
 
 /** The Campaign Builder jobs a player can give their own model (plan 1.4). */
 export const BUILDER_JOB_IDS = Object.freeze(['questions', 'world', 'cast', 'plot', 'opening', 'review']);
+/** The jobs only a kamige has. They are saved once somebody chooses a model for them. */
+export const KAMIGE_JOB_IDS = Object.freeze(['scenes', 'testimony', 'routes', 'script']);
+const ALL_JOB_IDS = Object.freeze([...BUILDER_JOB_IDS, ...KAMIGE_JOB_IDS]);
 export const BUILDER_MODES = Object.freeze(['one', 'several']);
 /**
  * `values.builder` (plan 3.4): one model for every builder job or one per
@@ -384,7 +387,7 @@ export function validateBuilderSettings(value) {
     }
     if (value.steps !== undefined) {
         if (!isPlainObject(value.steps)) return fail('Invalid Campaign Builder job models.');
-        const job = unknownKey(value.steps, new Set(BUILDER_JOB_IDS));
+        const job = unknownKey(value.steps, new Set(ALL_JOB_IDS));
         if (job) return fail(`Unknown Campaign Builder job: ${job}.`);
         out.steps = {};
         for (const [key, choice] of Object.entries(value.steps)) {
@@ -404,7 +407,7 @@ export function normaliseBuilderSettings(value) {
     return {
         mode: BUILDER_MODES.includes(saved.mode) ? saved.mode : DEFAULT_BUILDER.mode,
         primary: choice(saved.primary),
-        steps: Object.fromEntries(BUILDER_JOB_IDS.map(job => [job, choice(steps[job])])),
+        steps: Object.fromEntries(ALL_JOB_IDS.map(job => [job, choice(steps[job])]).filter(([job, own]) => own || BUILDER_JOB_IDS.includes(job))),
         thinking: saved.thinking === true,
     };
 }
@@ -422,7 +425,7 @@ export function mergeBuilderSettings(saved, patch) {
  */
 export function builderConnection(values, job = null) {
     const builder = normaliseBuilderSettings(values?.builder);
-    const own = builder.mode === 'several' && BUILDER_JOB_IDS.includes(job) ? builder.steps[job] : null;
+    const own = builder.mode === 'several' && ALL_JOB_IDS.includes(job) ? builder.steps[job] : null;
     const choice = own ?? builder.primary;
     if (choice?.kind !== 'story') return choice;
     const narrator = values?.narrator;

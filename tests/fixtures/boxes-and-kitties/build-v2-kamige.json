@@ -1,0 +1,77 @@
+{
+  "schema": "bk.build/2",
+  "kind": "kamige",
+  "id": "bcdefghijklmnopqrstu",
+  "revision": 3,
+  "saveId": "save-0003",
+  "createdAt": "2026-12-21T09:00:00.000Z",
+  "updatedAt": "2026-12-21T09:30:00.000Z",
+  "title": "The Last Bell of Hoshimi",
+  "origin": { "kind": "mine" },
+  "sealed": false,
+  "seed": "fixtureseed000000002",
+  "brief": { "text": "A seaside school in its last week. Warm, funny, then not funny at all.", "genres": [], "mode": "auto" },
+  "interview": {
+    "rounds": [
+      {
+        "id": "round-1",
+        "step": "questions",
+        "askedBy": null,
+        "greeting": "",
+        "voiceFailed": null,
+        "questions": [
+          { "id": "q-1", "plain": "Who does the reader follow?", "voiced": null, "suggestions": ["A transfer student", "The bell keeper's grandchild"], "answer": "A transfer student", "skipped": false }
+        ]
+      }
+    ],
+    "characterChecks": []
+  },
+  "parts": {
+    "premise": {
+      "value": {
+        "title": "The Last Bell of Hoshimi",
+        "pitch": "Learn why the school bell rings by itself before the school closes for good.",
+        "genre": "open-table",
+        "secondaryGenre": null,
+        "length": "short",
+        "recommendedTier": "alley-cat",
+        "intensity": "mild",
+        "setting": "A small seaside school with nine pupils left.",
+        "playerRole": "A transfer student who arrives six days before the end.",
+        "objective": "Find who rings the bell, and why.",
+        "threat": "Everyone who hears the bell forgets one person.",
+        "notes": ""
+      },
+      "status": "edited",
+      "locked": true,
+      "by": { "kind": "player", "label": "" },
+      "at": "2026-12-21T09:10:00.000Z",
+      "basis": null
+    },
+    "facts": {
+      "value": ["The bell has had no clapper for ten years.", "", "", "", "", "", "", "", ""],
+      "status": "drafted",
+      "locked": false,
+      "by": { "kind": "model", "label": "Mock model" },
+      "at": "2026-12-21T09:20:00.000Z",
+      "basis": null
+    }
+  },
+  "proposals": [],
+  "setup": {
+    "gm": "beau",
+    "gmInStory": false,
+    "persona": { "id": "transfer.png", "noteIds": ["n1", "n2"] },
+    "powers": null,
+    "castSelection": null,
+    "castFit": {},
+    "lore": { "books": [], "pathfinder": true },
+    "tier": null,
+    "length": "short",
+    "webSearch": "off",
+    "prose": null,
+    "story": null
+  },
+  "compiled": null,
+  "plays": []
+}

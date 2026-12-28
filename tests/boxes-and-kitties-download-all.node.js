@@ -137,7 +137,7 @@ describe('Boxes & Kitties Download all optional assets', () => {
             'audio-music-future': { bytes: null, sha256: null },
         });
         const catalogue = await optionalAssetsCatalogue({ dataRoot });
-        assert.match(catalogue.catalogueVersion, /^art-1\.0\.0\+audio-1\.0\.0$/);
+        assert.match(catalogue.catalogueVersion, /^art-1\.0\.0\.34\+audio-1\.0\.0$/);
         assert.equal(catalogue.artVersion, '1.0.0');
         assert.equal(catalogue.audioVersion, '1.0.0');
         const byId = new Map(catalogue.packs.map(pack => [pack.id, pack]));
@@ -145,7 +145,7 @@ describe('Boxes & Kitties Download all optional assets', () => {
         assert.equal(byId.get(SFX_PACK).type, 'audio');
         assert.equal(byId.get(SFX_PACK).available, true);
         assert.equal(byId.get('audio-music-future').available, false, 'unpublished chapters are listed but not downloadable');
-        assert.deepEqual(catalogue.groups.map(group => group.id), ['table', 'genres', 'music', 'sfx']);
+        assert.deepEqual(catalogue.groups.map(group => group.id), ['table', 'genres', 'stories', 'music', 'sfx']);
         assert.equal(catalogue.totals.remainingBytes, catalogue.packs
             .filter(pack => pack.available && !pack.installed)
             .reduce((sum, pack) => sum + pack.bytes, 0));

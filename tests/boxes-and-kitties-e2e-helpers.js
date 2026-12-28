@@ -31,7 +31,7 @@ export async function openAccount(app, { phone = false, activeConnection = false
 // Real Linux WebKit (Safari's engine) with the iPhone Safari spoof on phones. Linux WebKit paints
 // backdrop filters at a few frames per second, so they are dropped for frame sampling. Results are
 // inferred for iOS, not measured on an iPhone. The caller closes the returned browser.
-export async function openWebKitAccount(app, { phone = false, activeConnection = false, configureSettings, viewport = null, standalone = false, beforeMode = null } = {}) {
+export async function openWebKitAccount(app, { phone = false, activeConnection = false, configureSettings, viewport = null, standalone = false, beforeMode = null, beforeLoad = null } = {}) {
     await app.account({
         phone,
         seedConversation: false,
@@ -55,6 +55,7 @@ export async function openWebKitAccount(app, { phone = false, activeConnection =
     });
     if (phone) await installIPhoneSafari(context, { standalone });
     const page = await context.newPage();
+    beforeLoad?.(page);
     await page.route('**/api/server-admin/status', route => route.fulfill({ json: { repository: { isRepo: false } } }));
     await page.addInitScript(() => window.addEventListener('neconyan:ready', () => { window.durableFixtureAppReady = true; }, { once: true }));
     await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60000 });
@@ -79,6 +80,22 @@ export async function openMode(page) {
 export async function press(page, locator, phone) {
     if (phone) await locator.tap();
     else await locator.click();
+}
+
+/**
+ * Opens a tab of the Campaign Builder or Kamige™ Maker and waits for its own content. The panel is
+ * named after the new tab at once and its content follows when that tab's module has loaded, so the
+ * old content is marked before the press and has to be gone.
+ */
+export async function openBuilderTab(page, id, phone) {
+    const panel = page.locator(`${ROOT} .bk-bld .bk-bld-panel`);
+    await panel.evaluate(node => {
+        for (const child of node.children) child.dataset.beforePress = '';
+    });
+    await press(page, page.locator(`${ROOT} .bk-bld .bk-bld-tab[data-bk-bld-tab='${id}']`), phone);
+    await expect(panel).toHaveAttribute('data-bk-bld-tab', id);
+    await expect(panel.locator('> [data-before-press]')).toHaveCount(0);
+    await expect(panel.locator('> *')).toHaveCount(1);
 }
 
 export async function goToSetupStep(page, step, phone) {
@@ -457,6 +474,8 @@ export function contrastProblems(page, { text: extraText = [] } = {}) {
             ['.bk-bar > span', node => getComputedStyle(node).backgroundColor, node => behind(node.parentElement)],
             ['.bk-wedge-on', node => getComputedStyle(node).fill, node => behind(node.closest('.bk-clock'))],
             ['.bk-stamp', node => getComputedStyle(node).borderTopColor, node => behind(node.parentElement)],
+            ['.bk-meter-track > i', node => getComputedStyle(node).borderTopColor, node => behind(node.parentElement)],
+            ['.bk-meter > i', node => getComputedStyle(node).color, node => behind(node.parentElement)],
         ];
         for (const [selector, colourOf, backOf] of marks) {
             for (const node of [...document.querySelectorAll(`#bk-root ${selector}`)].filter(visible).slice(0, 4)) {

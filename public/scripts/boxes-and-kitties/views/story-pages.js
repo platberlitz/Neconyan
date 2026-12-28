@@ -1,4 +1,4 @@
-import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
+import { keepLoadedImages } from '../../loaded-images.js';
 import { button, h } from '../ui.js';
 import { createPager } from '../components/pager.js';
 import { renderAside, renderBubble } from '../components/bubble.js';
@@ -57,6 +57,7 @@ export function createStoryPages({
     choicesBox,
     kittyless = false,
     onBeatChange,
+    onFaces,
     onOpenLog,
 } = {}) {
     let lastContentKey = '';
@@ -67,20 +68,6 @@ export function createStoryPages({
     let activeLayout = '';
     let activeDevice = '';
     let lastRenderArgs = null;
-    const warmImages = new Map();
-
-    function warmPortraitUrls(urls) {
-        const keep = new Set(urls);
-        for (const key of [...warmImages.keys()]) {
-            if (!keep.has(key)) warmImages.delete(key);
-        }
-        for (const url of keep) {
-            if (!url || warmImages.has(url)) continue;
-            const img = h('img', { alt: '', decoding: 'async' });
-            setImageSource(img, url);
-            warmImages.set(url, img);
-        }
-    }
 
     function currentPaginationLimit() {
         const root = document.getElementById('bk-root');
@@ -274,11 +261,10 @@ export function createStoryPages({
             });
         }
 
-        const urls = collectPortraitUrls(allBeats, view);
-        warmPortraitUrls(urls);
+        onFaces?.(collectPortraitUrls(allBeats, view));
         const prevIndex = pager.index();
         const sameContent = contentKey === lastContentKey;
-        // A late piece of the table draws the same story again: a page that comes out alike stays as it is.
+        // A late piece redraws the same story: a page that comes out alike stays.
         const next = pages.map(({ kind, node }) => ({ node, html: kind === 'beat' && !liveBuilt && node.outerHTML }));
         const kept = [choicesPage];
         if (sameContent) {
@@ -344,7 +330,6 @@ export function createStoryPages({
         next: () => pager.next(),
         prev: () => pager.prev(),
         destroy() {
-            warmImages.clear();
             pager.destroy();
         },
     };

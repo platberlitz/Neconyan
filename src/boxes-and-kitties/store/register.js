@@ -46,6 +46,7 @@ const ROW_FIELDS = [
     'continuedFromSave',
     'restartedFrom',
     'closure',
+    'kind',
 ];
 
 function normaliseFamilyReceipt(receipt = {}) {
@@ -109,6 +110,9 @@ export function normaliseRow(row = {}) {
     out.removedFromDevice = out.removedFromDevice === true;
     if (out.parked !== true) {
         delete out.parked;
+    }
+    if (out.kind !== 'kamige') {
+        delete out.kind;
     }
     return out;
 }
@@ -321,6 +325,7 @@ export function registerRowFor(state, campaign) {
         ...(campaign?.frozen?.origin?.continuedFromSave === true ? { continuedFromSave: true } : {}),
         ...(restartedFrom ? { restartedFrom } : {}),
         ...(state.closure ? { closure: state.closure } : {}),
+        ...(state.kamige ? { kind: 'kamige' } : {}),
     };
 }
 

@@ -293,7 +293,7 @@ test('an older reader ignores the builds folder', async t => {
 });
 
 test('the plan: thinking steps, timeouts and deadlines', () => {
-    assert.deepEqual(THINKING_MODULES, ['build-questions', 'build-core', 'build-review']);
+    assert.deepEqual(THINKING_MODULES, ['build-questions', 'build-core', 'build-scenes', 'build-review']);
     for (const moduleId of ['build-questions', 'build-core', 'build-review']) {
         assert.deepEqual(stepTiming(moduleId, { thinking: true }), { think: true, attemptTimeoutMs: 600_000, deadlineMs: 900_000 });
         assert.deepEqual(stepTiming(moduleId, { thinking: false }), { think: false, attemptTimeoutMs: 120_000, deadlineMs: 300_000 });
@@ -302,6 +302,12 @@ test('the plan: thinking steps, timeouts and deadlines', () => {
         assert.equal(stepThinks(moduleId, { thinking: true }), false, moduleId);
         assert.deepEqual(stepTiming(moduleId, { thinking: true }), { think: false, attemptTimeoutMs: 120_000, deadlineMs: 300_000 });
     }
+    // The longest replies of a kamige get more time, drafted or revised.
+    const long = { think: false, attemptTimeoutMs: 240_000, deadlineMs: 540_000 };
+    for (const moduleId of ['build-scenes', 'build-talks', 'build-testimonies', 'build-script']) assert.deepEqual(stepTiming(moduleId, { thinking: false }), long, moduleId);
+    assert.deepEqual(stepTiming('build-revise', { part: 'script' }), long);
+    assert.equal(stepTiming('build-revise', { part: 'cast' }).attemptTimeoutMs, 120_000);
+    assert.equal(jobDeadlineMs([['build-revise']], { part: 'script' }), 540_000 + 60_000);
     // A parallel group counts once, by its longest member, plus 60 s.
     const groups = [['build-questions'], ['build-core'], ['build-cast', 'build-loot'], ['build-places', 'build-facts']];
     assert.equal(jobDeadlineMs(groups, { thinking: true }), 900_000 + 900_000 + 300_000 + 300_000 + 60_000);

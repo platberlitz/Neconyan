@@ -16,12 +16,15 @@ const FALLBACK_HARD_RULES = Object.freeze([
     Object.freeze({
         id: 'permanent-critical-failures',
         title: 'Permanent critical failures',
+        kamigeTitle: 'Rolls keep their result',
         detail: 'Critical failures and rolled outcomes stand; narration can never undo or rewrite a roll.',
     }),
     Object.freeze({
         id: 'permadeath-and-archive-lock',
         title: 'Permadeath and archive lock',
+        kamigeTitle: 'When your story ends',
         detail: 'Death and a Cosy Mystery broken ending seal the campaign in the archive permanently.',
+        kamige: 'When your story ends, that telling is closed. You can still load a save from before it.',
     }),
     Object.freeze({
         id: 'spoken-dialogue-bounds',
@@ -52,6 +55,7 @@ function normaliseHardRules(list) {
 
 export function createPromptPanel({
     hardRules = null,
+    kamige = false,
     initialValue = '',
     maxChars = CUSTOM_PROMPT_MAX_CHARS,
     inputId = 'bk-custom-prompt-input',
@@ -87,8 +91,8 @@ export function createPromptPanel({
             class: 'bk-hard-rule-item',
             dataset: { bkHardRule: rule.id || '' },
         }, [
-            h('strong', { class: 'bk-hard-rule-name', text: rule.title }),
-            h('span', { class: 'bk-hard-rule-detail', text: `: ${rule.detail}` }),
+            h('strong', { class: 'bk-hard-rule-name', text: (kamige && rule.kamigeTitle) || rule.title }),
+            h('span', { class: 'bk-hard-rule-detail', text: `: ${(kamige && rule.kamige) || rule.detail}` }),
         ])));
     }
     renderRules(hardRules);

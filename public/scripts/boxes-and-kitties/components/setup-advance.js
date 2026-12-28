@@ -171,8 +171,6 @@ export function createSetupAdvance({ root = null, signal = null, reducedMotion =
         reveal,
         scrollStepTop,
         cancel,
-        hasCompleted: key => completed.has(key),
-        markCompleted: key => { if (key) completed.add(key); },
         reset: () => { cancel(); completed.clear(); lastAction = null; },
         lastAction: () => lastAction,
     });

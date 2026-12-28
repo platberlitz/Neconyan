@@ -746,7 +746,7 @@ body.neconyan .neconyan-home-modes .neconyan-home-mode-new > i:first-child { fon
 body.neconyan .neconyan-home-modes .neconyan-home-mode.neconyan-home-mode-new[aria-pressed='true'] { background: color-mix(in srgb, var(--neco-ginger) 18%, var(--neco-surface)); }
 body.neconyan .neconyan-home-modes .neconyan-home-mode-badge { flex: none; padding: 2px 8px; border-radius: 12px; background: var(--neco-ginger); color: var(--neco-on-accent); font-size: 12px; font-weight: 700; line-height: 16px; }
 @container (min-width: 48em) {
-    body.neconyan .neconyan-home-modes-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.55fr); }
+    body.neconyan .neconyan-home-modes-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     body.neconyan .neconyan-home-modes .neconyan-home-mode:last-child:nth-child(odd) { grid-column: auto; }
 }
 @container (max-width: 18em) {

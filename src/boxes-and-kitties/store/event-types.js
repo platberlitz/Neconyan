@@ -75,6 +75,22 @@ export const EVENT_TYPES = Object.freeze([
     'level.gained',
     'perk.earned',
     'perk.named',
+    'kamige.enabled',
+    'scene.opened',
+    'scene.closed',
+    'scene.skipped',
+    'decision.made',
+    'bond.stage',
+    'route.locked',
+    'heart.opened',
+    'testimony.started',
+    'testimony.pressed',
+    'testimony.presented',
+    'testimony.marked',
+    'testimony.ended',
+    'testimony.hinted',
+    'testimony.replied',
+    'deduction.answered',
 ]);
 
 const KNOWN = new Set(EVENT_TYPES);

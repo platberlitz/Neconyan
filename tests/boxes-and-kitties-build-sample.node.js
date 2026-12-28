@@ -162,3 +162,42 @@ test('a build that is not complete, is sealed or has its Opening locked is refus
     assert.equal(kept.data.error, 'part_locked');
     assert.equal(server.model.requests.length, 0, 'nothing was sent');
 });
+
+test('locking Opening while a sample is running keeps the sample as a stale suggestion', async t => {
+    const server = await startServer(t);
+    const asked = Promise.withResolvers();
+    const gate = Promise.withResolvers();
+    server.model.answers.set(null, async request => {
+        if (!isOpening(request)) return { text: '{}', model: 'mock' };
+        asked.resolve();
+        await gate.promise;
+        return {
+            text: [
+                '@narrate: Dusk settles over the hedge gate, and the lantern light shakes in the wind while you wait.',
+                '@narrate: Mira stands close by, watching the dark road with you.',
+                '@narrate: Sir Hesketh Marr stands close by, watching the dark road with you.',
+                '@narrate: Somewhere beyond the briars a horn calls twice, and the gate begins to open.',
+            ].join('\n'),
+            model: 'mock',
+        };
+    });
+    const build = await makeBuild(server, { parts: fixtureParts(), withCard: true });
+    const started = await run(server, build, { action: 'sample-opening' });
+    assert.equal(started.status, 202, JSON.stringify(started.data));
+    await asked.promise;
+    const locked = await call(server, 'PUT', `/builds/${build.id}`, {
+        revision: (await readBuild(server, build.id)).revision,
+        parts: { opening: { locked: true } },
+    });
+    assert.equal(locked.status, 200, JSON.stringify(locked.data));
+    gate.resolve();
+    const done = await settled(server, started.data.generation.operationId);
+    assert.equal(done.status, 'completed', JSON.stringify(done));
+    const after = await readBuild(server, build.id);
+    assert.equal(after.parts.opening.locked, true);
+    assert.equal(after.parts.opening.value.pinned, null, 'the locked opening itself is untouched');
+    const late = after.proposals.filter(entry => entry.part === 'opening');
+    assert.equal(late.length, 1, 'the completed sample is kept as one suggestion');
+    assert.equal(late[0].stale, true, 'the late sample is marked stale');
+    assert.match(late[0].after.pinned.text, /Sir Hesketh Marr stands close by/);
+});

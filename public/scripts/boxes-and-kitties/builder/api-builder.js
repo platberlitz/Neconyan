@@ -5,7 +5,7 @@
 import { isCampaignId } from '../shared/ids.js';
 
 const BASE = '/api/boxes-and-kitties';
-export const BUILD_FILE_PATTERN = /^bk\.build-file\/\d+$/;
+const BUILD_FILE_PATTERN = /^bk\.build-file\/\d+$/;
 export const BUILD_FILE_MAX_BYTES = 2 * 1024 * 1024;
 
 let tokenPromise = null;
@@ -32,16 +32,17 @@ export function isBuildFile(raw) {
     return BUILD_FILE_PATTERN.test(String(raw?.schema ?? ''));
 }
 
-export function createBuilderApi(api) {
+export function createBuilderApi(api, kind = '') {
     let csrf = '';
     if (typeof fetch === 'function') void token().then(value => { csrf = value; });
     return Object.freeze({
-        list: () => api.call('GET', '/builds'),
+        list: () => api.call('GET', `/builds${kind && `?kind=${kind}`}`),
         create: body => api.call('POST', '/builds', body),
         read: id => api.call('GET', buildPath(id)),
         save: (id, body) => api.call('PUT', buildPath(id), body),
-        remove: id => api.call('DELETE', buildPath(id)),
-        duplicate: id => api.call('POST', buildPath(id, '/copy'), {}),
+        remove: (id, album) => api.call('DELETE', buildPath(id), album ? { album } : undefined),
+        duplicate: (id, how = {}) => api.call('POST', buildPath(id, '/copy'), how),
+        keep: id => api.call('POST', buildPath(id, '/keep'), {}),
         importFile: raw => api.call('POST', '/builds/import', raw),
         exportUrl: id => `${BASE}${buildPath(id, '/export')}`,
         saveVersion: (id, name = '') => api.call('POST', buildPath(id, '/versions'), name ? { name } : {}),
@@ -57,7 +58,7 @@ export function createBuilderApi(api) {
                 }).catch(() => {});
                 return true;
             } catch {
-                // Browsers refuse keepalive bodies over 64 KiB; the device copy still holds the typing.
+                // Browsers refuse keepalive bodies over 64 KiB; the device copy holds the typing.
                 return false;
             }
         },

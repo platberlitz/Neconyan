@@ -2,15 +2,15 @@ import { append, button, h, icon } from '../ui.js';
 import { beatsForLines } from '../shared/beats.js';
 import { renderBubble } from '../components/bubble.js';
 import { plaque } from '../components/plaque.js';
-import { chipName, endedLine, patienceLabel } from '../shared/talk-labels.js';
+import { chipName, endedLine, patienceLabel, talkVerb } from '../shared/talk-labels.js';
 
 const ITEM_KINDS = new Set(['show', 'give']);
 const tag = (text, tone) => h('span', { class: 'bk-talk-tag', dataset: tone ? { bkTone: tone } : undefined, text });
-const talkTo = (name, fresh) => [
+const talkTo = (name, chip) => [
     icon('fa-comments'),
-    h('span', { class: 'bk-talk-verb', text: 'Talk' }),
+    h('span', { class: 'bk-talk-verb', text: talkVerb(chip) }),
     h('strong', { class: 'bk-talk-who', 'data-i18n-ignore': 'true', text: name }),
-    fresh ? tag('New', 'new') : null,
+    chip?.talk?.new ? tag('New', 'new') : null,
 ];
 
 // A talk at the table: a picked line shows at once, its reply pending.
@@ -40,7 +40,7 @@ export function createTalk(ctx) {
                     node.dataset.bkState = 'chosen';
                     choose(chip);
                 },
-            }, talkTo(chipName(chip), chip.talk?.new));
+            }, talkTo(chipName(chip), chip));
             return node;
         });
         return h('div', { class: 'bk-talk-row', role: 'group', 'aria-label': 'Talk' }, chips);

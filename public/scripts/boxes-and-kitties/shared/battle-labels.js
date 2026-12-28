@@ -1,6 +1,6 @@
 // Battle words and glyphs; no DOM.
 
-export const INTENT_ICONS = Object.freeze({
+const INTENT_ICONS = Object.freeze({
     attack: 'fa-crosshairs', heavy: 'fa-burst', area: 'fa-burst', guard: 'fa-shield-halved',
     buff: 'fa-arrow-up', debuff: 'fa-arrow-down', summon: 'fa-user-plus', special: 'fa-star',
     flee: 'fa-person-running', yield: 'fa-flag',
@@ -36,7 +36,7 @@ const CHASE_ICONS = Object.freeze({
     flee: 'fa-door-open', yield: 'fa-flag',
 });
 
-export const FRAME_COPY = Object.freeze({
+const FRAME_COPY = Object.freeze({
     fight: Object.freeze({ id: 'fight', title: 'Fight', pool: 'Health', guard: 'Guard', leadLabel: '', groups: Object.freeze({ attack: 'Attack', powers: 'Powers', team: 'Team', move: 'Move' }) }),
     showdown: Object.freeze({ id: 'showdown', title: 'Showdown', pool: 'Composure', guard: 'Alibi', leadLabel: '', groups: Object.freeze({ attack: 'Press', powers: 'Tricks', team: 'Team', move: 'Tactics' }) }),
     chase: Object.freeze({ id: 'chase', title: 'Chase', pool: 'Stamina', guard: 'Footing', leadLabel: 'Stamina lead', groups: Object.freeze({ attack: 'Surge', powers: 'Tricks', team: 'Team', move: 'Pace' }) }),
@@ -44,7 +44,7 @@ export const FRAME_COPY = Object.freeze({
 
 export const frameCopy = frame => FRAME_COPY[frame] ?? FRAME_COPY.fight;
 
-export const CARD_ICONS = Object.freeze({
+const CARD_ICONS = Object.freeze({
     strike: 'fa-hand-fist', power: 'fa-wand-sparkles', defend: 'fa-shield-halved', item: 'fa-flask',
     coordinate: 'fa-people-group', combo: 'fa-link', reposition: 'fa-arrows-left-right',
     stabilise: 'fa-heart-pulse', situational: 'fa-layer-group', objective: 'fa-scroll',
@@ -57,7 +57,7 @@ const CARD_GROUP_OF = Object.freeze({
     defend: 'move', item: 'move', reposition: 'move', retreat: 'move', surrender: 'move', yield: 'move',
 });
 
-export const CARD_GROUPS = Object.freeze([
+const CARD_GROUPS = Object.freeze([
     { id: 'attack', label: 'Attack' },
     { id: 'powers', label: 'Powers' },
     { id: 'team', label: 'Team' },

@@ -35,7 +35,7 @@ function task(ctx) {
     const policy = houseVoicePolicy(gm);
     const name = sanitiseText(gm.displayName || 'The Game Master', { max: 80 });
     return [
-        `You are ${name}, the Game Master, talking to the player directly before the campaign is written. ${ASK_TASK}`,
+        `You are ${name}, the Game Master, talking to the player directly before the ${ctx.kamige ? 'kamige' : 'campaign'} is written. ${ASK_TASK}`,
         'This is your voice for asides to the player, not narration: you are speaking to them, not telling the story.',
         ASK_SPEECH_LINE,
         'Open with one short greeting line to the player, in your voice, under 200 characters.',

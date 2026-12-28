@@ -1,0 +1,255 @@
+{
+  "schema": "bk.pack-details/1",
+  "genres": {
+    "twelve-for-supper": "gothic-horror",
+    "kneading-you": "romance"
+  },
+  "expressions": [
+    "pleased",
+    "smug",
+    "flustered",
+    "worried",
+    "shocked",
+    "wince",
+    "grim",
+    "thinking",
+    "laughing",
+    "proud",
+    "mourning"
+  ],
+  "people": {
+    "kneading-you": [
+      {
+        "id": "sc-kneading-you-tobias-toby-penhallow",
+        "name": "Tobias 'Toby' Penhallow",
+        "role": "Head baker",
+        "focus": {
+          "x": 0.4792,
+          "y": 0.1143
+        },
+        "head": {
+          "top": 0.0479,
+          "h": 0.1328
+        }
+      },
+      {
+        "id": "sc-kneading-you-billie-oduya",
+        "name": "Billie Oduya",
+        "role": "Driver of the last tram",
+        "focus": {
+          "x": 0.5078,
+          "y": 0.1235
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.1533
+        }
+      },
+      {
+        "id": "sc-kneading-you-noor-castellan",
+        "name": "Noor Castellan",
+        "role": "The four o'clock customer",
+        "focus": {
+          "x": 0.4844,
+          "y": 0.1113
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.1289
+        }
+      },
+      {
+        "id": "sc-kneading-you-philippa-marchpane",
+        "name": "Philippa Marchpane",
+        "role": "Your great-aunt, retired",
+        "focus": {
+          "x": 0.5326,
+          "y": 0.126
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.1582
+        }
+      },
+      {
+        "id": "sc-kneading-you-edwin-tansy",
+        "name": "Edwin Tansy",
+        "role": "Market steward",
+        "focus": {
+          "x": 0.5169,
+          "y": 0.1235
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.1533
+        }
+      },
+      {
+        "id": "sc-kneading-you-crumpet",
+        "name": "Crumpet",
+        "role": "The shop cat",
+        "focus": {
+          "x": 0.5156,
+          "y": 0.5454
+        },
+        "head": {
+          "top": 0.4707,
+          "h": 0.1494
+        }
+      }
+    ],
+    "twelve-for-supper": [
+      {
+        "id": "sc-twelve-for-supper-bryony-sallow",
+        "name": "Bryony Sallow",
+        "role": "Runs the bus-stop shop",
+        "focus": {
+          "x": 0.4727,
+          "y": 0.1157
+        },
+        "head": {
+          "top": 0.0459,
+          "h": 0.1396
+        }
+      },
+      {
+        "id": "sc-twelve-for-supper-kit-arkwright",
+        "name": "Kit Arkwright",
+        "role": "The sexton's apprentice",
+        "focus": {
+          "x": 0.5091,
+          "y": 0.1123
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.1309
+        }
+      },
+      {
+        "id": "sc-twelve-for-supper-mrs-agnes-thistlewood",
+        "name": "Mrs Agnes Thistlewood",
+        "role": "Lays the Well Supper",
+        "focus": {
+          "x": 0.4818,
+          "y": 0.1152
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.1367
+        }
+      },
+      {
+        "id": "sc-twelve-for-supper-dr-orrin-peake",
+        "name": "Dr Orrin Peake",
+        "role": "The village doctor",
+        "focus": {
+          "x": 0.5378,
+          "y": 0.1113
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.1289
+        }
+      },
+      {
+        "id": "sc-twelve-for-supper-rumia-rudd",
+        "name": "Rumia Rudd",
+        "role": "The missing friend, a teacher",
+        "focus": {
+          "x": 0.5221,
+          "y": 0.1235
+        },
+        "head": {
+          "top": 0.0469,
+          "h": 0.1533
+        }
+      },
+      {
+        "id": "sc-twelve-for-supper-bobbin",
+        "name": "Bobbin",
+        "role": "The village cat",
+        "focus": {
+          "x": 0.6576,
+          "y": 0.6172
+        },
+        "head": {
+          "top": 0.5391,
+          "h": 0.1562
+        }
+      }
+    ]
+  },
+  "backgrounds": {
+    "romance": {
+      "title": "Romance",
+      "pictures": [
+        {
+          "id": "bg-ro-corner-cafe",
+          "alt": "Romance scene: a corner cafe with two empty cups on a small table by rain-dotted windows, evening.",
+          "tags": [
+            "background",
+            "romance",
+            "mood-charming",
+            "kittyless-safe",
+            "arena:cover"
+          ]
+        },
+        {
+          "id": "bg-ro-riverside-walk",
+          "alt": "Romance scene: a riverside walk after rain with lamps, a bench under a willow and an arched stone bridge, dusk.",
+          "tags": [
+            "background",
+            "romance",
+            "mood-pensive",
+            "kittyless-safe",
+            "arena:cover"
+          ]
+        },
+        {
+          "id": "bg-ro-night-market",
+          "alt": "Romance scene: a night market lane under paper lanterns between stalls of flowers, fruit and steaming pans, night.",
+          "tags": [
+            "background",
+            "romance",
+            "mood-lively",
+            "kittyless-safe",
+            "arena:narrow"
+          ]
+        },
+        {
+          "id": "bg-ro-rooftop-garden",
+          "alt": "Romance scene: a rooftop garden with potted roses, string lights and a table for two above the town, sunset.",
+          "tags": [
+            "background",
+            "romance",
+            "mood-hopeful",
+            "kittyless-safe",
+            "arena:high-ground"
+          ]
+        },
+        {
+          "id": "bg-ro-second-hand-bookshop",
+          "alt": "Romance scene: a second-hand bookshop with tall shelves, a rolling ladder and a worn armchair, late afternoon.",
+          "tags": [
+            "background",
+            "romance",
+            "mood-charming",
+            "kittyless-safe",
+            "arena:narrow"
+          ]
+        },
+        {
+          "id": "bg-ro-railway-platform",
+          "alt": "Romance scene: a quiet country railway platform with an iron and glass canopy, a clock and a bench in the mist, early morning.",
+          "tags": [
+            "background",
+            "romance",
+            "mood-pensive",
+            "kittyless-safe",
+            "arena:cover"
+          ]
+        }
+      ]
+    }
+  }
+}

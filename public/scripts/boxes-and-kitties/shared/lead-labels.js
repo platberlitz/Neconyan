@@ -11,7 +11,7 @@ export const HINT_ERRORS = {
     no_more_hints: 'You have every hint for this step.',
     hint_not_offered: 'No more hints on this difficulty.',
     hint_unaffordable: 'Not enough Resolve to spare.',
-    campaign_sealed: 'This campaign has ended.',
+    campaign_sealed: 'This story has ended.',
 };
 const SETTLED = ['awaiting-choice', 'awaiting-advance'];
 
