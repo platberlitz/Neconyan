@@ -145,7 +145,7 @@ for (const phone of [true, false]) {
         for (const name of [/^Talk to Miso\b/, 'Ask Miso what the label says']) {
             const button = choices.getByRole('button', { name, includeHidden: true });
             await goToChoice(page, button, phone);
-            await follow(page, () => press(page, button, phone));
+            await follow(page, () => press(page, button, phone), id);
         }
         await expect(page.locator(`${ROOT} .bk-story-pager`)).toContainText('Miso reads it out in the voice of a station announcer');
         await checkTravellingInvite(page, phone, 'Joss Finch');
@@ -160,7 +160,7 @@ for (const phone of [true, false]) {
             await answerDialog(page, phone, 'Close');
         }
         for (let step = 0; step < 14 && on() === 'a-parcel-for-nobody'; step++) {
-            await follow(page, () => playOne(page, phone, step));
+            await follow(page, () => playOne(page, phone, step), id);
             await settled(page);
         }
         expect(on()).toBe('signed-for');

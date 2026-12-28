@@ -126,7 +126,8 @@ for (const device of ['phone', 'desktop']) {
         expect(await avatarPanel(page)).toBeNull();
         await showStory(page, phone);
         await goToChoicesPage(page, phone);
-        const choice = page.locator(`${ROOT} .bk-plaque:not([disabled]):not(.bk-offer)`).first();
+        const choice = page.locator(`${ROOT} .bk-page--choices .bk-plaque:not([disabled]):not(.bk-offer)`).first();
+        await goToChoice(page, choice, phone);
         await storyScreenshot(page, info, scenario, phone, 'choice');
         await press(page, choice, phone);
         if (await choice.getAttribute('data-bk-confirm') === 'true') await press(page, choice, phone);

@@ -92,7 +92,7 @@ export async function playOne(page, phone, turn) {
 }
 
 /** Makes one press and waits for both the saved turn and the new page. */
-export async function follow(page, act) {
+export async function follow(page, act, campaignId = null) {
     const choices = page.locator(`${ROOT} .bk-page--choices`);
     const markup = () => choices.evaluateAll(pages => pages.map(card => card.innerHTML));
     const saved = id => page.evaluate(async id => {
@@ -102,7 +102,7 @@ export async function follow(page, act) {
         const { state } = await api.campaign(campaignId);
         return { campaignId, seq: state.seq, turn: state.turn, phase: state.phase };
     }, id);
-    const turn = await saved(null);
+    const turn = await saved(campaignId);
     const before = JSON.stringify(await markup());
     await act();
     await expect.poll(async () => {
