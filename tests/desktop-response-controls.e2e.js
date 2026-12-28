@@ -1,4 +1,4 @@
-/* global window, document, getComputedStyle */
+/* global window, document, getComputedStyle, Element, requestAnimationFrame */
 /* eslint-disable playwright/no-force-option -- Exercise the style matrix without repeatedly opening Appearance. */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
@@ -205,4 +205,48 @@ test('last response controls stay above the toolbar at the bottom of a long chat
     await expect(page.locator('#chat .last_mes .mes_text')).toContainText('Second response.');
     await footer.locator('.swipe_left').click();
     await expect(page.locator('#chat .last_mes .mes_text')).not.toContainText('Second response.');
+});
+
+test('a refresh that changes nothing measures no messages, and a new control still keeps the reader in place', async ({ app }) => {
+    const account = await app.account();
+    const page = await account.open({ workspace: false });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.evaluate(async avatar => {
+        const context = window.SillyTavern.getContext();
+        await context.getCharacters();
+        await context.selectCharacterById(context.characters.findIndex(character => character.avatar === avatar));
+    }, account.avatar);
+    const footer = page.locator('#chat .last_mes .nn-response-controls');
+    await expect(footer).toHaveCount(1);
+
+    await page.evaluate(() => {
+        const measure = Element.prototype.getBoundingClientRect;
+        Error.stackTraceLimit = 50;
+        window.responseControlReads = 0;
+        Element.prototype.getBoundingClientRect = function () {
+            if (new Error().stack.includes('desktop-response-controls.js')) window.responseControlReads++;
+            return measure.call(this);
+        };
+    });
+    const readsAfter = change => page.evaluate(async source => {
+        const frames = async () => {
+            for (let index = 0; index < 4; index++) await new Promise(resolve => requestAnimationFrame(resolve));
+        };
+        await frames();
+        window.responseControlReads = 0;
+        const message = document.querySelector('#chat .last_mes');
+        if (source === 'class') message.classList.toggle('nn-test-marker');
+        else {
+            const arrow = document.createElement('div');
+            arrow.className = 'deep-swipe-right assistant-swipe-arrow';
+            message.querySelector('.swipeRightBlock').before(arrow);
+        }
+        await frames();
+        return window.responseControlReads;
+    }, change);
+
+    expect(await readsAfter('class')).toBe(0);
+    expect(await readsAfter('control')).toBeGreaterThan(0);
+    await expect(footer.locator('.assistant-swipe-arrow')).toHaveCount(1);
+    expect(await readsAfter('class')).toBe(0);
 });

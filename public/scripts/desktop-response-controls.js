@@ -29,6 +29,29 @@ function restore(message, state) {
     managed.delete(message);
 }
 
+function findUnmanagedControls(message, state) {
+    return [...message.querySelectorAll(controlSelector), ...(state?.footer.querySelectorAll(controlSelector) ?? [])]
+        .filter(control => !state?.controls.has(control));
+}
+
+/** Whether a refresh would leave this reply exactly as it is. */
+function isSettled(message, below, rippleInside) {
+    const block = message.querySelector(':scope > .mes_block');
+    if (!block) return true;
+    const state = managed.get(message);
+    if (findUnmanagedControls(message, state).length) return false;
+    if (!state) return true;
+    if ([...state.controls.keys()].some(control => !state.footer.contains(control))) return false;
+    if (rippleInside) {
+        const spacers = block.querySelectorAll(':scope > .nn-response-controls-spacer');
+        if (spacers.length !== 1 || spacers[0] !== state.spacer || state.spacer !== block.lastElementChild) return false;
+    } else if (state.spacer?.parentNode) return false;
+    const parent = below || rippleInside ? message : block;
+    return state.footer === parent.lastElementChild
+        && message.classList.contains('nn-ripple-response-controls-inside') === rippleInside
+        && message.classList.contains('nn-response-controls-below') === below;
+}
+
 /** Finish footer placement before an atomic saved-reply swap restores the reading position. */
 export function refreshDesktopResponseControls({ preserveReader = false } = {}) {
     if (!desktop) return;
@@ -39,6 +62,11 @@ export function refreshDesktopResponseControls({ preserveReader = false } = {}) 
     const messages = enabled && chat ? [...chat.querySelectorAll('.mes:not(.smallSysMes, [is_system="true"])')]
         .filter(message => managesResponseControls(wide, tabletNow, message) && (message.matches('.last_mes, :has(.deep-swipe-right)') || document.body.classList.contains('swipeAllMessages'))) : [];
     const wanted = new Set(messages);
+    // At tablet width Tide is always 'inside': the desktop placement only applies from 1001px.
+    const below = wide && document.body.dataset.desktopResponseControls === 'below';
+    const rippleInside = !below && document.body.matches('.neconyan.ripplestyle[data-neconyan-chat-mode="roleplay"]:not(.sbterm, .neco-own-surface)');
+    if ([...managed].every(([message, state]) => wanted.has(message) && state.footer.isConnected)
+        && messages.every(message => isSettled(message, below, rippleInside))) return;
     const apply = () => {
         for (const [message, state] of managed) {
             if (!wanted.has(message) || !state.footer.isConnected) restore(message, state);
@@ -47,8 +75,7 @@ export function refreshDesktopResponseControls({ preserveReader = false } = {}) 
             const block = message.querySelector(':scope > .mes_block');
             if (!block) continue;
             let state = managed.get(message);
-            const controls = [...message.querySelectorAll(controlSelector), ...(state?.footer.querySelectorAll(controlSelector) ?? [])]
-                .filter(control => !state?.controls.has(control));
+            const controls = findUnmanagedControls(message, state);
             if (!state && !controls.length) continue;
             if (!state) {
                 const footer = document.createElement('div');
@@ -74,9 +101,6 @@ export function refreshDesktopResponseControls({ preserveReader = false } = {}) 
                     state.controls.delete(control);
                 }
             }
-            // At tablet width Tide is always 'inside': the desktop placement only applies from 1001px.
-            const below = wide && document.body.dataset.desktopResponseControls === 'below';
-            const rippleInside = !below && document.body.matches('.neconyan.ripplestyle[data-neconyan-chat-mode="roleplay"]:not(.sbterm, .neco-own-surface)');
             if (rippleInside) {
                 if (!state.spacer) {
                     state.spacer = document.createElement('div');
