@@ -183,11 +183,16 @@ for (const layouts of [LAYOUTS.slice(0, 3), LAYOUTS.slice(3, 6), LAYOUTS.slice(6
         const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
         const jump = page.locator(`${ROOT} .bk-story-pager .bk-to-choices-btn`);
         const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+        // Start with a wide page so the fixture extends the original button, not a continuation.
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await expect(page.locator(ROOT)).toHaveAttribute('data-bk-device', 'desktop');
+        await expect(page.locator(`${ROOT} .bk-table-view`)).not.toHaveAttribute('data-bk-small-pages');
         await goToChoicesPage(page, true);
         const captions = page.locator(`${choices} .bk-plaque-text`);
         const expected = await captions.evaluateAll(labels => {
             const plan = 'Ask the keeper what she saw after the last bell, compare her story with the marks on the window, and read the notebook without letting the others know which names you recognise. If the back steps are still wet, follow the marks down to the landing, get a good look at the boat that left them, and come back inside before anyone starts counting who has gone. Leave the book where she will find it and put the key back in the drawer so she can still lock up.';
-            labels.find(label => label.closest('button[data-choice-id]')).textContent += ` ${plan}`;
+            const first = labels.find(label => label.closest('button[data-choice-id]'));
+            first.textContent = `${first.textContent} ${plan}`;
             return labels.map(label => label.textContent.trim()).join(' ');
         });
         const firstChoices = async () => {
