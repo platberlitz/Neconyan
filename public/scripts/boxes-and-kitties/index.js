@@ -209,7 +209,7 @@ function setKind(root, kind) {
     if (changed && root.isConnected) root.dispatchEvent(new CustomEvent('bk-kind', { bubbles: true }));
 }
 
-function createSession(activeProof, kind) {
+function createSession({ activeProof, castGroups }, kind) {
     const controller = new AbortController();
     const { signal } = controller;
     const api = createApi({ signal, kind: () => root.dataset.bkKind });
@@ -274,6 +274,7 @@ function createSession(activeProof, kind) {
         signal,
         api,
         activeProof,
+        castGroups,
         root,
         sheld,
         table: null,
@@ -686,7 +687,7 @@ export async function open(options = {}) {
         if (options.route || options.card) await route(session, options.route, options.card);
         return true;
     }
-    const state = createSession(options.activeProof, kind);
+    const state = createSession(options, kind);
     session = state;
     globalThis.NeconyanBoxesAndKitties = Object.freeze({ isBusy: () => Boolean(session?.busy) });
 

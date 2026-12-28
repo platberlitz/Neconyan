@@ -25,17 +25,17 @@ const LABELS = ['h2', 'h3', '.bk-button', 'label', 'li', 'p'].map(part => `.bk-c
 const CARDS = {
     'oriel.png': {
         name: 'Oriel',
-        description: 'Oriel keeps the signal box at Fenmarket station and writes every arrival in a green ledger.',
+        description: 'Oriel keeps the signal box at Fenmarket station and writes every arrival in a green daybook.',
         personality: 'Patient and dry.',
         scenario: 'The night train to Fenmarket is three hours late and the line has gone quiet.',
-        first_mes: 'Oriel sets two cups on the signal desk and says the last train never arrived. *She does not look up from the ledger, and the lamp behind her has been burning since the afternoon before last.*',
+        first_mes: 'Oriel sets two cups on the signal desk and says the last train never arrived. *She does not look up from the daybook, and the lamp behind her has been burning since the afternoon before last.*',
         alternate_greetings: ['Oriel waves a lamp from the far platform.'],
         group_only_greetings: ['Everybody is on the platform already.'],
         system_prompt: 'Stay in character.',
         creator_notes: 'Best with a slow story.',
         tags: ['Cyberpunk'],
         extensions: { world: 'A book nobody has' },
-        character_book: { name: 'Signals', entries: [{ keys: ['ledger'], content: 'The green ledger has one page cut out.', enabled: true }] },
+        character_book: { name: 'Signals', entries: [{ keys: ['daybook'], content: 'The green daybook has one page cut out.', enabled: true }] },
     },
     'wren.png': { name: 'Wren', description: 'Wren sweeps the platform.' },
     'moss.png': { name: 'Moss', description: 'Moss sells tickets.' },
@@ -198,26 +198,26 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await settle(page);
         await screenshot(page, info, `card-story-mine-${size}`);
         // The buttons that were there before keep their place and size. 'Before' is the toolbar without the new
-        // button and without the style it brought to the one above it.
+        // button and without the class its style rule finds the one above it by.
         const toolbar = page.locator(`${GALLERY} .bk-scn-toolbar`);
-        const places = () => toolbar.evaluate(bar => [...bar.querySelectorAll('.bk-scn-make, .bk-scn-import, .bk-scn-build')].map(node => {
+        const places = () => toolbar.evaluate(bar => [...bar.querySelectorAll('.bk-button:not(.bk-scn-from-card)')].map(node => {
             const { left, top, width, height } = node.getBoundingClientRect();
             return [left, top, width, height].map(Math.round);
         }));
         const now = await places();
         await toolbar.evaluate(bar => {
             const [own, build] = ['.bk-scn-from-card', '.bk-scn-build'].map(part => bar.querySelector(part));
-            window.cardStoryButton = { own, build, style: build.getAttribute('style') };
+            window.cardStoryButton = { own, build };
             own.remove();
-            build.removeAttribute('style');
+            build.classList.remove('bk-scn-build');
         });
         await settle(page);
         const moved = { now, before: await places() };
         await screenshot(page, info, `card-story-mine-before-${size}`);
         await toolbar.evaluate(bar => {
-            const { own, build, style } = window.cardStoryButton;
+            const { own, build } = window.cardStoryButton;
             bar.append(own);
-            if (style !== null) build.setAttribute('style', style);
+            build.classList.add('bk-scn-build');
         });
         expect(moved.now).toHaveLength(3);
         expect(moved.now).toEqual(moved.before);

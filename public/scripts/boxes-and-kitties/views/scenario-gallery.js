@@ -60,9 +60,6 @@ function slug(text) {
 
 const simpleMode = () => Boolean(globalThis.document?.documentElement?.classList?.contains('neconyan-simple-mode'));
 
-// On a phone the toolbar is a grid of two columns; in the desktop row this does nothing.
-const WHOLE_ROW = 'grid-column: 1 / -1';
-
 // Bundled scenarios are read-only (Customise copies them); nothing is written until Begin.
 // onBuild opens the builder: { id }, { scenarioId } ('Build out') or {} (new). onPlay plays a build.
 export function createScenarioGallery({ scenarios, initialScenario, genres = [], api = null, onPick, onEdit, onBuild = null, onFromCard = null, onPlay = null, useArtPacks = true, srp = {}, kamige = false }) {
@@ -105,8 +102,8 @@ export function createScenarioGallery({ scenarios, initialScenario, genres = [],
     const toolbar = api ? h('div', { class: 'bk-scn-toolbar' }, [
         kamige ? null : button('Make your own', { iconName: 'fa-pen-nib', className: 'bk-scn-make', onclick: () => onEdit?.(null) }),
         button('Import a file', { iconName: 'fa-file-import', className: 'bk-scn-import', onclick: () => fileInput.click() }),
-        builder ? button(kamige ? 'Make a kamige' : 'Build a campaign', { iconName: 'fa-cubes-stacked', className: 'bk-scn-build', hidden: true, style: kamige ? null : WHOLE_ROW, onclick: () => startBuild() }) : null,
-        builder && onFromCard ? button('Make from a character', { iconName: 'fa-address-card', className: 'bk-scn-from-card', hidden: true, style: WHOLE_ROW, onclick: () => startBuild(onFromCard) }) : null,
+        builder ? button(kamige ? 'Make a kamige' : 'Build a campaign', { iconName: 'fa-cubes-stacked', className: 'bk-scn-build', hidden: true, onclick: () => startBuild() }) : null,
+        builder && onFromCard ? button('Make from a character', { iconName: 'fa-address-card', className: 'bk-scn-from-card', hidden: true, onclick: () => startBuild(onFromCard) }) : null,
     ]) : null;
     // Mine only.
     const buildButtons = toolbar?.querySelectorAll('.bk-scn-build, .bk-scn-from-card') ?? [];

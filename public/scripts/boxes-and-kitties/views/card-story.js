@@ -30,11 +30,12 @@ function choiceRow({ type = 'checkbox', name, value, checked, disabled, onchange
  * @param {object} options.api the mode's request helper
  * @param {'campaign'|'kamige'} options.kind what the card is made into
  * @param {string|null} options.card the card's file name when the player has already chosen it in the library
+ * @param {() => {id: string, name: string, members: {avatar: string, name: string}[]}[]} options.castGroups the player's groups, from the rest of the app
  * @param {string} options.language the language stories are written in, in words
  * @param {(id: string) => Promise<void>} options.onMade opens the build that was made
  * @param {() => void} options.onClose
  */
-export function createCardStory({ api, kind = 'campaign', card = null, language = '', signal, onMade, onClose }) {
+export function createCardStory({ api, kind = 'campaign', card = null, castGroups = () => [], language = '', signal, onMade, onClose }) {
     const kamige = kind === 'kamige';
     const routes = createBuilderApi(api);
     let sheet = null;
@@ -153,9 +154,9 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
         page.hidden = bar.hidden = true;
         picker.hidden = false;
         say('');
-        const groups = another ? library().groups.filter(group => members(group).length) : [];
+        const groups = another ? castGroups().filter(group => members(group).length) : [];
         wholeGroup.hidden = !groups.length;
-        wholeGroup.replaceChildren(h('option', { value: '', text: 'Bring a whole group' }), ...groups.map(group => h('option', { value: String(group.id), 'data-i18n-ignore': '', text: group.name })));
+        wholeGroup.replaceChildren(h('option', { value: '', text: 'Bring a whole group' }), ...groups.map(group => h('option', { value: group.id, 'data-i18n-ignore': '', text: group.name })));
         // Each time somebody else is looked for, so the last search would only hide them.
         if (search.value || !list.children.length) {
             search.value = '';
@@ -174,22 +175,11 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
         title.focus({ preventScroll: true });
     }
 
-    /** The player's groups and characters, as the rest of the app holds them. */
-    function library() {
-        const { groups = [], characters = [] } = globalThis.SillyTavern?.getContext?.() ?? {};
-        return { groups, characters };
-    }
-
-    /** Who a group would add: the members the library still has, without anybody chosen already. */
-    function members(group) {
-        const { characters } = library();
-        return (group.members ?? [])
-            .filter(avatar => avatar !== sheet.card && !wanted.others.some(other => other.avatar === avatar))
-            .map(avatar => characters.find(item => item?.avatar === avatar)).filter(Boolean);
-    }
+    /** Who a group would add: its members, without anybody chosen already. */
+    const members = group => group.members.filter(({ avatar }) => avatar !== sheet.card && !wanted.others.some(other => other.avatar === avatar));
 
     function bringGroup() {
-        const group = library().groups.find(item => String(item.id) === wholeGroup.value);
+        const group = castGroups().find(item => item.id === wholeGroup.value);
         wholeGroup.value = '';
         if (group) add(members(group));
     }

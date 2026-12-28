@@ -198,6 +198,7 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
             kittyless: ctx.isKittyless(),
             api: state.api,
             activeProof: state.activeProof,
+            castGroups: state.castGroups,
             signal: state.signal,
             initialUseArtPacks: state.setupUseArtPacks,
             onUseArtPacksChange: value => { state.setupUseArtPacks = Boolean(value); },

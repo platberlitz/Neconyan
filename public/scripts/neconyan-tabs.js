@@ -721,12 +721,22 @@ async function activeGenerationProof() {
         throw error;
     }
 }
+/** The player's groups with the members the library still has, for a story several characters begin together. */
+function storyCastGroups() {
+    const { groups, characters: library } = getSillyTavernContext() ?? {};
+    return (groups ?? []).map(group => ({
+        id: String(group.id),
+        name: group.name,
+        members: (group.members ?? []).map(avatar => library?.find(item => item?.avatar === avatar)).filter(Boolean)
+            .map(item => ({ avatar: item.avatar, name: item.name })),
+    }));
+}
 globalThis.NeconyanModeLifecycle ||= {};
 globalThis.NeconyanModeLifecycle['boxes-and-kitties'] = Object.freeze({
     async open(options = {}) {
         const module = await loadBoxesAndKitties();
         boxesAndKittiesChatId = String(getCurrentChatId() || '');
-        const opening = module.open({ ...options, activeProof: activeGenerationProof });
+        const opening = module.open({ ...options, activeProof: activeGenerationProof, castGroups: storyCastGroups });
         // The tour is about campaigns, so a kamige opens without it.
         if (options.kind === 'kamige') return opening;
         // The tour loads while the mode opens. Hall controls added later would move New game under a tap.
