@@ -1,4 +1,4 @@
-import { characters, chat, eventSource, event_types, generateRaw, getCurrentChatId, messageFormatting, reloadCurrentChat, saveSettingsDebounced, this_chid } from '../../../script.js';
+import { characters, chat, eventSource, event_types, generateRaw, getCurrentChatId, messageFormatting, reloadCurrentChat, saveSettingsDebounced, substituteParams, this_chid } from '../../../script.js';
 import { extension_settings, getContext, renderExtensionTemplateAsync } from '../../extensions.js';
 import { selected_group } from '../../group-chats.js';
 import { callGenericPopup, Popup, POPUP_TYPE } from '../../popup.js';
@@ -8,6 +8,7 @@ import { commonEnumProviders, enumIcons } from '../../slash-commands/SlashComman
 import { SlashCommandEnumValue, enumTypes } from '../../slash-commands/SlashCommandEnumValue.js';
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { download, equalsIgnoreCaseAndAccents, escapeHtml, getFileText, getSortableDelay, isFalseBoolean, isTrueBoolean, regexFromString, setInfoBlock, uuidv4 } from '../../utils.js';
+import { replaceWithRegex } from '../../regex-utils.js';
 import { allowPresetScripts, allowScopedScripts, disallowPresetScripts, disallowScopedScripts, getCurrentPresetAPI, getCurrentPresetName, getRegexScripts, getScriptsByType, isPresetScriptsAllowed, isScopedScriptsAllowed, regex_placement, RegexProvider, runRegexScript, saveScriptsByType, SCRIPT_TYPE_UNKNOWN, SCRIPT_TYPES, substitute_find_regex } from './engine.js';
 import { localizeMessage, t, translate } from '../../i18n.js';
 import { shownError } from '../../shown-error.js';
@@ -1211,75 +1212,101 @@ async function onRegexEditorOpenClick(existingId, scriptType, draft = null) {
 }
 
 /**
- * Builds an HTML string for a replacement, highlighting literal parts in green
- * and keeping back-referenced parts plain.
- * @param {RegExpMatchArray} match The match object from `matchAll`.
- * @param {string} pattern The replacement pattern string (e.g., "new text $1").
- * @returns {string} The constructed HTML string.
+ * Strips resolved trimStrings from a captured value, matching `filterString` in engine.js.
+ * @param {string} value Captured group value.
+ * @param {string[]} [trimStrings] Trim strings from the script.
+ * @returns {string} The trimmed value.
  */
-function buildReplacementHtml(match, pattern) {
-    const container = document.createDocumentFragment();
-    let lastIndex = 0;
-    const backrefRegex = /\$\$|\$&|\$`|\$'|\$(\d{1,2})/g;
+function applyDebuggerTrimStrings(value, trimStrings) {
+    if (!Array.isArray(trimStrings) || trimStrings.length === 0) {
+        return value;
+    }
 
-    let reMatch;
-    while ((reMatch = backrefRegex.exec(pattern)) !== null) {
-        // Part of the pattern before the back-reference is a literal.
-        const literalPart = pattern.substring(lastIndex, reMatch.index);
+    let result = value;
+    for (const trimString of trimStrings) {
+        if (typeof trimString !== 'string' || !trimString) {
+            continue;
+        }
+        const resolved = substituteParams(trimString);
+        if (typeof resolved === 'string' && resolved.length > 0) {
+            result = result.replaceAll(resolved, '');
+        }
+    }
+    return result;
+}
+
+/**
+ * Renders replacement plain text, highlighted diff HTML, and character counts for a single match.
+ * @param {RegExpMatchArray} match The match object (with `groups` attached when named groups exist).
+ * @param {string} pattern The replacement pattern string.
+ * @param {string[]} [trimStrings=[]] Trim strings to strip from non-empty captures.
+ * @returns {{ plainText: string, html: string, charsAdded: number, charsKept: number }}
+ */
+function renderDebuggerReplacement(match, pattern, trimStrings = []) {
+    const patternStr = String(pattern ?? '');
+    const tokenRegex = /{{match}}|\$(\d+)|\$<([^>]+)>/gi;
+    let lastIndex = 0;
+    let plainText = '';
+    let html = '';
+    let charsAdded = 0;
+    let charsKept = 0;
+
+    let tokenMatch;
+    while ((tokenMatch = tokenRegex.exec(patternStr)) !== null) {
+        const literalPart = patternStr.slice(lastIndex, tokenMatch.index);
         if (literalPart) {
-            const mark = document.createElement('mark');
-            mark.className = 'green_hl';
-            mark.innerText = literalPart;
-            container.appendChild(mark);
+            plainText += literalPart;
+            charsAdded += literalPart.length;
+            html += `<mark class="green_hl">${escapeHtml(literalPart)}</mark>`;
         }
 
-        const backref = reMatch[0];
-        if (backref === '$$') {
-            container.appendChild(document.createTextNode('$'));
-        } else if (backref === '$&') {
-            const mark = document.createElement('mark');
-            mark.className = 'yellow_hl';
-            mark.innerText = match[0];
-            container.appendChild(mark);
-        } else if (backref === '$`') {
-            container.appendChild(document.createTextNode(match.input.substring(0, match.index)));
-        } else if (backref === '$\'') {
-            container.appendChild(document.createTextNode(match.input.substring(match.index + match[0].length)));
-        } else { // It's a numbered capture group, $n.
-            const groupIndex = parseInt(reMatch[1], 10);
-            if (groupIndex > 0 && groupIndex < match.length && match[groupIndex] !== undefined) {
-                const mark = document.createElement('mark');
-                mark.className = 'yellow_hl';
-                mark.innerText = match[groupIndex];
-                container.appendChild(mark);
-            } else {
-                // Not a valid group index, treat it as a literal.
-                const mark = document.createElement('mark');
-                mark.className = 'green_hl';
-                mark.innerText = backref;
-                container.appendChild(mark);
+        const [, num, groupName] = tokenMatch;
+        let rawValue;
+        if (num === undefined && groupName === undefined) {
+            rawValue = match[0];
+        } else if (num !== undefined) {
+            const groupIndex = Number(num);
+            rawValue = groupIndex < match.length ? match[groupIndex] : undefined;
+        } else {
+            rawValue = match.groups && Object.hasOwn(match.groups, groupName) ? match.groups[groupName] : undefined;
+        }
+
+        if (typeof rawValue === 'string' && rawValue) {
+            const value = applyDebuggerTrimStrings(rawValue, trimStrings);
+            if (value) {
+                plainText += value;
+                charsKept += value.length;
+                html += `<mark class="yellow_hl">${escapeHtml(value)}</mark>`;
             }
         }
-        lastIndex = backrefRegex.lastIndex;
+
+        lastIndex = tokenRegex.lastIndex;
     }
 
-    // The final part of the pattern after the last back-reference.
-    const finalLiteralPart = pattern.substring(lastIndex);
+    const finalLiteralPart = patternStr.slice(lastIndex);
     if (finalLiteralPart) {
-        const mark = document.createElement('mark');
-        mark.className = 'green_hl';
-        mark.innerText = finalLiteralPart;
-        container.appendChild(mark);
+        plainText += finalLiteralPart;
+        charsAdded += finalLiteralPart.length;
+        html += `<mark class="green_hl">${escapeHtml(finalLiteralPart)}</mark>`;
     }
 
-    // To get the HTML content, we need a temporary parent element.
-    const tempDiv = document.createElement('div');
-    tempDiv.appendChild(container);
-    return tempDiv.innerHTML;
+    return { plainText, html, charsAdded, charsKept };
+}
+
+/**
+ * Builds an HTML representation of the replacement string, highlighting literal parts
+ * and keeping back-referenced parts in yellow.
+ * @param {RegExpMatchArray} match The match object.
+ * @param {string} pattern The replacement pattern string (e.g., "new text $1").
+ * @param {string[]} [trimStrings=[]] Trim strings to strip from captures.
+ * @returns {string} The constructed HTML string.
+ */
+export function buildReplacementHtml(match, pattern, trimStrings = []) {
+    return renderDebuggerReplacement(match, pattern, trimStrings).html;
 }
 
 export function executeRegexScriptForDebugging(script, text) {
-    let err;
+    let err = null;
     let originalRegex;
 
     try {
@@ -1290,89 +1317,61 @@ export function executeRegexScriptForDebugging(script, text) {
         return { output: text, highlightedOutput: escapeHtml(text), error: err, charsCaptured: 0, charsAdded: 0, charsRemoved: 0 };
     }
 
-    const globalRegex = new RegExp(originalRegex.source, originalRegex.flags.includes('g') ? originalRegex.flags : originalRegex.flags + 'g');
-    const matches = [...text.matchAll(globalRegex)];
-
-    if (matches.length === 0) {
-        return { output: text, highlightedOutput: escapeHtml(text), error: null, charsCaptured: 0, charsAdded: 0, charsRemoved: 0 };
+    if (!text) {
+        return { output: '', highlightedOutput: '', error: null, charsCaptured: 0, charsAdded: 0, charsRemoved: 0 };
     }
 
-    let outputText = '';
-    let highlightedOutput = ''; // This will now be our "diff view"
+    if (originalRegex.global || originalRegex.sticky) {
+        originalRegex.lastIndex = 0;
+    }
+
+    let outputText = text;
+    let highlightedOutput = '';
     let lastIndex = 0;
+    let hadMatch = false;
     let totalCharsCaptured = 0;
     let totalCharsAdded = 0;
     let totalCharsRemoved = 0;
 
     try {
-        for (const match of matches) {
-            const originalMatchText = match[0];
+        outputText = replaceWithRegex(text, originalRegex, (...args) => {
+            hadMatch = true;
+            const originalMatchText = args[0];
+            const namedGroups = args[args.length - 1] && typeof args[args.length - 1] === 'object' ? args[args.length - 1] : null;
+            const captureCount = args.length - 3 - (namedGroups ? 1 : 0);
+            const offset = args[captureCount + 1];
+            const match = args.slice(0, captureCount + 1);
+            match.groups = namedGroups;
+
             totalCharsCaptured += originalMatchText.length;
 
-            // Append text between matches (this part is unchanged)
-            const precedingText = text.substring(lastIndex, match.index);
-            outputText += precedingText;
+            const precedingText = text.substring(lastIndex, offset);
             highlightedOutput += escapeHtml(precedingText);
 
-            // --- Start of new diff and statistics logic ---
-            let charsAddedInMatch = 0;
-            let charsKeptFromMatch = 0;
-            const backrefRegex = /\$\$|\$&|\$`|\$'|\$(\d{1,2})/g;
-            let lastPatternIndex = 0;
-            let reMatch;
-            let replacementForPlainText = '';
+            const { plainText, html, charsAdded, charsKept } = renderDebuggerReplacement(
+                match,
+                script.replaceString ?? '',
+                script.trimStrings,
+            );
 
-            // This loop calculates the stats accurately
-            while ((reMatch = backrefRegex.exec(script.replaceString)) !== null) {
-                const literalPart = script.replaceString.substring(lastPatternIndex, reMatch.index);
-                charsAddedInMatch += literalPart.length;
-                replacementForPlainText += literalPart;
-                const backref = reMatch[0];
-                if (backref === '$$') {
-                    replacementForPlainText += '$';
-                } else if (backref === '$&') {
-                    charsKeptFromMatch += (match[0] || '').length; replacementForPlainText += (match[0] || '');
-                } else if (backref === '$`') {
-                    const part = match.input.substring(0, match.index); charsKeptFromMatch += part.length; replacementForPlainText += part;
-                } else if (backref === '$\'') {
-                    const part = match.input.substring(match.index + match[0].length); charsKeptFromMatch += part.length; replacementForPlainText += part;
-                } else {
-                    const groupIndex = parseInt(reMatch[1], 10);
-                    if (groupIndex > 0 && groupIndex < match.length && match[groupIndex] !== undefined) {
-                        charsKeptFromMatch += match[groupIndex].length;
-                        replacementForPlainText += match[groupIndex];
-                    }
-                }
-                lastPatternIndex = backrefRegex.lastIndex;
-            }
-            const finalLiteralPart = script.replaceString.substring(lastPatternIndex);
-            charsAddedInMatch += finalLiteralPart.length;
-            replacementForPlainText += finalLiteralPart;
+            const retained = Math.min(originalMatchText.length, charsKept);
+            totalCharsAdded += charsAdded + (charsKept - retained);
+            totalCharsRemoved += originalMatchText.length - retained;
 
-            totalCharsAdded += charsAddedInMatch;
-            totalCharsRemoved += (originalMatchText.length - charsKeptFromMatch);
+            highlightedOutput += `<mark class="red_hl">${escapeHtml(originalMatchText)}</mark> → ${html}`;
+            lastIndex = offset + originalMatchText.length;
 
-            outputText += replacementForPlainText;
-            // --- End of statistics logic ---
+            return plainText;
+        });
 
-            // --- Build the new Diff View HTML ---
-            // 1. Show the entire original match as "removed" (red strikethrough)
-            highlightedOutput += `<mark class='red_hl'>${escapeHtml(originalMatchText)}</mark>`;
-            // 2. Add an arrow to signify transformation
-            highlightedOutput += ' → ';
-            // 3. Build the replacement string with green (added) and yellow (kept) parts
-            highlightedOutput += buildReplacementHtml(match, script.replaceString);
-
-            lastIndex = match.index + originalMatchText.length;
+        if (!hadMatch) {
+            return { output: text, highlightedOutput: escapeHtml(text), error: null, charsCaptured: 0, charsAdded: 0, charsRemoved: 0 };
         }
 
-        // Append text after the last match
-        const trailingText = text.substring(lastIndex);
-        outputText += trailingText;
-        highlightedOutput += escapeHtml(trailingText);
+        highlightedOutput += escapeHtml(text.substring(lastIndex));
     } catch (e) {
         err = t`Replacement failed: ${shownError(e)}`;
-        outputText = text; // Fallback
+        outputText = text;
         highlightedOutput = escapeHtml(text);
     }
 
