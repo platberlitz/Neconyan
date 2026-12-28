@@ -50,7 +50,6 @@ export function latestTurn(view) {
     return turns.reduce((last, turn) => (Number(turn.n) > Number(last?.n || 0) ? turn : last), null);
 }
 
-/** Table page-turn flow: one speaker beat per page, then the Choices page. */
 export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, onFaces, onOpenLog } = {}) {
     let lastContentKey = '';
     let lastBaseKey = '';

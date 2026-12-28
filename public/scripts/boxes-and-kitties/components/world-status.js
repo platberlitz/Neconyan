@@ -1,5 +1,5 @@
 import { h, icon, sectionTitle } from '../ui.js';
-import { translate } from '../shared/translate.js';
+import { translate } from '../translate.js';
 
 export const DISPOSITIONS = Object.freeze(['hostile', 'wary', 'neutral', 'friendly', 'devoted']);
 const DISPOSITION_LABELS = Object.freeze({ hostile: 'Hostile', wary: 'Wary', neutral: 'Neutral', friendly: 'Friendly', devoted: 'Devoted' });
