@@ -68,7 +68,11 @@ export function hands(page, info) {
         await page.locator('#bk-setup-name').fill(name);
         await goToSetupStep(page, 'terms', phone);
         await press(page, page.locator('#bk-setup-accept'), phone);
-        await press(page, page.locator(`${ROOT} .bk-begin`), phone);
+        const [begun] = await Promise.all([
+            page.waitForResponse(response => response.request().method() === 'POST' && /\/drafts\/[^/]+\/begin$/.test(new URL(response.url()).pathname)),
+            press(page, page.locator(`${ROOT} .bk-begin`), phone),
+        ]);
+        const { campaignId } = await begun.json();
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 60000 });
         await settled(page);
         const title = page.locator(`${ROOT} .bk-topbar-title`);
@@ -79,7 +83,7 @@ export function hands(page, info) {
             await settled(page);
             await closeStageCard(page, phone);
             if (await phase(page) === 'awaiting-advance') await takeAdvance(page, phone);
-            else if (await plain.count()) await follow(page, () => playOne(page, phone, turn));
+            else if (await plain.count()) await follow(page, () => playOne(page, phone, turn), campaignId);
             else await lastRoll(page, () => chooseBest(page, phone));
         }
     };

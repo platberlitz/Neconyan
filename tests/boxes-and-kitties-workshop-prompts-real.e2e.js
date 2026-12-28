@@ -322,8 +322,8 @@ for (const phone of [true, false]) {
             const errors = [];
             page.on('pageerror', error => errors.push(error.message));
             await openKamige(page);
-            await beginStory(page, 'Kneading You', phone);
-            await follow(page, () => playOne(page, phone, 0));
+            const campaignId = await beginStory(page, 'Kneading You', phone);
+            await follow(page, () => playOne(page, phone, 0), campaignId);
             await settled(page);
             await closeStageCard(page, phone);
 
@@ -344,7 +344,7 @@ for (const phone of [true, false]) {
             const drawn = imageCalls.length;
             await askForScene(page, phone);
             await expect.poll(() => models().at(-1), { timeout: 20000 }).toBe('mock-writer');
-            await follow(page, () => playOne(page, phone, 1));
+            await follow(page, () => playOne(page, phone, 1), campaignId);
             await settled(page);
             expect(imageCalls.length).toBe(drawn);
             await shot(page, '2-story-went-on');
