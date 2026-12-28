@@ -100,6 +100,7 @@ test('Play again on desktop: Escape keeps the record, the Chronicle starts a cop
 
     await press(page, page.locator(`${ROOT} .bk-open-chronicle`), false);
     await expect(page.locator(`${ROOT} .bk-chronicle`)).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(`${ROOT} .bk-chronicle-keep`)).toBeVisible();
     const fromChronicle = page.locator(`${ROOT} .bk-chronicle-actions .bk-chronicle-restart`);
     await expect(fromChronicle).toBeVisible();
     expect(await layoutProblems(page)).toEqual([]);

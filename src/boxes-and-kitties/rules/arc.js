@@ -61,6 +61,7 @@ const LENGTH_EDIT_PHASES = new Set(['awaiting-choice', 'awaiting-advance']);
 export function canChangeCampaignLength(state, { busy = false } = {}) {
     if (!state) return { ok: false, reason: 'not_active' };
     if (state.status !== 'active') return { ok: false, reason: 'campaign_sealed' };
+    if (state.kamige) return { ok: false, reason: 'kamige_length' };
     if (state.parked === true) return { ok: false, reason: 'parked' };
     if (state.ending) return { ok: false, reason: 'ending' };
     if (busy || state.pending) return { ok: false, reason: 'busy' };

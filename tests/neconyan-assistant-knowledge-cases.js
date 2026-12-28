@@ -1215,6 +1215,8 @@ export const refreshedKnowledgeCases = [
     ['When do I get an automatic Nudge in Boxes & Kitties?', 'bk.leads-hints', 'after four turns with no progress on any lead'],
     ['why can I not save while talking', 'bk.dialogue-puzzles', 'Save once stays greyed out until the talk ends'],
     ['How do I talk to someone in Boxes & Kitties?', 'bk.dialogue-puzzles', 'gets a Talk chip with their name'],
+    ['Where is My party and can I talk to a reserve character in a kamige?', 'bk.kamige-my-party', 'This chat takes no turn and changes no answers.'],
+    ['How do I type my own line in a kamige?', 'bk.kamige-my-party', 'Your words and press Send'],
     ['Can I talk to main characters and the Game Master in Boxes & Kitties?', 'bk.dialogue-puzzles', 'travelling main characters and the Game Master'],
     ['What does Show an item do in a Boxes & Kitties conversation?', 'bk.dialogue-puzzles', 'a wrong one costs a pip'],
     ['What is the difference between Written and Quick Dialogue replies?', 'bk.dialogue-puzzles', 'Quick (the prepared reply at once, with no model call)'],

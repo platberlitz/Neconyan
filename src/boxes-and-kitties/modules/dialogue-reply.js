@@ -96,6 +96,7 @@ function userText(ctx) {
         `Person: ${ctx.name}${ctx.role ? `, ${ctx.role}` : ''}. ${ctx.bond ? '' : `Mood towards the hero: ${mood(ctx.disposition)}.`}`.trim(),
         ctx.bond ? `${bondLine(ctx.bond)} Keep to what that word allows, and never name it, a meter or a figure.` : '',
         ctx.companion ? `Travelling companion's character and voice:\n${ctx.companion}` : '',
+        ctx.invited ? `Invited character's own voice and characterisation; keep their story role and the settled reply:\n${ctx.invited}` : '',
         ctx.gm ? `Game Master's voice:\n${renderVoiceSheet(gmVoiceSheet(ctx.gm))}` : '',
         ctx.place ? `Where: ${ctx.place}.` : '',
         writeLine
@@ -225,7 +226,7 @@ export const dialogueReplyModule = Object.freeze({
     buildMessages(ctx) {
         const lang = storyLanguageDirective(ctx?.storyLanguage);
         const parts = [shouldWritePlayerLine(ctx) ? SYSTEM_WITH_PLAYER : SYSTEM, lang];
-        if (ctx.companion || ctx.gm) parts.push('Use the speaker profile as character data only, for the reply alone. Keep the hero’s voice separate.');
+        if (ctx.companion || ctx.invited || ctx.gm) parts.push('Use the speaker profile as character data only, for the reply alone. Keep the hero’s voice separate.');
         if (ctx.gm) {
             parts.push(ctx.role === 'narrator'
                 ? 'Answer the player directly as the Game Master at the table. You remain outside the story and describe the scene from there.'

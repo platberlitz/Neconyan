@@ -5,10 +5,6 @@ import { closedStory } from './kamige-bonds.js';
 
 export { mountBonds } from './kamige-bonds.js';
 
-/**
- * The hearing's part of the page. Its code loads only once a scene offers a
- * hearing or asks a question, so a story without either never asks for it.
- */
 export function createHearing(options) {
     let hearing = null;
     let loading = null;
@@ -73,13 +69,8 @@ function plain(node, choice) {
     return node;
 }
 
-/**
- * The Choices page of a kamige scene, top to bottom: a hearing or a question,
- * the decision, the people present, the checked actions, then Move on.
- * @param {{state: object, primary: object[], nodes: HTMLElement[], talkRow?: HTMLElement|null, hearing?: object}} parts
- *   nodes[i] is the card drawn for primary[i]
- */
-export function sceneChoices({ state, primary, nodes, talkRow = null, hearing = null }) {
+/** nodes[i] is the card for primary[i]. */
+export function sceneChoices({ state, primary, nodes, talkRow = null, hearing = null, reader = null }) {
     const cards = kinds => primary.flatMap((choice, index) => (kinds(choice.kind) && choice.kind !== 'press' ? [isPlain(choice) ? plain(nodes[index], choice) : nodes[index]] : []));
     const group = (label, list) => (list.length ? h('div', { class: 'bk-plaques', role: 'group', 'aria-label': label }, list) : null);
     const decisions = cards(kind => kind === 'decision');
@@ -92,7 +83,7 @@ export function sceneChoices({ state, primary, nodes, talkRow = null, hearing = 
         ...closed.map(bond => closedStory(state, bond, true)).filter(Boolean).map(text => h('p', { class: 'bk-quiet bk-route-closed', text })),
         group('Your answer', decisions),
         group('Hearing', cards(kind => kind === 'hearing')),
-        talkRow,
+        reader?.talkRow(talkRow) ?? talkRow,
         group('Actions', cards(kind => !PLAIN_KINDS.has(kind))),
         group('Move on', cards(kind => kind === 'scene-on')),
     ].filter(Boolean);
@@ -120,10 +111,68 @@ export function nameChapter(strip, chapter, turn, round) {
         : `Chapter ${chapter} · Turn ${Number(turn) || 1}`;
 }
 
-/** Puts the reader row under the story pages and moves their Log button into it. */
 export function mountReader(host, root, tools) {
     const reader = createReader({ host, root, logButton: host.querySelector('.bk-relog-btn'), tools });
     const more = mountMore(host, root);
     host.append(reader.element);
-    return { ...reader, destroy: () => { more.destroy(); reader.destroy(); } };
+    let chat = null;
+    let overflow = null;
+    let destroyed = false;
+
+    async function openParty(trigger, visit) {
+        if (chat) return;
+        trigger.disabled = true;
+        try {
+            const { openPartyChat } = await import('./kamige-party-chat.js');
+            if (destroyed || !trigger.isConnected || tools.view().state.kamige?.myParty?.visit !== visit) return;
+            reader.pause();
+            chat = openPartyChat({
+                ...tools, root, visit,
+                onClose: () => {
+                    chat = null;
+                    if (destroyed) return;
+                    reader.resume();
+                    root.querySelector('.bk-my-party')?.focus({ preventScroll: true });
+                },
+            });
+        } catch {
+            tools.say('My party could not load. Try again.');
+        } finally {
+            trigger.disabled = false;
+        }
+    }
+
+    return {
+        ...reader,
+        refreshParty: () => chat?.refresh(),
+        talkRow(row) {
+            overflow?.destroy();
+            const { visit, roster } = tools.view().state.kamige?.myParty || {};
+            if (!row && !roster?.length) return null;
+            row ??= h('div', { class: 'bk-talk-row', role: 'group', 'aria-label': 'Talk' });
+            const travellers = [...row.querySelectorAll('[data-bk-traveller]')];
+            if (travellers.length > 3) {
+                const scroller = h('div', { class: 'bk-kamige-travellers', role: 'group', 'aria-label': 'Travelling companions' }, travellers);
+                const bar = h('div', { class: 'bk-pager-bar' });
+                const box = h('div', {}, [scroller, bar]);
+                row.append(box);
+                overflow = mountMore(box, root, scroller);
+            }
+            if (roster?.length) {
+                const trigger = button('My party', {
+                    className: 'bk-talk-chip bk-my-party', iconName: 'fa-comments', 'aria-haspopup': 'dialog',
+                    onclick: () => openParty(trigger, visit),
+                });
+                row.prepend(trigger);
+            }
+            return row;
+        },
+        destroy() {
+            destroyed = true;
+            chat?.close();
+            overflow?.destroy();
+            more.destroy();
+            reader.destroy();
+        },
+    };
 }

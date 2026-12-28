@@ -321,20 +321,23 @@ export function offerTopics(state, world, npc) {
 }
 
 /** Patience is 3 plus the person's disposition, kept to 2..5. */
-export function startPatience(state, npc, partner = null) {
+export function startPatience(state, npc, partner = null, travellingDisposition = null) {
     const activePartner = partner ?? (state?.adventure?.talk?.npc === npc ? state.adventure.talk.partner : null);
     const disposition = state?.npcs?.[npc]
         ? (Number(state.npcs[npc].disposition) || 0)
-        : partnerDisposition(state, npc, activePartner);
+        : travellingDisposition ?? partnerDisposition(state, npc, activePartner);
     return clamp(PATIENCE.base + disposition, PATIENCE.min, PATIENCE.max);
 }
 
 /** Whether the hero can open a conversation with this person now. */
 export function canTalkTo(state, world, npc) {
-    if (!state?.adventure || !castMember(world, npc)) return false;
-    const record = state.npcs?.[npc];
-    if (!record || record.alive === false || !(state.scene?.npcsPresent ?? []).includes(npc)) return false;
-    return (Number(record.disposition) || 0) > DISPOSITION_MIN;
+    return Boolean(state?.adventure && castMember(world, npc) && localWillTalk(state.npcs?.[npc])
+        && state.scene?.npcsPresent?.includes(npc));
+}
+
+/** The local's own refusal and living status, independently of scene presence. */
+export function localWillTalk(record) {
+    return Boolean(record && record.alive !== false && (Number(record.disposition) || 0) > DISPOSITION_MIN);
 }
 
 // --------------------------------------------------------------- the cards
@@ -385,7 +388,7 @@ export function talkCards(state, game, set = 0) {
     return cards;
 }
 
-function talkCard(id, npc, name, fresh, state) {
+function talkCard(id, npc, name, fresh, state, role) {
     return {
         id,
         text: state.kamige ? `Talk to ${name}` : `Talk: ${name}`,
@@ -399,7 +402,7 @@ function talkCard(id, npc, name, fresh, state) {
         target: null,
         chance: null,
         modifiers: [],
-        talk: { npc, new: fresh },
+        talk: { npc, new: fresh, ...(role ? { role } : {}) },
     };
 }
 
@@ -417,7 +420,7 @@ export function offeredTalks(state, game) {
         if (state.kamige && castMember(game.world, person.id) && !scene.length) continue;
         const label = state.kamige ? calledBy(person.name) : shortName(person.name);
         const name = person.role === 'companion' ? label : `${label} (GM)`;
-        cards.push(talkCard(`t${state.turn}s${state.choices?.set ?? 0}p${person.id}`, person.id, name, scene.some(topic => Boolean(topic.scene)), state));
+        cards.push(talkCard(`t${state.turn}s${state.choices?.set ?? 0}p${person.id}`, person.id, name, scene.some(topic => Boolean(topic.scene)), state, person.role));
     }
     return cards;
 }
@@ -676,13 +679,18 @@ function replyContext(state, game, topic, { outcome = null, won = true } = {}) {
     const talk = state.adventure.talk;
     const member = castMember(game.world, talk.npc);
     const name = talk.partner?.name ?? npcName(game.world, talk.npc);
-    const companion = talk.partner?.role === 'companion' && game.cast?.members?.find(card => card.id === talk.npc);
     const gm = speakingGm(talk, game);
+    const travelling = talk.partner?.role === 'companion';
+    const local = state.kamige && member && state.npcs?.[talk.npc];
+    const card = !gm && (travelling || local)
+        ? game.cast?.members?.find(entry => entry.id === talk.npc && (entry.role === 'starter' || entry.role === 'guest'))
+        : null;
+    const profile = card && [card.description, card.personality, card.voiceSample].filter(Boolean).join('\n');
     return {
         npc: talk.npc,
         name,
         role: talk.partner?.role ?? String(member?.role ?? ''),
-        ...(companion ? { companion: [companion.description, companion.personality, companion.voiceSample].filter(Boolean).join('\n') } : {}),
+        ...(profile ? travelling ? { companion: profile } : { invited: profile } : {}),
         ...(gm ? { gm } : {}),
         disposition: state.npcs?.[talk.npc]
             ? (Number(state.npcs[talk.npc].disposition) || 0)
