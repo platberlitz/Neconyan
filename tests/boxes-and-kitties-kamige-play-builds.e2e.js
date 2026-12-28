@@ -275,6 +275,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         };
         expect(await seen()).toEqual([]);
 
+        // An open setup comes back after a reload, so leave it first.
         await tap(page.locator(`${ROOT} .bk-back:visible`));
         await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible();
         await reload();
@@ -291,7 +292,31 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         await playAlone(card(id));
         await show('surprise-kept');
 
-        // Playing a surprise keeps it too, so it is played only after Keep has been checked.
+        await tap(card(id).locator('[data-bk-build-export-ask]'));
+        await expect(card(id)).toContainText('The file is not sealed. Anybody who opens it in a text editor can read the whole story, with its secrets and endings.');
+        await card(id).scrollIntoViewIfNeeded();
+        await show('export-warning');
+        await tap(card(id).getByRole('button', { name: 'Cancel' }));
+        await expect(card(id).locator('[data-bk-build-export]')).toHaveCount(0);
+
+        await tap(card(id).locator('[data-bk-build-open]'));
+        await expect(card(id)).toContainText('The copy shows every scene, answer, route and ending. The sealed kamige and its Album stay as they are.');
+        await card(id).scrollIntoViewIfNeeded();
+        await show('open-copy');
+        await tap(card(id).locator('[data-bk-build-unseal]'));
+        await expect(page.locator(BUILDER)).toHaveAttribute('data-bk-sealed', 'false');
+        await show('opened-copy');
+        await expect(page.locator(BUILDER)).not.toHaveAttribute('data-bk-build-id', id);
+        const copy = await page.locator(BUILDER).evaluate(element => element.dataset.bkBuildId);
+        expect(stored(copy).parts.finale.value).toEqual(parts.finale.value);
+        expect(stored(id).sealed).toBe(true);
+        expect(stored(id).parts).toEqual(parts);
+
+        // Playing it also keeps it, so this comes after Keep.
+        await tap(page.locator(`${ROOT} .bk-back:visible`));
+        await expect(page.locator(BUILDER)).toBeHidden();
+        await reload();
+        await gallery('surprise');
         await tap(card(id).locator('[data-bk-build-play]'));
         await setupOpen(page);
         await begin();
@@ -313,29 +338,6 @@ for (const [size, viewport] of Object.entries(SIZES)) {
                 && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1);
         })).toBe(true);
         await show('long-bond-label');
-
-        await reload();
-        await gallery('surprise');
-        await card(id).scrollIntoViewIfNeeded();
-        await tap(card(id).locator('[data-bk-build-export-ask]'));
-        await expect(card(id)).toContainText('The file is not sealed. Anybody who opens it in a text editor can read the whole story, with its secrets and endings.');
-        await card(id).scrollIntoViewIfNeeded();
-        await show('export-warning');
-        await tap(card(id).getByRole('button', { name: 'Cancel' }));
-        await expect(card(id).locator('[data-bk-build-export]')).toHaveCount(0);
-
-        await tap(card(id).locator('[data-bk-build-open]'));
-        await expect(card(id)).toContainText('The copy shows every scene, answer, route and ending. The sealed kamige and its Album stay as they are.');
-        await card(id).scrollIntoViewIfNeeded();
-        await show('open-copy');
-        await tap(card(id).locator('[data-bk-build-unseal]'));
-        await expect(page.locator(BUILDER)).toHaveAttribute('data-bk-sealed', 'false');
-        await show('opened-copy');
-        await expect(page.locator(BUILDER)).not.toHaveAttribute('data-bk-build-id', id);
-        const copy = await page.locator(BUILDER).evaluate(element => element.dataset.bkBuildId);
-        expect(stored(copy).parts.finale.value).toEqual(parts.finale.value);
-        expect(stored(id).sealed).toBe(true);
-        expect(stored(id).parts).toEqual(parts);
         expect(faults).toEqual([]);
     });
 }

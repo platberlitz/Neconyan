@@ -29,6 +29,7 @@ import {
 } from './tables/v1.js';
 import { ADVENTURE_LOOT, ADVENTURE_LOOT_CHANCE } from './tables/adventure-v1.js';
 import { KAMIGE_TABLES } from './tables/kamige-v1.js';
+import { shortText } from './short-text.js';
 
 const RISK_INDEX = Object.fromEntries(RISKS.map((risk, index) => [risk, index]));
 const BAND_INDEX = Object.fromEntries(Object.keys(BANDS).map((band, index) => [band, index]));
@@ -489,7 +490,7 @@ export function sealFreeAction(draft, ctx) {
     const turn = ctx.turn ?? ctx.state?.turn ?? 1;
     const id = freeActionChoiceId(turn);
     const rawText = String(draft?.rawText ?? draft?.text ?? '').trim().slice(0, FREE_ACTION_MAX_CHARS);
-    const cleanText = stripCheckTags(draft?.text || rawText || 'Take action') || rawText.slice(0, CHOICE_TEXT_MAX) || 'Take action';
+    const cleanText = stripCheckTags(draft?.text || rawText || 'Take action') || shortText(rawText, CHOICE_TEXT_MAX) || 'Take action';
 
     if (draft?.classification === 'safe' || draft?.kind === 'safe') {
         return {

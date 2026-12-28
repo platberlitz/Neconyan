@@ -9,7 +9,7 @@ const KEY_LENGTH = 32;
 const IV_LENGTH = 16;
 const AUTH_TAG_LENGTH = 16;
 const SALT_LENGTH = 32;
-const SCRYPT_OPTIONS = { N: 32768, r: 8, p: 1 };
+const SCRYPT_OPTIONS = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const MAGIC_HEADER = Buffer.from('STENC01');
 const SECRET_KEY_FILE = '.secret_key';
 

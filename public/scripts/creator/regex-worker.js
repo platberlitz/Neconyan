@@ -2,7 +2,8 @@
 const MAX_PREVIEW_OUTPUT = 500000;
 const TOO_LARGE = 'The replacement is too large to preview.';
 
-function previewRegex({ pattern, replacement, sample }) {
+function previewRegex({ pattern, replacement, sample, trimStrings = [] }) {
+    const activeTrimStrings = Array.isArray(trimStrings) ? trimStrings.filter(item => typeof item === 'string' && item.length > 0) : [];
     const literal = pattern.match(/^\/(.*)\/([dgimsuvy]*)$/s);
     const regex = literal ? new RegExp(literal[1], literal[2]) : new RegExp(pattern);
     const pieces = [];
@@ -42,7 +43,13 @@ function previewRegex({ pattern, replacement, sample }) {
             } else {
                 value = groups && Object.hasOwn(groups, name) ? groups[name] : undefined;
             }
-            if (typeof value === 'string') add(value);
+            if (typeof value === 'string' && value) {
+                let trimmed = value;
+                for (const trim of activeTrimStrings) {
+                    trimmed = trimmed.replaceAll(trim, '');
+                }
+                if (trimmed) add(trimmed);
+            }
         }
         add(tail);
         return replaced;

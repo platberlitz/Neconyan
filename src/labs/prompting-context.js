@@ -16,6 +16,7 @@ import { capturePromptingMemory } from './prompting-memory.js';
 import { SENSITIVE_FIELDS, withoutFields } from '../../public/scripts/extensions/third-party/Neconyan-Prompting-Lab/src/presets.js';
 import { uiText } from '../../public/scripts/ui-text.js';
 import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
+import { getCharacterChatName } from '../character-names.js';
 
 const TEMPLATE_DIRECTORIES = { context: 'context', instruct: 'instruct', sysprompt: 'sysprompt', reasoning: 'reasoning' };
 
@@ -35,6 +36,7 @@ export function capturePromptingContext(base, account, pins, { maxTokens = 300, 
     if (!bytes) throw labError(uiText('The test character no longer exists.'));
     const card = roleplayEntityContent('character', avatar, bytes.bytes).data;
     const data = card.data ?? card;
+    const chatName = getCharacterChatName(card) || path.parse(avatar).name;
     const settings = readLabSettings(base), power = settings.power_user ??= {};
     const templates = {};
     for (const ref of pins.presets ?? []) {
@@ -50,12 +52,12 @@ export function capturePromptingContext(base, account, pins, { maxTokens = 300, 
     const parsed = savedChat ? { status: 'ok', records: savedChat.records } : file ? parseChatJsonl(file.bytes) : null;
     if (locator?.chat && !file) throw labError(uiText('The selected saved test chat no longer exists.'));
     if (parsed && parsed.status !== 'ok') throw labError(uiText('The test chat is damaged.'));
-    const records = parsed?.records ?? [{ user_name: settings.username || 'User', character_name: data.name, chat_metadata: {} },
-        ...(data.first_mes ? [{ name: data.name, is_user: false, is_system: false, mes: data.first_mes }] : [])];
+    const records = parsed?.records ?? [{ user_name: settings.username || 'User', character_name: chatName, chat_metadata: {} },
+        ...(data.first_mes ? [{ name: chatName, is_user: false, is_system: false, mes: data.first_mes }] : [])];
     records[0].chat_metadata ??= {};
     if (pins.personaKey) records[0].chat_metadata.persona = pins.personaKey;
     const persona = selectSavedRoleplayPersona(settings, { locator: selected, records }, {}, avatar, base.directories);
-    const names = { user: persona.name || settings.username || 'User', char: data.name || path.parse(avatar).name };
+    const names = { user: persona.name || settings.username || 'User', char: chatName };
     const chat = { locator: selected, records, persona: { ...persona, name: names.user }, macros: {
         macroEnhanced: captureEnhancedMacros(settings, data.extensions, { personaAvatar: persona.evidence?.avatar }),
         names, character: { ...data, persona: persona.description }, variables: { local: records[0].chat_metadata.variables ?? {},

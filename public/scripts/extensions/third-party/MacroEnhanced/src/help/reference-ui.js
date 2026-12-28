@@ -138,8 +138,8 @@ function argNotes(arg) {
     return notes;
 }
 
-/** The same for a named argument of a slash command. */
-function namedArgNotes(arg) {
+/** The same for a slash-command argument (named or unnamed). */
+function commandArgNotes(arg) {
     return [
         arg.required ? translate('required', 'scoped.macro_enhanced.required') : optionalText(),
         ...(hasDefault(arg) ? [formatLocaleSlots(translate('defaults to ${0}'), arg.defaultValue)] : []),
@@ -277,7 +277,7 @@ export function renderReferenceTab(container, { onInsert } = {}) {
     }
 
     /** `own` marks the arguments of the person's own macros: their descriptions stay as typed. */
-    function renderArgs(body, args, named, own = false) {
+    function renderArgs(body, args, fromCommand, own = false) {
         if (!args?.length) {
             return;
         }
@@ -285,9 +285,11 @@ export function renderReferenceTab(container, { onInsert } = {}) {
         for (const arg of args) {
             const row = el('div', 'me-ref-arg-row');
             const name = el('dt', 'me-ref-arg-name');
-            name.appendChild(renderMacroText(named ? `${arg.name}=` : (arg.name || translate('text')), { tag: 'span', className: 'me-mt me-mt-plain' }));
+            const argName = String(arg.name ?? '').trim();
+            const isNamed = fromCommand && arg.named !== false && Boolean(argName);
+            name.appendChild(renderMacroText(isNamed ? `${argName}=` : (argName || translate('text')), { tag: 'span', className: 'me-mt me-mt-plain' }));
             row.appendChild(name);
-            const notes = named ? namedArgNotes(arg) : argNotes(arg);
+            const notes = fromCommand ? commandArgNotes(arg) : argNotes(arg);
             const description = String(arg.description ?? '').trim();
             const detail = fillParts(el('dd', 'me-ref-arg-desc'), notes, ' · ');
             if (notes.length) {

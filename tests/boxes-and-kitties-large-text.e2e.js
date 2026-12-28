@@ -126,8 +126,10 @@ async function openTable(app, kind, phone = false) {
         await waitForChoices(page);
     }
     if (kind === 'battle') {
+        const fight = page.locator(`${ROOT} .bk-encounter button.bk-plaque`);
         await goToChoicesPage(page, phone);
-        await page.locator(`${ROOT} .bk-encounter .bk-plaque`)[phone ? 'tap' : 'click']();
+        await goToChoice(page, fight, phone);
+        await press(page, fight, phone);
         await expect(page.locator(ROOT)).toHaveAttribute('data-bk-mode', 'battle', { timeout: 30000 });
         await expect(page.locator(`${ROOT} .bk-choices .bk-deck`).first()).toBeVisible({ timeout: 30000 });
     }
@@ -160,6 +162,535 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
     });
 }
 
+/** A difficulty that takes no room, and is still there to be read aloud. */
+const titleFirst = page => page.locator(`${ROOT} .bk-topbar .bk-tier-badge`).evaluate(badge =>
+    badge.getBoundingClientRect().width <= 2 && getComputedStyle(badge).display !== 'none' && badge.textContent !== '');
+
+/** What lies over a face or the place's title, a title broken inside a word, and lines of the open page cut by the buttons. */
+const covered = page => page.evaluate(() => {
+    const root = document.querySelector('#bk-root');
+    const problems = [];
+    const card = root.querySelector('.bk-manuscript > .bk-table-notice .bk-storyteller-notice')?.getBoundingClientRect();
+    const over = (a, b) => a && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+    const lines = node => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return [...range.getClientRects()].filter(box => box.width && box.height);
+    };
+    const faces = [...root.querySelectorAll('.bk-actor-slot[data-bk-fit="head"]:not([hidden])')].map(slot => {
+        const box = slot.getBoundingClientRect();
+        const [x, y, size] = ['x', 'y', 's'].map(name => parseFloat(slot.style.getPropertyValue(`--bk-head-${name}`)));
+        return { left: box.left + x - size * 0.35, right: box.left + x + size * 0.35, top: box.top + y, bottom: box.top + y + size };
+    });
+    if (faces.some(face => over(card, face))) problems.push('the notice covers a face');
+    const title = root.querySelector('.bk-scene-title');
+    if (lines(title).some(line => over(card, line))) problems.push('the notice covers the title');
+    const text = title.firstChild;
+    for (const word of text.data.matchAll(/\S+/g)) {
+        const range = document.createRange();
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        if (range.getClientRects().length > 1) problems.push(`the title breaks inside ${word[0]}`);
+    }
+    const track = root.querySelector('.bk-story-pager .bk-pages').getBoundingClientRect();
+    for (const node of root.querySelectorAll('.bk-page[data-bk-active="true"] :is(.bk-bubble-text, .bk-plaque-text)')) {
+        if (lines(node).some(line => line.top < track.top - 2 || line.bottom > track.bottom + 2)) problems.push(`cut: ${node.textContent.slice(0, 40)}`);
+    }
+    return { faces: faces.length, problems };
+});
+
+/** Counts how often a page is measured from here on: each reading makes the browser lay the page out. */
+async function countProbes(page) {
+    await page.evaluate(() => {
+        window.bkProbes = 0;
+        if (window.bkProbeWatch) return;
+        window.bkProbeWatch = true;
+        const { get } = Object.getOwnPropertyDescriptor(window.Element.prototype, 'scrollHeight');
+        Object.defineProperty(window.Element.prototype, 'scrollHeight', {
+            configurable: true,
+            get() {
+                if (this.classList.contains('bk-page') && !this.dataset.bkPageIndex) window.bkProbes += 1;
+                return get.call(this);
+            },
+        });
+    });
+    return () => page.evaluate(() => window.bkProbes);
+}
+
+for (const [width, height] of [[852, 393], [360, 640]]) test(`at large text a ${width}x${height} phone keeps one row of page buttons in place, and every page is whole`, async ({ app }, info) => {
+    test.setTimeout(240000);
+    const page = await openTable(app, 'campaign', true);
+    await page.setViewportSize({ width, height });
+    await settleCssTransitions(page);
+    const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+    const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+    while (await previous.isEnabled()) await previous.tap();
+    const places = new Set();
+    const kinds = new Set();
+    for (let turned = 0; turned < 60; turned++) {
+        await expect.poll(async () => (await covered(page)).problems, { message: `page ${turned + 1}` }).toEqual([]);
+        const row = await page.locator(`${ROOT} .bk-story-pager`).evaluate(host => {
+            const buttons = [...host.querySelectorAll(':is(.bk-pager-bar, .bk-reader) button')].filter(button => button.getClientRects().length);
+            const boxes = buttons.map(button => button.getBoundingClientRect());
+            const at = name => ['x', 'y'].map(axis => Math.round(host.querySelector(name).getBoundingClientRect()[axis]));
+            return {
+                place: JSON.stringify([at('.bk-pager-prev'), at('.bk-pager-next')]),
+                oneRow: Math.max(...boxes.map(box => box.top + box.height / 2)) - Math.min(...boxes.map(box => box.top + box.height / 2)) <= 1,
+                large: boxes.every(box => box.width >= 43.5 && box.height >= 43.5),
+                above: Math.max(...boxes.map(box => box.bottom)) <= host.closest('.bk-table-view').querySelector('.bk-tabs').getBoundingClientRect().top + 1,
+                scrolled: host.closest('.bk-scroll').scrollTop,
+                named: buttons.every(button => button.getAttribute('aria-label') || button.textContent.trim()),
+            };
+        });
+        places.add(row.place);
+        expect(row).toEqual({ place: row.place, oneRow: true, large: true, above: true, scrolled: 0, named: true });
+        kinds.add(await page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active='true']`).getAttribute('data-bk-page-kind'));
+        if (turned === 0) await screenshot(page, info, `large-first-page-${width}`);
+        if (!await next.isEnabled()) break;
+        const counter = page.locator(`${ROOT} .bk-pager-counter`);
+        const [at, all] = (await counter.textContent()).split('/').map(Number);
+        const probes = await countProbes(page);
+        await next.tap();
+        await expect(counter, 'one tap turns one page').toHaveText(new RegExp(`^\\s*${at + 1}\\s*/\\s*${all}\\s*$`));
+        await settle(page);
+        expect(await counter.textContent()).toContain(`${at + 1}`);
+        expect(await probes(), 'turning a page does not lay the whole turn out again').toBeLessThanOrEqual(12);
+    }
+    expect(kinds.size, 'story and choices').toBeGreaterThan(1);
+    expect([...places], 'Previous and Next stay where they are').toHaveLength(1);
+    await screenshot(page, info, `large-last-page-${width}`);
+    // The last choice is whole and can be used.
+    const last = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active='true'] button.bk-plaque:enabled`).last();
+    await expect(last).toBeInViewport({ ratio: 0.99 });
+    await last.tap();
+    await expect(page.locator(ROOT)).toHaveAttribute('data-bk-mode', 'battle', { timeout: 30000 });
+});
+
+/** Turns from the open page to the last one. Every page must be whole, and the page buttons on screen without scrolling. */
+async function walkPages(page, onPage = async () => {}) {
+    const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+    const words = [];
+    for (let turned = 0; turned < 60; turned++) {
+        await expect.poll(() => page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`).evaluate(slide => {
+            const button = slide.closest('.bk-story-pager').querySelector('.bk-pager-next').getBoundingClientRect();
+            return {
+                over: Math.max(0, slide.scrollHeight - slide.clientHeight - 1),
+                full: slide.classList.contains('bk-page--full-content'),
+                next: button.width > 0 && button.bottom <= slide.closest('.bk-table-view').querySelector('.bk-tabs').getBoundingClientRect().top + 1,
+                scrolled: slide.closest('.bk-scroll').scrollTop,
+            };
+        }), { message: `page ${turned + 1}` }).toEqual({ over: 0, full: false, next: true, scrolled: 0 });
+        words.push(await page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`).innerText());
+        if (await onPage(words.at(-1)) === false || !await next.isEnabled()) break;
+        await next.tap();
+    }
+    return words;
+}
+
+/** Reading and page buttons that show neither an icon nor a word. */
+const blankButtons = page => page.locator(`${ROOT} .bk-story-pager`).evaluate(pager => [...pager.querySelectorAll('.bk-pager-bar button, .bk-reader button')]
+    .filter(node => node.getClientRects().length)
+    .filter(node => ![...node.querySelectorAll('i, svg')].some(icon => icon.getBoundingClientRect().width > 1)
+        && ![...node.querySelectorAll('span')].some(span => span.textContent.trim() && parseFloat(getComputedStyle(span).fontSize) > 1 && span.getBoundingClientRect().width > 1))
+    .map(node => node.getAttribute('aria-label') || node.textContent));
+
+/** Sends a typed move from the writing sheet and waits for the finished turn. */
+async function typedMove(page, words) {
+    const pill = page.locator(`${ROOT} .bk-story-pager :is(.bk-act-speak-pill, .bk-free-action-pill):not([hidden])`).first();
+    await goToChoice(page, pill, true);
+    await pill.tap();
+    await page.locator('#bk-free-action-input').fill(words);
+    const meta = page.locator(`${ROOT} .bk-topbar-meta`);
+    const turn = Number((await meta.textContent()).match(/Turn (\d+)/)[1]);
+    await page.locator('.bk-free-action-submit').tap();
+    const table = page.locator(`${ROOT} .bk-table-view`);
+    await expect(meta).toContainText(`Turn ${turn + 1}`, { timeout: 60000 });
+    await expect(table).toHaveAttribute('data-bk-phase', 'awaiting-choice', { timeout: 60000 });
+}
+
+for (const kind of ['kamige', 'campaign']) test(`on a small phone at large text a notice, the ruling and the story fit in every layout: ${kind}`, async ({ app }, info) => {
+    test.setTimeout(420000);
+    const { page } = await openAccount(app, { phone: true });
+    if (kind === 'kamige') {
+        await openKamige(page);
+        await beginStory(page, 'Twelve for Supper', true);
+        await closeStageCard(page, true);
+    } else {
+        await openMode(page);
+        await beginCampaign(page, { phone: true });
+        await waitForChoices(page);
+    }
+    await typedMove(page, 'I walk to the window, wipe the rain from the glass and look for anyone moving inside.');
+    // Opened at this size, not resized into it.
+    await press(page, page.getByRole('button', { name: 'Back to the Hall' }), true);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+    await press(page, page.getByRole('button', { name: /^Continue / }).first(), true);
+    await settled(page);
+    await closeStageCard(page, true);
+    const notice = page.locator(`${ROOT} .bk-manuscript > .bk-table-notice`);
+    await expect(notice.locator('.bk-storyteller-notice')).toBeVisible();
+    const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+    for (const layout of LAYOUTS) {
+        await page.evaluate(id => { document.querySelector('#bk-root').dataset.bkLayout = id; }, layout);
+        await settleCssTransitions(page);
+        await settle(page);
+        await expect(async () => {
+            if (await previous.isEnabled()) await previous.tap();
+            await expect(previous).toBeDisabled({ timeout: 300 });
+        }).toPass({ timeout: 30000 });
+        await expect.poll(() => notice.evaluate(node => 'bkTight' in node.dataset), { message: layout }).toBe(true);
+        let turned = 0;
+        await walkPages(page, () => ++turned < 4);
+        for (const name of ['Storyteller model', 'Connections']) await notice.getByRole('button', { name, exact: true }).tap({ trial: true });
+        expect(await blankButtons(page), layout).toEqual([]);
+        await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', layout);
+        await screenshot(page, info, `small-notice-${kind}-${layout}`);
+    }
+});
+
+const REFUSED = 'The server could not take this move just now. Wait a moment, then send it again.';
+
+/** Waits for a refusal and reports whether every line of it is in view on the open page, with nothing over it. */
+async function refusalShown(page) {
+    const line = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"] .bk-press-refused`);
+    await expect(line).toHaveText(REFUSED);
+    await settle(page);
+    return line.evaluate(node => {
+        const words = document.createRange();
+        words.selectNodeContents(node);
+        const lane = node.closest('.bk-pages').getBoundingClientRect();
+        const lines = [...words.getClientRects()];
+        return {
+            whole: lines.length > 0 && lines.every(box => box.top >= lane.top - 1 && box.bottom <= lane.bottom + 1 && box.left >= 0 && box.right <= innerWidth),
+            clear: lines.every(box => node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))),
+            single: document.querySelectorAll('#bk-root .bk-press-failed').length === 0,
+        };
+    });
+}
+
+test('sideways the writing buttons stay the same, and the choices are fitted again after each use', async ({ app }, info) => {
+    test.setTimeout(240000);
+    const page = await openTable(app, 'campaign', true);
+    const pill = page.locator(`${ROOT} .bk-story-pager .bk-free-action-pill:not([hidden])`).first();
+    const say = page.locator(`${ROOT} .bk-story-pager .bk-say-pill:not(.bk-act-speak-pill)`).first();
+    const sheet = page.locator('dialog.bk-action-sheet[open]');
+    for (const zoom of ['100%', '150%']) {
+        // The phone is turned after the story was opened upright.
+        await page.setViewportSize({ width: 393, height: 852 });
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+        await settle(page);
+        await page.setViewportSize({ width: 852, height: 393 });
+        await settle(page);
+        const whole = async step => {
+            await expect.poll(() => page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`).evaluate(slide => {
+                const lane = slide.parentElement.getBoundingClientRect();
+                return {
+                    over: Math.max(0, slide.scrollHeight - slide.clientHeight - 1), full: slide.classList.contains('bk-page--full-content'),
+                    cut: [...slide.querySelectorAll('button, .bk-say-chip')].filter(node => node.getClientRects().length)
+                        .filter(node => node.getBoundingClientRect().bottom > lane.bottom + 1.5).map(node => node.textContent.trim()),
+                };
+            }), { message: `${step} at ${zoom}` }).toEqual({ over: 0, full: false, cut: [] });
+        };
+        const buttons = () => page.locator(`${ROOT} .bk-story-pager :is(.bk-act-speak-pill, .bk-free-action-pill, .bk-say-pill):not([hidden])`).evaluateAll(nodes => nodes.map(node => node.textContent.trim()));
+        await goToChoice(page, pill, true);
+        const before = await buttons();
+        expect(before).toEqual(['Own action', 'Add a spoken line']);
+        await whole('before');
+        await pill.tap();
+        await expect(sheet).toBeVisible();
+        await sheet.getByRole('button', { name: 'Cancel', exact: true }).tap();
+        await expect(sheet).toHaveCount(0);
+        expect(await buttons()).toEqual(before);
+        await expect(pill).toBeInViewport({ ratio: 0.99 });
+        await whole('after Cancel');
+        await goToChoice(page, say, true);
+        await say.tap();
+        await page.locator('#bk-say-input').fill('We should look at the lamp first.');
+        await sheet.locator('.bk-say-done').tap();
+        await expect(sheet).toHaveCount(0);
+        await whole('after Done');
+        const clear = page.locator(`${ROOT} .bk-story-pager .bk-say-clear`).first();
+        await goToChoice(page, clear, true);
+        await clear.tap();
+        await expect.poll(buttons).toEqual(before);
+        await whole('after Clear');
+        await screenshot(page, info, `writing-buttons-sideways-${parseInt(zoom)}`);
+
+        // A move being judged says so on the page in view, and a move that fails gives the writing buttons back.
+        const held = Promise.withResolvers();
+        const move = url => /\/campaigns\/[^/]+\/choose$/.test(url.pathname);
+        await page.route(move, async route => {
+            await held.promise;
+            await route.fulfill({ status: 500, json: { error: 'busy', message: REFUSED } });
+        });
+        await goToChoice(page, pill, true);
+        await pill.tap();
+        await page.locator('#bk-free-action-input').fill('I listen at the gate.');
+        await page.locator('.bk-free-action-submit').tap();
+        const judging = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"] .bk-free-action-status`);
+        await expect(judging).toHaveText('Weighing your move...');
+        await expect(judging).toBeInViewport({ ratio: 0.99 });
+        await whole('while the move is judged');
+        await screenshot(page, info, `move-judged-sideways-${parseInt(zoom)}`);
+        held.resolve();
+        expect(await refusalShown(page)).toEqual({ whole: true, clear: true, single: true });
+        await whole('after the refusal');
+        await screenshot(page, info, `move-refused-sideways-${parseInt(zoom)}`);
+        // The next move takes the message away as soon as it is sent.
+        const again = Promise.withResolvers();
+        await page.unroute(move);
+        await page.route(move, async route => {
+            await again.promise;
+            await route.fulfill({ status: 500, json: { error: 'busy', message: REFUSED } });
+        });
+        await goToChoice(page, pill, true);
+        await pill.tap();
+        await page.locator('.bk-free-action-submit').tap();
+        await expect(judging).toHaveText('Weighing your move...');
+        await expect(page.locator(`${ROOT} :is(.bk-press-refused, .bk-press-failed)`)).toHaveCount(0);
+        again.resolve();
+        await refusalShown(page);
+        await page.unroute(move);
+    }
+});
+
+test('a refused move is read whole beside a notice on a small upright phone at large text', async ({ app }, info) => {
+    test.setTimeout(240000);
+    const page = await openTable(app, 'campaign', true);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+    await settle(page);
+    const pill = page.locator(`${ROOT} .bk-story-pager .bk-act-speak-pill:not([hidden])`).first();
+    await goToChoice(page, pill, true);
+    const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+    const place = await next.boundingBox();
+    const move = url => /\/campaigns\/[^/]+\/choose$/.test(url.pathname);
+    await page.route(move, route => route.fulfill({ status: 500, json: { error: 'busy', message: REFUSED } }));
+    await pill.tap();
+    await page.locator('#bk-free-action-input').fill('I listen at the gate.');
+    await page.locator('.bk-free-action-submit').tap();
+    await expect(page.locator('.bk-free-action-reason, .bk-press-refused').first()).toBeVisible();
+    const cancel = page.locator('dialog.bk-action-sheet[open]').getByRole('button', { name: 'Cancel', exact: true });
+    if (await cancel.count()) await cancel.tap();
+    expect(await refusalShown(page)).toEqual({ whole: true, clear: true, single: true });
+    expect(await next.boundingBox()).toEqual(place);
+    await screenshot(page, info, 'move-refused-small-phone');
+
+    // The message is shown once: the reader can turn away from it, and stays there.
+    const counter = page.locator(`${ROOT} .bk-story-pager .bk-pager-counter`);
+    const told = await counter.textContent();
+    const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+    await previous.tap();
+    await previous.tap();
+    await settle(page);
+    await expect(counter).not.toHaveText(told);
+    await page.setViewportSize({ width: 360, height: 639 });
+    await settle(page);
+    expect(parseInt(await counter.textContent()), 'a new layout does not pull the reader back').toBeLessThan(parseInt(told));
+});
+
+test('a Persona\'s initials and everyone\'s name keep clear of each other', async ({ app }, info) => {
+    test.setTimeout(240000);
+    const { page } = await openAccount(app, { phone: true });
+    await openKamige(page);
+    await beginStory(page, 'Twelve for Supper', true);
+    await closeStageCard(page, true);
+    const figure = fs.readFileSync(new URL('./fixtures/bk-stage/tamsin-duarte-neutral.webp', import.meta.url)).toString('base64');
+    await page.evaluate(async data => {
+        const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
+        const api = createApi({ kind: () => 'kamige' });
+        const [{ id }] = (await api.overview()).active;
+        await api.uploadCampaignAsset(id, { kind: 'sprite', slot: 'cast:bryony-sallow', data, mime: 'image/webp', label: 'Bryony' });
+    }, `data:image/webp;base64,${figure}`);
+    await page.reload();
+    await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 90000 });
+    await openKamige(page);
+    await press(page, page.getByRole('button', { name: /^Continue / }).first(), true);
+    await settled(page);
+    await closeStageCard(page, true);
+    for (const layout of ['pantheon-plaque', 'casebook-column', 'tactical-minimal', 'phantom-stage']) for (const zoom of ['100%', '125%']) {
+        await page.evaluate(([id, size]) => {
+            document.querySelector('#bk-root').dataset.bkLayout = id;
+            document.documentElement.style.fontSize = size;
+        }, [layout, zoom]);
+        await settleCssTransitions(page);
+        await expect.poll(() => page.locator(`${ROOT} .bk-stage`).evaluate(stage => {
+            const place = slot => ['x', 'y', 's'].map(name => parseFloat(slot.style.getPropertyValue(`--bk-head-${name}`)));
+            const meet = (a, b) => a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+            const names = [...stage.querySelectorAll('.bk-stage-cast > span')].filter(node => node.getClientRects().length).map(node => node.getBoundingClientRect());
+            const slots = [...stage.querySelectorAll('.bk-actor-slot:not([hidden])')];
+            const boxOf = (slot, wide, tall) => {
+                const [x, y, size] = place(slot);
+                const { left, top } = slot.getBoundingClientRect();
+                return { left: left + x - size * wide, right: left + x + size * wide, top: top + y, bottom: top + y + size * tall };
+            };
+            const badge = slots.filter(slot => slot.dataset.bkFit === 'initials').map(slot => boxOf(slot, 0.5, 1));
+            const faces = slots.filter(slot => slot.dataset.bkFit === 'head').map(slot => boxOf(slot, 0.3, 0.85));
+            const title = document.createRange();
+            title.selectNodeContents(stage.querySelector('.bk-scene-title'));
+            return {
+                names: names.length, badge: badge.length, faces: faces.length,
+                clear: !names.some(name => [...badge, ...faces].some(box => meet(name, box))) && !badge.some(box => [...faces, title.getBoundingClientRect()].some(other => meet(box, other))),
+            };
+        }), { message: `${layout} at ${zoom}` }).toEqual({ names: 3, badge: 1, faces: 1, clear: true });
+        await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', layout);
+        await screenshot(page, info, `initials-and-names-${layout}-${parseInt(zoom)}`);
+    }
+});
+
+test('NVL Overlay on a phone shows every name, the portrait and the story apart, and every page whole', async ({ app }, info) => {
+    test.setTimeout(240000);
+    const { page } = await openAccount(app, { phone: true });
+    await openKamige(page);
+    await beginStory(page, 'Twelve for Supper', true);
+    await closeStageCard(page, true);
+    await page.evaluate(() => { document.querySelector('#bk-root').dataset.bkLayout = 'nvl-overlay'; });
+    // The largest text comes first, as if opened there, and again after the short screen.
+    for (const [width, height, zoom] of [[393, 852, '150%'], [393, 852, '100%'], [393, 852, '125%'], [360, 640, '150%'], [393, 852, '150%'], [360, 640, '150%']]) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+        await settleCssTransitions(page);
+        await expect(page.locator(`${ROOT} .bk-stage-cast > span`).first()).toBeVisible();
+        await expect.poll(() => page.locator(`${ROOT} .bk-stage`).evaluate(stage => {
+            const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+            const boxes = selector => [...stage.closest('.bk-left').querySelectorAll(selector)].filter(node => node.getClientRects().length).map(node => node.getBoundingClientRect());
+            const names = boxes('.bk-stage-cast > span');
+            const people = boxes('.bk-actor-slot:not([hidden])');
+            const story = boxes('.bk-page[data-bk-active="true"], .bk-pager-bar, .bk-reader');
+            return {
+                named: names.length > 0 && story.length === 3,
+                nameCovered: names.some(name => [...people, ...story].some(box => over(name, box))),
+                portraitOnStory: people.some(person => story.some(box => over(person, box))),
+                people: people.length === (innerHeight > 700 ? 1 : 0),
+                // Nothing was swiped: the round portrait, the words and the buttons are on screen as they are.
+                onScreen: [...names, ...people, ...story].every(box => box.top >= stage.getBoundingClientRect().top - 1 && box.bottom <= document.querySelector('#bk-root .bk-tabs').getBoundingClientRect().top + 1),
+                short: Boolean(document.querySelector('#bk-root .bk-page--full-content')),
+            };
+        }), { message: `${width}x${height} at ${zoom}` }).toEqual({ named: true, nameCovered: false, portraitOnStory: false, people: true, onScreen: true, short: false });
+        expect(await blankButtons(page), `${width}x${height} at ${zoom}`).toEqual([]);
+        await expect(page.locator(`${ROOT} .bk-reader-speed`)).toContainText('Normal');
+        await screenshot(page, info, `nvl-names-${width}-${parseInt(zoom)}`);
+    }
+    expect((await walkPages(page)).length).toBeGreaterThan(2);
+    const last = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active='true'] button:enabled`).last();
+    await expect(last).toBeInViewport({ ratio: 0.99 });
+    await last.tap({ trial: true });
+    await screenshot(page, info, 'nvl-small-last-page');
+    await page.setViewportSize({ width: 852, height: 393 });
+    await settleCssTransitions(page);
+    await settle(page);
+    expect(await blankButtons(page), 'sideways').toEqual([]);
+
+    // On a short screen the portrait takes the room of the names on the pages without them.
+    const figure = fs.readFileSync(new URL('./fixtures/bk-stage/viktor-novak-neutral.webp', import.meta.url)).toString('base64');
+    await page.evaluate(async data => {
+        const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
+        const api = createApi({ kind: () => 'kamige' });
+        const [{ id }] = (await api.overview()).active;
+        await api.uploadCampaignAsset(id, { kind: 'sprite', slot: 'pc:neutral', data, mime: 'image/webp', label: 'Viktor' });
+    }, `data:image/webp;base64,${figure}`);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.reload();
+    await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 90000 });
+    await openKamige(page);
+    await press(page, page.getByRole('button', { name: /^Continue / }).first(), true);
+    await settled(page);
+    await closeStageCard(page, true);
+    await page.evaluate(() => {
+        document.querySelector('#bk-root').dataset.bkLayout = 'nvl-overlay';
+        document.documentElement.style.fontSize = '150%';
+    });
+    await settleCssTransitions(page);
+    await settle(page);
+    const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+    while (await previous.isEnabled()) await previous.tap();
+    await expect(page.locator(`${ROOT} .bk-stage-cast > span`).first()).toBeVisible();
+    let seen = false;
+    await walkPages(page, async () => {
+        await settle(page);
+        if (await page.locator(`${ROOT} .bk-stage-cast`).isVisible()) return;
+        // Somebody without a picture speaks from an initials badge.
+        if (await page.locator(`${ROOT} .bk-stage-crest`).isVisible()) return;
+        seen = true;
+        await expect.poll(() => page.locator(`${ROOT} .bk-left`).evaluate(left => {
+            const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+            const shown = [...left.querySelectorAll('.bk-actor-slot')].filter(node => node.getClientRects().length && getComputedStyle(node).visibility === 'visible' && Number(getComputedStyle(node).opacity) > 0.99);
+            const picture = shown[0]?.querySelector('img')?.getBoundingClientRect();
+            if (shown.length !== 1 || !picture?.width) return { portraits: shown.length };
+            const frame = shown[0].getBoundingClientRect();
+            // Where the face is in this picture, from brow to chin, as measured on the file itself.
+            const face = { left: picture.left + picture.width * 0.43, right: picture.left + picture.width * 0.57, top: picture.top + picture.height * 0.09, bottom: picture.top + picture.height * 0.185 };
+            const [x, y] = [(face.left + face.right) / 2, (face.top + face.bottom) / 2];
+            const inFrame = ([px, py]) => Math.hypot((px - frame.left - frame.width / 2) / (frame.width / 2), (py - frame.top - frame.height / 2) / (frame.height / 2)) <= 1.02;
+            const title = document.createRange();
+            title.selectNodeContents(left.querySelector('.bk-scene-title'));
+            return {
+                portraits: 1,
+                round: getComputedStyle(shown[0]).borderRadius === '50%',
+                wholeFace: [[face.left, y], [face.right, y], [x, face.top], [x, face.bottom]].every(inFrame),
+                onTitle: [...title.getClientRects()].some(box => over(frame, box)),
+                onStory: [...left.querySelectorAll('.bk-page[data-bk-active="true"], .bk-pager-bar, .bk-reader')].some(node => over(frame, node.getBoundingClientRect())),
+            };
+        }), { message: 'the portrait on a page without the names' }).toEqual({ portraits: 1, round: true, wholeFace: true, onTitle: false, onStory: false });
+        await screenshot(page, info, 'nvl-small-portrait');
+        return false;
+    });
+    expect(seen, 'a page without the names was read').toBe(true);
+});
+
+test('an opened ruling is read page by page, and closing it returns to the same words', async ({ app }, info) => {
+    test.setTimeout(240000);
+    const page = await openTable(app, 'campaign', true);
+    await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+    await chooseBest(page, true);
+    await waitForChoices(page);
+    const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+    const strip = page.locator(`${ROOT} .bk-ruling .bk-roll-strip`).first();
+    const plain = text => text.replace(/\s+/g, '').toLowerCase();
+    const toStart = async () => { while (await previous.isEnabled()) await previous.tap(); };
+    const place = async () => [
+        await page.locator(`${ROOT} .bk-story-pager .bk-pager-status > span`).first().innerText(),
+        await page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`).innerText(),
+    ];
+    for (const [width, height, zoom] of [[393, 852, '100%'], [393, 852, '125%'], [852, 393, '100%'], [852, 393, '150%']]) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+        await settleCssTransitions(page);
+        await settle(page);
+        await toStart();
+        await expect(strip).toBeVisible();
+        const parts = await strip.locator('.bk-die-line').evaluate(line => [...line.querySelectorAll('.bk-ruling-roll, .bk-effects > li')].map(node => node.textContent));
+        const before = await place();
+        await strip.locator('summary').tap();
+        await expect(page.locator(`${ROOT} .bk-ruling .bk-roll-strip`).first()).toHaveAttribute('open', '');
+        await expect.poll(async () => (await place())[0], { message: 'the pages are laid out again' }).not.toBe(before[0]);
+        const read = plain((await walkPages(page, words => !words.includes('This result is final.'))).join(' '));
+        expect(read).toContain(plain('This result is final.'));
+        for (const part of parts) expect(read, `${width}x${height} at ${zoom}`).toContain(plain(part));
+        await screenshot(page, info, `ruling-end-${width}-${parseInt(zoom)}`);
+        await toStart();
+        await page.locator(`${ROOT} .bk-ruling .bk-roll-sum`).first().tap();
+        await expect.poll(place).toEqual(before);
+    }
+});
+
+test('a line that is still sliding in never costs the stage its height', async ({ app }) => {
+    test.setTimeout(180000);
+    const page = await openTable(app, 'campaign', true);
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '100%'; });
+    await settleCssTransitions(page);
+    // Holds every line where its entrance starts, 12 px low, while the pages are fitted.
+    await page.addStyleTag({ content: '#bk-root .bk-page .bk-bubble { translate: 0 12px; }' });
+    for (const zoom of ['125%', '100%', '110%']) {
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+        await settle(page);
+        await expect.poll(() => page.locator(`${ROOT} .bk-page--full-content`).count(), { message: zoom }).toBe(0);
+        expect(await page.locator(`${ROOT} .bk-stage`).evaluate(stage => stage.clientHeight)).toBeGreaterThan(600);
+    }
+});
+
 for (const kind of ['kamige', 'campaign', 'battle']) {
     test(`large text fits the top bar of a phone: ${kind}`, async ({ app }, info) => {
         test.setTimeout(180000);
@@ -173,6 +704,17 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
             if (layout === LAYOUTS[0]) await screenshot(page, info, `large-${kind}-phone`);
             problems.push(...(await outOfPlace(page)).map(problem => `${layout}: ${problem}`));
         }
+        if (kind === 'campaign') {
+            await page.setViewportSize({ width: 360, height: 640 });
+            await settle(page);
+            problems.push(...(await outOfPlace(page)).map(problem => `360x640 at 150%: ${problem}`));
+            expect(await titleFirst(page), 'the title comes before the difficulty at 360x640').toBe(true);
+            await page.setViewportSize({ width: 852, height: 393 });
+            await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
+            await settle(page);
+            expect(await titleFirst(page), 'the title comes before the difficulty at 852x393').toBe(true);
+            expect(await page.locator(`${ROOT} .bk-topbar-title`).evaluate(title => title.scrollWidth - title.clientWidth)).toBeLessThanOrEqual(1);
+        }
         await page.setViewportSize({ width: 393, height: 852 });
         for (const zoom of ['100%', '125%']) {
             await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
@@ -180,13 +722,15 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
             await settle(page);
             await screenshot(page, info, `${kind}-top-bar-${parseInt(zoom)}`);
             problems.push(...(await outOfPlace(page)).map(problem => `393x852 at ${zoom}: ${problem}`));
-            if (kind !== 'battle') continue;
+            if (kind === 'kamige') continue;
             const apart = await page.locator(`${ROOT} .bk-topbar`).evaluate(bar => {
                 const box = selector => bar.querySelector(selector).getBoundingClientRect();
                 const [title, meta, badge] = ['.bk-topbar-title', '.bk-topbar-meta', '.bk-tier-badge'].map(box);
-                return { title: title.width > 24, clear: Math.max(title.right, meta.right) <= badge.left + 1, badge: badge.width > 0 };
+                const shown = badge.width > 2;
+                const whole = ['.bk-topbar-title', '.bk-topbar-meta'].map(selector => bar.querySelector(selector)).every(node => node.scrollWidth <= node.clientWidth + 1);
+                return { title: title.width > 24, whole: !shown || whole, clear: !shown || Math.max(title.right, meta.right) <= badge.left + 1, shown, named: bar.querySelector('.bk-tier-badge').textContent !== '' };
             });
-            expect(apart, `the title and the difficulty at ${zoom}`).toEqual({ title: true, clear: true, badge: true });
+            expect(apart, `the title and the difficulty at ${zoom}`).toEqual({ title: true, whole: true, clear: true, shown: kind === 'battle' ? apart.shown : zoom === '100%', named: true });
         }
         expect(problems).toEqual([]);
     });
@@ -241,8 +785,10 @@ for (const kind of ['standing', 'portrait']) {
             await page.locator(`${ROOT} [data-campaign-id='${id}']`).first().tap();
             await waitForChoices(page);
             await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+            const fight = page.locator(`${ROOT} .bk-encounter button.bk-plaque`);
             await goToChoicesPage(page, true);
-            await page.locator(`${ROOT} .bk-encounter .bk-plaque`).tap();
+            await goToChoice(page, fight, true);
+            await fight.tap();
             const box = page.locator(`${ROOT} .bk-battle-plate .bk-actor[data-actor-id='pc'] .bk-medallion`);
             await expect(box.locator('img')).toBeVisible({ timeout: 30000 });
             const framing = () => box.evaluate(node => {
@@ -338,6 +884,52 @@ for (const zoom of ['100%', '125%']) {
     });
 }
 
+test('a Storyteller notice keeps its ordinary place until the choices need the room', async ({ app }, info) => {
+    test.setTimeout(180000);
+    const page = await openTable(app, 'campaign', true);
+    const notice = page.locator(`${ROOT} .bk-manuscript > .bk-table-notice`);
+    for (const [width, height, font, tight] of [
+        [393, 852, '16px', false], [360, 640, '24px', true], [852, 393, '16px', null], [852, 393, '17.6px', null],
+        [852, 393, '20px', null], [852, 393, '24px', true], [393, 852, '16px', false],
+    ]) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(size => { document.documentElement.style.fontSize = size; }, font);
+        await settleCssTransitions(page);
+        await goToChoicesPage(page, true);
+        await expect(notice.locator('.bk-storyteller-notice')).toBeVisible();
+        if (tight !== null) await expect.poll(() => notice.evaluate(node => 'bkTight' in node.dataset), { message: `${width}x${height}` }).toBe(tight);
+        if (tight === false) expect(await notice.evaluate(node => getComputedStyle(node).position)).toBe('static');
+        await expect(page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active='true']`)).not.toHaveClass(/bk-page--full-content/);
+        for (const name of ['Storyteller model', 'Connections']) {
+            const control = notice.getByRole('button', { name, exact: true });
+            await expect(control).toBeInViewport({ ratio: 0.99 });
+            await control.tap({ trial: true });
+        }
+        await expect.poll(async () => (await covered(page)).problems, { message: `${width}x${height} at ${font}` }).toEqual([]);
+        expect((await covered(page)).faces, 'somebody stands on the stage').toBeGreaterThan(0);
+        await screenshot(page, info, `storyteller-notice-${width}-${parseInt(font)}`);
+        const more = notice.getByRole('button', { name: 'Read the whole notice', exact: true });
+        if (!await more.isVisible()) continue;
+        const words = notice.locator('.bk-storyteller-notice-text');
+        const hidden = () => words.evaluate(node => node.scrollHeight - node.clientHeight);
+        await more.tap();
+        await expect(more).toHaveAttribute('aria-expanded', 'true');
+        await expect.poll(hidden).toBeLessThanOrEqual(1);
+        await expect(words).toBeInViewport({ ratio: 0.99 });
+        for (const name of ['Storyteller model', 'Connections']) await notice.getByRole('button', { name, exact: true }).tap({ trial: true });
+        expect(await notice.evaluate(node => {
+            const tabs = node.closest('.bk-table-view').querySelector('.bk-tabs').getBoundingClientRect().top;
+            const inside = box => box.height > 0 && box.top >= 0 && box.bottom <= tabs + 1 && box.left >= 0 && box.right <= window.innerWidth;
+            const buttons = [...node.querySelectorAll('.bk-storyteller-notice-actions > *')].map(button => button.getBoundingClientRect());
+            return inside(node.querySelector('.bk-storyteller-notice-text').getBoundingClientRect())
+                && buttons.every(box => inside(box) && box.width >= 43.5 && box.height >= 43.5);
+        }), `the opened notice lies above the tabs at ${width}x${height}, ${font}`).toBe(true);
+        await screenshot(page, info, `storyteller-notice-open-${width}-${parseInt(font)}`);
+        await more.tap();
+        await expect(more).toHaveAttribute('aria-expanded', 'false');
+    }
+});
+
 for (const layouts of [LAYOUTS.slice(0, 3), LAYOUTS.slice(3, 6), LAYOUTS.slice(6)]) {
     test(`long choices keep every word and stay tappable after changing text or space: ${layouts.join(', ')}`, async ({ app }) => {
         test.setTimeout(270000);
@@ -347,18 +939,30 @@ for (const layouts of [LAYOUTS.slice(0, 3), LAYOUTS.slice(3, 6), LAYOUTS.slice(6
         const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
         const jump = page.locator(`${ROOT} .bk-story-pager .bk-to-choices-btn`);
         const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
-        // Start with a wide page so the fixture extends the original button, not a continuation.
+        const plan = 'Ask the keeper what she saw after the last bell, compare her story with the marks on the window, and read the notebook without letting the others know which names you recognise. If the back steps are still wet, follow the marks down to the landing, get a good look at the boat that left them, and come back inside before anyone starts counting who has gone. Leave the book where she will find it and put the key back in the drawer so she can still lock up.';
+        // The live stream would send the saved choices again.
+        await page.route(url => /\/campaigns\/[^/]+\/stream$/.test(url.pathname), route => route.abort());
+        await page.route(url => /\/campaigns\/[^/]+$/.test(url.pathname), async route => {
+            if (route.request().method() !== 'GET') return route.fallback();
+            const response = await route.fetch();
+            const json = await response.json();
+            const first = json.state?.choices?.offered?.[0];
+            if (first) first.text = `${first.text} ${plan}`;
+            await route.fulfill({ response, json });
+        });
+        await page.reload();
+        await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 90000 });
+        await openMode(page);
+        await press(page, page.getByRole('button', { name: /^Continue / }).first(), true);
+        await waitForChoices(page);
+        // A wide page shows every caption whole, before any of them is split.
         await page.setViewportSize({ width: 1280, height: 900 });
         await expect(page.locator(ROOT)).toHaveAttribute('data-bk-device', 'desktop');
         await expect(page.locator(`${ROOT} .bk-table-view`)).not.toHaveAttribute('data-bk-small-pages');
         await goToChoicesPage(page, true);
         const captions = page.locator(`${choices} .bk-plaque-text`);
-        const expected = await captions.evaluateAll(labels => {
-            const plan = 'Ask the keeper what she saw after the last bell, compare her story with the marks on the window, and read the notebook without letting the others know which names you recognise. If the back steps are still wet, follow the marks down to the landing, get a good look at the boat that left them, and come back inside before anyone starts counting who has gone. Leave the book where she will find it and put the key back in the drawer so she can still lock up.';
-            const first = labels.find(label => label.closest('button[data-choice-id]'));
-            first.textContent = `${first.textContent} ${plan}`;
-            return labels.map(label => label.textContent.trim()).join(' ');
-        });
+        const expected = (await captions.allTextContents()).map(text => text.trim()).join(' ');
+        expect(expected).toContain(plan);
         const firstChoices = async () => {
             while (await active.count()) {
                 await expect(previous).toBeEnabled();
