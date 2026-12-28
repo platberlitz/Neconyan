@@ -27,6 +27,7 @@
 /* Keep legacy crest loaded in DOM for GM checks while hiding duplicate circle on VN layouts */
 #bk-root:not([data-bk-layout='storybook-folio']):not([data-bk-layout='tactical-minimal']) .bk-stage .bk-crest { opacity: 0; pointer-events: none }
 #bk-root .bk-table-notice:empty { display: none }
+#bk-root .bk-left:has(> .bk-table-notice:not(:empty)) { position: relative; }
 
 /* Party status pips (shown in Casebook Column corner) */
 #bk-root .bk-party-pips { display: none; position: absolute; inset-inline-start: .625rem; inset-block-end: .625rem; z-index: 3; gap: .375rem; align-items: flex-end; pointer-events: none }

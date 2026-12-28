@@ -447,7 +447,7 @@ export function concurrencyField({ api, read, adopt, say = () => {}, id = 'bk-co
 }
 
 // `notice` is { step, reason } or null.
-export function storytellerNotice(notice, { onSettings, onRetry, retryBusy = false, label = '', text: wording = '' } = {}) {
+export function storytellerNotice(notice, { onSettings, onRetry, onDismiss, retryBusy = false, label = '', text: wording = '' } = {}) {
     if (!notice?.reason) return null;
     const lead = (wording || notice.reason === 'offline_mode' || notice.reason === 'opening_unkept') ? '' : (label || STEPS[notice.step] || 'This part');
     const fallback = STEP_FALLBACKS[notice.step]?.replace(/^so t/, 'T') ?? 'The house template told this part';
@@ -474,6 +474,7 @@ export function storytellerNotice(notice, { onSettings, onRetry, retryBusy = fal
             }) : null,
             onSettings ? button('Storyteller model', { iconName: 'fa-sliders', className: 'bk-storyteller-settings', title: 'Storyteller model', onclick: () => onSettings() }) : null,
             button('Connections', { iconName: 'fa-plug', className: 'bk-storyteller-connect', title: 'Connections', onclick: () => openConnections() }),
+            onDismiss ? button('Dismiss', { iconName: 'fa-xmark', title: 'Dismiss', onclick: onDismiss }) : null,
         ].filter(Boolean)),
     ]);
 }

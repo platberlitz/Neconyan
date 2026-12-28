@@ -258,8 +258,16 @@ for (const device of ['phone', 'desktop']) {
             expect(told).toMatchObject({ step: 'action', reason: 'checks_failed' });
             await waitForChoices(page);
             await expect(notice).toBeVisible();
+            const pager = page.locator(`${ROOT} .bk-story-pager`);
+            const withNotice = await pager.boundingBox();
             expect(await layoutProblems(page)).toEqual([]);
             await shot(page, `action-check-${device}`);
+            await press(page, notice.getByRole('button', { name: 'Dismiss' }), phone);
+            await expect(notice).toHaveCount(0);
+            expect(await pager.boundingBox()).toEqual(withNotice);
+            await goToChoicesPage(page, phone);
+            await waitForChoices(page);
+            await expect(notice).toHaveCount(0);
         } finally {
             app.provider.mode.reply = null;
         }

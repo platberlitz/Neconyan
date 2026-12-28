@@ -51,6 +51,7 @@ export function createTableSide({
     tabButtons,
     partyPips,
     noticeHost,
+    noticeOverlay,
     parkedBanner,
     menuItems = {},
     tableElement,
@@ -234,7 +235,8 @@ export function createTableSide({
         const notice = view.storyteller?.notice ?? null;
         const allowRetry = canRetryOpening();
         const busyRetry = Boolean(isRetryBusy());
-        const key = notice ? `${notice.step}:${notice.reason}:${notice.detail}:${allowRetry ? 'retry' : 'plain'}:${busyRetry ? 'busy' : 'idle'}` : '';
+        const dismissible = notice?.reason === 'checks_failed' && !allowRetry && !busyRetry;
+        const key = notice ? `${notice.step}:${notice.reason}:${notice.detail}:${allowRetry}:${busyRetry}:${dismissible ? view.state?.seq : ''}` : '';
         if (key === noticeKey) return;
         noticeKey = key;
         noticeCard?.remove();
@@ -246,9 +248,10 @@ export function createTableSide({
         noticeCard = storytellerMod.storytellerNotice(notice, {
             onSettings: actions?.studio ? () => actions.studio('storyteller') : null,
             onRetry: (allowRetry || busyRetry) ? () => onRetryOpening() : null,
+            onDismiss: dismissible ? () => noticeCard.remove() : null,
             retryBusy: busyRetry,
         });
-        if (noticeCard) noticeHost.append(noticeCard);
+        if (noticeCard) (dismissible ? noticeOverlay : noticeHost).append(noticeCard);
     }
 
     // The announcer reads this out, so it is no live region.

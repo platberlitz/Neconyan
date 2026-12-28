@@ -309,6 +309,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const story = h('section', { class: 'bk-story', 'aria-label': 'Story', 'aria-live': 'polite' });
     const choicesBox = h('section', { class: 'bk-choices', id: 'bk-choices', 'aria-label': 'Choices' });
     const noticeHost = h('div', { class: 'bk-table-notice' });
+    const noticeOverlay = h('div', { class: 'bk-table-notice' });
     const parkedBanner = h('div', { class: 'bk-parked-banner', role: 'status', hidden: true });
     function syncParkedBanner() {
         if (sideController) {
@@ -368,7 +369,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const hearing = scene?.createHearing(tools);
     const battleHolder = h('div', { class: 'bk-battle-holder' });
     const manuscript = h('div', { class: 'bk-manuscript' }, [parkedBanner, story, noticeHost, currentFlow === 'scroll' ? choicesBox : null].filter(Boolean));
-    const left = h('div', { class: 'bk-left bk-custom-look-scope', dataset: { bkLookScope: 'play' } }, [stage, battleHolder, manuscript]);
+    const left = h('div', { class: 'bk-left bk-custom-look-scope', dataset: { bkLookScope: 'play' } }, [stage, battleHolder, manuscript, noticeOverlay]);
     const battleSideHolder = h('div', { class: 'bk-battle-side-holder' });
     const sheetHolder = h('div', { class: 'bk-sheet-holder' });
     const logTabs = h('div', { class: 'bk-gm-tabs bk-log-tabs', role: 'tablist', 'aria-label': 'Journal pages' });
@@ -1077,6 +1078,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 tabButtons,
                 partyPips,
                 noticeHost,
+                noticeOverlay,
                 parkedBanner,
                 menuItems,
                 tableElement: element,
