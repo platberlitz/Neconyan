@@ -13,7 +13,7 @@ import { rulesPromptTerms } from '../prompts/rules-core.js';
 import { dataBlock } from '../prompts/sanitise.js';
 import { LENGTHS, TIERS } from '../rules/tables/v1.js';
 import { PUZZLES_MAX } from '../worldgen/puzzles.js';
-import { briefBlocks, canonLines, cardsText, loreEvidence, readCharacterChecks, readQuestions } from './build-shared.js';
+import { briefBlocks, canonLines, guestsOf, loreEvidence, readCharacterChecks, readQuestions } from './build-shared.js';
 import { FOE_TAGS } from './worldgen.js';
 import { firstObject } from './json-reply.js';
 
@@ -222,7 +222,7 @@ export function partStep({ id, part, maxTokens, prose = false, task, read, combi
                 moduleId: layer,
                 campaign: { frozen: rulesPromptTerms() },
                 persona: ctx.material?.persona ?? null,
-                guests: cardsText(ctx.material),
+                guests: guestsOf(ctx.material),
                 evidence: loreEvidence(ctx.material),
                 prose: ctx.prose ?? null,
                 allowNames: ctx.allowNames ?? [],

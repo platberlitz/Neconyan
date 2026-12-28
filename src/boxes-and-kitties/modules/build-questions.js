@@ -9,7 +9,7 @@
 import { compilePrompt } from '../prompts/compiler.js';
 import { rulesPromptTerms } from '../prompts/rules-core.js';
 import { dataBlock, sanitiseText } from '../prompts/sanitise.js';
-import { MAX_QUESTIONS, MAX_SUGGESTIONS, briefBlocks, canonLines, cardsText, loreEvidence, readCharacterChecks, readQuestions } from './build-shared.js';
+import { MAX_QUESTIONS, MAX_SUGGESTIONS, briefBlocks, canonLines, guestsOf, loreEvidence, readCharacterChecks, readQuestions } from './build-shared.js';
 import { firstObject } from './json-reply.js';
 
 function publicPremise(premise) {
@@ -74,7 +74,7 @@ export const buildQuestionsModule = Object.freeze({
             moduleId: 'build',
             campaign: { frozen: rulesPromptTerms() },
             persona: ctx.material?.persona ?? null,
-            guests: cardsText(ctx.material),
+            guests: guestsOf(ctx.material),
             evidence: loreEvidence(ctx.material),
             prose: ctx.prose ?? null,
             limits: ctx.limits ?? null,

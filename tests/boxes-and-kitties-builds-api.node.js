@@ -82,6 +82,7 @@ test('the builds router exposes exactly the reviewed route table', () => {
         'GET /:id',
         'GET /:id/export',
         'GET /:id/job',
+        'GET /:id/source',
         'GET /:id/versions',
         'GET /card-source',
         'POST /',

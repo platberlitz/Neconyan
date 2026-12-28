@@ -10,7 +10,7 @@ import express from 'express';
 import { setConfigFilePath } from '../src/util.js';
 import { router, useBodyParsers } from '../src/endpoints/boxes-and-kitties.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
-import { NO_OPENING, cardProse, cardSheet, readCardSource } from '../src/boxes-and-kitties/builder/card-source.js';
+import { NO_OPENING, cardProse, cardSheet, openingHash, readCardSource } from '../src/boxes-and-kitties/builder/card-source.js';
 import { BUILD_LORE_TOKENS } from '../src/boxes-and-kitties/builder/plan.js';
 import { PROMPT_LIKE_NOTICE, sanitiseText } from '../src/boxes-and-kitties/prompts/sanitise.js';
 
@@ -218,7 +218,8 @@ test('the openings are listed by their first words and one is chosen', async t =
     assert.deepEqual(sheet.openings.map(item => item.id), ['first', 'alternate-2'], 'an id is the place in the card, so an empty one does not move the rest');
     assert.match(sheet.openings[1].words, /^Fog again\. .*…$/);
     assert.ok(sheet.openings[1].words.length <= 81);
-    assert.deepEqual(sheet.groupOpenings, [{ id: 'group-1', kind: 'group', words: 'Everyone is already in the kitchen.' }]);
+    assert.deepEqual(sheet.groupOpenings, [{ id: 'group-1', kind: 'group', words: 'Everyone is already in the kitchen.', hash: openingHash('Everyone is already in the kitchen.') }]);
+    assert.equal(sheet.openingHash, sheet.openings[0].hash, 'an opening is known by its words, wherever it stands on the card');
 
     assert.equal((await account.read('marlowe.png', { opening: 'alternate-2' })).opening, 'alternate-2');
     assert.equal((await account.read('marlowe.png', { opening: NO_OPENING })).opening, NO_OPENING);

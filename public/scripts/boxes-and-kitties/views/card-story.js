@@ -2,15 +2,11 @@
 // shows the choices and what is left out; the card itself is only read on the server.
 
 import { createBuilderApi } from '../builder/api-builder.js';
+import { crowdNote } from '../shared/kamige-cast.js';
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
 
 const PAGE = 48;
 const NO_OPENING = 'none';
-const KAMIGE_ROOM = 2;
-/** What the server takes in one go, the first character included. */
-const MOST = 40;
-
-const ROOM_WORDS = 'A kamige has room for two invited characters, or one when your Game Master is somebody to bond with.';
 
 const note = text => h('p', { class: 'bk-quiet bk-bld-note', text });
 const named = text => h('span', { 'data-i18n-ignore': '', text });
@@ -40,6 +36,8 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     let choice = null;
     let wanted = null;
     let asked = 0;
+    /** Whether the sheet is being read again, so that it is not yet what the player asked for. */
+    let reading = false;
     let listed = 0;
     let cursor = null;
     let timer = 0;
@@ -48,7 +46,6 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     /** Who else comes along, as { avatar, name }, and whether the list on screen is there to add somebody. */
     let others = [];
     let adding = false;
-    const room = kamige ? KAMIGE_ROOM : MOST;
 
     const title = heading('Make from a character', 2, 'bk-heading bk-bld-title');
     title.tabIndex = -1;
@@ -87,6 +84,11 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
 
     const say = text => { (page.hidden ? pickStatus : barStatus).textContent = text; };
     const failed = (error, fallback) => say(error?.message || fallback);
+    /** The build is made from what is on screen, and nothing on the page moves until it is there. */
+    const settle = () => {
+        makeButton.disabled = making || reading;
+        back.disabled = making;
+    };
 
     function picture(avatar) {
         const fallback = h('span', { class: 'bk-cast-picker-avatar-fallback', 'aria-hidden': 'true' }, [icon('fa-user')]);
@@ -131,9 +133,14 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
 
     /** The list of characters: to choose the first one, or to add one more to the sheet. */
     function showPicker(another = false) {
-        asked++;
         adding = another;
-        if (!another) sheet = made = null;
+        // Adding somebody leaves the sheet as it is, and a choice still being read lands on it.
+        if (!another) {
+            asked++;
+            reading = false;
+            sheet = made = null;
+            settle();
+        }
         title.textContent = another ? 'Who else comes along' : 'Make from a character';
         page.hidden = bar.hidden = true;
         picker.hidden = false;
@@ -148,7 +155,6 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     function showSheet() {
         adding = false;
         title.textContent = 'Make from a character';
-        say('');
         picker.hidden = true;
         page.hidden = bar.hidden = false;
         draw();
@@ -179,19 +185,21 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     function add(items) {
         const next = items.filter(item => item.avatar !== sheet.card && !others.some(other => other.avatar === item.avatar));
         if (!next.length) return void say('That character is coming along already.');
-        if (1 + others.length + next.length > room) return void say(kamige ? ROOM_WORDS : 'That is more characters than a story can start with.');
         others = [...others, ...next.map(({ avatar, name }) => ({ avatar, name }))];
         showSheet();
     }
 
     async function leave(avatar) {
         others = others.filter(other => other.avatar !== avatar);
+        const changed = others.length ? null : alone();
         draw();
         along.querySelector('.bk-card-story-add')?.focus({ preventScroll: true });
-        // An opening written for several characters goes with the last of the others.
-        if (others.length || !wanted.opening.startsWith('group-')) return;
-        await change({ opening: sheet.openings[0]?.id ?? NO_OPENING });
-        draw();
+        await changed;
+    }
+
+    /** An opening written for several characters goes with the last of the others. */
+    function alone() {
+        return wanted.opening.startsWith('group-') ? change({ opening: sheet.openings[0]?.id ?? NO_OPENING }) : null;
     }
 
     const read = ({ opening, embedded, books }, avatar) => routes.cardSource(avatar, { opening, embedded, books });
@@ -213,6 +221,7 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
             return;
         }
         others = [];
+        barStatus.textContent = '';
         showSheet();
     }
 
@@ -220,21 +229,23 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     async function change(patch) {
         const turn = ++asked;
         wanted = { ...wanted, ...patch };
-        makeButton.disabled = true;
+        reading = true;
+        settle();
         try {
             const answer = await read(wanted, wanted.avatar);
             if (turn !== asked) return;
             sheet = answer;
             choice = wanted;
-            say('');
+            barStatus.textContent = '';
             drawBrings();
         } catch (error) {
             if (turn !== asked) return;
             wanted = choice;
             draw();
-            failed(error, 'That could not be changed.');
+            barStatus.textContent = error?.message || 'That could not be changed.';
         }
-        makeButton.disabled = false;
+        reading = false;
+        settle();
     }
 
     function group(label, rows, role = 'group') {
@@ -242,21 +253,25 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     }
 
     function draw() {
-        const opening = (value, words) => choiceRow({ type: 'radio', name: 'bk-card-opening', value, checked: choice.opening === value, onchange: () => void change({ opening: value }) }, words);
+        const opening = (value, words) => choiceRow({ type: 'radio', name: 'bk-card-opening', value, checked: wanted.opening === value, onchange: () => void change({ opening: value }) }, words);
         const part = (value, label, role, bond = false) => choiceRow({
             type: 'radio', name: 'bk-card-role', value, checked: choice.role === role && choice.bond === bond,
             onchange: () => {
                 choice = { ...choice, role, bond };
                 wanted = { ...wanted, role, bond };
-                drawBrings();
+                if (!others.length || !sheet.groupOpenings.length) return drawBrings();
+                // The world of a story brings nobody along, so the openings for several go.
+                if (role === 'world') void alone();
+                draw();
+                choices.querySelector('[name="bk-card-role"]:checked')?.focus({ preventScroll: true });
             },
         }, [h('span', { text: label })]);
         const used = () => wanted.books ?? sheet.books.map(book => book.name);
         const count = entries => h('span', { class: 'bk-quiet', text: entries === 1 ? '1 entry' : `${entries} entries` });
         const books = [
-            sheet.embedded ? choiceRow({ checked: choice.embedded, value: 'embedded', onchange: event => void change({ embedded: event.target.checked }) }, [h('span', { text: 'Inside the card' }), count(sheet.embedded.entries)]) : null,
+            sheet.embedded ? choiceRow({ checked: wanted.embedded, value: 'embedded', onchange: event => void change({ embedded: event.target.checked }) }, [h('span', { text: 'Inside the card' }), count(sheet.embedded.entries)]) : null,
             ...sheet.books.map(book => choiceRow({
-                checked: book.used, value: book.name,
+                checked: used().includes(book.name), value: book.name,
                 onchange: event => void change({ books: event.target.checked ? [...used(), book.name] : used().filter(name => name !== book.name) }),
             }, [named(book.name), count(book.entries)])),
         ].filter(Boolean);
@@ -270,7 +285,7 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
                 ].filter(Boolean)),
             ]),
             group('Opening', [
-                ...[...sheet.openings, ...(others.length ? sheet.groupOpenings : [])].map(item => opening(item.id, [named(item.words)])),
+                ...[...sheet.openings, ...(others.length && choice.role !== 'world' ? sheet.groupOpenings : [])].map(item => opening(item.id, [named(item.words)])),
                 opening(NO_OPENING, [h('span', { text: 'No fixed opening' })]),
             ], 'radiogroup'),
             group('Lorebooks', books.length ? books : [note('This card has no lorebook.')]),
@@ -292,10 +307,10 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
                 h('span', { class: 'bk-card-story-words', 'data-i18n-ignore': '', text: name }),
                 button('Take out', { className: 'bk-card-story-out', onclick: () => void leave(avatar) }),
             ])),
-            // The room in a kamige is said once it is full, the camp once a campaign has more than can fight.
-            kamige && 1 + others.length >= room ? note(ROOM_WORDS) : null,
+            // The camp is mentioned once a campaign has more than can fight.
+            kamige && crowdNote(1 + others.length) ? note(crowdNote(1 + others.length)) : null,
             !kamige && 1 + others.length > 3 ? note('In battle, 3 fight alongside you while the rest wait at camp.') : null,
-            1 + others.length < room ? button('Add a character', { iconName: 'fa-user-plus', className: 'bk-card-story-add', onclick: () => showPicker(true) }) : null,
+            button('Add a character', { iconName: 'fa-user-plus', className: 'bk-card-story-add', onclick: () => showPicker(true) }),
         ].filter(Boolean)));
     }
 
@@ -329,9 +344,9 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
     }
 
     async function make() {
-        if (making) return;
+        if (making || reading) return;
         making = true;
-        makeButton.disabled = true;
+        settle();
         // Held still, so that the build is the one on screen.
         choices.inert = true;
         say('Making the build…');
@@ -346,6 +361,7 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
                 ...(choice.bond ? { bond: true } : {}),
                 ...(others.length ? { others: others.map(other => other.avatar) } : {}),
             })).build.id;
+            if (signal?.aborted) return;
             await onMade(made);
         } catch (error) {
             failed(error, 'The build could not be made.');
@@ -353,7 +369,7 @@ export function createCardStory({ api, kind = 'campaign', card = null, language 
             choices.inert = Boolean(made);
         } finally {
             making = false;
-            makeButton.disabled = false;
+            settle();
         }
     }
 

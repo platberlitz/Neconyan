@@ -12,7 +12,6 @@ import { formatLocaleSlots } from '../../../public/scripts/localization-format.j
 import { uiText } from '../../../public/scripts/ui-text.js';
 import { setGenerationOutcome } from '../generation-jobs.js';
 import { readGmSource } from '../gms.js';
-import { castGuestIdForAvatar } from '../cast-library.js';
 import { loadLorebookEntries } from '../lore.js';
 import { normaliseBuilderSettings } from '../model-routing.js';
 import { buildPartModule, allowedGenres } from '../modules/build-part.js';
@@ -31,13 +30,13 @@ import { fallbackReason, runBkModelStep } from '../run-step.js';
 import * as store from '../store/builds.js';
 import { buildFrozenCast, getCastSelection } from '../store/cast.js';
 import { StoreError } from '../store/paths.js';
-import { NO_OPENING, readCardSource } from './card-source.js';
 import { checkVoicedRound, knownNames, namesIn, resolveAsker, withRoundWording } from './ask.js';
 import { buildSkeleton, missingParts } from './compile.js';
 import { castMissingError, kamigeCast, verifyInvitedCast } from './kamige-cast.js';
 import { kamigeSettings } from './kamige-parts.js';
 import { planKamigeReview, planKamigeRevision, planKamigeWrite, reviewKamige, reviseKamige, writeKamige } from './kamige-run.js';
 import { checkSampleOpening, sampleCoverage } from './sample.js';
+import { readSource, sourceForBand, sourceMaterial, strictCards } from './source-material.js';
 import { filterSealedQuestions, hasSealedSecret, isPublicRound, isSealedKamige, publicRoundCount, publicSealedReport, sealedAnswers, sealedMaterial, sealedSecrets, withoutRetiredWords } from './sealed.js';
 import {
     BUILD_COUNTS,
@@ -248,9 +247,15 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
             material.notes.push('persona_unavailable');
         }
     }
-    const from = build.setup.source?.card && directories ? await sourceCard(build, cast, directories) : null;
-    if (from) material.source = sourceMaterial(from, build.setup.source.role, material.cards);
-    else if (build.setup.source?.card) material.notes.push('source_unavailable');
+    let from = null;
+    if (build.setup.source?.card && directories) {
+        const read = await readSource(build, cast.people, directories);
+        from = read.from;
+        material.sourceError = read.error;
+        if (read.error) material.notes.push(from ? 'source_opening_gone' : 'source_unavailable');
+        material.cards = await strictCards(material.cards, directories);
+        if (from) material.source = sourceMaterial(from, build.setup.source.role, material.cards);
+    }
     if ((build.setup.lore?.books?.length || from) && directories) {
         // The card's own lore comes first, in the order its reader gave it. The rest are the build's other books.
         const read = new Set(from?.books.filter(book => book.used).map(book => book.name));
@@ -287,83 +292,11 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
         let decision = check.decision;
         if (build.kind === 'kamige' && decision === 'allow' && held) {
             const hashOk = (held.cardHash ?? null) === (check.subject.cardHash ?? null);
-            if (!hashOk || !evidenceCurrent(held.text, check)) decision = 'keep';
+            if (!hashOk || !evidenceCurrent(held.evidence ?? held.text, check)) decision = 'keep';
         }
         return { ...check, decision, subjectName: names.get(check.subject.key) ?? check.subject.key };
     });
     return material;
-}
-
-/**
- * The card a build was made from, read again as it is now. An edited card is still that card; another
- * character's card under the same file name is not, and a kamige then looks where that person's card went.
- */
-async function sourceCard(build, cast, directories) {
-    const { card, name, fingerprint, opening, embedded, books } = build.setup.source;
-    const id = castGuestIdForAvatar(card);
-    const moved = cast.people.find(person => person.id === id && !person.reason)?.key;
-    // A book the player has since taken off the build is not read through the card either.
-    const wanted = { embedded, books: books.filter(book => build.setup.lore.books.includes(book)) };
-    for (const key of new Set([card, moved].filter(Boolean))) {
-        try {
-            const found = await readCardSource(directories, key, { ...wanted, opening })
-                .catch(error => {
-                    // The chosen greeting was deleted from the card. The rest of it still counts.
-                    if (error?.code !== 'unknown_opening') throw error;
-                    return readCardSource(directories, key, { ...wanted, opening: NO_OPENING });
-                });
-            if (found.fingerprint === fingerprint || found.name === name) return found;
-        } catch {
-            // Deleted, unreadable or emptied since: the build is written without it.
-        }
-    }
-    return null;
-}
-
-/** What the builder reads of that card beside the invited character, whose description it has already. */
-function sourceMaterial(from, role, cards) {
-    const world = role === 'world';
-    const chosen = [...from.openings, ...from.groupOpenings].find(item => item.id === from.opening);
-    return {
-        name: from.name,
-        cardHash: from.fingerprint,
-        description: world ? [from.description, from.personality].filter(Boolean).join('\n\n') : '',
-        scenario: from.scenario,
-        opening: chosen?.text ?? '',
-        others: from.openings.filter(item => item !== chosen).map(item => item.text),
-        // Nobody is there to talk like that once the player took the character out.
-        examples: world || cards.some(card => card.key === from.card) ? from.examples : '',
-    };
-}
-
-const WIDE_LETTERS = /[\u0e00-\u0eff\u1100-\u11ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/g;
-
-/** A careful guess at the tokens in a text: Chinese, Japanese, Korean and Thai letters take about one each. */
-function textCost(text) {
-    const wide = text.match(WIDE_LETTERS)?.length ?? 0;
-    return wide + Math.ceil((text.length - wide) / 4);
-}
-
-/**
- * The part of the source card one step carries. The situation and the chosen opening always go in whole;
- * the examples and the other openings go in while the room its lore left lasts.
- */
-export function sourceForBand(source, room) {
-    if (!source) return { source: null, dropped: 0 };
-    let left = room;
-    let dropped = 0;
-    const fits = text => {
-        if (!text) return false;
-        const cost = textCost(text);
-        if (cost > left) {
-            dropped += 1;
-            return false;
-        }
-        left -= cost;
-        return true;
-    };
-    const examples = fits(source.examples) ? source.examples : '';
-    return { source: { ...source, examples, others: source.others.filter(fits) }, dropped };
 }
 
 /**
@@ -546,9 +479,9 @@ export function reconcileChecks(build, material) {
     // Consent given on words or relationship evidence the build no longer holds as they were.
     const consentLost = (check, held) => {
         if (!held) return check.decision === 'allow' ? reissue(check) : check;
-        if (!evidenceHeld(held.text, check)) return null;
+        if (!evidenceHeld(held.evidence ?? held.text, check)) return null;
         const stamped = { ...check, subject: { ...check.subject, cardHash: held.cardHash ?? null } };
-        if (!evidenceCurrent(held.text, check)) return reissue(withCurrentEvidence(stamped, held.text));
+        if (!evidenceCurrent(held.evidence ?? held.text, check)) return reissue(withCurrentEvidence(stamped, held.evidence ?? held.text));
         if (check.decision === 'allow') return reissue(stamped);
         return stamped.subject.cardHash === check.subject.cardHash ? check : stamped;
     };
@@ -557,7 +490,7 @@ export function reconcileChecks(build, material) {
         if (check.subject?.kind === 'card' && waiting.has(check.subject.key)) return check;
         const need = required.find(item => sameCheck(item, check));
         const held = heldOf(check);
-        const valid = current(check, held) && (check.trait !== 'relationships' || evidenceCurrent(held.text, check));
+        const valid = current(check, held) && (check.trait !== 'relationships' || evidenceCurrent(held.evidence ?? held.text, check));
         // A required check is asked again whenever its card or relationship evidence cannot be shown to match.
         const orphan = (build.kind !== 'campaign' && check.subject?.kind === 'gm' && !gmBonded)
             || (Boolean(need) && check.proposed === need.proposed && !valid && Boolean(held?.cardHash));
@@ -598,8 +531,8 @@ export async function revalidateIncomingChecks(root, build, incoming, directorie
         const held = heldOf(check);
         if (!held) continue;
         if ((held.cardHash ?? null) !== (check.subject?.cardHash ?? null)) continue;
-        if (!evidenceHeld(held.text, check)) continue;
-        checks.push(withCurrentEvidence(check, held.text));
+        if (!evidenceHeld(held.evidence ?? held.text, check)) continue;
+        checks.push(withCurrentEvidence(check, held.evidence ?? held.text));
     }
     return {
         checks,
@@ -671,6 +604,7 @@ export async function executeBuildJob(job, deps) {
     let material = await gatherMaterial(root, found.build, deps.directories ?? null, { at: now() });
     report.notes.push(...material.notes);
     if (material.castMissing.length) throw castMissingError(material.castMissing, { sealed: found.build.sealed });
+    if (material.sourceError && !found.build.sealed) throw material.sourceError;
     stopIfAbandoned();
     // Who can be bonded may have changed since a job last read this build: a
     // save made before checks were raised, a card edited on disk, an Allow
@@ -693,7 +627,8 @@ export async function executeBuildJob(job, deps) {
         const gm = gmSource ? { source: gmSource } : (material.gm?.source ? { source: material.gm.source } : null);
         const from = material.source;
         const told = from ? [{ name: from.name, cardHash: from.cardHash, text: [from.description, from.scenario, from.opening, ...from.others, from.examples].join('\n') }] : [];
-        return sealedSecrets(build, { cards: [...material.cards, ...told], gm });
+        const invited = material.cards.map(card => (card.evidence ? { ...card, text: card.evidence } : card));
+        return sealedSecrets(build, { cards: [...invited, ...told], gm });
     };
     const revalidateChecks = (build, incoming) => revalidateIncomingChecks(root, build, incoming, deps.directories ?? null);
     const requiredChecks = found.build.kind === 'kamige' ? kamigeRelationshipChecks(material) : [];
@@ -710,14 +645,23 @@ export async function executeBuildJob(job, deps) {
         const { lore, dropped, left } = loreForBand(withLore ? material.lore : [], limits);
         if (dropped) report.notes.push(`lore_trimmed:${part ?? moduleId}:${dropped}`);
         const told = sourceForBand(material.source, left);
-        if (told.dropped) report.notes.push(`source_trimmed:${part ?? moduleId}:${told.dropped}`);
+        let trimmed = told.dropped;
+        // A model with a small context can make the prompt itself let go of more of the card's background.
+        const watched = !told.source ? module : {
+            ...module,
+            buildMessages: (ctx) => {
+                const prompt = module.buildMessages(ctx);
+                if (prompt?.trimmed?.includes('card-background')) trimmed = Math.max(trimmed, 1);
+                return prompt;
+            },
+        };
         if (think) progress.thinking = true;
         touch();
         // Only the premise can raise a new custom-GM relationship check. Other
         // jobs receive names and decisions, never the private source text.
         const stepMaterial = moduleId === 'build-premise' ? material : { ...material, gm: null, gmEvidence: material.gm ?? null };
         const result = await runBkModelStep(resolved.jobContext, {
-            module,
+            module: watched,
             ctx: makeCtx({ ...stepMaterial, lore, ...(told.source ? { source: told.source } : {}) }, limits),
             binding: resolved.binding ?? null,
             generate: resolved.generate ?? null,
@@ -725,6 +669,7 @@ export async function executeBuildJob(job, deps) {
             namespace: ['bk-build', id, job.id, label].filter(Boolean).join(':'),
             think,
         });
+        if (trimmed) report.notes.push(`source_trimmed:${part ?? moduleId}:${trimmed}`);
         if (found.build.kind === 'kamige' && moduleId === 'build-premise' && result.value && typeof result.value === 'object') {
             // The player may have changed who takes part or who can be bonded
             // while the premise was being written. The live build decides.

@@ -86,7 +86,8 @@ export function resultLine({ result = {}, status, run } = {}, say) {
         review,
         revise: result.proposal && 'A suggestion is waiting on the part.',
         'sample-opening': result.proposal && (say?.sampleDone || 'A sample opening is waiting on the Opening card.'),
-    }[run?.action], result.polished?.length && 'The polished wording is waiting as a suggestion on each part.', result.round && run?.action !== 'questions' && 'New questions are waiting on the Questions tab.']);
+    }[run?.action], result.polished?.length && 'The polished wording is waiting as a suggestion on each part.', result.round && run?.action !== 'questions' && 'New questions are waiting on the Questions tab.',
+    result.notes?.some(item => item.startsWith('source_trimmed')) && 'Your model had no room for some of the card. Its situation and your opening were sent; example talk or other openings were left out.']);
 }
 
 /** What went wrong, for the alert line. */

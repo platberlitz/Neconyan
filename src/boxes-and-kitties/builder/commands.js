@@ -24,6 +24,7 @@ import { kamigeSurprise } from '../surprise.js';
 import { worldgenInput } from '../worldgen/run.js';
 import { slotSkill } from '../worldgen/stock.js';
 import { readCardSource, readLibraryCard } from './card-source.js';
+import { assertSourceReadable, sourceView } from './source-material.js';
 import { buildSkeleton, compileBuild } from './compile.js';
 import { buildFromKamige } from './kamige-compile.js';
 import { castForFile, castMissingError, castMissingMessage, kamigeCast, publicMissing, verifyInvitedCast, withCardsMovedSince, withInvitedCast } from './kamige-cast.js';
@@ -187,6 +188,12 @@ export async function publicJobView(root, id, job, { directories = null } = {}) 
 async function assertCastPresent(root, build, directories) {
     const { problems } = await verifyInvitedCast(root, build, directories);
     if (problems.length) throw castMissingError(problems, { sealed: build.sealed });
+}
+
+/** The card a build was made from, as the library has it now. */
+export async function readBuildSource(root, id, { directories = null } = {}) {
+    const { build } = store.requireBuild(root, id);
+    return sourceView(build, build.kind === 'kamige' ? (await verifyInvitedCast(root, build, directories)).people : [], directories);
 }
 
 export function buildView(build, extra = {}) {
@@ -422,17 +429,21 @@ function withoutSource(setup) {
     return kept;
 }
 
-/** A save cannot change which card the build was made from, or lose it by leaving it out. Null lets go of it. */
+/**
+ * A save cannot change which card the build was made from, or lose it by leaving it out. It can choose
+ * another opening on that card, and null lets go of the card.
+ */
 function withSourceKept(next, current, sent) {
     if (sent === undefined) return next;
     const setup = withoutSource(next.setup);
     const source = sent?.source === null ? null : current.setup?.source;
-    return { ...next, setup: source ? { ...setup, source: clone(source) } : setup };
+    const chosen = source?.card && typeof sent?.source?.opening === 'string'
+        ? { opening: sent.source.opening, openingHash: sent.source.openingHash ?? null }
+        : {};
+    return { ...next, setup: source ? { ...setup, source: { ...clone(source), ...chosen } } : setup };
 }
 
 // The only words a conversion writes into the brief. The card's own words are read as data when something is written.
-/** How many invited characters a kamige holds while its Game Master is nobody to bond with. */
-const KAMIGE_ROOM = 2;
 const CARD_BRIEFS = Object.freeze({
     character: 'Make a story with the character I chose, starting from the situation, the opening and the lore on their card.',
     several: 'Make a story with the characters I chose, starting from the situation, the opening and the lore on the first one\'s card.',
@@ -443,7 +454,7 @@ const CARD_BRIEFS = Object.freeze({
  * 'Make from a character': an ordinary build from one card in the player's library. The card is only read.
  * The build keeps which card it was and what to take from it, invites the character as they are written,
  * and attaches the card's lorebooks. Nothing here asks a model.
- * @param {{card: string, kind: 'campaign'|'kamige', opening?: string, role?: 'character'|'world', embedded?: boolean, books?: string[], text?: string, length?: string, bond?: boolean}} body
+ * @param {{card: string, kind: 'campaign'|'kamige', opening?: string, role?: 'character'|'world', embedded?: boolean, books?: string[], others?: string[], text?: string, length?: string, bond?: boolean}} body
  */
 export async function createFromCard(root, body, { at = nowIso(), directories } = {}) {
     const from = await readCardSource(directories, body.card, { opening: body.opening, embedded: body.embedded ?? true, books: body.books ?? null });
@@ -453,7 +464,6 @@ export async function createFromCard(root, body, { at = nowIso(), directories } 
     const kamige = body.kind === 'kamige';
     const others = [...new Set(body.others ?? [])].filter(card => card !== from.card);
     if (from.opening.startsWith('group-') && !others.length) throw new StoreError(400, 'unknown_opening', 'Choose an opening from the list.');
-    if (kamige && invited && others.length >= KAMIGE_ROOM) throw new StoreError(400, 'cast_full', 'A kamige has room for two invited characters, or one when your Game Master is somebody to bond with.');
     const along = [];
     for (const card of invited ? others : []) {
         const { fields } = await readLibraryCard(directories, card);
@@ -476,7 +486,7 @@ export async function createFromCard(root, body, { at = nowIso(), directories } 
             ...(body.length ? { length: body.length } : {}),
             castSelection: selection ? { id: selection.id, revision: selection.revision, manifestHash: selection.manifestHash } : null,
             lore: { books },
-            source: { card: from.card, name: from.name, fingerprint: from.fingerprint, opening: from.opening, role, embedded: from.embedded?.used === true, books },
+            source: { card: from.card, name: from.name, fingerprint: from.fingerprint, opening: from.opening, openingHash: from.openingHash, role, embedded: from.embedded?.used === true, books },
         },
     };
     try {
@@ -943,7 +953,9 @@ function isKamige(root, id) {
 export async function assertModelWork(root, id, { action, parts = null, finish = false }, { directories = null, writing = false } = {}) {
     const kamige = isKamige(root, id);
     if (!kamige && parts?.some(part => !PART_IDS.includes(part))) throw new StoreError(400, 'bad_part', uiText('A campaign does not have that part.'));
-    if (kamige) await assertCastPresent(root, store.requireBuild(root, id).build, directories);
+    const { build } = store.requireBuild(root, id);
+    if (kamige) await assertCastPresent(root, build, directories);
+    if (build.setup?.source?.card) await assertSourceReadable(build, kamige ? (await verifyInvitedCast(root, build, directories)).people : [], directories);
     if (kamige && finish && !writing) {
         try {
             await playPlanFor(root, id, directories);

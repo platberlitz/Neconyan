@@ -674,7 +674,7 @@ function cardRef(ctx, raw, where) {
 }
 
 const SETUP_KEYS = ['gm', 'gmInStory', 'persona', 'powers', 'castSelection', 'castFit', 'lore', 'tier', 'length', 'webSearch', 'prose', 'story', 'sheet', 'levels', 'chatroom', 'invited', 'source'];
-const SOURCE_KEYS = ['card', 'name', 'fingerprint', 'opening', 'role', 'embedded', 'books'];
+const SOURCE_KEYS = ['card', 'name', 'fingerprint', 'opening', 'openingHash', 'role', 'embedded', 'books'];
 
 /**
  * Reads setup.invited: characters an imported file named, as a name, a role
@@ -726,6 +726,7 @@ export function sourceOf(raw, ctx = context()) {
         fingerprint: hash(raw.fingerprint),
         ...(card ? {
             opening: typeof raw.opening === 'string' && /^(?:first|(?:alternate|group)-\d{1,4})$/.test(raw.opening) ? raw.opening : 'none',
+            openingHash: raw.opening === 'none' ? null : hash(raw.openingHash),
             role: oneOf(raw.role, ['character', 'world'], 'character'),
             embedded: raw.embedded !== false,
             books: [...new Set(list(ctx, raw.books, BUILD_COUNTS.loreBooks, 'setup.source.books').filter(book => typeof book === 'string' && book && book.length <= 200))],

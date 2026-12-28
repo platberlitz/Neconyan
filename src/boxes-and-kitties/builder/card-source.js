@@ -10,7 +10,7 @@ import { getCastMacroValue, getCastNames } from '../../../public/scripts/charact
 import { characterLorebookNames } from '../../../public/scripts/group-member-context.js';
 import { formatLocaleSlots } from '../../../public/scripts/localization-format.js';
 import { uiText } from '../../../public/scripts/ui-text.js';
-import { castGuestIdForAvatar, foldSearchText } from '../cast-library.js';
+import { castGuestIdForAvatar, foldSearchText, pickShortVoiceSample } from '../cast-library.js';
 import { GENRES } from '../genres.js';
 import { cleanField, readCard } from '../gms.js';
 import { MAX_ATTACHED_BOOKS, loadLorebookEntries, normalizeLoreConfig } from '../lore.js';
@@ -369,17 +369,8 @@ export async function readLibraryCard(directories, avatar) {
     }
 }
 
-/**
- * Everything a story may use from one card, cleaned, with the lore in the order it is packed.
- * @param {object} directories the account's folders
- * @param {string} avatar the card's file name in the library
- * @param {object} [options]
- * @param {string} [options.opening] an opening's id, or NO_OPENING; the first message when left out
- * @param {boolean} [options.embedded] whether the lorebook inside the card is used
- * @param {string[]|null} [options.books] the linked books to use; all of them when null
- * @param {(text: string) => number} [options.countTokens]
- */
-export async function readCardSource(directories, avatar, { opening, embedded = true, books = null, countTokens } = {}) {
+/** One card as it was read, with its prose and its greetings cleaned for a story. */
+async function openCard(directories, avatar) {
     const { fields, card, spec, cardHash } = await readLibraryCard(directories, avatar);
     const data = isObject(card.data) ? card.data : {};
     const raw = key => (Object.hasOwn(data, key) ? data[key] : card[key]);
@@ -387,7 +378,6 @@ export async function readCardSource(directories, avatar, { opening, embedded = 
     const name = cleanField(fields.name, 100) || 'Invited Guest';
     const cast = getCastNames({ avatar, data: { extensions } }).map(member => cleanField(member, 100)).filter(Boolean);
     const who = { name, cast };
-
     const texts = {
         description: raw('description'),
         personality: raw('personality'),
@@ -401,11 +391,40 @@ export async function readCardSource(directories, avatar, { opening, embedded = 
     ];
     const material = Object.fromEntries(Object.entries(texts).map(([key, value]) => [key, cardProse(value, who)]));
     const spoken = greetings.map(({ id, kind, value }) => ({ id, kind, text: cardProse(value, who) })).filter(item => item.text);
+    return { spec, cardHash, raw, extensions, name, cast, who, material, spoken, written: [...Object.values(texts), ...greetings.map(item => item.value)] };
+}
+
+/** An invited character's own words, cleaned as strictly as the card a story is made from. */
+export async function readCardWords(directories, avatar) {
+    const { cardHash, name, material, spoken } = await openCard(directories, avatar);
+    const first = spoken.find(item => item.id === 'first')?.text ?? '';
+    return { cardHash, name, ...material, greetings: spoken.map(item => item.text), voice: pickShortVoiceSample({ examples: material.examples, firstMessage: first }, name) };
+}
+
+/** An opening is known by its words, so one that moved on the card is still found and an edited one is not mistaken. */
+export function openingHash(text) {
+    return sha256Hex(text);
+}
+
+/**
+ * Everything a story may use from one card, cleaned, with the lore in the order it is packed.
+ * @param {object} directories the account's folders
+ * @param {string} avatar the card's file name in the library
+ * @param {object} [options]
+ * @param {string} [options.opening] an opening's id, or NO_OPENING; the first message when left out
+ * @param {string|null} [options.hash] the opening's openingHash; it is then looked for by its words
+ * @param {boolean} [options.embedded] whether the lorebook inside the card is used
+ * @param {string[]|null} [options.books] the linked books to use; all of them when null
+ * @param {(text: string) => number} [options.countTokens]
+ */
+export async function readCardSource(directories, avatar, { opening, hash = null, embedded = true, books = null, countTokens } = {}) {
+    const { spec, cardHash, raw, extensions, name, cast, who, material, spoken, written } = await openCard(directories, avatar);
     // Written for a chat with several characters, so they are listed apart and offered once several are chosen.
     const openings = spoken.filter(item => item.kind !== 'group');
     const groupOpenings = spoken.filter(item => item.kind === 'group');
     const chosen = opening ?? openings[0]?.id ?? NO_OPENING;
-    const start = spoken.find(item => item.id === chosen) ?? null;
+    const same = hash && chosen !== NO_OPENING ? spoken.filter(item => openingHash(item.text) === hash) : null;
+    const start = (same ?? spoken).find(item => item.id === chosen) ?? same?.[0] ?? null;
     if (!start && chosen !== NO_OPENING) throw new StoreError(400, 'unknown_opening', uiText('Choose an opening from the list.'));
 
     const book = isObject(raw('character_book')) ? raw('character_book') : null;
@@ -435,7 +454,7 @@ export async function readCardSource(directories, avatar, { opening, embedded = 
     const lore = packLore(orderLore(wanted, [material.scenario, start?.text, material.description].filter(Boolean).join('\n')), count);
 
     const person = Object.values(material).some(Boolean) || openings.length > 0;
-    const promptLike = [...Object.values(texts), ...greetings.map(item => item.value)]
+    const promptLike = written
         .some(value => promptLikeScore(plainWords(value, who)) >= PROMPT_LIKE) || wanted.some(entry => entry.promptLike);
     const tags = listOf(raw('tags')).slice(0, TAGS_READ).map(tag => cleanField(tag, 40)).filter(Boolean);
 
@@ -453,6 +472,7 @@ export async function readCardSource(directories, avatar, { opening, embedded = 
         openings,
         groupOpenings,
         opening: start?.id ?? NO_OPENING,
+        openingHash: start ? openingHash(start.text) : null,
         tags,
         genre: genreOf(tags),
         roles: person ? ['character', 'world'] : ['world'],
@@ -484,7 +504,7 @@ export function cardSheet(source) {
     const notice = least === total ? null
         : least === most ? formatLocaleSlots(uiText('This lorebook is large: ${0} of ${1} entries fit while writing.'), least, total)
             : formatLocaleSlots(uiText('This lorebook is large: ${0} to ${1} of ${2} entries fit while writing, depending on your model.'), least, most, total);
-    const listed = item => ({ id: item.id, kind: item.kind, words: firstWords(item.text) });
+    const listed = item => ({ id: item.id, kind: item.kind, words: firstWords(item.text), hash: openingHash(item.text) });
     const notices = [
         ...(source.promptLike ? [PROMPT_LIKE_NOTICE] : []),
         ...source.missingBooks.map(book => formatLocaleSlots(uiText('The linked lorebook "${0}" is not in your account, so it is left out.'), book)),
@@ -501,6 +521,7 @@ export function cardSheet(source) {
         openings: source.openings.map(listed),
         groupOpenings: source.groupOpenings.map(listed),
         opening: source.opening,
+        openingHash: source.openingHash,
         genre: source.genre ? { id: source.genre, label: GENRES[source.genre].label } : null,
         roles: source.roles,
         embedded: source.embedded,

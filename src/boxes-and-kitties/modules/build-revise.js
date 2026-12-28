@@ -10,7 +10,7 @@ import { PART_DEPENDENCIES, dependenciesOf } from '../builder/plan.js';
 import { compilePrompt } from '../prompts/compiler.js';
 import { rulesPromptTerms } from '../prompts/rules-core.js';
 import { dataBlock, sanitiseText } from '../prompts/sanitise.js';
-import { briefBlocks, canonLines, cardsText, loreEvidence } from './build-shared.js';
+import { briefBlocks, canonLines, guestsOf, loreEvidence } from './build-shared.js';
 import { PART_SPECS, PROSE_PARTS, buildPartModule } from './build-part.js';
 import { kamigeModule, kamigeProse, kamigeSpec, kamigeWords, longGoals, wordless } from './build-kamige.js';
 import { firstObject } from './json-reply.js';
@@ -100,7 +100,7 @@ function messages(ctx, text, prose) {
         moduleId: prose ? 'build-prose' : 'build',
         campaign: { frozen: rulesPromptTerms() },
         persona: ctx.material?.persona ?? null,
-        guests: cardsText(ctx.material),
+        guests: guestsOf(ctx.material),
         evidence: loreEvidence(ctx.material),
         prose: ctx.prose ?? null,
         allowNames: ctx.allowNames ?? [],

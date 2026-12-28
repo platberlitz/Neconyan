@@ -261,6 +261,7 @@ test('a sealed build never shows a secret through any route', async t => {
     await hit('POST', `/builds/${id}/copy`, {});
     const version = await hit('POST', `/builds/${id}/versions`, {});
     await hit('GET', `/builds/${id}/versions`);
+    await hit('GET', `/builds/${id}/source`);
     await hit('POST', `/builds/${id}/versions/${version.data.version.n}/restore`, { revision: saved.data.build.revision });
     const frame = await hit('POST', `/builds/${id}/frame`, { revision: storedBuild(server.root, id).build.revision });
     await hit('POST', `/builds/${id}/estimate`, { action: 'write', parts: ['puzzles'] });
@@ -279,7 +280,7 @@ test('a sealed build never shows a secret through any route', async t => {
     assert.deepEqual([kept.status, kept.data.error], [409, 'not_a_surprise']);
     assert.equal(answers.find(item => item.route.endsWith('/run')).answer.data.error, 'sealed_scenario');
     // The routes checked here are every route that answers with a build's words.
-    const checked = new Set(['GET /', 'GET /:id', 'PUT /:id', 'POST /:id/copy', 'POST /:id/keep', 'POST /:id/versions', 'GET /:id/versions', 'POST /:id/versions/:n/restore', 'POST /:id/frame', 'POST /:id/estimate', 'POST /:id/run', 'GET /:id/job']);
+    const checked = new Set(['GET /', 'GET /:id', 'PUT /:id', 'POST /:id/copy', 'POST /:id/keep', 'POST /:id/versions', 'GET /:id/versions', 'GET /:id/source', 'POST /:id/versions/:n/restore', 'POST /:id/frame', 'POST /:id/estimate', 'POST /:id/run', 'GET /:id/job']);
     // Export is the one exception: a sealed build's file can be read in a text editor, and the export dialog says so (plan 2.6).
     const elsewhere = new Set(['GET /:id/export', 'GET /card-source', 'POST /from-card', 'POST /import', 'POST /', 'POST /from-draft/:draftId', 'POST /from-campaign/:campaignId', 'DELETE /:id', 'DELETE /:id/versions/:n', 'POST /:id/proposals/:proposalId/accept', 'DELETE /:id/proposals/:proposalId']);
     for (const route of BUILD_ROUTE_TABLE) assert.ok(checked.has(route) || elsewhere.has(route), `a new route ${route} needs a sealed check`);

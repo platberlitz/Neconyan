@@ -5,12 +5,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { kamigeSettings } from '../src/boxes-and-kitties/builder/kamige-parts.js';
-import { loreForBand, sourceForBand } from '../src/boxes-and-kitties/builder/run.js';
-import { createBuild, requireBuild } from '../src/boxes-and-kitties/store/builds.js';
+import { openingHash } from '../src/boxes-and-kitties/builder/card-source.js';
+import { loreForBand } from '../src/boxes-and-kitties/builder/run.js';
+import { sourceForBand } from '../src/boxes-and-kitties/builder/source-material.js';
+import { requireBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { buildDir } from '../src/boxes-and-kitties/store/paths.js';
-import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
-import { PART_VALUES, SEED, call, moduleOf, readBuild, run, settled, startServer } from './boxes-and-kitties-build-run-fixture.js';
-import { ok } from './boxes-and-kitties-kamige-server.js';
+import { completeBuild, makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
+import { PART_VALUES, call, moduleOf, readBuild, run, settled, startServer } from './boxes-and-kitties-build-run-fixture.js';
+import { next, ok, settledState } from './boxes-and-kitties-kamige-server.js';
 import { beginBuild, finishWriting, writeAnything } from './boxes-and-kitties-kamige-writer.js';
 
 const OPENING = 'Oriel sets two cups on the signal desk and says the last train never arrived.';
@@ -62,6 +64,27 @@ async function writePremise(server, id) {
     return { prompt: promptOf(asked[0]), notes: done.result.notes };
 }
 
+/** Scripts words for every part of a campaign build, laid out for that build's own seed. */
+function writeCampaign(server, id) {
+    const { parts } = completeBuild({ seed: stored(server, id).seed });
+    for (const part of Object.keys(PART_VALUES)) {
+        const own = ['puzzles', 'bible', 'opening', 'keepsakes'].includes(part) ? null : parts[part];
+        server.model.answers.set(`build-${part}`, JSON.stringify({ value: own?.value ?? PART_VALUES[part], coverage: `Wrote the ${part}.`, questions: [], characterChecks: [] }));
+    }
+}
+
+/** Begins a written build and takes one choice, through to what comes after it. */
+async function playOneChoice(server, id) {
+    server.model.answers.set(null, '@narrate: The lamps along the platform flicker, and somebody calls your name from the dark.');
+    const campaign = await beginBuild(server, id);
+    const before = await settledState(server, campaign);
+    const choice = next(before) ?? before.choices.offered[0];
+    assert.ok(choice, 'there is something to choose');
+    await ok(server, 'POST', `/campaigns/${campaign}/choose`, { seq: before.seq, choiceId: choice.id });
+    const after = await settledState(server, campaign);
+    assert.ok(after.seq > before.seq && after.turn > before.turn, 'the choice led on');
+}
+
 describe('Making a build from a character card', () => {
     it('brings several characters along, and offers the opening written for them only then', async t => {
         const server = await setUp(t, { ...ORIEL, group_only_greetings: ['GROUP-OPENING: everybody is on the platform already.'] });
@@ -83,15 +106,17 @@ describe('Making a build from a character card', () => {
         assert.equal(world.setup.castSelection?.id ?? null, null, 'the world of a story brings nobody along');
     });
 
-    it('keeps to the room a kamige has for invited characters', async t => {
+    it('takes a whole group into a kamige, which is written and played with everybody', async t => {
         const server = await setUp(t);
         putCard(server, { name: 'Wren', description: 'Wren sweeps the platform.' }, 'wren.png');
         putCard(server, { name: 'Moss', description: 'Moss sells tickets.' }, 'moss.png');
-        const full = await call(server, 'POST', '/builds/from-card', { card: 'oriel.png', kind: 'kamige', others: ['wren.png', 'moss.png'] });
-        assert.deepEqual([full.status, full.data.error], [400, 'cast_full']);
-        assert.match(full.data.message, /^A kamige has room for two invited characters/);
-        const two = await make(server, { kind: 'kamige', others: ['wren.png'] });
-        assert.deepEqual(stored(server, two.id).setup.castSelection.people.map(person => person.name).sort(), ['Oriel', 'Wren']);
+        const { id } = await make(server, { kind: 'kamige', others: ['wren.png', 'moss.png'] });
+        assert.deepEqual(stored(server, id).setup.castSelection.people.map(person => person.name).sort(), ['Moss', 'Oriel', 'Wren']);
+        writeAnything(server);
+        const { started, done } = await finishWriting(server, id);
+        assert.equal(started.status, 202, JSON.stringify(started.data));
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+        await playOneChoice(server, id);
     });
 
     it('makes a campaign build with the character invited, the books attached and no card text in it', async t => {
@@ -102,7 +127,7 @@ describe('Making a build from a character card', () => {
 
         assert.equal(build.kind, 'campaign');
         assert.deepEqual(build.setup.source, {
-            card: 'oriel.png', name: 'Oriel', fingerprint: build.setup.source.fingerprint, opening: 'first', role: 'character', embedded: true, books: ['Fenmarket'],
+            card: 'oriel.png', name: 'Oriel', fingerprint: build.setup.source.fingerprint, opening: 'first', openingHash: openingHash(OPENING), role: 'character', embedded: true, books: ['Fenmarket'],
         });
         assert.match(build.setup.source.fingerprint, /^[0-9a-f]{64}$/);
         assert.deepEqual(build.setup.lore.books, ['Fenmarket']);
@@ -149,14 +174,16 @@ describe('Making a build from a character card', () => {
         assert.deepEqual([unknown.status, unknown.data.error], [400, 'unknown_opening']);
     });
 
-    it('plays as a campaign once it is written', async t => {
+    it('is written and played as a campaign', async t => {
         const server = await setUp(t, { ...ORIEL, tags: ['High Fantasy'] });
         const { id } = await make(server);
-        const { title, brief, setup } = stored(server, id);
-        const parts = Object.fromEntries(Object.entries(PART_VALUES).map(([part, value]) => [part, { value, status: 'edited' }]));
-        const whole = await createBuild(server.root, { title: title || 'The late train', brief, setup, parts }, { seed: SEED });
-        assert.equal(whole.setup.source.card, 'oriel.png');
-        assert.ok(await beginBuild(server, whole.id), 'the campaign began');
+        writeCampaign(server, id);
+        const started = await run(server, await readBuild(server, id), { action: 'write' });
+        assert.equal(started.status, 202, JSON.stringify(started.data));
+        const done = await settled(server, started.data.generation.operationId);
+        assert.equal(done.status, 'completed', JSON.stringify(done));
+        assert.equal(stored(server, id).setup.source.card, 'oriel.png');
+        await playOneChoice(server, id);
     });
 
     it('is written and played as a kamige', async t => {
@@ -169,7 +196,7 @@ describe('Making a build from a character card', () => {
         const { started, done } = await finishWriting(server, id);
         assert.equal(started.status, 202, JSON.stringify(started.data));
         assert.equal(done.status, 'completed', JSON.stringify(done));
-        assert.ok(await beginBuild(server, id), 'the kamige began');
+        await playOneChoice(server, id);
     });
 
     it('asks the relationship question at once for somebody to bond with', async t => {
@@ -185,6 +212,22 @@ describe('Making a build from a character card', () => {
         putCard(server, { ...ORIEL, extensions: { neconyan_cast: { version: 1, members } } }, 'pair.png');
         const pair = await call(server, 'POST', '/builds/from-card', { card: 'pair.png', kind: 'kamige', bond: true });
         assert.deepEqual([pair.status, pair.data.error], [400, 'cannot_bond'], 'several characters on one card are one invited card');
+    });
+
+    it('reads every invited card as strictly as the card the story is made from', async t => {
+        const macros = '<BOT> counts trains at night. {{setvar::mood::HIDDEN-MOOD}}{{getvar::mood}}';
+        const server = await setUp(t, { ...ORIEL, description: macros });
+        putCard(server, { name: 'Wren', description: macros, scenario: 'Wren has lost the platform keys.', mes_example: '{{char}}: Mind the step.' }, 'wren.png');
+        const { id } = await make(server, { others: ['wren.png'] });
+        const { prompt } = await writePremise(server, id);
+        for (const words of ['Oriel counts trains at night.', 'Wren counts trains at night.', 'Wren has lost the platform keys.', 'Wren: Mind the step.']) assert.ok(prompt.includes(words), words);
+        for (const words of ['HIDDEN-MOOD', 'getvar', 'setvar', 'BOT']) assert.ok(!prompt.includes(words), words);
+    });
+
+    it('checks a bond against everything written on the card, its situation too', async t => {
+        const server = await setUp(t, { ...ORIEL, scenario: 'Oriel is married to Halden. The night train is late.' });
+        const { interview } = stored(server, (await make(server, { kind: 'kamige', bond: true })).id);
+        assert.ok(interview.characterChecks.some(check => check.asWritten.includes('married to Halden')), JSON.stringify(interview.characterChecks));
     });
 
     it('uses a card as the world only, with nobody invited', async t => {
@@ -244,19 +287,49 @@ describe('The card a build was made from', () => {
         assert.ok(!('source' in stored(server, id).setup));
     });
 
-    it('is read again when it was edited, and never mistaken for another card under its file name', async t => {
+    it('is read again when it was edited, and stops the writing when it is gone or another card took its place', async t => {
         const server = await setUp(t);
         const { id } = await make(server);
         putCard(server, { ...ORIEL, scenario: 'The train has come in empty.' });
         assert.match((await writePremise(server, id)).prompt, /The train has come in empty/);
+        assert.equal((await ok(server, 'GET', `/builds/${id}/source`)).state, 'ready');
 
-        const second = await make(server);
+        const asked = server.model.requests.length;
+        const refused = async () => {
+            const answer = await run(server, await readBuild(server, id), { action: 'write', parts: ['premise'] });
+            assert.deepEqual([answer.status, answer.data.error], [409, 'source_missing']);
+            assert.match(answer.data.message, /the card of Oriel/);
+        };
         putCard(server, { ...ORIEL, name: 'Somebody Else', scenario: 'A wholly different place.' });
-        const replaced = await writePremise(server, second.id);
-        assert.ok(!replaced.prompt.includes('A wholly different place'));
-        assert.ok(replaced.notes.includes('source_unavailable'), 'and the job says so');
+        await refused();
         fs.unlinkSync(path.join(server.directories.characters, 'oriel.png'));
-        assert.ok((await writePremise(server, second.id)).notes.includes('source_unavailable'), 'a deleted card stops nothing');
+        await refused();
+        assert.equal(server.model.requests.length, asked, 'no model is asked for a story that lost its card');
+        putCard(server, ORIEL);
+        assert.match((await writePremise(server, id)).prompt, /three hours late/);
+    });
+
+    it('keeps the chosen opening wherever it moves on the card, and never puts another in its place', async t => {
+        const chosen = 'Oriel locks the signal box from the inside.';
+        const server = await setUp(t, { ...ORIEL, alternate_greetings: [...ORIEL.alternate_greetings, chosen] });
+        const { id } = await make(server, { opening: 'alternate-2' });
+        const opening = `part="the opening to work from">\n${chosen}`;
+        putCard(server, { ...ORIEL, alternate_greetings: ['A new greeting stands here now.', 'And another one.', chosen] });
+        assert.ok((await writePremise(server, id)).prompt.includes(opening), 'followed to its new place');
+
+        putCard(server, { ...ORIEL, alternate_greetings: ['A new greeting stands here now.', 'And another one.'] });
+        const asked = server.model.requests.length;
+        const refused = await run(server, await readBuild(server, id), { action: 'write', parts: ['premise'] });
+        assert.deepEqual([refused.status, refused.data.error], [409, 'source_opening_gone']);
+        assert.match(refused.data.message, /Choose an opening again on the Brief tab/);
+        assert.equal(server.model.requests.length, asked);
+
+        const view = await ok(server, 'GET', `/builds/${id}/source`);
+        assert.deepEqual([view.state, view.opening, view.openings.map(item => item.id)], ['opening_gone', null, ['first', 'alternate-1', 'alternate-2']]);
+        const { setup, revision } = stored(server, id);
+        const other = view.openings[2];
+        await ok(server, 'PUT', `/builds/${id}`, { revision, setup: { ...setup, source: { ...setup.source, opening: other.id, openingHash: other.hash } } });
+        assert.ok((await writePremise(server, id)).prompt.includes('part="the opening to work from">\nAnd another one.'));
     });
 
     it('goes along with Make a kamige from this, and leaves in a file as a name and a fingerprint', async t => {
@@ -278,20 +351,51 @@ describe('The card a build was made from', () => {
 });
 
 describe('Packing the card into the room a step has', () => {
+    // The situation and the opening take about 1,000 tokens each.
     const source = { name: 'Oriel', scenario: 's'.repeat(4000), opening: 'o'.repeat(4000), examples: 'e'.repeat(400), others: ['a'.repeat(4000), 'b'.repeat(40)] };
 
-    it('always sends the situation and the opening, and says how much of the rest was left out', () => {
-        const packed = sourceForBand(source, 120);
+    it('always sends the situation and the opening, counts them first, and says how much of the rest was left out', () => {
+        const packed = sourceForBand(source, 2120);
         assert.deepEqual([packed.source.scenario, packed.source.opening, packed.source.examples], [source.scenario, source.opening, source.examples]);
         assert.deepEqual([packed.source.others, packed.dropped], [[source.others[1]], 1]);
+        const bare = sourceForBand(source, 120);
+        assert.deepEqual([bare.source.scenario, bare.source.opening, bare.source.examples, bare.source.others, bare.dropped], [source.scenario, source.opening, '', [], 3]);
         assert.deepEqual(sourceForBand(null, 120), { source: null, dropped: 0 });
     });
 
     it('counts Japanese text by the letter, and lore by its own count when it has one', () => {
-        assert.equal(sourceForBand({ ...source, examples: '駅'.repeat(100), others: [] }, 99).dropped, 1);
-        assert.equal(sourceForBand({ ...source, examples: '駅'.repeat(100), others: [] }, 100).dropped, 0);
+        assert.equal(sourceForBand({ ...source, examples: '駅'.repeat(100), others: [] }, 2099).dropped, 1);
+        assert.equal(sourceForBand({ ...source, examples: '駅'.repeat(100), others: [] }, 2100).dropped, 0);
         const entry = { text: '駅'.repeat(4000), score: 1 };
         assert.equal(loreForBand([entry], null).lore.length, 1);
         assert.equal(loreForBand([{ ...entry, tokens: 20_000 }], null).lore.length, 0);
+    });
+
+    it('never loses the opening or an invited character on a small model: it is refused, or told what was left out', async t => {
+        const words = 'The signal lamp swings and the rails hum under the frost. ';
+        const server = await setUp(t, { ...ORIEL, first_mes: `OPENING-START ${words.repeat(300)}OPENING-END.`, mes_example: `{{char}}: ${words.repeat(60)}` });
+        putCard(server, { name: 'Wren', description: 'Wren sweeps the platform.' }, 'wren.png');
+        const outcomes = new Set();
+        for (const limit of [5000, 8000, 10_000, 12_000, 14_000, 18_000, 26_000, 200_000]) {
+            server.model.modules.profiles.getChatProfileContextLimit = () => limit;
+            const { id } = await make(server, { others: ['wren.png'] });
+            writeAnything(server);
+            const before = server.model.requests.length;
+            const started = await run(server, await readBuild(server, id), { action: 'write', parts: ['premise'] });
+            assert.equal(started.status, 202, JSON.stringify(started.data));
+            const done = await settled(server, started.data.generation.operationId);
+            const asked = server.model.requests.slice(before);
+            if (!asked.length) {
+                assert.match(JSON.stringify(done), /context_too_small/, `${limit}: the refusal is a plain one`);
+                outcomes.add('refused');
+                continue;
+            }
+            const prompt = promptOf(asked[0]);
+            for (const part of ['OPENING-START', 'OPENING-END', 'Oriel keeps the signal box', 'Wren sweeps the platform', 'three hours late']) assert.ok(prompt.includes(part), `${limit}: ${part}`);
+            const whole = prompt.includes('part="how the character talks"') && prompt.includes('part="another opening, background only"');
+            assert.equal(done.result.notes.some(note => note.startsWith('source_trimmed:premise:')), !whole, `${limit}: what was left out is said`);
+            outcomes.add(whole ? 'whole' : 'trimmed');
+        }
+        assert.ok(outcomes.has('refused') && outcomes.has('whole'), [...outcomes].join());
     });
 });

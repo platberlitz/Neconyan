@@ -9,7 +9,7 @@ import express from 'express';
 import * as bk from '../boxes-and-kitties/service.js';
 import * as builds from '../boxes-and-kitties/builder/commands.js';
 import { cardSheet, readCardSource } from '../boxes-and-kitties/builder/card-source.js';
-import { BUILD_KINDS, BUILD_LIMITS, partIdsOf } from '../boxes-and-kitties/builder/model.js';
+import { BUILD_COUNTS, BUILD_KINDS, BUILD_LIMITS, partIdsOf } from '../boxes-and-kitties/builder/model.js';
 import { LENGTHS } from '../boxes-and-kitties/rules/tables/v1.js';
 import { BUILD_ACTIONS } from '../boxes-and-kitties/builder/run.js';
 import { INSTRUCTION_MAX, REVISE_CHIP_IDS } from '../boxes-and-kitties/modules/build-revise.js';
@@ -93,7 +93,7 @@ export const SCHEMAS = Object.freeze({
         role: { check: value => value === 'character' || value === 'world', code: 'bad_role' },
         embedded: { check: value => typeof value === 'boolean', code: 'bad_book' },
         books: { check: value => Array.isArray(value) && value.length <= 16 && value.every(isText(200)), code: 'bad_book' },
-        others: { check: value => Array.isArray(value) && value.length <= 40 && value.every(isText(200)), code: 'bad_avatar' },
+        others: { check: value => Array.isArray(value) && value.length < BUILD_COUNTS.invited && value.every(isText(200)), code: 'bad_avatar' },
         text: { check: isText(BUILD_LIMITS.brief), code: 'bad_brief' },
         length: { check: value => Object.hasOwn(LENGTHS, value), code: 'bad_length' },
         bond: { check: value => typeof value === 'boolean', code: 'bad_bond' },
@@ -314,6 +314,10 @@ router.get('/:id/export', route(async (request, response) => {
     response.json(file);
 }));
 
+router.get('/:id/source', route(async (request, response) => {
+    response.json(await builds.readBuildSource(await featureRoot(request), request.params.id, { directories: request.user.directories }));
+}));
+
 router.get('/:id/versions', route(async (request, response) => {
     response.json(builds.listVersions(await featureRoot(request), request.params.id));
 }));
@@ -408,6 +412,7 @@ export const BUILD_ROUTE_TABLE = Object.freeze([
     'POST /:id/copy',
     'POST /:id/keep',
     'GET /:id/export',
+    'GET /:id/source',
     'GET /:id/versions',
     'POST /:id/versions',
     'POST /:id/versions/:n/restore',

@@ -44,6 +44,7 @@ export function createBuilderApi(api, kind = '') {
             return api.call('GET', `/builds/card-source?${query}`);
         },
         fromCard: body => api.call('POST', '/builds/from-card', body),
+        source: id => api.call('GET', buildPath(id, '/source')),
         read: id => api.call('GET', buildPath(id)),
         save: (id, body) => api.call('PUT', buildPath(id), body),
         remove: (id, album) => api.call('DELETE', buildPath(id), album ? { album } : undefined),

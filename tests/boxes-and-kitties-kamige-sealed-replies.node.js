@@ -128,6 +128,7 @@ async function make({ server, told, ids, ask, maker, good, refused, revision, sc
     refused(await maker('POST /:id/run', { revision: revision(), action: 'review' }));
     good(await maker('POST /:id/versions', { name: 'Before anything' }));
     const { versions } = good(await maker('GET /:id/versions'));
+    good(await maker('GET /:id/source'));
     good(await maker('POST /:id/versions/:n/restore', { revision: revision() }, { params: { id: ids.build, n: versions[0].n } }));
     for (const { n } of good(await maker('GET /:id/versions')).versions) good(await maker('DELETE /:id/versions/:n', {}, { params: { id: ids.build, n } }));
     await maker('POST /:id/proposals/:proposalId/accept', { revision: revision() });
