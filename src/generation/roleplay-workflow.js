@@ -1,7 +1,7 @@
 import { saveBlockedContinuationProof } from './blocked-output-proof.js';
 import { messageAutomaticGenerationSuppressed } from '../../public/scripts/generation-outcome.js';
 import { roleplayError, roleplayHash } from '../roleplay-store.js';
-import { captureRoleplayStorageSourceLocked, followRoleplaySourceLocked } from './roleplay-source.js';
+import { captureRoleplayStorageSourceFromSavedChatLocked, captureRoleplayStorageSourceLocked, followRoleplaySourceLocked } from './roleplay-source.js';
 import { roleplayChatFollowHash } from './roleplay-chat-follow.js';
 import { captureRoleplayWorldInfo } from './world-info.js';
 import { getChatProfileContextLimit, resolveGenerationProfile } from './profiles.js';
@@ -516,14 +516,13 @@ function followsWrittenChat(current, written, records) {
  * the last write is carried into the result, which reports the chat as it is saved now.
  */
 function writtenChat(context, job, locator, written, records, message) {
-    const follows = lease => followsWrittenChat(captureRoleplayStorageSourceLocked(lease, locator), written, records);
-    const carried = withNativeMediaReceipt(context, ({ lease }) => {
-        if (!follows(lease)) throw error(message);
-        return captureRoleplayStorageSourceLocked(lease, locator).source;
-    }, { checkSource: false });
-    return { revision: carried.revision, checkLocked: lease => {
-        if (!follows(lease)) throw error(message);
-    } };
+    const checkLocked = lease => {
+        const current = captureRoleplayStorageSourceLocked(lease, locator);
+        if (!followsWrittenChat(current, written, records)) throw error(message);
+        return current.source;
+    };
+    const carried = withNativeMediaReceipt(context, ({ lease }) => checkLocked(lease), { checkSource: false });
+    return { revision: carried.revision, checkLocked };
 }
 
 function workflowRecordsLocked(context, job, chosen, lease, { source, priorSpeaker = null, priorSpeakerRecords = null, alternatives = [], hiding = null, hearing = null }) {
@@ -540,7 +539,7 @@ function workflowRecordsLocked(context, job, chosen, lease, { source, priorSpeak
     // A speaker who answered a line they missed has heard it now, as in the page.
     const heard = hearing && effect === 'append' ? recordGroupReplyHearing(withAlternatives, hearing.avatar, hearing.hears) : withAlternatives;
     const records = applyOverflowHiding(heard, hiding, currentSource.locator).records;
-    const { source: storage } = captureRoleplayStorageSourceLocked(lease, currentSource.locator);
+    const { source: storage } = captureRoleplayStorageSourceFromSavedChatLocked(lease, currentSource, currentSource.locator);
     if (priorSpeaker && !followsWrittenChat({ source: storage, saved: currentSource }, priorSpeaker.result, priorSpeakerRecords)) {
         throw error('The previous group speaker is not the saved completed chat.');
     }
@@ -633,7 +632,7 @@ function publishPlan(context, job, chosen, plan, { effectId = 'final', proof = n
             // The rebuilt chat must be the planned chat apart from that recolour.
             const followed = followRoleplaySourceLocked(lease, source,
                 { effect, followHash: chosen.child.intent.request.worldInfo?.chatFollowHash }).saved;
-            const { source: storage } = captureRoleplayStorageSourceLocked(lease, followed.locator);
+            const { source: storage } = captureRoleplayStorageSourceFromSavedChatLocked(lease, followed, followed.locator);
             const same = other => ['instanceId', 'revision', 'rawHash'].every(key => storage[key] === other?.[key]);
             if (!same(plan.storage)) {
                 commit = workflowRecordsLocked(context, job, chosen, lease, { source, priorSpeaker, priorSpeakerRecords, alternatives, hiding, hearing });
