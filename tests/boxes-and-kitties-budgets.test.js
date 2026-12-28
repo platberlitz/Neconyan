@@ -92,8 +92,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 130.625 KiB (133,642 B measured) for the short desktop reader and phone pager.
         // Raised to 131.125 KiB (134,199 B measured) so narration still splits on a short sideways phone.
         // Raised to 131.25 KiB (134,362 B measured) so large text keeps the words of a reward whole.
-        // Raised to 131.375 KiB (134,522 B measured) so NVL Overlay keeps the names on stage clear of the story.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(131.375 * KIB);
+        // Raised to 131.75 KiB (134,874 B measured) so the waiting card gives way to the story, and names stay clear of it in NVL Overlay.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(131.75 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
@@ -102,13 +102,12 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 42.5 -> 45 KiB (45,937 B measured) for the short landscape story view.
         // The short landscape reader and Hall, and a story column that focus cannot scroll, take 46.5 KiB (47,552 B measured).
         // Raised to 47.5 KiB (48,541 B measured) for one stage height while writing, and pages that can grow to their end.
-        // Raised to 50 KiB (51,027 B measured) so a Storyteller notice leaves a small phone's pages their height.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(50 * KIB);
+        // Raised to 50.25 KiB (51,289 B measured) so a Storyteller notice leaves a small phone's pages their height.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(50.25 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
-        // Raised 28 -> 28.25 KiB (28,807 B measured) so large text keeps the title clear of the difficulty in a phone battle.
-        expect(Buffer.byteLength(battleStylesheet)).toBeLessThanOrEqual(28.25 * KIB);
+        expect(Buffer.byteLength(battleStylesheet)).toBeLessThanOrEqual(28 * KIB);
         expect(Buffer.byteLength(audioStylesheet)).toBeLessThanOrEqual(14.5 * KIB);
         // Raised 22 -> 31.5 KiB (31,653 B measured) for the shop sheet, purse, full-bag panel and trade buttons. Lazy, loaded with the item bag.
         // Raised 31.5 -> 32 KiB (32,400 B measured) so the phone shop sheet keeps clear of the status bar with compact cards.

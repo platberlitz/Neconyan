@@ -856,6 +856,9 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
 #bk-root .bk-working-detail, #bk-root .bk-working-cue { margin: 0; color: var(--bk-ink-quiet); font-size: .875rem; line-height: 1.4; }
 #bk-root .bk-working-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 #bk-root .bk-working-template, #bk-root .bk-working-cancel, #bk-root .bk-working-retry { min-height: 44px; }
+/* Short of room: the face goes, and the note is only spoken. */
+#bk-root [data-bk-tight] .bk-working-face, #bk-root .bk-pager:has([data-bk-tight]) .bk-page--tight :is(.bk-bubble-role, .bk-bubble-expr) { display: none; }
+#bk-root [data-bk-tight] .bk-working-cue { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #bk-root .bk-setup-persona-voice { display: grid; gap: .125rem; margin-top: .5rem; }
 /* Shared segments */
 #bk-root .bk-studio-field { display: grid; gap: .375rem; min-width: 0; }

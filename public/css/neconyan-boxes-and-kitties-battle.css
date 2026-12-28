@@ -215,8 +215,6 @@
 #bk-root[data-bk-b-party-strip='sheet'] .bk-battle-plate .bk-party-strip{display:none;}
 }
 @media (max-width:768px) {
-#bk-root:is([data-bk-mode='battle'],:not([data-bk-kind='kamige'])) .bk-topbar-titles{grid-template-columns:minmax(0,1fr);}
-#bk-root:is([data-bk-mode='battle'],:not([data-bk-kind='kamige'])) .bk-topbar-meta{overflow:hidden;text-overflow:ellipsis;}
 #bk-root[data-bk-layout][data-bk-mode='battle'] .bk-left{display:flex;flex-direction:column;overflow:hidden auto;overscroll-behavior-y:contain;min-height:0;gap:.3rem;padding:0;mask-image:linear-gradient(rgb(0 0 0) calc(100% - 1.75rem),transparent);}
 #bk-root[data-bk-mode='battle'] .bk-battle-holder:not([hidden]){position:relative;inset:auto;flex:none;height:auto;padding:.35rem .625rem 0;overflow:visible;}
 #bk-root[data-bk-layout][data-bk-mode='battle'] .bk-manuscript{position:relative;inset:auto;flex:1 0 auto;min-height:0;max-height:none;padding:.38rem .625rem 1.75rem;border:0;border-top:1px solid var(--b-r);border-radius:0;overflow:visible;background:var(--b-p);color:var(--b-k);}

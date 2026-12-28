@@ -259,9 +259,6 @@ body.reduced-motion #bk-root .bk-studio-flag-knob::after { transition: none; }
 #bk-root .bk-working-dock { flex: 0 0 auto; min-width: 0; }
 #bk-root .bk-working-dock[hidden] { display: none; }
 #bk-root .bk-working[data-bk-compact='true'] .bk-working-face { width: 2rem; height: 2rem; }
-/* Short of room: the face goes, and the note is only spoken. */
-#bk-root [data-bk-tight] .bk-working-face, #bk-root .bk-pager:has([data-bk-tight]) .bk-page--tight :is(.bk-bubble-role, .bk-bubble-expr) { display: none; }
-#bk-root [data-bk-tight] .bk-working-cue { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #bk-root .bk-voice-rows { display: grid; gap: 0.5rem; }
 #bk-root .bk-voice-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; }
 #bk-root .bk-voice-name { grid-column: 1 / -1; font-weight: 600; }
