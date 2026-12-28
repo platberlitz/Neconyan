@@ -33,12 +33,16 @@ export function regexFromString(input) {
  * @param {string} findRegex The script's pattern, in `/…/flags` or bare form.
  * @param {string} replaceString The script's replacement.
  * @param {(value: string) => string} [substituteParams] Macro expander.
+ * @param {RegexDisplayProjection | null} [displayProjection] Optional display projection.
+ * @param {string[]} [trimStrings] Trim strings to strip from captures.
  */
-export function applyOne(text, findRegex, replaceString, substituteParams = value => value, displayProjection = null) {
+export function applyOne(text, findRegex, replaceString, substituteParams = value => value, displayProjection = null, trimStrings = []) {
     const compiled = regexFromString(findRegex);
     if (!compiled) {
         return text;
     }
+
+    const activeTrimStrings = Array.isArray(trimStrings) ? trimStrings.filter(item => typeof item === 'string' && item.length > 0) : [];
 
     const render = (args, getCapture = (_, value) => value) => {
         // The arguments end with the position, the whole text and, only when the pattern names a group, the named groups.
@@ -50,8 +54,18 @@ export function applyOne(text, findRegex, replaceString, substituteParams = valu
             const number = Number(index ?? 0);
             const value = name === undefined
                 ? (number <= captureCount ? args[number] : undefined)
-                : namedGroups?.[name];
-            return typeof value === 'string' && value ? getCapture(name ?? number, value) : '';
+                : (namedGroups && Object.hasOwn(namedGroups, name) ? namedGroups[name] : undefined);
+            if (typeof value !== 'string' || !value) {
+                return '';
+            }
+            let trimmed = value;
+            for (const trimString of activeTrimStrings) {
+                const resolved = substituteParams(trimString);
+                if (typeof resolved === 'string' && resolved.length > 0) {
+                    trimmed = trimmed.replaceAll(resolved, '');
+                }
+            }
+            return trimmed === value ? getCapture(name ?? number, trimmed) : trimmed;
         });
         return substituteParams(interpolated);
     };
@@ -69,7 +83,7 @@ export function applyList(text, scripts, substituteParams = value => value, prev
             continue;
         }
         const displayScript = displayProjection?.prepare(script) ?? script;
-        out = applyOne(out, displayScript.findRegex, displayScript.replaceString, substituteParams, displayProjection);
+        out = applyOne(out, displayScript.findRegex, displayScript.replaceString, substituteParams, displayProjection, displayScript.trimStrings);
     }
     return displayProjection ? displayProjection.finish(out) : out;
 }
