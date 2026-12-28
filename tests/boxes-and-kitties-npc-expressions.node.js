@@ -84,11 +84,17 @@ describe('Boxes & Kitties prebuilt NPC expressions', () => {
         assert.deepEqual(Object.fromEntries(Object.entries(people).map(([id, cast]) => [id, cast.length])), STORY_CAST_COUNTS);
         for (const [scenarioId, cast] of Object.entries(people)) {
             const expected = scenarioId === 'the-pale-blue-envelope' ? EXPRESSIONS : feelings;
-            for (const { id, name, head } of cast) {
-                const hit = matchScenarioSprite({ actor: { name }, scenarioId, installedChapters: new Set([`story-${scenarioId}`]) });
-                assert.equal(hit.assetId, id);
+            for (const { id, name, head, neutralSuffix = '' } of cast) {
+                const chapter = `story-${scenarioId}`;
+                const neutral = `${id}${neutralSuffix}`;
+                const hit = matchScenarioSprite({ actor: { name }, scenarioId, installedChapters: new Set([chapter]) });
+                assert.equal(hit.assetId, neutral);
+                assert.equal(hit.url, `${ASSET}${neutral}`);
                 assert.deepEqual(Object.keys(hit.expressions ?? {}).sort(), expected, name);
-                const rows = ART_MANIFEST.assets.filter(asset => asset.id === id || asset.baseAssetId === id);
+                for (const expression of expected) assert.equal(hit.expressions[expression], `${ASSET}${id}-${expression}`, `${name}: ${expression}`);
+                const rows = ART_MANIFEST.assets.filter(asset => asset.id === neutral || asset.baseAssetId === neutral);
+                assert.deepEqual(rows.map(row => row.id).sort(), [neutral, ...expected.map(expression => `${id}-${expression}`)].sort(), name);
+                assert.ok(rows.every(row => row.chapter === chapter), `${name} stays in their story pack`);
                 assert.ok(rows.every(row => row.head.top === head.top && row.head.h === head.h), `${name} keeps one size and place`);
                 assert.equal(matchScenarioSprite({ actor: { name }, scenarioId, installedChapters: new Set(['covers-stories']) }), null);
             }
