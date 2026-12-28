@@ -1706,6 +1706,15 @@ function beginGroupChatOpening(group, chatId) {
 }
 
 /**
+ * Puts the chat being opened back on a group that a list reload has just replaced with the saved copy.
+ * @param {Group} [group] Group in the current list
+ */
+function followGroupChatOpening(group) {
+    const claim = openingGroupChats.get(group?.id);
+    if (claim && group.chat_id === claim.previousChatId && group.chats?.map(String).includes(claim.chatId)) group.chat_id = claim.chatId;
+}
+
+/**
  * Settles a chat opening. One that did not open is taken back, unless a newer open owns the group by then.
  * @param {string} groupId Group ID
  * @param {object} [claim] Claim from beginGroupChatOpening
@@ -1713,9 +1722,10 @@ function beginGroupChatOpening(group, chatId) {
  */
 function endGroupChatOpening(groupId, claim, opened) {
     if (!claim || openingGroupChats.get(groupId) !== claim) return;
-    openingGroupChats.delete(groupId);
     // A group list reload meanwhile swaps in a fresh copy of this group.
     const group = groups.find(x => x.id === groupId);
+    if (opened) followGroupChatOpening(group);
+    openingGroupChats.delete(groupId);
     if (opened || group?.chat_id !== claim.chatId) return;
     group.chat_id = claim.previousChatId;
     group.date_last_chat = claim.previousDateLastChat;
@@ -1872,6 +1882,7 @@ async function validateGroup(group, { trustActiveChat = false } = {}) {
     const availabilityByChat = new Map(checkedChats.map((chatId, i) => [chatId, results[i].status === 'fulfilled' ? results[i].value : 'unknown']));
     group = groups.find(x => x.id === group.id);
     if (!group) return;
+    followGroupChatOpening(group);
 
     // Validate that all members exist as characters
     let dirty = false;
@@ -1928,7 +1939,11 @@ async function validateGroup(group, { trustActiveChat = false } = {}) {
 
         // Neconyan: a newly-created group chat has no JSONL yet, so keep its active branch id.
         if (!trustActiveChat && presentChats.length && !presentChats.includes(String(group.chat_id ?? ''))) {
+            const opening = openingGroupChats.get(group.id);
+            const missingChat = String(group.chat_id ?? '');
             group.chat_id = presentChats[presentChats.length - 1];
+            // The chat asked for has no file, so this one opens in its place.
+            if (opening?.chatId === missingChat) opening.chatId = group.chat_id;
             dirty = true;
         }
     }
