@@ -1,0 +1,442 @@
+{
+  "schema": "bk.story-pictures/1",
+  "stories": {
+    "doors-at-six": {
+      "title": "Doors at Six",
+      "backgrounds": [
+        {
+          "id": "cb-d52786c28b",
+          "place": "the-flat-roof"
+        },
+        {
+          "id": "cb-91e9013ebb",
+          "place": "the-ground-floor-hall"
+        },
+        {
+          "id": "cb-62a81e3818",
+          "place": "the-landing"
+        },
+        {
+          "id": "cb-1d8a825b82",
+          "place": "the-paper-shop"
+        },
+        {
+          "id": "cb-c772300f44",
+          "place": "the-tram-stop"
+        },
+        {
+          "id": "cb-f2abfb634d",
+          "place": "the-workroom"
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-01507a71ee",
+          "proof": [
+            "flag:miso_first_line"
+          ],
+          "caption": "By the window",
+          "alt": "Miso has one hand on the back of a chair, about to speak.",
+          "person": "miso",
+          "variants": {
+            "male": "cg-7c5197e026",
+            "female": "cg-b05684af03"
+          }
+        },
+        {
+          "id": "cg-0f59e14b57",
+          "proof": [
+            "flag:taro_page_two"
+          ],
+          "caption": "The typed page",
+          "alt": "Taro holds a typed page flat on one knee in the evening light.",
+          "person": "taro",
+          "variants": {
+            "male": "cg-05fe16199c",
+            "female": "cg-5109df63fd"
+          }
+        },
+        {
+          "id": "cg-8ac2dc719c",
+          "proof": [
+            "flag:nori_surprise_ready"
+          ],
+          "caption": "Under the sheet",
+          "alt": "Nori lifts a corner of a sheet with light spilling from underneath.",
+          "person": "nori",
+          "variants": {
+            "male": "cg-86c917c56b",
+            "female": "cg-8f0bccc771"
+          }
+        },
+        {
+          "id": "cg-171082e98e",
+          "proof": [
+            "finale"
+          ],
+          "caption": "Just before six",
+          "alt": "The workroom doors stand ajar, with lamplight falling across the landing."
+        },
+        {
+          "id": "cg-7048c6ea2b",
+          "proof": [
+            "ending:end-triumph"
+          ],
+          "caption": "The workroom",
+          "alt": "Odd chairs, coats and umbrellas fill the room in front of a lit paper street."
+        },
+        {
+          "id": "cg-25c21eff03",
+          "proof": [
+            "ending:end-victory"
+          ],
+          "caption": "Beside the lamp",
+          "alt": "Coats hang from odd chairs around a table with a lamp and teapot."
+        },
+        {
+          "id": "cg-94b9c6b2e9",
+          "proof": [
+            "ending:end-pyrrhic"
+          ],
+          "caption": "The landing",
+          "alt": "Cushions, mugs and umbrellas on the stairs in the light from an open door."
+        },
+        {
+          "id": "cg-9439fbc9b9",
+          "proof": [
+            "ending:end-defeat"
+          ],
+          "caption": "The desk",
+          "alt": "Four odd mugs and a list with a new date sit by a dark window."
+        }
+      ]
+    },
+    "the-parcel-for-nobody": {
+      "title": "The Parcel for Nobody",
+      "backgrounds": [
+        {
+          "id": "cb-28f5a38f64",
+          "place": "the-flat-roof"
+        },
+        {
+          "id": "cb-1bd08ca9b5",
+          "place": "the-ground-floor-hall"
+        },
+        {
+          "id": "cb-9e8a2ff8c9",
+          "place": "the-landing"
+        },
+        {
+          "id": "cb-0a54b5311a",
+          "place": "the-landing",
+          "scenes": [
+            "three-invitations",
+            "somebody-on-the-stairs",
+            "the-twelfth-name",
+            "the-last-true-thing",
+            "half-past-five"
+          ]
+        },
+        {
+          "id": "cb-76069839aa",
+          "place": "the-paper-shop"
+        },
+        {
+          "id": "cb-5e59a1ace6",
+          "place": "the-paper-shop",
+          "scenes": [
+            "what-the-coat-had",
+            "the-mending-counter"
+          ]
+        },
+        {
+          "id": "cb-5a32b3af95",
+          "place": "the-tram-stop"
+        },
+        {
+          "id": "cb-8a12666bd8",
+          "place": "the-tram-stop",
+          "scenes": [
+            "the-green-coat"
+          ]
+        },
+        {
+          "id": "cb-debc4cb1b7",
+          "place": "the-workroom"
+        },
+        {
+          "id": "cb-76e5b68f5d",
+          "place": "the-workroom",
+          "scenes": [
+            "the-kettle-hour",
+            "quarter-to-six"
+          ]
+        }
+      ],
+      "cgs": [
+        {
+          "id": "cg-39a72a8584",
+          "proof": [
+            "scene:signed-for"
+          ],
+          "caption": "Inside the hall",
+          "alt": "An empty coat peg, a puddle, a bicycle wheel and a key board in the hall."
+        },
+        {
+          "id": "cg-22e42148fc",
+          "proof": [
+            "scene:last-light"
+          ],
+          "caption": "From the roof",
+          "alt": "A tram and lit windows across the wet street, seen from the roof."
+        },
+        {
+          "id": "cg-eca803d0ee",
+          "proof": [
+            "scene:four-dents"
+          ],
+          "caption": "Under the window",
+          "alt": "A folding rule beside four small dents in the floorboards."
+        },
+        {
+          "id": "cg-cd66149ccf",
+          "proof": [
+            "testimony:ottolines-account-miso",
+            "testimony:ottolines-account-taro",
+            "testimony:ottolines-account-nori",
+            "testimony:ottolines-account-four-mugs"
+          ],
+          "caption": "On the top stair",
+          "alt": "A pair of glasses lies beside a covered plate on the top stair."
+        },
+        {
+          "id": "cg-2d29a64282",
+          "proof": [
+            "finale"
+          ],
+          "caption": "From the tram stop",
+          "alt": "The building at night with lit windows and a tram pole in the foreground."
+        },
+        {
+          "id": "cg-7c02923ed0",
+          "proof": [
+            "scene:whose-turn-is-it"
+          ],
+          "caption": "The mugs",
+          "alt": "Four odd mugs drying on a towel, with a green one a little apart."
+        },
+        {
+          "id": "cg-ffc15f3a71",
+          "proof": [
+            "ending:desk-five"
+          ],
+          "caption": "Under the window",
+          "alt": "A lamp and five mugs on a crate beneath the window."
+        },
+        {
+          "id": "cg-f0bb9c5500",
+          "proof": [
+            "ending:return-to-sender"
+          ],
+          "caption": "From the pavement",
+          "alt": "A card and a lit lamp in a ground-floor window above wet tram rails."
+        },
+        {
+          "id": "cg-e6481a3053",
+          "proof": [
+            "heart:the-last-tram"
+          ],
+          "caption": "On the tram",
+          "alt": "Miso turns from the dark tram window with one hand still on the glass.",
+          "person": "miso",
+          "variants": {
+            "male": "cg-70c5a951a0",
+            "female": "cg-5198d762fc"
+          }
+        },
+        {
+          "id": "cg-36971a9c36",
+          "proof": [
+            "heart:out-loud"
+          ],
+          "caption": "The apricot scarf",
+          "alt": "Miso holds both hands open, with an apricot scarf half undone.",
+          "person": "miso",
+          "variants": {
+            "male": "cg-6164d21fff",
+            "female": "cg-53f486e11b"
+          }
+        },
+        {
+          "id": "cg-c94fa276d9",
+          "proof": [
+            "scene:twelve-windows"
+          ],
+          "caption": "At the front door",
+          "alt": "Miso stands by the open door, holding out a second scarf.",
+          "person": "miso",
+          "variants": {
+            "male": "cg-04a9258698",
+            "female": "cg-15f94bab04"
+          }
+        },
+        {
+          "id": "cg-8fbdeb757e",
+          "proof": [
+            "ending:lamp-in-the-window"
+          ],
+          "caption": "By the window",
+          "alt": "Miso turns from the window and holds out a hand.",
+          "person": "miso",
+          "variants": {
+            "male": "cg-7909230ba6",
+            "female": "cg-1b9c5a09d1"
+          }
+        },
+        {
+          "id": "cg-140280db89",
+          "proof": [
+            "ending:opened-early"
+          ],
+          "caption": "The brown paper",
+          "alt": "Miso sits cross-legged among paper and string, laughing.",
+          "person": "miso",
+          "variants": {
+            "male": "cg-4002840dd5",
+            "female": "cg-a713819baf"
+          }
+        },
+        {
+          "id": "cg-002398011d",
+          "proof": [
+            "heart:the-bad-one"
+          ],
+          "caption": "The notebook",
+          "alt": "Taro laughs with one hand over the eyes and a notebook sliding off one knee.",
+          "person": "taro",
+          "variants": {
+            "male": "cg-6172591701",
+            "female": "cg-c17b1e5731"
+          }
+        },
+        {
+          "id": "cg-ceff0f0c3c",
+          "proof": [
+            "heart:page-two"
+          ],
+          "caption": "The ruled page",
+          "alt": "Taro holds open a notebook with a ruled line visible.",
+          "person": "taro",
+          "variants": {
+            "male": "cg-a197428e01",
+            "female": "cg-957d5f329b"
+          }
+        },
+        {
+          "id": "cg-f342a03165",
+          "proof": [
+            "scene:the-eleventh-name"
+          ],
+          "caption": "The tram door",
+          "alt": "Taro holds the tram door open from the step.",
+          "person": "taro",
+          "variants": {
+            "male": "cg-bd4987f007",
+            "female": "cg-c19c5b6a4b"
+          }
+        },
+        {
+          "id": "cg-072c528f0c",
+          "proof": [
+            "ending:item-twelve"
+          ],
+          "caption": "The open notebook",
+          "alt": "Taro turns an open notebook round.",
+          "person": "taro",
+          "variants": {
+            "male": "cg-4f69554dae",
+            "female": "cg-35766dd9fc"
+          }
+        },
+        {
+          "id": "cg-61ff001a1b",
+          "proof": [
+            "ending:unresolved-with-tea"
+          ],
+          "caption": "Two mugs",
+          "alt": "Taro pushes one of two mugs across the desk.",
+          "person": "taro",
+          "variants": {
+            "male": "cg-13a3a0dd3d",
+            "female": "cg-376598ae30"
+          }
+        },
+        {
+          "id": "cg-ccf6b6f2cb",
+          "proof": [
+            "heart:window-shopping"
+          ],
+          "caption": "In the shop window",
+          "alt": "Nori gestures towards furniture in a lit shop window.",
+          "person": "nori",
+          "variants": {
+            "male": "cg-edc4aed54d",
+            "female": "cg-ec77988603"
+          }
+        },
+        {
+          "id": "cg-66fc45b65c",
+          "proof": [
+            "heart:the-surprise"
+          ],
+          "caption": "The folded page",
+          "alt": "Nori holds out a folded page with a small violet mark.",
+          "person": "nori",
+          "variants": {
+            "male": "cg-a1aed4daf2",
+            "female": "cg-e85a5ffb1e"
+          }
+        },
+        {
+          "id": "cg-70786421d7",
+          "proof": [
+            "scene:nothing-but-the-truth"
+          ],
+          "caption": "One hand on the heart",
+          "alt": "Nori stands on the landing with one hand on the heart and the other held out.",
+          "person": "nori",
+          "variants": {
+            "male": "cg-96763cd80f",
+            "female": "cg-49c0ef4118"
+          }
+        },
+        {
+          "id": "cg-c170888514",
+          "proof": [
+            "ending:i-told-you-so"
+          ],
+          "caption": "On the stairs",
+          "alt": "Nori holds out a fork with cake in the lamplight.",
+          "person": "nori",
+          "variants": {
+            "male": "cg-a115ee24ea",
+            "female": "cg-20e5b844b0"
+          }
+        },
+        {
+          "id": "cg-7c97ae79f5",
+          "proof": [
+            "ending:nobody-believes-nori"
+          ],
+          "caption": "From the street",
+          "alt": "Nori stands in the lit street with one arm raised towards a window.",
+          "person": "nori",
+          "variants": {
+            "male": "cg-ca053d2450",
+            "female": "cg-fb241fb1d0"
+          }
+        }
+      ]
+    }
+  }
+}

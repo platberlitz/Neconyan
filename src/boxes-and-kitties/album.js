@@ -47,8 +47,8 @@ function foundOf(root, runs, own, world) {
 }
 
 /** An older app filed a moment again for the telling begun after it: the same moment, drawn at the same time. */
-function isOriginal([name, { label, at, cg }], index, all) {
-    if (cg) return all.findIndex(([, picture]) => picture.cg === cg) === index;
+function isOriginal([name, { label, at, cg, moment }], index, all) {
+    if (cg) return all.findIndex(([, picture]) => (picture.moment ?? picture.cg) === (moment ?? cg)) === index;
     const keyOf = id => id.slice(id.indexOf('-') + 1);
     return !at || all.findIndex(([other, picture]) => picture.at === at && picture.label === label && keyOf(other) === keyOf(name)) === index;
 }

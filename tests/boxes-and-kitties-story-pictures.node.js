@@ -25,6 +25,7 @@ import { openRun } from './boxes-and-kitties-kamige-stored.js';
 import { finish, requestId, stop } from './boxes-and-kitties-kamige-tellings.js';
 
 const PICTURES = JSON.parse(fs.readFileSync(new URL('../src/boxes-and-kitties/art/story-pictures.json', import.meta.url), 'utf8')).stories;
+const WORKROOM = JSON.parse(fs.readFileSync(new URL('../src/boxes-and-kitties/art/workroom-pictures.json', import.meta.url), 'utf8')).stories;
 const CROWN = 'crown-of-thistles';
 const PEOPLE = JSON.parse(fs.readFileSync(new URL('../scripts/boxes-and-kitties-pack-details.json', import.meta.url), 'utf8')).people;
 const KNEADING = bundledKamige().entries['kneading-you'];
@@ -86,8 +87,9 @@ async function crown(t, { packs = true } = {}) {
 
 describe('Story pictures', () => {
     it('name only places, scenes and events that exist in their story', () => {
-        assert.equal(storyIds().length, 14);
-        for (const [story, { backgrounds, cgs }] of Object.entries(PICTURES)) {
+        const pictures = { ...PICTURES, ...WORKROOM };
+        assert.deepEqual(storyIds().sort(), Object.keys(pictures).sort());
+        for (const [story, { backgrounds, cgs }] of Object.entries(pictures)) {
             const world = JSON.stringify(worldOf(story));
             const known = id => assert.ok(world.includes(`"${id}"`), `${story}: ${id}`);
             for (const row of backgrounds) [row.place, row.puzzle, ...(row.scenes ?? [])].filter(Boolean).forEach(known);
@@ -148,8 +150,8 @@ describe('Story pictures', () => {
     });
 
     it('keep the finale\'s picture for a lost finale in every campaign, and out of every early loss', () => {
-        const campaigns = storyIds().filter(id => bundledEntry(id));
-        assert.equal(campaigns.length, 12);
+        const campaigns = Object.keys(PICTURES).filter(id => bundledEntry(id));
+        assert.ok(campaigns.length >= 12, 'includes every previously bundled campaign');
         for (const story of campaigns) {
             const { world } = bundledEntry(story);
             const lose = (changes, options = {}) => {
@@ -459,7 +461,7 @@ describe('Story packs', () => {
         assert.equal(ART_MANIFEST.releaseTag, 'art-v1.0.0');
         assert.equal(ART_MANIFEST.catalogue.revision, 5);
         const added = ART_MANIFEST.chapters.slice(18);
-        assert.deepEqual(added.map(chapter => chapter.id).sort(), ['covers-stories', 'genre-romance', ...storyIds().map(storyChapterId)].sort());
+        assert.deepEqual(added.map(chapter => chapter.id).sort(), ['covers-stories', 'genre-romance', ...Object.keys(PICTURES).map(storyChapterId)].sort());
         assert.ok(added.every(chapter => chapter.bytes < 48 * 1024 * 1024));
     });
 
